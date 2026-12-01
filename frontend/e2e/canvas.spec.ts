@@ -107,6 +107,17 @@ test('Assets selection, placement, trash and viewport persistence', async ({
     transform ?? ''
   )
 })
+
+test('repository selector omits the obsolete Trash retention tip', async ({
+  page,
+}) => {
+  await open(page, 'canvas-fixtures')
+  await expect(
+    page.getByText(
+      'Trashed assets are retained for 30 days, then removed automatically during repository cleanup.'
+    )
+  ).toHaveCount(0)
+})
 test('canvas context menus and auto-arrange preserve the canvas origin', async ({
   page,
 }) => {
