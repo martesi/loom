@@ -140,6 +140,7 @@ export function useCanvasWorkspaceCommands(props: Props) {
     actions: actionSystem.actionById,
     data,
     execute: executeAction,
+    confirmTrash: assetOperations.confirmTrash,
   })
   const preview = useCanvasPreview({
     data,

@@ -180,6 +180,33 @@ test('canvas context menus and auto-arrange preserve the canvas origin', async (
       exact: true,
     })
   ).toBeVisible()
+  await expect(
+    selectionMenu.getByRole('menuitem', { name: 'Move to trash', exact: true })
+  ).toBeVisible()
+  await selectionMenu
+    .getByRole('menuitem', { name: 'Move to trash', exact: true })
+    .click()
+  const cancelTrashDialog = page.getByRole('dialog', {
+    name: 'Move 1 asset to trash?',
+  })
+  await expect(cancelTrashDialog).toBeVisible()
+  await cancelTrashDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(nodes).toHaveCount(2)
+  await expect(page.locator('.react-flow__node.selected')).toHaveCount(2)
+  await nodes.first().click({ button: 'right' })
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: 'Move to trash', exact: true })
+    .click()
+  const confirmTrashDialog = page.getByRole('dialog', {
+    name: 'Move 1 asset to trash?',
+  })
+  await expect(confirmTrashDialog).toBeVisible()
+  await confirmTrashDialog.getByRole('button', { name: 'Move to trash' }).click()
+  await expect(nodes).toHaveCount(1)
+  await expect(page.locator('.react-flow__edge')).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(nodes).toHaveCount(2)
   await page.keyboard.press('Escape')
   const emptyAgain = await emptyCanvasPoint(page)
   await page.mouse.click(emptyAgain.x, emptyAgain.y)

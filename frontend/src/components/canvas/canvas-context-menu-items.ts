@@ -15,6 +15,7 @@ interface Props {
   actions: ReadonlyMap<string, CanvasAction>
   data: CanvasData
   execute: (action: CanvasAction) => Promise<unknown>
+  confirmTrash: (ids: number[]) => void
 }
 
 export function createCanvasMenuItems({
@@ -22,6 +23,7 @@ export function createCanvasMenuItems({
   actions,
   data,
   execute,
+  confirmTrash,
 }: Props): MenuAction[] {
   function menuAction(
     id: string,
@@ -57,7 +59,13 @@ export function createCanvasMenuItems({
       showCommands,
     ]
   if (menu.kind === 'selection')
-    return [menuAction('auto-arrange-selection'), showCommands]
+    return [
+      menuAction('auto-arrange-selection'),
+      ...(menu.nodeId
+        ? [targetTrashMenuItem(menu.nodeId, confirmTrash)]
+        : []),
+      showCommands,
+    ]
   const nodeId = menu.nodeId
   if (!nodeId) return [showCommands]
   const image = (data.images ?? []).find(
@@ -69,7 +77,20 @@ export function createCanvasMenuItems({
     image.archived
       ? menuAction('unarchive-selection', 'archive')
       : menuAction('archive-selection', 'archive'),
-    menuAction('trash-canvas-selection', 'trash', t`Move to trash`, true),
+    targetTrashMenuItem(nodeId, confirmTrash),
     showCommands,
   ]
+}
+
+function targetTrashMenuItem(
+  nodeId: string,
+  confirmTrash: (ids: number[]) => void
+): MenuAction {
+  return {
+    key: 'trash',
+    label: t`Move to trash`,
+    danger: true,
+    separatorBefore: true,
+    onSelect: () => confirmTrash([Number(nodeId)]),
+  }
 }

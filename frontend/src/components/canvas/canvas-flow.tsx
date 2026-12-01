@@ -328,6 +328,7 @@ export function CanvasFlow(props: Props) {
               kind: 'selection',
               x: event.clientX,
               y: event.clientY,
+              nodeId: node.id,
             })
             return
           }
