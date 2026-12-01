@@ -285,7 +285,11 @@ it('does not run a delayed palette camera command after a newer camera intent', 
     return 1
   })
   let revision = 0
-  const cameraIntent = { reserve: () => ++revision, version: () => revision }
+  const cameraIntent = {
+    reserve: () => ++revision,
+    version: () => revision,
+    releaseReservation: (_intent: number) => {},
+  }
   const fitAll = mock(async () => {})
   const go = mock(async () => {})
   const owner = createCanvasBoardOwner('/repo')

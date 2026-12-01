@@ -1,10 +1,12 @@
+import { t } from '@lingui/core/macro'
 import {
   getNodesBounds,
   getViewportForBounds,
+  type Node,
   type ReactFlowInstance,
 } from '@xyflow/react'
 import type { Dispatch, SetStateAction } from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   type CanvasData,
   type ImageInfo,
@@ -39,7 +41,6 @@ interface Props {
 export function useCanvasRepository({
   repoPath,
   executor,
-  flow,
   camera,
   host,
   updateZoomCompensation,
@@ -51,10 +52,27 @@ export function useCanvasRepository({
   setAssetSelectionRecords,
 }: Props) {
   const [initialMode, setInitialMode] = useState<'view' | 'edit' | null>(null)
+  const [startup, setStartup] = useState<{
+    version: number
+    fit: boolean
+    signal: AbortSignal
+  } | null>(null)
+  const [mediaReady, setMediaReady] = useState(false)
+  const finishing = useRef(false)
+  const startupLifetime = useRef(0)
   const report = useCallback(
     (error: unknown) => {
       console.error('canvas operation failed', error)
       setError(error instanceof Error ? error.message : String(error))
+    },
+    [setError]
+  )
+  const reportCameraRecovery = useCallback(
+    (error: unknown) => {
+      console.error('canvas startup camera failed', error)
+      setError(
+        t`Could not restore the canvas view. Pan the canvas or reopen the repository to recover.`
+      )
     },
     [setError]
   )
@@ -106,8 +124,12 @@ export function useCanvasRepository({
   )
   useEffect(() => {
     let cancelled = false
+    const lifetime = ++startupLifetime.current
+    const recovery = new AbortController()
     const cameraVersion = camera.version()
-    let fitTimer: ReturnType<typeof setTimeout> | undefined
+    finishing.current = false
+    setStartup(null)
+    setMediaReady(false)
     setInitialMode(null)
     void Promise.all([
       executor.refresh(),
@@ -118,48 +140,72 @@ export function useCanvasRepository({
         if (cancelled) return
         if (viewport && camera.version() === cameraVersion) {
           updateZoomCompensation(viewport.zoom)
-          camera.restore(viewport)
+          void camera.restore(viewport).catch(() => {})
         }
         setInitialMode(savedMode === 'edit' ? 'edit' : 'view')
         setReady(true)
-        if (
-          !viewport &&
-          (result?.data.images ?? []).some(
-            (image) => image.placed && !image.trashed
-          )
-        )
-          fitTimer = setTimeout(() => {
-            if (camera.version() !== cameraVersion) return
-            const nodes = flow.getNodes()
-            const element = host.current
-            if (!nodes.length || !element) return
-            const target = getViewportForBounds(
-              getNodesBounds(nodes),
-              element.clientWidth,
-              element.clientHeight,
-              0.05,
-              1,
-              0.2
-            )
-            void camera.move(async () => target)
-          }, 100)
+        setStartup({
+          version: cameraVersion,
+          signal: recovery.signal,
+          fit:
+            !viewport &&
+            (result?.data.images ?? []).some(
+              (image) => image.placed && !image.trashed
+            ),
+        })
       })
       .catch((error) => {
         if (!cancelled) report(error)
       })
     return () => {
       cancelled = true
-      if (fitTimer) clearTimeout(fitTimer)
+      recovery.abort()
+      if (startupLifetime.current === lifetime) startupLifetime.current++
     }
-  }, [
-    executor,
-    repoPath,
-    flow,
-    camera,
-    host,
-    updateZoomCompensation,
-    setReady,
+  }, [executor, repoPath, camera, updateZoomCompensation, setReady, report])
+  const finishStartup = useCallback(
+    (nodes: Node[]) => {
+      if (!startup || finishing.current) return
+      finishing.current = true
+      const lifetime = startupLifetime.current
+      const element = host.current
+      const finish = () => {
+        if (
+          startup.fit &&
+          camera.version() === startup.version &&
+          nodes.length &&
+          element
+        ) {
+          const target = getViewportForBounds(
+            getNodesBounds(nodes),
+            element.clientWidth,
+            element.clientHeight,
+            0.05,
+            1,
+            0.2
+          )
+          void camera.move(async () => target).catch(() => {})
+        }
+        camera.observeStartup(
+          () => {
+            if (startupLifetime.current === lifetime) setMediaReady(true)
+          },
+          reportCameraRecovery,
+          startup.signal
+        )
+      }
+      finish()
+    },
+    [startup, camera, host, reportCameraRecovery]
+  )
+  return {
     report,
-  ])
-  return { report, reload, reloadForData, run, assetSelectionKey, initialMode }
+    reload,
+    reloadForData,
+    run,
+    assetSelectionKey,
+    initialMode,
+    mediaReady,
+    finishStartup,
+  }
 }
