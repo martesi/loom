@@ -6,6 +6,13 @@ import {
   MediaService,
   SettingsService,
 } from '../../bindings/loom/internal/service'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './ui/select'
 
 type ImageFormat = 'avif' | 'webp' | 'jpeg' | 'png'
 type CompressionMode = 'copy' | 'replace'
@@ -174,44 +181,74 @@ export function CompressionDialog({
               other="# assets selected"
             />
           </p>
-          <label className="grid gap-1">
+          <div className="grid gap-1">
             <span className="font-medium">
               <Trans>Result</Trans>
             </span>
-            <select
-              aria-label={t`Compression result`}
-              disabled={!settingsLoaded || running}
-              className="h-8 rounded-sm border border-black/12 bg-card px-2"
+            <Select
+              items={[
+                { value: 'copy', label: t`Create compressed copy` },
+                { value: 'replace', label: t`Replace original` },
+              ]}
               value={mode}
-              onChange={(event) =>
-                setMode(event.target.value as CompressionMode)
-              }
+              onValueChange={(value) => {
+                if (value === 'copy' || value === 'replace') setMode(value)
+              }}
             >
-              <option value="copy">
-                <Trans>Create compressed copy</Trans>
-              </option>
-              <option value="replace">
-                <Trans>Replace original</Trans>
-              </option>
-            </select>
-          </label>
-          <label className="grid gap-1">
+              <SelectTrigger
+                aria-label={t`Compression result`}
+                disabled={!settingsLoaded || running}
+                className="h-8 w-full rounded-sm border border-black/12 bg-card px-2 py-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent layerClassName="z-[70]">
+                <SelectItem value="copy">
+                  <Trans>Create compressed copy</Trans>
+                </SelectItem>
+                <SelectItem value="replace">
+                  <Trans>Replace original</Trans>
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-1">
             <span className="font-medium">
               <Trans>Format</Trans>
             </span>
-            <select
-              aria-label={t`Compression format`}
-              disabled={!settingsLoaded || running}
-              className="h-8 rounded-sm border border-black/12 bg-card px-2"
+            <Select
+              items={[
+                { value: 'avif', label: 'AVIF' },
+                { value: 'webp', label: 'WebP' },
+                { value: 'jpeg', label: 'JPEG' },
+                { value: 'png', label: 'PNG' },
+              ]}
               value={format}
-              onChange={(event) => setFormat(event.target.value as ImageFormat)}
+              onValueChange={(value) => {
+                if (
+                  value === 'avif' ||
+                  value === 'webp' ||
+                  value === 'jpeg' ||
+                  value === 'png'
+                )
+                  setFormat(value satisfies ImageFormat)
+              }}
             >
-              <option value="avif">AVIF</option>
-              <option value="webp">WebP</option>
-              <option value="jpeg">JPEG</option>
-              <option value="png">PNG</option>
-            </select>
-          </label>
+              <SelectTrigger
+                aria-label={t`Compression format`}
+                disabled={!settingsLoaded || running}
+                className="h-8 w-full rounded-sm border border-black/12 bg-card px-2 py-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent layerClassName="z-[70]">
+                <SelectItem value="avif">AVIF</SelectItem>
+                <SelectItem value="webp">WebP</SelectItem>
+                <SelectItem value="jpeg">JPEG</SelectItem>
+                <SelectItem value="png">PNG</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <label className="grid gap-1">
             <span className="font-medium">
               <Trans>Quality: {quality}</Trans>

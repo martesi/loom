@@ -1,6 +1,6 @@
 import { getImageMethodID } from './bindings'
 import { expect, test } from './test-fixtures'
-import { asset, openFixtureRepo } from './test-helpers'
+import { asset, chooseSelectOption, openFixtureRepo } from './test-helpers'
 
 test.describe('Inspector commands from the Canvas command palette', () => {
   test('field commands focus Inspector editors and only explicit submit changes data', async ({
@@ -104,9 +104,7 @@ test.describe('Inspector commands from the Canvas command palette', () => {
     await expect(trashDialog).toBeVisible()
     await trashDialog.getByRole('button', { name: 'Move to trash' }).click()
     await page.getByRole('button', { name: /^Filters/ }).click()
-    await page
-      .getByRole('combobox', { name: 'Asset state' })
-      .selectOption('trashed')
+    await chooseSelectOption(page, 'Asset state', 'trashed')
     await expect(asset(page, 'inspect-alpha.png')).toBeVisible()
 
     const inspector = page.locator('aside[aria-label="Inspector"]')
@@ -208,9 +206,7 @@ test.describe('Inspector commands from the Canvas command palette', () => {
     await expect(asset(page, 'inspect-alpha.png')).toHaveCount(0)
 
     await page.getByRole('button', { name: /^Filters/ }).click()
-    await page
-      .getByRole('combobox', { name: 'Asset state' })
-      .selectOption('trashed')
+    await chooseSelectOption(page, 'Asset state', 'trashed')
     await asset(page, 'inspect-alpha.png').click()
     await expect(inspector.getByText('Trashed')).toBeVisible()
     const inspectorRestore = inspector.getByRole('button', {
@@ -219,9 +215,7 @@ test.describe('Inspector commands from the Canvas command palette', () => {
     await expect(inspectorRestore).toBeVisible()
     await expect(inspectorRestore).toBeEnabled()
 
-    await page
-      .getByRole('combobox', { name: 'Asset state' })
-      .selectOption('active')
+    await page.getByRole('button', { name: 'Clear asset state filter' }).click()
     let resolveGetImageStarted: () => void = () => {}
     const getImageStarted = new Promise<void>((resolve) => {
       resolveGetImageStarted = resolve

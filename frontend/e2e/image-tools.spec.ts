@@ -1,5 +1,10 @@
 import { expect, test } from './test-fixtures'
-import { asset, assets, openFixtureRepo } from './test-helpers'
+import {
+  asset,
+  assets,
+  chooseSelectOption,
+  openFixtureRepo,
+} from './test-helpers'
 
 test('compression plugin creates copies and replaces representations without changing identity', async ({
   page,
@@ -20,7 +25,9 @@ test('compression plugin creates copies and replaces representations without cha
   await expect(dialog).toBeVisible()
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(dialog).toContainText('1 asset selected')
-  await expect(dialog.getByLabel('Compression result')).toHaveValue('copy')
+  await expect(dialog.getByLabel('Compression result')).toContainText(
+    'Create compressed copy'
+  )
   await dialog.getByRole('button', { name: 'Compress', exact: true }).click()
   await expect(dialog.getByRole('status')).toHaveText('1 compressed')
   await expect(assets(page)).toHaveCount(2)
@@ -33,9 +40,9 @@ test('compression plugin creates copies and replaces representations without cha
     .getByRole('button', { name: 'Compress…' })
     .click()
   const replaceDialog = page.getByRole('dialog', { name: 'Compress images' })
-  await replaceDialog.getByLabel('Compression result').selectOption('replace')
-  await expect(replaceDialog.getByLabel('Compression result')).toHaveValue(
-    'replace'
+  await chooseSelectOption(page, 'Compression result', 'Replace original')
+  await expect(replaceDialog.getByLabel('Compression result')).toContainText(
+    'Replace original'
   )
   await replaceDialog
     .getByRole('button', { name: 'Compress', exact: true })

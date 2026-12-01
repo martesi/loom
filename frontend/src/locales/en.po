@@ -684,6 +684,15 @@ msgstr "Choose images or videos to add to this repository"
 msgid "Clear filters"
 msgstr "Clear filters"
 
+msgid "Clear asset state filter"
+msgstr "Clear asset state filter"
+
+msgid "Clear relationship filter"
+msgstr "Clear relationship filter"
+
+msgid "Clear tag filter"
+msgstr "Clear tag filter"
+
 #: src/components/canvas/detail-panel-dialogs.tsx:143
 msgid "Clear prompts"
 msgstr "Clear prompts"

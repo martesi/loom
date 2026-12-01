@@ -1,6 +1,7 @@
 import { access, readdir, writeFile } from 'node:fs/promises'
 import { expect, test } from './test-fixtures'
 import {
+  chooseSelectOption,
   dropAsset,
   enterEdit,
   fixturePath,
@@ -52,15 +53,15 @@ test.describe('Settings', () => {
       .getByRole('button', { name: 'Repository', exact: true })
       .click()
     const mode = dialog.getByLabel('Import files as')
-    await expect(mode).toHaveValue('copy')
-    await mode.selectOption('link')
+    await expect(mode).toContainText('Copy')
+    await chooseSelectOption(page, 'Import files as', 'Link')
     await expect(mode).toBeEnabled()
     await page.reload()
     await page.keyboard.press('ControlOrMeta+,')
     await dialog
       .getByRole('button', { name: 'Repository', exact: true })
       .click()
-    await expect(mode).toHaveValue('link')
+    await expect(mode).toContainText('Link')
   })
 
   test('persists appearance and density preferences after reload', async ({
