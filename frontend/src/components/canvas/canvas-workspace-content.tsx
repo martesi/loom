@@ -136,6 +136,7 @@ export function CanvasWorkspaceContent(props: Props) {
     repoOpenRequest,
     navigatorModeRequest,
     paletteAssets,
+    setPaletteAssetMode,
     paletteAssetsLoading,
     paletteAssetsError,
     setPaletteAssetRequest,
@@ -473,6 +474,8 @@ export function CanvasWorkspaceContent(props: Props) {
         paletteInitialQuery={paletteInitialQuery}
         recentActionIds={recentActionIds}
         paletteAssets={paletteAssets}
+        setPaletteAssetMode={setPaletteAssetMode}
+        refresh={refresh}
         paletteAssetsLoading={paletteAssetsLoading}
         paletteAssetsError={paletteAssetsError}
         retryPaletteAssets={() =>
