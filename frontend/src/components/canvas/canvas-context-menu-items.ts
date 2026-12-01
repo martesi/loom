@@ -69,6 +69,7 @@ export function createCanvasMenuItems({
     image.archived
       ? menuAction('unarchive-selection', 'archive')
       : menuAction('archive-selection', 'archive'),
+    menuAction('trash-canvas-selection', 'trash', t`Move to trash`, true),
     showCommands,
   ]
 }

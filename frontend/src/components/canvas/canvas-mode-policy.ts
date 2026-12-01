@@ -65,6 +65,7 @@ const actionCapabilities: Readonly<Record<string, CanvasCapability>> = {
   'align-horizontal': 'geometry',
   'align-vertical': 'geometry',
   'trash-selection': 'lifecycle',
+  'trash-canvas-selection': 'lifecycle',
   'archive-selection': 'metadata',
   'unarchive-selection': 'metadata',
   'find-in-assets': 'navigate',
