@@ -196,49 +196,57 @@ export function useCanvasActionSystem({
         camera &&
         (camera.version() !== cameraRevision ||
           context.owner.isActive?.() === false)
-      )
+      ) {
+        if (cameraRevision !== undefined)
+          camera.releaseReservation(cameraRevision)
         return
-      void executeAction(currentAction).then(() => {
-        if (!isLifecycleAction)
-          setRecentActionIds((ids) =>
-            [
-              currentAction.id,
-              ...ids.filter((id) => id !== currentAction.id),
-            ].slice(0, 6)
-          )
-        if (isLifecycleAction && !trashIds && !purgeIds)
-          pendingRecentAction.current = null
-        requestAnimationFrame(() => {
-          if (
-            currentAction.id.includes('assets') ||
-            currentAction.id === 'show-folders' ||
-            currentAction.id === 'show-all-assets' ||
-            currentAction.id === 'focus-asset-search' ||
-            currentAction.id === 'find-in-assets' ||
-            currentAction.id === 'locate-selection'
-          ) {
-            document
-              .querySelector<HTMLElement>(
-                '[aria-label="Assets"][data-visible="true"] input, [aria-label="Assets"][data-visible="true"] button, [aria-label="Assets"][data-visible="true"] [tabindex="0"]'
-              )
-              ?.focus()
-          } else if (currentAction.id.includes('inspector')) {
-            document
-              .querySelector<HTMLElement>(
-                '[aria-label="Inspector"][data-visible="true"] input, [aria-label="Inspector"][data-visible="true"] button, [aria-label="Inspector"][data-visible="true"] [tabindex="0"]'
-              )
-              ?.focus()
-          } else if (
-            currentAction.id.includes('trash') ||
-            currentAction.id.includes('purge') ||
-            currentAction.id.includes('unplace') ||
-            currentAction.id.includes('archive') ||
-            currentAction.id.includes('create-set')
-          ) {
-            host.current?.focus()
-          }
+      }
+      void executeAction(currentAction)
+        .finally(() => {
+          if (cameraRevision !== undefined)
+            camera?.releaseReservation(cameraRevision)
         })
-      }, report)
+        .then(() => {
+          if (!isLifecycleAction)
+            setRecentActionIds((ids) =>
+              [
+                currentAction.id,
+                ...ids.filter((id) => id !== currentAction.id),
+              ].slice(0, 6)
+            )
+          if (isLifecycleAction && !trashIds && !purgeIds)
+            pendingRecentAction.current = null
+          requestAnimationFrame(() => {
+            if (
+              currentAction.id.includes('assets') ||
+              currentAction.id === 'show-folders' ||
+              currentAction.id === 'show-all-assets' ||
+              currentAction.id === 'focus-asset-search' ||
+              currentAction.id === 'find-in-assets' ||
+              currentAction.id === 'locate-selection'
+            ) {
+              document
+                .querySelector<HTMLElement>(
+                  '[aria-label="Assets"][data-visible="true"] input, [aria-label="Assets"][data-visible="true"] button, [aria-label="Assets"][data-visible="true"] [tabindex="0"]'
+                )
+                ?.focus()
+            } else if (currentAction.id.includes('inspector')) {
+              document
+                .querySelector<HTMLElement>(
+                  '[aria-label="Inspector"][data-visible="true"] input, [aria-label="Inspector"][data-visible="true"] button, [aria-label="Inspector"][data-visible="true"] [tabindex="0"]'
+                )
+                ?.focus()
+            } else if (
+              currentAction.id.includes('trash') ||
+              currentAction.id.includes('purge') ||
+              currentAction.id.includes('unplace') ||
+              currentAction.id.includes('archive') ||
+              currentAction.id.includes('create-set')
+            ) {
+              host.current?.focus()
+            }
+          })
+        }, report)
     })
   }
 
@@ -248,14 +256,27 @@ export function useCanvasActionSystem({
     const cameraRevision = camera?.reserve()
     setPaletteOpen(false)
     requestAnimationFrame(() => {
-      if (paletteIntent.current.revision !== revision) return
+      if (paletteIntent.current.revision !== revision) {
+        if (cameraRevision !== undefined)
+          camera?.releaseReservation(cameraRevision)
+        return
+      }
       if (
         camera &&
         (camera.version() !== cameraRevision ||
           context.owner.isActive?.() === false)
-      )
+      ) {
+        if (cameraRevision !== undefined)
+          camera.releaseReservation(cameraRevision)
         return
-      void context.go(asset.id).catch(report)
+      }
+      void context
+        .go(asset.id)
+        .finally(() => {
+          if (cameraRevision !== undefined)
+            camera?.releaseReservation(cameraRevision)
+        })
+        .catch(report)
     })
   }
 

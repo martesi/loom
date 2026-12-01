@@ -156,21 +156,29 @@ function Canvas({ repo }: { repo: RepoInfo }) {
     console.error('canvas camera failed', error)
     setError(error instanceof Error ? error.message : String(error))
   })
-  const { report, reload, reloadForData, run, assetSelectionKey, initialMode } =
-    useCanvasRepository({
-      repoPath: repo.path,
-      executor: boardOwner,
-      flow,
-      camera: camera.camera,
-      host,
-      updateZoomCompensation,
-      selection,
-      refresh,
-      setRefresh,
-      setError,
-      setReady,
-      setAssetSelectionRecords,
-    })
+  const {
+    report,
+    reload,
+    reloadForData,
+    run,
+    assetSelectionKey,
+    initialMode,
+    mediaReady,
+    finishStartup,
+  } = useCanvasRepository({
+    repoPath: repo.path,
+    executor: boardOwner,
+    flow,
+    camera: camera.camera,
+    host,
+    updateZoomCompensation,
+    selection,
+    refresh,
+    setRefresh,
+    setError,
+    setReady,
+    setAssetSelectionRecords,
+  })
   const selectAssets = useCallback((ids: number[]) => {
     setExpanded(null)
     setSelection({ surface: 'assets', ids, edges: [], group: null })
@@ -201,6 +209,7 @@ function Canvas({ repo }: { repo: RepoInfo }) {
     flow,
     camera,
     initialMode,
+    mediaReady,
     repoPath: repo.path,
     cancelPointerGesture: () => {
       workspaceState.relation.current = null
@@ -209,6 +218,16 @@ function Canvas({ repo }: { repo: RepoInfo }) {
       modifiedMarquee.current.active = false
     },
   })
+  useEffect(() => {
+    if (accepted && initialMode && boardModel.mode === initialMode)
+      finishStartup(boardModel.displayNodes)
+  }, [
+    accepted,
+    initialMode,
+    boardModel.mode,
+    boardModel.displayNodes,
+    finishStartup,
+  ])
   const { selectedIdsList } = boardModel
   const submitInspectorField = useInspectorFieldSubmission({
     repoPath: repo.path,
@@ -285,6 +304,8 @@ function Canvas({ repo }: { repo: RepoInfo }) {
         run,
         assetSelectionKey,
         initialMode,
+        mediaReady,
+        finishStartup,
       }}
       assetOperations={assetOperations}
       selectAssets={selectAssets}

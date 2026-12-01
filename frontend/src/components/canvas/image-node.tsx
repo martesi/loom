@@ -25,7 +25,7 @@ export interface ImageNodeData {
 }
 
 export const ImageNode = memo(
-  function ImageNode({ data, selected, width, height }: NodeProps) {
+  function ImageNode({ id, data, selected, width, height }: NodeProps) {
     const {
       fileName,
       thumbUrl,
@@ -35,6 +35,24 @@ export const ImageNode = memo(
       onResizeStart,
       onResizeEnd,
     } = data as unknown as ImageNodeData
+    const inViewport = useStore((state) => {
+      const node = state.nodeLookup.get(id)
+      if (!node) return false
+      const [x, y, zoom] = state.transform
+      const left = node.internals.positionAbsolute.x * zoom + x
+      const top = node.internals.positionAbsolute.y * zoom + y
+      const nodeWidth = node.measured.width ?? node.width ?? 0
+      const nodeHeight = node.measured.height ?? node.height ?? 0
+      return (
+        nodeWidth > 0 &&
+        nodeHeight > 0 &&
+        left < state.width &&
+        top < state.height &&
+        left + nodeWidth * zoom > 0 &&
+        top + nodeHeight * zoom > 0
+      )
+    })
+    const mediaReady = data.mediaReady !== false && inViewport
     const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null)
     const [naturalSize, setNaturalSize] = useState<{
       w: number
@@ -67,16 +85,17 @@ export const ImageNode = memo(
       tier: 640 | 1280 | 2048 | null
     } | null>(null)
     useEffect(() => {
+      if (!mediaReady) return
       const timer = window.setTimeout(
         () => setSettledTier({ key: previewKey, tier: calculatedTier }),
         120
       )
       return () => window.clearTimeout(timer)
-    }, [calculatedTier, previewKey])
+    }, [calculatedTier, previewKey, mediaReady])
     const requestTier =
       settledTier?.key === previewKey ? settledTier.tier : null
     const previewSrc =
-      !missing && previewUrl && requestTier
+      mediaReady && !missing && previewUrl && requestTier
         ? previewRequestUrl(previewUrl, requestTier)
         : null
     const [previewStatus, setPreviewStatus] = useState<{
@@ -126,7 +145,9 @@ export const ImageNode = memo(
       return () => window.clearTimeout(timer)
     }, [missing, previewKey, previewSrc, retryFailures])
     const loadedPreviewSrc =
-      !missing && requestTier ? assetPreviewStatus?.loadedSrc : null
+      mediaReady && !missing && requestTier
+        ? assetPreviewStatus?.loadedSrc
+        : null
     const pendingPreviewSrc =
       previewSrc &&
       requestStatus?.loadedBase !== previewSrc &&
@@ -182,7 +203,7 @@ export const ImageNode = memo(
           }
         />
         <div className={cn('relative flex-1 min-h-0', missing && 'grayscale')}>
-          {thumbUrl && failedThumbUrl !== thumbUrl ? (
+          {mediaReady && thumbUrl && failedThumbUrl !== thumbUrl ? (
             <img
               src={thumbUrl}
               alt=""

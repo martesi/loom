@@ -9,7 +9,7 @@ interface CameraClock {
 interface CameraDependencies {
   read(): Viewport
   /** Apply immediately, without a library-owned animation. */
-  apply(viewport: Viewport): void
+  apply(viewport: Viewport): unknown
   persist(viewport: Viewport): Promise<void>
   report(error: unknown): void
   clock: CameraClock
@@ -26,6 +26,58 @@ export function createCanvasCamera(deps: CameraDependencies) {
   let failed = false
   let visible = deps.read()
   let drainWaiters: Array<() => void> = []
+  let active: number | null = null
+  let intentError: { revision: number; error: unknown } | null = null
+  const recoveryWaiters = new Set<() => void>()
+
+  function notifyRecovery() {
+    for (const notify of recoveryWaiters) notify()
+  }
+
+  function begin(intent: number) {
+    active = intent
+    notifyRecovery()
+  }
+  function complete(
+    intent: number,
+    error: { error: unknown } | null = null,
+    valid = false
+  ) {
+    if (active !== intent) return
+    if (error) intentError = { revision: intent, error: error.error }
+    else if (valid && intentError && intent > intentError.revision)
+      intentError = null
+    active = null
+    notifyRecovery()
+  }
+  function observeStartup(
+    onReady: () => void,
+    onFailure: (error: unknown) => void,
+    signal: AbortSignal
+  ) {
+    let failedRevision = -1
+    const check = () => {
+      if (signal.aborted || disposed) {
+        recoveryWaiters.delete(check)
+        signal.removeEventListener('abort', check)
+        return
+      }
+      if (intentError && intentError.revision !== failedRevision) {
+        failedRevision = intentError.revision
+        onFailure(intentError.error)
+      }
+      if (active !== null || intentError) return
+      recoveryWaiters.delete(check)
+      signal.removeEventListener('abort', check)
+      onReady()
+    }
+    recoveryWaiters.add(check)
+    signal.addEventListener('abort', check, { once: true })
+    check()
+  }
+  function apply(viewport: Viewport) {
+    return new Promise<unknown>((resolve) => resolve(deps.apply(viewport)))
+  }
 
   function resolveDrains() {
     if (saving || (!failed && pending)) return
@@ -59,6 +111,7 @@ export function createCanvasCamera(deps: CameraDependencies) {
   }
 
   function interrupt() {
+    active = null
     revision++
     // A queued write is no longer authoritative once a new intent arrives.
     // An in-flight write cannot be recalled; flush serializes any later write
@@ -71,23 +124,42 @@ export function createCanvasCamera(deps: CameraDependencies) {
     return revision
   }
 
-  async function move(
+  function move(
     resolveTarget: () => Promise<Viewport>,
     duration = 0
   ): Promise<boolean> {
-    if (disposed) return false
+    if (disposed) return Promise.resolve(false)
     const intent = interrupt()
+    begin(intent)
+    return moveIntent(intent, resolveTarget, duration).then(
+      (result) => {
+        complete(intent, null, result)
+        return result
+      },
+      (error) => {
+        complete(intent, { error })
+        throw error
+      }
+    )
+  }
+  async function moveIntent(
+    intent: number,
+    resolveTarget: () => Promise<Viewport>,
+    duration: number
+  ): Promise<boolean> {
     const target = await resolveTarget()
     if (disposed || intent !== revision) return false
     const start = visible
     if (duration <= 0) {
       visible = target
-      deps.apply(target)
+      await apply(target)
+      if (disposed || intent !== revision) return false
       save(target)
       return true
     }
     const started = deps.clock.now()
-    return new Promise<boolean>((resolve) => {
+    const applications: Promise<{ error: unknown } | null>[] = []
+    return new Promise<boolean>((resolve, reject) => {
       finishAnimation = resolve
       function tick(time: number) {
         if (disposed || intent !== revision) {
@@ -102,12 +174,28 @@ export function createCanvasCamera(deps: CameraDependencies) {
           zoom: start.zoom + (target.zoom - start.zoom) * eased,
         }
         visible = viewport
-        deps.apply(viewport)
+        applications.push(
+          apply(viewport).then(
+            () => null,
+            (error) => ({ error })
+          )
+        )
         if (progress === 1) {
           frame = null
           finishAnimation = null
-          save(viewport)
-          resolve(true)
+          void Promise.all(applications).then((errors) => {
+            const error = errors.find((item) => item !== null)
+            if (error) {
+              reject(error.error)
+              return
+            }
+            if (disposed || intent !== revision) {
+              resolve(false)
+              return
+            }
+            save(viewport)
+            resolve(true)
+          })
         } else frame = deps.clock.request(tick)
       }
       frame = deps.clock.request(tick)
@@ -117,7 +205,7 @@ export function createCanvasCamera(deps: CameraDependencies) {
   function updateGesture(intent: number, viewport: Viewport) {
     if (disposed) return false
     if (intent !== revision) {
-      deps.apply(visible)
+      void apply(visible).catch(deps.report)
       return false
     }
     visible = viewport
@@ -130,8 +218,14 @@ export function createCanvasCamera(deps: CameraDependencies) {
       disposed = false
     },
     version: () => revision,
+    observeStartup,
     reserve() {
-      return interrupt()
+      const intent = interrupt()
+      begin(intent)
+      return intent
+    },
+    releaseReservation(intent: number) {
+      complete(intent)
     },
     drain() {
       if (!saving && (!pending || failed)) return Promise.resolve()
@@ -139,34 +233,48 @@ export function createCanvasCamera(deps: CameraDependencies) {
         drainWaiters.push(resolve)
       })
     },
-    restore(viewport: Viewport) {
+    async restore(viewport: Viewport) {
       if (disposed) return
-      interrupt()
+      const intent = interrupt()
+      begin(intent)
       visible = viewport
-      deps.apply(viewport)
+      await apply(viewport).then(
+        () => complete(intent, null, true),
+        (error) => {
+          complete(intent, { error })
+          throw error
+        }
+      )
     },
     beginGesture() {
-      return interrupt()
+      const intent = interrupt()
+      begin(intent)
+      return intent
     },
     updateGesture,
     endGesture(intent: number, viewport: Viewport) {
       if (!updateGesture(intent, viewport)) return
       save(viewport)
+      complete(intent, null, true)
     },
     /** User input supersedes an animation and persists the visible camera. */
     accept(viewport: Viewport) {
       if (disposed) return
-      interrupt()
+      const intent = interrupt()
       visible = viewport
       save(viewport)
+      if (intentError && intent > intentError.revision) intentError = null
+      notifyRecovery()
     },
     dispose() {
       disposed = true
+      active = null
       revision++
       if (frame !== null) deps.clock.cancel(frame)
       frame = null
       finishAnimation?.(false)
       finishAnimation = null
+      notifyRecovery()
     },
   }
 }

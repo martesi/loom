@@ -46,6 +46,7 @@ interface Props {
   flow?: CanvasProjectionViewport
   camera?: ReturnType<typeof useCanvasCamera>
   initialMode?: 'view' | 'edit' | null
+  mediaReady?: boolean
   repoPath?: string
   cancelPointerGesture?: () => void
 }
@@ -66,6 +67,7 @@ export function useCanvasBoardModel({
   flow,
   camera,
   initialMode,
+  mediaReady = true,
   repoPath,
   cancelPointerGesture,
 }: Props) {
@@ -274,6 +276,7 @@ export function useCanvasBoardModel({
       if (
         previous &&
         previousSource?.data === node.data &&
+        previous.data.mediaReady === mediaReady &&
         (previous.data.canResize !== false) === (projection.mode !== 'view') &&
         previous.position === node.position &&
         previous.measured === node.measured &&
@@ -285,10 +288,11 @@ export function useCanvasBoardModel({
         previous.zIndex === zIndex
       )
         return previous
-      const data =
-        projection.mode === 'view'
-          ? { ...node.data, canResize: false }
-          : node.data
+      const data = {
+        ...node.data,
+        mediaReady,
+        ...(projection.mode === 'view' ? { canResize: false } : {}),
+      }
       return { ...node, data, selected, className, zIndex }
     })
     previousDisplayNodes.current = new Map(
@@ -296,7 +300,14 @@ export function useCanvasBoardModel({
     )
     previousSourceNodes.current = new Map(nodes.map((node) => [node.id, node]))
     return mapped
-  }, [nodes, isCanvasNodeSelected, target, hoveredNodeId, projection.mode])
+  }, [
+    nodes,
+    isCanvasNodeSelected,
+    target,
+    hoveredNodeId,
+    projection.mode,
+    mediaReady,
+  ])
   const displayEdges: Edge[] = useMemo(
     () =>
       edges.map((edge) => {

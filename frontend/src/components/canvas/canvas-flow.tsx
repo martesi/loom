@@ -98,7 +98,6 @@ export function CanvasFlow(props: Props) {
     displayEdges,
     nodeTypes,
     space,
-    ready,
     inspectorOpen,
     inspectorPinned,
     host,
@@ -280,10 +279,10 @@ export function CanvasFlow(props: Props) {
         onMoveStart={(event) => camera.startGesture(event)}
         onMoveEnd={(event, v) => {
           updateProjectionViewport(v)
-          if (ready) camera.endGesture(event, v)
+          camera.endGesture(event, v)
         }}
         onMove={(event, viewport) => {
-          if (ready) camera.moveGesture(event, viewport)
+          camera.moveGesture(event, viewport)
           // Zoom badges read this once per frame at most; onMove fires
           // per input event during pans.
           pendingZoom.current = viewport.zoom

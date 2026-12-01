@@ -20,17 +20,16 @@ export function useCanvasCamera(
 ) {
   const current = useRef({ flow, report })
   current.current = { flow, report }
-  const gesture = useRef<number | null>(null)
+  const gesture = useRef<{ intent: number; started: number } | null>(null)
   const pendingLayout = useRef<Promise<Node[]> | null>(null)
   const camera = useMemo(
     () =>
       createCanvasCamera({
         read: () => current.current.flow.getViewport(),
-        apply: (viewport) => {
-          void current.current.flow
-            .setViewport(viewport)
-            .catch(current.current.report)
-        },
+        apply: (viewport) =>
+          current.current.flow.setViewport(viewport).then((applied) => {
+            if (!applied) throw new Error('Canvas viewport is not ready')
+          }),
         persist: (viewport) => saveCanvasViewport(repoPath, viewport),
         report: (error) => current.current.report(error),
         clock: {
@@ -82,15 +81,28 @@ export function useCanvasCamera(
     }, duration)
   }
   function startGesture(event: unknown) {
-    if (event) gesture.current = camera.beginGesture()
+    if (event instanceof Event)
+      gesture.current = {
+        intent: camera.beginGesture(),
+        started: event.timeStamp,
+      }
   }
   function moveGesture(event: unknown, viewport: Viewport) {
-    if (event && gesture.current !== null)
-      camera.updateGesture(gesture.current, viewport)
+    if (
+      event instanceof Event &&
+      gesture.current !== null &&
+      event.timeStamp >= gesture.current.started
+    )
+      camera.updateGesture(gesture.current.intent, viewport)
   }
   function endGesture(event: unknown, viewport: Viewport) {
-    if (!event || gesture.current === null) return
-    camera.endGesture(gesture.current, viewport)
+    if (
+      !(event instanceof Event) ||
+      gesture.current === null ||
+      event.timeStamp < gesture.current.started
+    )
+      return
+    camera.endGesture(gesture.current.intent, viewport)
     gesture.current = null
   }
   function trackLayout(layout: Promise<Node[]>) {

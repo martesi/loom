@@ -39,7 +39,11 @@ interface Props {
     alignHorizontal: () => Promise<void>
     alignVertical: () => Promise<void>
     toggleFocusMode: () => void
-    cameraIntent?: { version(): number; reserve(): number }
+    cameraIntent?: {
+      version(): number
+      reserve(): number
+      releaseReservation(intent: number): void
+    }
   }
   selectionActions: {
     selectAssets: (ids: number[]) => void
