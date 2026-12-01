@@ -371,6 +371,7 @@ test.describe('Physical Cards and Studio Palette', () => {
 
     // 2. Dark Theme (Studio Obsidian) contrast assertions
     await page.evaluate(() => {
+      document.documentElement.classList.remove('light')
       document.documentElement.classList.add('dark')
     })
 
