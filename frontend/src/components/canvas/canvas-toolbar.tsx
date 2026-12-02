@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Tooltip } from '../ui/tooltip'
 import type { CanvasInternalMode } from './canvas-mode-policy'
+import { PromptLibraryDialog } from './prompt-library-dialog'
 import { RepoSelect } from './repo-select'
 
 interface Props {
@@ -181,6 +182,7 @@ export function CanvasToolbar({
               >
                 <Trans>Settings…</Trans>
               </button>
+              <PromptLibraryDialog repoPath={repo.path} />
               <button
                 type="button"
                 role="menuitem"

@@ -360,30 +360,6 @@ export const DetailPanel = memo(function DetailPanel({
               </Trans>
             </p>
           )}
-          <DetailPanelFields
-            path={path}
-            image={image}
-            images={images}
-            selection={selection}
-            imageDataLoaded={imageDataLoaded}
-            unavailableCount={unavailableCount}
-            onSubmitField={onSubmitField}
-            onAction={onAction}
-            onError={onError}
-            tagLists={tagLists}
-            tagsReady={tagsReady}
-            tagNames={tagNames}
-            tagError={tagError}
-            setTagError={setTagError}
-            promptValues={promptValues}
-            promptDirty={promptDirty}
-            promptIsCommon={promptIsCommon}
-            promptValue={promptValue}
-            setPromptDraft={setPromptDraft}
-            setPromptConfirmation={setPromptConfirmation}
-            scope={scope}
-            selectionRevision={selectionRevision}
-          />
         </>
       ) : (
         <strong className="text-sm text-ink">
@@ -392,6 +368,32 @@ export const DetailPanel = memo(function DetailPanel({
             other: '# assets selected',
           })}
         </strong>
+      )}
+      {images.length > 0 && (
+        <DetailPanelFields
+          path={path}
+          image={image}
+          images={images}
+          selection={selection}
+          imageDataLoaded={imageDataLoaded}
+          unavailableCount={unavailableCount}
+          onSubmitField={onSubmitField}
+          onAction={onAction}
+          onError={onError}
+          tagLists={tagLists}
+          tagsReady={tagsReady}
+          tagNames={tagNames}
+          tagError={tagError}
+          setTagError={setTagError}
+          promptValues={promptValues}
+          promptDirty={promptDirty}
+          promptIsCommon={promptIsCommon}
+          promptValue={promptValue}
+          setPromptDraft={setPromptDraft}
+          setPromptConfirmation={setPromptConfirmation}
+          scope={scope}
+          selectionRevision={selectionRevision}
+        />
       )}
       {dialogs}
       <DetailPanelRelations

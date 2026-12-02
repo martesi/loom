@@ -24,7 +24,7 @@ interface PromptConfirmation {
 
 interface Props {
   path: string
-  image: ImageInfo
+  image: ImageInfo | null
   images: ImageInfo[]
   selection: Selection
   imageDataLoaded: boolean
@@ -79,45 +79,47 @@ export function DetailPanelFields({
 }: Props) {
   return (
     <>
-      <Section title={<Trans>File</Trans>}>
-        <p className="break-all text-ink-muted">{image.filePath}</p>
-        <form
-          className="flex gap-1.5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const field = event.currentTarget.elements.namedItem(
-              'asset-path'
-            ) as HTMLInputElement
-            void onSubmitField(
-              'move-rename-file',
-              field.value,
-              images.map((current) => current.id),
-              image?.fileName
-            ).catch(onError)
-          }}
-        >
-          <Input
-            name="asset-path"
-            aria-label={t`File path`}
-            defaultValue={image.filePath.slice(path.length + 1)}
-            key={`${image.id}-${image.filePath}`}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            render={<button type="submit" />}
+      {image && (
+        <Section title={<Trans>File</Trans>}>
+          <p className="break-all text-ink-muted">{image.filePath}</p>
+          <form
+            className="flex gap-1.5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const field = event.currentTarget.elements.namedItem(
+                'asset-path'
+              ) as HTMLInputElement
+              void onSubmitField(
+                'move-rename-file',
+                field.value,
+                images.map((current) => current.id),
+                image?.fileName
+              ).catch(onError)
+            }}
           >
-            <Trans>Move or rename</Trans>
+            <Input
+              name="asset-path"
+              aria-label={t`File path`}
+              defaultValue={image.filePath.slice(path.length + 1)}
+              key={`${image.id}-${image.filePath}`}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              render={<button type="submit" />}
+            >
+              <Trans>Move or rename</Trans>
+            </Button>
+          </form>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onAction('show-in-folders')}
+          >
+            <Trans>Show in Folders</Trans>
           </Button>
-        </form>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => onAction('show-in-folders')}
-        >
-          <Trans>Show in Folders</Trans>
-        </Button>
-      </Section>
+        </Section>
+      )}
       {unavailableCount > 0 && (
         <p role="alert" className="text-ink-muted">
           {images.length === 0 ? (
