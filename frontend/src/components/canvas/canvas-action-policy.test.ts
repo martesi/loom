@@ -47,6 +47,7 @@ const expectedCapabilities: Record<
     'toggle-focus-canvas',
     'show-shortcuts',
     'open-settings',
+    'open-prompt-library',
     'open-appearance-settings',
     'show-commands',
     'switch-repository',

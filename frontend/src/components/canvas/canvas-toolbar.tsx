@@ -7,7 +7,6 @@ import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Tooltip } from '../ui/tooltip'
 import type { CanvasInternalMode } from './canvas-mode-policy'
-import { PromptLibraryDialog } from './prompt-library-dialog'
 import { RepoSelect } from './repo-select'
 
 interface Props {
@@ -182,7 +181,17 @@ export function CanvasToolbar({
               >
                 <Trans>Settings…</Trans>
               </button>
-              <PromptLibraryDialog repoPath={repo.path} />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setRepoMenuOpen(false)
+                  executeActionById('open-prompt-library')
+                }}
+                className="rounded px-3 py-2 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <Trans>Prompt library…</Trans>
+              </button>
               <button
                 type="button"
                 role="menuitem"

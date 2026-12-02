@@ -39,6 +39,7 @@ export interface CanvasActionsContext {
   setInspectorPinned: Dispatch<SetStateAction<boolean>>
   toggleFocusMode: () => void
   openSettings: (section?: 'appearance' | 'keyboard') => void
+  setPromptLibraryOpen: Dispatch<SetStateAction<boolean>>
   openPalette: (shortcuts?: boolean, initialQuery?: string) => void
   reload: () => Promise<void>
   setRepoOpenRequest: Dispatch<SetStateAction<number>>

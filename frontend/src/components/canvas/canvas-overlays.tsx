@@ -15,9 +15,12 @@ import { Button } from '../ui/button'
 import type { PaletteAsset } from './command-palette'
 import { CommandPalette } from './command-palette'
 import { LightboxViewer } from './lightbox'
+import { PromptLibraryDialog } from './prompt-library-dialog'
 
 interface Props {
   repoPath: string
+  promptLibraryOpen: boolean
+  setPromptLibraryOpen: Dispatch<SetStateAction<boolean>>
   actionCatalog: CanvasAction[]
   defaultShortcuts: Record<string, string>
   paletteOpen: boolean
@@ -67,6 +70,8 @@ interface Props {
 
 export function CanvasOverlays({
   repoPath,
+  promptLibraryOpen,
+  setPromptLibraryOpen,
   actionCatalog,
   defaultShortcuts,
   paletteOpen,
@@ -112,6 +117,21 @@ export function CanvasOverlays({
 }: Props) {
   return (
     <>
+      <PromptLibraryDialog
+        repoPath={repoPath}
+        open={promptLibraryOpen}
+        onOpenChange={(open) => {
+          setPromptLibraryOpen(open)
+          if (!open)
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLButtonElement>(
+                  '[data-testid="repository-actions"]'
+                )
+                ?.focus()
+            )
+        }}
+      />
       <CommandPalette
         open={paletteOpen}
         shortcutsOnly={shortcutsOnly}

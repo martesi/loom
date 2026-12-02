@@ -115,6 +115,7 @@ export function useCanvasWorkspaceState(selection: Selection) {
   const [settingsSection, setSettingsSection] = useState<
     'appearance' | 'keyboard' | null
   >(null)
+  const [promptLibraryOpen, setPromptLibraryOpen] = useState(false)
   const [shortcutsOnly, setShortcutsOnly] = useState(false)
   const [paletteInitialQuery, setPaletteInitialQuery] = useState('')
   const [recentActionIds, setRecentActionIds] = useState<string[]>([])
@@ -291,6 +292,8 @@ export function useCanvasWorkspaceState(selection: Selection) {
     setPerfHud,
     settingsSection,
     setSettingsSection,
+    promptLibraryOpen,
+    setPromptLibraryOpen,
     shortcutsOnly,
     setShortcutsOnly,
     paletteInitialQuery,

@@ -362,12 +362,21 @@ export const DetailPanel = memo(function DetailPanel({
           )}
         </>
       ) : (
-        <strong className="text-sm text-ink">
-          {plural(selection.ids.length, {
-            one: '# asset selected',
-            other: '# assets selected',
-          })}
-        </strong>
+        <>
+          <strong className="text-sm text-ink">
+            {plural(selection.ids.length, {
+              one: '# asset selected',
+              other: '# assets selected',
+            })}
+          </strong>
+          {unavailableCount > 0 && (
+            <p role="alert" className="text-ink-muted">
+              <Trans>
+                The selected assets are unavailable. Bulk edits are disabled.
+              </Trans>
+            </p>
+          )}
+        </>
       )}
       {images.length > 0 && (
         <DetailPanelFields
@@ -393,6 +402,7 @@ export const DetailPanel = memo(function DetailPanel({
           setPromptConfirmation={setPromptConfirmation}
           scope={scope}
           selectionRevision={selectionRevision}
+          change={change}
         />
       )}
       {dialogs}

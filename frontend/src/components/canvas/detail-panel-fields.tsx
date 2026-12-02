@@ -1,11 +1,12 @@
 import { t } from '@lingui/core/macro'
 import { Plural, Trans } from '@lingui/react/macro'
-import type { Dispatch, SetStateAction } from 'react'
+import { type Dispatch, type SetStateAction, useState } from 'react'
 import type { ImageInfo } from '../../../bindings/loom/internal/service'
 import type { Selection } from '../../lib/selection'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Section } from './detail-panel-section'
+import { PromptLibraryDialog } from './prompt-library-dialog'
 
 interface PromptDraft {
   scope: string
@@ -51,6 +52,7 @@ interface Props {
   setPromptConfirmation: Dispatch<SetStateAction<PromptConfirmation | null>>
   scope: string
   selectionRevision: number
+  change: () => Promise<void>
 }
 
 export function DetailPanelFields({
@@ -76,7 +78,9 @@ export function DetailPanelFields({
   setPromptConfirmation,
   scope,
   selectionRevision,
+  change,
 }: Props) {
+  const [reuseOpen, setReuseOpen] = useState(false)
   return (
     <>
       {image && (
@@ -222,6 +226,16 @@ export function DetailPanelFields({
         )}
       </Section>
       <Section title={<Trans>Prompt</Trans>}>
+        {image?.promptName && (
+          <p className="w-fit rounded bg-primary-soft px-2 py-1 text-ink-muted">
+            {t`Name`}: {image.promptName}
+          </p>
+        )}
+        {image?.promptNegative && (
+          <p className="w-fit whitespace-pre-wrap rounded bg-surface px-2 py-1 text-ink-muted">
+            {t`Negative`}: {image.promptNegative}
+          </p>
+        )}
         <form
           className="grid gap-1.5"
           onSubmit={(event) => {
@@ -299,8 +313,37 @@ export function DetailPanelFields({
           >
             <Trans>Save prompt</Trans>
           </Button>
+          {image && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!imageDataLoaded || unavailableCount > 0}
+              onClick={() => setReuseOpen(true)}
+            >
+              <Trans>Reuse prompt</Trans>
+            </Button>
+          )}
         </form>
       </Section>
+      {image && (
+        <PromptLibraryDialog
+          repoPath={path}
+          open={reuseOpen}
+          onOpenChange={setReuseOpen}
+          attach={{
+            imageId: image.id,
+            isCurrent: () =>
+              imageDataLoaded &&
+              unavailableCount === 0 &&
+              selection.ids.length === 1 &&
+              selection.ids[0] === image.id,
+            onAttached: async () => {
+              setPromptDraft((draft) => (draft?.scope === scope ? null : draft))
+              await change()
+            },
+          }}
+        />
+      )}
     </>
   )
 }
