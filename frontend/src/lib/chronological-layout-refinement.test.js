@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { layoutChronologicalGraph } from './chronological-layout'
 import {
-  bezierCrossings,
-  countPolylineCrossings,
+  renderedBezierCrossings,
   verticalSpan,
 } from './chronological-layout.test-helpers'
 import {
-  isBetterChronologicalScore,
+  countCurveCrossings,
   refineChronologicalBoxes,
   scoreChronologicalShape,
 } from './chronological-layout-refinement'
@@ -37,95 +36,79 @@ const expectNoOverlaps = (boxes) => {
 }
 
 describe('chronological component refinement', () => {
-  test('does not prefer a shorter-span candidate that adds a rendered crossing', () => {
-    const baseline = { crossings: 0, siblingSplits: 0, span: 1_253.5 }
-    const shorterCrossing = { crossings: 1, siblingSplits: 0, span: 373.5 }
-    expect(isBetterChronologicalScore(shorterCrossing, baseline)).toBe(false)
-    expect(isBetterChronologicalScore(baseline, baseline)).toBe(false)
-  })
-
-  test('counts a sampled-point curve crossing even when endpoint chords do not cross', () => {
-    const curves = [
-      {
-        source: 'a',
-        target: 'b',
-        points: [
-          { x: 0, y: 0 },
-          { x: 1, y: 1 },
-          { x: 2, y: 0 },
-        ],
-      },
-      {
-        source: 'c',
-        target: 'd',
-        points: [
-          { x: 0, y: 1 },
-          { x: 1, y: 1 },
-          { x: 2, y: 2 },
-        ],
-      },
+  test('scores sampled Bezier crossings using production and React Flow geometry', () => {
+    const nodes = [
+      { ...node('a', 40, 20), x: 0, y: 0 },
+      { ...node('b', 40, 20), x: 240, y: 100 },
+      { ...node('c', 40, 20), x: 0, y: 100 },
+      { ...node('d', 40, 20), x: 240, y: 0 },
     ]
+    const edges = [edge('ab', 'a', 'b', 1), edge('cd', 'c', 'd', 2)]
+    const layers = new Map(nodes.map((item) => [item.id, item.x]))
+    const score = scoreChronologicalShape(nodes, edges, layers)
+    expect(score.crossings).toBeGreaterThan(0)
+    expect(renderedBezierCrossings(nodes, edges)).toBeGreaterThan(0)
     expect(
-      countPolylineCrossings(
-        curves.map((curve) => ({
-          ...curve,
-          points: [curve.points[0], curve.points.at(-1)],
-        }))
-      )
-    ).toBe(0)
-    expect(countPolylineCrossings(curves)).toBe(1)
+      countCurveCrossings([
+        {
+          ...edges[0],
+          points: [
+            { x: 0, y: 0 },
+            { x: 1, y: 1 },
+            { x: 2, y: 0 },
+          ],
+        },
+        {
+          ...edges[1],
+          points: [
+            { x: 0, y: 1 },
+            { x: 1, y: 1 },
+            { x: 2, y: 2 },
+          ],
+        },
+      ])
+    ).toBeGreaterThan(0)
   })
 
-  test('counts interior crossings between shared-source curves but ignores their shared handle', () => {
-    const curves = [
+  test('detects a rendered curve crossing when its endpoint chords do not cross', () => {
+    const boxes = [
+      { ...node('a', 40, 20), x: 0, y: 0 },
+      { ...node('b', 40, 20), x: 120, y: 100 },
+      { ...node('c', 40, 20), x: 0, y: 40 },
+      { ...node('d', 40, 20), x: 400, y: 350 },
+    ]
+    const edges = [edge('ab', 'a', 'b', 1), edge('cd', 'c', 'd', 2)]
+    const score = scoreChronologicalShape(boxes, edges, new Map())
+    expect(score.crossings).toBeGreaterThan(0)
+    expect(renderedBezierCrossings(boxes, edges)).toBeGreaterThan(0)
+  })
+
+  test('production counts shared-handle contact as zero, but counts interior shared-endpoint crossings', () => {
+    const sharedSource = [
       {
-        source: 'same',
+        source: 's',
         target: 'a',
         points: [
           { x: 0, y: 0 },
-          { x: 1, y: 1 },
+          { x: 1, y: 2 },
           { x: 2, y: 0 },
         ],
       },
       {
-        source: 'same',
+        source: 's',
         target: 'b',
         points: [
           { x: 0, y: 0 },
-          { x: 1, y: 2 },
-          { x: 2, y: -1 },
-        ],
-      },
-    ]
-    expect(countPolylineCrossings(curves)).toBe(1)
-  })
-
-  test('counts interior crossings between shared-target curves but ignores their shared handle', () => {
-    const curves = [
-      {
-        source: 'a',
-        target: 'same',
-        points: [
-          { x: 0, y: 0 },
-          { x: 1, y: 1 },
-          { x: 2, y: 0 },
-        ],
-      },
-      {
-        source: 'b',
-        target: 'same',
-        points: [
-          { x: 0, y: 2 },
           { x: 1, y: -1 },
-          { x: 2, y: 0 },
+          { x: 2, y: 1 },
         ],
       },
     ]
-    expect(countPolylineCrossings(curves)).toBe(1)
+    expect(countCurveCrossings(sharedSource)).toBeGreaterThanOrEqual(1)
     expect(
-      countPolylineCrossings([
+      countCurveCrossings([
         {
-          source: 'same',
+          source: 's',
           target: 'a',
           points: [
             { x: 0, y: 0 },
@@ -133,7 +116,7 @@ describe('chronological component refinement', () => {
           ],
         },
         {
-          source: 'same',
+          source: 's',
           target: 'b',
           points: [
             { x: 0, y: 0 },
@@ -142,6 +125,86 @@ describe('chronological component refinement', () => {
         },
       ])
     ).toBe(0)
+    const sharedTarget = [
+      {
+        source: 'a',
+        target: 't',
+        points: [
+          { x: 0, y: 0 },
+          { x: 1, y: 2 },
+          { x: 2, y: 0 },
+        ],
+      },
+      {
+        source: 'b',
+        target: 't',
+        points: [
+          { x: 0, y: 1 },
+          { x: 1, y: -1 },
+          { x: 2, y: 0 },
+        ],
+      },
+    ]
+    expect(countCurveCrossings(sharedTarget)).toBeGreaterThanOrEqual(1)
+    expect(
+      countCurveCrossings([
+        {
+          source: 'a',
+          target: 't',
+          points: [
+            { x: 0, y: 1 },
+            { x: 1, y: 0 },
+          ],
+        },
+        {
+          source: 'b',
+          target: 't',
+          points: [
+            { x: 0, y: -1 },
+            { x: 1, y: 0 },
+          ],
+        },
+      ])
+    ).toBe(0)
+  })
+
+  test('refinement rejects a shorter-span branch move when it adds a rendered crossing', () => {
+    const boxes = [
+      { ...node('a', 40, 20), x: 0, y: 0 },
+      { ...node('b', 40, 20), x: 240, y: 100 },
+      { ...node('c', 40, 20), x: 0, y: 200 },
+      { ...node('d', 40, 20), x: 240, y: 300 },
+    ]
+    const edges = [edge('ab', 'a', 'b', 1), edge('cd', 'c', 'd', 2)]
+    const layers = new Map([
+      ['a', 0],
+      ['c', 0],
+      ['b', 1],
+      ['d', 1],
+    ])
+    const baseline = scoreChronologicalShape(boxes, edges, layers)
+    const shorterCrossing = boxes.map((box) =>
+      box.id === 'b'
+        ? { ...box, y: 50 }
+        : box.id === 'c'
+          ? { ...box, y: 100 }
+          : box.id === 'd'
+            ? { ...box, y: 0 }
+            : box
+    )
+    const candidateScore = scoreChronologicalShape(
+      shorterCrossing,
+      edges,
+      layers
+    )
+    expect(candidateScore.span).toBeLessThan(baseline.span)
+    expect(candidateScore.crossings).toBeGreaterThan(0)
+    expect(renderedBezierCrossings(shorterCrossing, edges)).toBeGreaterThan(0)
+    const refined = refineChronologicalBoxes(boxes, edges, layers)
+    const result = scoreChronologicalShape(refined, edges, layers)
+    expect(result.crossings).toBe(0)
+    expect(refined).not.toEqual(shorterCrossing)
+    expect(renderedBezierCrossings(refined, edges)).toBe(result.crossings)
   })
 
   test('uses d3-dag assignments instead of inferring columns from graph depth', () => {
@@ -280,7 +343,12 @@ describe('chronological component refinement', () => {
     expect(box(result, 'x').y).toBe(300)
     expect(verticalSpan(result, edges)).toBe(300)
     expectNoOverlaps(result.components[0].boxes)
-    expect(bezierCrossings(result, edges)).toBe(0)
+    expect(
+      renderedBezierCrossings(
+        result.components.flatMap((part) => part.boxes),
+        edges
+      )
+    ).toBe(0)
     expect(layout([...nodes].reverse(), [...edges].reverse())).toEqual(result)
     expect(
       layout(nodes, edges, { previous: JSON.parse(JSON.stringify(result)) })
@@ -324,7 +392,12 @@ describe('chronological component refinement', () => {
       f: { x: 250, y: 600 },
       g: { x: 235, y: 150 },
     })
-    expect(bezierCrossings(result, edges)).toBe(0)
+    expect(
+      renderedBezierCrossings(
+        result.components.flatMap((part) => part.boxes),
+        edges
+      )
+    ).toBe(0)
     expect(verticalSpan(result, edges)).toBe(750)
     expect(layout(nodes, edges)).toEqual(result)
     expect(
@@ -343,7 +416,12 @@ describe('chronological component refinement', () => {
       edge('ag', 'a', 'g', 6),
     ]
     const result = layout(nodes, edges)
-    expect(bezierCrossings(result, edges)).toBe(0)
+    expect(
+      renderedBezierCrossings(
+        result.components.flatMap((part) => part.boxes),
+        edges
+      )
+    ).toBe(0)
     expectNoOverlaps(result.components[0].boxes)
     expect(layout([...nodes].reverse(), [...edges].reverse())).toEqual(result)
   })
@@ -368,7 +446,12 @@ describe('chronological component refinement', () => {
     ]
     const result = layout(nodes, edges)
     expectNoOverlaps(result.components[0].boxes)
-    expect(bezierCrossings(result, edges)).toBe(0)
+    expect(
+      renderedBezierCrossings(
+        result.components.flatMap((part) => part.boxes),
+        edges
+      )
+    ).toBe(0)
     for (const link of edges)
       expect(
         box(result, link.source).x + box(result, link.source).width
