@@ -1,7 +1,6 @@
 import { t } from '@lingui/core/macro'
 import {
   type CanvasAction,
-  type FuzzyMatch,
   fuzzyMatch,
   type searchActions,
 } from '../../lib/action-catalog'
@@ -10,7 +9,7 @@ import { ShortcutKeys } from '../ui/tooltip'
 import type { PaletteAsset } from './command-palette'
 
 type CommandResult = ReturnType<typeof searchActions>[number]
-type AssetResult = { asset: PaletteAsset; match: FuzzyMatch }
+type AssetResult = { asset: PaletteAsset }
 
 interface Props {
   listId: string
@@ -107,17 +106,17 @@ export function CommandPaletteResults({
           >
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium text-ink">
-                {highlight(asset.fileName, search)}
+                {asset.fileName}
               </span>
               <span className="block truncate text-xs text-ink-muted">
-                {highlight(asset.filePath, search)}
+                {asset.filePath}
               </span>
               {asset.tags.length > 0 && (
                 <span className="block truncate text-[10px] text-ink-subtle">
                   {asset.tags.map((tag, tagIndex) => (
                     <span key={tag}>
                       {tagIndex > 0 ? ' · ' : ''}
-                      {highlight(tag, search)}
+                      {tag}
                     </span>
                   ))}
                 </span>
