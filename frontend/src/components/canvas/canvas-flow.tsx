@@ -88,6 +88,12 @@ interface Props {
 
 export function CanvasFlow(props: Props) {
   const keyboardContextMenu = useRef(false)
+  function nodeIdAtPoint(x: number, y: number) {
+    return document
+      .elementsFromPoint(x, y)
+      .map((element) => element.closest<HTMLElement>('.react-flow__node'))
+      .find((node) => node !== null)?.dataset.id
+  }
   const {
     camera,
     owner,
@@ -298,6 +304,16 @@ export function CanvasFlow(props: Props) {
         }}
         onPaneContextMenu={(event) => {
           event.preventDefault()
+          const nodeId = nodeIdAtPoint(event.clientX, event.clientY)
+          if (nodeId) {
+            setMenu({
+              kind: selectedCanvasNodeIds.length > 1 ? 'selection' : 'node',
+              x: event.clientX,
+              y: event.clientY,
+              nodeId,
+            })
+            return
+          }
           setMenu({ kind: 'pane', x: event.clientX, y: event.clientY })
         }}
         onEdgeContextMenu={(event, edge) => {
@@ -328,6 +344,7 @@ export function CanvasFlow(props: Props) {
               kind: 'selection',
               x: event.clientX,
               y: event.clientY,
+              nodeId: node.id,
             })
             return
           }
@@ -351,6 +368,7 @@ export function CanvasFlow(props: Props) {
             kind: 'selection',
             x: event.clientX,
             y: event.clientY,
+            nodeId: nodeIdAtPoint(event.clientX, event.clientY),
           })
         }}
       >

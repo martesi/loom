@@ -129,6 +129,15 @@ const fixtureRepos = [
     files: ['context-alpha.png', 'context-beta.png'],
   },
   {
+    name: 'canvas-trash-target-fixtures',
+    files: [
+      'context-alpha.png',
+      'context-beta.png',
+      'context-gamma.png',
+      'context-delta.png',
+    ],
+  },
+  {
     name: 'partial-set-fixtures',
     files: ['partial-alpha.png', 'partial-beta.png'],
   },
