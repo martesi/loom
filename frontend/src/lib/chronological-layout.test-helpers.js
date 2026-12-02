@@ -1,9 +1,14 @@
 import { getBezierPath } from '@xyflow/react'
 
-const SAMPLES = 1024
+const DEFAULT_TOLERANCE = 1e-4
+const MAX_STEPS = 1_000_000
 
-/** Independent geometry oracle: sample the SVG cubic returned by React Flow. */
-export function renderedBezierCrossings(boxes, edges) {
+/** Independent curve oracle using recursive De Casteljau subdivision. */
+export function renderedBezierCrossings(
+  boxes,
+  edges,
+  tolerance = DEFAULT_TOLERANCE
+) {
   const byId = new Map(boxes.map((box) => [box.id, box]))
   const curves = edges.flatMap((edge) => {
     const source = byId.get(edge.source)
@@ -17,31 +22,15 @@ export function renderedBezierCrossings(boxes, edges) {
       targetY: target.y + target.height / 2,
       targetPosition: 'left',
     })
-    const match = path.match(
-      /M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*C\s*(-?[\d.]+)[ ,]+(-?[\d.]+)[ ,]+(-?[\d.]+)[ ,]+(-?[\d.]+)[ ,]+(-?[\d.]+)[ ,]+(-?[\d.]+)/
-    )
-    if (!match) throw new Error(`Unexpected React Flow Bezier path: ${path}`)
-    const [, ...values] = match.map(Number)
-    const [x1, y1, x2, y2, x3, y3, x4, y4] = values
     return [
       {
         ...edge,
-        points: Array.from({ length: SAMPLES + 1 }, (_, index) => {
-          const t = index / SAMPLES
-          const u = 1 - t
-          return {
-            x:
-              u ** 3 * x1 +
-              3 * u ** 2 * t * x2 +
-              3 * u * t ** 2 * x3 +
-              t ** 3 * x4,
-            y:
-              u ** 3 * y1 +
-              3 * u ** 2 * t * y2 +
-              3 * u * t ** 2 * y3 +
-              t ** 3 * y4,
-          }
-        }),
+        curve: parseCubic(path),
+        sourcePoint: {
+          x: source.x + source.width,
+          y: source.y + source.height / 2,
+        },
+        targetPoint: { x: target.x, y: target.y + target.height / 2 },
       },
     ]
   })
@@ -51,49 +40,102 @@ export function renderedBezierCrossings(boxes, edges) {
     for (let j = i + 1; j < curves.length; j++) {
       const a = curves[i]
       const b = curves[j]
-      const shared = []
-      if (a.source === b.source) shared.push(a.points[0])
-      if (a.target === b.target) shared.push(a.points.at(-1))
-      if (a.source === b.target) shared.push(a.points[0])
-      if (a.target === b.source) shared.push(a.points.at(-1))
-      let intersects = false
-      for (let ai = 0; ai < a.points.length - 1 && !intersects; ai++) {
-        for (let bi = 0; bi < b.points.length - 1 && !intersects; bi++) {
-          const contact = lineIntersection(
-            a.points[ai],
-            a.points[ai + 1],
-            b.points[bi],
-            b.points[bi + 1]
-          )
-          intersects =
-            contact &&
-            !shared.some(
-              (point) =>
-                Math.hypot(point.x - contact.x, point.y - contact.y) < 1e-3
-            )
-        }
-      }
-      if (intersects) count++
+      const shared = sharedEndpoints(a, b)
+      if (cubicPairIntersects(a.curve, b.curve, shared, tolerance)) count++
     }
   }
   return count
 }
 
-function lineIntersection(a, b, c, d) {
-  const rx = b.x - a.x
-  const ry = b.y - a.y
-  const sx = d.x - c.x
-  const sy = d.y - c.y
-  const determinant = rx * sy - ry * sx
-  if (Math.abs(determinant) < 1e-10) return false
-  const qx = c.x - a.x
-  const qy = c.y - a.y
-  const t = (qx * sy - qy * sx) / determinant
-  const u = (qx * ry - qy * rx) / determinant
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1
-    ? { x: a.x + t * rx, y: a.y + t * ry }
-    : false
+function parseCubic(path) {
+  const match = path.match(
+    /^\s*M\s*([-+\d.eE]+)[, ]+([-+\d.eE]+)\s*C\s*([-+\d.eE]+)[, ]+([-+\d.eE]+)[, ]+([-+\d.eE]+)[, ]+([-+\d.eE]+)[, ]+([-+\d.eE]+)[, ]+([-+\d.eE]+)\s*$/i
+  )
+  if (!match) throw new Error(`Unexpected React Flow Bezier path: ${path}`)
+  const values = match.slice(1).map(Number)
+  if (values.some((value) => !Number.isFinite(value)))
+    throw new Error(`Invalid Bezier coordinates: ${path}`)
+  return [
+    { x: values[0], y: values[1] },
+    { x: values[2], y: values[3] },
+    { x: values[4], y: values[5] },
+    { x: values[6], y: values[7] },
+  ]
 }
+
+function sharedEndpoints(a, b) {
+  const shared = []
+  const add = (sameNode, pointA, pointB) => {
+    if (sameNode && close(pointA, pointB, 1e-7)) shared.push(pointA)
+  }
+  add(a.source === b.source, a.sourcePoint, b.sourcePoint)
+  add(a.target === b.target, a.targetPoint, b.targetPoint)
+  add(a.source === b.target, a.sourcePoint, b.targetPoint)
+  add(a.target === b.source, a.targetPoint, b.sourcePoint)
+  return shared
+}
+
+function cubicPairIntersects(first, second, shared, tolerance) {
+  const stack = [[first, second]]
+  let steps = 0
+  while (stack.length) {
+    if (++steps > MAX_STEPS)
+      throw new Error('Bezier intersection oracle exceeded subdivision cap')
+    const [a, b] = stack.pop()
+    const boundsA = controlBounds(a)
+    const boundsB = controlBounds(b)
+    if (!overlap(boundsA, boundsB)) continue
+    if (
+      shared.some(
+        (point) => inside(boundsA, point, 1e-3) && inside(boundsB, point, 1e-3)
+      )
+    )
+      continue
+    if (maxSize(boundsA) <= tolerance && maxSize(boundsB) <= tolerance)
+      return true
+    if (maxSize(boundsA) >= maxSize(boundsB)) {
+      const [left, right] = splitCubic(a)
+      stack.push([right, b], [left, b])
+    } else {
+      const [left, right] = splitCubic(b)
+      stack.push([a, right], [a, left])
+    }
+  }
+  return false
+}
+
+function splitCubic([p0, p1, p2, p3]) {
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  const p01 = mid(p0, p1)
+  const p12 = mid(p1, p2)
+  const p23 = mid(p2, p3)
+  const p012 = mid(p01, p12)
+  const p123 = mid(p12, p23)
+  const p0123 = mid(p012, p123)
+  return [
+    [p0, p01, p012, p0123],
+    [p0123, p123, p23, p3],
+  ]
+}
+
+function controlBounds(curve) {
+  return {
+    minX: Math.min(...curve.map((point) => point.x)),
+    maxX: Math.max(...curve.map((point) => point.x)),
+    minY: Math.min(...curve.map((point) => point.y)),
+    maxY: Math.max(...curve.map((point) => point.y)),
+  }
+}
+
+const overlap = (a, b) =>
+  a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY
+const maxSize = (box) => Math.max(box.maxX - box.minX, box.maxY - box.minY)
+const inside = (box, point, margin) =>
+  box.minX >= point.x - margin &&
+  box.maxX <= point.x + margin &&
+  box.minY >= point.y - margin &&
+  box.maxY <= point.y + margin
+const close = (a, b, epsilon) => Math.hypot(a.x - b.x, a.y - b.y) <= epsilon
 
 export const verticalSpan = (projection, edges) => {
   const byId = new Map(

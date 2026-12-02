@@ -11,6 +11,15 @@ export interface ChronologicalShapeScore {
   span: number
 }
 
+export interface RefinementCandidateEvent {
+  kind: 'layer-swap' | 'boundary-shift'
+  candidate: LayoutBox[]
+  currentScore: ChronologicalShapeScore
+  candidateScore: ChronologicalShapeScore
+  clearance: boolean
+  accepted: boolean
+}
+
 const SAMPLE_STEPS = 64
 const INTERSECTION_EPSILON = 1e-4
 const VERTICAL_GAP = 40
@@ -19,7 +28,8 @@ const VERTICAL_GAP = 40
 export function refineChronologicalBoxes(
   boxes: LayoutBox[],
   edges: LayoutEdge[],
-  layers: ReadonlyMap<string, number>
+  layers: ReadonlyMap<string, number>,
+  onCandidate?: (event: RefinementCandidateEvent) => void
 ) {
   if (boxes.length > 14 || edges.length > 20) return boxes
   const layerBoxes = [...new Set(layers.values())]
@@ -43,9 +53,19 @@ export function refineChronologicalBoxes(
           order,
           current
         )
-        if (!hasClearance(candidate)) continue
+        const clearance = hasClearance(candidate)
+        if (!clearance) continue
         const score = scoreChronologicalShape(candidate, edges, layers)
-        if (!isBetterChronologicalScore(score, best)) continue
+        const accepted = isBetterChronologicalScore(score, best)
+        onCandidate?.({
+          kind: 'layer-swap',
+          candidate,
+          currentScore: best,
+          candidateScore: score,
+          clearance,
+          accepted,
+        })
+        if (!accepted) continue
         current = candidate
         best = score
         layerBlocks.splice(0, layerBlocks.length, ...order)
@@ -75,9 +95,19 @@ export function refineChronologicalBoxes(
         const candidate = current.map((box) =>
           ids.has(box.id) ? { ...box, y: box.y + dy } : box
         )
-        if (!hasClearance(candidate)) continue
+        const clearance = hasClearance(candidate)
+        if (!clearance) continue
         const score = scoreChronologicalShape(candidate, edges, layers)
-        if (!isBetterChronologicalScore(score, best)) continue
+        const accepted = isBetterChronologicalScore(score, best)
+        onCandidate?.({
+          kind: 'boundary-shift',
+          candidate,
+          currentScore: best,
+          candidateScore: score,
+          clearance,
+          accepted,
+        })
+        if (!accepted) continue
         current = candidate
         best = score
       }
