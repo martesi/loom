@@ -7,7 +7,6 @@ import {
   LibraryService,
   TagService,
 } from '../../../bindings/loom/internal/service'
-import type { CanvasAction } from '../../lib/action-catalog'
 import { parseAssetDragPayload } from '../../lib/asset-drag-payload'
 import {
   type AssetLayout,
