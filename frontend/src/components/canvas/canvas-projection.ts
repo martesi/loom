@@ -18,6 +18,7 @@ export interface CanvasProjectionInput {
   geometry: readonly GeometryUpdate[]
   viewport: Viewport
   viewportSize: { width: number; height: number }
+  layoutWidth?: number
   previous?: ChronologicalProjection
 }
 
@@ -36,6 +37,7 @@ export interface CanvasProjectionState {
   viewportSize: { width: number; height: number }
   /** A canvas-space anchor chosen by the consumer, independent of viewport. */
   viewAnchor: XYPosition | null
+  layoutWidth?: number
 }
 
 /**
@@ -46,11 +48,16 @@ export interface CanvasProjectionState {
 export function createCanvasProjection(
   input: CanvasProjectionInput
 ): CanvasProjectionState {
+  const layoutWidth = validLayoutWidth(
+    input.layoutWidth ??
+      sampledLayoutWidth(input.viewportSize.width, input.viewport.zoom)
+  )
   const projection = project(
     input.nodes,
     input.edges,
     input.pairingOrders,
-    input.previous
+    input.previous,
+    layoutWidth
   )
   return {
     mode: 'view',
@@ -66,7 +73,23 @@ export function createCanvasProjection(
     editInitialized: false,
     viewportSize: input.viewportSize,
     viewAnchor: null,
+    layoutWidth,
   }
+}
+
+function sampledLayoutWidth(width: number, zoom: number) {
+  return Number.isFinite(width) &&
+    width > 0 &&
+    Number.isFinite(zoom) &&
+    zoom > 0
+    ? width / zoom
+    : undefined
+}
+
+function validLayoutWidth(width: number | undefined) {
+  return width !== undefined && Number.isFinite(width) && width > 0
+    ? width
+    : undefined
 }
 
 /** Reconcile a fresh graph and exact geometry baseline without moving Edit nodes. */
@@ -81,7 +104,8 @@ export function reconcileCanvasProjection(
     input.nodes,
     input.edges,
     input.pairingOrders,
-    state.projection
+    state.projection,
+    state.layoutWidth
   )
   const nextViewNodes = viewNodes(input.nodes, projection)
   let editNodes = state.editNodes
@@ -273,12 +297,14 @@ function project(
   nodes: readonly Node[],
   edges: readonly Edge[],
   orders: ReadonlyMap<string, number>,
-  previous?: ChronologicalProjection
+  previous?: ChronologicalProjection,
+  layoutWidth?: number
 ) {
   return layoutChronologicalGraph({
     nodes: nodes.map(nodeSize),
     previous,
     edges: chronologicalEdges(edges, orders),
+    layoutWidth,
   })
 }
 

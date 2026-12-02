@@ -21,6 +21,7 @@ interface Props {
   repoPath: string
   promptLibraryOpen: boolean
   setPromptLibraryOpen: Dispatch<SetStateAction<boolean>>
+  refresh: number
   actionCatalog: CanvasAction[]
   defaultShortcuts: Record<string, string>
   paletteOpen: boolean
@@ -28,6 +29,7 @@ interface Props {
   paletteInitialQuery: string
   recentActionIds: string[]
   paletteAssets: PaletteAsset[]
+  setPaletteAssetMode: (active: boolean) => void
   paletteAssetsLoading: boolean
   paletteAssetsError: boolean
   retryPaletteAssets: () => void
@@ -72,6 +74,7 @@ export function CanvasOverlays({
   repoPath,
   promptLibraryOpen,
   setPromptLibraryOpen,
+  refresh,
   actionCatalog,
   defaultShortcuts,
   paletteOpen,
@@ -79,6 +82,7 @@ export function CanvasOverlays({
   paletteInitialQuery,
   recentActionIds,
   paletteAssets,
+  setPaletteAssetMode,
   paletteAssetsLoading,
   paletteAssetsError,
   retryPaletteAssets,
@@ -139,6 +143,9 @@ export function CanvasOverlays({
         actions={actionCatalog}
         recentActionIds={recentActionIds}
         assets={paletteAssets}
+        onAssetModeChange={setPaletteAssetMode}
+        repoPath={repoPath}
+        refresh={refresh}
         assetsLoading={paletteAssetsLoading}
         assetsError={paletteAssetsError}
         onRetryAssets={retryPaletteAssets}

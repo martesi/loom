@@ -89,6 +89,7 @@ const actionCapabilities: Readonly<Record<string, CanvasCapability>> = {
 }
 
 export function allowsCanvasAction(mode: CanvasInternalMode, id: string) {
+  if (mode === 'view' && id === 'auto-arrange-active') return true
   const capability = canvasActionCapability(id)
   return capability
     ? allowsCanvasCapability(mode, capability)

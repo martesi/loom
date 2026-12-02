@@ -1,8 +1,8 @@
 import { t } from '@lingui/core/macro'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { LibraryService } from '../../../bindings/loom/internal/service'
 import type { CanvasAction } from '../../lib/action-catalog'
+import { clearAssetSearch, loadAssetSearch } from '../../lib/asset-search'
 import { sameSelection } from '../../lib/selection'
 import {
   readShortcutOverrides,
@@ -30,6 +30,8 @@ interface Props {
   purgeIds: number[] | null
   host: MutableRefObject<HTMLDivElement | null>
   paletteAssetRequest: number
+  paletteAssetMode?: boolean
+  refresh?: number
   setPaletteAssets: Dispatch<SetStateAction<PaletteAsset[]>>
   setPaletteAssetsLoading: Dispatch<SetStateAction<boolean>>
   setPaletteAssetsError: Dispatch<SetStateAction<boolean>>
@@ -46,6 +48,8 @@ export function useCanvasActionSystem({
   purgeIds,
   host,
   paletteAssetRequest,
+  paletteAssetMode = false,
+  refresh = 0,
   setPaletteAssets,
   setPaletteAssetsLoading,
   setPaletteAssetsError,
@@ -54,6 +58,7 @@ export function useCanvasActionSystem({
     readShortcutOverrides
   )
   const paletteIntent = useRef({ selection: context.selection, revision: 0 })
+  useEffect(() => () => clearAssetSearch(context.repoPath), [context.repoPath])
   if (!sameSelection(paletteIntent.current.selection, context.selection)) {
     paletteIntent.current.selection = context.selection
     paletteIntent.current.revision++
@@ -284,7 +289,7 @@ export function useCanvasActionSystem({
   // Retry changes this request token to rerun the repository asset query.
   // biome-ignore lint/correctness/useExhaustiveDependencies: paletteAssetRequest is a retry trigger.
   useEffect(() => {
-    if (!paletteOpen) {
+    if (!paletteOpen || !paletteAssetMode) {
       setPaletteAssetsLoading(false)
       return
     }
@@ -292,13 +297,8 @@ export function useCanvasActionSystem({
     setPaletteAssets([])
     setPaletteAssetsLoading(true)
     setPaletteAssetsError(false)
-    void LibraryService.ListImages(context.repoPath, {
-      search: '',
-      placement: '',
-      status: 'all',
-      tagId: 0,
-    })
-      .then((rows) => {
+    void loadAssetSearch(context.repoPath, refresh)
+      .then(({ rows }) => {
         if (cancelled) return
         setPaletteAssets(
           (rows ?? [])
@@ -321,7 +321,13 @@ export function useCanvasActionSystem({
     return () => {
       cancelled = true
     }
-  }, [paletteOpen, context.repoPath, paletteAssetRequest])
+  }, [
+    paletteOpen,
+    paletteAssetMode,
+    context.repoPath,
+    paletteAssetRequest,
+    refresh,
+  ])
 
   return {
     actionCatalog,

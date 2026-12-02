@@ -148,12 +148,6 @@ export function RepoSelect({ repo, openRequest = 0 }: RepoSelectProps) {
           </span>
           <span>
             <Trans>
-              Trashed assets are retained for 30 days, then removed
-              automatically during repository cleanup.
-            </Trans>
-          </span>
-          <span>
-            <Trans>
               Imports land at the repository root without placing them on the
               Canvas.
             </Trans>

@@ -223,6 +223,9 @@ test.describe('Physical Cards and Studio Palette', () => {
   test('WCAG 2.1 AA and AAA contrast compliance across Studio Obsidian and Editorial Stone themes', async ({
     page,
   }) => {
+    await page.evaluate(() => {
+      document.documentElement.classList.add('light')
+    })
     await openFixtureRepo(page, 'relationship-fixtures')
     await expect(
       page.getByRole('textbox', { name: 'Search assets' })
@@ -305,13 +308,15 @@ test.describe('Physical Cards and Studio Palette', () => {
       const promptBorder = await prompt.evaluate(
         (element) => window.getComputedStyle(element).borderTopColor
       )
-      const filterPanel = await assetState.locator('..').evaluate((element) => {
-        const style = window.getComputedStyle(element)
-        return {
-          border: style.borderTopColor,
-          background: style.backgroundColor,
-        }
-      })
+      const filterPanel = await page
+        .locator('aside[aria-label="Assets"] .bg-muted')
+        .evaluate((element) => {
+          const style = window.getComputedStyle(element)
+          return {
+            border: style.borderTopColor,
+            background: style.backgroundColor,
+          }
+        })
       const relationBorder = await relationshipCard.evaluate(
         (element) => window.getComputedStyle(element).borderTopColor
       )
@@ -366,6 +371,7 @@ test.describe('Physical Cards and Studio Palette', () => {
 
     // 2. Dark Theme (Studio Obsidian) contrast assertions
     await page.evaluate(() => {
+      document.documentElement.classList.remove('light')
       document.documentElement.classList.add('dark')
     })
 

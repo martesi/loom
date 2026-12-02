@@ -65,6 +65,62 @@ describe('chronological graph layout', () => {
     expectNoOverlaps(result.components.flatMap((component) => component.boxes))
   })
 
+  test('wraps whole components by width and keeps cached rows collision-free', () => {
+    const nodes = 'abcdef'.split('').map((id) => node(id, 100, 60))
+    const edges = [
+      edge('1', 'a', 'b', 1),
+      edge('2', 'c', 'd', 2),
+      edge('3', 'e', 'f', 3),
+    ]
+    const narrow = layout(nodes, edges, { layoutWidth: 370 })
+    const wide = layout(nodes, edges, { layoutWidth: 700 })
+    expect(box(narrow, 'c').y).toBeGreaterThan(box(narrow, 'a').y)
+    expect(box(wide, 'c').y).toBe(box(wide, 'a').y)
+    expect(layout(nodes, edges, { layoutWidth: 700, previous: wide })).toEqual(
+      wide
+    )
+    expectNoOverlaps(wide.components.flatMap((component) => component.boxes))
+  })
+
+  test('allows exact-fit and oversized components without splitting them', () => {
+    const exact = layout(
+      [node('a', 100), node('b', 100), node('c', 100), node('d', 100)],
+      [edge('1', 'a', 'b', 1), edge('2', 'c', 'd', 2)],
+      {
+        layoutWidth: 580,
+      }
+    )
+    expect(box(exact, 'a').y).toBe(box(exact, 'b').y)
+    expect(box(exact, 'a').y).toBe(box(exact, 'c').y)
+    expect(box(exact, 'c').x).toBeGreaterThan(box(exact, 'a').x)
+    const oversized = layout(
+      [node('x', 500), node('y', 100)],
+      [edge('x', 'x', 'y', 1)],
+      { layoutWidth: 300 }
+    )
+    expect(oversized.components[0].boxes).toHaveLength(2)
+    expectNoOverlaps(
+      oversized.components.flatMap((component) => component.boxes)
+    )
+  })
+
+  test('reflows on width changes and prevents cached components overlapping growth', () => {
+    const nodes = 'abcdef'.split('').map((id) => node(id, 100, 60))
+    const edges = [edge('1', 'a', 'b', 1), edge('2', 'c', 'd', 2)]
+    const previous = layout(nodes, edges, { layoutWidth: 700 })
+    const narrow = layout(nodes, edges, { layoutWidth: 300, previous })
+    expect(box(narrow, 'c').y).toBeGreaterThan(box(narrow, 'a').y)
+    const grown = layout(
+      nodes,
+      [...edges, edge('3', 'b', 'e', 3), edge('4', 'e', 'f', 4)],
+      {
+        layoutWidth: 500,
+        previous,
+      }
+    )
+    expectNoOverlaps(grown.components.flatMap((component) => component.boxes))
+  })
+
   test('growth preserves other component shapes and shifts later components only when needed', () => {
     const nodes = 'abcdefg'.split('').map((id) => node(id))
     const initialEdges = [

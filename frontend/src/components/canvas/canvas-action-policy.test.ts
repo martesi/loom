@@ -430,7 +430,8 @@ it('rechecks the current mode when a previously enabled action reaches the queue
     for (const mode of ['legacy', 'view', 'edit'] as const)
       expect(allowsCanvasAction(mode, id)).toBe(
         mode !== 'view' ||
-          (capability !== 'geometry' && capability !== 'relationship')
+          (capability !== 'geometry' && capability !== 'relationship') ||
+          id === 'auto-arrange-active'
       )
   }
   if (!action) throw new Error('missing arrange action')
@@ -450,12 +451,12 @@ it('rechecks the current mode when a previously enabled action reaches the queue
     await blocker
     await queued
   })
-  expect(arrange).not.toHaveBeenCalled()
+  expect(arrange).toHaveBeenCalledTimes(1)
   owner.setMode('edit')
   await act(async () => {
     await result.current.executeAction(action)
   })
-  expect(arrange).toHaveBeenCalledTimes(1)
+  expect(arrange).toHaveBeenCalledTimes(2)
 })
 
 it('denies unknown actions in View and Edit, but preserves legacy behavior', () => {

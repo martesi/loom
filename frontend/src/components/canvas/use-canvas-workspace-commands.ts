@@ -103,6 +103,7 @@ export function useCanvasWorkspaceCommands(props: Props) {
     trashIds,
     purgeIds,
     paletteAssetRequest,
+    paletteAssetMode,
     setPaletteAssets,
     setPaletteAssetsLoading,
     setPaletteAssetsError,
@@ -118,6 +119,8 @@ export function useCanvasWorkspaceCommands(props: Props) {
     purgeIds,
     host,
     paletteAssetRequest,
+    paletteAssetMode,
+    refresh: workspaceState.refresh,
     setPaletteAssets,
     setPaletteAssetsLoading,
     setPaletteAssetsError,
@@ -140,6 +143,7 @@ export function useCanvasWorkspaceCommands(props: Props) {
     actions: actionSystem.actionById,
     data,
     execute: executeAction,
+    confirmTrash: assetOperations.confirmTrash,
   })
   const preview = useCanvasPreview({
     data,

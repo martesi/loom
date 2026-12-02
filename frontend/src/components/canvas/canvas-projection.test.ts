@@ -141,6 +141,29 @@ describe('canvas projection', () => {
     expect(state.projection).toEqual(previous)
   })
 
+  it('samples only valid viewport widths and retains the effective width on reconciliation', () => {
+    const nodes = ['1', '2', '3', '4'].map(makeNode)
+    const edges = [link('a', '1', '2'), link('b', '3', '4')]
+    const initial = createCanvasProjection({
+      ...input(nodes, edges),
+      viewportSize: { width: 300, height: 600 },
+      viewport: { x: 0, y: 0, zoom: 1 },
+    })
+    expect(initial.layoutWidth).toBe(300)
+    const reconciled = reconcileCanvasProjection(initial, input(nodes, edges))
+    expect(reconciled.layoutWidth).toBe(300)
+    const invalid = createCanvasProjection({
+      ...input(nodes, edges),
+      viewport: { x: 0, y: 0, zoom: Number.NaN },
+    })
+    expect(invalid.layoutWidth).toBeUndefined()
+    const explicitInvalid = createCanvasProjection({
+      ...input(nodes, edges),
+      layoutWidth: 0,
+    })
+    expect(explicitInvalid.layoutWidth).toBeUndefined()
+  })
+
   it('stages orphans at the transformed viewport center away from paired nodes', () => {
     const nodes = ['1', '2', '3'].map(makeNode)
     const state = enterEdit(
