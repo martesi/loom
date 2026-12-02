@@ -148,6 +148,7 @@ export function useCanvasWorkspaceState(selection: Selection) {
   const [navigatorModeRequest, setNavigatorModeRequest] =
     useState<NavigatorModeRequest | null>(null)
   const [paletteAssets, setPaletteAssets] = useState<PaletteAsset[]>([])
+  const [paletteAssetMode, setPaletteAssetMode] = useState(false)
   const [paletteAssetsLoading, setPaletteAssetsLoading] = useState(false)
   const [paletteAssetsError, setPaletteAssetsError] = useState(false)
   const [paletteAssetRequest, setPaletteAssetRequest] = useState(0)
@@ -309,6 +310,8 @@ export function useCanvasWorkspaceState(selection: Selection) {
     navigatorModeRequest,
     setNavigatorModeRequest,
     paletteAssets,
+    paletteAssetMode,
+    setPaletteAssetMode,
     setPaletteAssets,
     paletteAssetsLoading,
     setPaletteAssetsLoading,
