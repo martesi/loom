@@ -16,25 +16,93 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
     edges: [],
     stagingCenter: { x: 0, y: 0 },
   }).staged
+  if (!staged.length) return [...state.nodes]
   const positions = new Map(
     staged.map((box) => [box.id, { x: box.x, y: box.y }])
   )
-  const extent = staged.reduce(
-    (max, box) => Math.max(max, Math.abs(box.x), Math.abs(box.x + box.width)),
-    0
+  if (
+    staged.some(
+      (box) =>
+        !Number.isFinite(box.x) ||
+        !Number.isFinite(box.y) ||
+        !Number.isFinite(box.width) ||
+        !Number.isFinite(box.height) ||
+        box.width < 0 ||
+        box.height < 0
+    )
   )
-  const nextY = [0, 0]
+    throw new Error('invalid staged image bounds')
+  const center = {
+    x:
+      (Math.min(...staged.map((box) => box.x)) +
+        Math.max(...staged.map((box) => box.x + box.width))) /
+      2,
+    y:
+      (Math.min(...staged.map((box) => box.y)) +
+        Math.max(...staged.map((box) => box.y + box.height))) /
+      2,
+  }
+  const centralBounds = {
+    left: Math.min(...staged.map((box) => box.x)),
+    right: Math.max(...staged.map((box) => box.x + box.width)),
+    top: Math.min(...staged.map((box) => box.y)),
+    bottom: Math.max(...staged.map((box) => box.y + box.height)),
+  }
+  const placed: { left: number; right: number; top: number; bottom: number }[] =
+    []
   state.projection.components.forEach((component, index) => {
     const boxes = component.boxes
     if (!boxes.length) return
+    if (
+      boxes.some(
+        (box) =>
+          !Number.isFinite(box.x) ||
+          !Number.isFinite(box.y) ||
+          !Number.isFinite(box.width) ||
+          !Number.isFinite(box.height) ||
+          box.width < 0 ||
+          box.height < 0
+      )
+    )
+      throw new Error('invalid connected cluster bounds')
     const minX = Math.min(...boxes.map((box) => box.x))
     const maxX = Math.max(...boxes.map((box) => box.x + box.width))
     const minY = Math.min(...boxes.map((box) => box.y))
     const maxY = Math.max(...boxes.map((box) => box.y + box.height))
-    const side = index % 2
-    const left = side === 0 ? extent + 120 : -extent - 120 - (maxX - minX)
-    const top = nextY[side]
-    nextY[side] += maxY - minY + 120
+    const width = maxX - minX
+    const height = maxY - minY
+    const angle = (2 * Math.PI * index) / state.projection.components.length
+    const gap = 120
+    let radius = Math.max(
+      Math.abs(Math.cos(angle)) *
+        ((centralBounds.right - centralBounds.left) / 2) +
+        Math.abs(Math.sin(angle)) *
+          ((centralBounds.bottom - centralBounds.top) / 2) +
+        Math.hypot(width, height) / 2 +
+        gap,
+      gap
+    )
+    let left = 0
+    let top = 0
+    for (;;) {
+      const targetX = center.x + Math.cos(angle) * radius
+      const targetY = center.y + Math.sin(angle) * radius
+      left = targetX - width / 2
+      top = targetY - height / 2
+      const candidate = { left, right: left + width, top, bottom: top + height }
+      const clear = (other: typeof candidate) =>
+        candidate.left >= other.right + gap ||
+        candidate.right + gap <= other.left ||
+        candidate.top >= other.bottom + gap ||
+        candidate.bottom + gap <= other.top
+      if (clear(centralBounds) && placed.every(clear)) {
+        placed.push(candidate)
+        break
+      }
+      radius += gap
+      if (!Number.isFinite(radius))
+        throw new Error('unable to place Edit cluster')
+    }
     for (const box of boxes)
       positions.set(box.id, { x: left + box.x - minX, y: top + box.y - minY })
   })
