@@ -1,15 +1,16 @@
+import {
+  type ChronologicalShapeScore,
+  type CrossingWorkBudget,
+  createChronologicalScoreEvaluator,
+} from './chronological-layout-scoring'
 import type { LayoutBox, LayoutEdge } from './layout'
 import { GAP } from './staging-obstacles'
 
-interface BezierCurve extends LayoutEdge {
-  points: { x: number; y: number }[]
-}
-
-export interface ChronologicalShapeScore {
-  crossings: number
-  siblingSplits: number
-  span: number
-}
+export type { ChronologicalShapeScore } from './chronological-layout-scoring'
+export {
+  countCurveCrossings,
+  scoreChronologicalShape,
+} from './chronological-layout-scoring'
 
 export interface RefinementCandidateEvent {
   kind: 'layer-swap' | 'boundary-shift' | 'branch-shift'
@@ -20,10 +21,9 @@ export interface RefinementCandidateEvent {
   accepted: boolean
 }
 
-const SAMPLE_STEPS = 64
-const INTERSECTION_EPSILON = 1e-4
 const VERTICAL_GAP = 40
 const MAX_CANDIDATE_EVALUATIONS = 300
+const MAX_CROSSING_WORK_UNITS = 300_000
 
 /** Refine only fresh components, within the exact d3-dag layers. */
 export function refineChronologicalBoxes(
@@ -40,7 +40,13 @@ export function refineChronologicalBoxes(
   const blocks = layerBoxes.map((layer) => siblingBlocks(layer, edges))
   const movableBlocks = blocks.flat()
   let current = boxes
-  let best = scoreChronologicalShape(current, edges, layers)
+  const workBudget: CrossingWorkBudget = {
+    remaining: MAX_CROSSING_WORK_UNITS,
+  }
+  const score = createChronologicalScoreEvaluator(edges, layers)
+  const initialScore = score(current, workBudget)
+  if (!initialScore) return boxes
+  let best: ChronologicalShapeScore = initialScore
   let evaluations = 0
   const evaluate = (
     kind: RefinementCandidateEvent['kind'],
@@ -50,17 +56,18 @@ export function refineChronologicalBoxes(
     evaluations++
     const clearance = hasClearance(candidate)
     if (!clearance) return null
-    const score = scoreChronologicalShape(candidate, edges, layers)
-    const accepted = isBetterChronologicalScore(score, best)
+    const candidateScore = score(candidate, workBudget)
+    if (!candidateScore) return undefined
+    const accepted = isBetterChronologicalScore(candidateScore, best)
     onCandidate?.({
       kind,
       candidate,
       currentScore: best,
-      candidateScore: score,
+      candidateScore,
       clearance,
       accepted,
     })
-    return { score, accepted }
+    return { score: candidateScore, accepted }
   }
 
   layerSwapSearch: for (
@@ -277,210 +284,3 @@ function hasClearance(boxes: LayoutBox[]) {
   }
   return true
 }
-
-export function scoreChronologicalShape(
-  boxes: LayoutBox[],
-  edges: LayoutEdge[],
-  layers: ReadonlyMap<string, number>
-): ChronologicalShapeScore {
-  const byId = new Map(boxes.map((box) => [box.id, box]))
-  const curves = edges.flatMap((edge) => {
-    const from = byId.get(edge.source)
-    const to = byId.get(edge.target)
-    if (!from || !to) return []
-    const x1 = from.x + from.width
-    const y1 = from.y + from.height / 2
-    const x4 = to.x
-    const y4 = to.y + to.height / 2
-    const control = Math.abs(x4 - x1) / 2
-    return [
-      {
-        ...edge,
-        points: sampleBezier(
-          x1,
-          y1,
-          x1 + control,
-          y1,
-          x4 - control,
-          y4,
-          x4,
-          y4
-        ),
-        span: Math.abs(y4 - y1),
-      },
-    ]
-  })
-  return {
-    crossings: countCurveCrossings(curves),
-    siblingSplits: countSiblingSplits(boxes, edges, layers),
-    span: curves.reduce((sum, curve) => sum + curve.span, 0),
-  }
-}
-
-function sampleBezier(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  x3: number,
-  y3: number,
-  x4: number,
-  y4: number
-) {
-  return Array.from({ length: SAMPLE_STEPS + 1 }, (_, index) => {
-    const t = index / SAMPLE_STEPS
-    const u = 1 - t
-    return {
-      x: u ** 3 * x1 + 3 * u ** 2 * t * x2 + 3 * u * t ** 2 * x3 + t ** 3 * x4,
-      y: u ** 3 * y1 + 3 * u ** 2 * t * y2 + 3 * u * t ** 2 * y3 + t ** 3 * y4,
-    }
-  })
-}
-
-function countSiblingSplits(
-  boxes: LayoutBox[],
-  edges: LayoutEdge[],
-  layers: ReadonlyMap<string, number>
-) {
-  const byLayer = new Map<number, LayoutBox[]>()
-  for (const box of boxes) {
-    const layer = layers.get(box.id)
-    if (layer === undefined) continue
-    byLayer.set(layer, [...(byLayer.get(layer) ?? []), box])
-  }
-  let splits = 0
-  for (const layer of byLayer.values()) {
-    const order = [...layer].sort((a, b) => a.y - b.y)
-    const indices = new Map(order.map((box, index) => [box.id, index]))
-    const children = new Map<string, Set<string>>()
-    for (const { source, target } of edges) {
-      if (!indices.has(target)) continue
-      const targets = children.get(source) ?? new Set<string>()
-      targets.add(target)
-      children.set(source, targets)
-    }
-    for (const values of children.values()) {
-      const positions = [...values].flatMap((id) => {
-        const index = indices.get(id)
-        return index === undefined ? [] : [index]
-      })
-      if (positions.length > 1)
-        splits +=
-          Math.max(...positions) - Math.min(...positions) + 1 - positions.length
-    }
-  }
-  return splits
-}
-
-export function countCurveCrossings(curves: readonly BezierCurve[]) {
-  let count = 0
-  for (let first = 0; first < curves.length; first++) {
-    for (let second = first + 1; second < curves.length; second++) {
-      const a = curves[first]
-      const b = curves[second]
-      const shared = sharedHandlePoints(a, b)
-      let intersects = false
-      for (let ai = 0; ai < a.points.length - 1 && !intersects; ai++) {
-        for (let bi = 0; bi < b.points.length - 1 && !intersects; bi++) {
-          if (
-            !boundsOverlap(
-              a.points[ai],
-              a.points[ai + 1],
-              b.points[bi],
-              b.points[bi + 1]
-            )
-          )
-            continue
-          const points = segmentIntersections(
-            a.points[ai],
-            a.points[ai + 1],
-            b.points[bi],
-            b.points[bi + 1]
-          )
-          intersects = points.some(
-            (point) =>
-              !shared.some(
-                (handle) => distance(point, handle) <= INTERSECTION_EPSILON
-              )
-          )
-        }
-      }
-      if (intersects) count++
-    }
-  }
-  return count
-}
-
-function boundsOverlap(
-  a: { x: number; y: number },
-  b: { x: number; y: number },
-  c: { x: number; y: number },
-  d: { x: number; y: number }
-) {
-  return (
-    Math.max(a.x, b.x) + INTERSECTION_EPSILON >= Math.min(c.x, d.x) &&
-    Math.max(c.x, d.x) + INTERSECTION_EPSILON >= Math.min(a.x, b.x) &&
-    Math.max(a.y, b.y) + INTERSECTION_EPSILON >= Math.min(c.y, d.y) &&
-    Math.max(c.y, d.y) + INTERSECTION_EPSILON >= Math.min(a.y, b.y)
-  )
-}
-
-function sharedHandlePoints(a: BezierCurve, b: BezierCurve) {
-  const result: { x: number; y: number }[] = []
-  const add = (
-    same: boolean,
-    aPoint: { x: number; y: number },
-    bPoint: { x: number; y: number }
-  ) => {
-    if (same && distance(aPoint, bPoint) <= INTERSECTION_EPSILON)
-      result.push(aPoint)
-  }
-  add(a.source === b.source, a.points[0], b.points[0])
-  const aEnd = a.points[a.points.length - 1]
-  const bEnd = b.points[b.points.length - 1]
-  add(a.target === b.target, aEnd, bEnd)
-  add(a.target === b.source, aEnd, b.points[0])
-  add(a.source === b.target, a.points[0], bEnd)
-  return result
-}
-
-function segmentIntersections(
-  a: { x: number; y: number },
-  b: { x: number; y: number },
-  c: { x: number; y: number },
-  d: { x: number; y: number }
-) {
-  const rx = b.x - a.x
-  const ry = b.y - a.y
-  const sx = d.x - c.x
-  const sy = d.y - c.y
-  const denominator = cross(rx, ry, sx, sy)
-  const qpx = c.x - a.x
-  const qpy = c.y - a.y
-  if (Math.abs(denominator) > Number.EPSILON) {
-    const t = cross(qpx, qpy, sx, sy) / denominator
-    const u = cross(qpx, qpy, rx, ry) / denominator
-    return t >= 0 && t <= 1 && u >= 0 && u <= 1
-      ? [{ x: a.x + t * rx, y: a.y + t * ry }]
-      : []
-  }
-  if (Math.abs(cross(qpx, qpy, rx, ry)) > Number.EPSILON) return []
-  const lengthSquared = rx * rx + ry * ry
-  if (!lengthSquared) return distance(a, c) <= INTERSECTION_EPSILON ? [a] : []
-  const t0 = (qpx * rx + qpy * ry) / lengthSquared
-  const t1 = t0 + (sx * rx + sy * ry) / lengthSquared
-  const start = Math.max(0, Math.min(t0, t1))
-  const end = Math.min(1, Math.max(t0, t1))
-  if (start > end) return []
-  return start === end
-    ? [{ x: a.x + start * rx, y: a.y + start * ry }]
-    : [
-        { x: a.x + start * rx, y: a.y + start * ry },
-        { x: a.x + end * rx, y: a.y + end * ry },
-      ]
-}
-
-const cross = (ax: number, ay: number, bx: number, by: number) =>
-  ax * by - ay * bx
-const distance = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-  Math.hypot(a.x - b.x, a.y - b.y)

@@ -1,10 +1,101 @@
 import { describe, expect, test } from 'bun:test'
+import { layoutChronologicalGraph } from './chronological-layout'
 import {
   refineChronologicalBoxes,
   scoreChronologicalShape,
 } from './chronological-layout-refinement'
+import { createChronologicalScoreEvaluator } from './chronological-layout-scoring'
+
+const edge = (id, source, target, pairingOrder) => ({
+  id,
+  source,
+  target,
+  pairingOrder,
+})
+
+function connectedLayeredGraph(layerSize, layerCount, extraPerLayer = 0) {
+  const nodes = Array.from({ length: layerSize * layerCount }, (_, index) => ({
+    id: `n${index}`,
+    width: 80,
+    height: 50,
+  }))
+  const edges = []
+  for (let layer = 0; layer < layerCount - 1; layer++) {
+    const left = layer * layerSize
+    const right = (layer + 1) * layerSize
+    for (let index = 0; index < layerSize; index++) {
+      edges.push(
+        edge(
+          `e${edges.length}`,
+          `n${left + index}`,
+          `n${right + index}`,
+          edges.length
+        )
+      )
+      edges.push(
+        edge(
+          `e${edges.length}`,
+          `n${left + index}`,
+          `n${right + ((index + 1) % layerSize)}`,
+          edges.length
+        )
+      )
+    }
+    for (let index = 0; index < extraPerLayer; index++) {
+      edges.push(
+        edge(
+          `e${edges.length}`,
+          `n${left + index}`,
+          `n${right + ((index + 2) % layerSize)}`,
+          edges.length
+        )
+      )
+    }
+  }
+  return { nodes, edges }
+}
+
+const hasOverlaps = (boxes) =>
+  boxes.some((a, index) =>
+    boxes
+      .slice(index + 1)
+      .some(
+        (b) =>
+          a.x < b.x + b.width &&
+          b.x < a.x + a.width &&
+          a.y < b.y + b.height &&
+          b.y < a.y + a.height
+      )
+  )
 
 describe('chronological refinement candidate budget', () => {
+  test('cached curve scores match full recomputation after an endpoint moves', () => {
+    const boxes = [
+      { id: 'a', x: 0, y: 0, width: 40, height: 20 },
+      { id: 'b', x: 240, y: 100, width: 40, height: 20 },
+      { id: 'c', x: 0, y: 100, width: 40, height: 20 },
+      { id: 'd', x: 240, y: 0, width: 40, height: 20 },
+    ]
+    const edges = [edge('ab', 'a', 'b', 0), edge('cd', 'c', 'd', 1)]
+    const layers = new Map([
+      ['a', 0],
+      ['c', 0],
+      ['b', 1],
+      ['d', 1],
+    ])
+    const cachedScore = createChronologicalScoreEvaluator(edges, layers)
+    expect(cachedScore(boxes)).toEqual(
+      scoreChronologicalShape(boxes, edges, layers)
+    )
+    expect(cachedScore(boxes, { remaining: 0 })).toBeUndefined()
+    const moved = boxes.map((item) =>
+      item.id === 'b' ? { ...item, y: 150 } : item
+    )
+    expect(cachedScore(moved)).toEqual(
+      scoreChronologicalShape(moved, edges, layers)
+    )
+  })
+
   test('continues improving layouts above 14 boxes and 20 edges deterministically', () => {
     const boxes = [
       ...Array.from({ length: 9 }, (_, index) => ({
@@ -78,4 +169,26 @@ describe('chronological refinement candidate budget', () => {
         ).toBe(true)
       }
   })
+
+  test.each([
+    ['40 nodes / 60 edges', 10, 4, 0],
+    ['60 nodes / 90 edges', 20, 3, 5],
+  ])(
+    'lays out %s quickly, deterministically, and without overlap',
+    (_, layerSize, layerCount, extraPerLayer) => {
+      const graph = connectedLayeredGraph(layerSize, layerCount, extraPerLayer)
+      expect(graph.nodes.length).toBe(layerSize * layerCount)
+      expect(graph.edges.length).toBe(
+        (layerSize * 2 + extraPerLayer) * (layerCount - 1)
+      )
+      const start = performance.now()
+      const result = layoutChronologicalGraph(graph)
+      const elapsed = performance.now() - start
+      const boxes = result.components.flatMap((component) => component.boxes)
+      expect(elapsed).toBeLessThan(500)
+      expect(boxes).toHaveLength(graph.nodes.length)
+      expect(hasOverlaps(boxes)).toBe(false)
+      expect(layoutChronologicalGraph(graph)).toEqual(result)
+    }
+  )
 })
