@@ -63,6 +63,8 @@ jobs:
       - run: nix develop --command bash -lc 'cd frontend && bun install --frozen-lockfile'
       - run: nix develop --command bash -lc 'cd frontend && bun run build'
       - run: nix develop --command bash -lc 'cd frontend && bun run test'
+      - name: Test E2E harness
+        run: nix develop --command bash -lc 'cd frontend && bun run test:harness'
 
   e2e:
     runs-on: ubuntu-latest

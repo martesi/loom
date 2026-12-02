@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "check": "biome check",
     "format": "biome check --write",
-    "test": "bun run test:unit && bun run test:harness",
+    "test": "bun run test:unit",
     "test:unit": "bun test src",
     "test:harness": "node --test e2e/build-cache.test.ts e2e/build-lock.test.ts e2e/file-lock.test.ts e2e/process-tree.test.ts e2e/fixture-isolation.test.ts",
     "i18n:extract": "lingui extract",
