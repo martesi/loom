@@ -1,3 +1,5 @@
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './test-fixtures'
 import {
@@ -7,6 +9,7 @@ import {
   dropAsset,
   emptyCanvasPoint,
   enterEdit,
+  fixturePath,
   openFixtureRepo as open,
   openAssetsShelf,
 } from './test-helpers'
@@ -40,10 +43,25 @@ async function nodeIds(nodes: ReturnType<typeof canvasNodes>) {
 function imageNode(page: Page, fileName: string) {
   return canvasNodes(page).filter({ hasText: fileName })
 }
+function trashedImageNames(repo: string) {
+  const db = new DatabaseSync(path.join(repo, '.loom/db.sqlite'), {
+    readOnly: true,
+  })
+  try {
+    return db
+      .prepare('SELECT file_path FROM images WHERE trashed = 1')
+      .all()
+      .map(({ file_path }) => path.basename(String(file_path)))
+  } finally {
+    db.close()
+  }
+}
+
 test('image context Trash targets one image in View and Edit and supports cancel and undo', async ({
   page,
 }) => {
   await open(page, 'canvas-trash-target-fixtures')
+  const repo = await fixturePath('canvas-trash-target-fixtures')
   await enterEdit(page)
   await drop(page, 'context-alpha.png', 100, 120)
   await drop(page, 'context-beta.png', 320, 120)
@@ -99,6 +117,7 @@ test('image context Trash targets one image in View and Edit and supports cancel
     await expect(nodes).toHaveCount(4)
     await expect(page.locator('.react-flow__edge')).toHaveCount(2)
     await expect(target).toBeVisible()
+    expect(trashedImageNames(repo)).toEqual([])
 
     await target.click({ button: 'right' })
     await page
@@ -118,14 +137,16 @@ test('image context Trash targets one image in View and Edit and supports cancel
     await expect(imageNode(page, 'context-alpha.png')).toBeVisible()
     await expect(imageNode(page, 'context-beta.png')).toBeVisible()
     await openAssetsShelf(page)
-    await expect(assets(page)).toHaveCount(3)
-    await expect(asset(page, 'context-gamma.png')).toHaveCount(0)
+    await expect
+      .poll(() => trashedImageNames(repo))
+      .toEqual(['context-gamma.png'])
     await expect(asset(page, 'context-delta.png')).toHaveCount(1)
     await page.keyboard.press('ControlOrMeta+z')
     await expect(nodes).toHaveCount(4)
     await expect(target).toBeVisible()
     await expect(page.locator('.react-flow__edge')).toHaveCount(2)
     await expect(assets(page)).toHaveCount(4)
+    expect(trashedImageNames(repo)).toEqual([])
     expect(await nodeIds(nodes)).toEqual(originalIds)
   }
 })
