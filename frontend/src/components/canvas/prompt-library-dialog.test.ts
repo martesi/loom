@@ -238,3 +238,116 @@ it('ignores a late create-and-attach completion after the image changes', async 
     ).value
   ).toBe('')
 })
+
+it('ignores a pending attach after unmounting and remounting the same scope', async () => {
+  let resolveAttach: () => void = () => {}
+  const attachPrompt = spyOn(PromptService, 'AttachPrompt').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveAttach = resolve
+      })
+  )
+  spyOn(PromptService, 'ListPrompts').mockResolvedValue([
+    { id: 1, name: 'saved', text: 'saved text', negative: '', usageCount: 1 },
+  ] as never[])
+  const onOpenChange = mock(() => {})
+  const onAttached = mock(async () => {})
+  const renderDialog = () =>
+    createElement(PromptLibraryDialog, {
+      repoPath: '/repo',
+      open: true,
+      onOpenChange,
+      attach: {
+        imageId: 9,
+        scope: 'scope',
+        isCurrent: () => true,
+        captureCurrent: () => () => true,
+        onAttached,
+      },
+    })
+  const view = render(renderDialog())
+  await screen.findByText('saved')
+  await screen.getByRole('button', { name: 'saved 1 uses' }).click()
+  await screen.getByRole('button', { name: 'Use prompt' }).click()
+  expect(attachPrompt).toHaveBeenCalledTimes(1)
+  view.unmount()
+
+  render(renderDialog())
+  fireEvent.change(
+    await screen.findByRole('textbox', { name: 'Prompt text' }),
+    {
+      target: { value: 'new draft' },
+    }
+  )
+  await act(async () => resolveAttach())
+
+  expect(onAttached).not.toHaveBeenCalled()
+  expect(onOpenChange).not.toHaveBeenCalledWith(false)
+  expect(
+    (
+      screen.getByRole('textbox', {
+        name: 'Prompt text',
+      }) as HTMLTextAreaElement
+    ).value
+  ).toBe('new draft')
+  expect(screen.getByRole('dialog')).toBeTruthy()
+})
+
+it('ignores a pending create-and-attach after unmounting and remounting the same scope', async () => {
+  let resolveCreate: () => void = () => {}
+  const createPrompt = spyOn(
+    PromptService,
+    'CreateAndAttachPrompt'
+  ).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveCreate = resolve
+      })
+  )
+  spyOn(PromptService, 'ListPrompts').mockResolvedValue([])
+  const onOpenChange = mock(() => {})
+  const onAttached = mock(async () => {})
+  const renderDialog = () =>
+    createElement(PromptLibraryDialog, {
+      repoPath: '/repo',
+      open: true,
+      onOpenChange,
+      attach: {
+        imageId: 9,
+        scope: 'scope',
+        isCurrent: () => true,
+        captureCurrent: () => () => true,
+        onAttached,
+      },
+    })
+  const view = render(renderDialog())
+  fireEvent.change(
+    await screen.findByRole('textbox', { name: 'Prompt text' }),
+    {
+      target: { value: 'old prompt' },
+    }
+  )
+  await screen.getByRole('button', { name: 'Create and attach' }).click()
+  expect(createPrompt).toHaveBeenCalledTimes(1)
+  view.unmount()
+
+  render(renderDialog())
+  fireEvent.change(
+    await screen.findByRole('textbox', { name: 'Prompt text' }),
+    {
+      target: { value: 'new draft' },
+    }
+  )
+  await act(async () => resolveCreate())
+
+  expect(onAttached).not.toHaveBeenCalled()
+  expect(onOpenChange).not.toHaveBeenCalledWith(false)
+  expect(
+    (
+      screen.getByRole('textbox', {
+        name: 'Prompt text',
+      }) as HTMLTextAreaElement
+    ).value
+  ).toBe('new draft')
+  expect(screen.getByRole('dialog')).toBeTruthy()
+})

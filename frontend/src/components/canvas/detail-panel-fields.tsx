@@ -1,6 +1,12 @@
 import { t } from '@lingui/core/macro'
 import { Plural, Trans } from '@lingui/react/macro'
-import { type Dispatch, type SetStateAction, useRef, useState } from 'react'
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { ImageInfo } from '../../../bindings/loom/internal/service'
 import type { Selection } from '../../lib/selection'
 import { Button } from '../ui/button'
@@ -81,6 +87,13 @@ export function DetailPanelFields({
   change,
 }: Props) {
   const [reuseOpen, setReuseOpen] = useState(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const liveContextRef = useRef({
     path,
     scope,
@@ -364,6 +377,7 @@ export function DetailPanelFields({
               return () => {
                 const live = liveContextRef.current
                 return (
+                  mountedRef.current &&
                   live.path === expected.path &&
                   live.scope === expected.scope &&
                   live.selectionRevision === expected.selectionRevision &&

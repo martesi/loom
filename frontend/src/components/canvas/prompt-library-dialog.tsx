@@ -43,6 +43,12 @@ export function PromptLibraryDialog({
   const [negative, setNegative] = useState('')
   const [saving, setSaving] = useState(false)
   const sessionRef = useRef(0)
+  useEffect(
+    () => () => {
+      sessionRef.current += 1
+    },
+    []
+  )
   const sessionKey = `${open}\u0000${repoPath}\u0000${attach?.imageId ?? ''}\u0000${attach?.scope ?? ''}`
   const previousSessionKey = useRef(sessionKey)
   if (previousSessionKey.current !== sessionKey) {
