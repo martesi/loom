@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AssetLayout } from '../../lib/asset-views'
 import type { Selection } from '../../lib/selection'
+import type {
+  AssetDialogTarget,
+  LifecycleDialogTarget,
+  RevealRequest,
+} from '../../routes/canvas-actions-context'
 import type { PaletteAsset } from './command-palette'
 import type { PreviewOrigin } from './use-canvas-preview'
 
@@ -26,10 +31,7 @@ export interface CanvasMenuState {
   keyboard?: boolean
 }
 
-export interface RevealRequest {
-  id: number
-  folder: string | null
-}
+export type { RevealRequest } from '../../routes/canvas-actions-context'
 
 interface RelationshipPreview {
   x1: number
@@ -46,7 +48,7 @@ interface DropTarget {
   reason?: string
 }
 
-export function useCanvasWorkspaceState(selection: Selection) {
+export function useCanvasWorkspaceState(selection: Selection, repoPath = '') {
   const rememberFocus = useCallback(
     (target: { current: HTMLElement | null }) => {
       target.current =
@@ -61,13 +63,32 @@ export function useCanvasWorkspaceState(selection: Selection) {
     [error, setError] = useState(''),
     [space, setSpace] = useState(false),
     [ready, setReady] = useState(false)
-  const [compressIds, setCompressIds] = useState<number[] | null>(null)
-  const [purgeIds, setPurgeIds] = useState<number[] | null>(null)
-  const [trashIds, setTrashIds] = useState<number[] | null>(null)
+  const [compressTarget, setCompressTarget] =
+    useState<AssetDialogTarget | null>(null)
+  const [purgeTarget, setPurgeTarget] = useState<LifecycleDialogTarget | null>(
+    null
+  )
+  const [trashTarget, setTrashTarget] = useState<LifecycleDialogTarget | null>(
+    null
+  )
   const [lifecyclePending, setLifecyclePending] = useState(false)
   const lifecyclePendingRef = useRef(false)
   const fieldSubmissionPending = useRef(false)
   const pendingRecentAction = useRef<string | null>(null)
+  const preserveSelectionOnRefreshRef = useRef(false)
+  const [menu, setMenu] = useState<CanvasMenuState | null>(null)
+  const trackedRepoPath = useRef(repoPath)
+  if (trackedRepoPath.current !== repoPath) {
+    trackedRepoPath.current = repoPath
+    lifecyclePendingRef.current = false
+    pendingRecentAction.current = null
+    preserveSelectionOnRefreshRef.current = false
+    if (compressTarget !== null) setCompressTarget(null)
+    if (purgeTarget !== null) setPurgeTarget(null)
+    if (trashTarget !== null) setTrashTarget(null)
+    if (lifecyclePending) setLifecyclePending(false)
+    if (menu !== null) setMenu(null)
+  }
   const [previewImageId, setPreviewImageId] = useState<number | null>(null)
   const [previewOrigin, setPreviewOrigin] = useState<PreviewOrigin | null>(null)
   // Folder order is captured by the navigator when it opens the preview.
@@ -223,7 +244,6 @@ export function useCanvasWorkspaceState(selection: Selection) {
     if (!open) requestAnimationFrame(() => paletteReturnFocus.current?.focus())
   }
 
-  const [menu, setMenu] = useState<CanvasMenuState | null>(null)
   const [reveal, setReveal] = useState<RevealRequest | null>(null)
   const visible = useRef<number[]>([])
   const relation = useRef<{ source: number; x: number; y: number } | null>(null)
@@ -257,17 +277,18 @@ export function useCanvasWorkspaceState(selection: Selection) {
     setSpace,
     ready,
     setReady,
-    compressIds,
-    setCompressIds,
-    purgeIds,
-    setPurgeIds,
-    trashIds,
-    setTrashIds,
+    compressTarget,
+    setCompressTarget,
+    purgeTarget,
+    setPurgeTarget,
+    trashTarget,
+    setTrashTarget,
     lifecyclePending,
     setLifecyclePending,
     lifecyclePendingRef,
     fieldSubmissionPending,
     pendingRecentAction,
+    preserveSelectionOnRefreshRef,
     previewImageId,
     setPreviewImageId,
     previewOrigin,

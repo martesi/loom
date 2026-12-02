@@ -2,23 +2,26 @@ import { t } from '@lingui/core/macro'
 import { ImageService } from '../../bindings/loom/internal/service'
 import type { CanvasAction } from '../lib/action-catalog'
 import { copyMedia } from '../lib/clipboard'
-import type { CanvasActionsContext } from './canvas-actions-context'
+import { isCompressibleAssetRecord } from '../lib/media-file'
+import {
+  type CanvasActionsContext,
+  resolveAssetActionTarget,
+} from './canvas-actions-context'
 
 export function canvasAssetActions(
   context: CanvasActionsContext
 ): CanvasAction[] {
+  const target = resolveAssetActionTarget(context)
   const {
     openAssets,
     reload,
     selection,
     selectAssets,
-    selectedIds,
     remove,
-    selectedImageRecords,
     setReveal,
     go,
     requestInspectorCommand,
-    setCompressIds,
+    setCompressTarget,
     canNavigateRelationship,
     relationshipActions,
     canRemoveRelationship,
@@ -30,6 +33,12 @@ export function canvasAssetActions(
   const selectedRelationships = (data.relationships ?? []).filter(
     (relationship) => selection.edges.includes(relationship.id)
   )
+  const compressibleIds = target.records
+    .filter(isCompressibleAssetRecord)
+    .map((image) => image.id)
+  const copyableIds = target.records
+    .filter((image) => !image.missing)
+    .map((image) => image.id)
   return [
     {
       id: 'find-in-assets',
@@ -38,10 +47,10 @@ export function canvasAssetActions(
       category: t`Assets navigation`,
       aliases: [t`locate file`],
       context: t`Canvas selection`,
-      enabled: selection.surface === 'canvas' && selectedIds().length > 0,
+      enabled: selection.surface === 'canvas' && target.ids.length > 0,
       disabledReason: t`Select a Canvas item`,
       execute: () => {
-        const firstId = selectedIds()[0]
+        const firstId = target.ids[0]
         if (firstId) {
           selectAssets([firstId])
           setReveal({ id: firstId, folder: null })
@@ -56,11 +65,17 @@ export function canvasAssetActions(
       category: t`Asset metadata and file`,
       aliases: [t`show file location`, t`browse path`],
       context: t`Asset selection`,
-      enabled: selectedIds().length === 1,
+      enabled: target.ids.length === 1,
       disabledReason: t`Select one Asset`,
       execute: () => {
-        const id = selectedIds()[0]
-        if (id) return go(id, true)
+        const id = target.ids[0]
+        if (!id) return
+        return target.isItemTarget
+          ? go(id, true, {
+              repoPath: target.repoPath,
+              preserveSelection: true,
+            })
+          : go(id, true)
       },
     },
     {
@@ -70,7 +85,7 @@ export function canvasAssetActions(
       category: t`Asset metadata and file`,
       aliases: [t`rename asset`, t`move file`],
       context: t`Single Asset`,
-      enabled: selectedIds().length === 1,
+      enabled: target.ids.length === 1,
       disabledReason: t`Select one Asset`,
       execute: () => requestInspectorCommand('move-rename-file'),
     },
@@ -81,7 +96,7 @@ export function canvasAssetActions(
       category: t`Asset metadata and file`,
       aliases: [t`tag assets`, t`metadata`],
       context: t`Asset selection`,
-      enabled: selectedIds().length > 0,
+      enabled: target.ids.length > 0,
       disabledReason: t`Select Assets`,
       execute: () => requestInspectorCommand('add-tag'),
     },
@@ -92,7 +107,7 @@ export function canvasAssetActions(
       category: t`Asset metadata and file`,
       aliases: [t`edit prompt`, t`prompt text`],
       context: t`Asset selection`,
-      enabled: selectedIds().length > 0,
+      enabled: target.ids.length > 0,
       disabledReason: t`Select Assets`,
       execute: () => requestInspectorCommand('save-prompt'),
     },
@@ -103,15 +118,15 @@ export function canvasAssetActions(
       category: t`Asset metadata and file`,
       aliases: [t`restore assets`],
       context: t`Asset selection`,
-      enabled: selectedImageRecords.some((image) => image.trashed),
+      enabled: target.records.some((image) => image.trashed),
       disabledReason: t`Select a trashed Asset`,
       execute: () =>
         ImageService.RestoreImages(
-          repoPath,
-          selectedImageRecords
+          target.repoPath,
+          target.records
             .filter((image) => image.trashed)
             .map((image) => image.id)
-        ).then(() => reload()),
+        ).then(target.refresh),
     },
     {
       id: 'compress-selection',
@@ -120,9 +135,15 @@ export function canvasAssetActions(
       category: t`Asset metadata and file`,
       aliases: [t`compress`, t`optimize media`],
       context: t`Asset selection`,
-      enabled: selectedIds().length > 0,
-      disabledReason: t`Select Assets`,
-      execute: () => setCompressIds(selectedIds()),
+      enabled: compressibleIds.length > 0,
+      disabledReason: t`Select a non-trashed image Asset`,
+      execute: () =>
+        setCompressTarget({
+          repoPath: target.repoPath,
+          ids: compressibleIds,
+          preserveSelection: target.isItemTarget,
+          returnFocusTo: target.returnFocusTo,
+        }),
     },
     {
       id: 'go-to-source',
@@ -214,12 +235,11 @@ export function canvasAssetActions(
       shortcuts: ['Shift+Delete', 'Shift+Backspace'],
       context: t`Active selection`,
       enabled:
-        selectedIds().length > 0 &&
-        (context.owner.getMode() === 'legacy' ||
-          selection.surface === 'assets'),
+        target.ids.length > 0 &&
+        (context.owner.getMode() === 'legacy' || target.origin === 'assets'),
       disabledReason: t`Select assets to purge`,
       dangerous: true,
-      execute: () => remove(true),
+      execute: () => remove(true, context.assetTarget),
     },
     {
       id: 'copy-original',
@@ -229,9 +249,9 @@ export function canvasAssetActions(
       aliases: [t`copy assets`],
       shortcut: 'Mod+C',
       context: t`Active selection`,
-      enabled: selectedIds().length > 0,
+      enabled: copyableIds.length > 0,
       disabledReason: t`Select assets to copy`,
-      execute: () => copyMedia(repoPath, selectedIds(), false),
+      execute: () => copyMedia(target.repoPath, copyableIds, false),
     },
     {
       id: 'copy-converted',
@@ -241,9 +261,9 @@ export function canvasAssetActions(
       aliases: [t`convert and copy`],
       shortcut: 'Mod+Shift+C',
       context: t`Active selection`,
-      enabled: selectedIds().length > 0,
+      enabled: copyableIds.length > 0,
       disabledReason: t`Select assets to copy`,
-      execute: () => copyMedia(repoPath, selectedIds(), true),
+      execute: () => copyMedia(target.repoPath, copyableIds, true),
     },
     {
       id: 'paste-media',

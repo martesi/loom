@@ -7,9 +7,13 @@ import {
 } from '../../../bindings/loom/internal/service'
 import { readMedia } from '../../lib/clipboard'
 import { type Selection, sameSelection } from '../../lib/selection'
+import type {
+  AssetActionTarget,
+  LifecycleDialogTarget,
+  RevealRequest,
+} from '../../routes/canvas-actions-context'
 import type { CanvasBoardOwner } from './canvas-board-owner'
 import type { useCanvasCamera } from './use-canvas-camera'
-import type { RevealRequest } from './use-canvas-workspace-state'
 
 interface Props {
   repoPath: string
@@ -25,15 +29,17 @@ interface Props {
   selectAssets: (ids: number[]) => void
   setReveal: Dispatch<SetStateAction<RevealRequest | null>>
   center: () => { x: number; y: number }
-  purgeIds: number[] | null
-  trashIds: number[] | null
-  setPurgeIds: Dispatch<SetStateAction<number[] | null>>
-  setTrashIds: Dispatch<SetStateAction<number[] | null>>
+  purgeTarget: LifecycleDialogTarget | null
+  trashTarget: LifecycleDialogTarget | null
+  setPurgeTarget: Dispatch<SetStateAction<LifecycleDialogTarget | null>>
+  setTrashTarget: Dispatch<SetStateAction<LifecycleDialogTarget | null>>
   lifecyclePendingRef: MutableRefObject<boolean>
   setLifecyclePending: Dispatch<SetStateAction<boolean>>
   pendingRecentAction: MutableRefObject<string | null>
+  preserveSelectionOnRefreshRef?: MutableRefObject<boolean>
   setRecentActionIds: Dispatch<SetStateAction<string[]>>
   setError: Dispatch<SetStateAction<string>>
+  report?: (error: unknown) => void
 }
 
 export function useCanvasAssetOperations({
@@ -50,17 +56,26 @@ export function useCanvasAssetOperations({
   selectAssets,
   setReveal,
   center,
-  purgeIds,
-  trashIds,
-  setPurgeIds,
-  setTrashIds,
+  purgeTarget,
+  trashTarget,
+  setPurgeTarget,
+  setTrashTarget,
   lifecyclePendingRef,
   setLifecyclePending,
   pendingRecentAction,
+  preserveSelectionOnRefreshRef,
   setRecentActionIds,
   setError,
+  report,
 }: Props) {
-  const purgeOrigin = useRef<Selection['surface'] | null>(null)
+  const currentRepoPathRef = useRef(repoPath)
+  const scopeRef = useRef(0)
+  const lifecycleRunRef = useRef(0)
+  if (currentRepoPathRef.current !== repoPath) {
+    currentRepoPathRef.current = repoPath
+    scopeRef.current++
+    lifecycleRunRef.current++
+  }
   const navigationActive = useRef(true)
   const navigation = useRef({ generation: 0, owner, repoPath, selection })
   const previous = navigation.current
@@ -81,23 +96,40 @@ export function useCanvasAssetOperations({
     return () => {
       navigationActive.current = false
       navigation.current.generation++
+      scopeRef.current++
+      lifecycleRunRef.current++
     }
   }, [])
   // A retained callback must keep the revision from the render that created it.
   const modeRevision = owner.getModeRevision()
-  async function go(id: number, folder = false) {
+  const reportError =
+    report ??
+    ((cause: unknown) => {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    })
+
+  async function go(
+    id: number,
+    folder = false,
+    options?: { repoPath?: string; preserveSelection?: boolean }
+  ) {
+    const targetRepoPath = options?.repoPath ?? currentRepoPathRef.current
+    if (targetRepoPath !== currentRepoPathRef.current) return
+    const operationScope = scopeRef.current
     const cameraVersion = camera?.camera.version()
     const isOwnerCurrent = () =>
       navigationActive.current &&
+      scopeRef.current === operationScope &&
+      currentRepoPathRef.current === targetRepoPath &&
       navigation.current.owner === owner &&
-      navigation.current.repoPath === repoPath &&
+      navigation.current.repoPath === targetRepoPath &&
       owner.isActive?.() !== false &&
       owner.getModeRevision() === modeRevision
     if (!isOwnerCurrent()) return
     const request = ++navigation.current.generation
     const isCurrent = () =>
       navigation.current.generation === request && isOwnerCurrent()
-    const image = await ImageService.GetImage(repoPath, id)
+    const image = await ImageService.GetImage(targetRepoPath, id)
     if (!isCurrent() || !image) return
     const mode = owner.getMode()
     const node = mode === 'legacy' ? undefined : flow.getNode(String(id))
@@ -105,17 +137,18 @@ export function useCanvasAssetOperations({
     if (folder || (mode === 'legacy' ? !image.placed : !node)) {
       openAssets()
       if (!isCurrent()) return
-      selectAssets([id])
+      if (!options?.preserveSelection) selectAssets([id])
       if (!isCurrent()) return
       setReveal({
         id,
         folder: folder
           ? image.filePath
-              .slice(repoPath.length + 1)
+              .slice(targetRepoPath.length + 1)
               .split('/')
               .slice(0, -1)
               .join('/')
           : null,
+        preserveSelection: options?.preserveSelection,
       })
       return
     }
@@ -191,69 +224,203 @@ export function useCanvasAssetOperations({
     setReveal({ id: ids[0], folder: null })
   }
 
-  async function remove(purge: boolean) {
-    const ids = selectedIds()
+  async function reloadForTarget(
+    targetRepoPath: string,
+    preserveSelection = false
+  ) {
+    if (targetRepoPath !== currentRepoPathRef.current) return
+    const operationScope = scopeRef.current
+    if (preserveSelection && preserveSelectionOnRefreshRef) {
+      preserveSelectionOnRefreshRef.current = true
+    }
+    await reload().then(
+      () => undefined,
+      (cause: unknown) => {
+        if (
+          preserveSelectionOnRefreshRef &&
+          scopeRef.current === operationScope &&
+          currentRepoPathRef.current === targetRepoPath
+        ) {
+          preserveSelectionOnRefreshRef.current = false
+        }
+        throw cause
+      }
+    )
+  }
+
+  async function remove(purge: boolean, target?: AssetActionTarget) {
+    const ids = [...(target?.ids ?? selectedIds())]
+    const targetRepoPath = target?.repoPath ?? currentRepoPathRef.current
+    const origin = target?.origin ?? selection.surface
+    const preserveSelection = Boolean(target)
+    if (targetRepoPath !== currentRepoPathRef.current) return
     if (purge) {
-      if (owner.getMode() !== 'legacy' && selection.surface !== 'assets') return
+      if (owner.getMode() !== 'legacy' && origin !== 'assets') return
       if (ids.length) {
-        purgeOrigin.current = selection.surface
-        setPurgeIds(ids)
+        setPurgeTarget({
+          repoPath: targetRepoPath,
+          ids,
+          origin,
+          preserveSelection,
+          ...(target?.returnFocusTo
+            ? { returnFocusTo: target.returnFocusTo }
+            : {}),
+        })
       }
       return
     }
-    if (selection.surface === 'assets') {
-      confirmTrash(ids)
+    if (origin === 'assets') {
+      confirmTrash(ids, {
+        repoPath: targetRepoPath,
+        preserveSelection,
+        ...(target?.returnFocusTo
+          ? { returnFocusTo: target.returnFocusTo }
+          : {}),
+      })
       return
     }
-    if (selection.edges.length) {
+    if (!target && selection.edges.length) {
       if (!owner.allows('relationship')) return
-      await ImageService.UnlinkSources(repoPath, selection.edges)
+      await ImageService.UnlinkSources(targetRepoPath, selection.edges)
     } else return
     setSelection({ ...selection, ids: [], edges: [], group: null })
     await reload()
   }
 
-  function confirmTrash(ids: number[]) {
-    if (ids.length) setTrashIds(ids)
+  function confirmTrash(
+    ids: number[],
+    options?: {
+      repoPath?: string
+      preserveSelection?: boolean
+      returnFocusTo?: HTMLElement | null
+    }
+  ) {
+    const targetRepoPath = options?.repoPath ?? currentRepoPathRef.current
+    if (!ids.length || targetRepoPath !== currentRepoPathRef.current) return
+    setTrashTarget({
+      repoPath: targetRepoPath,
+      ids: [...ids],
+      origin: 'assets',
+      preserveSelection: options?.preserveSelection ?? false,
+      ...(options?.returnFocusTo
+        ? { returnFocusTo: options.returnFocusTo }
+        : {}),
+    })
+  }
+
+  async function runLifecycleTarget({
+    target,
+    clearTarget,
+    executeService,
+    reloadFailureMessage,
+    operationName,
+  }: {
+    target: LifecycleDialogTarget | null
+    clearTarget: Dispatch<SetStateAction<LifecycleDialogTarget | null>>
+    executeService: (
+      targetPath: string,
+      ids: number[],
+      isCurrent: () => boolean
+    ) => Promise<boolean>
+    reloadFailureMessage: string
+    operationName: string
+  }) {
+    if (!target?.ids.length || lifecyclePendingRef.current) return
+    if (target.repoPath !== currentRepoPathRef.current) return
+    const operationScope = scopeRef.current
+    const isCurrent = () =>
+      scopeRef.current === operationScope &&
+      currentRepoPathRef.current === target.repoPath
+    const run = ++lifecycleRunRef.current
+    const ids = [...target.ids]
+    lifecyclePendingRef.current = true
+    setLifecyclePending(true)
+    await executeService(target.repoPath, ids, isCurrent)
+      .then(
+        async (executed) => {
+          if (!executed || !isCurrent()) return
+          clearTarget((current) => (current === target ? null : current))
+          setSelection((current) => {
+            const remaining = current.ids.filter((id) => !ids.includes(id))
+            return remaining.length === current.ids.length
+              ? current
+              : { ...current, ids: remaining }
+          })
+          if (target.preserveSelection && preserveSelectionOnRefreshRef) {
+            preserveSelectionOnRefreshRef.current = true
+          }
+          await reload().then(
+            () => {
+              if (isCurrent()) completeLifecycleAction()
+            },
+            (cause: unknown) => {
+              if (preserveSelectionOnRefreshRef && isCurrent()) {
+                preserveSelectionOnRefreshRef.current = false
+              }
+              console.error(`asset ${operationName} refresh failed`, {
+                repoPath: target.repoPath,
+                cause,
+              })
+              if (isCurrent()) setError(reloadFailureMessage)
+            }
+          )
+        },
+        (cause: unknown) => {
+          if (!isCurrent()) {
+            console.error(
+              `asset ${operationName} failed after repository switch`,
+              { repoPath: target.repoPath, cause }
+            )
+            return
+          }
+          pendingRecentAction.current = null
+          console.error(`asset ${operationName} failed`, { cause })
+          reportError(cause)
+        }
+      )
+      .finally(() => {
+        if (isCurrent() && lifecycleRunRef.current === run) {
+          lifecyclePendingRef.current = false
+          setLifecyclePending(false)
+        }
+      })
   }
 
   async function finishTrash() {
-    if (!trashIds?.length || lifecyclePendingRef.current) return
-    lifecyclePendingRef.current = true
-    setLifecyclePending(true)
-    const ids = trashIds
-    await ImageService.TrashImages(repoPath, ids)
-    setTrashIds(null)
-    setSelection({ ...selection, ids: [], edges: [], group: null })
-    try {
-      await reload()
-    } catch (cause) {
-      console.error('asset trash refresh failed', { cause })
-      setError(
-        `${ids.length} assets moved to Trash, but the current view could not be refreshed.`
-      )
-      return
-    }
-    completeLifecycleAction()
+    const target = trashTarget
+    await runLifecycleTarget({
+      target,
+      clearTarget: setTrashTarget,
+      executeService: async (targetPath, ids) => {
+        await ImageService.TrashImages(targetPath, ids)
+        return true
+      },
+      reloadFailureMessage: `${target?.ids.length ?? 0} assets moved to Trash, but the current view could not be refreshed.`,
+      operationName: 'trash',
+    })
   }
 
   async function confirmPurge() {
-    if (!purgeIds?.length || lifecyclePendingRef.current) return
-    if (owner.getMode() !== 'legacy' && purgeOrigin.current !== 'assets') return
-    lifecyclePendingRef.current = true
-    setLifecyclePending(true)
-    const purged = await owner.execute(async () => {
-      if (owner.getMode() !== 'legacy' && purgeOrigin.current !== 'assets')
-        return false
-      await ImageService.PurgeImages(repoPath, purgeIds)
-      await reload()
-      return true
+    const target = purgeTarget
+    if (!target || (owner.getMode() !== 'legacy' && target.origin !== 'assets'))
+      return
+    await runLifecycleTarget({
+      target,
+      clearTarget: setPurgeTarget,
+      executeService: (targetPath, ids, isCurrent) =>
+        owner.execute(async () => {
+          if (
+            !isCurrent() ||
+            (owner.getMode() !== 'legacy' && target.origin !== 'assets')
+          )
+            return false
+          await ImageService.PurgeImages(targetPath, ids)
+          return true
+        }),
+      reloadFailureMessage:
+        'Assets were purged, but the current view could not be refreshed.',
+      operationName: 'purge',
     })
-    if (!purged) return
-    purgeOrigin.current = null
-    setPurgeIds(null)
-    setSelection({ ...selection, ids: [], edges: [], group: null })
-    completeLifecycleAction()
   }
 
   function completeLifecycleAction() {
@@ -274,5 +441,6 @@ export function useCanvasAssetOperations({
     confirmTrash,
     finishTrash,
     confirmPurge,
+    reloadForTarget,
   }
 }

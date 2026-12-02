@@ -18,7 +18,7 @@ test('compression plugin creates copies and replaces representations without cha
   await original.click({ button: 'right' })
   await page
     .getByRole('menu')
-    .getByRole('button', { name: 'Compress…' })
+    .getByRole('menuitem', { name: 'Compress…' })
     .click()
 
   const dialog = page.getByRole('dialog', { name: 'Compress images' })
@@ -30,14 +30,14 @@ test('compression plugin creates copies and replaces representations without cha
   )
   await dialog.getByRole('button', { name: 'Compress', exact: true }).click()
   await expect(dialog.getByRole('status')).toHaveText('1 compressed')
+  await dialog.getByRole('button', { name: 'Close operation' }).click()
   await expect(assets(page)).toHaveCount(2)
   await expect(asset(page, 'image-tools-alpha.avif')).toHaveCount(1)
-  await dialog.getByRole('button', { name: 'Close operation' }).click()
 
   await asset(page, 'image-tools-alpha.png').click({ button: 'right' })
   await page
     .getByRole('menu')
-    .getByRole('button', { name: 'Compress…' })
+    .getByRole('menuitem', { name: 'Compress…' })
     .click()
   const replaceDialog = page.getByRole('dialog', { name: 'Compress images' })
   await chooseSelectOption(page, 'Compression result', 'Replace original')
@@ -48,6 +48,7 @@ test('compression plugin creates copies and replaces representations without cha
     .getByRole('button', { name: 'Compress', exact: true })
     .click()
   await expect(replaceDialog.getByRole('status')).toHaveText('1 compressed')
+  await replaceDialog.getByRole('button', { name: 'Close operation' }).click()
   await expect(assets(page)).toHaveCount(2)
   await expect(asset(page, 'image-tools-alpha.png')).toHaveCount(0)
 
@@ -56,5 +57,4 @@ test('compression plugin creates copies and replaces representations without cha
   })
   await expect(replaced).toHaveCount(1)
   await expect(replaced).toHaveAttribute('data-asset-id', originalId ?? '')
-  await replaceDialog.getByRole('button', { name: 'Close operation' }).click()
 })

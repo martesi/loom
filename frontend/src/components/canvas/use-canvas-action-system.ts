@@ -9,7 +9,11 @@ import {
   shortcutOverridesEvent,
 } from '../../lib/shortcut-overrides'
 import { canvasAssetActions } from '../../routes/canvas-actions-assets'
-import type { CanvasActionsContext } from '../../routes/canvas-actions-context'
+import type {
+  AssetActionTarget,
+  CanvasActionsContext,
+  LifecycleDialogTarget,
+} from '../../routes/canvas-actions-context'
 import { canvasSelectionActions } from '../../routes/canvas-actions-selection'
 import { canvasViewActions } from '../../routes/canvas-actions-view'
 import { canvasWorkspaceActions } from '../../routes/canvas-actions-workspace'
@@ -19,6 +23,19 @@ import {
 } from './canvas-mode-policy'
 import type { PaletteAsset } from './command-palette'
 
+const assetItemMenuActionIds = new Set([
+  'show-in-folders',
+  'copy-original',
+  // No converter is registered in this build (CopyMedia/CopyNative converted=true always fails),
+  // so keep copy-converted in the global shortcut catalog without exposing it in item menus.
+  'archive-selection',
+  'unarchive-selection',
+  'trash-selection',
+  'restore-from-trash',
+  'purge-selection',
+  'compress-selection',
+])
+
 interface Props {
   context: CanvasActionsContext
   report: (error: unknown) => void
@@ -26,8 +43,8 @@ interface Props {
   setPaletteOpen: Dispatch<SetStateAction<boolean>>
   setRecentActionIds: Dispatch<SetStateAction<string[]>>
   pendingRecentAction: MutableRefObject<string | null>
-  trashIds: number[] | null
-  purgeIds: number[] | null
+  trashTarget?: LifecycleDialogTarget | null
+  purgeTarget?: LifecycleDialogTarget | null
   host: MutableRefObject<HTMLDivElement | null>
   paletteAssetRequest: number
   paletteAssetMode?: boolean
@@ -44,8 +61,8 @@ export function useCanvasActionSystem({
   setPaletteOpen,
   setRecentActionIds,
   pendingRecentAction,
-  trashIds,
-  purgeIds,
+  trashTarget = null,
+  purgeTarget = null,
   host,
   paletteAssetRequest,
   paletteAssetMode = false,
@@ -54,6 +71,17 @@ export function useCanvasActionSystem({
   setPaletteAssetsLoading,
   setPaletteAssetsError,
 }: Props) {
+  const currentRepoPathRef = useRef(context.repoPath)
+  const scopeRef = useRef(0)
+  if (currentRepoPathRef.current !== context.repoPath) {
+    currentRepoPathRef.current = context.repoPath
+    scopeRef.current++
+  }
+  useEffect(() => {
+    return () => {
+      scopeRef.current++
+    }
+  }, [])
   const [shortcutOverrides, setShortcutOverrides] = useState(
     readShortcutOverrides
   )
@@ -68,13 +96,7 @@ export function useCanvasActionSystem({
     window.addEventListener(shortcutOverridesEvent, sync)
     return () => window.removeEventListener(shortcutOverridesEvent, sync)
   }, [])
-  const baseActionCatalog: CanvasAction[] = [
-    ...canvasWorkspaceActions(context),
-    ...canvasViewActions(context),
-    ...canvasSelectionActions(context),
-    ...canvasAssetActions(context),
-  ]
-  const actionCatalog: CanvasAction[] = baseActionCatalog.map((action) => {
+  function applyActionPolicy(action: CanvasAction): CanvasAction {
     const allowed = allowsCanvasAction(context.owner.getMode(), action.id)
     return {
       ...action,
@@ -97,7 +119,14 @@ export function useCanvasActionSystem({
         })
       },
     }
-  })
+  }
+  const baseActionCatalog: CanvasAction[] = [
+    ...canvasWorkspaceActions(context),
+    ...canvasViewActions(context),
+    ...canvasSelectionActions(context),
+    ...canvasAssetActions(context),
+  ]
+  const actionCatalog: CanvasAction[] = baseActionCatalog.map(applyActionPolicy)
   const defaultShortcuts = Object.fromEntries(
     baseActionCatalog.flatMap((action) =>
       action.shortcut ? [[action.id, action.shortcut] as const] : []
@@ -121,6 +150,64 @@ export function useCanvasActionSystem({
   function executeActionById(id: string) {
     const action = actionById.get(id)
     if (action) void executeAction(action)
+  }
+  function itemActionsFor(target: AssetActionTarget): CanvasAction[] {
+    const capturedScope = scopeRef.current
+    const isTargetCurrent = () =>
+      scopeRef.current === capturedScope &&
+      currentRepoPathRef.current === target.repoPath
+    const itemContext: CanvasActionsContext = {
+      ...context,
+      repoPath: target.repoPath,
+      assetTarget: {
+        repoPath: target.repoPath,
+        ids: [...target.ids],
+        origin: target.origin,
+        records: target.records ? [...target.records] : undefined,
+        returnFocusTo: target.returnFocusTo,
+      },
+      go: (id, folder, options) =>
+        context.go(id, folder, {
+          repoPath: options?.repoPath ?? target.repoPath,
+          preserveSelection: options?.preserveSelection ?? true,
+        }),
+      remove: (purge, explicitTarget) =>
+        context.remove(purge, explicitTarget ?? target),
+      reloadForTarget: (targetPath, preserveSelection) =>
+        isTargetCurrent() && context.reloadForTarget
+          ? context.reloadForTarget(targetPath, preserveSelection)
+          : Promise.resolve(),
+    }
+    return [
+      ...canvasAssetActions(itemContext),
+      ...canvasSelectionActions(itemContext),
+    ]
+      .filter((action) => assetItemMenuActionIds.has(action.id))
+      .map(applyActionPolicy)
+  }
+  function executeItemAction(id: string, target: AssetActionTarget) {
+    if (target.repoPath !== currentRepoPathRef.current) return Promise.resolve()
+    const itemAction = itemActionsFor(target).find((action) => action.id === id)
+    if (
+      !itemAction?.enabled ||
+      !allowsCanvasAction(context.owner.getMode(), id)
+    )
+      return Promise.resolve()
+    const capturedScope = scopeRef.current
+    return Promise.resolve(itemAction.execute()).catch((error) => {
+      if (
+        scopeRef.current === capturedScope &&
+        currentRepoPathRef.current === target.repoPath
+      ) {
+        report(error)
+        return
+      }
+      console.error('item action failed after repository switch', {
+        actionId: id,
+        repoPath: target.repoPath,
+        cause: error,
+      })
+    })
   }
   const dockActionRef = useRef(executeActionById)
   dockActionRef.current = executeActionById
@@ -151,17 +238,6 @@ export function useCanvasActionSystem({
       context.visible.current = ids
     },
     [context.visible]
-  )
-  const compressAssets = useCallback(
-    (ids: number[]) => {
-      context.selectAssets(ids)
-      requestAnimationFrame(() => runDockAction('compress-selection'))
-    },
-    [context.selectAssets, runDockAction]
-  )
-  const showCommandsAction = useCallback(
-    () => runDockAction('show-commands'),
-    [runDockAction]
   )
   const goDetail = useCallback(
     (id: number, folder?: boolean) => void context.go(id, folder).catch(report),
@@ -219,7 +295,7 @@ export function useCanvasActionSystem({
                 ...ids.filter((id) => id !== currentAction.id),
               ].slice(0, 6)
             )
-          if (isLifecycleAction && !trashIds && !purgeIds)
+          if (isLifecycleAction && !trashTarget && !purgeTarget)
             pendingRecentAction.current = null
           requestAnimationFrame(() => {
             if (
@@ -335,14 +411,14 @@ export function useCanvasActionSystem({
     actionRef,
     executeAction,
     executeActionById,
+    itemActionsFor,
+    executeItemAction,
     runDockAction,
     setAssetsOpenAction,
     setAssetsPinnedAction,
     setInspectorOpenAction,
     setInspectorPinnedAction,
     markAssetsVisible,
-    compressAssets,
-    showCommandsAction,
     goDetail,
     runPaletteAction,
     choosePaletteAsset,

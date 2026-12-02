@@ -19,9 +19,35 @@ export interface NavigatorModeRequest {
 export interface RevealRequest {
   id: number
   folder: string | null
+  preserveSelection?: boolean
+}
+
+export interface AssetDialogTarget {
+  repoPath: string
+  ids: number[]
+  preserveSelection?: boolean
+  returnFocusTo?: HTMLElement | null
+}
+
+export interface LifecycleDialogTarget extends AssetDialogTarget {
+  origin: Selection['surface']
+  preserveSelection: boolean
+}
+
+export interface AssetActionTarget extends AssetDialogTarget {
+  origin: Selection['surface']
+  records?: readonly {
+    id: number
+    archived: boolean
+    trashed: boolean
+    missing?: boolean
+    fileName?: string
+    filePath?: string
+  }[]
 }
 
 export interface CanvasActionsContext {
+  assetTarget?: AssetActionTarget
   owner: CanvasBoardOwner
   repoPath: string
   importInput: { current: HTMLInputElement | null }
@@ -41,6 +67,10 @@ export interface CanvasActionsContext {
   openSettings: (section?: 'appearance' | 'keyboard') => void
   openPalette: (shortcuts?: boolean, initialQuery?: string) => void
   reload: () => Promise<void>
+  reloadForTarget?: (
+    repoPath: string,
+    preserveSelection?: boolean
+  ) => Promise<void>
   setRepoOpenRequest: Dispatch<SetStateAction<number>>
   setNavigatorModeRequest: Dispatch<SetStateAction<NavigatorModeRequest | null>>
   setSearchFocusRequest: Dispatch<SetStateAction<number>>
@@ -66,15 +96,26 @@ export interface CanvasActionsContext {
   alignHorizontal: () => Promise<void>
   alignVertical: () => Promise<void>
   selectedIds: () => number[]
-  confirmTrash: (ids: number[]) => void
-  remove: (purge: boolean) => Promise<void>
+  confirmTrash: (
+    ids: number[],
+    options?: {
+      repoPath?: string
+      preserveSelection?: boolean
+      returnFocusTo?: HTMLElement | null
+    }
+  ) => void
+  remove: (purge: boolean, target?: AssetActionTarget) => Promise<void>
   selectedImageRecords: ImageInfo[]
   handlePreview: (node: Node) => void
   handleLocate: (node: Node) => void
   setReveal: Dispatch<SetStateAction<RevealRequest | null>>
-  go: (id: number, folder?: boolean) => Promise<void>
+  go: (
+    id: number,
+    folder?: boolean,
+    options?: { repoPath?: string; preserveSelection?: boolean }
+  ) => Promise<void>
   requestInspectorCommand: (command: string) => void
-  setCompressIds: Dispatch<SetStateAction<number[] | null>>
+  setCompressTarget: Dispatch<SetStateAction<AssetDialogTarget | null>>
   setExpanded: Dispatch<SetStateAction<number | null>>
   expanded: number | null
   canNavigateRelationship: boolean
@@ -84,5 +125,31 @@ export interface CanvasActionsContext {
   undoActions: {
     undo: () => Promise<void>
     redo: () => Promise<void>
+  }
+}
+
+export function resolveAssetActionTarget(context: CanvasActionsContext) {
+  const target = context.assetTarget
+  const ids = target ? [...target.ids] : context.selectedIds()
+  const repoPath = target?.repoPath ?? context.repoPath
+  const origin = target?.origin ?? context.selection.surface
+  const records = target
+    ? (target.records ??
+      (context.data.images ?? []).filter((image) =>
+        target.ids.includes(image.id)
+      ))
+    : context.selectedImageRecords
+  const refresh = () =>
+    context.reloadForTarget
+      ? context.reloadForTarget(repoPath, Boolean(target))
+      : context.reload()
+  return {
+    ids,
+    repoPath,
+    origin,
+    records,
+    isItemTarget: Boolean(target),
+    returnFocusTo: target?.returnFocusTo ?? null,
+    refresh,
   }
 }
