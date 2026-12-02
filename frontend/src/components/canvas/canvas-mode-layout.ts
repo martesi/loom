@@ -16,7 +16,10 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
     edges: [],
     stagingCenter: { x: 0, y: 0 },
   }).staged
-  if (!staged.length) return [...state.nodes]
+  if (!staged.length) {
+    const displayed = new Map(state.viewNodes.map((node) => [node.id, node]))
+    return state.nodes.map((node) => displayed.get(node.id) ?? node)
+  }
   const positions = new Map(
     staged.map((box) => [box.id, { x: box.x, y: box.y }])
   )
@@ -73,6 +76,7 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
     const height = maxY - minY
     const angle = (2 * Math.PI * index) / state.projection.components.length
     const gap = 120
+    const direction = { x: Math.cos(angle), y: Math.sin(angle) }
     let radius = Math.max(
       Math.abs(Math.cos(angle)) *
         ((centralBounds.right - centralBounds.left) / 2) +
@@ -84,9 +88,11 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
     )
     let left = 0
     let top = 0
-    for (;;) {
-      const targetX = center.x + Math.cos(angle) * radius
-      const targetY = center.y + Math.sin(angle) * radius
+    const obstacles = [centralBounds, ...placed]
+    let placedCluster = false
+    for (let pass = 0; pass <= obstacles.length; pass++) {
+      const targetX = center.x + direction.x * radius
+      const targetY = center.y + direction.y * radius
       left = targetX - width / 2
       top = targetY - height / 2
       const candidate = { left, right: left + width, top, bottom: top + height }
@@ -95,14 +101,40 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
         candidate.right + gap <= other.left ||
         candidate.top >= other.bottom + gap ||
         candidate.bottom + gap <= other.top
-      if (clear(centralBounds) && placed.every(clear)) {
+      const collisions = obstacles.filter((obstacle) => !clear(obstacle))
+      if (!collisions.length) {
         placed.push(candidate)
+        placedCluster = true
         break
       }
-      radius += gap
+      const nextRadius = Math.max(
+        ...collisions.map((obstacle) => {
+          const horizontal =
+            direction.x > 1e-9
+              ? (obstacle.right + gap + width / 2 - center.x) / direction.x
+              : direction.x < -1e-9
+                ? (center.x + width / 2 + gap - obstacle.left) / -direction.x
+                : Infinity
+          const vertical =
+            direction.y > 1e-9
+              ? (obstacle.bottom + gap + height / 2 - center.y) / direction.y
+              : direction.y < -1e-9
+                ? (center.y + height / 2 + gap - obstacle.top) / -direction.y
+                : Infinity
+          const clearances = [horizontal, vertical].filter(
+            (clearance) => Number.isFinite(clearance) && clearance > radius
+          )
+          const clearance = Math.min(...clearances)
+          if (!Number.isFinite(clearance))
+            throw new Error('unable to clear Edit cluster obstacle')
+          return clearance
+        })
+      )
+      radius = nextRadius + Math.max(1, Math.abs(nextRadius)) * 1e-12
       if (!Number.isFinite(radius))
         throw new Error('unable to place Edit cluster')
     }
+    if (!placedCluster) throw new Error('unable to place Edit cluster')
     for (const box of boxes)
       positions.set(box.id, { x: left + box.x - minX, y: top + box.y - minY })
   })

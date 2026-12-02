@@ -95,7 +95,17 @@ describe('Edit mode layout', () => {
 
   it('leaves connected geometry unchanged when there are no loose images', () => {
     const state = makeState([node('a'), node('b')], [edge('ab', 'a', 'b')])
-    expect(spreadEditLayout(state)).toEqual(state.nodes)
+    const displayed = new Map(state.viewNodes.map((item) => [item.id, item]))
+    const result = spreadEditLayout(state)
+    expect(result.map((item) => item.position)).toEqual(
+      state.viewNodes.map((item) => item.position)
+    )
+    expect(result).toEqual(
+      state.nodes.map((item) => displayed.get(item.id) ?? item)
+    )
+    expect(result.map((item) => item.position)).not.toEqual(
+      state.nodes.map((item) => item.position)
+    )
   })
 
   it('handles only loose images and a single connected cluster', () => {
@@ -108,5 +118,58 @@ describe('Edit mode layout', () => {
     const result = spreadEditLayout(mixed)
     for (const item of result)
       expect(Number.isFinite(item.position.x + item.position.y)).toBe(true)
+  })
+
+  it('places very large uneven finite clusters without overlap', () => {
+    const state = makeState(
+      [
+        node('large-a', 12_000, 10_000),
+        node('large-b', 10_500, 14_000),
+        node('other-a', 20_000, 400),
+        node('other-b', 500, 18_000),
+        node('loose', 240, 180),
+      ],
+      [edge('large', 'large-a', 'large-b'), edge('other', 'other-a', 'other-b')]
+    )
+    const result = spreadEditLayout(state)
+    expect(result).toHaveLength(5)
+    for (let i = 0; i < result.length; i++)
+      for (let j = i + 1; j < result.length; j++)
+        expect(overlaps(result[i], result[j])).toBe(false)
+  })
+
+  it('throws cleanly for invalid connected cluster bounds', () => {
+    const negative = makeState(
+      [node('a'), node('b'), node('loose')],
+      [edge('ab', 'a', 'b')]
+    )
+    const negativeBox = negative.projection.components[0]?.boxes[0]
+    if (!negativeBox) throw new Error('connected box is missing')
+    negativeBox.width = -1
+    expect(() => spreadEditLayout(negative)).toThrow(
+      'invalid connected cluster bounds'
+    )
+
+    const negativeHeight = makeState(
+      [node('e'), node('f'), node('loose')],
+      [edge('ef', 'e', 'f')]
+    )
+    const negativeHeightBox = negativeHeight.projection.components[0]?.boxes[0]
+    if (!negativeHeightBox) throw new Error('connected box is missing')
+    negativeHeightBox.height = -1
+    expect(() => spreadEditLayout(negativeHeight)).toThrow(
+      'invalid connected cluster bounds'
+    )
+
+    const nonFinite = makeState(
+      [node('c'), node('d'), node('loose')],
+      [edge('cd', 'c', 'd')]
+    )
+    const nonFiniteBox = nonFinite.projection.components[0]?.boxes[0]
+    if (!nonFiniteBox) throw new Error('connected box is missing')
+    nonFiniteBox.x = Number.NaN
+    expect(() => spreadEditLayout(nonFinite)).toThrow(
+      'invalid connected cluster bounds'
+    )
   })
 })
