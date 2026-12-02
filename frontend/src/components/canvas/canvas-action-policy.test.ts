@@ -85,7 +85,6 @@ const expectedCapabilities: Record<
     'rescan-repository',
     'import-media',
     'trash-selection',
-    'trash-canvas-selection',
     'restore-from-trash',
     'purge-selection',
     'paste-media',

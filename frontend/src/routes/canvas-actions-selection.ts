@@ -154,18 +154,6 @@ export function canvasSelectionActions(
       execute: () => remove(false),
     },
     {
-      id: 'trash-canvas-selection',
-      label: t`Move Canvas asset to trash`,
-      description: t`Move the selected Canvas asset to the repository trash`,
-      category: t`Clipboard and lifecycle`,
-      aliases: [t`delete canvas asset`],
-      context: t`Canvas selection`,
-      enabled: selection.surface === 'canvas' && selectedIds().length > 0,
-      disabledReason: t`Select a Canvas asset`,
-      dangerous: true,
-      execute: () => remove(false),
-    },
-    {
       id: 'archive-selection',
       label: t`Archive`,
       description: t`Hide selected assets from the active catalog`,
