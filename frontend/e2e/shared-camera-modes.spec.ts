@@ -531,17 +531,33 @@ test('View orders linked components by pairing time and keeps loose images hidde
   await expect(
     page.locator(`.react-flow__node[data-id="${ids[4]}"]`)
   ).toHaveCount(0)
-  const row = async (id: string | null) =>
+  const position = async (id: string | null) =>
     page.locator(`.react-flow__node[data-id="${id}"]`).evaluate((element) => {
       const transform = (element as HTMLElement).style.transform
       const match = transform.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/)
       if (!match) throw new Error('Missing node position')
-      return Number(match[2])
+      return { x: Number(match[1]), y: Number(match[2]) }
     })
-  expect(await row(ids[0])).toBeLessThan(await row(ids[2]))
+  const first = await position(ids[0])
+  const second = await position(ids[2])
+  expect(
+    first.y < second.y || (first.y === second.y && first.x < second.x)
+  ).toBe(true)
   const positions = await nodes.evaluateAll((elements) =>
     elements.map((element) => (element as HTMLElement).style.transform)
   )
+  const viewportSize = page.viewportSize()
+  if (!viewportSize) throw new Error('Browser viewport has no size')
+  await page.setViewportSize({
+    width: viewportSize.width + 160,
+    height: viewportSize.height,
+  })
+  expect(
+    await nodes.evaluateAll((elements) =>
+      elements.map((element) => (element as HTMLElement).style.transform)
+    )
+  ).toEqual(positions)
+  await page.setViewportSize(viewportSize)
   await page.reload()
   await expect(page.getByTestId('canvas-mode-view')).toHaveAttribute(
     'aria-pressed',

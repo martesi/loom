@@ -3373,3 +3373,23 @@ msgstr "Link"
 #: src/components/settings-import.tsx:67
 msgid "Move"
 msgstr "Move"
+
+#: src/components/settings-view-layout.tsx:33
+msgid "Could not load the View layout setting"
+msgstr "Could not load the View layout setting"
+
+#: src/components/settings-view-layout.tsx:48
+msgid "Could not save the View layout setting"
+msgstr "Could not save the View layout setting"
+
+#: src/components/settings-view-layout.tsx:85
+msgid "Controls how View arranges components. The canvas width is sampled when arranging; resizing does not rearrange the board."
+msgstr "Controls how View arranges components. The canvas width is sampled when arranging; resizing does not rearrange the board."
+
+#: src/components/settings-view-layout.tsx:76
+msgid "Use canvas width"
+msgstr "Use canvas width"
+
+#: src/components/settings-view-layout.tsx:56
+msgid "View layout width"
+msgstr "View layout width"

@@ -212,6 +212,13 @@ const fixtureRepos = [
     files: ['group-alpha.png', 'group-beta.png', 'group-gamma.png'],
   },
   {
+    name: 'view-layout-fixtures',
+    files: Array.from(
+      { length: 10 },
+      (_, index) => `layout-${String(index + 1).padStart(2, '0')}.png`
+    ),
+  },
+  {
     name: 'group-drop-fixtures',
     files: ['group-alpha.png', 'group-beta.png', 'group-gamma.png'],
   },
