@@ -88,6 +88,7 @@ test('browse, reuse, create and isolate prompt records through Inspector', async
     .getByRole('textbox', { name: 'Negative prompt (optional)' })
     .fill('  avoid blur  ')
   await create.getByRole('button', { name: 'Create and attach' }).click()
+  await expect(create).toHaveCount(0)
   await expect(prompt).toHaveValue('  same main text  ')
 
   await prompt.fill('edited while retaining negative')
@@ -109,6 +110,7 @@ test('browse, reuse, create and isolate prompt records through Inspector', async
     .getByRole('textbox', { name: 'Negative prompt (optional)' })
     .fill('different negative')
   await secondPrompt.getByRole('button', { name: 'Create and attach' }).click()
+  await expect(secondPrompt).toHaveCount(0)
 
   await asset(page, 'inspect-beta.png').click()
   await inspector.getByRole('button', { name: 'Reuse prompt' }).click()
@@ -125,6 +127,7 @@ test('browse, reuse, create and isolate prompt records through Inspector', async
   await duplicatePrompt
     .getByRole('button', { name: 'Create and attach' })
     .click()
+  await expect(duplicatePrompt).toHaveCount(0)
 
   await page.getByTestId('repository-actions').click()
   await page.getByRole('menuitem', { name: 'Prompt library…' }).click()
