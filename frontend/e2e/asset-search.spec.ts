@@ -5,6 +5,7 @@ import { expect, test } from './test-fixtures'
 import {
   asset,
   assets,
+  chooseSelectOption,
   fixturePath,
   openAssetsShelf,
   openFixtureRepo,
@@ -58,28 +59,29 @@ test('shared metadata search respects filters, sorting and palette navigation', 
   await openAssetsShelf(page)
   const search = page.getByRole('textbox', { name: 'Search assets' })
   await search.fill('aurora cobalt maritime')
+  await expect(assets(page)).toHaveCount(2)
+  await page.getByRole('button', { name: /^Filters/ }).click()
+  await page.getByRole('combobox', { name: 'Asset state' }).press('Enter')
+  await expect(page.getByRole('option', { name: 'active', exact: true })).toBeVisible()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
   await expect(assets(page)).toHaveCount(1)
   await expect(asset(page, 'aurora-lighthouse-00000.png')).toBeVisible()
-  await page.getByRole('button', { name: /^Filters/ }).click()
-  await page.getByRole('combobox', { name: 'Asset state' }).selectOption('all')
+  await page
+    .getByRole('button', { name: 'Clear asset state filter' })
+    .press('Enter')
   await expect(assets(page)).toHaveCount(2)
-  await page
-    .getByRole('combobox', { name: 'Tag filter' })
-    .selectOption(String(tag.lastInsertRowid))
-  await page
-    .getByRole('combobox', { name: 'Sort assets' })
-    .selectOption('name-desc')
+  await chooseSelectOption(page, 'Tag filter', 'maritime')
+  await chooseSelectOption(page, 'Sort assets', 'Name Z to A')
   await expect(assets(page).first()).toContainText('00001')
   await search.fill('auroraa cobalt maritime')
   await expect(assets(page)).toHaveCount(2)
   await page.getByLabel('Saved view name').fill('Search fixture')
   await page.getByRole('button', { name: 'Save view' }).click()
   const views = page.getByRole('combobox', { name: 'Saved asset view' })
-  await expect(
-    views.getByRole('option', { name: 'Search fixture' })
-  ).toHaveCount(1)
-  await views.selectOption({ label: 'Recent' })
-  await views.selectOption({ label: 'Search fixture' })
+  await expect(views).toContainText('Search fixture')
+  await chooseSelectOption(page, 'Saved asset view', 'Recent')
+  await chooseSelectOption(page, 'Saved asset view', 'Search fixture')
   await expect(search).toHaveValue('auroraa cobalt maritime')
   await expect(assets(page)).toHaveCount(2)
   await search.fill('house 00000')

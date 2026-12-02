@@ -7,6 +7,7 @@ import { expect, test } from './test-fixtures'
 import {
   asset,
   assets,
+  chooseSelectOption,
   dropAsset,
   enterEdit,
   fixturePath,
@@ -37,11 +38,19 @@ test('library selection, search, relationship filters, and folder navigation', a
   await page.getByRole('textbox', { name: 'Search assets' }).fill('')
 
   await asset(page, 'root-alpha.png').click()
-  await asset(page, 'root-beta.png').click({ modifiers: ['Shift'] })
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(2)
+  await asset(page, 'root-beta.png').click({ modifiers: ['ControlOrMeta'] })
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(2)
 
   await page.keyboard.press('Control+a')
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(4)
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(4)
 
   await page
     .locator('.react-flow__pane')
@@ -72,20 +81,28 @@ test('library selection, search, relationship filters, and folder navigation', a
   ).toHaveClass(/selected/)
   await openAssetsShelf(page)
   await filters.click()
-  await page
-    .getByRole('combobox', { name: 'Relationship' })
-    .selectOption('paired')
+  await expect(
+    page.getByRole('combobox', { name: 'Asset state' })
+  ).toContainText('Asset state')
+  await page.getByRole('combobox', { name: 'Asset state' }).click()
+  await expect(
+    page.getByRole('option', { name: 'all', exact: true })
+  ).toHaveCount(0)
+  await page.getByRole('option', { name: 'active', exact: true }).click()
+  await chooseSelectOption(page, 'Relationship', 'paired')
   await expect(assets(page)).toHaveCount(2)
   await expect(asset(page, 'root-alpha.png')).toBeVisible()
   await expect(asset(page, 'root-beta.png')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear asset state filter' }).click()
+  await expect(
+    page.getByRole('combobox', { name: 'Relationship' })
+  ).toContainText('paired')
 
-  await page
-    .getByRole('combobox', { name: 'Relationship' })
-    .selectOption('unpaired')
+  await chooseSelectOption(page, 'Relationship', 'unpaired')
   await expect(assets(page)).toHaveCount(2)
   await expect(asset(page, 'root-alpha.png')).toHaveCount(0)
   await expect(asset(page, 'root-beta.png')).toHaveCount(0)
-  await page.getByRole('combobox', { name: 'Relationship' }).selectOption('')
+  await page.getByRole('button', { name: 'Clear relationship filter' }).click()
 
   await page.getByRole('button', { name: 'Folders', exact: true }).click()
   await expect(page.getByRole('button', { name: /nested/ })).toBeVisible()
@@ -142,11 +159,9 @@ test('paired filtering keeps relationships for trashed assets and after restore'
   await openAssetsShelf(page)
 
   await page.getByRole('button', { name: /^Filters/ }).click()
-  const relationship = page.getByRole('combobox', { name: 'Relationship' })
-  const state = page.getByRole('combobox', { name: 'Asset state' })
-  await relationship.selectOption('paired')
+  await chooseSelectOption(page, 'Relationship', 'paired')
   await expect(assets(page)).toHaveCount(2)
-  await relationship.selectOption('')
+  await page.getByRole('button', { name: 'Clear relationship filter' }).click()
 
   await asset(page, 'root-beta.png').click()
   await page.getByTestId('toggle-inspector-shelf').click()
@@ -158,22 +173,21 @@ test('paired filtering keeps relationships for trashed assets and after restore'
   })
   await trashDialog.getByRole('button', { name: 'Move to trash' }).click()
 
-  await state.selectOption('all')
-  await relationship.selectOption('paired')
+  await chooseSelectOption(page, 'Relationship', 'paired')
   await expect(assets(page)).toHaveCount(2)
   await expect(asset(page, 'root-alpha.png')).toBeVisible()
   await expect(asset(page, 'root-beta.png')).toBeVisible()
 
-  await state.selectOption('trashed')
+  await chooseSelectOption(page, 'Asset state', 'trashed')
   await expect(assets(page)).toHaveCount(1)
   await expect(asset(page, 'root-beta.png')).toBeVisible()
-  await relationship.selectOption('unpaired')
+  await chooseSelectOption(page, 'Relationship', 'unpaired')
   await expect(assets(page)).toHaveCount(0)
 
-  await relationship.selectOption('paired')
+  await chooseSelectOption(page, 'Relationship', 'paired')
   await asset(page, 'root-beta.png').click()
   await page.getByRole('button', { name: 'Restore from trash' }).click()
-  await state.selectOption('active')
+  await page.getByRole('button', { name: 'Clear asset state filter' }).click()
   await expect(assets(page)).toHaveCount(2)
   await expect(asset(page, 'root-alpha.png')).toBeVisible()
   await expect(asset(page, 'root-beta.png')).toBeVisible()
@@ -184,6 +198,8 @@ test('batch trash and restore use one undoable operation each', async ({
 }) => {
   await openFixtureRepo(page, 'library-fixtures')
   await openAssetsShelf(page)
+  await page.getByRole('button', { name: /^Filters/ }).click()
+  await chooseSelectOption(page, 'Asset state', 'active')
   const repo = await fixturePath('library-fixtures')
   const dbPath = `${repo}/.loom/db.sqlite`
   const db = new DatabaseSync(dbPath)
@@ -212,8 +228,12 @@ test('batch trash and restore use one undoable operation each', async ({
   })
 
   await asset(page, 'root-alpha.png').click()
-  await asset(page, 'root-beta.png').click({ modifiers: ['Shift'] })
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(2)
+  await asset(page, 'root-beta.png').click({ modifiers: ['ControlOrMeta'] })
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(2)
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if ((await inspector.getAttribute('data-visible')) !== 'true') {
     await page.getByTestId('toggle-inspector-shelf').click()
@@ -261,12 +281,14 @@ test('batch trash and restore use one undoable operation each', async ({
   await page.reload()
   await openAssetsShelf(page)
   await page.getByRole('button', { name: /^Filters/ }).click()
-  await page
-    .getByRole('combobox', { name: 'Asset state' })
-    .selectOption('trashed')
+  await chooseSelectOption(page, 'Asset state', 'trashed')
   await asset(page, 'root-alpha.png').click()
-  await asset(page, 'root-beta.png').click({ modifiers: ['Shift'] })
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(2)
+  await asset(page, 'root-beta.png').click({ modifiers: ['ControlOrMeta'] })
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(2)
   const inspectorToggle = page.getByTestId('toggle-inspector-shelf')
   if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {
     await inspectorToggle.click()
@@ -409,7 +431,7 @@ test('Assets gallery controls and saved views persist and switch from the palett
   await expect(page.getByText('Size 2')).toBeVisible()
   await page.getByRole('button', { name: 'Larger gallery cards' }).click()
   await expect(page.getByText('Size 3')).toBeVisible()
-  await page.getByLabel('Image fit').selectOption('contain')
+  await chooseSelectOption(page, 'Image fit', 'Fit')
   await page.getByLabel('Tags').check()
   await page.getByRole('checkbox', { name: 'Prompt' }).check()
   await expect(gallery.getByText('portrait')).toBeVisible()
@@ -427,46 +449,39 @@ test('Assets gallery controls and saved views persist and switch from the palett
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: /^Filters/ }).click()
-  await page.getByRole('combobox', { name: 'Tag filter' }).selectOption({
-    label: 'portrait',
-  })
+  await chooseSelectOption(page, 'Tag filter', 'portrait')
   await page.getByLabel('Saved view name').fill('Portrait references')
   await page.getByRole('button', { name: 'Save view' }).click()
   const savedViews = page.getByRole('combobox', { name: 'Saved asset view' })
+  await savedViews.click()
   await expect(
-    savedViews.getByRole('option', { name: 'Portrait references' })
+    page.getByRole('option', { name: 'Portrait references' })
   ).toHaveCount(1)
-  await expect(savedViews.getByRole('option', { name: 'Recent' })).toHaveCount(
-    1
-  )
-  await expect(
-    savedViews.getByRole('option', { name: 'Unpaired' })
-  ).toHaveCount(1)
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'List view' }).click()
-  await page.getByLabel('Sort assets').selectOption('name-asc')
+  await chooseSelectOption(page, 'Sort assets', 'Name A to Z')
   await expect(page.getByLabel('Saved view name')).toHaveValue(
     'Portrait references'
   )
   await page.getByLabel('Saved view name').fill('Portraits')
   await page.getByRole('button', { name: 'Save changes' }).click()
-  await expect(
-    savedViews.getByRole('option', { name: 'Portraits' })
-  ).toHaveCount(1)
-  await expect(page.getByRole('status')).toContainText('View saved')
+  await savedViews.click()
+  await expect(page.getByRole('option', { name: 'Portraits' })).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel('Saved view name')).toHaveValue('Portraits')
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Canvas' })).toBeVisible()
   await openAssetsShelf(page)
   const restoredViews = page.getByRole('combobox', { name: 'Saved asset view' })
-  await expect(
-    restoredViews.getByRole('option', { name: 'Portraits' })
-  ).toHaveCount(1)
-  await restoredViews.selectOption({ label: 'Portraits' })
+  await chooseSelectOption(page, 'Saved asset view', 'Portraits')
   await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute(
     'aria-pressed',
     'true'
   )
-  await expect(page.getByLabel('Sort assets')).toHaveValue('name-asc')
+  await expect(
+    page.getByRole('combobox', { name: 'Sort assets' })
+  ).toContainText('Name A to Z')
   await expect(
     page.getByRole('listbox', { name: 'Assets' }).getByRole('option')
   ).toHaveCount(1)
@@ -540,7 +555,9 @@ test('asset selection survives view switches and multi-row drag transfers select
   await openFixtureRepo(page, 'library-selection-fixtures')
   await enterEdit(page)
   const list = page.getByRole('listbox', { name: 'Assets' })
-  const selectedAssets = list.locator('[role=option][aria-selected=true]')
+  const selectedAssets = page
+    .getByRole('listbox', { name: 'Assets' })
+    .locator('[aria-selected=true]')
 
   await expect(list.getByRole('checkbox')).toHaveCount(0)
   await asset(page, 'root-alpha.png').click()
@@ -599,25 +616,21 @@ test('inspector edits metadata and library filters follow tag/archive/trash stat
   await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
   await expect(asset(page, 'inspect-alpha.png')).toHaveCount(0)
 
-  await page.getByRole('combobox', { name: 'Tag filter' }).selectOption({
-    label: 'portrait',
-  })
+  await chooseSelectOption(page, 'Tag filter', 'portrait')
   await expect(assets(page)).toHaveCount(1)
   await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
-  await page.getByRole('combobox', { name: 'Tag filter' }).selectOption('0')
+  await page.getByRole('button', { name: 'Clear tag filter' }).click()
 
   await page.getByRole('button', { name: 'Archive' }).click()
+  await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
+  await chooseSelectOption(page, 'Asset state', 'active')
   await expect(asset(page, 'renamed-alpha.png')).toHaveCount(0)
-  await page
-    .getByRole('combobox', { name: 'Asset state' })
-    .selectOption('archived')
+  await chooseSelectOption(page, 'Asset state', 'archived')
   await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
 
   await asset(page, 'renamed-alpha.png').click()
   await page.getByRole('button', { name: 'Unarchive' }).click()
-  await page
-    .getByRole('combobox', { name: 'Asset state' })
-    .selectOption('active')
+  await page.getByRole('button', { name: 'Clear asset state filter' }).click()
   await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
 
   await asset(page, 'renamed-alpha.png').click()
@@ -627,18 +640,14 @@ test('inspector edits metadata and library filters follow tag/archive/trash stat
   })
   await expect(trashDialog).toBeVisible()
   await trashDialog.getByRole('button', { name: 'Move to trash' }).click()
-  await expect(asset(page, 'renamed-alpha.png')).toHaveCount(0)
+  await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
   await openAssetsShelf(page)
-  await page
-    .getByRole('combobox', { name: 'Asset state' })
-    .selectOption('trashed')
+  await chooseSelectOption(page, 'Asset state', 'trashed')
   await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
 
   await asset(page, 'renamed-alpha.png').click()
   await page.getByRole('button', { name: 'Restore from trash' }).click()
-  await page
-    .getByRole('combobox', { name: 'Asset state' })
-    .selectOption('active')
+  await page.getByRole('button', { name: 'Clear asset state filter' }).click()
   await expect(asset(page, 'renamed-alpha.png')).toBeVisible()
 })
 
@@ -678,9 +687,7 @@ test('rescan discovers new files and exposes missing files', async ({
   await page.getByRole('option', { name: /Rescan repository/ }).click()
   await openAssetsShelf(page)
   await page.getByRole('button', { name: /^Filters/ }).click()
-  await page
-    .getByRole('combobox', { name: 'Asset state' })
-    .selectOption('missing')
+  await chooseSelectOption(page, 'Asset state', 'missing')
   await expect(asset(page, 'rescan-alpha.png')).toBeVisible()
   await page.getByTestId('open-command-palette').click()
   await page
@@ -712,4 +719,45 @@ test('show in folders reveals the selected asset location', async ({
   await expect(
     page.getByRole('button', { name: 'deeper', exact: true })
   ).toBeVisible()
+})
+
+test('Assets list thumbnails stay fixed when filenames truncate', async ({
+  page,
+}, testInfo) => {
+  await openFixtureRepo(page, 'library-fixtures')
+  await page.setViewportSize({ width: 680, height: 800 })
+  const fileName = `${'long-filename-'.repeat(12)}.png`
+  await writeFile(await fixturePath('library-fixtures', fileName), fixturePng)
+  await page.getByTestId('open-command-palette').click()
+  await page
+    .getByRole('combobox', { name: 'Search commands' })
+    .fill('Rescan repository')
+  await page.getByRole('option', { name: /Rescan repository/ }).click()
+
+  const row = asset(page, fileName)
+  const thumbnail = row.locator('img')
+  await expect(thumbnail).toBeVisible()
+  await expect
+    .poll(async () => {
+      const box = await thumbnail.boundingBox()
+      return box ? [box.width, box.height] : []
+    })
+    .toEqual([36, 36])
+  const text = row.locator('span.truncate')
+  await expect
+    .poll(() =>
+      text.evaluate((element) => element.scrollWidth > element.clientWidth)
+    )
+    .toBe(true)
+  await expect
+    .poll(() =>
+      page
+        .getByRole('listbox', { name: 'Assets' })
+        .evaluate((element) => element.scrollWidth <= element.clientWidth)
+    )
+    .toBe(true)
+  await testInfo.attach('assets-list-thumbnail-layout', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
 })

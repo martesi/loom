@@ -28,6 +28,11 @@ test('Assets selection, placement, trash and viewport persistence', async ({
   page,
 }) => {
   await open(page, 'canvas-fixtures')
+  await expect(
+    page.getByText(
+      'Trashed assets are retained for 30 days, then removed automatically during repository cleanup.'
+    )
+  ).toHaveCount(0)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.locator('.react-flow__node')).toHaveCount(0)
   await expect(page.locator('.react-flow__viewport')).toHaveAttribute(
@@ -44,27 +49,47 @@ test('Assets selection, placement, trash and viewport persistence', async ({
   const rows = assets(page)
   await rows.first().click()
   await rows.last().click({ modifiers: ['Shift'] })
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(2)
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(2)
   await page.getByRole('button', { name: 'Folders', exact: true }).click()
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(2)
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(2)
   await page.getByRole('button', { name: 'All Assets', exact: true }).click()
   await drop(page, 'canvas-alpha.png', 80, 100)
   await expect(page.locator('.react-flow__node')).toHaveCount(2)
   await expect(
     page.getByRole('heading', { name: 'Start with an asset' })
   ).toHaveCount(0)
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(0)
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(0)
   await expect(page.locator('.react-flow__node.selected')).toHaveCount(2)
   await page.keyboard.press('Shift+2')
   await openAssetsShelf(page)
   await rows.first().click()
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(1)
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(1)
   await expect(page.locator('.react-flow__node.selected')).toHaveCount(0)
   const firstNode = canvasNodes(page).first()
   const firstBox = await firstNode.boundingBox()
   if (!firstBox) throw new Error('Canvas node has no bounds')
   await firstNode.click({ position: { x: firstBox.width - 20, y: 20 } })
-  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(0)
+  await expect(
+    page
+      .getByRole('listbox', { name: 'Assets' })
+      .locator('[aria-selected=true]')
+  ).toHaveCount(0)
   await expect(page.locator('.react-flow__node.selected')).toHaveCount(1)
   await page.keyboard.press('Control+a')
   await expect(page.locator('.react-flow__node.selected')).toHaveCount(2)
@@ -86,7 +111,7 @@ test('Assets selection, placement, trash and viewport persistence', async ({
   })
   await expect(assetTrashDialog).toBeVisible()
   await assetTrashDialog.getByRole('button', { name: 'Move to trash' }).click()
-  await expect(rows).toHaveCount(1)
+  await expect(rows).toHaveCount(2)
   await expect(page.locator('.react-flow__node')).toHaveCount(1)
   const viewport = page.locator('.react-flow__viewport')
   const viewportSaved = page.waitForResponse(

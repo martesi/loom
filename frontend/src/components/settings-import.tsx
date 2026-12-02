@@ -2,6 +2,13 @@ import { t } from '@lingui/core/macro'
 import { Trans } from '@lingui/react/macro'
 import { useEffect, useState } from 'react'
 import { SettingsService } from '../../bindings/loom/internal/service'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './ui/select'
 import { useToast } from './ui/toast'
 
 const key = 'import_mode'
@@ -52,24 +59,39 @@ export function ImportSettings({ repoPath }: { repoPath: string }) {
       <label htmlFor="settings-import-mode" className="text-sm">
         <Trans>Import files as</Trans>
       </label>
-      <select
-        id="settings-import-mode"
-        aria-describedby="settings-import-mode-description"
-        className="h-8 w-fit rounded border border-border bg-card px-2 text-sm"
+      <Select
+        items={[
+          { value: 'copy', label: t`Copy` },
+          { value: 'move', label: t`Move` },
+          { value: 'link', label: t`Link` },
+        ]}
         value={mode}
-        disabled={pending}
-        onChange={(event) => void save(event.currentTarget.value)}
+        onValueChange={(value) => {
+          if (value === 'copy' || value === 'move' || value === 'link')
+            void save(value)
+        }}
       >
-        <option value="copy">
-          <Trans>Copy</Trans>
-        </option>
-        <option value="move">
-          <Trans>Move</Trans>
-        </option>
-        <option value="link">
-          <Trans>Link</Trans>
-        </option>
-      </select>
+        <SelectTrigger
+          id="settings-import-mode"
+          aria-label={t`Import files as`}
+          aria-describedby="settings-import-mode-description"
+          className="h-8 w-fit rounded border border-border bg-card px-2 py-0 text-sm"
+          disabled={pending}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent layerClassName="z-[90]">
+          <SelectItem value="copy">
+            <Trans>Copy</Trans>
+          </SelectItem>
+          <SelectItem value="move">
+            <Trans>Move</Trans>
+          </SelectItem>
+          <SelectItem value="link">
+            <Trans>Link</Trans>
+          </SelectItem>
+        </SelectContent>
+      </Select>
       <p
         id="settings-import-mode-description"
         className="text-xs text-ink-muted"

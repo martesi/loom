@@ -76,7 +76,7 @@ export const LibraryPanel = memo(function LibraryPanel({
   const [mode, setMode] = useState('all'),
     [folder, setFolder] = useState(''),
     [search, setSearch] = useState(''),
-    [status, setStatus] = useState('active'),
+    [status, setStatus] = useState(''),
     [pairing, setPairing] = useState(''),
     [tagId, setTagId] = useState(0),
     [filtersOpen, setFiltersOpen] = useState(false)
@@ -117,7 +117,7 @@ export const LibraryPanel = memo(function LibraryPanel({
     id: selectedViewId,
     name: views.find((view) => view.id === selectedViewId)?.name ?? '',
     search,
-    status: status as AssetView['status'],
+    status: (status || 'all') as AssetView['status'],
     pairing: pairing as AssetView['pairing'],
     tagId,
     sort,
@@ -141,7 +141,7 @@ export const LibraryPanel = memo(function LibraryPanel({
     setMode(reveal.folder === null ? 'all' : 'folders')
     if (reveal.folder !== null) setFolder(reveal.folder)
     setSearch('')
-    setStatus('all')
+    setStatus('')
     setPairing('')
     setTagId(0)
     setSelectedViewId('default-recent')
@@ -173,7 +173,9 @@ export const LibraryPanel = memo(function LibraryPanel({
         // canvas-coordinate placement flag accepted by the backend query.
         placement: '',
         status:
-          mode === 'folders' ? 'all' : status === 'missing' ? 'all' : status,
+          mode === 'folders' || !status || status === 'missing'
+            ? 'all'
+            : status,
         tagId: mode === 'folders' ? 0 : tagId,
       })
       let list = (all ?? []).filter(
@@ -233,7 +235,7 @@ export const LibraryPanel = memo(function LibraryPanel({
   const selected = selection.surface === 'assets' ? selection.ids : []
   const activeFilterCount =
     Number(Boolean(search)) +
-    Number(status !== 'active') +
+    Number(Boolean(status) && status !== 'all') +
     Number(Boolean(pairing)) +
     Number(tagId > 0)
   const tagName = tags.find((tag) => tag.id === tagId)?.name
@@ -329,7 +331,7 @@ export const LibraryPanel = memo(function LibraryPanel({
     setSelectedViewId(id)
     setMode('all')
     setSearch(view.search)
-    setStatus(view.status)
+    setStatus(view.status === 'all' ? '' : view.status)
     setPairing(view.pairing)
     setTagId(view.tagId)
     setSort(view.sort)

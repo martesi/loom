@@ -2,6 +2,13 @@ import { t } from '@lingui/core/macro'
 import { Trans } from '@lingui/react/macro'
 import { useEffect, useState } from 'react'
 import type { AssetLayout, AssetSort, AssetView } from '../../lib/asset-views'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui/select'
 import { Tooltip } from '../ui/tooltip'
 
 interface Props {
@@ -70,23 +77,40 @@ export function AssetViewControls(props: Props) {
         </span>
       ) : null}
       <div className="flex gap-1.5">
-        <select
-          aria-label={t`Saved asset view`}
-          className={`${inputClass} min-w-0 flex-1`}
-          value={props.selectedViewId}
-          disabled={!props.viewsLoaded || props.saveStatus === 'saving'}
-          onChange={(event) => props.onSelectView(event.target.value)}
-        >
-          {props.views.map((view) => (
-            <option key={view.id} value={view.id}>
-              {view.id === 'default-recent'
+        <Select
+          items={props.views.map((view) => ({
+            value: view.id,
+            label:
+              view.id === 'default-recent'
                 ? t`Recent`
                 : view.id === 'default-unpaired'
                   ? t`Unpaired`
-                  : view.name}
-            </option>
-          ))}
-        </select>
+                  : view.name,
+          }))}
+          value={props.selectedViewId}
+          onValueChange={(value) => {
+            if (typeof value === 'string') props.onSelectView(value)
+          }}
+        >
+          <SelectTrigger
+            aria-label={t`Saved asset view`}
+            className={`${inputClass} min-w-0 flex-1 rounded-sm px-2 py-0`}
+            disabled={!props.viewsLoaded || props.saveStatus === 'saving'}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {props.views.map((view) => (
+              <SelectItem key={view.id} value={view.id}>
+                {view.id === 'default-recent'
+                  ? t`Recent`
+                  : view.id === 'default-unpaired'
+                    ? t`Unpaired`
+                    : view.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {isSavedView && (
           <button
             type="button"
@@ -191,38 +215,67 @@ export function AssetViewControls(props: Props) {
             </Tooltip>
           </>
         )}
-        <select
-          aria-label={t`Sort assets`}
-          className={`${inputClass} ml-auto`}
+        <Select
+          items={[
+            { value: 'recent', label: t`Newest first` },
+            { value: 'oldest', label: t`Oldest first` },
+            { value: 'name-asc', label: t`Name A to Z` },
+            { value: 'name-desc', label: t`Name Z to A` },
+          ]}
           value={props.sort}
-          onChange={(event) =>
-            props.onSortChange(event.target.value as AssetSort)
-          }
+          onValueChange={(value) => {
+            if (
+              value === 'recent' ||
+              value === 'oldest' ||
+              value === 'name-asc' ||
+              value === 'name-desc'
+            )
+              props.onSortChange(value satisfies AssetSort)
+          }}
         >
-          <option value="recent">{t`Newest first`}</option>
-          <option value="oldest">{t`Oldest first`}</option>
-          <option value="name-asc">{t`Name A to Z`}</option>
-          <option value="name-desc">{t`Name Z to A`}</option>
-        </select>
+          <SelectTrigger
+            aria-label={t`Sort assets`}
+            className={`${inputClass} ml-auto rounded-sm px-2 py-0`}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="recent">{t`Newest first`}</SelectItem>
+            <SelectItem value="oldest">{t`Oldest first`}</SelectItem>
+            <SelectItem value="name-asc">{t`Name A to Z`}</SelectItem>
+            <SelectItem value="name-desc">{t`Name Z to A`}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       {props.layout === 'gallery' && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-ink-muted">
-          <label className="flex items-center gap-1">
+          <div className="flex items-center gap-1">
             <span>
               <Trans>Image fit</Trans>
             </span>
-            <select
-              aria-label={t`Image fit`}
-              className={inputClass}
+            <Select
+              items={[
+                { value: 'cover', label: t`Crop` },
+                { value: 'contain', label: t`Fit` },
+              ]}
               value={props.fit}
-              onChange={(event) =>
-                props.onFitChange(event.target.value as 'cover' | 'contain')
-              }
+              onValueChange={(value) => {
+                if (value === 'cover' || value === 'contain')
+                  props.onFitChange(value)
+              }}
             >
-              <option value="cover">{t`Crop`}</option>
-              <option value="contain">{t`Fit`}</option>
-            </select>
-          </label>
+              <SelectTrigger
+                aria-label={t`Image fit`}
+                className={`${inputClass} rounded-sm px-2 py-0`}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="cover">{t`Crop`}</SelectItem>
+                <SelectItem value="contain">{t`Fit`}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           {(
             [
               ['filename', t`Filename`],

@@ -2,6 +2,7 @@ import { expect, test } from './test-fixtures'
 import {
   asset,
   assets,
+  chooseSelectOption,
   enterEdit,
   imageNodes,
   openAssetsShelf,
@@ -14,6 +15,8 @@ test.describe('P0 lifecycle and selection guards', () => {
     page,
   }, testInfo) => {
     await openFixtureRepo(page, 'inspector-fixtures')
+    await page.getByRole('button', { name: /^Filters/ }).click()
+    await chooseSelectOption(page, 'Asset state', 'active')
     const target = asset(page, 'inspect-alpha.png')
     const survivor = asset(page, 'inspect-beta.png')
 
@@ -47,17 +50,12 @@ test.describe('P0 lifecycle and selection guards', () => {
       contentType: 'image/png',
     })
     await openAssetsShelf(page)
-    await page.getByRole('button', { name: /^Filters/ }).click()
-    await page
-      .getByRole('combobox', { name: 'Asset state' })
-      .selectOption('trashed')
+    await chooseSelectOption(page, 'Asset state', 'trashed')
     const trashed = asset(page, 'inspect-alpha.png')
     await expect(trashed).toBeVisible()
     await trashed.click()
     await page.getByRole('button', { name: 'Restore from trash' }).click()
-    await page
-      .getByRole('combobox', { name: 'Asset state' })
-      .selectOption('active')
+    await page.getByRole('button', { name: 'Clear asset state filter' }).click()
     await expect(asset(page, 'inspect-alpha.png')).toBeVisible()
     await expect(survivor).toBeVisible()
 
