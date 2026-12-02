@@ -5,7 +5,12 @@ import {
   setViewportMethodID,
 } from './bindings'
 import { expect, test } from './test-fixtures'
-import { ctrlDrag, imageNodes, openFixtureRepo } from './test-helpers'
+import {
+  ctrlDrag,
+  imageNodes,
+  openFixtureRepo,
+  waitForStableNodePositions,
+} from './test-helpers'
 
 const setGeometryMethodID = runtimeMethodID(
   'imageservice.ts',
@@ -127,6 +132,25 @@ test('modes keep one camera and persist the linked and loose layouts', async ({
   const pane = await page.locator('.react-flow__pane').boundingBox()
   if (!pane) throw new Error('Canvas pane has no bounds')
   expect((loose.left + loose.right) / 2).toBeCloseTo(pane.x + pane.width / 2, 0)
+  expect((loose.top + loose.bottom) / 2).toBeCloseTo(
+    pane.y + pane.height / 2,
+    0
+  )
+  const connected = rectangles.filter((rect) => rect.id !== looseId)
+  const connectedCenter = {
+    x:
+      connected.reduce((sum, rect) => sum + (rect.left + rect.right) / 2, 0) /
+      connected.length,
+    y:
+      connected.reduce((sum, rect) => sum + (rect.top + rect.bottom) / 2, 0) /
+      connected.length,
+  }
+  expect(
+    Math.hypot(
+      connectedCenter.x - (loose.left + loose.right) / 2,
+      connectedCenter.y - (loose.top + loose.bottom) / 2
+    )
+  ).toBeGreaterThan(100)
   for (const linked of rectangles.filter((rect) => rect.id !== looseId)) {
     expect(
       linked.left >= loose.right ||
@@ -139,6 +163,117 @@ test('modes keep one camera and persist the linked and loose layouts', async ({
     body: await page.screenshot(),
     contentType: 'image/png',
   })
+})
+
+test('Edit stages multiple connected clusters around central loose images', async ({
+  page,
+}) => {
+  await openFixtureRepo(page, 'group-fixtures', { drawers: 'closed' })
+  const edit = page.getByTestId('canvas-mode-edit')
+  const view = page.getByTestId('canvas-mode-view')
+  let saved = waitForCameraSave(page)
+  await edit.click()
+  await expect(imageNodes(page)).toHaveCount(3)
+  await saved
+
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  )
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'cluster-b-1.png', mimeType: 'image/png', buffer: image },
+    { name: 'cluster-b-2.png', mimeType: 'image/png', buffer: image },
+    { name: 'cluster-c-1.png', mimeType: 'image/png', buffer: image },
+    { name: 'cluster-c-2.png', mimeType: 'image/png', buffer: image },
+  ])
+  await expect(imageNodes(page)).toHaveCount(7)
+  const nodes = imageNodes(page)
+  const ids = await nodes.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('data-id'))
+  )
+  const addedIds = ids.filter((id) => id !== null && Number(id) > 3)
+  expect(addedIds).toHaveLength(4)
+  const clusterIds = [ids.slice(0, 2), addedIds.slice(0, 2)]
+  const looseIds = [ids[2], ...addedIds.slice(2)]
+  await ctrlDrag(page, nodes.nth(0), nodes.nth(1))
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1)
+  await waitForStableNodePositions(page)
+  await page.locator(`.react-flow__node[data-id="${addedIds[0]}"]`).click()
+  await page.keyboard.press('d')
+  await page.locator(`.react-flow__node[data-id="${addedIds[1]}"]`).click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2)
+
+  saved = waitForCameraSave(page)
+  await view.click()
+  await saved
+  await expect(nodes).toHaveCount(4)
+  for (const id of looseIds)
+    await expect(
+      page.locator(`.react-flow__node[data-id="${id}"]`)
+    ).toHaveCount(0)
+
+  saved = waitForCameraSave(page)
+  await edit.click()
+  await saved
+  await expect(nodes).toHaveCount(7)
+  const bounds = await nodes.evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect()
+      return {
+        id: element.getAttribute('data-id'),
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+      }
+    })
+  )
+  const pane = await page.locator('.react-flow__pane').boundingBox()
+  if (!pane) throw new Error('Canvas pane has no bounds')
+  const loose = bounds.filter(({ id }) => looseIds.includes(id))
+  expect(loose).toHaveLength(3)
+  const looseCenter = {
+    x:
+      (Math.min(...loose.map(({ left }) => left)) +
+        Math.max(...loose.map(({ right }) => right))) /
+      2,
+    y:
+      (Math.min(...loose.map(({ top }) => top)) +
+        Math.max(...loose.map(({ bottom }) => bottom))) /
+      2,
+  }
+  expect(looseCenter.x).toBeCloseTo(pane.x + pane.width / 2, 0)
+  expect(looseCenter.y).toBeCloseTo(pane.y + pane.height / 2, 0)
+
+  const clusters = [
+    ...clusterIds.map((clusterIds) =>
+      bounds.filter(({ id }) => clusterIds.includes(id))
+    ),
+  ]
+  const centers = clusters.map((cluster) => ({
+    x:
+      cluster.reduce((sum, rect) => sum + (rect.left + rect.right) / 2, 0) /
+      cluster.length,
+    y:
+      cluster.reduce((sum, rect) => sum + (rect.top + rect.bottom) / 2, 0) /
+      cluster.length,
+  }))
+  expect(centers[0]).not.toEqual(centers[1])
+  expect(
+    Math.hypot(centers[0].x - looseCenter.x, centers[0].y - looseCenter.y)
+  ).toBeGreaterThan(100)
+  expect(
+    Math.hypot(centers[1].x - looseCenter.x, centers[1].y - looseCenter.y)
+  ).toBeGreaterThan(100)
+  for (let i = 0; i < bounds.length; i++)
+    for (let j = i + 1; j < bounds.length; j++)
+      expect(
+        bounds[i].left >= bounds[j].right ||
+          bounds[i].right <= bounds[j].left ||
+          bounds[i].top >= bounds[j].bottom ||
+          bounds[i].bottom <= bounds[j].top
+      ).toBe(true)
 })
 
 test('Fit accepted during a pending mode layout waits for its committed nodes', async ({
