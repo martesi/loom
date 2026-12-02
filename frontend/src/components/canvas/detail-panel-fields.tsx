@@ -1,6 +1,6 @@
 import { t } from '@lingui/core/macro'
 import { Plural, Trans } from '@lingui/react/macro'
-import { type Dispatch, type SetStateAction, useState } from 'react'
+import { type Dispatch, type SetStateAction, useRef, useState } from 'react'
 import type { ImageInfo } from '../../../bindings/loom/internal/service'
 import type { Selection } from '../../lib/selection'
 import { Button } from '../ui/button'
@@ -81,6 +81,22 @@ export function DetailPanelFields({
   change,
 }: Props) {
   const [reuseOpen, setReuseOpen] = useState(false)
+  const liveContextRef = useRef({
+    path,
+    scope,
+    selectionRevision,
+    imageId: image?.id ?? null,
+    imageDataLoaded,
+    unavailableCount,
+  })
+  liveContextRef.current = {
+    path,
+    scope,
+    selectionRevision,
+    imageId: image?.id ?? null,
+    imageDataLoaded,
+    unavailableCount,
+  }
   return (
     <>
       {image && (
@@ -332,11 +348,31 @@ export function DetailPanelFields({
           onOpenChange={setReuseOpen}
           attach={{
             imageId: image.id,
+            scope,
             isCurrent: () =>
               imageDataLoaded &&
               unavailableCount === 0 &&
               selection.ids.length === 1 &&
               selection.ids[0] === image.id,
+            captureCurrent: () => {
+              const expected = {
+                path,
+                scope,
+                selectionRevision,
+                imageId: image.id,
+              }
+              return () => {
+                const live = liveContextRef.current
+                return (
+                  live.path === expected.path &&
+                  live.scope === expected.scope &&
+                  live.selectionRevision === expected.selectionRevision &&
+                  live.imageId === expected.imageId &&
+                  live.imageDataLoaded &&
+                  live.unavailableCount === 0
+                )
+              }
+            },
             onAttached: async () => {
               setPromptDraft((draft) => (draft?.scope === scope ? null : draft))
               await change()

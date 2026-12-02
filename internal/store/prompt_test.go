@@ -64,6 +64,19 @@ func TestPromptDeduplicationAndUsage(t *testing.T) {
 	if usage != 2 {
 		t.Fatalf("usage after attach=%d, want 2", usage)
 	}
+	found := false
+	for _, prompt := range prompts {
+		if prompt.ID == first {
+			found = true
+			if prompt.UsageCount != 2 {
+				t.Fatalf("listed usage after attach=%d, want 2", prompt.UsageCount)
+			}
+			break
+		}
+	}
+	if !found {
+		t.Fatal("attached prompt missing from ListPrompts")
+	}
 	if err := repo.SetImagePrompt(imageIDs[0], nil); err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +99,17 @@ func TestPromptDeduplicationAndUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	found = false
 	for _, prompt := range prompts {
-		if prompt.ID == first && prompt.UsageCount != 0 {
-			t.Fatalf("listed usage after detach=%d, want 0", prompt.UsageCount)
+		if prompt.ID == first {
+			found = true
+			if prompt.UsageCount != 0 {
+				t.Fatalf("listed usage after detach=%d, want 0", prompt.UsageCount)
+			}
+			break
 		}
+	}
+	if !found {
+		t.Fatal("detached prompt missing from ListPrompts")
 	}
 }

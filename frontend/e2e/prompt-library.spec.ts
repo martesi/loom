@@ -92,7 +92,9 @@ test('browse, reuse, create and isolate prompt records through Inspector', async
 
   await prompt.fill('edited while retaining negative')
   await inspector.getByRole('button', { name: 'Save prompt' }).click()
-  await expect(inspector.getByText(/avoid blur/)).toBeVisible()
+  await expect(
+    inspector.getByText('Negative:   avoid blur  ', { exact: true })
+  ).toBeVisible()
 
   await asset(page, 'inspect-alpha.png').click()
   await inspector.getByRole('button', { name: 'Reuse prompt' }).click()
@@ -228,7 +230,31 @@ test('prompt libraries stay isolated across repository switches', async ({
 test('prompt library dialog remains readable in light and dark themes', async ({
   page,
 }, testInfo) => {
-  await openFixtureRepo(page, 'inspector-fixtures', { drawers: 'closed' })
+  await openFixtureRepo(page, 'inspector-fixtures')
+  await page.getByTestId('repository-actions').click()
+  await page.getByRole('menuitem', { name: 'Prompt library…' }).click()
+  await page
+    .getByRole('dialog', { name: 'Prompt library' })
+    .getByRole('button', { name: 'Close' })
+    .click()
+  await asset(page, 'inspect-alpha.png').click()
+  const inspector = page.getByLabel('Inspector')
+  await inspector
+    .getByRole('textbox', { name: 'Prompt' })
+    .fill('theme prompt text')
+  await inspector.getByRole('button', { name: 'Save prompt' }).click()
+  await inspector.getByRole('button', { name: 'Reuse prompt' }).click()
+  const createPrompt = page.getByRole('dialog', { name: 'Prompt library' })
+  await createPrompt
+    .getByRole('textbox', { name: 'Prompt name (optional)' })
+    .fill('Theme prompt')
+  await createPrompt
+    .getByRole('textbox', { name: 'Negative prompt (optional)' })
+    .fill('theme negative')
+  await createPrompt
+    .getByRole('textbox', { name: 'Prompt text' })
+    .fill('theme prompt text')
+  await createPrompt.getByRole('button', { name: 'Create and attach' }).click()
   const repositoryActions = page.getByTestId('repository-actions')
   await repositoryActions.click()
   await page.getByRole('menuitem', { name: 'Settings…' }).click()
@@ -240,6 +266,13 @@ test('prompt library dialog remains readable in light and dark themes', async ({
   await repositoryActions.click()
   await page.getByRole('menuitem', { name: 'Prompt library…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Prompt library' })
+  await expect(
+    dialog.getByRole('button').filter({ hasText: /uses/ }).first()
+  ).toBeVisible()
+  await dialog.getByRole('button').filter({ hasText: /uses/ }).first().click()
+  await expect(
+    dialog.getByRole('paragraph').filter({ hasText: 'theme prompt text' })
+  ).toBeVisible()
   await testInfo.attach('prompt-library-dark-theme', {
     body: await page.screenshot(),
     contentType: 'image/png',
@@ -260,6 +293,21 @@ test('prompt library dialog remains readable in light and dark themes', async ({
   await repositoryActions.click()
   await page.getByRole('menuitem', { name: 'Prompt library…' }).click()
   const lightDialog = page.getByRole('dialog', { name: 'Prompt library' })
+  await expect(
+    lightDialog.getByRole('button').filter({ hasText: /uses/ }).first()
+  ).toBeVisible()
+  await lightDialog
+    .getByRole('button')
+    .filter({ hasText: /uses/ })
+    .first()
+    .click()
+  await expect(
+    lightDialog.getByRole('paragraph').filter({ hasText: 'theme prompt text' })
+  ).toBeVisible()
+  await testInfo.attach('prompt-library-light-theme', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
   const lightColors = await lightDialog.evaluate((element) => {
     const style = getComputedStyle(element)
     return { background: style.backgroundColor, color: style.color }

@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui-components/react/dialog'
 import { t } from '@lingui/core/macro'
 import { Trans } from '@lingui/react/macro'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   type PromptInfo,
   PromptService,
@@ -16,7 +16,9 @@ interface Props {
   onOpenChange: (open: boolean) => void
   attach?: {
     imageId: number
+    scope: string
     isCurrent: () => boolean
+    captureCurrent: () => () => boolean
     onAttached: () => Promise<void>
   }
 }
@@ -40,6 +42,13 @@ export function PromptLibraryDialog({
   const [text, setText] = useState('')
   const [negative, setNegative] = useState('')
   const [saving, setSaving] = useState(false)
+  const sessionRef = useRef(0)
+  const sessionKey = `${open}\u0000${repoPath}\u0000${attach?.imageId ?? ''}\u0000${attach?.scope ?? ''}`
+  const previousSessionKey = useRef(sessionKey)
+  if (previousSessionKey.current !== sessionKey) {
+    previousSessionKey.current = sessionKey
+    sessionRef.current += 1
+  }
 
   useEffect(() => {
     setPromptResult({ repoPath, items: [] })
@@ -47,6 +56,17 @@ export function PromptLibraryDialog({
     setSearch('')
     setError('')
   }, [repoPath])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionKey tracks open and attach context identity.
+  useEffect(() => {
+    setSearch('')
+    setSelected(null)
+    setName('')
+    setText('')
+    setNegative('')
+    setError('')
+    setSaving(false)
+  }, [sessionKey])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is an explicit retry/refresh trigger.
   useEffect(() => {
@@ -78,19 +98,30 @@ export function PromptLibraryDialog({
 
   const attachPrompt = (promptId: number) => {
     if (!attach?.isCurrent()) return
+    const session = sessionRef.current
+    const checkCurrent = attach.captureCurrent()
     setSaving(true)
     void PromptService.AttachPrompt(repoPath, attach.imageId, promptId)
-      .then(attach.onAttached)
-      .then(() => {
+      .then(async () => {
+        if (session !== sessionRef.current || !checkCurrent()) return
+        await attach.onAttached()
+        if (session !== sessionRef.current || !checkCurrent()) return
         setReloadKey((key) => key + 1)
         onOpenChange(false)
       })
-      .catch((cause: unknown) => setError(String(cause)))
-      .finally(() => setSaving(false))
+      .catch((cause: unknown) => {
+        if (session === sessionRef.current && checkCurrent())
+          setError(String(cause))
+      })
+      .finally(() => {
+        if (session === sessionRef.current) setSaving(false)
+      })
   }
 
   const createAndAttach = () => {
     if (!attach || text.length === 0 || !attach.isCurrent()) return
+    const session = sessionRef.current
+    const checkCurrent = attach.captureCurrent()
     setSaving(true)
     void PromptService.CreateAndAttachPrompt(
       repoPath,
@@ -99,22 +130,33 @@ export function PromptLibraryDialog({
       text,
       negative
     )
-      .then(attach.onAttached)
-      .then(() => {
+      .then(async () => {
+        if (session !== sessionRef.current || !checkCurrent()) return
+        await attach.onAttached()
+        if (session !== sessionRef.current || !checkCurrent()) return
         setName('')
         setText('')
         setNegative('')
         setReloadKey((key) => key + 1)
         onOpenChange(false)
       })
-      .catch((cause: unknown) => setError(String(cause)))
-      .finally(() => setSaving(false))
+      .catch((cause: unknown) => {
+        if (session === sessionRef.current && checkCurrent())
+          setError(String(cause))
+      })
+      .finally(() => {
+        if (session === sessionRef.current) setSaving(false)
+      })
   }
 
   const visible = filterPrompts(
     promptResult.repoPath === repoPath ? promptResult.items : [],
     search
   )
+  const visibleSelected =
+    selected && visible.some((item) => item.id === selected.id)
+      ? selected
+      : null
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -157,8 +199,8 @@ export function PromptLibraryDialog({
                     type="button"
                     key={prompt.id}
                     onClick={() => setSelected(prompt)}
-                    aria-pressed={selected?.id === prompt.id}
-                    className="grid gap-1 rounded-md border border-border p-2 text-left hover:bg-accent"
+                    aria-pressed={visibleSelected?.id === prompt.id}
+                    className={`grid gap-1 rounded-md border p-2 text-left ${visibleSelected?.id === prompt.id ? 'border-primary bg-primary-soft text-ink' : 'border-border hover:bg-accent'}`}
                   >
                     <span className="truncate font-medium">
                       {prompt.name || prompt.text.slice(0, 80) || t`(Unnamed)`}
@@ -170,24 +212,24 @@ export function PromptLibraryDialog({
                 ))}
               </div>
               <div className="grid content-start gap-2 rounded-md bg-surface p-3 text-xs">
-                {selected ? (
+                {visibleSelected ? (
                   <>
-                    <strong>{selected.name || t`(Unnamed)`}</strong>
+                    <strong>{visibleSelected.name || t`(Unnamed)`}</strong>
                     <p className="whitespace-pre-wrap break-words">
-                      {selected.text}
+                      {visibleSelected.text}
                     </p>
                     <p className="whitespace-pre-wrap break-words text-ink-muted">
-                      {selected.negative || t`(None)`}
+                      {visibleSelected.negative || t`(None)`}
                     </p>
                     <p>
-                      {selected.usageCount} <Trans>uses</Trans>
+                      {visibleSelected.usageCount} <Trans>uses</Trans>
                     </p>
                     {attach && (
                       <Button
                         variant="primary"
                         size="sm"
                         disabled={saving || !attach.isCurrent()}
-                        onClick={() => attachPrompt(selected.id)}
+                        onClick={() => attachPrompt(visibleSelected.id)}
                       >
                         <Trans>Use prompt</Trans>
                       </Button>
