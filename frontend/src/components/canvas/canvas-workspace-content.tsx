@@ -179,11 +179,9 @@ export function CanvasWorkspaceContent(props: Props) {
   const validTarget = (source: number, id: string) =>
     validateRelationshipTarget(source, id, data, groupMembers)
   const arrange = (nodeIds?: string[]) =>
-    boardModel.owner.getMode() === 'edit'
+    boardModel.owner.getMode() !== 'legacy'
       ? boardModel.arrangeEdit(nodeIds)
-      : boardModel.owner.getMode() === 'legacy'
-        ? arrangeCanvas(repo.path, nodes, edges, data, reload, nodeIds)
-        : Promise.resolve()
+      : arrangeCanvas(repo.path, nodes, edges, data, reload, nodeIds)
   const alignHorizontal = () =>
     alignCanvas('horizontal', repo.path, displayNodes, data, reload)
   const alignVertical = () =>

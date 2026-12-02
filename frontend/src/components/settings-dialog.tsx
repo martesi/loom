@@ -23,6 +23,7 @@ import {
 import { AppearanceSettings } from './settings-appearance'
 import { ImportSettings } from './settings-import'
 import { RepositorySettings } from './settings-repository'
+import { ViewLayoutSettings } from './settings-view-layout'
 import { Button } from './ui/button'
 import { Kbd } from './ui/kbd'
 
@@ -438,7 +439,16 @@ export function SettingsDialog({
               }}
             >
               {repoPath && (
-                <ImportSettings key={repoPath} repoPath={repoPath} />
+                <>
+                  <ImportSettings
+                    key={`import-${repoPath}`}
+                    repoPath={repoPath}
+                  />
+                  <ViewLayoutSettings
+                    key={`layout-${repoPath}`}
+                    repoPath={repoPath}
+                  />
+                </>
               )}
             </RepositorySettings>
           </main>

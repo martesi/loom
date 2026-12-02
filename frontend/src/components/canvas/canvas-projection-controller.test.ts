@@ -2,7 +2,10 @@ import { afterEach, expect, it, mock, spyOn } from 'bun:test'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { Edge, Node, Viewport } from '@xyflow/react'
 import { StrictMode, useEffect, useState } from 'react'
-import { ImageService } from '../../../bindings/loom/internal/service'
+import {
+  ImageService,
+  SettingsService,
+} from '../../../bindings/loom/internal/service'
 import { createCanvasBoardOwner } from './canvas-board-owner'
 import { useCanvasProjectionController } from './use-canvas-projection-controller'
 
@@ -232,4 +235,80 @@ it('invalidates the first StrictMode effect lifetime without cancelling the seco
   expect(setNodes).toHaveBeenCalledTimes(1)
   expect(setEdges).toHaveBeenCalledTimes(1)
   expect(setViewport).toHaveBeenCalledTimes(1)
+})
+
+it('samples the queued transition viewport when layout starts', async () => {
+  const owner = setupOwner()
+  const board = await owner.refresh()
+  if (!board) throw new Error('missing board')
+  spyOn(owner, 'commitDisplayedLayout').mockImplementation(
+    async (_board, _before, _after, accept) => accept()
+  )
+  spyOn(SettingsService, 'Get').mockResolvedValue('' as never)
+  spyOn(SettingsService, 'Set').mockResolvedValue(undefined as never)
+  let viewport: Viewport = { x: 0, y: 0, zoom: 1 }
+  let release = () => {}
+  const blocker = owner.execute(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+  )
+  await Promise.resolve()
+  let movedTo: Viewport | undefined
+  const camera = {
+    layoutPending: () => false,
+    trackLayout: () => {},
+    camera: {
+      move: async (target: () => Promise<Viewport>) => {
+        movedTo = await target()
+      },
+    },
+  }
+  const host = {
+    current: { clientWidth: 1000, clientHeight: 700 } as HTMLDivElement,
+  }
+  const hook = renderHook(() => {
+    const [display, setNodes] = useState<Node[]>([])
+    const controller = useCanvasProjectionController({
+      owner,
+      nodes: display,
+      setNodes,
+      setEdges: () => {},
+      host,
+      flow: { getViewport: () => viewport, setViewport: async () => true },
+      camera: camera as never,
+      repoPath: '/repo',
+      report: mock(),
+      reconcileSelection: mock(),
+    })
+    return { controller }
+  })
+  const numericNodes = nodes.map((node, index) => ({
+    ...node,
+    id: String(index + 1),
+  }))
+  const numericEdges = initialEdges.map((item) => ({
+    ...item,
+    source: String(nodes.findIndex((node) => node.id === item.source) + 1),
+    target: String(nodes.findIndex((node) => node.id === item.target) + 1),
+  }))
+  act(() =>
+    hook.result.current.controller.reconcile(
+      board,
+      { nodes: numericNodes, edges: numericEdges, pairingOrders: orders },
+      []
+    )
+  )
+  const transition = hook.result.current.controller.transitionMode('view')
+  viewport = { x: -215, y: -90, zoom: 1.75 }
+  host.current.clientWidth = 1300
+  release()
+  await act(async () => {
+    await blocker
+    await transition
+  })
+  expect(movedTo?.zoom).toBe(1.75)
+  expect(movedTo?.x).toBe(335)
+  expect(movedTo?.y).toBe(-43.75)
 })
