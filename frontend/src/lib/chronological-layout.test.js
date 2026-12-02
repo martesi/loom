@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { layoutChronologicalGraph } from './chronological-layout'
+import './chronological-layout-refinement.test'
 
 const node = (id, width = 100, height = 60) => ({ id, width, height })
 const edge = (id, source, target, pairingOrder) => ({
@@ -27,7 +28,6 @@ const expectNoOverlaps = (boxes) => {
     }
   }
 }
-
 describe('chronological graph layout', () => {
   test('lays out a diamond left to right without collisions, invariant under input permutations', () => {
     const nodes = [node('a', 150, 90), node('b'), node('c', 80, 120), node('d')]
