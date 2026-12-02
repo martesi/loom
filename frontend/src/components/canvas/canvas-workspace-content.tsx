@@ -465,6 +465,8 @@ export function CanvasWorkspaceContent(props: Props) {
       />
       <CanvasOverlays
         repoPath={repo.path}
+        promptLibraryOpen={workspaceState.promptLibraryOpen}
+        setPromptLibraryOpen={workspaceState.setPromptLibraryOpen}
         actionCatalog={actionCatalog}
         defaultShortcuts={defaultShortcuts}
         paletteOpen={paletteOpen}

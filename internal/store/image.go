@@ -34,6 +34,9 @@ type Image struct {
 	CanvasH           float64
 	HasCanvasSize     bool
 	PromptText        string
+	PromptID          int64
+	PromptName        string
+	PromptNegative    string
 	GroupID           int64
 	CreatedAt         string
 }
@@ -512,6 +515,9 @@ const imageSelectCols = `
 	COALESCE(height, 0), COALESCE(file_size, 0), archived, trashed, canvas_x, canvas_y,
 	canvas_w, canvas_h,
 	COALESCE((SELECT p.text FROM prompts p WHERE p.id = images.prompt_id), ''),
+	COALESCE(images.prompt_id, 0),
+	COALESCE((SELECT p.name FROM prompts p WHERE p.id = images.prompt_id), ''),
+	COALESCE((SELECT p.negative FROM prompts p WHERE p.id = images.prompt_id), ''),
 	COALESCE(group_id, 0), created_at, COALESCE(source_fingerprint, ''), source_revision, import_undone`
 
 func scanImage(scanner interface {
@@ -520,7 +526,7 @@ func scanImage(scanner interface {
 	var img Image
 	var cx, cy, cw, ch sql.NullFloat64
 	err := scanner.Scan(&img.ID, &img.FilePath, &img.ThumbPath, &img.Width, &img.Height,
-		&img.FileSize, &img.Archived, &img.Trashed, &cx, &cy, &cw, &ch, &img.PromptText, &img.GroupID, &img.CreatedAt, &img.SourceFingerprint, &img.SourceRevision, &img.ImportUndone)
+		&img.FileSize, &img.Archived, &img.Trashed, &cx, &cy, &cw, &ch, &img.PromptText, &img.PromptID, &img.PromptName, &img.PromptNegative, &img.GroupID, &img.CreatedAt, &img.SourceFingerprint, &img.SourceRevision, &img.ImportUndone)
 	if err != nil {
 		return img, err
 	}

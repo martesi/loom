@@ -1,11 +1,18 @@
 import { t } from '@lingui/core/macro'
 import { Plural, Trans } from '@lingui/react/macro'
-import type { Dispatch, SetStateAction } from 'react'
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { ImageInfo } from '../../../bindings/loom/internal/service'
 import type { Selection } from '../../lib/selection'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Section } from './detail-panel-section'
+import { PromptLibraryDialog } from './prompt-library-dialog'
 
 interface PromptDraft {
   scope: string
@@ -24,7 +31,7 @@ interface PromptConfirmation {
 
 interface Props {
   path: string
-  image: ImageInfo
+  image: ImageInfo | null
   images: ImageInfo[]
   selection: Selection
   imageDataLoaded: boolean
@@ -51,6 +58,7 @@ interface Props {
   setPromptConfirmation: Dispatch<SetStateAction<PromptConfirmation | null>>
   scope: string
   selectionRevision: number
+  change: () => Promise<void>
 }
 
 export function DetailPanelFields({
@@ -76,48 +84,75 @@ export function DetailPanelFields({
   setPromptConfirmation,
   scope,
   selectionRevision,
+  change,
 }: Props) {
+  const [reuseOpen, setReuseOpen] = useState(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+  const liveContextRef = useRef({
+    path,
+    scope,
+    selectionRevision,
+    imageId: image?.id ?? null,
+    imageDataLoaded,
+    unavailableCount,
+  })
+  liveContextRef.current = {
+    path,
+    scope,
+    selectionRevision,
+    imageId: image?.id ?? null,
+    imageDataLoaded,
+    unavailableCount,
+  }
   return (
     <>
-      <Section title={<Trans>File</Trans>}>
-        <p className="break-all text-ink-muted">{image.filePath}</p>
-        <form
-          className="flex gap-1.5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const field = event.currentTarget.elements.namedItem(
-              'asset-path'
-            ) as HTMLInputElement
-            void onSubmitField(
-              'move-rename-file',
-              field.value,
-              images.map((current) => current.id),
-              image?.fileName
-            ).catch(onError)
-          }}
-        >
-          <Input
-            name="asset-path"
-            aria-label={t`File path`}
-            defaultValue={image.filePath.slice(path.length + 1)}
-            key={`${image.id}-${image.filePath}`}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            render={<button type="submit" />}
+      {image && (
+        <Section title={<Trans>File</Trans>}>
+          <p className="break-all text-ink-muted">{image.filePath}</p>
+          <form
+            className="flex gap-1.5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const field = event.currentTarget.elements.namedItem(
+                'asset-path'
+              ) as HTMLInputElement
+              void onSubmitField(
+                'move-rename-file',
+                field.value,
+                images.map((current) => current.id),
+                image?.fileName
+              ).catch(onError)
+            }}
           >
-            <Trans>Move or rename</Trans>
+            <Input
+              name="asset-path"
+              aria-label={t`File path`}
+              defaultValue={image.filePath.slice(path.length + 1)}
+              key={`${image.id}-${image.filePath}`}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              render={<button type="submit" />}
+            >
+              <Trans>Move or rename</Trans>
+            </Button>
+          </form>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onAction('show-in-folders')}
+          >
+            <Trans>Show in Folders</Trans>
           </Button>
-        </form>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => onAction('show-in-folders')}
-        >
-          <Trans>Show in Folders</Trans>
-        </Button>
-      </Section>
+        </Section>
+      )}
       {unavailableCount > 0 && (
         <p role="alert" className="text-ink-muted">
           {images.length === 0 ? (
@@ -220,6 +255,16 @@ export function DetailPanelFields({
         )}
       </Section>
       <Section title={<Trans>Prompt</Trans>}>
+        {image?.promptName && (
+          <p className="w-fit rounded bg-primary-soft px-2 py-1 text-ink-muted">
+            {t`Name`}: {image.promptName}
+          </p>
+        )}
+        {image?.promptNegative && (
+          <p className="w-fit whitespace-pre-wrap rounded bg-surface px-2 py-1 text-ink-muted">
+            {t`Negative`}: {image.promptNegative}
+          </p>
+        )}
         <form
           className="grid gap-1.5"
           onSubmit={(event) => {
@@ -297,8 +342,58 @@ export function DetailPanelFields({
           >
             <Trans>Save prompt</Trans>
           </Button>
+          {image && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!imageDataLoaded || unavailableCount > 0}
+              onClick={() => setReuseOpen(true)}
+            >
+              <Trans>Reuse prompt</Trans>
+            </Button>
+          )}
         </form>
       </Section>
+      {image && (
+        <PromptLibraryDialog
+          repoPath={path}
+          open={reuseOpen}
+          onOpenChange={setReuseOpen}
+          attach={{
+            imageId: image.id,
+            scope,
+            isCurrent: () =>
+              imageDataLoaded &&
+              unavailableCount === 0 &&
+              selection.ids.length === 1 &&
+              selection.ids[0] === image.id,
+            captureCurrent: () => {
+              const expected = {
+                path,
+                scope,
+                selectionRevision,
+                imageId: image.id,
+              }
+              return () => {
+                const live = liveContextRef.current
+                return (
+                  mountedRef.current &&
+                  live.path === expected.path &&
+                  live.scope === expected.scope &&
+                  live.selectionRevision === expected.selectionRevision &&
+                  live.imageId === expected.imageId &&
+                  live.imageDataLoaded &&
+                  live.unavailableCount === 0
+                )
+              }
+            },
+            onAttached: async () => {
+              setPromptDraft((draft) => (draft?.scope === scope ? null : draft))
+              await change()
+            },
+          }}
+        />
+      )}
     </>
   )
 }

@@ -37,6 +37,7 @@ const actionCapabilities: Readonly<Record<string, CanvasCapability>> = {
   'toggle-focus-canvas': 'navigate',
   'show-shortcuts': 'navigate',
   'open-settings': 'navigate',
+  'open-prompt-library': 'navigate',
   'open-appearance-settings': 'navigate',
   'show-commands': 'navigate',
   'rescan-repository': 'lifecycle',
