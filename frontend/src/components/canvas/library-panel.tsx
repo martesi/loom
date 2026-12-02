@@ -8,6 +8,7 @@ import {
   TagService,
 } from '../../../bindings/loom/internal/service'
 import { parseAssetDragPayload } from '../../lib/asset-drag-payload'
+import { loadAssetSearch } from '../../lib/asset-search'
 import {
   type AssetLayout,
   type AssetSort,
@@ -167,7 +168,7 @@ export const LibraryPanel = memo(function LibraryPanel({
       setLoading(true)
       setLoadError(false)
       const all = await LibraryService.ListImages(path, {
-        search: mode === 'folders' ? '' : search,
+        search: '',
         // Pairing is derived from relationships in LibraryRow, not the legacy
         // canvas-coordinate placement flag accepted by the backend query.
         placement: '',
@@ -180,6 +181,12 @@ export const LibraryPanel = memo(function LibraryPanel({
       let list = (all ?? []).filter(
         (row) => mode === 'folders' || matchesAssetView(row, currentView)
       )
+      if (cancelled) return
+      if (mode !== 'folders' && search.trim()) {
+        const { index } = await loadAssetSearch(path, refresh)
+        const ids = new Set(index.search(search))
+        list = list.filter((row) => ids.has(row.id))
+      }
       if (mode === 'folders') {
         const d = await ImageService.ListDirectory(path, folder)
         if (!cancelled) setDirs(d?.dirs ?? [])

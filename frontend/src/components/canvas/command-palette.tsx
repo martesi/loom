@@ -5,10 +5,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   availablePaletteActions,
   type CanvasAction,
-  fuzzyMatch,
   resolveRecentActions,
   searchActions,
 } from '../../lib/action-catalog'
+import { readyAssetSearch } from '../../lib/asset-search'
 import { Input } from '../ui/input'
 import { Kbd, KbdGroup } from '../ui/kbd'
 import { CommandPaletteResults } from './command-palette-results'
@@ -27,6 +27,9 @@ interface Props {
   actions: CanvasAction[]
   recentActionIds?: string[]
   assets: PaletteAsset[]
+  onAssetModeChange: (active: boolean) => void
+  repoPath: string
+  refresh: number
   assetsLoading?: boolean
   assetsError?: boolean
   onRetryAssets?: () => void
@@ -42,6 +45,9 @@ export function CommandPalette({
   actions,
   recentActionIds = [],
   assets,
+  onAssetModeChange,
+  repoPath,
+  refresh,
   assetsLoading = false,
   assetsError = false,
   onRetryAssets,
@@ -54,7 +60,7 @@ export function CommandPalette({
   const composing = useRef(false)
   const listId = useId()
   const trimmed = query.trim()
-  const assetMode = trimmed.startsWith('@')
+  const assetMode = open && trimmed.startsWith('@')
   const search = trimmed.replace(/^[>@]\s*/, '')
   const availableActions = availablePaletteActions(actions)
   const searchedCommands = searchActions(
@@ -65,12 +71,10 @@ export function CommandPalette({
   )
   const recentCommands =
     !shortcutsOnly && !search
-      ? resolveRecentActions(actions, recentActionIds).map(
-          (action) => ({
-            action,
-            match: { score: Number.MAX_SAFE_INTEGER, positions: [] },
-          })
-        )
+      ? resolveRecentActions(actions, recentActionIds).map((action) => ({
+          action,
+          match: { score: Number.MAX_SAFE_INTEGER, positions: [] },
+        }))
       : []
   const recentIds = new Set(recentCommands.map(({ action }) => action.id))
   const commandResults = [
@@ -92,16 +96,21 @@ export function CommandPalette({
   const navigableCommands = shortcutsOnly
     ? groupedShortcutResults.flatMap(({ results }) => results)
     : commandResults
+  const assetById = new Map(
+    assetMode ? assets.map((asset) => [asset.id, asset]) : []
+  )
+  const assetIndex = assetMode ? readyAssetSearch(repoPath, refresh) : undefined
+  const assetIds = !assetMode || !assetIndex || assetsLoading || assetsError
+    ? []
+    : search
+      ? assetIndex.search(search)
+      : assets.map((asset) => asset.id)
   const assetResults = assetMode
-    ? assets
-        .flatMap((asset) => {
-          const match = [asset.fileName, asset.filePath, ...asset.tags]
-            .map((value) => fuzzyMatch(search, value))
-            .filter((match) => match !== null)
-            .sort((left, right) => right.score - left.score)[0]
-          return match ? [{ asset, match }] : []
+    ? assetIds
+        .flatMap((id) => {
+          const asset = assetById.get(id)
+          return asset ? [{ asset }] : []
         })
-        .sort((left, right) => right.match.score - left.match.score)
         .slice(0, 50)
     : []
   const resultCount = assetMode ? assetResults.length : navigableCommands.length
@@ -116,6 +125,10 @@ export function CommandPalette({
     activeResultId === undefined
       ? undefined
       : optionId(selectedIndex, activeResultId)
+
+  useEffect(() => {
+    onAssetModeChange(assetMode)
+  }, [assetMode, onAssetModeChange])
 
   useEffect(() => {
     if (open) {
