@@ -12,7 +12,7 @@ export interface ChronologicalShapeScore {
 }
 
 export interface RefinementCandidateEvent {
-  kind: 'layer-swap' | 'boundary-shift'
+  kind: 'layer-swap' | 'boundary-shift' | 'branch-shift'
   candidate: LayoutBox[]
   currentScore: ChronologicalShapeScore
   candidateScore: ChronologicalShapeScore
@@ -23,6 +23,7 @@ export interface RefinementCandidateEvent {
 const SAMPLE_STEPS = 64
 const INTERSECTION_EPSILON = 1e-4
 const VERTICAL_GAP = 40
+const MAX_CANDIDATE_EVALUATIONS = 300
 
 /** Refine only fresh components, within the exact d3-dag layers. */
 export function refineChronologicalBoxes(
@@ -31,7 +32,6 @@ export function refineChronologicalBoxes(
   layers: ReadonlyMap<string, number>,
   onCandidate?: (event: RefinementCandidateEvent) => void
 ) {
-  if (boxes.length > 14 || edges.length > 20) return boxes
   const layerBoxes = [...new Set(layers.values())]
     .sort((a, b) => a - b)
     .map((layer) => boxes.filter((box) => layers.get(box.id) === layer))
@@ -41,8 +41,33 @@ export function refineChronologicalBoxes(
   const movableBlocks = blocks.flat()
   let current = boxes
   let best = scoreChronologicalShape(current, edges, layers)
+  let evaluations = 0
+  const evaluate = (
+    kind: RefinementCandidateEvent['kind'],
+    candidate: LayoutBox[]
+  ) => {
+    if (evaluations >= MAX_CANDIDATE_EVALUATIONS) return undefined
+    evaluations++
+    const clearance = hasClearance(candidate)
+    if (!clearance) return null
+    const score = scoreChronologicalShape(candidate, edges, layers)
+    const accepted = isBetterChronologicalScore(score, best)
+    onCandidate?.({
+      kind,
+      candidate,
+      currentScore: best,
+      candidateScore: score,
+      clearance,
+      accepted,
+    })
+    return { score, accepted }
+  }
 
-  for (let layerIndex = 0; layerIndex < blocks.length; layerIndex++) {
+  layerSwapSearch: for (
+    let layerIndex = 0;
+    layerIndex < blocks.length;
+    layerIndex++
+  ) {
     const layerBlocks = blocks[layerIndex]
     for (let first = 0; first < layerBlocks.length; first++) {
       for (let second = first + 1; second < layerBlocks.length; second++) {
@@ -53,23 +78,86 @@ export function refineChronologicalBoxes(
           order,
           current
         )
-        const clearance = hasClearance(candidate)
-        if (!clearance) continue
-        const score = scoreChronologicalShape(candidate, edges, layers)
-        const accepted = isBetterChronologicalScore(score, best)
-        onCandidate?.({
-          kind: 'layer-swap',
-          candidate,
-          currentScore: best,
-          candidateScore: score,
-          clearance,
-          accepted,
-        })
-        if (!accepted) continue
+        const evaluation = evaluate('layer-swap', candidate)
+        if (evaluation === undefined) break layerSwapSearch
+        if (!evaluation?.accepted) continue
         current = candidate
-        best = score
+        best = evaluation.score
         layerBlocks.splice(0, layerBlocks.length, ...order)
         second = first
+      }
+    }
+  }
+
+  branchSearch: for (const firstEdge of edges) {
+    const source = current.find((box) => box.id === firstEdge.source)
+    const intermediate = current.find((box) => box.id === firstEdge.target)
+    if (!source || !intermediate) continue
+    for (const upperEdge of edges.filter(
+      (edge) => edge.source === intermediate.id
+    )) {
+      const upperTarget = current.find((box) => box.id === upperEdge.target)
+      if (!upperTarget) continue
+      const targetDy = upperTarget.y - intermediate.y
+      if (targetDy < 0) {
+        const branchIds = new Set([source.id, intermediate.id])
+        const alignedCandidate = current.map((box) =>
+          branchIds.has(box.id) ? { ...box, y: box.y + targetDy } : box
+        )
+        const alignment = evaluate('branch-shift', alignedCandidate)
+        if (alignment === undefined) break branchSearch
+        if (alignment?.accepted) {
+          current = alignedCandidate
+          best = alignment.score
+        }
+      }
+      const intermediateLayerIndex = layerBoxes.findIndex((layer) =>
+        layer.some((box) => box.id === intermediate.id)
+      )
+      const sourceLayerIndex = layerBoxes.findIndex((layer) =>
+        layer.some((box) => box.id === source.id)
+      )
+      if (intermediateLayerIndex < 0 || sourceLayerIndex < 0) continue
+      const intermediateBlockIndex = blocks[intermediateLayerIndex].findIndex(
+        (block) => block.some((box) => box.id === intermediate.id)
+      )
+      const sourceBlock = blocks[sourceLayerIndex].find((block) =>
+        block.some((box) => box.id === source.id)
+      )
+      if (intermediateBlockIndex < 0 || !sourceBlock) continue
+      for (
+        let destination = 0;
+        destination < intermediateBlockIndex;
+        destination++
+      ) {
+        const order = [...blocks[intermediateLayerIndex]]
+        const [branchBlock] = order.splice(intermediateBlockIndex, 1)
+        order.splice(destination, 0, branchBlock)
+        const reordered = placeLayerOrder(
+          layerBoxes[intermediateLayerIndex],
+          order,
+          current
+        )
+        const movedIntermediate = reordered.find(
+          (box) => box.id === intermediate.id
+        )
+        if (!movedIntermediate) continue
+        const dy = movedIntermediate.y - intermediate.y
+        if (dy >= 0) continue
+        const sourceIds = new Set(sourceBlock.map((box) => box.id))
+        const candidate = reordered.map((box) =>
+          sourceIds.has(box.id) ? { ...box, y: box.y + dy } : box
+        )
+        const evaluation = evaluate('branch-shift', candidate)
+        if (evaluation === undefined) break branchSearch
+        if (!evaluation?.accepted) continue
+        current = candidate
+        best = evaluation.score
+        blocks[intermediateLayerIndex].splice(
+          0,
+          blocks[intermediateLayerIndex].length,
+          ...order
+        )
       }
     }
   }
@@ -95,21 +183,11 @@ export function refineChronologicalBoxes(
         const candidate = current.map((box) =>
           ids.has(box.id) ? { ...box, y: box.y + dy } : box
         )
-        const clearance = hasClearance(candidate)
-        if (!clearance) continue
-        const score = scoreChronologicalShape(candidate, edges, layers)
-        const accepted = isBetterChronologicalScore(score, best)
-        onCandidate?.({
-          kind: 'boundary-shift',
-          candidate,
-          currentScore: best,
-          candidateScore: score,
-          clearance,
-          accepted,
-        })
-        if (!accepted) continue
+        const evaluation = evaluate('boundary-shift', candidate)
+        if (evaluation === undefined) return current
+        if (!evaluation?.accepted) continue
         current = candidate
-        best = score
+        best = evaluation.score
       }
     }
   }

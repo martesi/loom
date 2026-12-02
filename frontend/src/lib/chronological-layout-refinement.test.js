@@ -83,6 +83,102 @@ describe('chronological component refinement', () => {
     expect(montana.layers.get('f')).toBe(montana.layers.get('b'))
   })
 
+  test('moves a crossing-free two-node branch upward through the public layout', () => {
+    const nodes = 'abcdefgh'.split('').map((id) => node(id, 100, 60))
+    const pairs = [
+      ['a', 'b'],
+      ['b', 'c'],
+      ['c', 'd'],
+      ['d', 'e'],
+      ['e', 'f'],
+      ['f', 'g'],
+      ['g', 'h'],
+      ['c', 'f'],
+      ['e', 'g'],
+      ['d', 'h'],
+      ['a', 'c'],
+      ['a', 'd'],
+      ['e', 'h'],
+      ['b', 'd'],
+    ]
+    const edges = pairs.map(([source, target], pairingOrder) =>
+      edge(`${source}${target}`, source, target, pairingOrder)
+    )
+    const solver = computeSubgraphLayoutWithLayers(nodes, edges)
+    const baseline = nodes.map((item) => ({
+      ...item,
+      ...solver.positions.get(item.id),
+    }))
+    const baselineScore = scoreChronologicalShape(
+      baseline,
+      edges,
+      solver.layers
+    )
+    const branchEvents = []
+    refineChronologicalBoxes(baseline, edges, solver.layers, (event) =>
+      branchEvents.push(event)
+    )
+    expect(
+      branchEvents.some((event) => {
+        const candidate = new Map(
+          event.candidate.map((item) => [item.id, item])
+        )
+        const original = new Map(baseline.map((item) => [item.id, item]))
+        return (
+          event.kind === 'branch-shift' &&
+          event.accepted &&
+          candidate.get('c').y < original.get('c').y &&
+          candidate.get('f').y < original.get('f').y
+        )
+      })
+    ).toBe(true)
+    const guardedUpwardBranch = branchEvents.find((event) => {
+      const candidate = new Map(event.candidate.map((item) => [item.id, item]))
+      const original = new Map(baseline.map((item) => [item.id, item]))
+      return (
+        event.kind === 'branch-shift' &&
+        !event.accepted &&
+        event.currentScore.crossings === 0 &&
+        event.candidateScore.crossings > 0 &&
+        event.candidateScore.span < event.currentScore.span &&
+        candidate.get('e').y < original.get('e').y &&
+        candidate.get('f').y < original.get('f').y
+      )
+    })
+    expect(guardedUpwardBranch).toBeDefined()
+    expect(guardedUpwardBranch).toMatchObject({
+      clearance: true,
+      accepted: false,
+    })
+    expect(
+      renderedBezierCrossings(guardedUpwardBranch.candidate, edges)
+    ).toBeGreaterThan(0)
+    const result = layout(nodes, edges)
+    const resultBoxes = result.components[0].boxes
+    const positions = Object.fromEntries(
+      resultBoxes.map(({ id, x, y }) => [id, { x, y }])
+    )
+
+    expect(baselineScore.crossings).toBe(0)
+    expect(
+      scoreChronologicalShape(resultBoxes, edges, solver.layers).crossings
+    ).toBe(0)
+    expect(renderedBezierCrossings(baseline, edges)).toBe(0)
+    expect(renderedBezierCrossings(resultBoxes, edges)).toBe(0)
+    expect(box(result, 'c').y).toBeLessThan(solver.positions.get('c').y)
+    expect(box(result, 'f').y).toBeLessThan(solver.positions.get('f').y)
+    expect(verticalSpan(result, edges)).toBeLessThan(baselineScore.span)
+    expectNoOverlaps(resultBoxes)
+    for (const link of edges)
+      expect(positions[link.source].x + 100).toBeLessThanOrEqual(
+        positions[link.target].x
+      )
+    expect(layout([...nodes].reverse(), [...edges].reverse())).toEqual(result)
+    expect(
+      layout(nodes, edges, { previous: JSON.parse(JSON.stringify(result)) })
+    ).toEqual(result)
+  })
+
   test('groups split siblings in the same solver layer before minimizing span', () => {
     const nodes = ['a', 'b', 'c', 'd', 'x'].map((id) => node(id))
     const edges = [
