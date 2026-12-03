@@ -51,7 +51,9 @@ nix shell nixpkgs#gtk3 --command bash -lc 'gtk3=$(dirname "$(dirname "$(readlink
 The final command opens the native Linux desktop app with a local fixture; it
 does not compile to WASM. Linux MyGo needs GTK3, which the repository's default
 Nix shell does not provide. The captured click/mode-toggle/Fit/drag smoke
-sequence, which asserts state from opt-in input traces and captures a screenshot, runs with:
+sequence builds the current source in a fresh directory, prints the binary hash
+and Go build information, asserts state from opt-in input traces, and captures
+a screenshot. Run it with:
 
 ```sh
 nix shell nixpkgs#gtk3 --command bash -lc 'gtk3=$(dirname "$(dirname "$(readlink -f "$(command -v gtk-launch)")")"); export LD_LIBRARY_PATH="$gtk3/lib:${LD_LIBRARY_PATH:-}"; nix develop .#e2e --command bash -lc "bash experiments/mygo-board/smoke.sh"'
@@ -60,6 +62,11 @@ nix shell nixpkgs#gtk3 --command bash -lc 'gtk3=$(dirname "$(dirname "$(readlink
 `MYGO_GPU=0` requests MyGo's software path. The smoke run logs the value of
 `Painter.Accelerated`; this does not identify a particular renderer or prove
 GPU acceleration, Windows behavior, native accessibility, or IME.
+
+The tracked `evidence/initial.png` and `evidence/after-input.png` are historical
+captures from an earlier prototype. They show the old `F` Fit shortcut and are
+not evidence of the current Shift+1 behavior. The smoke run prints the location
+of its current screenshot and trace; it removes its freshly built binary on exit.
 
 ## Friction and artifacts
 
