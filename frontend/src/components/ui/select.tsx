@@ -137,7 +137,7 @@ export function SelectContent({
 }
 
 const selectItemVariants = cva(
-  'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2.5 py-1.5 text-[12.5px] text-ink outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary-soft'
+  'relative grid grid-cols-[0.875rem_1fr] cursor-default select-none items-center gap-2 rounded-sm px-2.5 py-1.5 text-[12.5px] text-ink outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary-soft'
 )
 
 interface SelectItemProps
@@ -163,10 +163,12 @@ export function SelectItem({
       className: cn(selectItemVariants({ className })),
       children: (
         <>
-          <SelectPrimitive.ItemIndicator className="flex w-3.5 shrink-0 items-center justify-center text-primary">
+          <SelectPrimitive.ItemIndicator className="col-start-1 flex items-center justify-center text-primary">
             <Check className="h-3.5 w-3.5" />
           </SelectPrimitive.ItemIndicator>
-          <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+          <SelectPrimitive.ItemText className="col-start-2">
+            {children}
+          </SelectPrimitive.ItemText>
         </>
       ),
     },
