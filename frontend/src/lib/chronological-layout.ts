@@ -1,4 +1,5 @@
 import { refineChronologicalBoxes } from './chronological-layout-refinement'
+import { DEFAULT_GROUP_SPACING } from './group-spacing'
 import {
   computeSubgraphLayoutWithLayers,
   type LayoutBox,
@@ -37,6 +38,7 @@ export interface ChronologicalLayoutInput {
   stagingCenter?: { x: number; y: number }
   /** Optional horizontal budget for deterministic component wrapping. */
   layoutWidth?: number
+  groupSpacing?: number
 }
 
 // Keep arithmetic well below the precision at which a 60-unit gap vanishes.
@@ -63,6 +65,13 @@ export function layoutChronologicalGraph(
   input: ChronologicalLayoutInput
 ): ChronologicalProjection {
   const nodes = validate(input)
+  const groupSpacing = input.groupSpacing ?? DEFAULT_GROUP_SPACING
+  if (
+    !Number.isFinite(groupSpacing) ||
+    groupSpacing < 0 ||
+    groupSpacing > MAX_LAYOUT_COORDINATE
+  )
+    throw new Error('invalid group spacing')
   const groups = connectedComponents(nodes, input.edges)
   const previous = input.previous?.components ?? []
   const cache = new Map(
@@ -123,16 +132,17 @@ export function layoutChronologicalGraph(
       const componentWidth = maxX - minX
       const componentHeight = maxY - minY
       if (rowWidth > 0 && rowWidth + componentWidth > input.layoutWidth) {
-        rowTop += rowHeight + GAP
+        rowTop += rowHeight + groupSpacing
         rowWidth = 0
         rowHeight = 0
       }
       boxes = translateBoxes(boxes, rowWidth - minX, rowTop - minY)
-      rowWidth += componentWidth + GAP
+      rowWidth += componentWidth + groupSpacing
       rowHeight = Math.max(rowHeight, componentHeight)
-      bottom = Math.max(bottom, rowTop + rowHeight + GAP)
+      bottom = Math.max(bottom, rowTop + rowHeight + groupSpacing)
     } else {
-      bottom = Math.max(...boxes.map((box) => box.y + box.height)) + GAP
+      bottom =
+        Math.max(...boxes.map((box) => box.y + box.height)) + groupSpacing
     }
     components.push({
       pairingOrder: group.edges[0].pairingOrder,

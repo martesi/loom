@@ -29,6 +29,28 @@ const expectNoOverlaps = (boxes) => {
   }
 }
 describe('chronological graph layout', () => {
+  test('uses group spacing for outer packing without changing group shapes', () => {
+    const nodes = 'abcdef'.split('').map((id) => node(id))
+    const edges = [
+      edge('1', 'a', 'b', 1),
+      edge('2', 'c', 'd', 2),
+      edge('3', 'e', 'f', 3),
+    ]
+    const standard = layout(nodes, edges, { layoutWidth: 640 })
+    const compact = layout(nodes, edges, { layoutWidth: 640, groupSpacing: 60 })
+    expect(
+      box(standard, 'c').x - (box(standard, 'b').x + box(standard, 'b').width)
+    ).toBe(120)
+    expect(
+      box(compact, 'c').x - (box(compact, 'b').x + box(compact, 'b').width)
+    ).toBe(60)
+    expect(
+      box(standard, 'e').y - (box(standard, 'a').y + box(standard, 'a').height)
+    ).toBe(120)
+    expect(box(standard, 'b').x - box(standard, 'a').x).toBe(
+      box(compact, 'b').x - box(compact, 'a').x
+    )
+  })
   test('lays out a diamond left to right without collisions, invariant under input permutations', () => {
     const nodes = [node('a', 150, 90), node('b'), node('c', 80, 120), node('d')]
     const edges = [
@@ -87,7 +109,7 @@ describe('chronological graph layout', () => {
       [node('a', 100), node('b', 100), node('c', 100), node('d', 100)],
       [edge('1', 'a', 'b', 1), edge('2', 'c', 'd', 2)],
       {
-        layoutWidth: 580,
+        layoutWidth: 640,
       }
     )
     expect(box(exact, 'a').y).toBe(box(exact, 'b').y)
@@ -305,7 +327,7 @@ describe('chronological graph layout', () => {
     const secondTop = Math.min(
       ...grown.components[1].boxes.map((item) => item.y)
     )
-    expect(secondTop).toBe(Math.max(box(small, 'd').y, firstBottom + 60))
+    expect(secondTop).toBe(Math.max(box(small, 'd').y, firstBottom + 120))
   })
 
   test('stages unpaired images compactly near the center without overlapping actual graph bounds', () => {

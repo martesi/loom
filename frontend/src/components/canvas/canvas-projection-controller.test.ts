@@ -310,5 +310,5 @@ it('samples the queued transition viewport when layout starts', async () => {
   })
   expect(movedTo?.zoom).toBe(1.75)
   expect(movedTo?.x).toBe(335)
-  expect(movedTo?.y).toBe(-43.75)
+  expect(movedTo?.y).toBe(-148.75)
 })

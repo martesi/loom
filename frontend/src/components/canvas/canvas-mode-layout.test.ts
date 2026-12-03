@@ -39,6 +39,54 @@ function overlaps(a: Node, b: Node) {
 }
 
 describe('Edit mode layout', () => {
+  it('uses the configured gap between groups without changing their shapes or loose staging', () => {
+    const nodes = 'abcdef'.split('').map((id) => node(id))
+    const state = makeState(
+      [...nodes, node('loose')],
+      [edge('ab', 'a', 'b'), edge('cd', 'c', 'd'), edge('ef', 'e', 'f')]
+    )
+    for (const gap of [60, 120]) {
+      const result = spreadEditLayout({ ...state, groupSpacing: gap })
+      const byId = new Map(result.map((item) => [item.id, item]))
+      expect(byId.get('loose')?.position).toEqual({ x: -50, y: -30 })
+      const bounds = state.projection.components.map((component) => {
+        const items = component.boxes.map((box) => {
+          const item = byId.get(box.id)
+          if (!item) throw new Error(`missing node ${box.id}`)
+          return item
+        })
+        expect(items[1].position.x - items[0].position.x).toBeCloseTo(
+          component.boxes[1].x - component.boxes[0].x
+        )
+        expect(items[1].position.y - items[0].position.y).toBeCloseTo(
+          component.boxes[1].y - component.boxes[0].y
+        )
+        return {
+          left: Math.min(...items.map((item) => item.position.x)),
+          right: Math.max(
+            ...items.map((item) => item.position.x + (item.width ?? 0))
+          ),
+          top: Math.min(...items.map((item) => item.position.y)),
+          bottom: Math.max(
+            ...items.map((item) => item.position.y + (item.height ?? 0))
+          ),
+        }
+      })
+      for (let i = 0; i < bounds.length; i++)
+        for (let j = i + 1; j < bounds.length; j++) {
+          const a = bounds[i],
+            b = bounds[j]
+          expect(
+            Math.max(
+              b.left - a.right,
+              a.left - b.right,
+              b.top - a.bottom,
+              a.top - b.bottom
+            )
+          ).toBeGreaterThanOrEqual(gap - 1e-6)
+        }
+    }
+  })
   it('stages loose images centrally and moves connected clusters as rigid units', () => {
     const nodes = [
       node('a', 100, 60),

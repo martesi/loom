@@ -90,6 +90,70 @@ async function arrangeViewWithoutGeometryWrite(page: Page) {
   await camera
 }
 
+test('Edit whole-canvas arrange reads group spacing without moving on setting change', async ({
+  page,
+}) => {
+  await openFixtureRepo(page, 'view-layout-fixtures', { drawers: 'closed' })
+  await enterEdit(page)
+  await expect(imageNodes(page)).toHaveCount(10)
+  for (let index = 0; index < 4; index += 2) {
+    await ctrlDrag(
+      page,
+      imageNodes(page).nth(index),
+      imageNodes(page).nth(index + 1)
+    )
+  }
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2)
+  const arrange = async () => {
+    await page.getByRole('main', { name: 'Canvas' }).focus()
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/wails/runtime') &&
+        response
+          .request()
+          .postData()
+          ?.includes(`"methodID":${geometryMethodID}`) === true
+    )
+    await page.keyboard.press('Shift+A')
+    await saved
+  }
+  const linkedPositions = async () =>
+    imageNodes(page).evaluateAll((elements) =>
+      elements.slice(0, 4).map((element) => {
+        const match = (element as HTMLElement).style.transform.match(
+          /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/
+        )
+        if (!match) throw new Error('Missing node position')
+        return Number(match[2])
+      })
+    )
+  await arrange()
+  await expect
+    .poll(async () => Math.max(...(await linkedPositions())))
+    .toBeGreaterThan(0)
+  const before = await positions(page)
+  const defaultRows = [...new Set(await linkedPositions())].sort(
+    (a, b) => a - b
+  )
+  await page.keyboard.press('ControlOrMeta+,')
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await dialog.getByRole('button', { name: 'Repository', exact: true }).click()
+  await dialog.getByRole('combobox', { name: 'Group spacing' }).click()
+  await page.getByRole('option', { name: '60', exact: true }).click()
+  await expect(
+    dialog.getByRole('combobox', { name: 'Group spacing' })
+  ).toContainText('60')
+  await page.keyboard.press('Escape')
+  expect(await positions(page)).toEqual(before)
+  await arrange()
+  await expect
+    .poll(async () => {
+      const rows = [...new Set(await linkedPositions())].sort((a, b) => a - b)
+      return defaultRows[1] - defaultRows[0] - (rows[1] - rows[0])
+    })
+    .toBeCloseTo(60, 2)
+})
+
 test('View width changes arrangement, samples on demand, and queues later mode changes', async ({
   page,
 }, testInfo) => {
