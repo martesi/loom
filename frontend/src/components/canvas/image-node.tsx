@@ -4,6 +4,10 @@ import { memo, useContext, useEffect, useRef, useState } from 'react'
 import { DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH } from '../../lib/node-size'
 import { previewRequestUrl, previewTierForNode } from '../../lib/preview-tier'
 import { cn } from '../../lib/utils'
+import {
+  isCanvasMediaReady,
+  observeUntilVisible,
+} from './canvas-media-readiness'
 import { CanvasZoomContext } from './canvas-zoom-context'
 
 export interface ImageNodeData {
@@ -17,56 +21,6 @@ export interface ImageNodeData {
   onResizeStart?: (x: number, y: number, w: number, h: number) => void
   onResizeEnd?: (x: number, y: number, w: number, h: number) => void
   [key: string]: unknown
-}
-
-interface VisibleObserver {
-  observer: IntersectionObserver
-  targets: Map<Element, () => void>
-}
-
-const visibleObservers = new WeakMap<Element, VisibleObserver>()
-
-function observeUntilVisible(
-  target: Element,
-  root: Element,
-  onVisible: () => void
-) {
-  let observation = visibleObservers.get(root)
-  if (!observation) {
-    const targets = new Map<Element, () => void>()
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue
-          const callback = targets.get(entry.target)
-          if (!callback) continue
-          targets.delete(entry.target)
-          observer.unobserve(entry.target)
-          callback()
-        }
-        if (!targets.size) {
-          observer.disconnect()
-          visibleObservers.delete(root)
-        }
-      },
-      { root }
-    )
-    observation = { observer, targets }
-    visibleObservers.set(root, observation)
-  }
-  observation.targets.set(target, onVisible)
-  observation.observer.observe(target)
-
-  return () => {
-    const current = visibleObservers.get(root)
-    if (!current) return
-    current.targets.delete(target)
-    current.observer.unobserve(target)
-    if (!current.targets.size) {
-      current.observer.disconnect()
-      visibleObservers.delete(root)
-    }
-  }
 }
 
 export const ImageNode = memo(
@@ -92,7 +46,7 @@ export const ImageNode = memo(
       // when each node first enters the viewport.
       return observeUntilVisible(card, root, () => setHasEnteredViewport(true))
     }, [])
-    const mediaReady = data.mediaReady !== false && hasEnteredViewport
+    const mediaReady = isCanvasMediaReady(data.mediaReady, hasEnteredViewport)
     const zoom = useContext(CanvasZoomContext)
     const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null)
     const [naturalSize, setNaturalSize] = useState<{

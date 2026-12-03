@@ -15,14 +15,13 @@ import {
   type MutableRefObject,
   type SetStateAction,
   useRef,
-  useState,
 } from 'react'
 import type { CanvasData } from '../../../bindings/loom/internal/service'
 import { applyCanvasNodeSelection } from '../../lib/canvas-selection'
 import { emptySelection, type Selection } from '../../lib/selection'
 import type { CanvasBoardOwner } from './canvas-board-owner'
 import type { CanvasInternalMode } from './canvas-mode-policy'
-import { CanvasZoomContext } from './canvas-zoom-context'
+import { CanvasZoomContext, useCanvasZoom } from './canvas-zoom-context'
 import { useCanvasBoardDrag } from './use-canvas-board-drag'
 import type { useCanvasCamera } from './use-canvas-camera'
 
@@ -90,8 +89,7 @@ interface Props {
 
 export function CanvasFlow(props: Props) {
   const keyboardContextMenu = useRef(false)
-  const currentZoom = useRef(1)
-  const [canvasZoom, setCanvasZoom] = useState(1)
+  const { zoom: canvasZoom, updateZoom } = useCanvasZoom()
   function nodeIdAtPoint(x: number, y: number) {
     return document
       .elementsFromPoint(x, y)
@@ -168,6 +166,9 @@ export function CanvasFlow(props: Props) {
           }}
           onPointerDownCapture={() => {
             keyboardContextMenu.current = false
+          }}
+          onInit={(flow) => {
+            updateZoom(flow.getViewport().zoom)
           }}
           data-total-image-nodes={
             (data.images ?? []).filter(
@@ -294,10 +295,7 @@ export function CanvasFlow(props: Props) {
             camera.endGesture(event, v)
           }}
           onMove={(event, viewport) => {
-            if (currentZoom.current !== viewport.zoom) {
-              currentZoom.current = viewport.zoom
-              setCanvasZoom(viewport.zoom)
-            }
+            updateZoom(viewport.zoom)
             camera.moveGesture(event, viewport)
             // Zoom badges read this once per frame at most; onMove fires
             // per input event during pans.
