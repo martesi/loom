@@ -261,6 +261,7 @@ export function useCanvasActionSystem({
     setPaletteOpen(false)
     if (
       currentAction.id === 'open-settings' ||
+      currentAction.id === 'open-prompt-library' ||
       currentAction.id === 'open-appearance-settings' ||
       currentAction.id === 'show-shortcuts'
     ) {

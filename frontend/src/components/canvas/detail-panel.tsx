@@ -360,38 +360,50 @@ export const DetailPanel = memo(function DetailPanel({
               </Trans>
             </p>
           )}
-          <DetailPanelFields
-            path={path}
-            image={image}
-            images={images}
-            selection={selection}
-            imageDataLoaded={imageDataLoaded}
-            unavailableCount={unavailableCount}
-            onSubmitField={onSubmitField}
-            onAction={onAction}
-            onError={onError}
-            tagLists={tagLists}
-            tagsReady={tagsReady}
-            tagNames={tagNames}
-            tagError={tagError}
-            setTagError={setTagError}
-            promptValues={promptValues}
-            promptDirty={promptDirty}
-            promptIsCommon={promptIsCommon}
-            promptValue={promptValue}
-            setPromptDraft={setPromptDraft}
-            setPromptConfirmation={setPromptConfirmation}
-            scope={scope}
-            selectionRevision={selectionRevision}
-          />
         </>
       ) : (
-        <strong className="text-sm text-ink">
-          {plural(selection.ids.length, {
-            one: '# asset selected',
-            other: '# assets selected',
-          })}
-        </strong>
+        <>
+          <strong className="text-sm text-ink">
+            {plural(selection.ids.length, {
+              one: '# asset selected',
+              other: '# assets selected',
+            })}
+          </strong>
+          {unavailableCount > 0 && (
+            <p role="alert" className="text-ink-muted">
+              <Trans>
+                The selected assets are unavailable. Bulk edits are disabled.
+              </Trans>
+            </p>
+          )}
+        </>
+      )}
+      {images.length > 0 && (
+        <DetailPanelFields
+          path={path}
+          image={image}
+          images={images}
+          selection={selection}
+          imageDataLoaded={imageDataLoaded}
+          unavailableCount={unavailableCount}
+          onSubmitField={onSubmitField}
+          onAction={onAction}
+          onError={onError}
+          tagLists={tagLists}
+          tagsReady={tagsReady}
+          tagNames={tagNames}
+          tagError={tagError}
+          setTagError={setTagError}
+          promptValues={promptValues}
+          promptDirty={promptDirty}
+          promptIsCommon={promptIsCommon}
+          promptValue={promptValue}
+          setPromptDraft={setPromptDraft}
+          setPromptConfirmation={setPromptConfirmation}
+          scope={scope}
+          selectionRevision={selectionRevision}
+          change={change}
+        />
       )}
       {dialogs}
       <DetailPanelRelations

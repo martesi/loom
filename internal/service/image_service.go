@@ -149,25 +149,28 @@ func (s *ImageService) RescanRepositoryContext(ctx context.Context, repoPath str
 }
 
 type ImageInfo struct {
-	ID         int64   `json:"id"`
-	FileName   string  `json:"fileName"`
-	FilePath   string  `json:"filePath"`
-	ThumbURL   string  `json:"thumbUrl"`
-	PreviewURL string  `json:"previewUrl"`
-	FullURL    string  `json:"fullUrl"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
-	Archived   bool    `json:"archived"`
-	Trashed    bool    `json:"trashed"`
-	Missing    bool    `json:"missing"`
-	Placed     bool    `json:"placed"`
-	CanvasX    float64 `json:"canvasX"`
-	CanvasY    float64 `json:"canvasY"`
-	CanvasW    float64 `json:"canvasW"`
-	CanvasH    float64 `json:"canvasH"`
-	PromptText string  `json:"promptText"`
-	GroupID    int64   `json:"groupId"`
-	CreatedAt  string  `json:"createdAt"`
+	ID             int64   `json:"id"`
+	FileName       string  `json:"fileName"`
+	FilePath       string  `json:"filePath"`
+	ThumbURL       string  `json:"thumbUrl"`
+	PreviewURL     string  `json:"previewUrl"`
+	FullURL        string  `json:"fullUrl"`
+	Width          int     `json:"width"`
+	Height         int     `json:"height"`
+	Archived       bool    `json:"archived"`
+	Trashed        bool    `json:"trashed"`
+	Missing        bool    `json:"missing"`
+	Placed         bool    `json:"placed"`
+	CanvasX        float64 `json:"canvasX"`
+	CanvasY        float64 `json:"canvasY"`
+	CanvasW        float64 `json:"canvasW"`
+	CanvasH        float64 `json:"canvasH"`
+	PromptText     string  `json:"promptText"`
+	PromptID       int64   `json:"promptId"`
+	PromptName     string  `json:"promptName"`
+	PromptNegative string  `json:"promptNegative"`
+	GroupID        int64   `json:"groupId"`
+	CreatedAt      string  `json:"createdAt"`
 }
 
 type RelationshipInfo struct {
@@ -293,25 +296,28 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 	}
 	for i, img := range boardImages {
 		data.Images[i] = ImageInfo{
-			ID:         img.ID,
-			FileName:   filepath.Base(img.FilePath),
-			FilePath:   img.FilePath,
-			ThumbURL:   thumbURL(repoPath, img.ID, img.FilePath),
-			PreviewURL: previewURLForImage(repoPath, img),
-			FullURL:    fullURL(repoPath, img.ID),
-			Width:      img.Width,
-			Height:     img.Height,
-			Archived:   img.Archived,
-			Trashed:    img.Trashed,
-			Missing:    missingByID[img.ID],
-			Placed:     img.HasCanvasPos,
-			CanvasX:    img.CanvasX,
-			CanvasY:    img.CanvasY,
-			CanvasW:    img.CanvasW,
-			CanvasH:    img.CanvasH,
-			PromptText: img.PromptText,
-			GroupID:    img.GroupID,
-			CreatedAt:  img.CreatedAt,
+			ID:             img.ID,
+			FileName:       filepath.Base(img.FilePath),
+			FilePath:       img.FilePath,
+			ThumbURL:       thumbURL(repoPath, img.ID, img.FilePath),
+			PreviewURL:     previewURLForImage(repoPath, img),
+			FullURL:        fullURL(repoPath, img.ID),
+			Width:          img.Width,
+			Height:         img.Height,
+			Archived:       img.Archived,
+			Trashed:        img.Trashed,
+			Missing:        missingByID[img.ID],
+			Placed:         img.HasCanvasPos,
+			CanvasX:        img.CanvasX,
+			CanvasY:        img.CanvasY,
+			CanvasW:        img.CanvasW,
+			CanvasH:        img.CanvasH,
+			PromptText:     img.PromptText,
+			PromptID:       img.PromptID,
+			PromptName:     img.PromptName,
+			PromptNegative: img.PromptNegative,
+			GroupID:        img.GroupID,
+			CreatedAt:      img.CreatedAt,
 		}
 	}
 	for i, rel := range rels {
@@ -362,25 +368,28 @@ func (s *ImageService) GetImage(repoPath string, imageID int64) (*ImageInfo, err
 	}
 
 	return &ImageInfo{
-		ID:         img.ID,
-		FileName:   filepath.Base(img.FilePath),
-		FilePath:   img.FilePath,
-		ThumbURL:   thumbURL(repoPath, img.ID, img.FilePath),
-		PreviewURL: previewURLForImage(repoPath, img),
-		FullURL:    fullURL(repoPath, img.ID),
-		Width:      img.Width,
-		Height:     img.Height,
-		Archived:   img.Archived,
-		Trashed:    img.Trashed,
-		Missing:    missing,
-		Placed:     img.HasCanvasPos,
-		CanvasX:    img.CanvasX,
-		CanvasY:    img.CanvasY,
-		CanvasW:    img.CanvasW,
-		CanvasH:    img.CanvasH,
-		PromptText: img.PromptText,
-		GroupID:    img.GroupID,
-		CreatedAt:  img.CreatedAt,
+		ID:             img.ID,
+		FileName:       filepath.Base(img.FilePath),
+		FilePath:       img.FilePath,
+		ThumbURL:       thumbURL(repoPath, img.ID, img.FilePath),
+		PreviewURL:     previewURLForImage(repoPath, img),
+		FullURL:        fullURL(repoPath, img.ID),
+		Width:          img.Width,
+		Height:         img.Height,
+		Archived:       img.Archived,
+		Trashed:        img.Trashed,
+		Missing:        missing,
+		Placed:         img.HasCanvasPos,
+		CanvasX:        img.CanvasX,
+		CanvasY:        img.CanvasY,
+		CanvasW:        img.CanvasW,
+		CanvasH:        img.CanvasH,
+		PromptText:     img.PromptText,
+		PromptID:       img.PromptID,
+		PromptName:     img.PromptName,
+		PromptNegative: img.PromptNegative,
+		GroupID:        img.GroupID,
+		CreatedAt:      img.CreatedAt,
 	}, nil
 }
 
@@ -732,25 +741,28 @@ func (s *ImageService) ListDirectory(repoPath, relPath string) (*DirListing, err
 	for i, img := range listing.Files {
 		_, statErr := os.Stat(img.FilePath)
 		out.Files[i] = ImageInfo{
-			ID:         img.ID,
-			FileName:   filepath.Base(img.FilePath),
-			FilePath:   img.FilePath,
-			ThumbURL:   thumbURL(repoPath, img.ID, img.FilePath),
-			PreviewURL: previewURLForImage(repoPath, img),
-			FullURL:    fullURL(repoPath, img.ID),
-			Width:      img.Width,
-			Height:     img.Height,
-			Archived:   img.Archived,
-			Trashed:    img.Trashed,
-			Missing:    statErr != nil,
-			Placed:     img.HasCanvasPos,
-			CanvasX:    img.CanvasX,
-			CanvasY:    img.CanvasY,
-			CanvasW:    img.CanvasW,
-			CanvasH:    img.CanvasH,
-			PromptText: img.PromptText,
-			GroupID:    img.GroupID,
-			CreatedAt:  img.CreatedAt,
+			ID:             img.ID,
+			FileName:       filepath.Base(img.FilePath),
+			FilePath:       img.FilePath,
+			ThumbURL:       thumbURL(repoPath, img.ID, img.FilePath),
+			PreviewURL:     previewURLForImage(repoPath, img),
+			FullURL:        fullURL(repoPath, img.ID),
+			Width:          img.Width,
+			Height:         img.Height,
+			Archived:       img.Archived,
+			Trashed:        img.Trashed,
+			Missing:        statErr != nil,
+			Placed:         img.HasCanvasPos,
+			CanvasX:        img.CanvasX,
+			CanvasY:        img.CanvasY,
+			CanvasW:        img.CanvasW,
+			CanvasH:        img.CanvasH,
+			PromptText:     img.PromptText,
+			PromptID:       img.PromptID,
+			PromptName:     img.PromptName,
+			PromptNegative: img.PromptNegative,
+			GroupID:        img.GroupID,
+			CreatedAt:      img.CreatedAt,
 		}
 	}
 	return out, nil

@@ -186,6 +186,17 @@ export function CanvasToolbar({
                 role="menuitem"
                 onClick={() => {
                   setRepoMenuOpen(false)
+                  executeActionById('open-prompt-library')
+                }}
+                className="rounded px-3 py-2 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <Trans>Prompt library…</Trans>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setRepoMenuOpen(false)
                   onPickImportFiles()
                 }}
                 className="rounded px-3 py-2 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary/40"
