@@ -16,6 +16,12 @@ export interface LayoutBox extends LayoutNode {
   y: number
 }
 
+export interface SubgraphLayout {
+  positions: Map<string, { x: number; y: number }>
+  /** d3-dag's assigned layer coordinate, before it is converted to canvas x. */
+  layers: Map<string, number>
+}
+
 const LAYOUT_GAP: [number, number] = [40, 60]
 const ORPHAN_GAP = 60
 
@@ -28,8 +34,16 @@ export function computeSubgraphLayout(
   nodes: LayoutNode[],
   edges: LayoutEdge[]
 ): Map<string, { x: number; y: number }> {
+  return computeSubgraphLayoutWithLayers(nodes, edges).positions
+}
+
+export function computeSubgraphLayoutWithLayers(
+  nodes: LayoutNode[],
+  edges: LayoutEdge[]
+): SubgraphLayout {
   const positions = new Map<string, { x: number; y: number }>()
-  if (nodes.length === 0) return positions
+  const layers = new Map<string, number>()
+  if (nodes.length === 0) return { positions, layers }
 
   const sizes = new Map(nodes.map((node) => [node.id, node]))
   const idSet = new Set(sizes.keys())
@@ -65,6 +79,7 @@ export function computeSubgraphLayout(
     for (const graphNode of graph.nodes()) {
       const size = sizes.get(graphNode.data)
       if (!size) continue
+      layers.set(graphNode.data, graphNode.y)
       const position = {
         x: graphNode.y - size.width / 2,
         y: graphNode.x - size.height / 2,
@@ -89,7 +104,7 @@ export function computeSubgraphLayout(
     positions.set(node.id, { x: orphanX, y: orphanY })
     orphanX += node.width + LAYOUT_GAP[0]
   }
-  return positions
+  return { positions, layers }
 }
 
 // placeCluster offsets a freshly computed cluster shape past the bounding

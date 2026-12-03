@@ -1,5 +1,6 @@
+import { refineChronologicalBoxes } from './chronological-layout-refinement'
 import {
-  computeSubgraphLayout,
+  computeSubgraphLayoutWithLayers,
   type LayoutBox,
   type LayoutNode,
 } from './layout'
@@ -337,8 +338,8 @@ function freshBoxes(
   left: number,
   top: number
 ): LayoutBox[] {
-  const positions = computeSubgraphLayout(nodes, edges)
-  return nodes.map((node) => {
+  const { positions, layers } = computeSubgraphLayoutWithLayers(nodes, edges)
+  const boxes = nodes.map((node) => {
     const position = positions.get(node.id)
     if (!position) throw new Error(`missing position for node: ${node.id}`)
     return {
@@ -349,6 +350,7 @@ function freshBoxes(
       y: position.y + top,
     }
   })
+  return refineChronologicalBoxes(boxes, edges, layers)
 }
 
 function translateBoxes(
