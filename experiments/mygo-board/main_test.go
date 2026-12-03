@@ -1,11 +1,23 @@
 package main
 
 import (
+	"crypto/sha256"
 	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestFixtureImagesAreUnique(t *testing.T) {
+	seen := make(map[[32]byte]int)
+	for i := 0; i < 650; i++ {
+		hash := sha256.Sum256(fixtureImage(i).Pix)
+		if previous, ok := seen[hash]; ok {
+			t.Fatalf("images %d and %d have identical pixels", previous, i)
+		}
+		seen[hash] = i
+	}
+}
 
 func TestFixtureAndCameraOperations(t *testing.T) {
 	b := newBoard()
@@ -98,5 +110,45 @@ func TestFitWaitsForSizeAndOverridesPendingFit(t *testing.T) {
 	b.fit()
 	if b.pendingFit || (b.x == 21 && b.y == 33) {
 		t.Fatalf("fit did not override pending fit: %+v", b)
+	}
+}
+
+func TestNegativeWorldCoordinatesMiss(t *testing.T) {
+	b := newBoard()
+	for _, p := range []point{{-.1, 0}, {0, -.1}, {-172, 0}, {0, -128}} {
+		if id := b.index(b.screen(p)); id != -1 {
+			t.Errorf("world point %+v hit image %d", p, id)
+		}
+	}
+}
+
+func TestViewModeBlocksRelationshipEdits(t *testing.T) {
+	b := newBoard()
+	b.selectedEdge = 0
+	original := append([]edge(nil), b.edges...)
+	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyV})
+	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyR})
+	if b.edges[0] != original[0] {
+		t.Fatal("view mode reversed relationship")
+	}
+	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDelete})
+	if len(b.edges) != len(original) {
+		t.Fatal("view mode deleted relationship")
+	}
+	a, z := b.screen(b.center(0)), b.screen(b.center(1))
+	b.input(ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, X: a.x, Y: a.y, Mods: ui.Ctrl})
+	b.input(ui.InputEvent{Kind: ui.InputPointerUp, Button: 0, X: z.x, Y: z.y, Mods: ui.Ctrl})
+	if len(b.edges) != len(original) || b.edges[0] != original[0] {
+		t.Fatal("view mode changed relationships")
+	}
+}
+
+func TestDeleteSelectedEdgeOnly(t *testing.T) {
+	b := newBoard()
+	b.edges = []edge{{0, 1}, {1, 2}, {2, 3}}
+	b.selectedEdge = 1
+	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDelete})
+	if len(b.edges) != 2 || b.edges[0] != (edge{0, 1}) || b.edges[1] != (edge{2, 3}) {
+		t.Fatalf("unexpected remaining edges: %v", b.edges)
 	}
 }

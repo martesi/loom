@@ -41,15 +41,7 @@ type board struct {
 func newBoard() *board {
 	b := &board{x: 36, y: 36, zoom: .72, selected: make(map[int]bool), selectedEdge: -1, linkFrom: -1}
 	for i := 0; i < 650; i++ {
-		img := image.NewRGBA(image.Rect(0, 0, 48, 32))
-		base := color.RGBA{R: uint8((i*37)%200 + 30), G: uint8((i*67)%200 + 30), B: uint8((i*97)%200 + 30), A: 255}
-		for y := 0; y < 32; y++ {
-			for x := 0; x < 48; x++ {
-				shade := uint8((x*5 + y*3 + i) % 48)
-				img.SetRGBA(x, y, color.RGBA{R: base.R - shade/2, G: base.G - shade/2, B: base.B - shade/2, A: 255})
-			}
-		}
-		b.images = append(b.images, ui.NewBitmap(img))
+		b.images = append(b.images, ui.NewBitmap(fixtureImage(i)))
 	}
 	for i := 0; i < 458; i++ {
 		b.edges = append(b.edges, edge{i, (i*17 + 11) % 650})
@@ -57,10 +49,25 @@ func newBoard() *board {
 	return b
 }
 
+func fixtureImage(i int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, 48, 32))
+	base := color.RGBA{R: uint8((i*37)%200 + 30), G: uint8((i*67)%200 + 30), B: uint8((i*97)%200 + 30), A: 255}
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 48; x++ {
+			shade := uint8((x*5 + y*3 + i) % 48)
+			img.SetRGBA(x, y, color.RGBA{R: base.R - shade/2, G: base.G - shade/2, B: base.B - shade/2, A: 255})
+		}
+	}
+	return img
+}
+
 func (b *board) world(at point) point  { return point{(at.x - b.x) / b.zoom, (at.y - b.y) / b.zoom} }
 func (b *board) screen(at point) point { return point{b.x + at.x*b.zoom, b.y + at.y*b.zoom} }
 func (b *board) index(at point) int {
 	p := b.world(at)
+	if p.x < 0 || p.y < 0 {
+		return -1
+	}
 	col, row := int(p.x)/(cardW+gapX), int(p.y)/(cardH+gapY)
 	if col < 0 || col >= columns || row < 0 {
 		return -1
@@ -96,7 +103,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		at := point{ev.X, ev.Y}
 		id := b.index(at)
-		if ev.Mods&(ui.Super|ui.Ctrl) != 0 {
+		if !b.viewMode && ev.Mods&(ui.Super|ui.Ctrl) != 0 {
 			if id >= 0 {
 				b.linkFrom, b.linking = id, true
 				return true
@@ -153,14 +160,15 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		if ev.Key == ui.KeyV {
 			b.viewMode = !b.viewMode
+			b.linking, b.linkFrom = false, -1
 			return true
 		}
-		if ev.Key == ui.KeyR && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
+		if !b.viewMode && ev.Key == ui.KeyR && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
 			e := b.edges[b.selectedEdge]
 			b.edges[b.selectedEdge] = edge{e.to, e.from}
 			return true
 		}
-		if ev.Key == ui.KeyDelete || ev.Key == ui.KeyBackspace {
+		if !b.viewMode && (ev.Key == ui.KeyDelete || ev.Key == ui.KeyBackspace) {
 			if len(b.selected) > 0 || b.selectedEdge >= 0 {
 				kept := b.edges[:0]
 				for i, e := range b.edges {
