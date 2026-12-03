@@ -72,6 +72,9 @@ backend, GPU acceleration, Windows behavior, native accessibility, or IME.
   the Nix shells include GTK4 but not GTK3. `nix shell nixpkgs#gtk3` supplied the
   missing runtime. The retry opened a real native window, and xdotool exercised
   click, mode toggle, Fit and drag. `/tmp/opencode/mygo-board.log` was empty.
+- An earlier Xvfb probe also failed when `xdotool windowactivate` reported that
+  no window manager supported `_NET_ACTIVE_WINDOW`. The passing smoke script
+  does not request window-manager activation; it addresses the window directly.
 - Fit-all compresses the synthetic grid far enough that labels overlap. The
   experiment prioritizes retained camera/input logic over dense-board styling.
 - A warm-frame comparison is intentionally omitted. Fixture and runner parity
