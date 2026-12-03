@@ -1,15 +1,10 @@
 import { t } from '@lingui/core/macro'
-import {
-  Handle,
-  type NodeProps,
-  NodeResizer,
-  Position,
-  useStore,
-} from '@xyflow/react'
-import { memo, useEffect, useState } from 'react'
+import { Handle, type NodeProps, NodeResizer, Position } from '@xyflow/react'
+import { memo, useContext, useEffect, useRef, useState } from 'react'
 import { DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH } from '../../lib/node-size'
 import { previewRequestUrl, previewTierForNode } from '../../lib/preview-tier'
 import { cn } from '../../lib/utils'
+import { CanvasZoomContext } from './canvas-zoom-context'
 
 export interface ImageNodeData {
   fileName: string
@@ -24,8 +19,58 @@ export interface ImageNodeData {
   [key: string]: unknown
 }
 
+interface VisibleObserver {
+  observer: IntersectionObserver
+  targets: Map<Element, () => void>
+}
+
+const visibleObservers = new WeakMap<Element, VisibleObserver>()
+
+function observeUntilVisible(
+  target: Element,
+  root: Element,
+  onVisible: () => void
+) {
+  let observation = visibleObservers.get(root)
+  if (!observation) {
+    const targets = new Map<Element, () => void>()
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const callback = targets.get(entry.target)
+          if (!callback) continue
+          targets.delete(entry.target)
+          observer.unobserve(entry.target)
+          callback()
+        }
+        if (!targets.size) {
+          observer.disconnect()
+          visibleObservers.delete(root)
+        }
+      },
+      { root }
+    )
+    observation = { observer, targets }
+    visibleObservers.set(root, observation)
+  }
+  observation.targets.set(target, onVisible)
+  observation.observer.observe(target)
+
+  return () => {
+    const current = visibleObservers.get(root)
+    if (!current) return
+    current.targets.delete(target)
+    current.observer.unobserve(target)
+    if (!current.targets.size) {
+      current.observer.disconnect()
+      visibleObservers.delete(root)
+    }
+  }
+}
+
 export const ImageNode = memo(
-  function ImageNode({ id, data, selected, width, height }: NodeProps) {
+  function ImageNode({ data, selected, width, height }: NodeProps) {
     const {
       fileName,
       thumbUrl,
@@ -35,24 +80,20 @@ export const ImageNode = memo(
       onResizeStart,
       onResizeEnd,
     } = data as unknown as ImageNodeData
-    const inViewport = useStore((state) => {
-      const node = state.nodeLookup.get(id)
-      if (!node) return false
-      const [x, y, zoom] = state.transform
-      const left = node.internals.positionAbsolute.x * zoom + x
-      const top = node.internals.positionAbsolute.y * zoom + y
-      const nodeWidth = node.measured.width ?? node.width ?? 0
-      const nodeHeight = node.measured.height ?? node.height ?? 0
-      return (
-        nodeWidth > 0 &&
-        nodeHeight > 0 &&
-        left < state.width &&
-        top < state.height &&
-        left + nodeWidth * zoom > 0 &&
-        top + nodeHeight * zoom > 0
-      )
-    })
-    const mediaReady = data.mediaReady !== false && inViewport
+    const [hasEnteredViewport, setHasEnteredViewport] = useState(false)
+    const cardRef = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+      const card = cardRef.current
+      const root = card?.closest('.react-flow')
+      if (!card || !root) return
+
+      // Share one browser visibility observer per canvas. It avoids a
+      // ReactFlow-store selector on every pointer move and only enables media
+      // when each node first enters the viewport.
+      return observeUntilVisible(card, root, () => setHasEnteredViewport(true))
+    }, [])
+    const mediaReady = data.mediaReady !== false && hasEnteredViewport
+    const zoom = useContext(CanvasZoomContext)
     const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null)
     const [naturalSize, setNaturalSize] = useState<{
       w: number
@@ -70,15 +111,13 @@ export const ImageNode = memo(
       window.addEventListener('resize', updateDevicePixelRatio)
       return () => window.removeEventListener('resize', updateDevicePixelRatio)
     }, [])
-    const calculatedTier = useStore((state) =>
-      previewTierForNode(
-        Number(width ?? DEFAULT_NODE_WIDTH),
-        Number(height ?? DEFAULT_NODE_HEIGHT),
-        Number(nodeData.width),
-        Number(nodeData.height),
-        state.transform[2],
-        devicePixelRatio
-      )
+    const calculatedTier = previewTierForNode(
+      Number(width ?? DEFAULT_NODE_WIDTH),
+      Number(height ?? DEFAULT_NODE_HEIGHT),
+      Number(nodeData.width),
+      Number(nodeData.height),
+      zoom,
+      devicePixelRatio
     )
     const [settledTier, setSettledTier] = useState<{
       key: string
@@ -171,6 +210,7 @@ export const ImageNode = memo(
 
     return (
       <div
+        ref={cardRef}
         data-testid="image-node-card"
         style={{
           width: width ?? DEFAULT_NODE_WIDTH,
@@ -208,6 +248,7 @@ export const ImageNode = memo(
               src={thumbUrl}
               alt=""
               draggable={false}
+              loading="lazy"
               decoding="async"
               className="h-full w-full rounded-t-lg object-cover"
               onError={() => setFailedThumbUrl(thumbUrl)}
@@ -234,6 +275,7 @@ export const ImageNode = memo(
               key={src}
               src={src}
               alt=""
+              loading="lazy"
               decoding="async"
               draggable={false}
               className={cn(

@@ -15,12 +15,14 @@ import {
   type MutableRefObject,
   type SetStateAction,
   useRef,
+  useState,
 } from 'react'
 import type { CanvasData } from '../../../bindings/loom/internal/service'
 import { applyCanvasNodeSelection } from '../../lib/canvas-selection'
 import { emptySelection, type Selection } from '../../lib/selection'
 import type { CanvasBoardOwner } from './canvas-board-owner'
 import type { CanvasInternalMode } from './canvas-mode-policy'
+import { CanvasZoomContext } from './canvas-zoom-context'
 import { useCanvasBoardDrag } from './use-canvas-board-drag'
 import type { useCanvasCamera } from './use-canvas-camera'
 
@@ -88,6 +90,8 @@ interface Props {
 
 export function CanvasFlow(props: Props) {
   const keyboardContextMenu = useRef(false)
+  const currentZoom = useRef(1)
+  const [canvasZoom, setCanvasZoom] = useState(1)
   function nodeIdAtPoint(x: number, y: number) {
     return document
       .elementsFromPoint(x, y)
@@ -153,227 +157,234 @@ export function CanvasFlow(props: Props) {
           </div>
         </div>
       )}
-      <ReactFlow
-        onKeyDownCapture={(event) => {
-          keyboardContextMenu.current =
-            event.target instanceof SVGElement &&
-            event.target.matches('.react-flow__edge') &&
-            (event.key === 'ContextMenu' ||
-              (event.shiftKey && event.key === 'F10'))
-        }}
-        onPointerDownCapture={() => {
-          keyboardContextMenu.current = false
-        }}
-        data-total-image-nodes={
-          (data.images ?? []).filter((image) => image.placed && !image.trashed)
-            .length
-        }
-        nodes={displayNodes}
-        edges={displayEdges}
-        nodeTypes={nodeTypes}
-        minZoom={0.05}
-        maxZoom={4}
-        // Viewport culling: only mounted nodes subscribe and render, so
-        // per-pointermove store fan-out and the reconciler walk scale
-        // with the visible set. Offscreen nodes keep their data and
-        // remount with current positions when scrolled into view.
-        onlyRenderVisibleElements
-        zoomOnDoubleClick={false}
-        nodesConnectable={false}
-        edgesReconnectable={false}
-        deleteKeyCode={null}
-        selectionKeyCode="Shift"
-        multiSelectionKeyCode="Shift"
-        selectionOnDrag={!space}
-        selectionMode={SelectionMode.Partial}
-        panOnScroll={!space}
-        zoomOnScroll={space}
-        zoomOnPinch={true}
-        onSelectionStart={(event) => {
-          modifiedMarquee.current = {
-            active: event.shiftKey || event.ctrlKey || event.metaKey,
-            anchor:
-              selectionRef.current.surface === 'canvas'
-                ? [...selectionRef.current.ids]
-                : [],
+      <CanvasZoomContext.Provider value={canvasZoom}>
+        <ReactFlow
+          onKeyDownCapture={(event) => {
+            keyboardContextMenu.current =
+              event.target instanceof SVGElement &&
+              event.target.matches('.react-flow__edge') &&
+              (event.key === 'ContextMenu' ||
+                (event.shiftKey && event.key === 'F10'))
+          }}
+          onPointerDownCapture={() => {
+            keyboardContextMenu.current = false
+          }}
+          data-total-image-nodes={
+            (data.images ?? []).filter(
+              (image) => image.placed && !image.trashed
+            ).length
           }
-        }}
-        onSelectionEnd={() => {
-          modifiedMarquee.current.active = false
-        }}
-        panOnDrag={space ? [0, 1, 2] : [1, 2]}
-        panActivationKeyCode={null}
-        nodesDraggable={!space && mode !== 'view'}
-        onNodesChange={(changes) => {
-          if (!owner.allows('geometry'))
-            changes = changes.filter(
-              (change) =>
-                change.type !== 'position' &&
-                !(
-                  change.type === 'dimensions' &&
-                  (change.resizing || change.setAttributes)
-                )
-            )
-          changes = drag.filterChanges(changes)
-          setNodes((n) => applyNodeChanges(changes, n))
-          const selected = changes.filter((c) => c.type === 'select')
-          if (selected.length)
-            setSelection((s) =>
-              applyCanvasNodeSelection(
-                s,
-                selected,
-                modifiedMarquee.current.active,
-                modifiedMarquee.current.anchor
+          nodes={displayNodes}
+          edges={displayEdges}
+          nodeTypes={nodeTypes}
+          minZoom={0.05}
+          maxZoom={4}
+          // Viewport culling: only mounted nodes subscribe and render, so
+          // per-pointermove store fan-out and the reconciler walk scale
+          // with the visible set. Offscreen nodes keep their data and
+          // remount with current positions when scrolled into view.
+          onlyRenderVisibleElements
+          zoomOnDoubleClick={false}
+          nodesConnectable={false}
+          edgesReconnectable={false}
+          deleteKeyCode={null}
+          selectionKeyCode="Shift"
+          multiSelectionKeyCode="Shift"
+          selectionOnDrag={!space}
+          selectionMode={SelectionMode.Partial}
+          panOnScroll={!space}
+          zoomOnScroll={space}
+          zoomOnPinch={true}
+          onSelectionStart={(event) => {
+            modifiedMarquee.current = {
+              active: event.shiftKey || event.ctrlKey || event.metaKey,
+              anchor:
+                selectionRef.current.surface === 'canvas'
+                  ? [...selectionRef.current.ids]
+                  : [],
+            }
+          }}
+          onSelectionEnd={() => {
+            modifiedMarquee.current.active = false
+          }}
+          panOnDrag={space ? [0, 1, 2] : [1, 2]}
+          panActivationKeyCode={null}
+          nodesDraggable={!space && mode !== 'view'}
+          onNodesChange={(changes) => {
+            if (!owner.allows('geometry'))
+              changes = changes.filter(
+                (change) =>
+                  change.type !== 'position' &&
+                  !(
+                    change.type === 'dimensions' &&
+                    (change.resizing || change.setAttributes)
+                  )
               )
-            )
-        }}
-        onEdgesChange={(changes) => {
-          setEdges((e) => applyEdgeChanges(changes, e))
-          const selected = changes.filter((c) => c.type === 'select')
-          if (selected.length)
-            setSelection((s) => {
-              const hasEdgeSelection =
-                s.surface === 'canvas' && s.edges.length > 0
-              if (!selected.some((c) => c.selected) && !hasEdgeSelection)
-                return s
-              let edgeIds = s.surface === 'canvas' ? [...s.edges] : []
-              for (const c of selected)
-                edgeIds = c.selected
-                  ? [...new Set([...edgeIds, Number(c.id)])]
-                  : edgeIds.filter((id) => id !== Number(c.id))
-              return {
+            changes = drag.filterChanges(changes)
+            setNodes((n) => applyNodeChanges(changes, n))
+            const selected = changes.filter((c) => c.type === 'select')
+            if (selected.length)
+              setSelection((s) =>
+                applyCanvasNodeSelection(
+                  s,
+                  selected,
+                  modifiedMarquee.current.active,
+                  modifiedMarquee.current.anchor
+                )
+              )
+          }}
+          onEdgesChange={(changes) => {
+            setEdges((e) => applyEdgeChanges(changes, e))
+            const selected = changes.filter((c) => c.type === 'select')
+            if (selected.length)
+              setSelection((s) => {
+                const hasEdgeSelection =
+                  s.surface === 'canvas' && s.edges.length > 0
+                if (!selected.some((c) => c.selected) && !hasEdgeSelection)
+                  return s
+                let edgeIds = s.surface === 'canvas' ? [...s.edges] : []
+                for (const c of selected)
+                  edgeIds = c.selected
+                    ? [...new Set([...edgeIds, Number(c.id)])]
+                    : edgeIds.filter((id) => id !== Number(c.id))
+                return {
+                  surface: 'canvas',
+                  ids: [],
+                  group: null,
+                  edges: edgeIds,
+                }
+              })
+          }}
+          onPaneClick={() => {
+            setSelection(emptySelection)
+            setExpanded(null)
+            if (inspectorOpen && !inspectorPinned) {
+              closeInspector(false)
+              host.current?.focus()
+            }
+          }}
+          onNodeClick={(event, node) => {
+            if (!(event.shiftKey || event.ctrlKey || event.metaKey))
+              setSelection({
                 surface: 'canvas',
-                ids: [],
+                ids: [Number(node.id)],
+                edges: [],
                 group: null,
-                edges: edgeIds,
-              }
+              })
+          }}
+          onNodeDoubleClick={(_, node) => {
+            if (node.type === 'image') handlePreview(node)
+          }}
+          onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
+          onNodeMouseLeave={() => setHoveredNodeId(null)}
+          onNodeDragStart={(_, node, moved) => {
+            relation.current = null
+            setRelationshipPreview(null)
+            updateTarget(null)
+            drag.start(moved.length ? moved : [node])
+          }}
+          onNodeDragStop={(_, node, moved) => {
+            updateTarget(null)
+            const gesture = drag.take()
+            if (gesture) drag.finish(gesture, moved.length ? moved : [node])
+          }}
+          onMoveStart={(event) => camera.startGesture(event)}
+          onMoveEnd={(event, v) => {
+            updateProjectionViewport(v)
+            camera.endGesture(event, v)
+          }}
+          onMove={(event, viewport) => {
+            if (currentZoom.current !== viewport.zoom) {
+              currentZoom.current = viewport.zoom
+              setCanvasZoom(viewport.zoom)
+            }
+            camera.moveGesture(event, viewport)
+            // Zoom badges read this once per frame at most; onMove fires
+            // per input event during pans.
+            pendingZoom.current = viewport.zoom
+            if (zoomRaf.current) return
+            zoomRaf.current = requestAnimationFrame(() => {
+              zoomRaf.current = 0
+              updateZoomCompensation(pendingZoom.current)
             })
-        }}
-        onPaneClick={() => {
-          setSelection(emptySelection)
-          setExpanded(null)
-          if (inspectorOpen && !inspectorPinned) {
-            closeInspector(false)
-            host.current?.focus()
-          }
-        }}
-        onNodeClick={(event, node) => {
-          if (!(event.shiftKey || event.ctrlKey || event.metaKey))
+          }}
+          onEdgeClick={(event) => {
+            if (event.currentTarget instanceof SVGElement)
+              event.currentTarget.focus()
+          }}
+          onPaneContextMenu={(event) => {
+            event.preventDefault()
+            const nodeId = nodeIdAtPoint(event.clientX, event.clientY)
+            if (nodeId) {
+              setMenu({
+                kind: selectedCanvasNodeIds.length > 1 ? 'selection' : 'node',
+                x: event.clientX,
+                y: event.clientY,
+                nodeId,
+              })
+              return
+            }
+            setMenu({ kind: 'pane', x: event.clientX, y: event.clientY })
+          }}
+          onEdgeContextMenu={(event, edge) => {
+            event.preventDefault()
+            const edgeId = Number(edge.id)
+            setSelection((current) => ({
+              surface: 'canvas',
+              ids: [],
+              group: null,
+              edges:
+                current.surface === 'canvas' && current.edges.includes(edgeId)
+                  ? current.edges
+                  : [edgeId],
+            }))
+            setMenu({
+              kind: 'edge',
+              x: event.clientX,
+              y: event.clientY,
+              keyboard: keyboardContextMenu.current,
+            })
+            keyboardContextMenu.current = false
+          }}
+          onNodeContextMenu={(event, node) => {
+            event.preventDefault()
+            const isSelected = isCanvasNodeSelected(node)
+            if (isSelected && selectedCanvasNodeIds.length > 1) {
+              setMenu({
+                kind: 'selection',
+                x: event.clientX,
+                y: event.clientY,
+                nodeId: node.id,
+              })
+              return
+            }
             setSelection({
               surface: 'canvas',
               ids: [Number(node.id)],
               edges: [],
               group: null,
             })
-        }}
-        onNodeDoubleClick={(_, node) => {
-          if (node.type === 'image') handlePreview(node)
-        }}
-        onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
-        onNodeMouseLeave={() => setHoveredNodeId(null)}
-        onNodeDragStart={(_, node, moved) => {
-          relation.current = null
-          setRelationshipPreview(null)
-          updateTarget(null)
-          drag.start(moved.length ? moved : [node])
-        }}
-        onNodeDragStop={(_, node, moved) => {
-          updateTarget(null)
-          const gesture = drag.take()
-          if (gesture) drag.finish(gesture, moved.length ? moved : [node])
-        }}
-        onMoveStart={(event) => camera.startGesture(event)}
-        onMoveEnd={(event, v) => {
-          updateProjectionViewport(v)
-          camera.endGesture(event, v)
-        }}
-        onMove={(event, viewport) => {
-          camera.moveGesture(event, viewport)
-          // Zoom badges read this once per frame at most; onMove fires
-          // per input event during pans.
-          pendingZoom.current = viewport.zoom
-          if (zoomRaf.current) return
-          zoomRaf.current = requestAnimationFrame(() => {
-            zoomRaf.current = 0
-            updateZoomCompensation(pendingZoom.current)
-          })
-        }}
-        onEdgeClick={(event) => {
-          if (event.currentTarget instanceof SVGElement)
-            event.currentTarget.focus()
-        }}
-        onPaneContextMenu={(event) => {
-          event.preventDefault()
-          const nodeId = nodeIdAtPoint(event.clientX, event.clientY)
-          if (nodeId) {
             setMenu({
-              kind: selectedCanvasNodeIds.length > 1 ? 'selection' : 'node',
-              x: event.clientX,
-              y: event.clientY,
-              nodeId,
-            })
-            return
-          }
-          setMenu({ kind: 'pane', x: event.clientX, y: event.clientY })
-        }}
-        onEdgeContextMenu={(event, edge) => {
-          event.preventDefault()
-          const edgeId = Number(edge.id)
-          setSelection((current) => ({
-            surface: 'canvas',
-            ids: [],
-            group: null,
-            edges:
-              current.surface === 'canvas' && current.edges.includes(edgeId)
-                ? current.edges
-                : [edgeId],
-          }))
-          setMenu({
-            kind: 'edge',
-            x: event.clientX,
-            y: event.clientY,
-            keyboard: keyboardContextMenu.current,
-          })
-          keyboardContextMenu.current = false
-        }}
-        onNodeContextMenu={(event, node) => {
-          event.preventDefault()
-          const isSelected = isCanvasNodeSelected(node)
-          if (isSelected && selectedCanvasNodeIds.length > 1) {
-            setMenu({
-              kind: 'selection',
+              kind: 'node',
               x: event.clientX,
               y: event.clientY,
               nodeId: node.id,
             })
-            return
-          }
-          setSelection({
-            surface: 'canvas',
-            ids: [Number(node.id)],
-            edges: [],
-            group: null,
-          })
-          setMenu({
-            kind: 'node',
-            x: event.clientX,
-            y: event.clientY,
-            nodeId: node.id,
-          })
-        }}
-        onSelectionContextMenu={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          setMenu({
-            kind: 'selection',
-            x: event.clientX,
-            y: event.clientY,
-            nodeId: nodeIdAtPoint(event.clientX, event.clientY),
-          })
-        }}
-      >
-        <Background />
-      </ReactFlow>
+          }}
+          onSelectionContextMenu={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            setMenu({
+              kind: 'selection',
+              x: event.clientX,
+              y: event.clientY,
+              nodeId: nodeIdAtPoint(event.clientX, event.clientY),
+            })
+          }}
+        >
+          <Background />
+        </ReactFlow>
+      </CanvasZoomContext.Provider>
     </>
   )
 }

@@ -1,10 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
+import { legacyServiceCall } from '../legacy-service'
 import { expect, test } from '../test-fixtures'
 import {
   assets,
   dropAssetRow,
+  enterEdit,
+  fixturePath,
   imageNodes,
   openAssetsShelf,
   openFixtureRepo,
@@ -31,26 +34,54 @@ test('zoomed-out canvas pan frame rate', async ({ page }) => {
   const expected = photoCount <= 10 ? 10 : 1000
 
   await openFixtureRepo(page, fixture, { drawers: 'both' })
+  await enterEdit(page)
   // Role queries skip aria-hidden subtrees, so the shelf must be open to
   // count; it is closed again before measuring.
   await openAssetsShelf(page)
   await expect(assets(page)).toHaveCount(expected, { timeout: 300_000 })
   await assets(page).first().click()
-  await page.keyboard.press('Control+a')
-  await dropAssetRow(page, assets(page).first(), { x: 200, y: 160 })
+  await assets(page)
+    .last()
+    .click({ modifiers: ['Shift'] })
+  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(
+    expected
+  )
+  await dropAssetRow(page, assets(page).last(), { x: 200, y: 160 })
+  const repoPath = await fixturePath(fixture)
+  const positions = Array.from({ length: expected }, (_, index) => ({
+    imageId: index + 1,
+    x: (index % 32) * 190,
+    y: Math.floor(index / 32) * 140,
+  }))
+  await legacyServiceCall<void>(page, 'imageservice.ts', 'SetPositions', [
+    repoPath,
+    positions,
+  ])
+  await legacyServiceCall<void>(page, 'imageservice.ts', 'SetViewport', [
+    repoPath,
+    { x: 0, y: 0, zoom: 0.15 },
+  ])
+  await page.reload()
+  await expect(page.locator('.react-flow')).toHaveAttribute(
+    'data-total-image-nodes',
+    String(expected),
+    { timeout: 30_000 }
+  )
+  await expect(imageNodes(page)).toHaveCount(expected)
 
   // Close the drawers so every raw-mouse grab lands on the canvas.
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
+  const assetsDrawer = page.locator('aside[aria-label="Assets"]')
+  if ((await assetsDrawer.getAttribute('data-visible')) === 'true')
+    await page.getByTestId('toggle-assets-shelf').click()
+  const inspectorDrawer = page.locator('aside[aria-label="Inspector"]')
+  if ((await inspectorDrawer.getAttribute('data-visible')) === 'true')
+    await page.getByTestId('toggle-inspector-shelf').click()
   await expect(page.locator('aside[data-visible="true"]')).toHaveCount(0)
 
-  // Zoom out to the floor so the pan crosses the whole board (Ctrl+wheel
-  // zooms; plain wheel pans since panOnScroll).
-  await page.mouse.move(640, 400)
-  await page.keyboard.down('Control')
-  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 500)
-  await page.keyboard.up('Control')
   const zoom = await viewportZoom(page)
+  expect(zoom).toBe(0.15)
+  const viewport = page.locator('.react-flow__viewport')
+  const beforeCamera = await readCamera(viewport)
 
   const moves = 40
   const collect = collectFrames(page, 60_000)
@@ -79,6 +110,11 @@ test('zoomed-out canvas pan frame rate', async ({ page }) => {
     })),
   ])
   moveMs.sort((a, b) => a - b)
+  const afterCamera = await readCamera(viewport)
+  const cameraDisplacementPx =
+    Math.abs(afterCamera.x - beforeCamera.x) +
+    Math.abs(afterCamera.y - beforeCamera.y)
+  expect(cameraDisplacementPx).toBeGreaterThan(100)
 
   const gaps: Array<{ at: number; gap: number }> = []
   for (let i = 1; i < frames.length; i++)
@@ -87,6 +123,7 @@ test('zoomed-out canvas pan frame rate', async ({ page }) => {
     .filter(({ at }) => at >= dragStart && at <= dragEnd)
     .map(({ gap }) => gap)
     .sort((a, b) => a - b)
+  expect(windowGaps.length).toBeGreaterThanOrEqual(30)
   const percentile = (p: number) =>
     windowGaps.length
       ? windowGaps[
@@ -101,6 +138,9 @@ test('zoomed-out canvas pan frame rate', async ({ page }) => {
   const result = {
     photoCount: expected,
     zoom,
+    beforeCamera,
+    afterCamera,
+    cameraDisplacementPx,
     moves,
     mountedNodes: await imageNodes(page).count(),
     dragMs: Math.round((dragEnd - dragStart) * 10) / 10,
@@ -118,9 +158,17 @@ test('zoomed-out canvas pan frame rate', async ({ page }) => {
         ) / 10,
       p50: percentile(0.5),
       p95: percentile(0.95),
+      p99: percentile(0.99),
+      rawMs: windowGaps,
       max: Math.round(Math.max(0, ...windowGaps) * 10) / 10,
     },
     droppedFramesOver34ms: windowGaps.filter((gap) => gap > 34).length,
+    droppedFramesOver34msRatePct:
+      Math.round(
+        (windowGaps.filter((gap) => gap > 34).length /
+          Math.max(1, windowGaps.length)) *
+          10000
+      ) / 100,
     longtasks: {
       count: windowLongtasks.length,
       totalMs:
@@ -157,6 +205,23 @@ async function viewportZoom(page: Page): Promise<number | null> {
   return page.locator('.react-flow__viewport').evaluate((viewport) => {
     const match = viewport.getAttribute('style')?.match(/scale\(([\d.]+)/)
     return match ? Number(match[1]) : null
+  })
+}
+
+async function readCamera(viewport: ReturnType<Page['locator']>) {
+  return viewport.evaluate((element) => {
+    const style = element.getAttribute('style') ?? ''
+    const number = '[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?'
+    const translate = style.match(
+      new RegExp(`translate\\((${number})px,\\s*(${number})px\\)`)
+    )
+    const scale = style.match(/scale\(([-\d.]+)/)
+    if (!translate || !scale) throw new Error(`Cannot parse camera: ${style}`)
+    return {
+      x: Number(translate[1]),
+      y: Number(translate[2]),
+      zoom: Number(scale[1]),
+    }
   })
 }
 
