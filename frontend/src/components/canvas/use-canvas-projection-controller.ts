@@ -2,6 +2,7 @@ import type { Edge, Node, Viewport, XYPosition } from '@xyflow/react'
 import { useEffect, useRef, useState } from 'react'
 import type { UndoResult } from '../../../bindings/loom/internal/service'
 import { SettingsService } from '../../../bindings/loom/internal/service'
+import { GROUP_SPACING_KEY, parseGroupSpacing } from '../../lib/group-spacing'
 import type {
   AcceptedCanvasBoard,
   CanvasBoardOwner,
@@ -106,6 +107,19 @@ export function useCanvasProjectionController(props: Props) {
   function setAnchor(anchor: XYPosition | null) {
     if (state.current) state.current = setViewAnchor(state.current, anchor)
   }
+  async function readGroupSpacing() {
+    const { repoPath, report } = current.current
+    if (!repoPath) return parseGroupSpacing('')
+    return parseGroupSpacing(
+      await SettingsService.Get(repoPath, GROUP_SPACING_KEY).then(
+        (value) => value,
+        (error) => {
+          report(error)
+          return ''
+        }
+      )
+    )
+  }
   /** The action system calls this inside the owner's serialized queue. */
   async function arrangeEdit(nodeIds?: string[]) {
     const { owner } = current.current
@@ -120,9 +134,12 @@ export function useCanvasProjectionController(props: Props) {
     if (!input || !previous || owner.getSnapshot() !== input.board)
       throw new Error('Canvas snapshot is not ready for arrangement')
     const before = capture(previous)
+    const groupSpacing = nodeIds ? undefined : await readGroupSpacing()
+    if (lifetime.current !== active || owner.getSnapshot() !== input.board)
+      return
     const next = nodeIds
       ? arrangeEditSelection(before, nodeIds)
-      : arrangeEditProjection(before)
+      : arrangeEditProjection({ ...before, groupSpacing })
     const geometry = (nodes: Node[]) =>
       nodes.map((node) => ({
         imageId: Number(node.id),
@@ -270,6 +287,7 @@ export function useCanvasProjectionController(props: Props) {
             )
           : ''
       const configuredWidth = Number(configuredValue)
+      const groupSpacing = await readGroupSpacing()
       const layoutWidth =
         configuredValue !== '' &&
         Number.isFinite(configuredWidth) &&
@@ -289,6 +307,7 @@ export function useCanvasProjectionController(props: Props) {
         viewport,
         viewportSize: size(),
         layoutWidth,
+        groupSpacing,
       })
       const edited = target === 'edit' ? spreadEditLayout(fresh) : []
       const arranged = target === 'edit' ? edited : fresh.viewNodes

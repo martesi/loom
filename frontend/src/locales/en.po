@@ -3527,3 +3527,25 @@ msgstr "Use canvas width"
 #: src/components/settings-view-layout.tsx:56
 msgid "View layout width"
 msgstr "View layout width"
+
+#: src/components/settings-view-layout.tsx:162
+#: src/components/settings-view-layout.tsx:172
+msgid "120 (default)"
+msgstr "120 (default)"
+
+#: src/components/settings-view-layout.tsx:119
+msgid "Could not load the Group spacing setting"
+msgstr "Could not load the Group spacing setting"
+
+#: src/components/settings-view-layout.tsx:141
+msgid "Could not save the Group spacing setting"
+msgstr "Could not save the Group spacing setting"
+
+#: src/components/settings-view-layout.tsx:149
+#: src/components/settings-view-layout.tsx:158
+msgid "Group spacing"
+msgstr "Group spacing"
+
+#: src/components/settings-view-layout.tsx:181
+msgid "Space between groups in canvas units. Applies the next time you auto-arrange View or arrange the whole canvas in Edit."
+msgstr "Space between groups in canvas units. Applies the next time you auto-arrange View or arrange the whole canvas in Edit."

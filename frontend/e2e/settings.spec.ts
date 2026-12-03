@@ -113,6 +113,52 @@ test.describe('Settings', () => {
     await chooseWidth(dialog, '')
   })
 
+  test('persists and resets Group spacing per repository', async ({
+    page,
+  }, testInfo) => {
+    const openSettings = async () => {
+      await page.keyboard.press('ControlOrMeta+,')
+      const dialog = page.getByRole('dialog', { name: 'Settings' })
+      await dialog
+        .getByRole('button', { name: 'Repository', exact: true })
+        .click()
+      return dialog
+    }
+    await openFixtureRepo(page, 'direct-fixtures', { drawers: 'closed' })
+    let dialog = await openSettings()
+    const spacing = () =>
+      dialog.getByRole('combobox', { name: 'Group spacing' })
+    await expect(spacing()).toContainText('120 (default)')
+    await expect(
+      dialog.getByText('Space between groups in canvas units.', {
+        exact: false,
+      })
+    ).toBeVisible()
+    await testInfo.attach('group-spacing-settings', {
+      body: await spacing().locator('..').screenshot(),
+      contentType: 'image/png',
+    })
+    await spacing().click()
+    await page.getByRole('option', { name: '60', exact: true }).click()
+    await expect(spacing()).toContainText('60')
+    await page.reload()
+    dialog = await openSettings()
+    await expect(spacing()).toContainText('60')
+    await page.keyboard.press('Escape')
+    await openFixtureRepo(page, 'group-fixtures', { drawers: 'closed' })
+    dialog = await openSettings()
+    await expect(spacing()).toContainText('120 (default)')
+    await page.keyboard.press('Escape')
+    await openFixtureRepo(page, 'direct-fixtures', { drawers: 'closed' })
+    dialog = await openSettings()
+    await expect(spacing()).toContainText('60')
+    await spacing().click()
+    await page
+      .getByRole('option', { name: '120 (default)', exact: true })
+      .click()
+    await expect(spacing()).toContainText('120 (default)')
+  })
+
   test('persists appearance and density preferences after reload', async ({
     page,
   }) => {

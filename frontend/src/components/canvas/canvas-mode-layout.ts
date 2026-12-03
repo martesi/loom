@@ -1,5 +1,6 @@
 import type { Node, Viewport } from '@xyflow/react'
 import { layoutChronologicalGraph } from '../../lib/chronological-layout'
+import { DEFAULT_GROUP_SPACING } from '../../lib/group-spacing'
 import type { CanvasProjectionState } from './canvas-projection'
 
 /** Stage loose images centrally, then place linked components outside them. */
@@ -75,7 +76,7 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
     const width = maxX - minX
     const height = maxY - minY
     const angle = (2 * Math.PI * index) / state.projection.components.length
-    const gap = 120
+    const gap = state.groupSpacing ?? DEFAULT_GROUP_SPACING
     const direction = { x: Math.cos(angle), y: Math.sin(angle) }
     let radius = Math.max(
       Math.abs(Math.cos(angle)) *
@@ -96,11 +97,17 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
       left = targetX - width / 2
       top = targetY - height / 2
       const candidate = { left, right: left + width, top, bottom: top + height }
-      const clear = (other: typeof candidate) =>
-        candidate.left >= other.right + gap ||
-        candidate.right + gap <= other.left ||
-        candidate.top >= other.bottom + gap ||
-        candidate.bottom + gap <= other.top
+      const obstacleGap = (other: typeof candidate) =>
+        other === centralBounds ? 120 : gap
+      const clear = (other: typeof candidate) => {
+        const clearance = obstacleGap(other)
+        return (
+          candidate.left >= other.right + clearance ||
+          candidate.right + clearance <= other.left ||
+          candidate.top >= other.bottom + clearance ||
+          candidate.bottom + clearance <= other.top
+        )
+      }
       const collisions = obstacles.filter((obstacle) => !clear(obstacle))
       if (!collisions.length) {
         placed.push(candidate)
@@ -109,6 +116,7 @@ export function spreadEditLayout(state: CanvasProjectionState): Node[] {
       }
       const nextRadius = Math.max(
         ...collisions.map((obstacle) => {
+          const gap = obstacleGap(obstacle)
           const horizontal =
             direction.x > 1e-9
               ? (obstacle.right + gap + width / 2 - center.x) / direction.x

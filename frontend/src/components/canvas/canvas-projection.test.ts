@@ -36,6 +36,19 @@ const at = (nodes: Node[], id: string) =>
   nodes.find((node) => node.id === id)?.position
 
 describe('canvas projection', () => {
+  it('uses current group spacing for whole Edit arrangement', () => {
+    const nodes = ['1', '2', '3', '4'].map(makeNode)
+    const edges = [link('a', '1', '2'), link('b', '3', '4')]
+    const state = enterEdit(createCanvasProjection(input(nodes, edges)))
+    for (const gap of [60, 120]) {
+      const arranged = arrangeEditProjection({ ...state, groupSpacing: gap })
+      expect(
+        (at(arranged.editNodes, '3')?.y ?? 0) -
+          (at(arranged.editNodes, '1')?.y ?? 0) -
+          60
+      ).toBe(gap)
+    }
+  })
   it('freshly arranges the whole Edit graph and stages orphans without overlap', () => {
     const nodes = ['1', '2', '3', '4', '5'].map(makeNode)
     const edges = [link('a', '1', '2'), link('b', '3', '4')]

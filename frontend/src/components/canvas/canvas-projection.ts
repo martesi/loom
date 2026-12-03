@@ -19,6 +19,7 @@ export interface CanvasProjectionInput {
   viewport: Viewport
   viewportSize: { width: number; height: number }
   layoutWidth?: number
+  groupSpacing?: number
   previous?: ChronologicalProjection
 }
 
@@ -38,6 +39,7 @@ export interface CanvasProjectionState {
   /** A canvas-space anchor chosen by the consumer, independent of viewport. */
   viewAnchor: XYPosition | null
   layoutWidth?: number
+  groupSpacing?: number
 }
 
 /**
@@ -57,7 +59,8 @@ export function createCanvasProjection(
     input.edges,
     input.pairingOrders,
     input.previous,
-    layoutWidth
+    layoutWidth,
+    input.groupSpacing
   )
   return {
     mode: 'view',
@@ -74,6 +77,7 @@ export function createCanvasProjection(
     viewportSize: input.viewportSize,
     viewAnchor: null,
     layoutWidth,
+    groupSpacing: input.groupSpacing,
   }
 }
 
@@ -105,7 +109,8 @@ export function reconcileCanvasProjection(
     input.edges,
     input.pairingOrders,
     state.projection,
-    state.layoutWidth
+    state.layoutWidth,
+    state.groupSpacing
   )
   const nextViewNodes = viewNodes(input.nodes, projection)
   let editNodes = state.editNodes
@@ -220,6 +225,7 @@ export function arrangeEditProjection(
     nodes: state.editNodes.map(nodeSize),
     edges: chronologicalEdges(state.edges, state.pairingOrders),
     stagingCenter: center(state.editViewport, state.viewportSize),
+    groupSpacing: state.groupSpacing,
   })
   const boxes = [
     ...layout.components.flatMap((item) => item.boxes),
@@ -298,13 +304,15 @@ function project(
   edges: readonly Edge[],
   orders: ReadonlyMap<string, number>,
   previous?: ChronologicalProjection,
-  layoutWidth?: number
+  layoutWidth?: number,
+  groupSpacing?: number
 ) {
   return layoutChronologicalGraph({
     nodes: nodes.map(nodeSize),
     previous,
     edges: chronologicalEdges(edges, orders),
     layoutWidth,
+    groupSpacing,
   })
 }
 
