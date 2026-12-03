@@ -32,7 +32,6 @@ describe('internal Canvas capability policy', () => {
   }
   it('blocks relationship and geometry actions but permits navigation and history', () => {
     for (const id of [
-      'auto-arrange-active',
       'auto-arrange-selection',
       'align-horizontal',
       'align-vertical',
@@ -44,6 +43,7 @@ describe('internal Canvas capability policy', () => {
       expect(allowsCanvasAction('edit', id)).toBe(true)
       expect(allowsCanvasAction('legacy', id)).toBe(true)
     }
+    expect(allowsCanvasAction('view', 'auto-arrange-active')).toBe(true)
     for (const id of [
       'undo',
       'redo',

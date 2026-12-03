@@ -109,6 +109,10 @@ export function useCanvasProjectionController(props: Props) {
   /** The action system calls this inside the owner's serialized queue. */
   async function arrangeEdit(nodeIds?: string[]) {
     const { owner } = current.current
+    if (owner.getMode() === 'view' && (!nodeIds || nodeIds.length === 0)) {
+      await transitionPublicMode('view', true, true)
+      return
+    }
     if (owner.getMode() !== 'edit') return
     const input = source.current
     const previous = state.current
@@ -230,14 +234,18 @@ export function useCanvasProjectionController(props: Props) {
     publish(restored)
     return true
   }
-  async function transitionPublicMode(target: 'view' | 'edit') {
+  async function transitionPublicMode(
+    target: 'view' | 'edit',
+    force = false,
+    alreadyQueued = false
+  ) {
     const { owner, camera, repoPath, flow } = current.current
     if (!camera || !repoPath || !flow) return
-    if (owner.getMode() === target && !camera.layoutPending()) return
+    if (!force && owner.getMode() === target && !camera.layoutPending()) return
     owner.beginModeTransition()
     const active = lifetime.current
-    const viewport = flow.getViewport()
-    const layout = owner.execute(async () => {
+    let arrangeViewport: Viewport | undefined
+    const arrange = async () => {
       if (
         !active ||
         lifetime.current !== active ||
@@ -247,8 +255,32 @@ export function useCanvasProjectionController(props: Props) {
       const input = source.current
       if (!input || owner.getSnapshot() !== input.board)
         throw new Error('Canvas snapshot is not ready for a mode transition')
+      const viewport = flow.getViewport()
+      arrangeViewport = viewport
       owner.cancelGesture()
       current.current.cancelPointerGesture?.()
+      const configuredValue =
+        target === 'view'
+          ? await SettingsService.Get(repoPath, 'canvas_layout_width').then(
+              (value) => value,
+              (error) => {
+                current.current.report(error)
+                return ''
+              }
+            )
+          : ''
+      const configuredWidth = Number(configuredValue)
+      const layoutWidth =
+        configuredValue !== '' &&
+        Number.isFinite(configuredWidth) &&
+        configuredWidth > 0
+          ? configuredWidth
+          : Number.isFinite(size().width) &&
+              size().width > 0 &&
+              Number.isFinite(viewport.zoom) &&
+              viewport.zoom > 0
+            ? size().width / viewport.zoom
+            : undefined
       const fresh = createCanvasProjection({
         ...input.graph,
         geometry: (input.board.snapshot.images ?? []).map(
@@ -256,6 +288,7 @@ export function useCanvasProjectionController(props: Props) {
         ),
         viewport,
         viewportSize: size(),
+        layoutWidth,
       })
       const edited = target === 'edit' ? spreadEditLayout(fresh) : []
       const arranged = target === 'edit' ? edited : fresh.viewNodes
@@ -311,10 +344,12 @@ export function useCanvasProjectionController(props: Props) {
       owner.setMode(target)
       publish(next)
       return arranged
-    })
+    }
+    const layout = alreadyQueued ? arrange() : owner.execute(arrange)
     camera.trackLayout(layout)
     await camera.camera.move(async () => {
       const nodes = await layout
+      const viewport = arrangeViewport ?? flow.getViewport()
       const linked = new Set(
         (source.current?.graph.edges ?? []).flatMap((edge) => [
           edge.source,

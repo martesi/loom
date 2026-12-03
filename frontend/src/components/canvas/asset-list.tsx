@@ -17,7 +17,12 @@ interface Props {
   loading: boolean
   error: boolean
   onSelect: (ids: number[]) => void
-  onContextMenu: (ids: number[], x: number, y: number) => void
+  onContextMenu: (
+    ids: number[],
+    x: number,
+    y: number,
+    opener?: HTMLElement | null
+  ) => void
   onRetry: () => void
   onPreview?: (id: number) => void
   reveal?: { id: number; folder: string | null } | null
@@ -116,12 +121,15 @@ export function AssetList({
           onDoubleClick={() => onPreview?.(row.id)}
           onContextMenu={(event) => {
             event.preventDefault()
-            const ids = selected.includes(row.id) ? selected : [row.id]
-            if (!selected.includes(row.id)) {
-              onSelect(ids)
-              anchor.current = row.id
-            }
-            onContextMenu(ids, event.clientX, event.clientY)
+            const ids = selected.includes(row.id)
+              ? [row.id, ...selected.filter((id) => id !== row.id)]
+              : [row.id]
+            onContextMenu(
+              ids,
+              event.clientX,
+              event.clientY,
+              event.currentTarget
+            )
           }}
           onDragStart={(event) => {
             if (row.missing || row.trashed) {
@@ -156,7 +164,7 @@ export function AssetList({
             loading="lazy"
             decoding="async"
             draggable={false}
-            className="h-9 w-9 rounded object-cover"
+            className="h-9 w-9 shrink-0 rounded object-cover"
           />
           <span className="truncate">{row.fileName}</span>
         </button>

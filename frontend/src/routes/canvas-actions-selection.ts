@@ -2,13 +2,16 @@ import { t } from '@lingui/core/macro'
 import { ImageService } from '../../bindings/loom/internal/service'
 import type { CanvasAction } from '../lib/action-catalog'
 import { emptySelection } from '../lib/selection'
-import type { CanvasActionsContext } from './canvas-actions-context'
+import {
+  type CanvasActionsContext,
+  resolveAssetActionTarget,
+} from './canvas-actions-context'
 
 export function canvasSelectionActions(
   context: CanvasActionsContext
 ): CanvasAction[] {
+  const target = resolveAssetActionTarget(context)
   const {
-    reload,
     displayNodes,
     selectedCanvasNodeIds,
     handlePreview,
@@ -20,11 +23,24 @@ export function canvasSelectionActions(
     data,
     alignHorizontal,
     alignVertical,
-    selectedIds,
     remove,
-    selectedImageRecords,
-    repoPath,
   } = context
+  const trashableIds =
+    target.origin !== 'assets'
+      ? []
+      : target.records.length > 0
+        ? target.records
+            .filter((image) => !image.trashed)
+            .map((image) => image.id)
+        : target.isItemTarget
+          ? []
+          : target.ids
+  const unarchivedIds = target.records
+    .filter((image) => !image.archived)
+    .map((image) => image.id)
+  const archivedIds = target.records
+    .filter((image) => image.archived)
+    .map((image) => image.id)
   return [
     {
       id: 'select-all',
@@ -148,10 +164,19 @@ export function canvasSelectionActions(
       shortcut: 'Delete',
       shortcuts: ['Delete', 'Backspace'],
       context: t`Assets selection`,
-      enabled: selection.surface === 'assets' && selectedIds().length > 0,
+      enabled: trashableIds.length > 0,
       disabledReason: t`Select Assets`,
       dangerous: true,
-      execute: () => remove(false),
+      execute: () =>
+        target.isItemTarget
+          ? context.confirmTrash(trashableIds, {
+              repoPath: target.repoPath,
+              preserveSelection: true,
+              ...(target.returnFocusTo
+                ? { returnFocusTo: target.returnFocusTo }
+                : {}),
+            })
+          : remove(false),
     },
     {
       id: 'archive-selection',
@@ -160,14 +185,14 @@ export function canvasSelectionActions(
       category: t`Asset metadata and file`,
       aliases: [t`hide assets`],
       context: t`Assets selection`,
-      enabled: selectedImageRecords.some((image) => !image.archived),
+      enabled: unarchivedIds.length > 0,
       disabledReason: t`Select an unarchived Asset`,
       execute: () =>
         Promise.all(
-          selectedIds().map((id) =>
-            ImageService.SetArchived(repoPath, id, true)
+          unarchivedIds.map((id) =>
+            ImageService.SetArchived(target.repoPath, id, true)
           )
-        ).then(() => reload()),
+        ).then(target.refresh),
     },
     {
       id: 'unarchive-selection',
@@ -176,14 +201,14 @@ export function canvasSelectionActions(
       category: t`Asset metadata and file`,
       aliases: [t`show archived assets`],
       context: t`Assets selection`,
-      enabled: selectedImageRecords.some((image) => image.archived),
+      enabled: archivedIds.length > 0,
       disabledReason: t`Select an archived Asset`,
       execute: () =>
         Promise.all(
-          selectedIds().map((id) =>
-            ImageService.SetArchived(repoPath, id, false)
+          archivedIds.map((id) =>
+            ImageService.SetArchived(target.repoPath, id, false)
           )
-        ).then(() => reload()),
+        ).then(target.refresh),
     },
   ]
 }

@@ -139,7 +139,7 @@ async function submitFieldValue({
     await addTag(value, ids, repoPath, reload)
     return
   }
-  await savePrompt(value, ids, repoPath, reload)
+  await savePrompt(value, ids, repoPath, records, reload)
 }
 
 async function moveFile(
@@ -188,13 +188,20 @@ async function savePrompt(
   value: string,
   ids: number[],
   repoPath: string,
+  records: Awaited<ReturnType<typeof ImageService.GetImage>>[],
   reload: () => Promise<void>
 ) {
   const results = await Promise.allSettled(
-    ids.map((id) =>
+    ids.map((id, index) =>
       value === ''
         ? PromptService.DetachPrompt(repoPath, id)
-        : PromptService.CreateAndAttachPrompt(repoPath, id, '', value, '')
+        : PromptService.CreateAndAttachPrompt(
+            repoPath,
+            id,
+            '',
+            value,
+            records[index]?.promptNegative ?? ''
+          )
     )
   )
   const failedIds = results.flatMap((result, index) =>

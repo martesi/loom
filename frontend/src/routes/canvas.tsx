@@ -133,20 +133,21 @@ function Canvas({ repo }: { repo: RepoInfo }) {
     key: string
     records: ImageInfo[]
   }>({ key: '', records: [] })
-  const workspaceState = useCanvasWorkspaceState(selection)
+  const workspaceState = useCanvasWorkspaceState(selection, repo.path)
   const {
     refresh,
     setRefresh,
     setError,
     setReady,
-    purgeIds,
-    setPurgeIds,
-    trashIds,
-    setTrashIds,
+    purgeTarget,
+    setPurgeTarget,
+    trashTarget,
+    setTrashTarget,
     lifecyclePendingRef,
     setLifecyclePending,
     fieldSubmissionPending,
     pendingRecentAction,
+    preserveSelectionOnRefreshRef,
     setRecentActionIds,
     openAssets,
     setReveal,
@@ -267,15 +268,17 @@ function Canvas({ repo }: { repo: RepoInfo }) {
     selectAssets,
     setReveal,
     center,
-    purgeIds,
-    trashIds,
-    setPurgeIds,
-    setTrashIds,
+    purgeTarget,
+    trashTarget,
+    setPurgeTarget,
+    setTrashTarget,
     lifecyclePendingRef,
     setLifecyclePending,
     pendingRecentAction,
+    preserveSelectionOnRefreshRef,
     setRecentActionIds,
     setError,
+    report,
   })
   return (
     <CanvasWorkspaceContent

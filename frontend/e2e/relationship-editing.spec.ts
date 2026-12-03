@@ -223,7 +223,7 @@ test('edge Delete does not run from inputs, dialogs, or Assets', async ({
   await createChain(page)
   await clickEdge(page, 'left', 0)
   await page.getByTestId('toggle-assets-shelf').click()
-  const search = page.locator('aside[aria-label="Assets"] input').first()
+  const search = page.getByRole('textbox', { name: 'Search assets' })
   await search.fill('abc')
   await search.press('Backspace')
   await expect(search).toHaveValue('ab')

@@ -37,6 +37,7 @@ const actionCapabilities: Readonly<Record<string, CanvasCapability>> = {
   'toggle-focus-canvas': 'navigate',
   'show-shortcuts': 'navigate',
   'open-settings': 'navigate',
+  'open-prompt-library': 'navigate',
   'open-appearance-settings': 'navigate',
   'show-commands': 'navigate',
   'rescan-repository': 'lifecycle',
@@ -88,6 +89,7 @@ const actionCapabilities: Readonly<Record<string, CanvasCapability>> = {
 }
 
 export function allowsCanvasAction(mode: CanvasInternalMode, id: string) {
+  if (mode === 'view' && id === 'auto-arrange-active') return true
   const capability = canvasActionCapability(id)
   return capability
     ? allowsCanvasCapability(mode, capability)

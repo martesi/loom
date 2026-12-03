@@ -1,23 +1,38 @@
 import { Dialog } from '@base-ui-components/react/dialog'
 import { plural } from '@lingui/core/macro'
 import { Trans } from '@lingui/react/macro'
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+} from 'react'
 import type {
   CanvasData,
   ImageInfo,
 } from '../../../bindings/loom/internal/service'
 import { ImageService } from '../../../bindings/loom/internal/service'
 import type { CanvasAction } from '../../lib/action-catalog'
+import { useDialogReturnFocus } from '../../lib/dialog-focus'
 import { renditionGenerationUrl } from '../../lib/preview-tier'
+import type {
+  AssetDialogTarget,
+  LifecycleDialogTarget,
+} from '../../routes/canvas-actions-context'
 import { CompressionDialog } from '../compression-dialog'
 import { SettingsDialog } from '../settings-dialog'
 import { Button } from '../ui/button'
 import type { PaletteAsset } from './command-palette'
 import { CommandPalette } from './command-palette'
 import { LightboxViewer } from './lightbox'
+import { PromptLibraryDialog } from './prompt-library-dialog'
 
 interface Props {
   repoPath: string
+  promptLibraryOpen: boolean
+  setPromptLibraryOpen: Dispatch<SetStateAction<boolean>>
+  refresh: number
   actionCatalog: CanvasAction[]
   defaultShortcuts: Record<string, string>
   paletteOpen: boolean
@@ -25,6 +40,7 @@ interface Props {
   paletteInitialQuery: string
   recentActionIds: string[]
   paletteAssets: PaletteAsset[]
+  setPaletteAssetMode: (active: boolean) => void
   paletteAssetsLoading: boolean
   paletteAssetsError: boolean
   retryPaletteAssets: () => void
@@ -49,24 +65,28 @@ interface Props {
   canvasImageIds?: number[]
   renditionGeneration: number
   onRenditionsInvalidated: () => void
-  compressIds: number[] | null
-  setCompressIds: Dispatch<SetStateAction<number[] | null>>
+  compressTarget: AssetDialogTarget | null
+  setCompressTarget: Dispatch<SetStateAction<AssetDialogTarget | null>>
   reload: () => Promise<void>
-  purgeIds: number[] | null
-  trashIds: number[] | null
+  reloadForTarget: (
+    repoPath: string,
+    preserveSelection?: boolean
+  ) => Promise<void>
+  purgeTarget: LifecycleDialogTarget | null
+  trashTarget: LifecycleDialogTarget | null
   lifecyclePending: boolean
   pendingRecentAction: MutableRefObject<string | null>
-  lifecyclePendingRef: MutableRefObject<boolean>
-  setPurgeIds: Dispatch<SetStateAction<number[] | null>>
-  setTrashIds: Dispatch<SetStateAction<number[] | null>>
-  setLifecyclePending: Dispatch<SetStateAction<boolean>>
+  setPurgeTarget: Dispatch<SetStateAction<LifecycleDialogTarget | null>>
+  setTrashTarget: Dispatch<SetStateAction<LifecycleDialogTarget | null>>
   confirmPurge: () => Promise<void>
   finishTrash: () => Promise<void>
-  report: (error: unknown) => void
 }
 
 export function CanvasOverlays({
   repoPath,
+  promptLibraryOpen,
+  setPromptLibraryOpen,
+  refresh,
   actionCatalog,
   defaultShortcuts,
   paletteOpen,
@@ -74,6 +94,7 @@ export function CanvasOverlays({
   paletteInitialQuery,
   recentActionIds,
   paletteAssets,
+  setPaletteAssetMode,
   paletteAssetsLoading,
   paletteAssetsError,
   retryPaletteAssets,
@@ -95,23 +116,49 @@ export function CanvasOverlays({
   canvasImageIds,
   renditionGeneration,
   onRenditionsInvalidated,
-  compressIds,
-  setCompressIds,
+  compressTarget,
+  setCompressTarget,
   reload,
-  purgeIds,
-  trashIds,
+  reloadForTarget,
+  purgeTarget,
+  trashTarget,
   lifecyclePending,
   pendingRecentAction,
-  lifecyclePendingRef,
-  setPurgeIds,
-  setTrashIds,
-  setLifecyclePending,
+  setPurgeTarget,
+  setTrashTarget,
   confirmPurge,
   finishTrash,
-  report,
 }: Props) {
+  const currentRepoPathRef = useRef(repoPath)
+  currentRepoPathRef.current = repoPath
+  const mountedRef = useRef(true)
+  const lifecycleFocus = useDialogReturnFocus(
+    purgeTarget !== null || trashTarget !== null,
+    (purgeTarget ?? trashTarget)?.returnFocusTo ?? null
+  )
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   return (
     <>
+      <PromptLibraryDialog
+        repoPath={repoPath}
+        open={promptLibraryOpen}
+        onOpenChange={(open) => {
+          setPromptLibraryOpen(open)
+          if (!open)
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLButtonElement>(
+                  '[data-testid="repository-actions"]'
+                )
+                ?.focus()
+            )
+        }}
+      />
       <CommandPalette
         open={paletteOpen}
         shortcutsOnly={shortcutsOnly}
@@ -119,6 +166,9 @@ export function CanvasOverlays({
         actions={actionCatalog}
         recentActionIds={recentActionIds}
         assets={paletteAssets}
+        onAssetModeChange={setPaletteAssetMode}
+        repoPath={repoPath}
+        refresh={refresh}
         assetsLoading={paletteAssetsLoading}
         assetsError={paletteAssetsError}
         onRetryAssets={retryPaletteAssets}
@@ -189,41 +239,59 @@ export function CanvasOverlays({
           onInfoOpenChange={setPreviewInfoOpen}
         />
       )}
-      {compressIds && (
+      {compressTarget && (
         <CompressionDialog
-          path={repoPath}
-          assetIds={compressIds}
-          onClose={() => setCompressIds(null)}
-          onChange={reload}
+          key={`${compressTarget.repoPath}\u0000${compressTarget.ids.join(',')}`}
+          path={compressTarget.repoPath}
+          assetIds={compressTarget.ids}
+          returnFocusTo={compressTarget.returnFocusTo}
+          onClose={() =>
+            setCompressTarget((current) =>
+              current === compressTarget ? null : current
+            )
+          }
+          onChange={() =>
+            mountedRef.current &&
+            currentRepoPathRef.current === compressTarget.repoPath
+              ? reloadForTarget(
+                  compressTarget.repoPath,
+                  Boolean(compressTarget.preserveSelection)
+                )
+              : Promise.resolve()
+          }
         />
       )}
       <Dialog.Root
-        open={purgeIds !== null || trashIds !== null}
-        onOpenChange={(open) => {
+        open={purgeTarget !== null || trashTarget !== null}
+        onOpenChange={(open, details) => {
           if (!open) {
-            setPurgeIds(null)
-            setTrashIds(null)
+            lifecycleFocus.markClosed(details?.reason)
+            setPurgeTarget(null)
+            setTrashTarget(null)
             if (!lifecyclePending) pendingRecentAction.current = null
           }
         }}
       >
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/20 backdrop-blur-[1px]" />
-          <Dialog.Popup className="fixed left-1/2 top-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-black/8 bg-card p-5 shadow-lg outline-none">
+          <Dialog.Popup
+            finalFocus={lifecycleFocus.finalFocus}
+            className="fixed left-1/2 top-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-black/8 bg-card p-5 shadow-lg outline-none"
+          >
             <Dialog.Title className="text-sm font-semibold text-ink">
-              {purgeIds
-                ? plural(purgeIds.length, {
+              {purgeTarget
+                ? plural(purgeTarget.ids.length, {
                     one: 'Permanently delete # asset?',
                     other: 'Permanently delete # assets?',
                   })
-                : plural(trashIds?.length ?? 0, {
+                : plural(trashTarget?.ids.length ?? 0, {
                     one: 'Move # asset to trash?',
                     other: 'Move # assets to trash?',
                   })}
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-xs leading-relaxed text-ink-muted">
               <Trans>
-                {purgeIds ? (
+                {purgeTarget ? (
                   <Trans>
                     This removes the files and Loom metadata immediately. Trash
                     retention does not apply, and this action cannot be undone.
@@ -243,20 +311,13 @@ export function CanvasOverlays({
               <Button
                 variant="danger"
                 size="sm"
-                onClick={() =>
-                  void (purgeIds ? confirmPurge() : finishTrash())
-                    .catch((error) => {
-                      pendingRecentAction.current = null
-                      report(error)
-                    })
-                    .finally(() => {
-                      lifecyclePendingRef.current = false
-                      setLifecyclePending(false)
-                    })
-                }
+                onClick={() => {
+                  lifecycleFocus.markClosed('confirm')
+                  void (purgeTarget ? confirmPurge() : finishTrash())
+                }}
                 disabled={lifecyclePending}
               >
-                {purgeIds ? (
+                {purgeTarget ? (
                   <Trans>Permanently delete</Trans>
                 ) : (
                   <Trans>Move to trash</Trans>

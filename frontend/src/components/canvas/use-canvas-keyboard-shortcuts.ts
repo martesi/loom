@@ -2,6 +2,10 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { useEffect, useRef } from 'react'
 import { type CanvasAction, shortcutMatches } from '../../lib/action-catalog'
 import { emptySelection, type Selection } from '../../lib/selection'
+import type {
+  AssetDialogTarget,
+  LifecycleDialogTarget,
+} from '../../routes/canvas-actions-context'
 import type { CanvasMenuState } from './use-canvas-workspace-state'
 
 interface KeyboardState {
@@ -9,7 +13,7 @@ interface KeyboardState {
   assetsPinned: boolean
   closeAssets: () => void
   closeInspector: () => void
-  compressIds: number[] | null
+  compressTarget: AssetDialogTarget | null
   executeAction: (action: CanvasAction) => Promise<unknown>
   expanded: number | null
   inspectorOpen: boolean
@@ -20,7 +24,7 @@ interface KeyboardState {
   openPalette: (shortcuts?: boolean, initialQuery?: string) => void
   paletteOpen: boolean
   previewImageId: number | null
-  purgeIds: number[] | null
+  purgeTarget: LifecycleDialogTarget | null
   repoMenuOpen: boolean
   selection: Selection
   selectedIds: () => number[]
@@ -68,8 +72,8 @@ export function useCanvasKeyboardShortcuts(props: Props) {
       }
       if (
         current.paletteOpen ||
-        current.purgeIds ||
-        current.compressIds ||
+        current.purgeTarget ||
+        current.compressTarget ||
         current.previewImageId !== null
       )
         return

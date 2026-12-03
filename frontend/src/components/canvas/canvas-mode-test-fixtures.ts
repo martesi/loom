@@ -18,6 +18,9 @@ export const images = [1, 2, 3].map((id) => ({
   canvasW: 150,
   canvasH: 110,
   promptText: '',
+  promptId: 0,
+  promptName: '',
+  promptNegative: '',
   groupId: 0,
   createdAt: '',
 }))

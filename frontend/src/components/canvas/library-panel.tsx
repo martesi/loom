@@ -1,13 +1,14 @@
 import { plural } from '@lingui/core/macro'
 import { Trans } from '@lingui/react/macro'
-import { type DragEvent, memo, useEffect, useRef, useState } from 'react'
+import { type MutableRefObject, memo, useEffect, useRef, useState } from 'react'
 import {
   ImageService,
   type LibraryRow,
   LibraryService,
   TagService,
 } from '../../../bindings/loom/internal/service'
-import { parseAssetDragPayload } from '../../lib/asset-drag-payload'
+import type { CanvasAction } from '../../lib/action-catalog'
+import { loadAssetSearch } from '../../lib/asset-search'
 import {
   type AssetLayout,
   type AssetSort,
@@ -18,6 +19,10 @@ import {
 } from '../../lib/asset-views'
 import { renditionGenerationUrl } from '../../lib/preview-tier'
 import type { Selection } from '../../lib/selection'
+import type {
+  AssetActionTarget,
+  RevealRequest,
+} from '../../routes/canvas-actions-context'
 import { Button } from '../ui/button'
 import { AssetGallery } from './asset-gallery'
 import { AssetList } from './asset-list'
@@ -26,6 +31,7 @@ import {
   LibraryContextMenu,
 } from './library-context-menu'
 import { LibraryFilterControls } from './library-filter-controls'
+import { useLibraryFileActions } from './use-library-file-actions'
 import { useSavedAssetViews } from './use-saved-asset-views'
 
 interface Props {
@@ -36,9 +42,9 @@ interface Props {
   renditionGeneration: number
   onError: (e: unknown) => void
   visible: (ids: number[]) => void
-  reveal: { id: number; folder: string | null } | null
+  reveal: RevealRequest | null
   change: () => Promise<void>
-  compress: (ids: number[]) => void
+  preserveSelectionOnRefreshRef?: MutableRefObject<boolean>
   searchFocusRequest: number
   navigatorModeRequest: {
     mode: 'all' | 'folders'
@@ -46,7 +52,8 @@ interface Props {
     densityDelta?: -1 | 1
     request: number
   } | null
-  onShowCommands: () => void
+  itemActions: (target: AssetActionTarget) => CanvasAction[]
+  onRunAction: (actionId: string, target: AssetActionTarget) => void
   // Opens the preview rooted at an asset row. `orderedIds` is the
   // ListDirectory file order captured alongside the current folder listing;
   // the route uses it to build the folder carousel.
@@ -66,16 +73,17 @@ export const LibraryPanel = memo(function LibraryPanel({
   visible,
   reveal,
   change,
-  compress,
+  preserveSelectionOnRefreshRef,
   searchFocusRequest,
   navigatorModeRequest,
-  onShowCommands,
+  itemActions,
+  onRunAction,
   onPreview,
 }: Props) {
   const [mode, setMode] = useState('all'),
     [folder, setFolder] = useState(''),
     [search, setSearch] = useState(''),
-    [status, setStatus] = useState('active'),
+    [status, setStatus] = useState(''),
     [pairing, setPairing] = useState(''),
     [tagId, setTagId] = useState(0),
     [filtersOpen, setFiltersOpen] = useState(false)
@@ -99,6 +107,15 @@ export const LibraryPanel = memo(function LibraryPanel({
   const [retryCount, setRetryCount] = useState(0)
   const [itemMenu, setItemMenu] = useState<AssetContextMenuState | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
+  const currentRepoPathRef = useRef(path)
+  const preserveSelectionAfterReveal = useRef(false)
+  const loadStateRef = useRef({ mode, folder, search, status, pairing, tagId })
+  loadStateRef.current = { mode, folder, search, status, pairing, tagId }
+  if (currentRepoPathRef.current !== path) {
+    currentRepoPathRef.current = path
+    preserveSelectionAfterReveal.current = false
+    if (itemMenu !== null) setItemMenu(null)
+  }
   const callbacks = useRef({ onError, visible })
   callbacks.current = { onError, visible }
   const {
@@ -116,7 +133,7 @@ export const LibraryPanel = memo(function LibraryPanel({
     id: selectedViewId,
     name: views.find((view) => view.id === selectedViewId)?.name ?? '',
     search,
-    status: status as AssetView['status'],
+    status: (status || 'all') as AssetView['status'],
     pairing: pairing as AssetView['pairing'],
     tagId,
     sort,
@@ -137,10 +154,21 @@ export const LibraryPanel = memo(function LibraryPanel({
   }, [path, refresh])
   useEffect(() => {
     if (!reveal) return
-    setMode(reveal.folder === null ? 'all' : 'folders')
+    const nextMode = reveal.folder === null ? 'all' : 'folders'
+    const current = loadStateRef.current
+    const willRefetch =
+      current.mode !== nextMode ||
+      (reveal.folder !== null && current.folder !== reveal.folder) ||
+      current.search !== '' ||
+      current.status !== '' ||
+      current.pairing !== '' ||
+      current.tagId !== 0
+    if (reveal.preserveSelection && willRefetch)
+      preserveSelectionAfterReveal.current = true
+    setMode(nextMode)
     if (reveal.folder !== null) setFolder(reveal.folder)
     setSearch('')
-    setStatus('all')
+    setStatus('')
     setPairing('')
     setTagId(0)
     setSelectedViewId('default-recent')
@@ -167,17 +195,25 @@ export const LibraryPanel = memo(function LibraryPanel({
       setLoading(true)
       setLoadError(false)
       const all = await LibraryService.ListImages(path, {
-        search: mode === 'folders' ? '' : search,
+        search: '',
         // Pairing is derived from relationships in LibraryRow, not the legacy
         // canvas-coordinate placement flag accepted by the backend query.
         placement: '',
         status:
-          mode === 'folders' ? 'all' : status === 'missing' ? 'all' : status,
+          mode === 'folders' || !status || status === 'missing'
+            ? 'all'
+            : status,
         tagId: mode === 'folders' ? 0 : tagId,
       })
       let list = (all ?? []).filter(
         (row) => mode === 'folders' || matchesAssetView(row, currentView)
       )
+      if (cancelled) return
+      if (mode !== 'folders' && search.trim()) {
+        const { index } = await loadAssetSearch(path, refresh)
+        const ids = new Set(index.search(search))
+        list = list.filter((row) => ids.has(row.id))
+      }
       if (mode === 'folders') {
         const d = await ImageService.ListDirectory(path, folder)
         if (!cancelled) setDirs(d?.dirs ?? [])
@@ -193,7 +229,13 @@ export const LibraryPanel = memo(function LibraryPanel({
         setRows(list)
         setLoading(false)
         callbacks.current.visible(sortAssetRows(list, sort).map((r) => r.id))
-        if (selection.surface === 'assets') {
+        const preserveSelection =
+          preserveSelectionAfterReveal.current ||
+          Boolean(preserveSelectionOnRefreshRef?.current)
+        preserveSelectionAfterReveal.current = false
+        if (preserveSelectionOnRefreshRef)
+          preserveSelectionOnRefreshRef.current = false
+        if (selection.surface === 'assets' && !preserveSelection) {
           const valid = new Set(list.map((row) => row.id))
           const reconciled = selection.ids.filter((id) => valid.has(id))
           if (reconciled.length !== selection.ids.length) select(reconciled)
@@ -226,87 +268,18 @@ export const LibraryPanel = memo(function LibraryPanel({
   const selected = selection.surface === 'assets' ? selection.ids : []
   const activeFilterCount =
     Number(Boolean(search)) +
-    Number(status !== 'active') +
+    Number(Boolean(status) && status !== 'all') +
     Number(Boolean(pairing)) +
     Number(tagId > 0)
   const tagName = tags.find((tag) => tag.id === tagId)?.name
-  async function moveAssets(ids: number[], targetFolder: string) {
-    const uniqueIds = [...new Set(ids)]
-    const outcomes = await Promise.allSettled(
-      uniqueIds.map(async (id) => {
-        const row = rows.find((item) => item.id === id)
-        if (!row) throw new Error(`Asset ${id} is not in the current folder`)
-        await ImageService.MoveFile(
-          path,
-          id,
-          [targetFolder, row.fileName].filter(Boolean).join('/')
-        )
-      })
-    )
-    const failures = outcomes.flatMap((result, index) =>
-      result.status === 'rejected'
-        ? [{ id: uniqueIds[index], cause: result.reason }]
-        : []
-    )
-    let refreshError: unknown
-    await change().then(
-      () => undefined,
-      (error: unknown) => {
-        refreshError = error
-      }
-    )
-    if (failures.length || refreshError) {
-      for (const failure of failures) {
-        console.error('asset move failed', {
-          assetId: failure.id,
-          cause: failure.cause,
-        })
-      }
-      if (refreshError)
-        console.error('asset move refresh failed', { cause: refreshError })
-      const contexts = failures.map(
-        ({ id, cause }) =>
-          `Asset ${id}: ${cause instanceof Error ? cause.message : String(cause)}`
-      )
-      const refreshed = refreshError
-        ? ` Refresh failed: ${refreshError instanceof Error ? refreshError.message : String(refreshError)}`
-        : ' The current state was refreshed.'
-      throw new Error(
-        `${uniqueIds.length - failures.length} of ${uniqueIds.length} assets moved.${contexts.length ? ` ${contexts.join('; ')}` : ''}${refreshed}`
-      )
-    }
-  }
-  function dropInto(event: DragEvent, targetFolder: string) {
-    const raw = event.dataTransfer.getData('application/x-loom-assets')
-    if (!raw) return
-    event.preventDefault()
-    const payload = parseAssetDragPayload(raw)
-    if (!payload) {
-      onError(new Error('Invalid asset drag'))
-      return
-    }
-    if (payload.repoPath !== path) {
-      onError(new Error('This asset drag belongs to another repository'))
-      return
-    }
-    void moveAssets(payload.ids, targetFolder).catch(onError)
-  }
-  function renameAsset(id: number, name: string) {
-    const row = rows.find((item) => item.id === id)
-    if (!row) return
-    if (!name || name === row.fileName) return
-    if (/[\\/]/.test(name)) {
-      onError(new Error('File name cannot contain / or \\'))
-      return
-    }
-    void ImageService.MoveFile(
-      path,
-      id,
-      [folder, name].filter(Boolean).join('/')
-    )
-      .then(() => change())
-      .catch(onError)
-  }
+  const { dropInto, renameAsset } = useLibraryFileActions({
+    path,
+    rows,
+    menuRow: itemMenu?.row,
+    change,
+    onError,
+    preserveSelectionOnRefreshRef,
+  })
   function saveAssetView(id: string, name: string) {
     if (!viewsLoaded) return
     const saved: AssetView = {
@@ -322,7 +295,7 @@ export const LibraryPanel = memo(function LibraryPanel({
     setSelectedViewId(id)
     setMode('all')
     setSearch(view.search)
-    setStatus(view.status)
+    setStatus(view.status === 'all' ? '' : view.status)
     setPairing(view.pairing)
     setTagId(view.tagId)
     setSort(view.sort)
@@ -335,11 +308,50 @@ export const LibraryPanel = memo(function LibraryPanel({
   function setOverlay(key: keyof typeof overlays, checked: boolean) {
     setOverlays((current) => ({ ...current, [key]: checked }))
   }
+  function openItemMenu(
+    assetIds: number[],
+    x: number,
+    y: number,
+    opener: HTMLElement | null = null
+  ) {
+    const ids = [...new Set(assetIds)]
+    const row = rows.find((item) => item.id === ids[0])
+    if (!row || !ids.length) return
+    setItemMenu({ assetIds: ids, repoPath: path, folder, row, opener, x, y })
+  }
+  function targetForMenu(
+    activeMenu: AssetContextMenuState,
+    returnFocusTo: HTMLElement | null = null
+  ): AssetActionTarget {
+    const rowMap = new Map(rows.map((item) => [item.id, item]))
+    const records = activeMenu.assetIds
+      .map((id) =>
+        id === activeMenu.row.id
+          ? (rowMap.get(id) ?? activeMenu.row)
+          : rowMap.get(id)
+      )
+      .filter((item): item is LibraryRow => Boolean(item))
+    return {
+      repoPath: activeMenu.repoPath,
+      ids: [...activeMenu.assetIds],
+      origin: 'assets',
+      records: records.length ? records : [activeMenu.row],
+      returnFocusTo,
+    }
+  }
   return (
     <div
       className="flex min-h-0 flex-1 flex-col text-xs"
-      onPointerDownCapture={() => {
-        if (selection.surface !== 'assets') select([])
+      onPointerDownCapture={(event) => {
+        if (
+          event.button === 0 &&
+          selection.surface !== 'assets' &&
+          !(
+            event.target instanceof Element &&
+            event.target.closest('[role="menu"], [role="dialog"]')
+          )
+        )
+          select([])
       }}
     >
       <div className="flex p-2">
@@ -433,7 +445,7 @@ export const LibraryPanel = memo(function LibraryPanel({
           density={galleryDensity}
           fit={imageFit}
           overlays={overlays}
-          onContextMenu={(assetIds, x, y) => setItemMenu({ assetIds, x, y })}
+          onContextMenu={openItemMenu}
           reveal={reveal}
         />
       ) : (
@@ -450,7 +462,7 @@ export const LibraryPanel = memo(function LibraryPanel({
           error={loadError}
           onRetry={() => setRetryCount((count) => count + 1)}
           onSelect={select}
-          onContextMenu={(assetIds, x, y) => setItemMenu({ assetIds, x, y })}
+          onContextMenu={openItemMenu}
           reveal={reveal}
           // Double-click previews from the folder view (single click stays
           // selection, matching the list's existing interaction). Gallery
@@ -466,10 +478,12 @@ export const LibraryPanel = memo(function LibraryPanel({
         menu={itemMenu}
         mode={mode}
         rows={rows}
+        itemActions={itemMenu ? itemActions(targetForMenu(itemMenu)) : []}
         onClose={() => setItemMenu(null)}
         onRename={renameAsset}
-        onCompress={compress}
-        onShowCommands={onShowCommands}
+        onRunAction={(action, activeMenu, returnFocusTo) =>
+          void onRunAction(action.id, targetForMenu(activeMenu, returnFocusTo))
+        }
       />
     </div>
   )

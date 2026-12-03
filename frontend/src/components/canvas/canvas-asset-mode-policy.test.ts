@@ -115,7 +115,7 @@ it('does not unlink or open purge from a Canvas selection in View', async () => 
   const unlink = spyOn(ImageService, 'UnlinkSources').mockResolvedValue(
     undefined as never
   )
-  const setPurgeIds = mock()
+  const setPurgeTarget = mock()
   const selection: Selection = {
     surface: 'canvas',
     ids: [1],
@@ -127,13 +127,13 @@ it('does not unlink or open purge from a Canvas selection in View', async () => 
     repoPath: '/repo',
     selection,
     selectedIds: () => [1],
-    setPurgeIds,
+    setPurgeTarget,
   } as unknown as Parameters<typeof useCanvasAssetOperations>[0]
   const { result } = renderHook(() => useCanvasAssetOperations(props))
   await result.current.remove(false)
   await result.current.remove(true)
   expect(unlink).not.toHaveBeenCalled()
-  expect(setPurgeIds).not.toHaveBeenCalled()
+  expect(setPurgeTarget).not.toHaveBeenCalled()
 })
 
 it('does not confirm a legacy Canvas purge after entering View', async () => {
@@ -146,13 +146,23 @@ it('does not confirm a legacy Canvas purge after entering View', async () => {
     repoPath: '/repo',
     selection: { surface: 'canvas', ids: [1], edges: [], group: null },
     selectedIds: () => [1],
-    setPurgeIds: mock(),
-    purgeIds: null as number[] | null,
+    setPurgeTarget: mock(),
+    purgeTarget: null as {
+      repoPath: string
+      ids: number[]
+      origin: Selection['surface']
+      preserveSelection: boolean
+    } | null,
     lifecyclePendingRef: { current: false },
   } as unknown as Parameters<typeof useCanvasAssetOperations>[0]
   const { result, rerender } = renderHook(() => useCanvasAssetOperations(props))
   await result.current.remove(true)
-  props.purgeIds = [1]
+  props.purgeTarget = {
+    repoPath: '/repo',
+    ids: [1],
+    origin: 'canvas',
+    preserveSelection: false,
+  }
   owner.setMode('view')
   rerender()
   await result.current.confirmPurge()

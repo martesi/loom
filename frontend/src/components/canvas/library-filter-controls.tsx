@@ -3,6 +3,13 @@ import { Trans } from '@lingui/react/macro'
 import type { DragEvent, RefObject } from 'react'
 import type { AssetLayout, AssetSort, AssetView } from '../../lib/asset-views'
 import { Button } from '../ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui/select'
 import { AssetViewControls } from './asset-view-controls'
 import { FolderNavigator } from './folder-navigator'
 
@@ -145,59 +152,124 @@ export function LibraryFilterControls(props: Props) {
           </div>
           {filtersOpen && (
             <div className="grid gap-1.5 rounded-md border border-border bg-muted p-2">
-              <select
-                className={fieldClass}
-                aria-label={t`Asset state`}
-                value={status}
-                onChange={(e) => onStatusChange(e.target.value)}
-              >
-                <option value="active">
-                  <Trans>active</Trans>
-                </option>
-                <option value="all">
-                  <Trans>all</Trans>
-                </option>
-                <option value="archived">
-                  <Trans>archived</Trans>
-                </option>
-                <option value="trashed">
-                  <Trans>trashed</Trans>
-                </option>
-                <option value="missing">
-                  <Trans>missing</Trans>
-                </option>
-              </select>
-              <select
-                className={fieldClass}
-                aria-label={t`Relationship`}
-                value={pairing}
-                onChange={(e) => onPairingChange(e.target.value)}
-              >
-                <option value="">
-                  <Trans>All relationships</Trans>
-                </option>
-                <option value="paired">
-                  <Trans>paired</Trans>
-                </option>
-                <option value="unpaired">
-                  <Trans>unpaired</Trans>
-                </option>
-              </select>
-              <select
-                className={fieldClass}
-                aria-label={t`Tag filter`}
-                value={tagId}
-                onChange={(e) => onTagChange(Number(e.target.value))}
-              >
-                <option value={0}>
-                  <Trans>All tags</Trans>
-                </option>
-                {tags.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <div className="flex min-w-0 gap-1">
+                <Select
+                  items={[
+                    { value: 'active', label: t`active` },
+                    { value: 'archived', label: t`archived` },
+                    { value: 'trashed', label: t`trashed` },
+                    { value: 'missing', label: t`missing` },
+                  ]}
+                  value={status || null}
+                  onValueChange={(value) =>
+                    onStatusChange(typeof value === 'string' ? value : '')
+                  }
+                >
+                  <SelectTrigger
+                    aria-label={t`Asset state`}
+                    className={`${fieldClass} flex-1`}
+                  >
+                    {status ? <SelectValue /> : t`Asset state`}
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">
+                      <Trans>active</Trans>
+                    </SelectItem>
+                    <SelectItem value="archived">
+                      <Trans>archived</Trans>
+                    </SelectItem>
+                    <SelectItem value="trashed">
+                      <Trans>trashed</Trans>
+                    </SelectItem>
+                    <SelectItem value="missing">
+                      <Trans>missing</Trans>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                {status && status !== 'all' && (
+                  <button
+                    type="button"
+                    aria-label={t`Clear asset state filter`}
+                    className="rounded px-2 text-xs text-ink-muted hover:bg-accent"
+                    onClick={() => onStatusChange('')}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <div className="flex min-w-0 gap-1">
+                <Select
+                  items={[
+                    { value: 'paired', label: t`paired` },
+                    { value: 'unpaired', label: t`unpaired` },
+                  ]}
+                  value={pairing || null}
+                  onValueChange={(value) =>
+                    onPairingChange(typeof value === 'string' ? value : '')
+                  }
+                >
+                  <SelectTrigger
+                    aria-label={t`Relationship`}
+                    className={`${fieldClass} flex-1`}
+                  >
+                    {pairing ? <SelectValue /> : t`Relationship`}
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="paired">
+                      <Trans>paired</Trans>
+                    </SelectItem>
+                    <SelectItem value="unpaired">
+                      <Trans>unpaired</Trans>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                {pairing && (
+                  <button
+                    type="button"
+                    aria-label={t`Clear relationship filter`}
+                    className="rounded px-2 text-xs text-ink-muted hover:bg-accent"
+                    onClick={() => onPairingChange('')}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <div className="flex min-w-0 gap-1">
+                <Select
+                  items={tags.map((tag) => ({
+                    value: String(tag.id),
+                    label: tag.name,
+                  }))}
+                  value={tagId ? String(tagId) : null}
+                  onValueChange={(value) =>
+                    onTagChange(typeof value === 'string' ? Number(value) : 0)
+                  }
+                >
+                  <SelectTrigger
+                    aria-label={t`Tag filter`}
+                    className={`${fieldClass} flex-1`}
+                  >
+                    {tagId ? <SelectValue /> : t`Tag filter`}
+                  </SelectTrigger>
+                  <SelectContent>
+                    {tags.map((tag) => (
+                      <SelectItem key={tag.id} value={String(tag.id)}>
+                        {tag.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {tagId > 0 && (
+                  <button
+                    type="button"
+                    aria-label={t`Clear tag filter`}
+                    className="rounded px-2 text-xs text-ink-muted hover:bg-accent"
+                    onClick={() => onTagChange(0)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {activeFilterCount > 0 && (
@@ -214,18 +286,16 @@ export function LibraryFilterControls(props: Props) {
                   {t`Search`}: {search} ×
                 </Button>
               )}
-              {status !== 'active' && (
+              {status && status !== 'all' && (
                 <Button
                   type="button"
                   aria-label={t`Remove asset state filter: ${status}`}
-                  onClick={() => onStatusChange('active')}
+                  onClick={() => onStatusChange('')}
                   variant="ghost"
                   size="sm"
                   className="h-auto rounded-full bg-primary-soft px-2 py-1 text-[11px] text-ink"
                 >
-                  {status === 'all' ? (
-                    <Trans>All</Trans>
-                  ) : status === 'active' ? (
+                  {status === 'active' ? (
                     <Trans>Active</Trans>
                   ) : status === 'archived' ? (
                     <Trans>Archived</Trans>
@@ -270,7 +340,7 @@ export function LibraryFilterControls(props: Props) {
                 type="button"
                 onClick={() => {
                   onSearchChange('')
-                  onStatusChange('active')
+                  onStatusChange('')
                   onPairingChange('')
                   onTagChange(0)
                 }}

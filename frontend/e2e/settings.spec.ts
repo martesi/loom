@@ -1,6 +1,7 @@
 import { access, readdir, writeFile } from 'node:fs/promises'
 import { expect, test } from './test-fixtures'
 import {
+  chooseSelectOption,
   dropAsset,
   enterEdit,
   fixturePath,
@@ -52,15 +53,64 @@ test.describe('Settings', () => {
       .getByRole('button', { name: 'Repository', exact: true })
       .click()
     const mode = dialog.getByLabel('Import files as')
-    await expect(mode).toHaveValue('copy')
-    await mode.selectOption('link')
+    await expect(mode).toContainText('Copy')
+    await chooseSelectOption(page, 'Import files as', 'Link')
     await expect(mode).toBeEnabled()
     await page.reload()
     await page.keyboard.press('ControlOrMeta+,')
     await dialog
       .getByRole('button', { name: 'Repository', exact: true })
       .click()
-    await expect(mode).toHaveValue('link')
+    await expect(mode).toContainText('Link')
+  })
+
+  test('persists View width per repository and restores the viewport default', async ({
+    page,
+  }) => {
+    const chooseWidth = async (dialog, value: string) => {
+      const control = dialog.getByRole('combobox', {
+        name: 'View layout width',
+      })
+      await control.click()
+      const label = value || 'Use canvas width'
+      await page.getByRole('option', { name: label, exact: true }).click()
+      await expect(
+        dialog.locator('[aria-label="View layout width"]')
+      ).toContainText(label)
+    }
+    const openSettings = async () => {
+      await page.keyboard.press('ControlOrMeta+,')
+      const dialog = page.getByRole('dialog', { name: 'Settings' })
+      await dialog
+        .getByRole('button', { name: 'Repository', exact: true })
+        .click()
+      return dialog
+    }
+
+    await openFixtureRepo(page, 'direct-fixtures', { drawers: 'closed' })
+    let dialog = await openSettings()
+    await chooseWidth(dialog, '1800')
+    await page.reload()
+    dialog = await openSettings()
+    await expect(
+      dialog.locator('[aria-label="View layout width"]')
+    ).toContainText('1800')
+    await page.keyboard.press('Escape')
+
+    await openFixtureRepo(page, 'group-fixtures', { drawers: 'closed' })
+    dialog = await openSettings()
+    await expect(
+      dialog.locator('[aria-label="View layout width"]')
+    ).toContainText('Use canvas width')
+    await chooseWidth(dialog, '1200')
+    await page.keyboard.press('Escape')
+
+    await openFixtureRepo(page, 'direct-fixtures', { drawers: 'closed' })
+    dialog = await openSettings()
+    await expect(
+      dialog.locator('[aria-label="View layout width"]')
+    ).toContainText('1800')
+    await chooseWidth(dialog, '')
   })
 
   test('persists appearance and density preferences after reload', async ({

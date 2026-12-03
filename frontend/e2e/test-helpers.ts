@@ -109,6 +109,15 @@ export async function enterEdit(page: Page) {
   await waitForStableNodePositions(page)
 }
 
+export async function chooseSelectOption(
+  page: Page,
+  label: string,
+  optionName: string
+) {
+  await page.getByRole('combobox', { name: label }).click()
+  await page.getByRole('option', { name: optionName, exact: true }).click()
+}
+
 export async function emptyCanvasPoint(page: Page) {
   return page.locator('.react-flow__pane').evaluate((pane) => {
     const bounds = pane.getBoundingClientRect()

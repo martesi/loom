@@ -3,6 +3,7 @@ import { inflateSync } from 'node:zlib'
 import { expect, test } from './test-fixtures'
 import {
   asset,
+  chooseSelectOption,
   dropAsset,
   emptyCanvasPoint,
   enterEdit,
@@ -87,7 +88,7 @@ test.describe('floating Canvas drawers', () => {
     await expect(page.getByText('1 asset', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Gallery view' }).click()
     const gallery = page.getByRole('grid', { name: 'Asset gallery' })
-    await page.getByLabel('Sort assets').selectOption('name-asc')
+    await chooseSelectOption(page, 'Sort assets', 'Name A to Z')
     await page.getByRole('textbox', { name: 'Search assets' }).fill('')
     await expect(gallery.getByRole('gridcell')).toHaveCount(80)
     await expect

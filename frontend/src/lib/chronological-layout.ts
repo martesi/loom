@@ -35,6 +35,8 @@ export interface ChronologicalLayoutInput {
   previous?: ChronologicalProjection
   /** Omit for View; provide canvas coordinates to stage orphans for Edit. */
   stagingCenter?: { x: number; y: number }
+  /** Optional horizontal budget for deterministic component wrapping. */
+  layoutWidth?: number
 }
 
 // Keep arithmetic well below the precision at which a 60-unit gap vanishes.
@@ -72,6 +74,15 @@ export function layoutChronologicalGraph(
   }
   const components: ChronologicalComponent[] = []
   let bottom = 0
+  let rowTop = 0
+  let rowHeight = 0
+  let rowWidth = 0
+  if (
+    input.layoutWidth !== undefined &&
+    (!Number.isFinite(input.layoutWidth) || input.layoutWidth <= 0)
+  ) {
+    throw new Error('invalid layout width')
+  }
 
   for (const group of groups) {
     const signature = JSON.stringify([
@@ -97,14 +108,32 @@ export function layoutChronologicalGraph(
       ? Math.min(...ancestorBoxes.map((box) => box.x))
       : 0
     const top = Math.max(bottom, oldTop)
-    const boxes = cached
+    let boxes = cached
       ? translateBoxes(
           cached.boxes,
           0,
           top - Math.min(...cached.boxes.map((box) => box.y))
         )
       : freshBoxes(group.nodes, group.edges, oldLeft, top)
-    bottom = Math.max(...boxes.map((box) => box.y + box.height)) + GAP
+    if (input.layoutWidth !== undefined) {
+      const minX = Math.min(...boxes.map((box) => box.x))
+      const maxX = Math.max(...boxes.map((box) => box.x + box.width))
+      const minY = Math.min(...boxes.map((box) => box.y))
+      const maxY = Math.max(...boxes.map((box) => box.y + box.height))
+      const componentWidth = maxX - minX
+      const componentHeight = maxY - minY
+      if (rowWidth > 0 && rowWidth + componentWidth > input.layoutWidth) {
+        rowTop += rowHeight + GAP
+        rowWidth = 0
+        rowHeight = 0
+      }
+      boxes = translateBoxes(boxes, rowWidth - minX, rowTop - minY)
+      rowWidth += componentWidth + GAP
+      rowHeight = Math.max(rowHeight, componentHeight)
+      bottom = Math.max(bottom, rowTop + rowHeight + GAP)
+    } else {
+      bottom = Math.max(...boxes.map((box) => box.y + box.height)) + GAP
+    }
     components.push({
       pairingOrder: group.edges[0].pairingOrder,
       edgeIds: group.edges.map((edge) => edge.id),
