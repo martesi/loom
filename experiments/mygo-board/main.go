@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"image"
 	"image/color"
 	"log"
 	"math"
+	"os"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -21,21 +23,26 @@ const (
 type point struct{ x, y float32 }
 type edge struct{ from, to int }
 type board struct {
-	images       []*ui.Bitmap
-	selected     map[int]bool
-	selectedEdge int
-	edges        []edge
-	x, y         float32
-	zoom         float32
-	width        float32
-	height       float32
-	drag         point
-	dragStart    point
-	dragging     bool
-	linkFrom     int
-	linking      bool
-	viewMode     bool
-	pendingFit   bool
+	images        []*ui.Bitmap
+	selected      map[int]bool
+	selectedEdge  int
+	edges         []edge
+	x, y          float32
+	zoom          float32
+	width         float32
+	height        float32
+	drag          point
+	dragStart     point
+	dragging      bool
+	panning       bool
+	space         bool
+	linkFrom      int
+	linking       bool
+	viewMode      bool
+	pendingFit    bool
+	pendingCenter *point
+	trace         bool
+	backendLogged bool
 }
 
 func newBoard() *board {
@@ -84,24 +91,48 @@ func (b *board) index(at point) int {
 }
 
 func (b *board) fit() {
+	b.pendingCenter = nil
 	if b.width <= 0 || b.height <= 0 {
 		b.pendingFit = true
 		return
 	}
 	worldW, worldH := float32(columns*(cardW+gapX)), float32(26*(cardH+gapY))
 	b.zoom = min((b.width-48)/worldW, (b.height-48)/worldH)
-	b.zoom = max(.12, min(1.4, b.zoom))
+	b.zoom = max(.05, min(4, b.zoom))
 	b.x, b.y = (b.width-worldW*b.zoom)/2, (b.height-worldH*b.zoom)/2
 	b.pendingFit = false
+}
+
+func (b *board) recenter(at point) {
+	if b.width <= 0 || b.height <= 0 {
+		b.pendingFit = false
+		b.pendingCenter = &at
+		return
+	}
+	b.pendingCenter = nil
+	b.x, b.y = b.width/2-at.x*b.zoom, b.height/2-at.y*b.zoom
+}
+
+func (b *board) resize(width, height float32) {
+	b.width, b.height = width, height
+	if b.pendingFit {
+		b.fit()
+	} else if b.pendingCenter != nil {
+		b.recenter(*b.pendingCenter)
+	}
 }
 
 func (b *board) input(ev ui.InputEvent) bool {
 	switch ev.Kind {
 	case ui.InputPointerDown:
-		if ev.Button != 0 {
+		if ev.Button < 0 || ev.Button > 2 {
 			return false
 		}
 		at := point{ev.X, ev.Y}
+		if ev.Button != 0 || b.space {
+			b.dragging, b.panning, b.drag, b.dragStart = true, true, at, at
+			return true
+		}
 		id := b.index(at)
 		if !b.viewMode && ev.Mods&(ui.Super|ui.Ctrl) != 0 {
 			if id >= 0 {
@@ -109,13 +140,15 @@ func (b *board) input(ev ui.InputEvent) bool {
 				return true
 			}
 		}
-		b.dragging, b.drag, b.dragStart = true, at, at
+		b.dragging, b.panning, b.drag, b.dragStart = true, false, at, at
 		return true
 	case ui.InputPointerMove:
 		at := point{ev.X, ev.Y}
 		if b.dragging {
-			b.x += at.x - b.drag.x
-			b.y += at.y - b.drag.y
+			if b.panning {
+				b.x += at.x - b.drag.x
+				b.y += at.y - b.drag.y
+			}
 			b.drag = at
 			return true
 		}
@@ -124,6 +157,9 @@ func (b *board) input(ev ui.InputEvent) bool {
 		at := point{ev.X, ev.Y}
 		if b.dragging {
 			b.dragging = false
+			if ev.Canceled || b.panning {
+				return true
+			}
 			if math.Hypot(float64(at.x-b.dragStart.x), float64(at.y-b.dragStart.y)) < 3 {
 				id := b.index(at)
 				if ev.Mods&(ui.Super|ui.Ctrl|ui.Shift) == 0 {
@@ -131,30 +167,53 @@ func (b *board) input(ev ui.InputEvent) bool {
 					b.selectedEdge = -1
 				}
 				if id >= 0 {
-					b.selected[id] = !b.selected[id]
+					if b.selected[id] {
+						delete(b.selected, id)
+					} else {
+						b.selected[id] = true
+					}
 				} else {
 					b.selectedEdge = b.edgeAt(at)
+				}
+			} else {
+				if ev.Mods&(ui.Super|ui.Ctrl|ui.Shift) == 0 {
+					clear(b.selected)
+				}
+				b.selectedEdge = -1
+				lo, hi := b.world(point{min(at.x, b.dragStart.x), min(at.y, b.dragStart.y)}), b.world(point{max(at.x, b.dragStart.x), max(at.y, b.dragStart.y)})
+				for i := range b.images {
+					x, y := float32(i%columns*(cardW+gapX)), float32(i/columns*(cardH+gapY))
+					if x < hi.x && x+cardW > lo.x && y < hi.y && y+cardH > lo.y {
+						b.selected[i] = true
+					}
 				}
 			}
 			return true
 		}
 		if b.linking {
 			to := b.index(at)
-			if to >= 0 && to != b.linkFrom {
+			if !ev.Canceled && to >= 0 && to != b.linkFrom {
 				b.edges = append(b.edges, edge{b.linkFrom, to})
 			}
 			b.linking, b.linkFrom = false, -1
 			return true
 		}
 	case ui.InputScroll:
-		if ev.Mods&ui.Ctrl != 0 {
+		if ev.Mods&ui.Ctrl != 0 || b.space {
 			b.zoomAt(point{ev.X, ev.Y}, float32(math.Pow(1.12, float64(-ev.DY/48))))
 			return true
 		}
+		b.x -= ev.DX
+		b.y -= ev.DY
+		return true
 	case ui.InputZoom:
 		b.zoomAt(point{ev.X, ev.Y}, ev.Scale)
 		return true
 	case ui.InputKeyDown:
+		if ev.Key == ui.KeySpace {
+			b.space = true
+			return true
+		}
 		if ev.Repeat {
 			return false
 		}
@@ -182,8 +241,21 @@ func (b *board) input(ev ui.InputEvent) bool {
 				return true
 			}
 		}
-		if ev.Key == ui.KeyF {
+		if ev.Key == ui.KeyC {
+			for i := 0; i < len(b.images); i++ {
+				if b.selected[i] {
+					b.recenter(b.center(i))
+					return true
+				}
+			}
+		}
+		if (ev.Key == ui.Key1 || ev.PhysicalKey == ui.Key1) && ev.Mods&ui.Shift != 0 {
 			b.fit()
+			return true
+		}
+	case ui.InputKeyUp:
+		if ev.Key == ui.KeySpace {
+			b.space = false
 			return true
 		}
 	}
@@ -210,18 +282,19 @@ func (b *board) edgeAt(at point) int {
 
 func (b *board) zoomAt(at point, factor float32) {
 	world := b.world(at)
-	b.zoom = max(.12, min(2.5, b.zoom*factor))
+	b.zoom = max(.05, min(4, b.zoom*factor))
 	b.x, b.y = at.x-world.x*b.zoom, at.y-world.y*b.zoom
 }
 
 func (b *board) view(c *ui.Context) {
-	root := ui.Box(c).Fill().Focusable().HandleInput(b.input)
+	root := ui.Box(c).Fill().Focusable().HandleInput(b.handleInput)
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
-		b.width, b.height = r.W, r.H
-		p.Fill(r, ui.RGB(25, 27, 32), 0)
-		if b.pendingFit {
-			b.fit()
+		if b.trace && !b.backendLogged {
+			log.Printf("renderer accelerated=%t", p.Accelerated())
+			b.backendLogged = true
 		}
+		b.resize(r.W, r.H)
+		p.Fill(r, ui.RGB(25, 27, 32), 0)
 		for _, e := range b.edges {
 			a, z := b.screen(b.center(e.from)), b.screen(b.center(e.to))
 			p.Line(a.x, a.y, z.x, z.y, 1.25, ui.RGB(104, 113, 130))
@@ -245,13 +318,50 @@ func (b *board) view(c *ui.Context) {
 				p.Fill(ui.Rect{X: rect.X - 2, Y: rect.Y - 2, W: rect.W + 4, H: rect.H + 4}, ui.RGBA(82, 159, 255, .3), 6*b.zoom)
 			}
 		}
+		if b.dragging && !b.panning {
+			r := ui.Rect{X: min(b.dragStart.x, b.drag.x), Y: min(b.dragStart.y, b.drag.y), W: float32(math.Abs(float64(b.drag.x - b.dragStart.x))), H: float32(math.Abs(float64(b.drag.y - b.dragStart.y)))}
+			p.Fill(r, ui.RGBA(82, 159, 255, .25), 0)
+		}
 		mode := "Edit"
 		if b.viewMode {
 			mode = "View"
 		}
-		p.Text(16, 24, "MyGo v0.10.0 · "+mode+" (V) · 650 synthetic thumbnails · 458 links · Ctrl-drag link · R reverse · F fit · Delete unlink", 13, ui.RGB(220, 225, 235))
+		p.Text(16, 24, "MyGo v0.10.0 · "+mode+" (V) · 650 synthetic thumbnails · 458 links · Ctrl-drag link · R reverse · Shift+1 fit · Delete unlink", 13, ui.RGB(220, 225, 235))
 	})
 }
+
+func (b *board) handleInput(ev ui.InputEvent) bool {
+	taken := b.input(ev)
+	if b.trace && taken {
+		selected := make([]int, 0, len(b.selected))
+		for i := 0; i < len(b.images); i++ {
+			if b.selected[i] {
+				selected = append(selected, i)
+			}
+		}
+		state := struct {
+			Kind         ui.InputKind `json:"kind"`
+			Key          ui.Key       `json:"key"`
+			X, Y, Zoom   float32
+			Selected     []int
+			SelectedEdge int
+			Edges        []edgeTrace
+			View         bool
+		}{ev.Kind, ev.Key, b.x, b.y, b.zoom, selected, b.selectedEdge, nil, b.viewMode}
+		for _, e := range b.edges {
+			state.Edges = append(state.Edges, edgeTrace{e.from, e.to})
+		}
+		data, err := json.Marshal(state)
+		if err != nil {
+			log.Printf("input trace: %v", err)
+		} else {
+			log.Printf("input %s", data)
+		}
+	}
+	return taken
+}
+
+type edgeTrace struct{ From, To int }
 
 func label(i int) string { return "image-" + itoa(i+1) }
 func itoa(i int) string {
@@ -273,6 +383,7 @@ func (b *board) center(i int) point {
 
 func main() {
 	b := newBoard()
+	b.trace = os.Getenv("MYGO_TRACE") == "1"
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{Title: "Loom native canvas experiment", Width: 1100, Height: 760, Content: ui.View(b.view)})
 	})
