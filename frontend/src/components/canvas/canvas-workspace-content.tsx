@@ -1,4 +1,3 @@
-import { t } from '@lingui/core/macro'
 import { Trans } from '@lingui/react/macro'
 import type { Edge, Node, ReactFlowInstance } from '@xyflow/react'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
@@ -11,25 +10,21 @@ import { filesToMedia } from '../../lib/clipboard'
 import type { Selection } from '../../lib/selection'
 import type { useUndoActions } from '../../lib/use-undo'
 import {
-  alignCanvas,
-  arrangeCanvas,
   isCanvasRelationshipDrag as isRelationshipDrag,
   targetAt,
-  validateRelationshipTarget,
 } from './canvas-board-operations'
+import { CanvasAssetsDrawer, CanvasInspectorDrawer } from './canvas-drawers'
 import { CanvasMainSurface } from './canvas-main-surface'
 import { CanvasOverlays } from './canvas-overlays'
 import { CanvasToolbar } from './canvas-toolbar'
-import { DetailPanel } from './detail-panel'
 import { ImageNode } from './image-node'
-import { LibraryPanel } from './library-panel'
-import { ShelfPanel } from './shelf-panel'
 import type { useCanvasAssetOperations } from './use-canvas-asset-operations'
 import type { useCanvasBoardModel } from './use-canvas-board-model'
 import type { useCanvasCamera } from './use-canvas-camera'
 import type { useCanvasRepository } from './use-canvas-repository'
 import { useCanvasWorkspaceCommands } from './use-canvas-workspace-commands'
 import type { useCanvasWorkspaceState } from './use-canvas-workspace-state'
+import { useCanvasWorkspaceView } from './use-canvas-workspace-view'
 import type { useInspectorFieldSubmission } from './use-inspector-field-submission'
 
 const nodeTypes = { image: ImageNode }
@@ -100,16 +95,15 @@ export function CanvasWorkspaceContent(props: Props) {
   } = props
   const { report, reload, reloadForData, run, assetSelectionKey } = repository
   const {
-    compressIds,
-    setCompressIds,
-    purgeIds,
-    setPurgeIds,
-    trashIds,
-    setTrashIds,
+    compressTarget,
+    setCompressTarget,
+    purgeTarget,
+    setPurgeTarget,
+    trashTarget,
+    setTrashTarget,
     lifecyclePending,
-    setLifecyclePending,
-    lifecyclePendingRef,
     pendingRecentAction,
+    preserveSelectionOnRefreshRef,
     previewImageId,
     setPreviewImageId,
     previewInfoOpen,
@@ -173,76 +167,51 @@ export function CanvasWorkspaceContent(props: Props) {
     selectedCanvasNodeIds,
     setHoveredNodeId,
   } = boardModel
-  const { paste, importMedia, pickImportFiles, finishTrash, confirmPurge } =
-    assetOperations
+  const {
+    paste,
+    importMedia,
+    pickImportFiles,
+    finishTrash,
+    confirmPurge,
+    reloadForTarget,
+  } = assetOperations
 
-  const validTarget = (source: number, id: string) =>
-    validateRelationshipTarget(source, id, data, groupMembers)
-  const arrange = (nodeIds?: string[]) =>
-    boardModel.owner.getMode() !== 'legacy'
-      ? boardModel.arrangeEdit(nodeIds)
-      : arrangeCanvas(repo.path, nodes, edges, data, reload, nodeIds)
-  const alignHorizontal = () =>
-    alignCanvas('horizontal', repo.path, displayNodes, data, reload)
-  const alignVertical = () =>
-    alignCanvas('vertical', repo.path, displayNodes, data, reload)
-  function handleLocate(node: Node) {
-    setMenu(null)
-    openAssets()
-    const imageId = Number(node.id)
-    selectAssets([imageId])
-    setReveal({ id: imageId, folder: null })
-    const live = boardModel.mode === 'legacy' ? node : flow.getNode(node.id)
-    if (!live) return
-    void camera
-      .center(
-        live.position.x + (live.measured?.width ?? live.width ?? 150) / 2,
-        live.position.y + (live.measured?.height ?? live.height ?? 110) / 2
-      )
-      .catch(report)
-  }
-  function handlePreview(node: Node) {
-    workspaceState.setPreviewOrigin({ surface: 'canvas' })
-    workspaceState.setPreviewFolderOrder(null)
-    setPreviewImageId(Number(node.id))
-  }
-  function handleFolderPreview(
-    imageId: number,
-    folder: string,
-    orderedIds: number[]
-  ) {
-    workspaceState.setPreviewOrigin({ surface: 'folder', folder })
-    workspaceState.setPreviewFolderOrder(orderedIds)
-    setPreviewImageId(imageId)
-  }
-  const fitAll = async () => {
-    await camera.fit(displayNodes, true)
-  }
-  const fitSelection = async () => {
-    await camera.fit(displayNodes.filter(isCanvasNodeSelected))
-  }
-  const resetZoom = async () => {
-    await camera.camera.move(async () => {
-      const viewport = flow.getViewport()
-      const x = (host.current?.clientWidth ?? 0) / 2
-      const y = (host.current?.clientHeight ?? 0) / 2
-      return {
-        x: x - (x - viewport.x) / viewport.zoom,
-        y: y - (y - viewport.y) / viewport.zoom,
-        zoom: 1,
-      }
-    })
-  }
-  const zoomBy = async (factor: number) => {
-    await camera.camera.move(async () => ({
-      ...flow.getViewport(),
-      zoom: Math.max(0.05, Math.min(4, flow.getZoom() * factor)),
-    }))
-  }
-  function toggleFocusMode() {
-    setFocusCanvas((focused) => !focused)
-    requestAnimationFrame(() => host.current?.focus())
-  }
+  const {
+    validTarget,
+    arrange,
+    alignHorizontal,
+    alignVertical,
+    handleLocate,
+    handlePreview,
+    handleFolderPreview,
+    fitAll,
+    fitSelection,
+    resetZoom,
+    zoomBy,
+    toggleFocusMode,
+  } = useCanvasWorkspaceView({
+    repoPath: repo.path,
+    flow,
+    host,
+    camera,
+    boardModel,
+    data,
+    nodes,
+    edges,
+    displayNodes,
+    isCanvasNodeSelected,
+    groupMembers,
+    reload,
+    report,
+    selectAssets,
+    openAssets,
+    setMenu,
+    setReveal,
+    setPreviewImageId,
+    setPreviewOrigin: workspaceState.setPreviewOrigin,
+    setPreviewFolderOrder: workspaceState.setPreviewFolderOrder,
+    setFocusCanvas,
+  })
   const workspaceCommands = useCanvasWorkspaceCommands({
     repo,
     host,
@@ -282,14 +251,14 @@ export function CanvasWorkspaceContent(props: Props) {
     defaultShortcuts,
     actionById,
     executeActionById,
+    itemActionsFor,
+    executeItemAction,
     runDockAction,
     setAssetsOpenAction,
     setAssetsPinnedAction,
     setInspectorOpenAction,
     setInspectorPinnedAction,
     markAssetsVisible,
-    compressAssets,
-    showCommandsAction,
     goDetail,
     runPaletteAction,
     choosePaletteAsset,
@@ -317,34 +286,30 @@ export function CanvasWorkspaceContent(props: Props) {
         </div>
       )}
       <div className="absolute inset-0">
-        <ShelfPanel
-          title={t`Assets`}
-          side="left"
+        <CanvasAssetsDrawer
           open={assetsOpen}
           onOpenChange={setAssetsOpenAction}
           pinned={assetsPinned}
           onPinnedChange={setAssetsPinnedAction}
           focusHidden={focusCanvas}
           shortcutHint={actionById.get('toggle-assets')?.shortcut}
-        >
-          <LibraryPanel
-            key={repo.path}
-            path={repo.path}
-            selection={selection}
-            select={selectAssets}
-            refresh={refresh}
-            renditionGeneration={renditionGeneration}
-            onError={report}
-            visible={markAssetsVisible}
-            reveal={reveal}
-            change={reload}
-            compress={compressAssets}
-            searchFocusRequest={searchFocusRequest}
-            navigatorModeRequest={navigatorModeRequest}
-            onShowCommands={showCommandsAction}
-            onPreview={handleFolderPreview}
-          />
-        </ShelfPanel>
+          key={repo.path}
+          path={repo.path}
+          selection={selection}
+          select={selectAssets}
+          refresh={refresh}
+          renditionGeneration={renditionGeneration}
+          onError={report}
+          visible={markAssetsVisible}
+          reveal={reveal}
+          change={reload}
+          preserveSelectionOnRefreshRef={preserveSelectionOnRefreshRef}
+          searchFocusRequest={searchFocusRequest}
+          navigatorModeRequest={navigatorModeRequest}
+          itemActions={itemActionsFor}
+          onRunAction={executeItemAction}
+          onPreview={handleFolderPreview}
+        />
         <CanvasMainSurface
           camera={camera}
           updateProjectionViewport={boardModel.updateProjectionViewport}
@@ -401,41 +366,33 @@ export function CanvasWorkspaceContent(props: Props) {
           perfHud={perfHud}
           setPerfHud={setPerfHud}
         />
-        <ShelfPanel
-          title={t`Inspector`}
+        <CanvasInspectorDrawer
           deferOpeningFocus={inspectorCommandRequest?.pending ?? false}
-          side="right"
           open={inspectorOpen}
           onOpenChange={setInspectorOpenAction}
           pinned={inspectorPinned}
           onPinnedChange={setInspectorPinnedAction}
           focusHidden={focusCanvas}
           shortcutHint={actionById.get('toggle-inspector')?.shortcut}
-        >
-          <DetailPanel
-            open={inspectorOpen}
-            path={repo.path}
-            data={data}
-            graphOrder={
-              boardModel.mode === 'legacy' ? undefined : boardModel.graphOrder
-            }
-            selection={selection}
-            change={reload}
-            go={goDetail}
-            onError={report}
-            commandRequest={inspectorCommandRequest}
-            onCommandRequestHandled={handleInspectorCommandRequest}
-            onAction={runDockAction}
-            onSubmitField={submitInspectorField}
-            selectionRevision={submissionScopeRef.current.revision}
-            restoreEnabled={
-              actionById.get('restore-from-trash')?.enabled ?? false
-            }
-            canMutateRelationships={() =>
-              boardModel.owner.allows('relationship')
-            }
-          />
-        </ShelfPanel>
+          path={repo.path}
+          data={data}
+          graphOrder={
+            boardModel.mode === 'legacy' ? undefined : boardModel.graphOrder
+          }
+          selection={selection}
+          change={reload}
+          go={goDetail}
+          onError={report}
+          commandRequest={inspectorCommandRequest}
+          onCommandRequestHandled={handleInspectorCommandRequest}
+          onAction={runDockAction}
+          onSubmitField={submitInspectorField}
+          selectionRevision={submissionScopeRef.current.revision}
+          restoreEnabled={
+            actionById.get('restore-from-trash')?.enabled ?? false
+          }
+          canMutateRelationships={() => boardModel.owner.allows('relationship')}
+        />
       </div>
       <CanvasToolbar
         mode={boardModel.mode}
@@ -503,20 +460,18 @@ export function CanvasWorkspaceContent(props: Props) {
         }
         renditionGeneration={renditionGeneration}
         onRenditionsInvalidated={onRenditionsInvalidated}
-        compressIds={compressIds}
-        setCompressIds={setCompressIds}
+        compressTarget={compressTarget}
+        setCompressTarget={setCompressTarget}
         reload={reload}
-        purgeIds={purgeIds}
-        trashIds={trashIds}
+        reloadForTarget={reloadForTarget}
+        purgeTarget={purgeTarget}
+        trashTarget={trashTarget}
         lifecyclePending={lifecyclePending}
         pendingRecentAction={pendingRecentAction}
-        lifecyclePendingRef={lifecyclePendingRef}
-        setPurgeIds={setPurgeIds}
-        setTrashIds={setTrashIds}
-        setLifecyclePending={setLifecyclePending}
+        setPurgeTarget={setPurgeTarget}
+        setTrashTarget={setTrashTarget}
         confirmPurge={confirmPurge}
         finishTrash={finishTrash}
-        report={report}
       />
     </div>
   )

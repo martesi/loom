@@ -9,7 +9,12 @@ interface Props {
   rows: LibraryRow[]
   selected: number[]
   select: (ids: number[]) => void
-  onContextMenu: (ids: number[], x: number, y: number) => void
+  onContextMenu: (
+    ids: number[],
+    x: number,
+    y: number,
+    opener?: HTMLElement | null
+  ) => void
   density: number
   fit: 'cover' | 'contain'
   overlays: {
@@ -216,10 +221,15 @@ export function AssetGallery({
                   }}
                   onContextMenu={(event) => {
                     event.preventDefault()
-                    const ids = selected.includes(row.id) ? selected : [row.id]
-                    if (!selected.includes(row.id)) select(ids)
-                    anchor.current = row.id
-                    onContextMenu(ids, event.clientX, event.clientY)
+                    const ids = selected.includes(row.id)
+                      ? [row.id, ...selected.filter((id) => id !== row.id)]
+                      : [row.id]
+                    onContextMenu(
+                      ids,
+                      event.clientX,
+                      event.clientY,
+                      event.currentTarget
+                    )
                   }}
                   onDragStart={(event) => {
                     if (row.missing || row.trashed) {
