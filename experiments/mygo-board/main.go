@@ -75,6 +75,9 @@ func (b *board) index(at point) int {
 	if id < 0 || id >= len(b.images) {
 		return -1
 	}
+	if !b.visible(id) {
+		return -1
+	}
 	return id
 }
 
@@ -188,6 +191,9 @@ func (b *board) input(ev ui.InputEvent) bool {
 				b.selectedEdge = -1
 				lo, hi := b.world(point{min(at.x, b.dragStart.x), min(at.y, b.dragStart.y)}), b.world(point{max(at.x, b.dragStart.x), max(at.y, b.dragStart.y)})
 				for i := range b.images {
+					if !b.visible(i) {
+						continue
+					}
 					x, y := float32(i%columns*(cardW+gapX)), float32(i/columns*(cardH+gapY))
 					if x < hi.x && x+cardW > lo.x && y < hi.y && y+cardH > lo.y {
 						b.selected[i] = true
@@ -235,9 +241,20 @@ func (b *board) input(ev ui.InputEvent) bool {
 			return false
 		}
 		if ev.Key == ui.KeyV {
-			b.viewMode = !b.viewMode
+			enteringView := !b.viewMode
+			b.viewMode = enteringView
 			b.linking, b.linkFrom = false, -1
 			b.reverseMode = false
+			if enteringView {
+				for id := range b.selected {
+					if !b.visible(id) {
+						delete(b.selected, id)
+					}
+				}
+				if b.selectedEdge < 0 || b.selectedEdge >= len(b.edges) {
+					b.selectedEdge = -1
+				}
+			}
 			return true
 		}
 		if ev.Key == ui.KeyEscape {
@@ -253,6 +270,9 @@ func (b *board) input(ev ui.InputEvent) bool {
 		if !b.viewMode && ev.Key == ui.KeyZ && mods&(ui.Ctrl|ui.Super) != 0 && len(b.undoEdges) > 0 {
 			b.edges = b.undoEdges[len(b.undoEdges)-1]
 			b.undoEdges = b.undoEdges[:len(b.undoEdges)-1]
+			b.selectedEdge = -1
+			b.reverseMode = false
+			b.linking, b.linkFrom = false, -1
 			b.message = "Undid relationship change"
 			return true
 		}
@@ -335,7 +355,7 @@ func (b *board) view(c *ui.Context) {
 			p.Line(a.x, a.y, z.x, z.y, 3, ui.RGB(82, 159, 255))
 		}
 		for i, img := range b.images {
-			if b.viewMode && !b.connected(i) {
+			if !b.visible(i) {
 				continue
 			}
 			world := point{float32(i % columns * (cardW + gapX)), float32(i / columns * (cardH + gapY))}

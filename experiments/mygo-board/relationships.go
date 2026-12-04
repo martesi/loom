@@ -85,3 +85,7 @@ func (b *board) connected(id int) bool {
 	}
 	return false
 }
+
+func (b *board) visible(id int) bool {
+	return !b.viewMode || b.connected(id)
+}

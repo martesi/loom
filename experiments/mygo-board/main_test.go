@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -375,6 +376,78 @@ func TestRoutedLinkValidationReverseAndUndo(t *testing.T) {
 	}
 }
 
+func TestRoutedUndoClearsEdgeSelectionBeforeDelete(t *testing.T) {
+	b := newBoard()
+	original := []edge{{0, 1}}
+	b.edges = append([]edge(nil), original...)
+	tt := ui.NewTester(b.view, 1100, 760)
+	tt.ClickAt(5, 700)
+	routeLink(t, tt, b.screen(b.center(2)), b.screen(b.center(3)))
+
+	mid := b.screen(point{cardW + gapX/2, cardH / 2})
+	tt.ClickAt(mid.x, mid.y)
+	if b.selectedEdge != 0 {
+		t.Fatalf("edge selection = %d, want 0", b.selectedEdge)
+	}
+	tt.Key(0, ui.KeyR)
+	if !b.reverseMode {
+		t.Fatal("R did not arm reverse mode before undo")
+	}
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	if !slices.Equal(b.edges, original) || b.selectedEdge != -1 || b.reverseMode {
+		t.Fatalf("undo did not restore graph and clear stale edge state: edges=%v selected=%d reverse=%v", b.edges, b.selectedEdge, b.reverseMode)
+	}
+	tt.Key(0, ui.KeyDelete)
+	if !slices.Equal(b.edges, original) {
+		t.Fatalf("Delete acted on a stale selected-edge index: got %v want %v", b.edges, original)
+	}
+}
+
+func TestRoutedCycleRejectsReverseWithoutChangingEdges(t *testing.T) {
+	b := newBoard()
+	original := []edge{{0, 1}, {0, 2}, {2, 1}}
+	b.edges = append([]edge(nil), original...)
+	tt := ui.NewTester(b.view, 1100, 760)
+	mid := b.screen(point{cardW + gapX/2, cardH / 2})
+	tt.ClickAt(mid.x, mid.y)
+	if b.selectedEdge != 0 {
+		t.Fatalf("edge selection = %d, want 0", b.selectedEdge)
+	}
+	tt.Key(0, ui.KeyR)
+	from, to := b.screen(b.center(1)), b.screen(b.center(0))
+	tt.Press(from.x, from.y)
+	tt.Move(to.x, to.y)
+	tt.Release(to.x, to.y)
+	if !slices.Equal(b.edges, original) || !b.reverseMode || b.selectedEdge != 0 || b.message != "This relationship would create a cycle" {
+		t.Fatalf("cyclic reverse changed graph or lost state: edges=%v mode=%v selected=%d message=%q", b.edges, b.reverseMode, b.selectedEdge, b.message)
+	}
+}
+
+func TestRoutedReverseThenUndoRestoresExactEdges(t *testing.T) {
+	b := newBoard()
+	original := []edge{{0, 1}, {1, 2}}
+	b.edges = append([]edge(nil), original...)
+	tt := ui.NewTester(b.view, 1100, 760)
+	mid := b.screen(point{cardW + gapX/2, cardH / 2})
+	tt.ClickAt(mid.x, mid.y)
+	if b.selectedEdge != 0 {
+		t.Fatalf("edge selection = %d, want 0", b.selectedEdge)
+	}
+	tt.Key(0, ui.KeyR)
+	from, to := b.screen(b.center(1)), b.screen(b.center(0))
+	tt.Press(from.x, from.y)
+	tt.Move(to.x, to.y)
+	tt.Release(to.x, to.y)
+	wantReversed := []edge{{1, 0}, {1, 2}}
+	if !slices.Equal(b.edges, wantReversed) || b.reverseMode {
+		t.Fatalf("reverse gesture result=%v mode=%v, want %v", b.edges, b.reverseMode, wantReversed)
+	}
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	if !slices.Equal(b.edges, original) || b.selectedEdge != -1 || b.reverseMode {
+		t.Fatalf("undo did not restore original edges: got=%v selected=%d mode=%v want=%v", b.edges, b.selectedEdge, b.reverseMode, original)
+	}
+}
+
 func TestLinkValidationRejectsSelfAndDuplicate(t *testing.T) {
 	b := newBoard()
 	b.edges = []edge{{0, 1}}
@@ -441,4 +514,53 @@ func TestViewShowsConnectedOnlyAndEditRestoresLooseCards(t *testing.T) {
 	if editPixel == viewPixel || b.viewMode {
 		t.Fatal("Edit did not visibly restore the loose image")
 	}
+}
+
+func TestRoutedEnteringViewClearsHiddenSelection(t *testing.T) {
+	b := newBoard()
+	b.edges = []edge{{0, 1}}
+	tt := ui.NewTester(b.view, 1100, 760)
+	looseCenter := b.screen(b.center(2))
+	tt.ClickAt(looseCenter.x, looseCenter.y)
+	if !b.selected[2] {
+		t.Fatal("Edit click did not select the loose fixture card")
+	}
+	tt.Key(0, ui.KeyV)
+	if !b.viewMode || b.selected[2] {
+		t.Fatalf("entering View did not clear hidden selection: view=%v selected=%v", b.viewMode, b.selected)
+	}
+}
+
+func TestRoutedViewClickIgnoresHiddenLooseCard(t *testing.T) {
+	b, tt := routedViewBoard(t)
+	looseCenter := b.screen(b.center(2))
+	tt.ClickAt(looseCenter.x, looseCenter.y)
+	if b.selected[2] {
+		t.Fatal("View hit testing selected a hidden loose card")
+	}
+}
+
+func TestRoutedViewMarqueeIgnoresHiddenLooseCard(t *testing.T) {
+	b, tt := routedViewBoard(t)
+	start := b.screen(point{float32(2*(cardW+gapX) + 10), 10})
+	end := b.screen(point{float32(2*(cardW+gapX) + cardW - 1), float32(cardH - 1)})
+	tt.Press(start.x, start.y)
+	tt.Move(end.x, end.y)
+	tt.Release(end.x, end.y)
+	if b.selected[2] {
+		t.Fatal("View marquee selected a hidden loose card")
+	}
+}
+
+func routedViewBoard(t *testing.T) (*board, *ui.Tester) {
+	t.Helper()
+	b := newBoard()
+	b.edges = []edge{{0, 1}}
+	tt := ui.NewTester(b.view, 1100, 760)
+	tt.ClickAt(5, 700)
+	tt.Key(0, ui.KeyV)
+	if !b.viewMode {
+		t.Fatal("V did not enter View mode")
+	}
+	return b, tt
 }
