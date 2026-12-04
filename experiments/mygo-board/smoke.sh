@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 if (($#)); then
   echo "smoke.sh builds the current source and does not accept a binary argument" >&2
@@ -11,6 +12,7 @@ dir=$(mktemp -d /tmp/opencode/mygo-smoke.XXXXXX)
 binary=$dir/mygo-board
 fixture_dir=$dir/fixtures
 mkdir -m 700 "$fixture_dir"
+exec > >(tee "$dir/runner.stdout.log") 2>&1
 runner_pid=
 
 cleanup() {
@@ -39,10 +41,32 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 echo "Artifacts: $dir"
+repo_root=$(git -C "$source_dir" rev-parse --show-toplevel)
+source_revision=$(git -C "$repo_root" rev-parse HEAD)
+source_tree_sha256=$(cd "$source_dir" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
+git -C "$repo_root" status --porcelain=v1 --untracked-files=all >"$dir/git-status.txt"
+{
+  echo "schema=mygo-smoke-provenance-v1"
+  echo "created_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "git_revision=$source_revision"
+  echo "source_tree_sha256=$source_tree_sha256"
+  if [[ -s "$dir/git-status.txt" ]]; then
+    echo "git_worktree_status=dirty"
+    cat "$dir/git-status.txt"
+  else
+    echo "git_worktree_status=clean"
+  fi
+} >"$dir/provenance.txt"
 (cd "$source_dir" && go build -o "$binary" .)
 echo "Built current source: $source_dir"
 sha256sum "$binary"
 go version -m "$binary"
+{
+  echo "binary_sha256=$(sha256sum "$binary" | awk '{print $1}')"
+  go version
+  go version -m "$binary"
+} >>"$dir/provenance.txt"
+cat "$dir/provenance.txt"
 trace=1
 if [[ "${MYGO_COMPARISON_SMOKE:-0}" == 1 ]]; then trace=0; fi
 MYGO_GPU=0 MYGO_TRACE="$trace" TMPDIR="$fixture_dir" timeout 45s xvfb-run -a -s "-screen 0 1920x1080x24" bash -lc '

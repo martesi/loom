@@ -142,9 +142,13 @@ MYGO_COMPARISON_SMOKE=1 MYGO_SNAPSHOT_DIR=/absolute/path/to/mygo-snapshot \
   '
 ```
 
-The runner retains its runner log, app log, and metrics in the printed artifact
-directory, then removes its built binary, temporary camera sidecar, generated synthetic
-snapshot, and isolated fixture root. It does not capture a screenshot by
+The runner retains its complete stdout, app log, provenance record, worktree
+status, and metrics in the printed artifact directory, then removes its built
+binary, temporary camera sidecar, generated synthetic snapshot, and isolated
+fixture root. The provenance record includes the Git revision, a SHA-256
+identity for the MyGo experiment source tree, the binary hash, Go build
+information, and whether the source worktree was clean. Artifact files use
+owner-only permissions. It does not capture a screenshot by
 default. Set `MYGO_CAPTURE_SCREENSHOT=1` only when all input is sanitized; the
 runner warns before capture and writes the file with mode 0600. Keep any such
 image local and delete it when it is no longer needed. The supplied snapshot is
@@ -223,7 +227,8 @@ GPU acceleration, Windows behavior, native accessibility, or IME.
 The tracked `evidence/initial.png` and `evidence/after-input.png` are historical
 captures from an earlier prototype. They show the old `F` Fit shortcut and are
 not evidence of the current Shift+1 behavior. The smoke run prints the location
-of its app log and trace. If explicitly enabled, it prints the screenshot path.
+of its app log, full stdout, provenance, and metrics. If explicitly enabled, it
+prints the screenshot path.
 It removes its freshly built binary and
 isolated fixture root on normal exit, test failure, timeout, or catchable signal.
 `SIGKILL`, power loss, or abrupt worker teardown cannot run shell cleanup; those
@@ -241,5 +246,6 @@ directory.
   unit tests alone.
 - Fit-all compresses the synthetic grid far enough that labels overlap. The
   experiment prioritizes retained camera/input logic over dense-board styling.
-- A warm-frame comparison is intentionally omitted. Fixture and runner parity
-  with Loom has not been established.
+- A matched Loom presented-frame comparison is intentionally omitted. This
+  harness measures MyGo draw-callback entry, not presented frames. Fixture and
+  runner parity with Loom has not been established.
