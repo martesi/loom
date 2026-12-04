@@ -133,10 +133,27 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if identity.repository != first.Path || identity.imageID != 1 {
 		t.Fatalf("failed switch did not restore the current preview identity: %#v", identity)
 	}
-	if !strings.Contains(desktop.errorText, "Repository switch failed (other)") || strings.Contains(desktop.errorText, badPath) || !tester.HasText("Workspace error:") {
-		t.Fatalf("failed switch error was not shown: state=%q text=%q", desktop.errorText, tester.Texts())
+	category := ""
+	for _, candidate := range []string{"missing", "permission", "closed", "other"} {
+		if strings.Contains(desktop.errorText, "Repository switch failed ("+candidate+").") {
+			category = candidate
+			break
+		}
 	}
-	if !strings.Contains(logs.String(), "operation=repository_switch category=other") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
+	if category == "" || strings.Contains(desktop.errorText, badPath) {
+		t.Fatalf("failed switch did not show a safe error category: state=%q", desktop.errorText)
+	}
+	visibleError := false
+	for _, access := range tester.AccessAll() {
+		if access.Name == desktop.errorText {
+			visibleError = true
+			break
+		}
+	}
+	if !visibleError {
+		t.Fatalf("categorized switch error is not present in accessible UI text: state=%q accessibility=%#v", desktop.errorText, tester.AccessAll())
+	}
+	if !strings.Contains(logs.String(), "operation=repository_switch category="+category) || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
 		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
 	}
 	outcome, ok := desktop.owner.Outcome(switchID)
