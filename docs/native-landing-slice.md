@@ -86,3 +86,13 @@ wired into `Desktop` navigation or native input, and it does not enable camera
 persistence or asset placement. Its executor and dispatcher tests use synthetic
 commands; they are not native interaction coverage. The exhaustive parity
 matrix and production native workspace remain incomplete.
+
+The command owner retains up to 256 unreferenced terminal outcomes. Dependency-
+referenced outcomes stay available until their dependents finish; older
+unreferenced outcomes can then be pruned. UI outcome notifications are
+best-effort and bounded to 256 queued notices. The dispatcher must enqueue a
+callback and return without waiting for it to run. A blocked dispatcher can
+delay notification delivery; when the notice queue is full, the oldest queued
+notice is dropped. Stored command outcomes are authoritative. Shutdown waits
+for accepted commands and its close barrier to reach terminal outcomes, not for
+UI callbacks to run.

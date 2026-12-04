@@ -49,9 +49,10 @@ type commandOutcome struct {
 
 type commandExecution func(repositoryCommand) (commandStatus, error)
 
-// commandDispatch must submit callbacks to the UI's serialized event queue.
-// The owner invokes it from a dedicated notification goroutine, never while
-// holding owner state locks or on the command executor goroutine.
+// commandDispatch must enqueue callbacks onto a serialized UI queue and return
+// without waiting for those callbacks to run. A blocked enqueue stalls only
+// notification delivery; the owner retains recent outcomes and drops the oldest
+// queued notification when its fixed-capacity queue is full.
 type commandDispatch func(func())
 
 const (
@@ -126,6 +127,10 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 	o.nextID++
 	item := &ownedCommand{id: o.nextID, command: command, status: commandQueued, done: make(chan struct{})}
 	o.byID[item.id] = item
+	// Pin before any coalesced terminal record can trigger history pruning.
+	if command.dependsOn != 0 {
+		o.dependents[command.dependsOn]++
+	}
 	var superseded *ownedCommand
 	if command.kind == setCameraCommand && len(o.queue) > 0 {
 		last := o.queue[len(o.queue)-1]
@@ -141,13 +146,13 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 	} else {
 		o.queue = append(o.queue, item)
 	}
-	if command.dependsOn != 0 {
-		o.dependents[command.dependsOn]++
+	if superseded != nil {
+		o.enqueueNotificationLocked(commandOutcome{ID: superseded.id, Status: commandSuperseded}, false)
 	}
 	o.mu.Unlock()
 	o.signal()
 	if superseded != nil {
-		o.notify(commandOutcome{ID: superseded.id, Status: commandSuperseded})
+		o.signalNotifications()
 	}
 	return item.id, true
 }
@@ -162,8 +167,9 @@ func (o *repositoryCommandOwner) Cancel(id uint64) bool {
 	}
 	item.status = commandCanceled
 	o.recordLocked(item, commandCanceled, nil)
+	o.enqueueNotificationLocked(commandOutcome{ID: id, Status: commandCanceled}, false)
 	o.mu.Unlock()
-	o.notify(commandOutcome{ID: id, Status: commandCanceled})
+	o.signalNotifications()
 	return true
 }
 
@@ -221,8 +227,9 @@ func (o *repositoryCommandOwner) run() {
 			if !ok || dependency.Status != commandSucceeded {
 				item.status = commandBlocked
 				o.recordLocked(item, commandBlocked, dependency.Err)
+				o.enqueueNotificationLocked(commandOutcome{ID: item.id, Status: commandBlocked, Err: dependency.Err}, false)
 				o.mu.Unlock()
-				o.notify(commandOutcome{ID: item.id, Status: commandBlocked, Err: dependency.Err})
+				o.signalNotifications()
 				continue
 			}
 		}
@@ -238,11 +245,13 @@ func (o *repositoryCommandOwner) run() {
 		item.status = status
 		o.recordLocked(item, status, err)
 		isClose := item.command.kind == closeCommand
-		o.mu.Unlock()
-		o.notify(outcome)
+		o.enqueueNotificationLocked(outcome, isClose)
 		if isClose {
-			o.closeNotifications()
 			close(o.done)
+		}
+		o.mu.Unlock()
+		o.signalNotifications()
+		if isClose {
 			return
 		}
 	}
@@ -264,17 +273,24 @@ func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status command
 	o.pruneHistoryLocked()
 }
 
-func (o *repositoryCommandOwner) notify(outcome commandOutcome) {
-	if o.onOutcome == nil {
-		return
-	}
+// enqueueNotificationLocked gives terminal outcome storage and notification
+// ordering one linearization point. It never calls UI code while holding locks.
+func (o *repositoryCommandOwner) enqueueNotificationLocked(outcome commandOutcome, closeQueue bool) {
 	o.notifyMu.Lock()
-	if len(o.notices) == commandHistoryLimit {
-		copy(o.notices, o.notices[1:])
-		o.notices = o.notices[:len(o.notices)-1]
+	if o.onOutcome != nil {
+		if len(o.notices) == commandHistoryLimit {
+			copy(o.notices, o.notices[1:])
+			o.notices = o.notices[:len(o.notices)-1]
+		}
+		o.notices = append(o.notices, outcome)
 	}
-	o.notices = append(o.notices, outcome)
+	if closeQueue {
+		o.notifyClosed = true
+	}
 	o.notifyMu.Unlock()
+}
+
+func (o *repositoryCommandOwner) signalNotifications() {
 	select {
 	case o.notifyWake <- struct{}{}:
 	default:
@@ -313,16 +329,6 @@ func (o *repositoryCommandOwner) dispatchOutcomes() {
 			}
 			o.dispatch(callback)
 		}()
-	}
-}
-
-func (o *repositoryCommandOwner) closeNotifications() {
-	o.notifyMu.Lock()
-	o.notifyClosed = true
-	o.notifyMu.Unlock()
-	select {
-	case o.notifyWake <- struct{}{}:
-	default:
 	}
 }
 
