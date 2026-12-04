@@ -42,6 +42,17 @@ jobs:
         env:
           LOOM_TEST_NATIVE_CLIPBOARD: '1'
 
+  windows-native-ui:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native-ui/go.mod
+      - run: go test ./...
+        working-directory: native-ui
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 30

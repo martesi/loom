@@ -62,7 +62,12 @@ var focusedWindowForRepo = func(repoPath string) (focusableWindow, bool) {
 		return nil, false
 	}
 
-	window, found := application.Get().Window.GetByID(id)
+	app := application.Get()
+	if app == nil {
+		unregisterRepoWindow(repoPath, id)
+		return nil, false
+	}
+	window, found := app.Window.GetByID(id)
 	if !found {
 		unregisterRepoWindow(repoPath, id)
 		return nil, false
@@ -72,5 +77,9 @@ var focusedWindowForRepo = func(repoPath string) (focusableWindow, bool) {
 
 // These adapters keep service behavior testable without a live Wails app.
 var registerCurrentRepoWindow = func(repoPath string) {
-	registerRepoWindow(repoPath, application.Get().Window.Current())
+	app := application.Get()
+	if app == nil {
+		return
+	}
+	registerRepoWindow(repoPath, app.Window.Current())
 }

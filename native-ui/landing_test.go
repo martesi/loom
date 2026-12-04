@@ -70,7 +70,7 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 }
 
 func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolateConfigDir(t)
 	repoPath := filepath.Join(t.TempDir(), "Synthetic Loom Repo")
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
 		t.Fatal(err)
@@ -99,8 +99,16 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 	}
 
 	var selected string
+	var opened *service.RepoInfo
 	tester := ui.NewTester(Landing(repos, LandingActions{
-		SelectRepo: func(path string) { selected = path },
+		SelectRepo: func(path string) {
+			selected = path
+			var err error
+			opened, err = (&service.RepoService{}).OpenRecent(path)
+			if err != nil {
+				t.Errorf("OpenRecent(%q): %v", path, err)
+			}
+		},
 	}), 1200, 800)
 	assertFound(t, tester, "RECENT")
 	if !tester.HasText("Synthetic Loom Repo") || !tester.HasText(repoPath) {
@@ -114,10 +122,49 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 	if selected != repoPath {
 		t.Fatalf("selected path = %q, want %q", selected, repoPath)
 	}
+	if opened == nil || opened.Path != repoPath || opened.Name != "Synthetic Loom Repo" {
+		t.Fatalf("OpenRecent result = %#v", opened)
+	}
+	updated, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Recent) == 0 || updated.Recent[0].Path != repoPath {
+		t.Fatalf("OpenRecent did not persist repo at front of recents: %#v", updated.Recent)
+	}
+}
+
+func TestLandingRecentOpenReportsServiceFailure(t *testing.T) {
+	isolateConfigDir(t)
+	invalidPath := filepath.Join(t.TempDir(), "invalid repo")
+	if err := os.WriteFile(invalidPath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var openErr error
+	tester := ui.NewTester(Landing([]service.RepoInfo{{
+		ID: invalidPath, Name: "Invalid Repo", Path: invalidPath,
+	}}, LandingActions{
+		SelectRepo: func(path string) {
+			_, openErr = (&service.RepoService{}).OpenRecent(path)
+		},
+	}), 800, 600)
+	if err := tester.Click("Invalid Repo, " + invalidPath + ", 0 images, "); err != nil {
+		t.Fatalf("click invalid repository: %v", err)
+	}
+	if openErr == nil || !strings.Contains(openErr.Error(), "open repo at") {
+		t.Fatalf("OpenRecent error = %v, want contextual service failure", openErr)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Recent) != 0 {
+		t.Fatalf("failed OpenRecent changed recent list: %#v", cfg.Recent)
+	}
 }
 
 func TestLandingLongRepositoryDetailsFitNarrowWindow(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolateConfigDir(t)
 	repoPath := filepath.Join(t.TempDir(), strings.Repeat("parent-", 10), "child", strings.Repeat("repo-", 18))
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
 		t.Fatal(err)
@@ -209,4 +256,12 @@ func writeScreenshot(t *testing.T, name string, img *image.RGBA) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func isolateConfigDir(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+	t.Setenv("HOME", dir)
 }
