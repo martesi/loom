@@ -26,6 +26,10 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	repoPath, err := filepath.EvalSymlinks(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	writePNG(t, filepath.Join(repoPath, "portrait.png"), color.RGBA{R: 190, G: 90, B: 60, A: 255})
 	writePNG(t, filepath.Join(repoPath, "unplaced.png"), color.RGBA{R: 50, G: 130, B: 190, A: 255})
 	repo, err := store.Bootstrap(repoPath)

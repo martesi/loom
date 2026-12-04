@@ -78,6 +78,10 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	repoPath, err := filepath.EvalSymlinks(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	repository, err := repoapp.New(nil).Open(repoPath)
 	if err != nil {
 		t.Fatal(err)
@@ -159,6 +163,10 @@ func TestLandingLongRepositoryDetailsFitNarrowWindow(t *testing.T) {
 	isolateConfigDir(t)
 	repoPath := filepath.Join(t.TempDir(), strings.Repeat("parent-", 10), "child", strings.Repeat("repo-", 18))
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoPath, err := filepath.EvalSymlinks(repoPath)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
