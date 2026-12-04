@@ -27,6 +27,7 @@ type repositoryCommand struct {
 	generation uint64
 	ctx        context.Context
 	load       desktopLoad
+	safeError  bool
 	kind       repositoryCommandKind
 	session    string
 	dependsOn  uint64

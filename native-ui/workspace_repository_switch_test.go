@@ -1,13 +1,18 @@
 package nativeui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
 	"image/color"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -97,6 +102,10 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 		t.Fatal(err)
 	}
 	desktop := NewDesktop(nil)
+	var logs bytes.Buffer
+	previousLogOutput := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(previousLogOutput) })
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
@@ -112,6 +121,9 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if err := tester.Click("Stale Project"); err != nil {
 		t.Fatalf("select stale repository entry: %v", err)
 	}
+	desktop.stateMu.Lock()
+	switchID := desktop.activeID
+	desktop.stateMu.Unlock()
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path || desktop.selectedID != 1 || desktop.page != canvasPage {
@@ -121,8 +133,15 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if identity.repository != first.Path || identity.imageID != 1 {
 		t.Fatalf("failed switch did not restore the current preview identity: %#v", identity)
 	}
-	if !strings.Contains(desktop.errorText, "open repo at") || !tester.HasText("Workspace error:") {
+	if !strings.Contains(desktop.errorText, "Repository switch failed (other)") || strings.Contains(desktop.errorText, badPath) || !tester.HasText("Workspace error:") {
 		t.Fatalf("failed switch error was not shown: state=%q text=%q", desktop.errorText, tester.Texts())
+	}
+	if !strings.Contains(logs.String(), "operation=repository_switch category=other") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
+		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
+	}
+	outcome, ok := desktop.owner.Outcome(switchID)
+	if !ok || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), badPath) {
+		t.Fatalf("switch cause was not retained for native shutdown reporting: outcome=%#v found=%v", outcome, ok)
 	}
 }
 
@@ -133,19 +152,50 @@ func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t 
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseExecutor := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		releaseExecutor()
+		closeDesktopAndWait(t, desktop)
+	})
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.selectAsset(1)
 	desktop.page = canvasPage
 	tester := ui.NewTester(desktop.View, 1000, 700)
-	awaitShutdown(t, desktop.owner, "switch queue rejection fixture")
+	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			select {
+			case <-started:
+			default:
+				close(started)
+				<-release
+			}
+		}
+		return commandSucceeded, nil
+	}
+	if _, accepted := desktop.owner.Accept(repositoryCommand{kind: setCameraCommand}); !accepted {
+		t.Fatal("could not start queue saturation fixture")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("queue saturation command did not start")
+	}
+	for i := 0; i < commandQueueLimit; i++ {
+		if _, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand}); !accepted {
+			t.Fatalf("queue rejected saturation command %d of %d", i+1, commandQueueLimit)
+		}
+	}
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open repository switcher: %v", err)
 	}
 	if err := tester.Click(second.Name); err != nil {
 		t.Fatalf("select alternative after owner shutdown: %v", err)
 	}
+	releaseExecutor()
 	tester.Frame()
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path || desktop.selectedID != 1 || desktop.page != canvasPage {
 		t.Fatalf("rejected switch changed current workspace: workspace=%#v selected=%d page=%d", desktop.workspace, desktop.selectedID, desktop.page)
@@ -154,8 +204,173 @@ func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t 
 	if identity.repository != first.Path || identity.imageID != 1 || closed {
 		t.Fatalf("rejected switch did not restore current preview: identity=%#v closed=%v", identity, closed)
 	}
-	if !strings.Contains(desktop.errorText, "queue is full or shutting down") || !tester.HasText("Workspace error:") {
+	if !strings.Contains(desktop.errorText, "Repository switch failed (busy)") || !tester.HasText("Workspace error:") {
 		t.Fatalf("queue rejection error not visible: state=%q texts=%q", desktop.errorText, tester.Texts())
+	}
+}
+
+func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *testing.T) {
+	isolateConfigDir(t)
+	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "First project"))
+	second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Second project"))
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	desktop.openRepository(first.Path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	desktop.preview.platformState = func() (previewViewKind, bool) { return previewViewLoading, true }
+	oldSession := newFakePreviewSession(nil)
+	var sessionOpens int
+	desktop.preview.openSession = func(string) (desktopPreviewSession, error) {
+		sessionOpens++
+		if sessionOpens == 1 {
+			return oldSession, nil
+		}
+		return newFakePreviewSession(nil), nil
+	}
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester.Frame()
+	firstStarted := make(chan service.PreviewRequest, 1)
+	secondStarted := make(chan service.PreviewRequest, 1)
+	firstCanceled := make(chan struct{}, 1)
+	releaseFirst := make(chan struct{})
+	releaseSecond := make(chan struct{})
+	var calls int
+	desktop.preview.lookup = func(ctx context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		calls++
+		resultColor := color.RGBA{R: 220, A: 255}
+		if calls == 1 {
+			firstStarted <- request
+			<-ctx.Done()
+			firstCanceled <- struct{}{}
+			<-releaseFirst // deliberately return after this repository has been left and re-entered
+		} else {
+			secondStarted <- request
+			<-releaseSecond
+			resultColor = color.RGBA{B: 220, A: 255}
+		}
+		previewImage := image.NewRGBA(image.Rect(0, 0, 2, 2))
+		for i := 0; i < len(previewImage.Pix); i += 4 {
+			previewImage.Pix[i], previewImage.Pix[i+1], previewImage.Pix[i+2], previewImage.Pix[i+3] = resultColor.R, resultColor.G, resultColor.B, resultColor.A
+		}
+		return service.PreviewResult{
+			ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo,
+			RequestID: request.RequestID, Version: request.Version,
+			Outcome: service.PreviewReady, Image: previewImage,
+		}, nil
+	}
+	desktop.selectAsset(1)
+	var firstRequest service.PreviewRequest
+	select {
+	case firstRequest = <-firstStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the original A preview")
+	}
+	if firstRequest.ImageID != 1 {
+		t.Fatalf("first preview request ID = %d, want fixture ID 1", firstRequest.ImageID)
+	}
+	desktop.switchRecentRepository(second.Path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	select {
+	case <-firstCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("switching repositories did not cancel the in-flight old preview")
+	}
+	select {
+	case <-oldSession.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("switching repositories did not retire the old preview session")
+	}
+	desktop.switchRecentRepository(first.Path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	desktop.selectAsset(1)
+	close(releaseFirst)
+	var secondRequest service.PreviewRequest
+	select {
+	case secondRequest = <-secondStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the re-entered A preview")
+	}
+	if secondRequest.ImageID != firstRequest.ImageID || secondRequest.RequestID == firstRequest.RequestID || secondRequest.Version == firstRequest.Version {
+		t.Fatalf("re-entered preview identity = %#v; first request = %#v", secondRequest, firstRequest)
+	}
+	select {
+	case <-dispatcher.updates:
+		t.Fatal("late preview from the earlier A session queued a UI update after switching back to the same numeric asset ID")
+	default:
+	}
+	close(releaseSecond)
+	waitForQueuedPreview(t, dispatcher)
+	awaitUpdate(t, dispatcher)()
+	tester.Frame()
+	if got := desktop.previewPixels.RGBAAt(previewBitmapSide/2, previewBitmapSide/2); got.B < 180 || got.R > 80 {
+		t.Fatalf("re-entered repository preview pixel = %v, want only the current blue result", got)
+	}
+}
+
+func TestWorkspaceSwitchBackAndCloseRejectLateRepositoryCompletion(t *testing.T) {
+	for _, ending := range []string{"back", "close"} {
+		t.Run(ending, func(t *testing.T) {
+			isolateConfigDir(t)
+			first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "First project"))
+			second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Second project"))
+			desktop := NewDesktop(nil)
+			dispatcher := newQueuedDispatcher()
+			desktop.attachDispatcher(dispatcher)
+			t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+			desktop.openRepository(first.Path)
+			awaitDesktopLoad(t, desktop, dispatcher)
+			tester := ui.NewTester(desktop.View, 1000, 700)
+			tester.Frame()
+
+			started := make(chan struct{})
+			release := make(chan struct{})
+			var releaseOnce sync.Once
+			var switchOnce sync.Once
+			releaseWork := func() { releaseOnce.Do(func() { close(release) }) }
+			originalExecute := desktop.owner.execute
+			desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+				if command.kind == navigateCommand {
+					switchOnce.Do(func() {
+						close(started)
+						<-release
+					})
+				}
+				return originalExecute(command)
+			}
+
+			if err := tester.Click("Switch repository"); err != nil {
+				t.Fatalf("open switch menu: %v", err)
+			}
+			if err := tester.Click(second.Name); err != nil {
+				t.Fatalf("select second repository: %v", err)
+			}
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				releaseWork()
+				t.Fatal("repository switch did not enter its command owner")
+			}
+			if ending == "back" {
+				desktop.backToRecent()
+			} else {
+				desktop.Close()
+			}
+			releaseWork()
+			if ending == "back" {
+				awaitDesktopLoad(t, desktop, dispatcher)
+				tester.Frame()
+				if desktop.workspace != nil || !tester.HasText("RECENT") {
+					t.Fatalf("late switch completion replaced Recent: workspace=%#v texts=%q", desktop.workspace, tester.Texts())
+				}
+			} else {
+				awaitShutdown(t, desktop.owner, "closed during repository switch")
+				if !desktop.closed || desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path {
+					t.Fatalf("late switch completion published after Close: closed=%v workspace=%#v", desktop.closed, desktop.workspace)
+				}
+			}
+		})
 	}
 }
 

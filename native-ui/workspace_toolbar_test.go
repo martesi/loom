@@ -293,6 +293,32 @@ func TestWorkspaceToolbarSwitchPreservesDistinctPathsAndDisambiguatesNames(t *te
 	}
 }
 
+func TestWorkspaceToolbarSwitchLabelsReserveCurrentAndOverflowActions(t *testing.T) {
+	current := repoapp.Repository{Name: "Project", Path: "/private/current"}
+	maliciousCurrentCollision := repoapp.Repository{Name: "Project · Current", Path: "/private/other-current"}
+	maliciousOverflowCollision := repoapp.Repository{Name: repositoryMenuRecentLabel, Path: "/private/overflow"}
+	long := repoapp.Repository{Name: strings.Repeat("x", repositoryMenuLabelLimit), Path: "/private/long"}
+	choices := []repoapp.Repository{maliciousCurrentCollision, maliciousOverflowCollision, long}
+	labels := repositoryMenuLabels(current, choices, true)
+	reserved := map[string]bool{
+		truncateRepositoryLabel(repositoryDisplayName(current)+" · Current", repositoryMenuLabelLimit): true,
+		repositoryMenuRecentLabel: true,
+	}
+	seen := make(map[string]bool)
+	for _, label := range labels {
+		if reserved[label] || seen[label] {
+			t.Errorf("repository label collides with a reserved action or duplicate: %q", label)
+		}
+		if len([]rune(label)) > repositoryMenuLabelLimit {
+			t.Errorf("disambiguated label exceeds %d runes: %d", repositoryMenuLabelLimit, len([]rune(label)))
+		}
+		seen[label] = true
+	}
+	if strings.Contains(labels[1], repositoryMenuRecentLabel) && labels[1] == repositoryMenuRecentLabel {
+		t.Fatal("repository label took the Recent action label")
+	}
+}
+
 func TestWorkspaceToolbarRepositoryMenuBoundsEntriesAndOffersRecentRoute(t *testing.T) {
 	current := repoapp.Repository{ID: "current", Name: "Current", Path: "/repos/current"}
 	repositories := make([]repoapp.Repository, 0, repositoryMenuLimit+1)
@@ -407,6 +433,9 @@ func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 	}
 	if button, ok := escape.AccessByRole(ui.RoleMenuButton, "Switch repository"); !ok || button.Expanded {
 		t.Fatalf("repository switch button remained expanded after Escape: %#v, found %v", button, ok)
+	}
+	if !escape.Focused("Switch repository") {
+		t.Fatal("Escape dismissal did not restore focus to the switch button")
 	}
 
 	outside := newTester()

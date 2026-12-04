@@ -18,6 +18,8 @@ import (
 
 type desktopLoad func(context.Context) (*WorkspaceData, []repoapp.Repository, error)
 
+var errRepositoryNavigationQueueUnavailable = errors.New("repository navigation queue is unavailable")
+
 type uiDispatcher interface {
 	Invalidate()
 	Dispatch(func())
@@ -29,31 +31,32 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
-	repositories  *repoapp.Application
-	dispatcher    uiDispatcher
-	owner         *repositoryCommandOwner
-	recent        []repoapp.Repository
-	recentWarning string
-	workspace     *WorkspaceData
-	page          workspacePage
-	selectedID    int64
-	errorText     string
-	loading       bool
-	closed        bool
-	generation    uint64
-	cancel        context.CancelFunc
-	activeID      uint64
-	commandState  map[uint64]desktopCommandState
-	shutdownDone  <-chan struct{}
-	preview       *desktopPreview
-	previewBitmap *ui.Bitmap
-	previewPixels *image.RGBA
-	previewStatus previewViewState
-	stateMu       sync.Mutex
-	operationMu   sync.Mutex
-	noticeMu      sync.Mutex
-	noticeQueued  bool
-	pendingNotice func()
+	repositories        *repoapp.Application
+	dispatcher          uiDispatcher
+	owner               *repositoryCommandOwner
+	recent              []repoapp.Repository
+	recentWarning       string
+	workspace           *WorkspaceData
+	page                workspacePage
+	selectedID          int64
+	errorText           string
+	loading             bool
+	closed              bool
+	generation          uint64
+	cancel              context.CancelFunc
+	activeID            uint64
+	activeSafeErrorFlag bool
+	commandState        map[uint64]desktopCommandState
+	shutdownDone        <-chan struct{}
+	preview             *desktopPreview
+	previewBitmap       *ui.Bitmap
+	previewPixels       *image.RGBA
+	previewStatus       previewViewState
+	stateMu             sync.Mutex
+	operationMu         sync.Mutex
+	noticeMu            sync.Mutex
+	noticeQueued        bool
+	pendingNotice       func()
 }
 
 type desktopCommandState struct {
@@ -61,6 +64,7 @@ type desktopCommandState struct {
 	workspace  *WorkspaceData
 	recent     []repoapp.Repository
 	err        error
+	safeError  bool
 }
 
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
@@ -127,7 +131,7 @@ func (d *Desktop) switchRecentRepository(path string) {
 	if d.closed || d.loading || d.owner == nil || d.dispatcher == nil || d.workspace == nil || path == "" || path == d.workspace.Repository.Path {
 		return
 	}
-	d.openRepository(path)
+	d.openRepositoryForSwitch(path)
 }
 
 func (d *Desktop) changePage(page workspacePage) {
@@ -153,7 +157,15 @@ func (d *Desktop) selectAsset(id int64) {
 }
 
 func (d *Desktop) openRepository(path string) {
-	d.startLoad(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+	d.openRepositoryWithErrorPolicy(path, false)
+}
+
+func (d *Desktop) openRepositoryForSwitch(path string) {
+	d.openRepositoryWithErrorPolicy(path, true)
+}
+
+func (d *Desktop) openRepositoryWithErrorPolicy(path string, safeError bool) {
+	d.startLoadWithSafeError(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -173,7 +185,7 @@ func (d *Desktop) openRepository(path string) {
 		}
 		recent, err := d.repositories.ListRecent()
 		return workspace, recent, err
-	})
+	}, safeError)
 }
 
 func (d *Desktop) openFolder() {
@@ -249,12 +261,19 @@ func (d *Desktop) backToRecent() {
 }
 
 func (d *Desktop) startLoad(load desktopLoad) {
+	d.startLoadWithSafeError(load, false)
+}
+
+func (d *Desktop) startLoadWithSafeError(load desktopLoad, safeError bool) {
 	if d.preview != nil {
 		d.preview.setRepository("")
 	}
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
 	d.clearPreviewBitmap()
 	ctx, generation, previousID := d.beginOperation()
+	d.stateMu.Lock()
+	d.activeSafeErrorFlag = safeError
+	d.stateMu.Unlock()
 	if d.owner != nil && previousID != 0 {
 		d.owner.Cancel(previousID)
 	}
@@ -269,12 +288,18 @@ func (d *Desktop) startLoad(load desktopLoad) {
 			generation: generation,
 			ctx:        ctx,
 			load:       load,
+			safeError:  safeError,
 		})
 		if !accepted {
 			d.endOperation(generation)
 			d.loading = false
 			d.restoreWorkspacePreview()
-			d.setError(fmt.Errorf("repository navigation queue is full or shutting down; try again"))
+			queueErr := errRepositoryNavigationQueueUnavailable
+			if safeError {
+				d.setRepositorySwitchError(queueErr)
+			} else {
+				d.setError(queueErr)
+			}
 			return
 		}
 		d.stateMu.Lock()
@@ -286,13 +311,13 @@ func (d *Desktop) startLoad(load desktopLoad) {
 	}
 	if d.dispatcher == nil {
 		workspace, recent, err := d.runOperation(ctx, load)
-		d.finishLoad(generation, workspace, recent, err)
+		d.finishLoadWithSafeError(generation, workspace, recent, err, safeError)
 		return
 	}
 	d.dispatcher.Invalidate()
 	go func() {
 		workspace, recent, err := d.runOperation(ctx, load)
-		d.dispatch(generation, func() { d.finishLoad(generation, workspace, recent, err) })
+		d.dispatch(generation, func() { d.finishLoadWithSafeError(generation, workspace, recent, err, safeError) })
 	}()
 }
 
@@ -306,6 +331,10 @@ func (d *Desktop) runOperation(ctx context.Context, load desktopLoad) (*Workspac
 }
 
 func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent []repoapp.Repository, err error) {
+	d.finishLoadWithSafeError(generation, workspace, recent, err, false)
+}
+
+func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *WorkspaceData, recent []repoapp.Repository, err error, safeError bool) {
 	if !d.isCurrent(generation) {
 		return
 	}
@@ -334,10 +363,27 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 	}
 	if err != nil {
 		d.restoreWorkspacePreview()
-		d.setError(err)
+		if safeError {
+			d.setRepositorySwitchError(err)
+		} else {
+			d.setError(err)
+		}
 		return
 	}
 	d.errorText = ""
+}
+
+func (d *Desktop) setRepositorySwitchError(err error) {
+	category := repositorySwitchErrorCategory(err)
+	log.Printf("native repository failure operation=repository_switch category=%s", category)
+	d.errorText = "Workspace error: Repository switch failed (" + category + "). The current repository remains open."
+}
+
+func repositorySwitchErrorCategory(err error) string {
+	if errors.Is(err, errRepositoryNavigationQueueUnavailable) {
+		return "busy"
+	}
+	return classifyPreviewError(err).String()
 }
 
 func (d *Desktop) restoreWorkspacePreview() {

@@ -25,6 +25,7 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		workspace:  workspace,
 		recent:     recent,
 		err:        err,
+		safeError:  command.safeError,
 	}
 	d.stateMu.Lock()
 	if !d.closed && d.generation == command.generation && d.commandState != nil {
@@ -82,7 +83,7 @@ func (d *Desktop) applyCommandOutcome(outcome commandOutcome) {
 		return
 	}
 	if hasResult {
-		d.finishLoad(generation, result.workspace, result.recent, result.err)
+		d.finishLoadWithSafeError(generation, result.workspace, result.recent, result.err, result.safeError)
 		return
 	}
 	if outcome.Status == commandCanceled || outcome.Status == commandSuperseded {
@@ -92,5 +93,11 @@ func (d *Desktop) applyCommandOutcome(outcome commandOutcome) {
 	if err == nil {
 		err = errors.New("repository navigation did not complete")
 	}
-	d.finishLoad(generation, nil, nil, err)
+	d.finishLoadWithSafeError(generation, nil, nil, err, d.activeSafeError(generation))
+}
+
+func (d *Desktop) activeSafeError(generation uint64) bool {
+	d.stateMu.Lock()
+	defer d.stateMu.Unlock()
+	return d.generation == generation && d.activeSafeErrorFlag
 }

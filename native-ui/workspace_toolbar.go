@@ -14,11 +14,12 @@ import (
 type workspaceToolbarMode string
 
 const (
-	workspaceToolbarView     workspaceToolbarMode = "view"
-	workspaceToolbarEdit     workspaceToolbarMode = "edit"
-	repositoryMenuLimit                           = 24
-	repositoryMenuScanLimit                       = 128
-	repositoryMenuLabelLimit                      = 128
+	workspaceToolbarView      workspaceToolbarMode = "view"
+	workspaceToolbarEdit      workspaceToolbarMode = "edit"
+	repositoryMenuLimit                            = 24
+	repositoryMenuScanLimit                        = 128
+	repositoryMenuLabelLimit                       = 128
+	repositoryMenuRecentLabel                      = "Open all recent repositories…"
 )
 
 // WorkspaceToolbarData is the read-only state shown by the native toolbar.
@@ -168,7 +169,7 @@ func repositoryActions(c *ui.Context, actions WorkspaceToolbarActions, theme *ui
 
 func switchRepository(c *ui.Context, data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
 	choices, hasMore := repositoryMenuChoices(data.Repository, data.Repositories)
-	labels := repositoryMenuLabels(data.Repository, choices)
+	labels := repositoryMenuLabels(data.Repository, choices, hasMore)
 	button := toolbarButton(c, "Switch repository", "Switch to another repository", "", theme,
 		(actions.SelectRepository != nil && len(choices) > 0) || (actions.OpenRecentRepositories != nil && hasMore))
 	button.PopoverMenuButton(func(menu *ui.Menu) {
@@ -181,7 +182,7 @@ func switchRepository(c *ui.Context, data WorkspaceToolbarData, actions Workspac
 			}
 		}
 		if hasMore {
-			if menu.Item("Open all recent repositories…").Disabled(actions.OpenRecentRepositories == nil).Chosen() && actions.OpenRecentRepositories != nil {
+			if menu.Item(repositoryMenuRecentLabel).Disabled(actions.OpenRecentRepositories == nil).Chosen() && actions.OpenRecentRepositories != nil {
 				actions.OpenRecentRepositories()
 			}
 		}
@@ -215,7 +216,7 @@ func repositoryMenuChoices(current repoapp.Repository, repositories []repoapp.Re
 	return choices, len(repositories) > limit
 }
 
-func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Repository) []string {
+func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Repository, hasMore bool) []string {
 	bases := make([]string, len(repositories))
 	currentBase := truncateRepositoryLabel(repositoryDisplayName(current), repositoryMenuLabelLimit)
 	counts := make(map[string]int, len(repositories)+1)
@@ -227,6 +228,12 @@ func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Rep
 
 	labels := make([]string, len(repositories))
 	used := make(map[string]int, len(repositories))
+	reserved := map[string]struct{}{
+		truncateRepositoryLabel(repositoryDisplayName(current)+" · Current", repositoryMenuLabelLimit): {},
+	}
+	if hasMore {
+		reserved[repositoryMenuRecentLabel] = struct{}{}
+	}
 	for i, repository := range repositories {
 		label := bases[i]
 		if counts[label] > 1 {
@@ -239,7 +246,7 @@ func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Rep
 			label = truncateRepositoryLabel(label, repositoryMenuLabelLimit-len([]rune(suffix))) + suffix
 		}
 		baseLabel := label
-		for duplicate := 2; used[label] > 0; duplicate++ {
+		for duplicate := 2; used[label] > 0 || isReservedRepositoryMenuLabel(label, reserved); duplicate++ {
 			suffix := fmt.Sprintf(" · %d", duplicate)
 			label = truncateRepositoryLabel(baseLabel, repositoryMenuLabelLimit-len([]rune(suffix))) + suffix
 		}
@@ -247,6 +254,11 @@ func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Rep
 		labels[i] = label
 	}
 	return labels
+}
+
+func isReservedRepositoryMenuLabel(label string, reserved map[string]struct{}) bool {
+	_, exists := reserved[label]
+	return exists
 }
 
 func repositoryDisplayName(repository repoapp.Repository) string {
