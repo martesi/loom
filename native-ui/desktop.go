@@ -423,29 +423,35 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	d.stateMu.Lock()
 	owner, done := d.owner, d.shutdownDone
 	d.stateMu.Unlock()
+	var shutdownErrors []error
 	if owner != nil {
 		if done == nil {
-			return fmt.Errorf("native desktop shutdown was not requested")
-		}
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return fmt.Errorf("accepted native repository work may still be running: %w", ctx.Err())
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native desktop shutdown was not requested"))
+		} else {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				shutdownErrors = append(shutdownErrors, fmt.Errorf("accepted native repository work may still be running: %w", ctx.Err()))
+			}
 		}
 	}
 	if d.preview != nil {
 		if err := d.preview.wait(ctx); err != nil {
-			return fmt.Errorf("native preview shutdown failed: %w", err)
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native preview shutdown failed: %w", err))
 		}
 	}
-	if owner == nil {
-		return nil
+	if owner == nil || done == nil {
+		return errors.Join(shutdownErrors...)
 	}
 	outcome, ok := owner.shutdownOutcome()
 	if !ok {
-		return fmt.Errorf("native command owner drained without a shutdown outcome")
+		select {
+		case <-done:
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native command owner drained without a shutdown outcome"))
+		default:
+		}
+		return errors.Join(shutdownErrors...)
 	}
-	var shutdownErrors []error
 	if outcome.Status != commandSucceeded {
 		if outcome.Err != nil {
 			shutdownErrors = append(shutdownErrors, fmt.Errorf("native shutdown barrier ended with status %s: %w", outcome.Status, outcome.Err))

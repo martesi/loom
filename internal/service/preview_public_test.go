@@ -49,7 +49,7 @@ func TestPublicPreviewNoIntentionalWritesAndFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := session.Lookup(context.Background(), PreviewRequest{ImageID: id, Tier: 640})
-	if err != nil || result.Outcome != PreviewReady {
+	if err != nil || result.Outcome != PreviewReady || result.CleanupFailed {
 		t.Fatalf("lookup: %v %v", result.Outcome, err)
 	}
 	if err := session.inner.repo.DB.QueryRow(`SELECT total_changes()`).Scan(&after); err != nil {
@@ -62,7 +62,7 @@ func TestPublicPreviewNoIntentionalWritesAndFailure(t *testing.T) {
 	closeErr := errors.New("cleanup failure")
 	session.inner.afterSnapshotClose = func() error { return errors.Join(os.ErrNotExist, closeErr) }
 	result, err = session.Lookup(context.Background(), PreviewRequest{ImageID: id, Tier: 640})
-	if result.Outcome != PreviewFailed || result.Image != nil || !errors.Is(err, closeErr) || !errors.Is(err, os.ErrNotExist) {
+	if result.Outcome != PreviewFailed || !result.CleanupFailed || result.Image != nil || !errors.Is(err, closeErr) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("critical error: %v %v", result.Outcome, err)
 	}
 }

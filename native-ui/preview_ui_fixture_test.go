@@ -15,7 +15,7 @@ import (
 	"loom/internal/store"
 )
 
-const uiPreviewFixture = "UklGRrIBAABXRUJQVlA4TKUBAAAvSsAYAA8w//M///MfeJAkbXvaSG7m8Q3GfYSBJekwQztm/IcZlgwnmWImn2BK7aFmBtnVir6q//8VOkFE/xm4baTIu8c48ArEo6+B3zFKYln3pqClSCKX0begFTAXFOLXHSyF8cCNcZEG4OywuA4KVVfJCiArU7GAgJI8+lJP/OKMT/fBAjevg1cYB7YVkFuWga2lyPi5I0HFy5YTpWIHg0RZpkniRVW9odHAKOwosWuOGdxIyn2OvaCDvhg/we6TwadPBPbqBV58MsLmMJ8yZnOWk8SRz4N+QoyPL+MnamzMvcE1rHNEr91F9GKZPVUcS9w7PhhH36suB9qPeYb/oLk6cuTiJ0wOK3m5h1cKjW6EVZCYMK7dxcKCBdgP9HkKr9gkAO2P8GKZGWVdIAatQa+1IDpt6qyorVwdy01xdW8Jkfk6xjEXmVQQ+HQdFr6OKhIN34dXWq0+0qr6EJSCeeVLH9+gvGTLyqM65PQ44ihzlTXxQKjKbAvshXgir7Lil9w4L2bvMycmjQcqXaMCO6BlY28i+FOLzbfI1vEqxAhotocAAA=="
+const uiPreviewFixture = "UklGRkQAAABXRUJQVlA4IDgAAACQAQCdASoQABAAASA0J7ACdLoAA5gA/tif//PE+X3//CFb/5Sv/12f/y0L/lP3/5Nl/39S7cgAAA=="
 
 func seedCachedPreviewRepository(t *testing.T, name string) (string, store.Image, string) {
 	t.Helper()
@@ -107,20 +107,22 @@ func hasExpectedPreviewPixels(screenshot *image.RGBA) bool {
 	if screenshot == nil {
 		return false
 	}
-	// These points sample separate strokes in the deterministic embedded WebP
-	// after the square bitmap is contained in the centered Assets preview.
+	// Sample the four known fixture quadrants in the actual tester screenshot.
+	// The points lie well inside the centered image, not on scaled edges.
 	samples := []struct {
 		point [2]int
-		shade uint8
-	}{{point: [2]int{720, 250}, shade: 6}, {point: [2]int{760, 250}, shade: 0}, {point: [2]int{800, 290}, shade: 55}}
+		want  color.RGBA
+	}{{point: [2]int{680, 230}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{800, 230}, want: color.RGBA{G: 255, A: 255}}, {point: [2]int{680, 350}, want: color.RGBA{B: 255, A: 255}}, {point: [2]int{800, 350}, want: color.RGBA{R: 255, G: 255, A: 255}}}
 	for _, sample := range samples {
 		if !image.Pt(sample.point[0], sample.point[1]).In(screenshot.Bounds()) {
 			return false
 		}
 		got := screenshot.RGBAAt(sample.point[0], sample.point[1])
-		if got.A < 240 || absInt(int(got.R)-int(sample.shade)) > 64 || absInt(int(got.G)-int(sample.shade)) > 64 || absInt(int(got.B)-int(sample.shade)) > 64 {
+		if got.A != 255 || absInt(int(got.R)-int(sample.want.R)) > 24 || absInt(int(got.G)-int(sample.want.G)) > 24 || absInt(int(got.B)-int(sample.want.B)) > 24 {
 			return false
 		}
 	}
-	return true
+	// A fixed point outside the preview must not match any bright fixture color.
+	background := screenshot.RGBAAt(500, 150)
+	return background.A == 255 && absInt(int(background.R)-244) <= 8 && absInt(int(background.G)-244) <= 8 && absInt(int(background.B)-244) <= 8
 }

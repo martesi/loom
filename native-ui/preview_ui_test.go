@@ -245,10 +245,10 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 		started <- request.ImageID
 		if request.ImageID == 101 {
 			<-release // model cleanup failing after the request was superseded
-			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed}, errors.Join(os.ErrNotExist, delayedCleanupErr)
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed, CleanupFailed: true}, errors.Join(os.ErrNotExist, delayedCleanupErr)
 		}
 		if request.ImageID == 303 {
-			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed}, errors.Join(os.ErrNotExist, queuedCleanupErr)
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed, CleanupFailed: true}, errors.Join(os.ErrNotExist, queuedCleanupErr)
 		}
 		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewMiss}, os.ErrNotExist
 	}
@@ -294,8 +294,9 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 		t.Fatalf("preview bounds: calls=%d max-active=%d pending=%d", calls.Load(), maximum.Load(), len(dispatcher.updates))
 	}
 	desktop.Close()
-	if err := desktop.preview.wait(context.Background()); !errors.Is(err, delayedCleanupErr) || !errors.Is(err, queuedCleanupErr) {
-		t.Fatalf("shutdown diagnostics = %v; want both stale and rejected callback errors", err)
+	var summary previewShutdownError
+	if err := desktop.preview.wait(context.Background()); !errors.As(err, &summary) || summary.diagnostics.totalFailures != 2 || summary.diagnostics.cleanupFailures != 2 {
+		t.Fatalf("shutdown diagnostics = %v; want bounded summary for both stale and rejected callback failures", err)
 	}
 	if bitmap := desktop.previewBitmap; bitmap == nil {
 		t.Fatal("fixed preview bitmap missing")
@@ -341,7 +342,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewMiss}, os.ErrNotExist
 		default:
 			<-releaseClose // completion is delayed while the window closes
-			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed}, closeCleanupErr
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed, CleanupFailed: true}, closeCleanupErr
 		}
 	}
 	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
@@ -407,8 +408,9 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("preview session did not drain after close")
 	}
-	if err := desktop.preview.wait(context.Background()); !errors.Is(err, closeCleanupErr) {
-		t.Fatalf("close-time cleanup diagnostic = %v, want %v", err, closeCleanupErr)
+	var summary previewShutdownError
+	if err := desktop.preview.wait(context.Background()); !errors.As(err, &summary) || summary.diagnostics.cleanupFailures != 1 {
+		t.Fatalf("close-time cleanup diagnostic = %v, want one bounded cleanup failure", err)
 	}
 }
 

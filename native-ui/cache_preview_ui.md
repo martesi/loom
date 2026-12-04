@@ -16,9 +16,12 @@ dimension and byte limits. The UI retains one fixed 384×384 RGBA bitmap buffer
 on the UI thread. Results are fit inside the buffer without changing bitmap
 dimensions. Session close cancels work and drains it after the UI loop; a
 filesystem, SQLite, or image decoder operation may not stop immediately.
-Failed lookups and retired-session close errors are logged immediately. Shutdown
-reporting retains at most eight representative causes and an aggregate failure
-count, so repeated failures do not grow retained diagnostics with window lifetime.
+Failed lookups and retired-session close errors are logged immediately as
+sanitized operation and category labels. Shutdown reporting stores only fixed
+counters for failure categories and critical cleanup/session-close operations;
+it does not retain error values, messages, or paths. Its memory use stays fixed
+as the window lifetime grows. The shutdown result also joins command-owner
+barrier and operation failures.
 
 These are preview-owned CPU buffer and result bounds only. They do not bound
 total GPU/driver memory, renderer copies, or renderer cleanup timing. No claim

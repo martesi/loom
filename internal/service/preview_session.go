@@ -110,11 +110,11 @@ func (s *previewSession) admit(ctx context.Context) error {
 }
 
 func (s *previewSession) lookup(ctx context.Context, id int64, tier int, token string) (img image.Image, outcome previewOutcome, err error) {
-	img, _, outcome, err = s.lookupRevision(ctx, id, tier, token, false)
+	img, _, outcome, _, err = s.lookupRevision(ctx, id, tier, token, false)
 	return img, outcome, err
 }
 
-func (s *previewSession) lookupRevision(ctx context.Context, id int64, tier int, token string, resolve bool) (img image.Image, revision string, outcome previewOutcome, err error) {
+func (s *previewSession) lookupRevision(ctx context.Context, id int64, tier int, token string, resolve bool) (img image.Image, revision string, outcome previewOutcome, cleanupFailed bool, err error) {
 	if err := s.admit(ctx); err != nil {
 		if s.afterAdmissionFailure != nil {
 			s.afterAdmissionFailure()
@@ -130,11 +130,12 @@ func (s *previewSession) lookupRevision(ctx context.Context, id int64, tier int,
 			}
 			err = errors.Join(err, cancelErr)
 		}
-		return nil, "", status, err
+		return nil, "", status, false, err
 	}
 	defer func() { <-previewSessionGlobalSlots; <-s.slots; s.work.Done() }()
 	var cleanupErr error
 	defer func() {
+		cleanupFailed = cleanupErr != nil
 		cancelErr := ctx.Err()
 		if cancelErr == nil {
 			cancelErr = s.ctx.Err()
@@ -149,12 +150,12 @@ func (s *previewSession) lookupRevision(ctx context.Context, id int64, tier int,
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer func() { stop(); cancel() }()
 	if err := s.ctx.Err(); err != nil {
-		return nil, "", previewCanceled, err
+		return nil, "", previewCanceled, false, err
 	}
 	if resolve {
 		token, err = currentPreviewRevision(workCtx, s.repo, s.root, id, tier)
 		if err != nil {
-			return nil, "", snapshotOperationOutcome(err), err
+			return nil, "", snapshotOperationOutcome(err), false, err
 		}
 		if s.afterRevision != nil {
 			s.afterRevision()
@@ -162,7 +163,7 @@ func (s *previewSession) lookupRevision(ctx context.Context, id int64, tier int,
 	}
 	snapshot, err := takePreviewSnapshot(workCtx, s.repo, s.root, id, tier, token)
 	if err != nil {
-		return nil, "", snapshotOperationOutcome(err), err
+		return nil, "", snapshotOperationOutcome(err), false, err
 	}
 	defer func() {
 		cleanupErr = snapshot.Close()
@@ -173,20 +174,20 @@ func (s *previewSession) lookupRevision(ctx context.Context, id int64, tier int,
 	img, err = decodePreviewWebP(workCtx, snapshot.bytes)
 	if err != nil {
 		if err == context.Canceled || err == context.DeadlineExceeded {
-			return nil, "", previewCanceled, err
+			return nil, "", previewCanceled, false, err
 		}
-		return nil, "", previewFailed, err
+		return nil, "", previewFailed, false, err
 	}
 	if err := snapshot.validate(workCtx); err != nil {
-		return nil, "", snapshotOperationOutcome(err), err
+		return nil, "", snapshotOperationOutcome(err), false, err
 	}
 	if err := workCtx.Err(); err != nil {
-		return nil, "", previewCanceled, err
+		return nil, "", previewCanceled, false, err
 	}
 	if err := s.ctx.Err(); err != nil {
-		return nil, "", previewCanceled, err
+		return nil, "", previewCanceled, false, err
 	}
-	return img, token, previewReady, nil
+	return img, token, previewReady, false, nil
 }
 
 // Only exact, documented operation errors are expected. Joined errors and

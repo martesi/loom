@@ -350,6 +350,26 @@ func TestWaitForShutdownReportsTerminalBarrierFailures(t *testing.T) {
 	}
 }
 
+func TestWaitForShutdownJoinsPreviewAndCommandOwnerFailures(t *testing.T) {
+	isolateConfigDir(t)
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(newQueuedDispatcher())
+	ownerErr := errors.New("command owner barrier failure")
+	desktop.owner.execute = func(repositoryCommand) (commandStatus, error) {
+		return commandFailed, ownerErr
+	}
+	previewErr := errors.New("private path must not appear")
+	desktop.preview.recordDiagnostic(previewDiagnosticSessionClose, previewErr, true)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	desktop.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err := desktop.WaitForShutdown(ctx)
+	if !errors.Is(err, ownerErr) || !strings.Contains(err.Error(), "session_close=1") || strings.Contains(err.Error(), previewErr.Error()) {
+		t.Fatalf("combined shutdown error = %v; want owner cause and sanitized preview summary", err)
+	}
+}
+
 func TestDesktopBoundsQueuedCommandNoticesAndPublishesLatestNavigation(t *testing.T) {
 	isolateConfigDir(t)
 	dispatcher := newQueuedDispatcher()

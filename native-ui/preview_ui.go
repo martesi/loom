@@ -2,10 +2,8 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"image"
 	"image/draw"
-	"log"
 	"math"
 	"runtime"
 	"sync"
@@ -76,6 +74,7 @@ type desktopPreview struct {
 	stop         chan struct{}
 	done         chan struct{}
 	openSession  func(string) (*service.PreviewSession, error)
+	closeSession func(*service.PreviewSession) error
 	lookup       func(context.Context, *service.PreviewSession, service.PreviewRequest) (service.PreviewResult, error)
 }
 
@@ -86,6 +85,9 @@ func newDesktopPreview(desktop *Desktop) *desktopPreview {
 		stop:        make(chan struct{}),
 		done:        make(chan struct{}),
 		openSession: service.OpenPreviewSession,
+		closeSession: func(session *service.PreviewSession) error {
+			return session.CloseError()
+		},
 		lookup: func(ctx context.Context, session *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 			return session.Lookup(ctx, request)
 		},
@@ -225,7 +227,7 @@ func (p *desktopPreview) run() {
 			opened, err := p.openSession(identity.repository)
 			if err != nil {
 				p.markCompleted(identity.requestID)
-				p.recordFailure(identity, service.PreviewResult{Outcome: service.PreviewFailed}, err)
+				p.recordDiagnostic(previewDiagnosticOpen, err, false)
 				p.publish(identity, service.PreviewResult{}, err, previewViewFailed)
 				continue
 			}
@@ -310,16 +312,10 @@ func (p *desktopPreview) drainSessions() {
 		if len(sessions) == 0 {
 			return
 		}
-		var closeErrors []error
 		for _, session := range sessions {
-			if err := session.CloseError(); err != nil {
-				diagnostic := fmt.Errorf("close retired preview session: %w", err)
-				log.Print(diagnostic)
-				closeErrors = append(closeErrors, diagnostic)
+			if err := p.closeSession(session); err != nil {
+				p.recordDiagnostic(previewDiagnosticSessionClose, err, true)
 			}
-		}
-		for _, err := range closeErrors {
-			p.recordDiagnostic(err)
 		}
 	}
 }
@@ -329,16 +325,9 @@ func (p *desktopPreview) drainRetiredSessions() {
 	sessions := append([]*service.PreviewSession(nil), p.retired...)
 	p.retired = nil
 	p.mu.Unlock()
-	var closeErrors []error
 	for _, session := range sessions {
-		if err := session.CloseError(); err != nil {
-			closeErrors = append(closeErrors, fmt.Errorf("close retired preview session: %w", err))
-		}
-	}
-	if len(closeErrors) > 0 {
-		for _, err := range closeErrors {
-			log.Print(err)
-			p.recordDiagnostic(err)
+		if err := p.closeSession(session); err != nil {
+			p.recordDiagnostic(previewDiagnosticSessionClose, err, true)
 		}
 	}
 }

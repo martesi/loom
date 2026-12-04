@@ -28,14 +28,15 @@ type PreviewRequest struct {
 }
 
 type PreviewResult struct {
-	ImageID   int64
-	Tier      int
-	IsVideo   bool
-	RequestID uint64
-	Version   uint64
-	Revision  string
-	Outcome   PreviewOutcome
-	Image     image.Image
+	ImageID       int64
+	Tier          int
+	IsVideo       bool
+	RequestID     uint64
+	Version       uint64
+	Revision      string
+	Outcome       PreviewOutcome
+	CleanupFailed bool
+	Image         image.Image
 }
 
 // PreviewSession owns an opened repository and confined root. The selected
@@ -66,7 +67,7 @@ func OpenPreviewSession(selectedPath string) (*PreviewSession, error) {
 // the current generation before publication. Echoed identity alone does not
 // establish that a result is current.
 func (s *PreviewSession) Lookup(ctx context.Context, request PreviewRequest) (PreviewResult, error) {
-	img, revision, outcome, err := s.inner.lookupRevision(ctx, request.ImageID, request.Tier, "", true)
+	img, revision, outcome, cleanupFailed, err := s.inner.lookupRevision(ctx, request.ImageID, request.Tier, "", true)
 	var publicOutcome PreviewOutcome
 	switch outcome {
 	case previewReady:
@@ -84,7 +85,7 @@ func (s *PreviewSession) Lookup(ctx context.Context, request PreviewRequest) (Pr
 		img, revision = nil, ""
 		err = errors.Join(err, errors.New("invalid preview outcome"))
 	}
-	return PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Revision: revision, Outcome: publicOutcome, Image: img}, err
+	return PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Revision: revision, Outcome: publicOutcome, CleanupFailed: cleanupFailed, Image: img}, err
 }
 
 // Close cancels work and returns a completion signal; repeated calls agree.
