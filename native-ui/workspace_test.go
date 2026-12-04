@@ -98,7 +98,10 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndCamera(t *testing.T) {
 	if err := tester.Click("unplaced.png · " + fmt.Sprint(unplacedID)); err != nil {
 		t.Fatalf("select unplaced asset: %v", err)
 	}
-	if err := tester.Click("Add to Canvas"); err != nil {
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Add selected to Canvas"); err != nil {
 		t.Fatalf("place real asset: %v", err)
 	}
 	if placedCount(desktop.workspace.Canvas) != 2 {

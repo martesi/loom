@@ -35,3 +35,21 @@ func TestNextCanvasPositionRespectsCameraAndReportsFullViewport(t *testing.T) {
 		t.Fatal("placement succeeded in a viewport with no complete card cell")
 	}
 }
+
+func TestNextCanvasPositionUsesConstrainedCanvasBoundsAfterPanAndZoom(t *testing.T) {
+	// Bounds represent the Canvas content box, not the full application window.
+	// At 1.5× zoom this box has one complete card cell.
+	canvas := &service.CanvasData{Images: []service.ImageInfo{
+		{ID: 1, Placed: true, CanvasX: 20, CanvasY: 2},
+	}}
+	if _, _, err := nextCanvasPosition(canvas, service.Viewport{X: 30, Y: -15, Zoom: 1.5}, 350, 170); err == nil {
+		t.Fatal("placement overlapped the only visible cell in constrained bounds")
+	}
+	x, y, err := nextCanvasPosition(&service.CanvasData{}, service.Viewport{X: 30, Y: -15, Zoom: 1.5}, 350, 170)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != -4 || y != 26 {
+		t.Fatalf("position for constrained, panned canvas = (%v, %v), want (-4, 26)", x, y)
+	}
+}

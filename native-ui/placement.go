@@ -12,6 +12,11 @@ const (
 	canvasCardGap    = 24.0
 )
 
+type canvasBounds struct {
+	width  float32
+	height float32
+}
+
 // nextCanvasPosition finds the first free grid cell in the current visible
 // viewport. Cards use the same fixed screen dimensions as canvasWorkspace.
 func nextCanvasPosition(canvas *service.CanvasData, viewport service.Viewport, width, height float32) (float64, float64, error) {

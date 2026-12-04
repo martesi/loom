@@ -52,7 +52,7 @@ func validViewport(viewport service.Viewport) bool {
 		!math.IsNaN(viewport.Zoom) && !math.IsInf(viewport.Zoom, 0) && viewport.Zoom > 0
 }
 
-func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions) {
+func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText, noticeText string, loading bool, actions workspaceActions) {
 	theme := c.Theme()
 	ui.Column(c).Fill().Background(theme.Background).Children(func() {
 		ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -75,10 +75,18 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			ui.Spacer(c).Grow(1)
 			if page == canvasPage {
 				cameraControls(c, data.Viewport, actions, theme)
+				if selected := unplacedAsset(data.Assets, selectedID); selected != nil && actions.PlaceAsset != nil {
+					if ui.Button(c, "Add selected to Canvas").Clicked() {
+						actions.PlaceAsset(selected.ID)
+					}
+				}
 			}
 		})
 		if errorText != "" {
 			ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
+		}
+		if noticeText != "" {
+			ui.Text(c, noticeText).Padding(10, 16).TextColor(theme.TextMuted)
 		}
 		if loading {
 			ui.Text(c, "Loading repository data…").Padding(10, 16).TextColor(theme.TextMuted)
@@ -95,12 +103,13 @@ type workspaceActions struct {
 	Back         func()
 	SetPage      func(workspacePage)
 	SelectAsset  func(int64)
-	PlaceAsset   func(int64, float32, float32)
+	PlaceAsset   func(int64)
 	ChangeCamera func(service.Viewport)
+	CanvasBounds func(float32, float32)
+	CanvasRef    *ui.Handle
 }
 
 func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
-	width, height := c.Size()
 	var selected *service.LibraryRow
 	ui.Row(c).Fill().Children(func() {
 		ui.Scroll(c).Width(280).FillHeight().Padding(8).Children(func() {
@@ -150,8 +159,8 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
 			}
 			if !selected.Placed {
-				if ui.Button(c, "Add to Canvas").Clicked() && actions.PlaceAsset != nil {
-					actions.PlaceAsset(selected.ID, width, height)
+				if ui.Button(c, "Open Canvas to place").Clicked() && actions.SetPage != nil {
+					actions.SetPage(canvasPage)
 				}
 			} else {
 				ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
@@ -170,8 +179,19 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	ui.Column(c).Fill().MinWidth(0).Children(func() {
 		ui.Textf(c, "Canvas · %d placed · %d relationships · camera %.2f×", placed, len(data.Canvas.Relationships), data.Viewport.Zoom).
 			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
-		width, height := c.Size()
-		ui.Box(c).Grow(1).MinWidth(0).Background(theme.Background).Children(func() {
+		canvasBox := ui.Box(c).Grow(1).MinWidth(0).Background(theme.Background)
+		if actions.CanvasRef != nil {
+			canvasBox = canvasBox.Bind(actions.CanvasRef)
+		}
+		canvasBox.Children(func() {
+			width, height := c.Size()
+			if actions.CanvasRef != nil {
+				bounds := actions.CanvasRef.Bounds(c)
+				width, height = bounds.W, bounds.H
+				if actions.CanvasBounds != nil {
+					actions.CanvasBounds(width, height)
+				}
+			}
 			if placed == 0 {
 				ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "The canvas has no placed assets.").FontSize(16).TextColor(theme.TextMuted)
@@ -206,6 +226,15 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			}
 		})
 	})
+}
+
+func unplacedAsset(assets []service.LibraryRow, id int64) *service.LibraryRow {
+	for i := range assets {
+		if assets[i].ID == id && !assets[i].Placed && !assets[i].Missing {
+			return &assets[i]
+		}
+	}
+	return nil
 }
 
 func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceActions, theme *ui.Theme) {

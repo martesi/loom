@@ -23,7 +23,7 @@ for native UI tests.
 | Loom brand mark | Gap | The MyGo view does not yet render the existing Loom mark. No replacement icon was drawn. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
-| Workspace assets and canvas data | Read from existing repository services | The native Assets view shows SQLite-backed filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Adding an asset finds a free card cell in the visible viewport. Camera input is coalesced into serialized `ImageService` writes without reloading the workspace for each input. |
+| Workspace assets and canvas data | Read from existing repository services | The native Assets view shows SQLite-backed filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Adding an asset uses the bound Canvas content bounds and the latest camera state to find a free cell. It reloads the persisted placement after the transaction. Camera input is coalesced into serialized `ImageService` writes without reloading the workspace for each input; navigation and placement drain camera intents queued before their operation starts. |
 | Cancel, failure, reopen, and durable recent persistence from native actions | Partial | UI tests exercise selection, open failure, placement, and camera persistence on disposable repositories. Native OS dialog behavior and running the native app alongside Wails are not covered. |
 | Focus existing window / already-open repository | Existing Wails behavior only | The native view does not own the Wails window registry. `OpenedElsewhere` handling remains in the existing React route. |
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
@@ -60,7 +60,13 @@ claimed. The MyGo entry never starts Wails and does not route through Wails'
 window registry.
 
 The native workspace currently reads real SQLite-backed metadata. It can place
-an unplaced asset and persist basic camera zoom/pan controls. It does not show
+an unplaced asset and persist basic camera zoom/pan controls. Placement checks
+cancellation before entering `PlaceImages`; once the database mutation starts,
+cancellation does not roll it back. The app reloads the repository afterward
+and reports a committed placement if navigation has already moved to another
+page. The mutation is serialized only within this native `Desktop` instance.
+Concurrent placement or camera writes from another process are not coordinated
+and are unsupported. It does not show
 the image pixels, support pointer gestures, or implement the full Loom canvas
 editing workflow. Screen-reader behavior, OS dialogs, GPU presentation, DPI,
 and platform-specific window behavior need native smoke tests. The dialog call

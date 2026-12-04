@@ -2,13 +2,18 @@ package nativeui
 
 import (
 	"context"
+	"errors"
+	"image/color"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 type queuedDispatcher struct {
@@ -68,7 +73,9 @@ func TestRepositorySwitchPublishesOnlyLatestLoad(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("latest repository load did not start")
 	}
-	awaitUpdate(t, dispatcher)()
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != "second" || desktop.loading {
 		t.Fatalf("switch result = %#v, loading=%v", desktop.workspace, desktop.loading)
 	}
@@ -152,6 +159,7 @@ func TestCameraSaveCoalescesToLastIntentWithoutReloadingWorkspace(t *testing.T) 
 		if index == 1 {
 			close(firstStarted)
 			<-releaseFirst
+			return errors.New("obsolete camera write failed")
 		}
 		return nil
 	}
@@ -179,6 +187,130 @@ func TestCameraSaveCoalescesToLastIntentWithoutReloadingWorkspace(t *testing.T) 
 	}
 	if desktop.workspace.Viewport.X != 30 || desktop.workspace.Viewport.Zoom != 1.3 {
 		t.Fatalf("workspace camera = %#v", desktop.workspace.Viewport)
+	}
+	select {
+	case update := <-desktop.dispatcher.(*queuedDispatcher).updates:
+		update()
+	default:
+	}
+	if desktop.cameraErrors["camera"] != "" {
+		t.Fatalf("stale camera error survived newer success: %q", desktop.cameraErrors["camera"])
+	}
+}
+
+func TestBackDrainsQueuedCameraIntentBeforeLeavingRepository(t *testing.T) {
+	isolateConfigDir(t)
+	repoPath := filepath.Join(t.TempDir(), "camera-back")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
+		t.Fatal(err)
+	}
+	dispatcher := newQueuedDispatcher()
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(dispatcher)
+	desktop.workspace = workspaceFixture(repoPath)
+	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
+	saved := make(chan service.Viewport, 2)
+	var count int
+	desktop.setViewport = func(_ string, viewport service.Viewport) error {
+		count++
+		saved <- viewport
+		if count == 1 {
+			close(firstStarted)
+			<-releaseFirst
+		}
+		return nil
+	}
+	desktop.changeCamera(service.Viewport{X: 10, Zoom: 1.1})
+	<-firstStarted
+	desktop.changeCamera(service.Viewport{X: 42, Zoom: 1.4})
+	desktop.backToRecent()
+	close(releaseFirst)
+	gotFirst, gotLatest := <-saved, <-saved
+	if gotFirst.X != 10 || gotLatest.X != 42 || gotLatest.Zoom != 1.4 {
+		t.Fatalf("camera writes before Back = %#v then %#v", gotFirst, gotLatest)
+	}
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
+	if desktop.workspace != nil || desktop.loading {
+		t.Fatalf("Back state after camera drain = workspace %#v, loading %v", desktop.workspace, desktop.loading)
+	}
+}
+
+func TestBackDuringPlacementCommitReconcilesPersistedResult(t *testing.T) {
+	isolateConfigDir(t)
+	repoPath := filepath.Join(t.TempDir(), "placement-back")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePNG(t, filepath.Join(repoPath, "asset.png"), color.RGBA{R: 90, G: 120, B: 180, A: 255})
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	images, err := repo.ListImages()
+	if err != nil || len(images) != 1 {
+		t.Fatalf("registered images = %#v, %v", images, err)
+	}
+	imageID := images[0].ID
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	repository, err := repoapp.New(nil).Open(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := LoadWorkspace(*repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatcher := newQueuedDispatcher()
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(dispatcher)
+	desktop.workspace = workspace
+	desktop.canvasBounds = canvasBounds{width: 600, height: 400}
+	enteredCommit, releaseCommit := make(chan struct{}), make(chan struct{})
+	desktop.placeImages = func(path string, ids []int64, x, y float64) error {
+		close(enteredCommit)
+		<-releaseCommit
+		return (&service.ImageService{}).PlaceImages(path, ids, x, y)
+	}
+	desktop.placeAsset(imageID)
+	select {
+	case <-enteredCommit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("placement did not reach its commit boundary")
+	}
+	desktop.backToRecent()
+	close(releaseCommit)
+	deadline := time.After(2 * time.Second)
+	for desktop.loading || !strings.Contains(desktop.noticeText, "committed") {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+		case <-deadline:
+			t.Fatalf("placement completion was not reconciled after Back: loading=%v notice=%q", desktop.loading, desktop.noticeText)
+		}
+	}
+	if desktop.workspace != nil {
+		t.Fatalf("Back restored workspace after placement commit: %#v", desktop.workspace)
+	}
+	refreshed, err := LoadWorkspace(*repository)
+	if err != nil || !imageIsPlaced(refreshed, imageID) {
+		t.Fatalf("persisted placement for image %d = %v, load error = %v", imageID, imageIsPlaced(refreshed, imageID), err)
 	}
 }
 

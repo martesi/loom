@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"loom/internal/repoconfig"
@@ -44,7 +45,14 @@ func (a *Application) ListRecent() ([]Repository, error) {
 	repos := make([]Repository, 0, len(cfg.Recent))
 	var failures []error
 	for _, recent := range cfg.Recent {
+		if _, err := os.Stat(recent.Path); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				failures = append(failures, fmt.Errorf("inspect recent repo at %s: %w", recent.Path, err))
+			}
+			continue
+		}
 		if !store.IsRepo(recent.Path) {
+			failures = append(failures, fmt.Errorf("recent path %s exists but is not a Loom repository", recent.Path))
 			continue
 		}
 		repo, err := store.Bootstrap(recent.Path)

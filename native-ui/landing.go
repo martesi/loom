@@ -16,15 +16,18 @@ type LandingActions struct {
 
 // Landing renders recent repositories supplied by the framework-neutral app.
 func Landing(repos []repoapp.Repository, actions LandingActions) func(*ui.Context) {
-	return landingState(repos, actions, "", false)
+	return landingState(repos, actions, "", "", false)
 }
 
-func landingState(repos []repoapp.Repository, actions LandingActions, errorText string, loading bool) func(*ui.Context) {
+func landingState(repos []repoapp.Repository, actions LandingActions, errorText, noticeText string, loading bool) func(*ui.Context) {
 	return func(c *ui.Context) {
 		ui.Box(c).Fill().Background(c.Theme().Background).Children(func() {
 			ui.Column(c).Fill().Children(func() {
 				if errorText != "" {
 					ui.Text(c, errorText).Padding(10, 16).TextColor(c.Theme().Danger)
+				}
+				if noticeText != "" {
+					ui.Text(c, noticeText).Padding(10, 16).TextColor(c.Theme().TextMuted)
 				}
 				if loading {
 					ui.Text(c, "Opening repository…").Padding(10, 16).TextColor(c.Theme().TextMuted)
