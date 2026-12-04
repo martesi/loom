@@ -19,9 +19,9 @@ func TestPublicPreviewHitMissAndIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { <-session.Close() }()
-	request := PreviewRequest{ImageID: id, Tier: 640, RequestID: 123, Version: 7}
+	request := PreviewRequest{ImageID: id, Tier: 640, RequestID: 123, Version: 7, IsVideo: true}
 	result, err := session.Lookup(context.Background(), request)
-	if err != nil || result.Outcome != PreviewReady || result.Image == nil || result.ImageID != request.ImageID || result.Tier != request.Tier || result.RequestID != request.RequestID || result.Version != request.Version || result.Revision == "" {
+	if err != nil || result.Outcome != PreviewReady || result.Image == nil || result.ImageID != request.ImageID || result.Tier != request.Tier || result.IsVideo != request.IsVideo || result.RequestID != request.RequestID || result.Version != request.Version || result.Revision == "" {
 		t.Fatalf("hit: %+v %v", result, err)
 	}
 	if err := os.Remove(cache); err != nil {

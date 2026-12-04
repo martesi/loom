@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	"log"
@@ -14,6 +15,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 const (
@@ -47,6 +49,7 @@ type previewIdentity struct {
 	repository string
 	repoGen    uint64
 	imageID    int64
+	isVideo    bool
 	tier       int
 	requestID  uint64
 	version    uint64
@@ -59,6 +62,7 @@ type desktopPreview struct {
 	repository   string
 	repoGen      uint64
 	selectedID   int64
+	isVideo      bool
 	visible      bool
 	requestID    uint64
 	version      uint64
@@ -120,17 +124,18 @@ func (p *desktopPreview) setRepository(path string) {
 	p.signal()
 }
 
-func (p *desktopPreview) setSelection(id int64, visible bool) {
+func (p *desktopPreview) setSelection(id int64, isVideo, visible bool) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
 		return
 	}
-	if p.selectedID == id && p.visible == visible {
+	if p.selectedID == id && p.isVideo == isVideo && p.visible == visible {
 		p.mu.Unlock()
 		return
 	}
 	p.selectedID = id
+	p.isVideo = isVideo
 	p.visible = visible
 	p.requestID++
 	p.version++
@@ -188,14 +193,14 @@ func (p *desktopPreview) signal() {
 func (p *desktopPreview) current() (previewIdentity, *service.PreviewSession, bool, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	identity := previewIdentity{repository: p.repository, repoGen: p.repoGen, imageID: p.selectedID, tier: previewTier, requestID: p.requestID, version: p.version}
+	identity := previewIdentity{repository: p.repository, repoGen: p.repoGen, imageID: p.selectedID, isVideo: p.isVideo, tier: previewTierForMedia(p.isVideo), requestID: p.requestID, version: p.version}
 	return identity, p.session, p.visible && p.repository != "" && p.selectedID > 0 && p.requestID != p.completedID, p.closed
 }
 
 func (p *desktopPreview) matches(identity previewIdentity) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen && p.selectedID == identity.imageID && p.visible && identity.tier == previewTier && p.requestID == identity.requestID && p.version == identity.version
+	return !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen && p.selectedID == identity.imageID && p.isVideo == identity.isVideo && p.visible && identity.tier == previewTierForMedia(identity.isVideo) && p.requestID == identity.requestID && p.version == identity.version
 }
 
 func (p *desktopPreview) run() {
@@ -220,6 +225,7 @@ func (p *desktopPreview) run() {
 			opened, err := p.openSession(identity.repository)
 			if err != nil {
 				p.markCompleted(identity.requestID)
+				p.recordFailure(identity, service.PreviewResult{Outcome: service.PreviewFailed}, err)
 				p.publish(identity, service.PreviewResult{}, err, previewViewFailed)
 				continue
 			}
@@ -244,15 +250,16 @@ func (p *desktopPreview) run() {
 		}
 		p.activeCancel = cancel
 		p.mu.Unlock()
-		result, err := p.lookup(ctx, session, service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, RequestID: identity.requestID, Version: identity.version})
+		result, err := p.lookup(ctx, session, service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, IsVideo: identity.isVideo, RequestID: identity.requestID, Version: identity.version})
 		cancel()
 		p.mu.Lock()
 		p.activeCancel = nil
-		current := !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen && p.selectedID == identity.imageID && p.visible && p.requestID == identity.requestID && p.version == identity.version
+		current := !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen && p.selectedID == identity.imageID && p.isVideo == identity.isVideo && p.visible && p.requestID == identity.requestID && p.version == identity.version
 		if current {
 			p.completedID = identity.requestID
 		}
 		p.mu.Unlock()
+		p.recordFailure(identity, result, err)
 		if !current {
 			continue
 		}
@@ -272,7 +279,7 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 	ack := make(chan struct{})
 	update := func() {
 		defer close(ack)
-		if !p.matches(identity) || result.ImageID != 0 && (result.ImageID != identity.imageID || result.Tier != identity.tier || result.RequestID != identity.requestID || result.Version != identity.version) {
+		if !p.matches(identity) || result.ImageID != 0 && (result.ImageID != identity.imageID || result.Tier != identity.tier || result.IsVideo != identity.isVideo || result.RequestID != identity.requestID || result.Version != identity.version) {
 			return
 		}
 		p.desktop.applyPreview(identity, result, err, state)
@@ -294,6 +301,20 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 	}
 }
 
+func (p *desktopPreview) recordFailure(identity previewIdentity, result service.PreviewResult, err error) {
+	if result.Outcome != service.PreviewFailed {
+		return
+	}
+	if err == nil {
+		err = errors.New("preview service returned PreviewFailed without a diagnostic")
+	}
+	diagnostic := fmt.Errorf("native cached preview failed image_id=%d tier=%d: %w", identity.imageID, identity.tier, err)
+	log.Print(diagnostic)
+	p.mu.Lock()
+	p.shutdownErr = errors.Join(p.shutdownErr, diagnostic)
+	p.mu.Unlock()
+}
+
 func (p *desktopPreview) drainSessions() {
 	for {
 		p.mu.Lock()
@@ -306,7 +327,9 @@ func (p *desktopPreview) drainSessions() {
 		var closeErrors []error
 		for _, session := range sessions {
 			if err := session.CloseError(); err != nil {
-				closeErrors = append(closeErrors, err)
+				diagnostic := fmt.Errorf("close retired preview session: %w", err)
+				log.Print(diagnostic)
+				closeErrors = append(closeErrors, diagnostic)
 			}
 		}
 		p.mu.Lock()
@@ -323,10 +346,13 @@ func (p *desktopPreview) drainRetiredSessions() {
 	var closeErrors []error
 	for _, session := range sessions {
 		if err := session.CloseError(); err != nil {
-			closeErrors = append(closeErrors, err)
+			closeErrors = append(closeErrors, fmt.Errorf("close retired preview session: %w", err))
 		}
 	}
 	if len(closeErrors) > 0 {
+		for _, err := range closeErrors {
+			log.Print(err)
+		}
 		p.mu.Lock()
 		p.shutdownErr = errors.Join(p.shutdownErr, errors.Join(closeErrors...))
 		p.mu.Unlock()
@@ -355,6 +381,25 @@ func previewPlatformState(goos string) (previewViewKind, bool) {
 	return previewViewLoading, true
 }
 
+func previewTierForMedia(isVideo bool) int {
+	if isVideo {
+		return 320
+	}
+	return previewTier
+}
+
+func (d *Desktop) selectedAssetIsVideo() bool {
+	if d.workspace == nil || d.selectedID <= 0 {
+		return false
+	}
+	for _, asset := range d.workspace.Assets {
+		if asset.ID == d.selectedID {
+			return store.IsVideoFile(asset.FilePath)
+		}
+	}
+	return false
+}
+
 func (d *Desktop) ensurePreviewBitmap() {
 	if d.previewBitmap != nil {
 		return
@@ -375,7 +420,8 @@ func (d *Desktop) applyPreview(identity previewIdentity, result service.PreviewR
 	d.stateMu.Lock()
 	closed := d.closed
 	d.stateMu.Unlock()
-	if closed || d.workspace == nil || d.workspace.Repository.Path != identity.repository || d.page != assetsPage || d.selectedID != identity.imageID {
+	isVideo := d.selectedAssetIsVideo()
+	if closed || d.workspace == nil || d.workspace.Repository.Path != identity.repository || d.page != assetsPage || d.selectedID != identity.imageID || identity.isVideo != isVideo || identity.tier != previewTierForMedia(isVideo) {
 		return
 	}
 	d.ensurePreviewBitmap()
@@ -402,7 +448,6 @@ func (d *Desktop) applyPreview(identity previewIdentity, result service.PreviewR
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewFailed:
 		d.previewStatus.Text = "The cached preview could not be read."
-		log.Printf("native cached preview failed image_id=%d: %v", identity.imageID, err)
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewIdle:

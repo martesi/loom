@@ -116,7 +116,7 @@ func (d *Desktop) changePage(page workspacePage) {
 		d.previewStatus = previewViewState{Kind: previewViewLoading}
 	}
 	if d.preview != nil {
-		d.preview.setSelection(d.selectedID, page == assetsPage)
+		d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), page == assetsPage)
 	}
 }
 
@@ -128,7 +128,7 @@ func (d *Desktop) selectAsset(id int64) {
 	d.previewStatus = previewViewState{Kind: previewViewLoading}
 	d.clearPreviewBitmap()
 	if d.preview != nil {
-		d.preview.setSelection(id, d.page == assetsPage)
+		d.preview.setSelection(id, d.selectedAssetIsVideo(), d.page == assetsPage)
 	}
 }
 
@@ -300,7 +300,7 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 		d.workspace = workspace
 		if d.preview != nil {
 			d.preview.setRepository(workspace.Repository.Path)
-			d.preview.setSelection(d.selectedID, d.page == assetsPage)
+			d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
 			if d.selectedID > 0 && d.page == assetsPage {
 				d.previewStatus = previewViewState{Kind: previewViewLoading}
 			}
@@ -314,7 +314,7 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 	if err != nil {
 		if d.workspace != nil && d.preview != nil {
 			d.preview.setRepository(d.workspace.Repository.Path)
-			d.preview.setSelection(d.selectedID, d.page == assetsPage)
+			d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
 		}
 		d.setError(err)
 		return

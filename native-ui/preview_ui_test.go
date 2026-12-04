@@ -46,10 +46,7 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	shot := tester.Image()
-	decoded, err := webp.Decode(bytes.NewReader(mustPreviewFixture(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	decoded := mustDecodePreviewFixture(t)
 	if !containsPreviewPixel(shot, decoded) {
 		writeScreenshot(t, "workspace-cached-preview-missing-pixels", shot)
 		t.Fatal("Assets detail pane did not render pixels from the preseeded cached WebP")
@@ -66,6 +63,48 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	if len(desktop.previewPixels.Pix) != previewBitmapSide*previewBitmapSide*4 {
 		t.Fatalf("preview RGBA storage = %d bytes", len(desktop.previewPixels.Pix))
 	}
+}
+
+func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
+	repoPath, asset, cachePath := seedCachedVideoRepository(t, "cached video preview")
+	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	label := fmt.Sprintf("%s, %s, 1 image, Opened just now", filepath.Base(repoPath), repoPath)
+	if err := tester.Click(label); err != nil {
+		t.Fatalf("open video repository: %v", err)
+	}
+	awaitDesktopWorkspace(t, desktop, dispatcher)
+	tester.Frame()
+	if _, err := os.Stat(cachePath); err != nil {
+		t.Fatalf("preseeded video WebP missing: %v", err)
+	}
+	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
+		t.Fatalf("select video asset: %v; texts=%q", err, tester.Texts())
+	}
+	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
+	identity, _, _, _ := desktop.preview.current()
+	if !identity.isVideo || identity.tier != 320 || previewTierForMedia(identity.isVideo) != 320 {
+		t.Fatalf("video preview identity = video:%t tier:%d", identity.isVideo, identity.tier)
+	}
+	if !containsPreviewPixel(tester.Image(), mustDecodePreviewFixture(t)) {
+		t.Fatal("video Assets detail pane did not render the preseeded 320px WebP cache")
+	}
+	writeScreenshot(t, "workspace-cached-video-preview", tester.Image())
+}
+
+func mustDecodePreviewFixture(t *testing.T) image.Image {
+	t.Helper()
+	decoded, err := webp.Decode(bytes.NewReader(mustPreviewFixture(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded
 }
 
 func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
@@ -109,7 +148,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	desktop.preview.lookup = func(_ context.Context, _ *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		index := int(calls.Add(1) - 1)
 		outcome := outcomes[min(index, len(outcomes)-1)]
-		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, RequestID: request.RequestID, Version: request.Version, Outcome: outcome}, errors.New("synthetic preview diagnostic")
+		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: outcome}, errors.New("synthetic preview diagnostic")
 	}
 	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
 		t.Fatal(err)
@@ -137,7 +176,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	if kind, supported := previewPlatformState("windows"); supported || kind != previewViewUnsupported {
 		t.Fatalf("unsupported platform state = %d, %t", kind, supported)
 	}
-	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID}, service.PreviewResult{}, nil, previewViewUnsupported)
+	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID, tier: previewTier}, service.PreviewResult{}, nil, previewViewUnsupported)
 	tester.Frame()
 	if !tester.HasText("Cached previews are unavailable on this platform.") {
 		t.Fatalf("unsupported-platform message missing: %q", tester.Texts())
@@ -151,31 +190,47 @@ func TestPreviewBitmapIsReusedAndLetterboxed(t *testing.T) {
 	desktop.ensurePreviewBitmap()
 	bitmap, buffer := desktop.previewBitmap, desktop.previewPixels
 	first := image.NewRGBA(image.Rect(0, 0, 20, 10))
-	for i := 0; i < len(first.Pix); i += 4 {
-		first.Pix[i], first.Pix[i+1], first.Pix[i+2], first.Pix[i+3] = 220, 30, 45, 255
+	for y := 0; y < first.Bounds().Dy(); y++ {
+		for x := 0; x < first.Bounds().Dx(); x++ {
+			first.SetRGBA(x, y, color.RGBA{R: 220, G: 30, B: 45, A: 255})
+		}
 	}
-	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID}, service.PreviewResult{Image: first}, nil, previewViewReady)
+	for y := 0; y < first.Bounds().Dy(); y++ {
+		for x := 0; x < 4; x++ {
+			first.SetRGBA(x, y, color.RGBA{})
+		}
+	}
+	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID, tier: previewTier}, service.PreviewResult{Image: first}, nil, previewViewReady)
 	if got := buffer.RGBAAt(10, 10); got.A != 0 {
 		t.Fatalf("wide image did not keep top letterbox clear: %v", got)
 	}
-	if got := buffer.RGBAAt(10, previewBitmapSide/2); got.R < 200 || got.G > 60 || got.B > 70 || got.A != 255 {
-		t.Fatalf("wide image center pixel = %v", got)
+	if got := buffer.RGBAAt(0, previewBitmapSide/2); got.A != 0 {
+		t.Fatalf("source transparency was not preserved at left content edge: %v", got)
+	}
+	if got := buffer.RGBAAt(100, previewBitmapSide/2); got.R < 200 || got.G > 60 || got.B > 70 || got.A != 255 {
+		t.Fatalf("wide image opaque content pixel = %v", got)
+	}
+	if got := buffer.RGBAAt(previewBitmapSide-1, previewBitmapSide/2); got.R < 200 || got.G > 60 || got.B > 70 || got.A != 255 {
+		t.Fatalf("wide image right content edge = %v", got)
 	}
 	second := image.NewRGBA(image.Rect(0, 0, 10, 20))
 	for i := 0; i < len(second.Pix); i += 4 {
 		second.Pix[i], second.Pix[i+1], second.Pix[i+2], second.Pix[i+3] = 20, 190, 55, 255
 	}
-	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID}, service.PreviewResult{Image: second}, nil, previewViewReady)
+	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID, tier: previewTier}, service.PreviewResult{Image: second}, nil, previewViewReady)
 	if desktop.previewBitmap != bitmap || desktop.previewPixels != buffer {
 		t.Fatal("preview replaced its per-window bitmap or RGBA buffer")
 	}
 	if w, h := bitmap.Size(); w != previewBitmapSide || h != previewBitmapSide || len(buffer.Pix) != previewBitmapSide*previewBitmapSide*4 {
 		t.Fatalf("preview storage changed: %dx%d, %d bytes", w, h, len(buffer.Pix))
 	}
-	if got := buffer.RGBAAt(10, 10); got.A != 0 {
+	if got := buffer.RGBAAt(10, previewBitmapSide/2); got.A != 0 {
 		t.Fatalf("tall image did not keep left letterbox clear: %v", got)
 	}
-	if got := buffer.RGBAAt(previewBitmapSide/2, previewBitmapSide/2); got.G < 160 || got.R > 60 || got.B > 80 || got.A != 255 {
+	if got := buffer.RGBAAt(previewBitmapSide/2, 10); got.G < 160 || got.R > 60 || got.B > 80 || got.A != 255 {
+		t.Fatalf("tall image top content edge = %v", got)
+	}
+	if got := buffer.RGBAAt(previewBitmapSide/2, previewBitmapSide-1); got.G < 160 || got.R > 60 || got.B > 80 || got.A != 255 {
 		t.Fatalf("tall image center pixel = %v", got)
 	}
 }
@@ -191,17 +246,23 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 	started := make(chan int64, 4)
 	release := make(chan struct{})
 	var calls, active, maximum atomic.Int32
+	delayedCleanupErr := errors.New("delayed preview cleanup failure")
+	queuedCleanupErr := errors.New("queued preview cleanup failure")
 	desktop.preview.lookup = func(_ context.Context, _ *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		current := active.Add(1)
 		defer active.Add(-1)
 		for old := maximum.Load(); current > old && !maximum.CompareAndSwap(old, current); old = maximum.Load() {
 		}
-		call := calls.Add(1)
+		calls.Add(1)
 		started <- request.ImageID
-		if call == 1 {
-			<-release // model a decoder that completes after cancellation
+		if request.ImageID == 101 {
+			<-release // model cleanup failing after the request was superseded
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed}, errors.Join(os.ErrNotExist, delayedCleanupErr)
 		}
-		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewMiss}, os.ErrNotExist
+		if request.ImageID == 303 {
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed}, errors.Join(os.ErrNotExist, queuedCleanupErr)
+		}
+		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewMiss}, os.ErrNotExist
 	}
 	if err := tester.Click("one.png · 101"); err != nil {
 		t.Fatal(err)
@@ -234,8 +295,8 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 	}
 	awaitUpdate(t, dispatcher)()
 	tester.Frame()
-	if desktop.previewStatus.Kind == previewViewMiss {
-		t.Fatal("stale result for image 303 was published after selecting image 202")
+	if desktop.previewStatus.Kind != previewViewLoading {
+		t.Fatalf("rejected callback changed UI state: %+v", desktop.previewStatus)
 	}
 	if got := awaitPreviewStart(t, started); got != 202 {
 		t.Fatalf("latest request image = %d, want 202", got)
@@ -243,6 +304,10 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewMiss)
 	if calls.Load() != 3 || maximum.Load() != 1 || len(dispatcher.updates) > 1 {
 		t.Fatalf("preview bounds: calls=%d max-active=%d pending=%d", calls.Load(), maximum.Load(), len(dispatcher.updates))
+	}
+	desktop.Close()
+	if err := desktop.preview.wait(context.Background()); !errors.Is(err, delayedCleanupErr) || !errors.Is(err, queuedCleanupErr) {
+		t.Fatalf("shutdown diagnostics = %v; want both stale and rejected callback errors", err)
 	}
 	if bitmap := desktop.previewBitmap; bitmap == nil {
 		t.Fatal("fixed preview bitmap missing")
@@ -276,18 +341,19 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 		releaseWindowClose()
 	})
 	var calls atomic.Int32
+	closeCleanupErr := errors.New("close-time preview cleanup failure")
 	desktop.preview.lookup = func(_ context.Context, _ *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		call := calls.Add(1)
 		started <- call
 		switch call {
 		case 1:
 			<-releaseBack // completes late after Back and a repository switch
-			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewReady, Image: image.NewUniform(color.RGBA{R: 240, A: 255})}, nil
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewReady, Image: image.NewUniform(color.RGBA{R: 240, A: 255})}, nil
 		case 2:
-			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewMiss}, os.ErrNotExist
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewMiss}, os.ErrNotExist
 		default:
 			<-releaseClose // completion is delayed while the window closes
-			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewReady, Image: image.NewUniform(color.RGBA{R: 20, A: 255})}, nil
+			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed}, closeCleanupErr
 		}
 	}
 	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
@@ -352,6 +418,9 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	case <-desktop.preview.done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("preview session did not drain after close")
+	}
+	if err := desktop.preview.wait(context.Background()); !errors.Is(err, closeCleanupErr) {
+		t.Fatalf("close-time cleanup diagnostic = %v, want %v", err, closeCleanupErr)
 	}
 }
 

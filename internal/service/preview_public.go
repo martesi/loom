@@ -22,6 +22,7 @@ const (
 type PreviewRequest struct {
 	ImageID   int64
 	Tier      int
+	IsVideo   bool
 	RequestID uint64
 	Version   uint64
 }
@@ -29,6 +30,7 @@ type PreviewRequest struct {
 type PreviewResult struct {
 	ImageID   int64
 	Tier      int
+	IsVideo   bool
 	RequestID uint64
 	Version   uint64
 	Revision  string
@@ -82,7 +84,7 @@ func (s *PreviewSession) Lookup(ctx context.Context, request PreviewRequest) (Pr
 		img, revision = nil, ""
 		err = errors.Join(err, errors.New("invalid preview outcome"))
 	}
-	return PreviewResult{ImageID: request.ImageID, Tier: request.Tier, RequestID: request.RequestID, Version: request.Version, Revision: revision, Outcome: publicOutcome, Image: img}, err
+	return PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Revision: revision, Outcome: publicOutcome, Image: img}, err
 }
 
 // Close cancels work and returns a completion signal; repeated calls agree.
