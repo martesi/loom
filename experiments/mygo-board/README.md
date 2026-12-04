@@ -19,9 +19,10 @@ directly testable.
 
 The disposable fixture writes 650 unique generated PNGs to a fresh temporary
 directory and decodes them through the normal image decoder. The images stay on
-disk while the board is open; the app removes its temporary directory on exit.
-A corrupt or unreadable PNG falls back to its deterministic generated image.
-It has 458 directed links. The fixture does not read Loom repositories.
+disk while the board is open. Graceful app shutdown removes the fixture; the
+native smoke runner also supplies and cleans an isolated temporary root. A
+corrupt or unreadable PNG falls back to its deterministic generated image. It
+has 458 directed links. The fixture does not read Loom repositories.
 
 | Slice | Status | Evidence / acceptance check |
 | --- | --- | --- |
@@ -79,7 +80,11 @@ GPU acceleration, Windows behavior, native accessibility, or IME.
 The tracked `evidence/initial.png` and `evidence/after-input.png` are historical
 captures from an earlier prototype. They show the old `F` Fit shortcut and are
 not evidence of the current Shift+1 behavior. The smoke run prints the location
-of its current screenshot and trace; it removes its freshly built binary on exit.
+of its current screenshot and trace. It removes its freshly built binary and
+isolated fixture root on normal exit, test failure, timeout, or catchable signal.
+`SIGKILL`, power loss, or abrupt worker teardown cannot run shell cleanup; those
+events can leave the isolated fixture root under the printed smoke artifact
+directory.
 
 ## Friction and artifacts
 

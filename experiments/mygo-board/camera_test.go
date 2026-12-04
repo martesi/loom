@@ -22,6 +22,24 @@ func TestFixtureImagesAreUnique(t *testing.T) {
 	}
 }
 
+func TestNewBoardUsesAndCleansConfiguredTempRoot(t *testing.T) {
+	tempRoot := t.TempDir()
+	t.Setenv("TMPDIR", tempRoot)
+
+	b := newBoard()
+	fixtureDir := b.fixtureDir
+	if filepath.Dir(fixtureDir) != tempRoot {
+		t.Fatalf("fixture directory %q is not inside configured temp root %q", fixtureDir, tempRoot)
+	}
+	if _, err := os.Stat(filepath.Join(fixtureDir, "image-0.png")); err != nil {
+		t.Fatalf("fixture was not created in isolated temp root: %v", err)
+	}
+	b.cleanup()
+	if _, err := os.Stat(fixtureDir); !os.IsNotExist(err) {
+		t.Fatalf("fixture directory remains after cleanup: %v", err)
+	}
+}
+
 func TestInvalidDiskFixtureFallsBackToSyntheticImage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "broken.png")
 	if err := os.WriteFile(path, []byte("not a PNG"), 0o600); err != nil {
