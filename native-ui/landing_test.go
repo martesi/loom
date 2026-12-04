@@ -12,9 +12,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"loom/internal/repoapp"
 	"loom/internal/repoconfig"
-	"loom/internal/service"
-	"loom/internal/store"
 )
 
 func TestLandingEmptyStateActionsAndText(t *testing.T) {
@@ -75,36 +74,25 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := store.Bootstrap(repoPath)
+	repository, err := repoapp.New(nil).Open(repoPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Close(); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := repoconfig.Load()
+	repos, err := repoapp.New(nil).ListRecent()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.TouchRecent(repoPath); err != nil {
-		t.Fatal(err)
-	}
-
-	repos, err := (&service.RepoService{}).ListRecentRepos()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(repos) != 1 || repos[0].ID != repoPath || repos[0].Name != "Synthetic Loom Repo" {
-		t.Fatalf("ListRecentRepos() = %#v", repos)
+	if len(repos) != 1 || repos[0].ID != repoPath || repos[0].Name != "Synthetic Loom Repo" || repository.Path != repoPath {
+		t.Fatalf("ListRecent() = %#v", repos)
 	}
 
 	var selected string
-	var opened *service.RepoInfo
+	var opened *repoapp.Repository
 	tester := ui.NewTester(Landing(repos, LandingActions{
 		SelectRepo: func(path string) {
 			selected = path
 			var err error
-			opened, err = (&service.RepoService{}).OpenRecent(path)
+			opened, err = repoapp.New(nil).Open(path)
 			if err != nil {
 				t.Errorf("OpenRecent(%q): %v", path, err)
 			}
@@ -123,7 +111,7 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 		t.Fatalf("selected path = %q, want %q", selected, repoPath)
 	}
 	if opened == nil || opened.Path != repoPath || opened.Name != "Synthetic Loom Repo" {
-		t.Fatalf("OpenRecent result = %#v", opened)
+		t.Fatalf("Open result = %#v", opened)
 	}
 	updated, err := repoconfig.Load()
 	if err != nil {
@@ -141,11 +129,11 @@ func TestLandingRecentOpenReportsServiceFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	var openErr error
-	tester := ui.NewTester(Landing([]service.RepoInfo{{
+	tester := ui.NewTester(Landing([]repoapp.Repository{{
 		ID: invalidPath, Name: "Invalid Repo", Path: invalidPath,
 	}}, LandingActions{
 		SelectRepo: func(path string) {
-			_, openErr = (&service.RepoService{}).OpenRecent(path)
+			_, openErr = repoapp.New(nil).Open(path)
 		},
 	}), 800, 600)
 	if err := tester.Click("Invalid Repo, " + invalidPath + ", 0 images, "); err != nil {
@@ -169,21 +157,10 @@ func TestLandingLongRepositoryDetailsFitNarrowWindow(t *testing.T) {
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := store.Bootstrap(repoPath)
-	if err != nil {
+	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Close(); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := repoconfig.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.TouchRecent(repoPath); err != nil {
-		t.Fatal(err)
-	}
-	repos, err := (&service.RepoService{}).ListRecentRepos()
+	repos, err := repoapp.New(nil).ListRecent()
 	if err != nil {
 		t.Fatal(err)
 	}

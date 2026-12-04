@@ -1,0 +1,136 @@
+package repoapp
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"loom/internal/repoconfig"
+)
+
+type pickerResult struct {
+	path  string
+	err   error
+	title string
+}
+
+func (p *pickerResult) PickDirectory(title string) (string, error) {
+	p.title = title
+	return p.path, p.err
+}
+
+func isolateConfig(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("APPDATA", root)
+	t.Setenv("HOME", root)
+}
+
+func TestOpenFolderUsesInjectedPickerAndPersistsRepository(t *testing.T) {
+	isolateConfig(t)
+	path := filepath.Join(t.TempDir(), "repo with spaces — 東京")
+	picker := &pickerResult{path: path}
+	app := New(picker)
+	repo, err := app.OpenFolder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo == nil || repo.Path != path || repo.Name != filepath.Base(path) || repo.ImageCount != 0 {
+		t.Fatalf("OpenFolder() = %#v", repo)
+	}
+	if picker.title != "Open Folder" {
+		t.Fatalf("picker title = %q", picker.title)
+	}
+	recent, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent.Recent) != 1 || recent.Recent[0].Path != path {
+		t.Fatalf("recent = %#v", recent.Recent)
+	}
+	listing, err := app.ListRecent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listing) != 1 || listing[0].Path != path || listing[0].Name != filepath.Base(path) {
+		t.Fatalf("ListRecent() = %#v", listing)
+	}
+}
+
+func TestCreateRepoDialogCancellationDoesNotOpenOrPersist(t *testing.T) {
+	isolateConfig(t)
+	picker := &pickerResult{}
+	repo, err := New(picker).CreateRepo()
+	if err != nil || repo != nil {
+		t.Fatalf("CreateRepo() = %#v, %v; want nil cancellation", repo, err)
+	}
+	if picker.title != "Create New Repo" {
+		t.Fatalf("picker title = %q", picker.title)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Recent) != 0 {
+		t.Fatalf("cancel changed recents: %#v", cfg.Recent)
+	}
+}
+
+func TestFolderPickerErrorIsReturnedWithoutChangingRecents(t *testing.T) {
+	isolateConfig(t)
+	wantErr := errors.New("picker failure")
+	picker := &pickerResult{err: wantErr}
+	if _, err := New(picker).OpenFolder(); !errors.Is(err, wantErr) {
+		t.Fatalf("OpenFolder() error = %v, want %v", err, wantErr)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Recent) != 0 {
+		t.Fatalf("picker error changed recents: %#v", cfg.Recent)
+	}
+}
+
+func TestOpenFailureDoesNotPersistAndRecentListSkipsMissingRepo(t *testing.T) {
+	isolateConfig(t)
+	badPath := filepath.Join(t.TempDir(), "not a directory")
+	if err := os.WriteFile(badPath, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(nil).Open(badPath); err == nil {
+		t.Fatal("Open() accepted a file as repository")
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Recent) != 0 {
+		t.Fatalf("failed open changed recents: %#v", cfg.Recent)
+	}
+
+	valid := filepath.Join(t.TempDir(), "recent")
+	repo, err := New(nil).Open(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(repo.Path); err != nil {
+		t.Fatal(err)
+	}
+	listing, err := New(nil).ListRecent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listing) != 0 {
+		t.Fatalf("missing repository remained in recents: %#v", listing)
+	}
+}
+
+func TestRelativeTimeRecentBoundary(t *testing.T) {
+	if got := relativeTime(time.Now()); got != "Opened just now" {
+		t.Fatalf("relativeTime(now) = %q", got)
+	}
+}

@@ -37,6 +37,12 @@ tasks:
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}{{if eq .CGO "true"}}{{else}} -tags purego{{end}}
 
+  dev:native:
+    summary: Runs the opt-in MyGo workspace development entry (separate from production builds)
+    dir: native-ui
+    cmds:
+      - go run -tags purego ./cmd/loom-native-dev
+
   setup:docker:
     summary: Builds Docker image for cross-compilation (~800MB download)
     cmds:

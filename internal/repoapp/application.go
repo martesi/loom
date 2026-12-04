@@ -1,0 +1,140 @@
+// Package repoapp coordinates repository selection and workspace bootstrap
+// without depending on a window system or a specific UI framework.
+package repoapp
+
+import (
+	"fmt"
+	"time"
+
+	"loom/internal/repoconfig"
+	"loom/internal/store"
+)
+
+// DirectoryPicker is supplied by the active UI host. An empty path means the
+// user canceled the dialog.
+type DirectoryPicker interface {
+	PickDirectory(title string) (string, error)
+}
+
+type Repository struct {
+	ID         string
+	Name       string
+	Path       string
+	ImageCount int
+	OpenedAt   string
+}
+
+type Application struct {
+	picker DirectoryPicker
+}
+
+func New(picker DirectoryPicker) *Application {
+	return &Application{picker: picker}
+}
+
+// ListRecent returns existing Loom repositories in saved recent order.
+func (a *Application) ListRecent() ([]Repository, error) {
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		return nil, err
+	}
+	repos := make([]Repository, 0, len(cfg.Recent))
+	for _, recent := range cfg.Recent {
+		if !store.IsRepo(recent.Path) {
+			continue
+		}
+		repo, err := store.Bootstrap(recent.Path)
+		if err != nil {
+			return nil, fmt.Errorf("load recent repo at %s: %w", recent.Path, err)
+		}
+		count, err := repo.ImageCount()
+		if err != nil {
+			_ = repo.Close()
+			return nil, fmt.Errorf("count images in recent repo at %s: %w", recent.Path, err)
+		}
+		name, path := repo.Name(), repo.Path
+		if err := repo.Close(); err != nil {
+			return nil, fmt.Errorf("close recent repo at %s: %w", recent.Path, err)
+		}
+		repos = append(repos, Repository{
+			ID:         path,
+			Name:       name,
+			Path:       path,
+			ImageCount: count,
+			OpenedAt:   relativeTime(recent.OpenedAt),
+		})
+	}
+	return repos, nil
+}
+
+// Open bootstraps path and records the canonical repository path as recent.
+func (a *Application) Open(path string) (*Repository, error) {
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		return nil, fmt.Errorf("open repo at %s: %w", path, err)
+	}
+	defer repo.Close()
+
+	count, err := repo.ImageCount()
+	if err != nil {
+		return nil, fmt.Errorf("count images in repo at %s: %w", repo.Path, err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.TouchRecent(repo.Path); err != nil {
+		return nil, err
+	}
+	return &Repository{
+		ID: repo.Path, Name: repo.Name(), Path: repo.Path,
+		ImageCount: count, OpenedAt: "Opened just now",
+	}, nil
+}
+
+func (a *Application) OpenFolder() (*Repository, error) {
+	return a.pickAndOpen("Open Folder")
+}
+
+func (a *Application) CreateRepo() (*Repository, error) {
+	return a.pickAndOpen("Create New Repo")
+}
+
+func (a *Application) pickAndOpen(title string) (*Repository, error) {
+	if a.picker == nil {
+		return nil, fmt.Errorf("directory picker is not available")
+	}
+	path, err := a.picker.PickDirectory(title)
+	if err != nil || path == "" {
+		return nil, err
+	}
+	return a.Open(path)
+}
+
+func relativeTime(openedAt time.Time) string {
+	d := time.Since(openedAt)
+	switch {
+	case d < time.Minute:
+		return "Opened just now"
+	case d < time.Hour:
+		minutes := int(d / time.Minute)
+		return fmt.Sprintf("Opened %d minute%s ago", minutes, plural(minutes))
+	case d < 24*time.Hour:
+		hours := int(d / time.Hour)
+		return fmt.Sprintf("Opened %d hour%s ago", hours, plural(hours))
+	case d < 48*time.Hour:
+		return "Opened yesterday"
+	case d < 7*24*time.Hour:
+		days := int(d / (24 * time.Hour))
+		return fmt.Sprintf("Opened %d days ago", days)
+	default:
+		return "Opened " + openedAt.Format("Jan 2, 2006")
+	}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}

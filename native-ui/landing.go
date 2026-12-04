@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"loom/internal/service"
+	"loom/internal/repoapp"
 )
 
 type LandingActions struct {
@@ -14,16 +14,27 @@ type LandingActions struct {
 	SelectRepo func(string)
 }
 
-// Landing renders the repository entry surface with the repository service's
-// recent-repository records. Callers own the native dialog and window handoff.
-func Landing(repos []service.RepoInfo, actions LandingActions) func(*ui.Context) {
+// Landing renders recent repositories supplied by the framework-neutral app.
+func Landing(repos []repoapp.Repository, actions LandingActions) func(*ui.Context) {
+	return landingState(repos, actions, "", false)
+}
+
+func landingState(repos []repoapp.Repository, actions LandingActions, errorText string, loading bool) func(*ui.Context) {
 	return func(c *ui.Context) {
 		ui.Box(c).Fill().Background(c.Theme().Background).Children(func() {
-			if len(repos) == 0 {
-				emptyLanding(c, actions)
-				return
-			}
-			recentLanding(c, repos, actions)
+			ui.Column(c).Fill().Children(func() {
+				if errorText != "" {
+					ui.Text(c, errorText).Padding(10, 16).TextColor(c.Theme().Danger)
+				}
+				if loading {
+					ui.Text(c, "Opening repository…").Padding(10, 16).TextColor(c.Theme().TextMuted)
+				}
+				if len(repos) == 0 {
+					emptyLanding(c, actions)
+					return
+				}
+				recentLanding(c, repos, actions)
+			})
 		})
 	}
 }
@@ -47,8 +58,7 @@ func emptyLanding(c *ui.Context, actions LandingActions) {
 					FontSize(13).TextColor(theme.TextMuted).MaxWidth(340)
 				ui.Column(c).FillWidth().Gap(8).Padding(12).Background(theme.Background).Children(func() {
 					ui.Text(c, "Assets — browse every file, including unplaced images.").FontSize(12).TextColor(theme.TextMuted)
-					ui.Text(c, "Canvas — organizes selected images and source → derived links.").FontSize(12).TextColor(theme.TextMuted)
-					ui.Text(c, "Inspector — edits metadata for the current selection.").FontSize(12).TextColor(theme.TextMuted)
+					ui.Text(c, "Canvas — view placed images and their saved positions.").FontSize(12).TextColor(theme.TextMuted)
 				})
 				buttons := ui.Row(c)
 				if narrow {
@@ -66,7 +76,7 @@ func emptyLanding(c *ui.Context, actions LandingActions) {
 	})
 }
 
-func recentLanding(c *ui.Context, repos []service.RepoInfo, actions LandingActions) {
+func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingActions) {
 	theme := c.Theme()
 	width, _ := c.Size()
 	narrow := width < 560
@@ -118,7 +128,7 @@ func recentLanding(c *ui.Context, repos []service.RepoInfo, actions LandingActio
 	})
 }
 
-func narrowRepoRow(c *ui.Context, repo service.RepoInfo, theme *ui.Theme) {
+func narrowRepoRow(c *ui.Context, repo repoapp.Repository, theme *ui.Theme) {
 	ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
 		repoText(c, repo, theme)
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -129,7 +139,7 @@ func narrowRepoRow(c *ui.Context, repo service.RepoInfo, theme *ui.Theme) {
 	})
 }
 
-func repoText(c *ui.Context, repo service.RepoInfo, theme *ui.Theme) {
+func repoText(c *ui.Context, repo repoapp.Repository, theme *ui.Theme) {
 	ui.Column(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Start).Children(func() {
 		ui.Text(c, repo.Name).FillWidth().SingleLine().Ellipsis("…").FontSize(14).FontWeight(600).TextColor(theme.Text)
 		ui.Text(c, repo.Path).FillWidth().SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
