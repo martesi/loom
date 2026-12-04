@@ -42,9 +42,17 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	})
 	<-started
 	desktop.backToRecent()
+	desktop.stateMu.Lock()
+	backID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if backID == 0 {
+		t.Fatal("Back did not start its recent-list refresh")
+	}
 	close(release)
-	update := awaitUpdate(t, dispatcher)
-	update()
+	awaitCommand(t, desktop.owner, backID)
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
 	if desktop.workspace != nil || desktop.loading || desktop.errorText != "" {
 		t.Fatalf("Back accepted stale completion: workspace=%#v loading=%v error=%q", desktop.workspace, desktop.loading, desktop.errorText)
 	}

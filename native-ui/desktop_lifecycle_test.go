@@ -303,12 +303,15 @@ func TestDesktopRunAppReportsFailureFromInFlightNavigation(t *testing.T) {
 }
 
 func seedExpiredTrash(repoPath string) (string, int64, error) {
-	activePath := filepath.Join(repoPath, "expired.png")
-	if err := os.WriteFile(activePath, []byte("synthetic image bytes"), 0o600); err != nil {
-		return "", 0, err
-	}
 	repository, err := store.Bootstrap(repoPath)
 	if err != nil {
+		return "", 0, err
+	}
+	// The purge containment check compares against Repo.Path, so seed the DB
+	// with the same canonical root spelling used by repository operations.
+	activePath := filepath.Join(repository.Path, "expired.png")
+	if err := os.WriteFile(activePath, []byte("synthetic image bytes"), 0o600); err != nil {
+		_ = repository.Close()
 		return "", 0, err
 	}
 	result, err := repository.DB.Exec(`INSERT INTO images (file_path) VALUES (?)`, activePath)
