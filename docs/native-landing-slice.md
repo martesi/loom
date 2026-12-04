@@ -15,7 +15,7 @@ for native UI tests.
 | Landing behavior | Status | Evidence or limit |
 | --- | --- | --- |
 | Empty-recent welcome state and open/create actions | Implemented in the native view | `ui.NewTester` finds both labeled buttons, exercises pointer callbacks, and captures rendered output. |
-| Recent repositories, path, image count, and opened time | Implemented in the native view | A disposable `.loom` repository is bootstrapped in a temporary directory; `repoapp.Application` supplies the row. |
+| Recent repositories, path, image count, and opened time | Implemented in the native view | A disposable `.loom` repository is bootstrapped in a temporary directory; `repoapp.Application` supplies the row. Missing paths are omitted; inspection failures produce a warning while healthy recent rows remain visible. |
 | Recent row selection | Opens through the framework-neutral `repoapp.Application` | `ui.NewTester` selects a disposable repo, then loads actual asset and canvas rows through the existing services. SQLite state and recent-list persistence use temporary fixtures. |
 | Text rendering, DIP bounds, hover, and light/dark colors | Verified headlessly | Tester screenshots use MyGo's rendered RGBA image; pixel assertions inspect text bounds, viewport checks contain controls at 360×640, hover changes after `Move` and `Advance`, and both themes render. |
 | Keyboard focus and activation | Verified headlessly | The test tabs to Open Folder, checks focus, and activates it with Enter. Screen-reader output and native assistive-technology behavior remain unverified. |
@@ -23,8 +23,8 @@ for native UI tests.
 | Loom brand mark | Gap | The MyGo view does not yet render the existing Loom mark. No replacement icon was drawn. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
-| Workspace assets and canvas data | Read from existing repository services | The native Assets view shows SQLite-backed filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Adding an asset uses the bound Canvas content bounds and the latest camera state to find a free cell. It reloads the persisted placement after the transaction. Camera input is coalesced into serialized `ImageService` writes without reloading the workspace for each input; navigation and placement drain camera intents queued before their operation starts. |
-| Cancel, failure, reopen, and durable recent persistence from native actions | Partial | UI tests exercise selection, open failure, placement, and camera persistence on disposable repositories. Native OS dialog behavior and running the native app alongside Wails are not covered. |
+| Workspace assets and canvas data | Read-only native preview | The native Assets view shows SQLite-backed filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Asset placement is unavailable. Camera controls change the current view in memory only and are explicitly not saved. |
+| Cancel, failure, reopen, and durable recent persistence from native actions | Partial | UI tests exercise repository selection, open failure, and read-only workspace state on disposable repositories. Native OS dialog behavior and running the native app alongside Wails are not covered. |
 | Focus existing window / already-open repository | Existing Wails behavior only | The native view does not own the Wails window registry. `OpenedElsewhere` handling remains in the existing React route. |
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
 | Keyboard/accessibility and platform behavior | Partial / gate | Headless keyboard focus and Enter activation pass. Native focus rings, screen-reader behavior, IME, DPI scaling, GPU presentation, OS dialog behavior, and window-close behavior need per-platform smoke tests. |
@@ -59,24 +59,18 @@ update matters. No cross-process config or window-ownership guarantee is
 claimed. The MyGo entry never starts Wails and does not route through Wails'
 window registry.
 
-The native workspace currently reads real SQLite-backed metadata. It can place
-an unplaced asset and persist basic camera zoom/pan controls. Placement checks
-cancellation before entering `PlaceImages`; once the database mutation starts,
-cancellation does not roll it back. The app reloads the repository afterward
-and reports a committed placement if navigation has already moved to another
-page. The mutation is serialized only within this native `Desktop` instance.
-Concurrent placement or camera writes from another process are not coordinated
-and are unsupported. It does not show
-the image pixels, support pointer gestures, or implement the full Loom canvas
+The native workspace currently reads real SQLite-backed metadata. Asset
+placement is disabled. Camera controls are temporary, in-memory view changes;
+they do not write saved camera settings. Repository bootstrap and recent-list
+updates still occur when a repository is opened. The workspace does not show
+image pixels, support pointer gestures, or implement the full Loom canvas
 editing workflow. Screen-reader behavior, OS dialogs, GPU presentation, DPI,
 and platform-specific window behavior need native smoke tests. The dialog call
 is made through MyGo's dialog API and its result is dispatched back through the
 window adapter, but modal behavior, focus, cancellation during shutdown, and
 platform-specific thread/lifecycle interactions have not been verified in a
-real native window. Closing a window invalidates UI callbacks and requests
-cancellation; service calls that do not accept a context may still finish in
-the background, but they cannot publish state after close. This is not a claim
-that those underlying operations are interrupted. Camera writes are
-asynchronous, so an intent still queued when the window closes is not
-guaranteed to be persisted. This is an opt-in development surface, not a
-production entry point or a visual/native parity claim.
+real native window. Closing a window invalidates pending UI callbacks and
+requests cancellation. A repository open already in progress may still
+bootstrap the repository and update recents because that operation is not
+context-aware; no rollback is claimed. This is an opt-in development surface,
+not a production entry point or a visual/native parity claim.

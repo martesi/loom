@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,6 +192,37 @@ func TestListRecentKeepsAccessibleReposWhenOneRecentRepoIsUnreadable(t *testing.
 	}
 	if len(listing) != 1 || listing[0].Path != validPath {
 		t.Fatalf("ListRecent() = %#v, %v; want accessible repo alongside a partial error", listing, err)
+	}
+}
+
+func TestListRecentReportsMetadataInspectionErrorAndKeepsHealthyRepo(t *testing.T) {
+	isolateConfig(t)
+	validPath := filepath.Join(t.TempDir(), "healthy")
+	if _, err := New(nil).Open(validPath); err != nil {
+		t.Fatal(err)
+	}
+	brokenPath := filepath.Join(t.TempDir(), "metadata-loop")
+	if err := os.MkdirAll(brokenPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	metadataPath := filepath.Join(brokenPath, ".loom")
+	if err := os.Symlink(metadataPath, metadataPath); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.TouchRecent(brokenPath); err != nil {
+		t.Fatal(err)
+	}
+
+	listing, err := New(nil).ListRecent()
+	if err == nil || !strings.Contains(err.Error(), "repository metadata") {
+		t.Fatalf("ListRecent() error = %v, want metadata inspection warning", err)
+	}
+	if len(listing) != 1 || listing[0].Path != validPath {
+		t.Fatalf("ListRecent() = %#v, %v; want healthy repository with partial warning", listing, err)
 	}
 }
 

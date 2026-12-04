@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"loom/internal/repoconfig"
@@ -45,14 +46,12 @@ func (a *Application) ListRecent() ([]Repository, error) {
 	repos := make([]Repository, 0, len(cfg.Recent))
 	var failures []error
 	for _, recent := range cfg.Recent {
-		if _, err := os.Stat(recent.Path); err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				failures = append(failures, fmt.Errorf("inspect recent repo at %s: %w", recent.Path, err))
-			}
+		isRepo, err := inspectRecentRepo(recent.Path)
+		if err != nil {
+			failures = append(failures, err)
 			continue
 		}
-		if !store.IsRepo(recent.Path) {
-			failures = append(failures, fmt.Errorf("recent path %s exists but is not a Loom repository", recent.Path))
+		if !isRepo {
 			continue
 		}
 		repo, err := store.Bootstrap(recent.Path)
@@ -80,6 +79,36 @@ func (a *Application) ListRecent() ([]Repository, error) {
 		})
 	}
 	return repos, errors.Join(failures...)
+}
+
+// inspectRecentRepo distinguishes a missing path or missing Loom metadata from
+// an inspection failure. The former is a stale/offline recent entry; the latter
+// must be surfaced so a temporarily inaccessible repository is not silently
+// dropped from the landing page.
+func inspectRecentRepo(path string) (bool, error) {
+	root, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("inspect recent repository at %s: %w", path, err)
+	}
+	if !root.IsDir() {
+		return false, nil
+	}
+
+	metadataPath := filepath.Join(path, ".loom")
+	metadata, err := os.Stat(metadataPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("inspect recent repository metadata at %s: %w", metadataPath, err)
+	}
+	if !metadata.IsDir() {
+		return false, fmt.Errorf("inspect recent repository metadata at %s: not a directory", metadataPath)
+	}
+	return true, nil
 }
 
 // Open bootstraps path and records the canonical repository path as recent.

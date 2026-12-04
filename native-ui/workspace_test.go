@@ -19,7 +19,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndCamera(t *testing.T) {
+func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing.T) {
 	isolateConfigDir(t)
 	repoPath := filepath.Join(t.TempDir(), "Synthetic Native Workspace")
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
@@ -98,27 +98,8 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndCamera(t *testing.T) {
 	if err := tester.Click("unplaced.png · " + fmt.Sprint(unplacedID)); err != nil {
 		t.Fatalf("select unplaced asset: %v", err)
 	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("Add selected to Canvas"); err != nil {
-		t.Fatalf("place real asset: %v", err)
-	}
-	if placedCount(desktop.workspace.Canvas) != 2 {
-		t.Fatalf("placed assets = %d, want 2", placedCount(desktop.workspace.Canvas))
-	}
-	var portrait, unplaced *service.ImageInfo
-	for i := range desktop.workspace.Canvas.Images {
-		item := &desktop.workspace.Canvas.Images[i]
-		switch item.ID {
-		case placedID:
-			portrait = item
-		case unplacedID:
-			unplaced = item
-		}
-	}
-	if portrait == nil || unplaced == nil || cardRectsOverlap(portrait.CanvasX, portrait.CanvasY, unplaced.CanvasX, unplaced.CanvasY) {
-		t.Fatalf("sequential additions overlap: portrait=%#v unplaced=%#v", portrait, unplaced)
+	if !tester.HasText("Placement is unavailable in this native preview.") {
+		t.Fatalf("missing placement limit: %q", tester.Texts())
 	}
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
@@ -126,18 +107,19 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndCamera(t *testing.T) {
 	if err := tester.Click("+"); err != nil {
 		t.Fatalf("zoom native canvas: %v", err)
 	}
-	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
-	if err != nil || viewport == nil || viewport.Zoom <= 1 {
-		t.Fatalf("saved canvas viewport = %#v, %v", viewport, err)
+	if desktop.workspace.Viewport.Zoom <= 1 {
+		t.Fatalf("in-memory camera did not zoom: %#v", desktop.workspace.Viewport)
 	}
-	if !tester.HasText("Canvas · 2 placed · 0 relationships · camera 1.20×") {
+	if placedCount(desktop.workspace.Canvas) != 1 {
+		t.Fatalf("read-only native view changed placement state: %d assets placed", placedCount(desktop.workspace.Canvas))
+	}
+	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
+	if err != nil || viewport != nil {
+		t.Fatalf("temporary camera change persisted unexpectedly: %#v, %v", viewport, err)
+	}
+	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Temporary view · not saved") {
 		t.Fatalf("zoomed canvas state missing: %q", tester.Texts())
 	}
-}
-
-func cardRectsOverlap(ax, ay, bx, by float64) bool {
-	return ax < bx+canvasCardWidth && ax+canvasCardWidth > bx &&
-		ay < by+canvasCardHeight && ay+canvasCardHeight > by
 }
 
 func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.T) {
@@ -165,10 +147,11 @@ func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testin
 		t.Fatal(err)
 	}
 	brokenPath := filepath.Join(t.TempDir(), "unreadable recent")
-	if err := os.MkdirAll(filepath.Join(brokenPath, ".loom"), 0o755); err != nil {
+	if err := os.MkdirAll(brokenPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(brokenPath, ".loom", "db.sqlite"), []byte("broken database"), 0o600); err != nil {
+	metadataPath := filepath.Join(brokenPath, ".loom")
+	if err := os.Symlink(metadataPath, metadataPath); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := repoconfig.Load()
@@ -180,7 +163,7 @@ func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testin
 	}
 
 	desktop := NewDesktop(nil)
-	if len(desktop.recent) != 1 || desktop.recent[0].Path != validPath || desktop.errorText == "" {
+	if len(desktop.recent) != 1 || desktop.recent[0].Path != validPath || !strings.Contains(desktop.errorText, "repository metadata") {
 		t.Fatalf("partial recent state = %#v, error=%q", desktop.recent, desktop.errorText)
 	}
 	tester := ui.NewTester(desktop.View, 900, 640)
