@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -385,6 +386,19 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 		return fmt.Errorf("native shutdown barrier ended with status %s", outcome.Status)
 	}
 	return nil
+}
+
+// RunApp runs the native event loop, then waits until all accepted repository
+// work reaches a terminal outcome. It deliberately has no shutdown deadline:
+// returning early could interrupt a filesystem/database mutation. The wait
+// starts only after the UI loop returns, so it does not block UI dispatch.
+func (d *Desktop) RunApp(run func() error) error {
+	if run == nil {
+		return fmt.Errorf("native desktop app runner is required")
+	}
+	appErr := run()
+	d.Close()
+	return errors.Join(appErr, d.WaitForShutdown(context.Background()))
 }
 
 func (d *Desktop) setError(err error) {

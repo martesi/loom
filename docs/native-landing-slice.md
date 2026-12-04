@@ -100,6 +100,7 @@ is dropped. The navigation payload remains in Desktop state until a current
 generation applies it; no unique mutation command is connected to this preview.
 The command owner drains accepted navigation and the close barrier to terminal
 outcomes, not UI callbacks. The native dev launcher waits after the MyGo event
-loop exits. If the bounded wait times out or the barrier ends in error or
-unknown state, the launcher exits with an error and reports that accepted work
-may still be in progress; it does not claim the repository mutation completed.
+loop exits and does not force an exit deadline. A failed or unknown barrier is
+reported only after the accepted operation reaches a terminal outcome. This
+does not protect against external termination (such as SIGKILL) or power loss,
+and does not claim cross-process recovery safety.
