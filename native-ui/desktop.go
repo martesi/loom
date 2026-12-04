@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -26,27 +27,28 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
-	repositories  *repoapp.Application
-	dispatcher    uiDispatcher
-	owner         *repositoryCommandOwner
-	recent        []repoapp.Repository
-	recentWarning string
-	workspace     *WorkspaceData
-	page          workspacePage
-	selectedID    int64
-	errorText     string
-	loading       bool
-	closed        bool
-	generation    uint64
-	cancel        context.CancelFunc
-	activeID      uint64
-	commandState  map[uint64]desktopCommandState
-	shutdownDone  <-chan struct{}
-	stateMu       sync.Mutex
-	operationMu   sync.Mutex
-	noticeMu      sync.Mutex
-	noticeQueued  bool
-	pendingNotice func()
+	repositories     *repoapp.Application
+	dispatcher       uiDispatcher
+	owner            *repositoryCommandOwner
+	recent           []repoapp.Repository
+	recentWarning    string
+	workspace        *WorkspaceData
+	page             workspacePage
+	selectedID       int64
+	errorText        string
+	loading          bool
+	closed           bool
+	generation       uint64
+	cancel           context.CancelFunc
+	activeID         uint64
+	shutdownActiveID uint64
+	commandState     map[uint64]desktopCommandState
+	shutdownDone     <-chan struct{}
+	stateMu          sync.Mutex
+	operationMu      sync.Mutex
+	noticeMu         sync.Mutex
+	noticeQueued     bool
+	pendingNotice    func()
 }
 
 type desktopCommandState struct {
@@ -348,6 +350,7 @@ func (d *Desktop) Close() {
 		d.cancel()
 		d.cancel = nil
 	}
+	d.shutdownActiveID = d.activeID
 	d.activeID = 0
 	if d.owner != nil {
 		d.shutdownDone = d.owner.Shutdown("native-window")
@@ -356,13 +359,14 @@ func (d *Desktop) Close() {
 }
 
 // WaitForShutdown waits for accepted repository operations and the close
-// barrier to reach terminal outcomes. Call it after the app event loop exits.
+// barrier to reach terminal outcomes. It returns failures from active work
+// that could not be published after close. Call it after the app event loop.
 func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("native desktop shutdown wait requires a context")
 	}
 	d.stateMu.Lock()
-	owner, done := d.owner, d.shutdownDone
+	owner, done, activeID := d.owner, d.shutdownDone, d.shutdownActiveID
 	d.stateMu.Unlock()
 	if owner == nil {
 		return nil
@@ -379,13 +383,22 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("native command owner drained without a shutdown outcome")
 	}
+	var shutdownErrors []error
 	if outcome.Status != commandSucceeded {
 		if outcome.Err != nil {
-			return fmt.Errorf("native shutdown barrier ended with status %s: %w", outcome.Status, outcome.Err)
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native shutdown barrier ended with status %s: %w", outcome.Status, outcome.Err))
+		} else {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native shutdown barrier ended with status %s", outcome.Status))
 		}
-		return fmt.Errorf("native shutdown barrier ended with status %s", outcome.Status)
 	}
-	return nil
+	for _, operation := range owner.shutdownFailures(activeID) {
+		if operation.Err != nil {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("accepted repository command %d ended with status %s during shutdown: %w", operation.ID, operation.Status, operation.Err))
+		} else {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("accepted repository command %d ended with status %s during shutdown", operation.ID, operation.Status))
+		}
+	}
+	return errors.Join(shutdownErrors...)
 }
 
 // RunApp runs the native event loop, then waits until all accepted repository
@@ -396,9 +409,30 @@ func (d *Desktop) RunApp(run func() error) error {
 	if run == nil {
 		return fmt.Errorf("native desktop app runner is required")
 	}
-	appErr := run()
-	d.Close()
-	return errors.Join(appErr, d.WaitForShutdown(context.Background()))
+	return d.runApp(run, 0, nil)
+}
+
+func (d *Desktop) runApp(run func() error, waitLimit time.Duration, onWaitLimit func()) (err error) {
+	defer func() {
+		d.Close()
+		ctx := context.Background()
+		cancel := func() {}
+		if waitLimit > 0 {
+			ctx, cancel = context.WithTimeout(ctx, waitLimit)
+		}
+		shutdownErr := d.WaitForShutdown(ctx)
+		cancel()
+		if errors.Is(shutdownErr, context.DeadlineExceeded) {
+			if onWaitLimit != nil {
+				onWaitLimit()
+			}
+			// A test deadline, or a future bounded status wait, is not permission
+			// to exit while accepted work can still be mutating repository state.
+			shutdownErr = d.WaitForShutdown(context.Background())
+		}
+		err = errors.Join(err, shutdownErr)
+	}()
+	return run()
 }
 
 func (d *Desktop) setError(err error) {

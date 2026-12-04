@@ -101,6 +101,8 @@ generation applies it; no unique mutation command is connected to this preview.
 The command owner drains accepted navigation and the close barrier to terminal
 outcomes, not UI callbacks. The native dev launcher waits after the MyGo event
 loop exits and does not force an exit deadline. A failed or unknown barrier is
-reported only after the accepted operation reaches a terminal outcome. This
+reported only after accepted work reaches a terminal outcome. Failures from
+active operations are returned even if UI notification was not delivered. The
+same drain runs during panic unwinding, then the original panic continues. This
 does not protect against external termination (such as SIGKILL) or power loss,
 and does not claim cross-process recovery safety.

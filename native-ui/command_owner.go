@@ -2,7 +2,9 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sort"
 	"sync"
 
 	"loom/internal/service"
@@ -100,24 +102,25 @@ type ownedCommand struct {
 // executor receives no cancellation signal after a command starts: a caller
 // can cancel queued work, but cannot imply that an in-flight mutation stopped.
 type repositoryCommandOwner struct {
-	mu           sync.Mutex
-	queue        []*ownedCommand
-	byID         map[uint64]*ownedCommand
-	outcomes     map[uint64]commandOutcome
-	history      []uint64
-	dependents   map[uint64]int
-	nextID       uint64
-	shutdownID   uint64
-	closed       bool
-	done         chan struct{}
-	wake         chan struct{}
-	execute      commandExecution
-	dispatch     commandDispatch
-	onOutcome    func(commandOutcome)
-	notifyMu     sync.Mutex
-	notices      []commandOutcome
-	notifyWake   chan struct{}
-	notifyClosed bool
+	mu              sync.Mutex
+	queue           []*ownedCommand
+	byID            map[uint64]*ownedCommand
+	outcomes        map[uint64]commandOutcome
+	history         []uint64
+	dependents      map[uint64]int
+	nextID          uint64
+	shutdownID      uint64
+	shutdownRunning []uint64
+	closed          bool
+	done            chan struct{}
+	wake            chan struct{}
+	execute         commandExecution
+	dispatch        commandDispatch
+	onOutcome       func(commandOutcome)
+	notifyMu        sync.Mutex
+	notices         []commandOutcome
+	notifyWake      chan struct{}
+	notifyClosed    bool
 }
 
 func newRepositoryCommandOwner(execute commandExecution, dispatch commandDispatch, onOutcome func(commandOutcome)) *repositoryCommandOwner {
@@ -211,6 +214,12 @@ func (o *repositoryCommandOwner) Shutdown(session string) <-chan struct{} {
 	o.mu.Lock()
 	if !o.closed {
 		o.closed = true
+		for id, item := range o.byID {
+			if item.status == commandRunning && item.command.kind != closeCommand {
+				o.shutdownRunning = append(o.shutdownRunning, id)
+			}
+		}
+		sort.Slice(o.shutdownRunning, func(i, j int) bool { return o.shutdownRunning[i] < o.shutdownRunning[j] })
 		o.nextID++
 		item := &ownedCommand{id: o.nextID, command: repositoryCommand{kind: closeCommand, session: session}, status: commandQueued, done: make(chan struct{})}
 		o.shutdownID = item.id
@@ -231,6 +240,35 @@ func (o *repositoryCommandOwner) shutdownOutcome() (commandOutcome, bool) {
 	}
 	outcome, ok := o.outcomes[o.shutdownID]
 	return outcome, ok
+}
+
+func (o *repositoryCommandOwner) shutdownFailures(activeID uint64) []commandOutcome {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	ids := append([]uint64(nil), o.shutdownRunning...)
+	running := make(map[uint64]struct{}, len(ids))
+	for _, id := range ids {
+		running[id] = struct{}{}
+	}
+	if activeID != 0 && activeID != o.shutdownID {
+		ids = append(ids, activeID)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	failures := make([]commandOutcome, 0, len(ids))
+	var previous uint64
+	for _, id := range ids {
+		if id == previous {
+			continue
+		}
+		previous = id
+		outcome, ok := o.outcomes[id]
+		_, wasRunningAtShutdown := running[id]
+		if !ok || (outcome.Status != commandFailed && outcome.Status != commandUnknown) || (errors.Is(outcome.Err, context.Canceled) && !wasRunningAtShutdown) {
+			continue
+		}
+		failures = append(failures, outcome)
+	}
+	return failures
 }
 
 func (o *repositoryCommandOwner) Outcome(id uint64) (commandOutcome, bool) {
