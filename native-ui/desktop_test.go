@@ -41,6 +41,22 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 		return workspaceFixture("stale"), nil, nil
 	})
 	<-started
+	desktop.stateMu.Lock()
+	oldID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if oldID == 0 {
+		t.Fatal("initial workspace load did not start")
+	}
+	close(release)
+	awaitCommand(t, desktop.owner, oldID)
+	queuedUpdate := awaitUpdate(t, dispatcher)
+	desktop.noticeMu.Lock()
+	oldCompletion := desktop.pendingNotice
+	desktop.noticeMu.Unlock()
+	if oldCompletion == nil {
+		t.Fatal("initial workspace completion was not queued for the UI")
+	}
+
 	desktop.backToRecent()
 	desktop.stateMu.Lock()
 	backID := desktop.activeID
@@ -48,8 +64,16 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	if backID == 0 {
 		t.Fatal("Back did not start its recent-list refresh")
 	}
-	close(release)
+	// Keep the refresh notification queued. Deliver the captured stale
+	// completion directly while the Back state is still active.
+	desktop.errorText = "refresh error marker"
+	oldCompletion()
+	if desktop.workspace != nil || !desktop.loading || desktop.errorText != "refresh error marker" {
+		t.Fatalf("stale completion changed Back state: workspace=%#v loading=%v error=%q", desktop.workspace, desktop.loading, desktop.errorText)
+	}
+
 	awaitCommand(t, desktop.owner, backID)
+	queuedUpdate()
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
 	}
