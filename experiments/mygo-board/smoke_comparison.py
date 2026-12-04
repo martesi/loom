@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+from camera_validation import assert_camera_bits
+
 directory = pathlib.Path(sys.argv[1])
 log = directory / "app.log"
 path_start = (700, 400)
@@ -112,13 +114,6 @@ if camera_bit(float32(36.0001)) == camera_bit(36.0):
 def assert_camera(actual, expected, label):
     if not camera_matches(actual, expected):
         raise AssertionError(f"{label} camera mismatch: got {actual!r}, want {expected!r}")
-
-
-def assert_camera_bits(actual, expected, label):
-    actual = tuple(actual)
-    expected = tuple(expected)
-    if actual != expected:
-        raise AssertionError(f"{label} camera bits mismatch: got {actual!r}, want {expected!r}")
 
 
 window = wait_for(
