@@ -102,11 +102,11 @@ func TestWorkspaceToolbarRepositoryMenuBoundsEntriesAndOffersRecentRoute(t *test
 	if visible != repositoryMenuLimit {
 		t.Fatalf("rendered %d repository choices, want bounded %d", visible, repositoryMenuLimit)
 	}
-	if _, ok := tester.Access(repositoryMenuRecentLabel); !ok {
+	if _, ok := tester.Access("Open all recent repositories…"); !ok {
 		t.Fatal("truncated repository menu does not offer a route to Recent")
 	}
 	tester.Key(0, ui.KeyEnd)
-	if !tester.Focused(repositoryMenuRecentLabel) {
+	if !tester.Focused("Open all recent repositories…") {
 		t.Fatal("keyboard could not reach the full Recent route after truncation")
 	}
 	tester.Key(0, ui.KeyEnter)
@@ -149,7 +149,7 @@ func TestRepositoryMenuChoiceScanStopsAtBoundAndOffersRecentRoute(t *testing.T) 
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open overflow-only repository menu: %v", err)
 	}
-	if _, ok := tester.Access(repositoryMenuRecentLabel); !ok {
+	if _, ok := tester.Access("Open all recent repositories…"); !ok {
 		t.Fatal("overflow-only menu does not expose Recent route")
 	}
 	tester.Key(0, ui.KeyEnd)
