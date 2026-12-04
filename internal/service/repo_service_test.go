@@ -140,12 +140,10 @@ func TestListRecentReposMapsOpenClosedAndMissingEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := repoconfig.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Recent = []repoconfig.RecentRepo{{Path: openPath}, {Path: closedPath}, {Path: missingPath}}
-	if err := cfg.Save(); err != nil {
+	if err := repoconfig.Update(func(cfg *repoconfig.Config) error {
+		cfg.Recent = []repoconfig.RecentRepo{{Path: openPath}, {Path: closedPath}, {Path: missingPath}}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	setRepoServiceAdapters(t, func(path string) (focusableWindow, bool) { return nil, path == openPath }, nil, nil)
