@@ -90,7 +90,7 @@ def camera_bits(line):
     match = re.search(r"camera_bits=\(([0-9a-f]{8}),([0-9a-f]{8}),([0-9a-f]{8})\)", line)
     if not match:
         raise AssertionError(f"missing exact camera bits: {line}")
-    return tuple(int(value, 16) for value in match.groups())
+    return match.groups()
 
 
 def float32_from_bits(bits):
