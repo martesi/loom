@@ -189,8 +189,8 @@ func TestLoadWorkspaceRunsRepositoryMaintenanceWithoutPlacingAssets(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasRecentRepository(t, repoPath) {
-		t.Fatalf("opening repository did not update recents for %s", repoPath)
+	if !hasRecentRepository(t, opened.Path) {
+		t.Fatalf("opening repository did not update recents for %s", opened.Path)
 	}
 	loaded, err := LoadWorkspace(*opened)
 	if err != nil {
@@ -283,7 +283,11 @@ func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.
 func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testing.T) {
 	isolateConfigDir(t)
 	validPath := filepath.Join(t.TempDir(), "accessible recent")
-	if _, err := repoapp.New(nil).Open(validPath); err != nil {
+	if err := os.MkdirAll(validPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	validRepository, err := repoapp.New(nil).Open(validPath)
+	if err != nil {
 		t.Fatal(err)
 	}
 	brokenPath := filepath.Join(t.TempDir(), "unreadable recent")
@@ -303,7 +307,7 @@ func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testin
 	}
 
 	desktop := NewDesktop(nil)
-	if len(desktop.recent) != 1 || desktop.recent[0].Path != validPath || !strings.Contains(desktop.errorText, "repository metadata") {
+	if len(desktop.recent) != 1 || desktop.recent[0].Path != validRepository.Path || !strings.Contains(desktop.errorText, "repository metadata") {
 		t.Fatalf("partial recent state = %#v, error=%q", desktop.recent, desktop.errorText)
 	}
 	tester := ui.NewTester(desktop.View, 900, 640)
