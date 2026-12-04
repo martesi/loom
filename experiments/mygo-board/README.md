@@ -34,7 +34,7 @@ has 458 directed links. The fixture does not read Loom repositories.
 | Rearrange and geometry persistence/reopen | **Gap** | Cards cannot be rearranged. Only the shared camera is persisted in the experiment sidecar; node geometry is not written. |
 | Loom thumbnail / preview lookup and fallback tiers | **Gap** | Acceptance not implemented: resolve a generated fixture through Loom's actual preview/thumbnail service, exercise decode failure and tier fallback/retry, and compare resulting geometry. Current PNGs are synthetic local files. |
 | Controls, native smoke, IME/dialog/window behavior | **Gap / partial** | Native smoke is available below. There is no complete toolbar/control parity, IME, dialogs, native window behavior, accessibility review, or native pinch proof. |
-| Visual parity and performance | **Bounded comparison input / metrics added** | `stage` accepts only an explicitly ordered list of sanitized local thumbnails plus a bounded node/edge scene. `smoke_comparison.py` repeats a fixed five-pan gesture and records frame-gap p95/max, gaps above 34 ms, requested pointer displacement, observed camera-transform displacement, and MyGo's backend acceleration report. This is not a Loom frame benchmark or visual-parity claim. |
+| Visual parity and performance | **Bounded comparison input / callback metrics added** | `stage` accepts only an explicitly ordered list of sanitized local thumbnails plus a bounded node/edge scene. `smoke_comparison.py` waits for draw-callback warm-up, restores the starting camera between runs, and reports callback-gap p95/max, gaps above 34 ms, requested pointer displacement, observed camera-transform displacement, and MyGo's backend acceleration report. Callback entry is not proof of presentation. This is not a Loom frame benchmark or visual-parity claim. |
 
 ## Bounded local snapshot contract
 
@@ -64,9 +64,14 @@ The on-disk `manifest.json` schema is exactly:
 The manifest contains no original metadata. Relationship endpoints are
 zero-based indexes into `nodes`; direction is preserved. The loader rejects
 unknown JSON keys, invalid indexes, self-edges, duplicate directed edges,
-unexpected files, and non-numbered image names. It rejects symlinks in every
-path component and requires the staging destination to be a new absolute clean
-path.
+unexpected files, and non-numbered image names. On Linux, path components are
+opened relative to directory file descriptors with `O_NOFOLLOW`; reads and
+writes stay anchored to those descriptors rather than re-resolving checked
+path strings. Staging requires an absolute clean destination in a parent
+directory owned by the current user and not group/world writable. It creates a
+new mode-0700 directory, writes mode-0600 files, and removes incomplete output
+through the opened parent descriptor without following symlinks. Staging is
+disabled on non-Linux systems.
 
 Limits are enforced by both the stager and loader:
 
@@ -99,7 +104,9 @@ nix develop --offline --command bash -lc \
   --image /absolute/local/thumb-2.png
 ```
 
-The `--output` parent must already exist and the destination must not exist.
+The `--output` parent must already exist, be owned by the current user, and not
+be group/world writable. The destination must not exist. Use a private directory
+for the parent; `/tmp` itself is not accepted.
 Add one `--image` for every node. Do not put source paths, original filenames,
 IDs, prompts, or other metadata in `scene.json`. The tool strips image metadata
 and writes mode-0600 numbered PNGs and a mode-0600 manifest in a mode-0700
@@ -124,19 +131,34 @@ MYGO_COMPARISON_SMOKE=1 MYGO_SNAPSHOT_DIR=/absolute/path/to/mygo-snapshot \
   'bash experiments/mygo-board/smoke.sh'
 ```
 
-The runner retains its screenshot, app log, and
-metrics in the printed artifact directory, then removes its built binary,
-temporary camera sidecar, and private temporary root. The supplied snapshot is
+The runner retains its runner log, app log, and metrics in the printed artifact directory,
+then removes its built binary, temporary camera sidecar, generated synthetic
+snapshot, and isolated fixture root. It does not capture a screenshot by
+default. Set `MYGO_CAPTURE_SCREENSHOT=1` only when all input is sanitized; the
+runner warns before capture and writes the file with mode 0600. Keep any such
+image local and delete it when it is no longer needed. The supplied snapshot is
 read-only from the experiment and is not copied into the artifact directory.
 
 Pan metrics separate the requested pointer delta from the observed change in
-MyGo's camera transform. The transform delta is measured from retained state;
-it is not image-based pixel-motion analysis. `MYGO_GPU=0` is recorded as the
-requested renderer setting. `Painter.Accelerated()` is recorded separately as
-the backend report; it does not identify a GPU or prove hardware acceleration.
-Frame intervals are measured between MyGo draw callbacks during the drag, not
-from Loom's React/browser frame pipeline. The five-repeat native result is a
-prototype observation, not a matched Loom performance benchmark.
+MyGo's camera transform. They wait for the initial draw callback, then include
+one warm-up pan and its inverse, followed by five
+measured pans with an inverse restore after each. Each measured pan must start
+at the same snapshot camera. The pointer path uses 16 real X11 motion steps
+over 32×16 px, 20 ms apart. A run is invalid when fewer than two draw callbacks
+occur; invalid runs have null gap statistics and fail the smoke. The first and
+last gesture boundary gaps are included in callback-gap p95/max and the >34 ms
+count. These samples mark entry to MyGo's painter draw callback. They are not
+presented-frame timestamps, image-based motion, or Loom's React/browser frame
+pipeline. `MYGO_GPU=0` is the requested renderer setting. `Painter.Accelerated()`
+is recorded separately; it does not identify a GPU or prove hardware
+acceleration. The warm native result is a prototype observation, not a matched
+Loom performance benchmark.
+
+The manifest rectangles describe card bounds. MyGo draws thumbnails inside an
+inset image rectangle (5 world units at the top/left, 10 units less width, and
+27 units less height) and uses `ui.Cover`. Loom's thumbnail sizing/crop is not
+matched by this prototype, so the content pixels and crops are not a visual
+parity assertion.
 
 Known comparison gaps remain: MyGo draws straight relationships while Loom
 uses React Flow edges; card styling, typography, hover metadata, labels, and
@@ -174,8 +196,8 @@ The final command opens the native Linux desktop app with a local fixture; it
 does not compile to WASM. Linux MyGo needs GTK3, which the repository's default
 Nix shell does not provide. The captured click/mode-toggle/Fit/reset/drag smoke
 sequence builds the current source in a fresh directory, prints the binary hash
-and Go build information, asserts state from opt-in input traces, and captures
-a screenshot. Run it with:
+and Go build information, and asserts state from opt-in input traces. Screenshot
+capture is disabled unless `MYGO_CAPTURE_SCREENSHOT=1` is set. Run it with:
 
 ```sh
 nix shell nixpkgs#gtk3 --command bash -lc 'gtk3=$(dirname "$(dirname "$(readlink -f "$(command -v gtk-launch)")")"); export LD_LIBRARY_PATH="$gtk3/lib:${LD_LIBRARY_PATH:-}"; nix develop .#e2e --command bash -lc "bash experiments/mygo-board/smoke.sh"'
@@ -188,7 +210,8 @@ GPU acceleration, Windows behavior, native accessibility, or IME.
 The tracked `evidence/initial.png` and `evidence/after-input.png` are historical
 captures from an earlier prototype. They show the old `F` Fit shortcut and are
 not evidence of the current Shift+1 behavior. The smoke run prints the location
-of its current screenshot and trace. It removes its freshly built binary and
+of its app log and trace. If explicitly enabled, it prints the screenshot path.
+It removes its freshly built binary and
 isolated fixture root on normal exit, test failure, timeout, or catchable signal.
 `SIGKILL`, power loss, or abrupt worker teardown cannot run shell cleanup; those
 events can leave the isolated fixture root under the printed smoke artifact

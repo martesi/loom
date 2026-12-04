@@ -1,6 +1,7 @@
 """Drive the experiment on the owned Xvfb display and assert traced state."""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -78,4 +79,10 @@ anchor = ((300 - camera[0]) / camera[2], (300 - camera[1]) / camera[2])
 state = action("Ctrl-wheel zoom keeps anchor", ["keydown", "Control_L", "mousemove", "--window", window, "300", "300", "click", "4", "keyup", "Control_L"], lambda s: s["Zoom"] != camera[2] and abs((300 - s["X"]) / s["Zoom"] - anchor[0]) < .01 and abs((300 - s["Y"]) / s["Zoom"] - anchor[1]) < .01)
 action("Shift+1 fits", ["key", "shift+1"], lambda s: s["Zoom"] != state["Zoom"])
 action("Ctrl+0 resets zoom", ["key", "ctrl+0"], lambda s: s["Zoom"] == 1)
-command("import", "-window", window, str(directory / "after.png"))
+if os.environ.get("MYGO_CAPTURE_SCREENSHOT") == "1":
+    print("WARNING: screenshot capture may include board pixels; use sanitized inputs only and keep the file local.", flush=True)
+    screenshot = directory / "after.png"
+    command("import", "-window", window, str(screenshot))
+    screenshot.chmod(0o600)
+else:
+    print("Screenshot capture disabled (set MYGO_CAPTURE_SCREENSHOT=1 only for sanitized input).", flush=True)

@@ -183,7 +183,7 @@ func TestSnapshotRejectsUnsafeAndOutOfBoundsInputs(t *testing.T) {
 		t.Fatalf("symlink source error=%v", err)
 	}
 	traversal := root + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "outside"
-	if _, err := cleanNewDirectory(traversal); err == nil {
+	if _, err := createSnapshotDirectory(traversal); err == nil {
 		t.Fatal("output traversal path was accepted")
 	}
 }

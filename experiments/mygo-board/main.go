@@ -60,6 +60,7 @@ type board struct {
 	backendLogged       bool
 	rendererAccelerated bool
 	viewportLogged      bool
+	comparisonReady     bool
 	gesture             gestureMetrics
 }
 
@@ -347,7 +348,8 @@ func (b *board) view(c *ui.Context) {
 			log.Printf("renderer accelerated=%t", b.rendererAccelerated)
 			b.backendLogged = true
 		}
-		b.gesture.frame(time.Now())
+		drawAt := time.Now()
+		b.gesture.drawCallback(drawAt)
 		if !b.deferLayout {
 			b.resize(r.W, r.H)
 		}
@@ -394,6 +396,10 @@ func (b *board) view(c *ui.Context) {
 		p.Text(16, 24, "MyGo v0.10.0 · "+mode+" (V) · "+itoa(len(b.selected))+" selected · "+itoa(len(b.edges))+" links · Ctrl-drag · D/S link · R reverse · Shift+1 fit · Ctrl+0 reset · Ctrl+Z undo", 13, ui.RGB(220, 225, 235))
 		if b.message != "" {
 			p.Text(16, 44, b.message, 12, ui.RGB(255, 193, 107))
+		}
+		if b.measurePan && b.snapshot != nil && !b.comparisonReady {
+			log.Printf("MYGO_COMPARISON_READY initial_draw_callback camera=(%.3f,%.3f,%.3f)", b.x, b.y, b.zoom)
+			b.comparisonReady = true
 		}
 	})
 }

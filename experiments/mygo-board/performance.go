@@ -8,15 +8,15 @@ import (
 	"time"
 )
 
-const slowFrameThreshold = 34 * time.Millisecond
+const slowCallbackGapThreshold = 34 * time.Millisecond
 
 type gestureMetrics struct {
 	active       bool
 	started      time.Time
-	lastFrame    time.Time
-	frameGaps    []float64
-	frameCount   int
-	slowFrames   int
+	firstDraw    time.Time
+	lastDraw     time.Time
+	drawGaps     []float64
+	drawCount    int
 	requestedX   float64
 	requestedY   float64
 	startCameraX float32
@@ -24,17 +24,25 @@ type gestureMetrics struct {
 }
 
 type panMeasurement struct {
-	Frames              int     `json:"frames"`
-	FrameGapP95MS       float64 `json:"frame_gap_p95_ms"`
-	FrameGapMaxMS       float64 `json:"frame_gap_max_ms"`
-	FrameGapsOver34MS   int     `json:"frame_gaps_over_34ms"`
-	RequestedDX         float64 `json:"requested_dx_px"`
-	RequestedDY         float64 `json:"requested_dy_px"`
-	ObservedCameraDX    float64 `json:"observed_camera_dx_px"`
-	ObservedCameraDY    float64 `json:"observed_camera_dy_px"`
-	DurationMS          float64 `json:"duration_ms"`
-	RendererRequest     string  `json:"renderer_request"`
-	RendererAccelerated bool    `json:"painter_accelerated"`
+	Valid                  bool     `json:"valid"`
+	InvalidReason          string   `json:"invalid_reason,omitempty"`
+	SampleSource           string   `json:"sample_source"`
+	DrawCallbacks          int      `json:"draw_callbacks"`
+	GapSamples             int      `json:"callback_gap_samples"`
+	CallbackGapP95MS       *float64 `json:"callback_gap_p95_ms"`
+	CallbackGapMaxMS       *float64 `json:"callback_gap_max_ms"`
+	CallbackGapsOver34MS   int      `json:"callback_gaps_over_34ms"`
+	StartToFirstDrawMS     *float64 `json:"gesture_start_to_first_draw_ms"`
+	LastDrawToGestureEndMS *float64 `json:"last_draw_to_gesture_end_ms"`
+	RequestedDX            float64  `json:"requested_dx_px"`
+	RequestedDY            float64  `json:"requested_dy_px"`
+	StartCameraX           float64  `json:"start_camera_x"`
+	StartCameraY           float64  `json:"start_camera_y"`
+	ObservedCameraDX       float64  `json:"observed_camera_dx_px"`
+	ObservedCameraDY       float64  `json:"observed_camera_dy_px"`
+	DurationMS             float64  `json:"duration_ms"`
+	RendererRequest        string   `json:"renderer_request"`
+	PainterAccelerated     bool     `json:"painter_accelerated"`
 }
 
 func (g *gestureMetrics) begin(cameraX, cameraY float32, now time.Time) {
@@ -54,45 +62,64 @@ func (g *gestureMetrics) requested(dx, dy float32) {
 	g.requestedY += float64(dy)
 }
 
-func (g *gestureMetrics) frame(now time.Time) {
+// drawCallback records entry to MyGo's painter draw callback, not presentation.
+func (g *gestureMetrics) drawCallback(now time.Time) {
 	if !g.active {
 		return
 	}
-	g.frameCount++
-	if !g.lastFrame.IsZero() {
-		gap := now.Sub(g.lastFrame)
-		g.frameGaps = append(g.frameGaps, float64(gap)/float64(time.Millisecond))
-		if gap > slowFrameThreshold {
-			g.slowFrames++
-		}
+	g.drawCount++
+	if g.firstDraw.IsZero() {
+		g.firstDraw = now
 	}
-	g.lastFrame = now
+	if !g.lastDraw.IsZero() {
+		g.drawGaps = append(g.drawGaps, float64(now.Sub(g.lastDraw))/float64(time.Millisecond))
+	}
+	g.lastDraw = now
 }
 
 func (g *gestureMetrics) finish(cameraX, cameraY float32, rendererRequest string, accelerated bool, now time.Time) panMeasurement {
-	gaps := slices.Clone(g.frameGaps)
-	slices.Sort(gaps)
-	var p95, maximum float64
-	if len(gaps) > 0 {
-		p95 = gaps[int(math.Ceil(float64(len(gaps))*0.95))-1]
-		maximum = gaps[len(gaps)-1]
-	}
 	measurement := panMeasurement{
-		Frames:              g.frameCount,
-		FrameGapP95MS:       p95,
-		FrameGapMaxMS:       maximum,
-		FrameGapsOver34MS:   g.slowFrames,
-		RequestedDX:         g.requestedX,
-		RequestedDY:         g.requestedY,
-		ObservedCameraDX:    float64(cameraX - g.startCameraX),
-		ObservedCameraDY:    float64(cameraY - g.startCameraY),
-		DurationMS:          float64(now.Sub(g.started)) / float64(time.Millisecond),
-		RendererRequest:     rendererRequest,
-		RendererAccelerated: accelerated,
+		Valid:              g.drawCount >= 2,
+		SampleSource:       "mygo_painter_draw_callback_entry_not_presented_frames",
+		DrawCallbacks:      g.drawCount,
+		RequestedDX:        g.requestedX,
+		RequestedDY:        g.requestedY,
+		StartCameraX:       float64(g.startCameraX),
+		StartCameraY:       float64(g.startCameraY),
+		ObservedCameraDX:   float64(cameraX - g.startCameraX),
+		ObservedCameraDY:   float64(cameraY - g.startCameraY),
+		DurationMS:         float64(now.Sub(g.started)) / float64(time.Millisecond),
+		RendererRequest:    rendererRequest,
+		PainterAccelerated: accelerated,
+	}
+	if g.drawCount < 2 {
+		measurement.InvalidReason = "fewer_than_two_draw_callbacks"
+	} else {
+		startGap := float64(g.firstDraw.Sub(g.started)) / float64(time.Millisecond)
+		endGap := float64(now.Sub(g.lastDraw)) / float64(time.Millisecond)
+		measurement.StartToFirstDrawMS = floatPointer(startGap)
+		measurement.LastDrawToGestureEndMS = floatPointer(endGap)
+		gaps := make([]float64, 0, len(g.drawGaps)+2)
+		gaps = append(gaps, startGap)
+		gaps = append(gaps, g.drawGaps...)
+		gaps = append(gaps, endGap)
+		slices.Sort(gaps)
+		measurement.GapSamples = len(gaps)
+		p95 := gaps[int(math.Ceil(float64(len(gaps))*0.95))-1]
+		maximum := gaps[len(gaps)-1]
+		measurement.CallbackGapP95MS = floatPointer(p95)
+		measurement.CallbackGapMaxMS = floatPointer(maximum)
+		for _, gap := range gaps {
+			if gap > float64(slowCallbackGapThreshold)/float64(time.Millisecond) {
+				measurement.CallbackGapsOver34MS++
+			}
+		}
 	}
 	*g = gestureMetrics{}
 	return measurement
 }
+
+func floatPointer(value float64) *float64 { return &value }
 
 func reportPanMeasurement(measurement panMeasurement) {
 	data, err := json.Marshal(measurement)

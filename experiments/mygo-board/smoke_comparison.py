@@ -1,6 +1,7 @@
-"""Repeat a fixed pan path and report per-gesture paint/input measurements."""
+"""Run a warmed, repeatable pan path and report callback-entry gaps."""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -8,14 +9,18 @@ import time
 
 directory = pathlib.Path(sys.argv[1])
 log = directory / "app.log"
+path_start = (700, 400)
+path_end = (732, 416)
+step_count = 16
+step_delay_seconds = 0.02
 
 
 def command(*args):
-    return subprocess.run(args, check=True, text=True, capture_output=True).stdout.strip()
+    return subprocess.run(args, check=True, text=True, capture_output=True, timeout=3).stdout.strip()
 
 
 def wait_for(description, predicate):
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
         value = predicate()
         if value:
@@ -28,6 +33,47 @@ def records(prefix):
     if not log.exists():
         return []
     return [line.split(prefix, 1)[1] for line in log.read_text().splitlines() if prefix in line]
+
+
+def run_drag(start, end):
+    print(f"DRAG {start} -> {end}", flush=True)
+    previous = len(records("MYGO_PAN_METRICS "))
+    # --sync waits forever when the pointer already sits at this coordinate.
+    command("xdotool", "mousemove", "--window", window, str(start[0]), str(start[1]))
+    time.sleep(0.08)
+    command("xdotool", "mousedown", "2")
+    for step in range(1, step_count + 1):
+        x = round(start[0] + (end[0] - start[0]) * step / step_count)
+        y = round(start[1] + (end[1] - start[1]) * step / step_count)
+        command("xdotool", "mousemove", "--sync", "--window", window, str(x), str(y))
+        time.sleep(step_delay_seconds)
+    command("xdotool", "mouseup", "2")
+    raw = wait_for(
+        "pan measurement",
+        lambda: records("MYGO_PAN_METRICS ")[previous]
+        if len(records("MYGO_PAN_METRICS ")) > previous
+        else None,
+    )
+    return json.loads(raw)
+
+
+def assert_valid(measured, label):
+    if not measured["valid"]:
+        raise AssertionError(f"{label} has invalid callback samples: {measured}")
+    if measured["draw_callbacks"] < 2 or measured["callback_gap_samples"] < 3:
+        raise AssertionError(f"{label} has too few draw callback samples: {measured}")
+    if measured["callback_gap_p95_ms"] is None or measured["callback_gap_max_ms"] is None:
+        raise AssertionError(f"{label} lacks callback-gap statistics: {measured}")
+    if measured["sample_source"] != "mygo_painter_draw_callback_entry_not_presented_frames":
+        raise AssertionError(f"{label} has unexpected sample source: {measured}")
+
+
+def assert_displacement(measured, dx, dy, label):
+    assert_valid(measured, label)
+    if abs(measured["requested_dx_px"] - dx) > 0.5 or abs(measured["requested_dy_px"] - dy) > 0.5:
+        raise AssertionError(f"{label} requested pointer displacement mismatch: {measured}")
+    if abs(measured["observed_camera_dx_px"] - dx) > 0.5 or abs(measured["observed_camera_dy_px"] - dy) > 0.5:
+        raise AssertionError(f"{label} observed camera displacement mismatch: {measured}")
 
 
 window = wait_for(
@@ -44,55 +90,74 @@ window = wait_for(
     ),
 )
 snapshot = wait_for("loaded staged snapshot", lambda: next(iter(records("MYGO_SNAPSHOT ")), None))
-backend = wait_for("reported native backend", lambda: "renderer accelerated=" in log.read_text())
+backend_line = wait_for(
+    "reported native backend",
+    lambda: next((line for line in log.read_text().splitlines() if "renderer accelerated=" in line), None),
+)
+ready = wait_for(
+    "warm-up readiness",
+    lambda: next((line for line in log.read_text().splitlines() if "MYGO_COMPARISON_READY " in line), None),
+)
 print(snapshot, flush=True)
-print(next(line for line in log.read_text().splitlines() if "renderer accelerated=" in line), flush=True)
+print(backend_line, flush=True)
+print(ready, flush=True)
 command("xdotool", "windowfocus", "--sync", window)
 
+camera_fields = snapshot.split("camera=(", 1)[1].split(")", 1)[0].split(",")
+initial_camera = (float(camera_fields[0]), float(camera_fields[1]))
+if "viewport=1707x924" not in snapshot or float(camera_fields[2]) != 0.05:
+    raise AssertionError(f"unexpected comparison viewport/camera: {snapshot}")
+ready_camera_fields = ready.split("camera=(", 1)[1].split(")", 1)[0].split(",")
+ready_camera = tuple(float(value) for value in ready_camera_fields[:2])
+if any(abs(actual - expected) > 0.5 for actual, expected in zip(ready_camera, initial_camera, strict=True)):
+    raise AssertionError(f"initial draw callback changed the snapshot camera: {ready}")
+
+# Warm the draw path, then reverse the warm-up gesture before collecting runs.
+warmup = run_drag(path_start, path_end)
+assert_displacement(warmup, 32, 16, "warm-up forward")
+warmup_return = run_drag(path_end, path_start)
+assert_displacement(warmup_return, -32, -16, "warm-up restore")
+if abs(warmup["start_camera_x"] - initial_camera[0]) > 0.5 or abs(warmup["start_camera_y"] - initial_camera[1]) > 0.5:
+    raise AssertionError(f"warm-up did not start at snapshot camera: {warmup}")
+if abs(warmup_return["start_camera_x"] - (initial_camera[0] + 32)) > 0.5 or abs(warmup_return["start_camera_y"] - (initial_camera[1] + 16)) > 0.5:
+    raise AssertionError(f"warm-up restore started from an unexpected camera: {warmup_return}")
+
 measurements = []
+restores = []
 for index in range(5):
-    previous = len(records("MYGO_PAN_METRICS "))
-    command("xdotool", "mousemove", "--sync", "--window", window, "700", "400")
-    time.sleep(0.12)
-    command("xdotool", "mousedown", "2")
-    time.sleep(0.12)
-    for step in range(1, 5):
-        command(
-            "xdotool",
-            "mousemove",
-            "--sync",
-            "--window",
-            window,
-            str(700 + step * 8),
-            str(400 + step * 4),
-        )
-        time.sleep(0.06)
-    command("xdotool", "mouseup", "2")
-    raw = wait_for(
-        f"pan measurement {index + 1}",
-        lambda: records("MYGO_PAN_METRICS ")[previous]
-        if len(records("MYGO_PAN_METRICS ")) > previous
-        else None,
-    )
-    measured = json.loads(raw)
-    if abs(measured["requested_dx_px"] - 32) > 0.5 or abs(measured["requested_dy_px"] - 16) > 0.5:
-        raise AssertionError(f"unexpected requested path displacement: {measured}")
-    if abs(measured["observed_camera_dx_px"] - 32) > 0.5 or abs(measured["observed_camera_dy_px"] - 16) > 0.5:
-        raise AssertionError(f"camera did not apply expected drag displacement: {measured}")
+    measured = run_drag(path_start, path_end)
+    assert_displacement(measured, 32, 16, f"warm run {index + 1}")
+    if abs(measured["start_camera_x"] - initial_camera[0]) > 0.5 or abs(measured["start_camera_y"] - initial_camera[1]) > 0.5:
+        raise AssertionError(f"warm run {index + 1} did not start at the same camera: {measured}")
     measurements.append(measured)
-    print(f"PASS repeated native pan {index + 1}: {json.dumps(measured, sort_keys=True)}", flush=True)
+    print(f"PASS same-camera warm pan {index + 1}: {json.dumps(measured, sort_keys=True)}", flush=True)
 
-if not backend:
+    restored = run_drag(path_end, path_start)
+    assert_displacement(restored, -32, -16, f"warm run {index + 1} restore")
+    if abs(restored["start_camera_x"] - (initial_camera[0] + 32)) > 0.5 or abs(restored["start_camera_y"] - (initial_camera[1] + 16)) > 0.5:
+        raise AssertionError(f"warm run {index + 1} restore started at an unexpected camera: {restored}")
+    restores.append(restored)
+
+if not backend_line or "renderer accelerated=" not in backend_line:
     raise AssertionError("missing backend diagnostic")
-viewport = wait_for(
-    "fixed viewport diagnostic",
-    lambda: next(iter(records("MYGO_SNAPSHOT ")), None),
-)
-if "viewport=1707x924" not in viewport:
-    raise AssertionError(f"native canvas viewport differs from schema: {viewport}")
 
+result = {
+    "phase": "warm_after_initial_draw_callback_readiness_and_1_reversed_warmup",
+    "measurement_source": "mygo_painter_draw_callback_entry_not_presented_frames",
+    "pointer_path_px": {"start": path_start, "end": path_end, "steps": step_count, "step_delay_ms": step_delay_seconds * 1000},
+    "warmup": {"forward": warmup, "restore": warmup_return},
+    "samples": measurements,
+    "restores": restores,
+}
 with (directory / "pan-metrics.json").open("w", encoding="utf-8") as output:
-    json.dump(measurements, output, indent=2)
+    json.dump(result, output, indent=2)
     output.write("\n")
-command("import", "-window", window, str(directory / "mygo-reference.png"))
-print(f"PASS snapshot reference screenshot: {directory / 'mygo-reference.png'}", flush=True)
+
+if os.environ.get("MYGO_CAPTURE_SCREENSHOT") == "1":
+    print("WARNING: screenshot capture may include board pixels; use sanitized inputs only and keep the file local.", flush=True)
+    screenshot = directory / "mygo-reference.png"
+    command("import", "-window", window, str(screenshot))
+    screenshot.chmod(0o600)
+    print(f"PASS opt-in snapshot screenshot: {screenshot}", flush=True)
+else:
+    print("Screenshot capture disabled (set MYGO_CAPTURE_SCREENSHOT=1 only for sanitized input).", flush=True)
