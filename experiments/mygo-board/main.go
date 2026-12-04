@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"log"
 	"math"
 	"os"
@@ -19,32 +20,37 @@ const (
 )
 
 type point struct{ x, y float32 }
+type cardGeometry struct{ x, y, w, h float32 }
 type edge struct{ from, to int }
 type board struct {
-	images        []*ui.Bitmap
-	selected      map[int]bool
-	selectedEdge  int
-	edges         []edge
-	x, y          float32
-	zoom          float32
-	width         float32
-	height        float32
-	drag          point
-	dragStart     point
-	dragging      bool
-	panning       bool
-	space         bool
-	controlHeld   bool
-	linkFrom      int
-	linking       bool
-	reverseMode   bool
-	undoEdges     [][]edge
-	message       string
-	viewMode      bool
-	pendingFit    bool
-	pendingCenter *point
-	trace         bool
-	backendLogged bool
+	images             []*ui.Bitmap
+	geometry           []cardGeometry
+	cleanup            func()
+	geometryFallbacks  int
+	thumbnailFallbacks int
+	selected           map[int]bool
+	selectedEdge       int
+	edges              []edge
+	x, y               float32
+	zoom               float32
+	width              float32
+	height             float32
+	drag               point
+	dragStart          point
+	dragging           bool
+	panning            bool
+	space              bool
+	controlHeld        bool
+	linkFrom           int
+	linking            bool
+	reverseMode        bool
+	undoEdges          [][]edge
+	message            string
+	viewMode           bool
+	pendingFit         bool
+	pendingCenter      *point
+	trace              bool
+	backendLogged      bool
 }
 
 func newBoard() *board {
@@ -60,25 +66,16 @@ func (b *board) world(at point) point  { return point{(at.x - b.x) / b.zoom, (at
 func (b *board) screen(at point) point { return point{b.x + at.x*b.zoom, b.y + at.y*b.zoom} }
 func (b *board) index(at point) int {
 	p := b.world(at)
-	if p.x < 0 || p.y < 0 {
-		return -1
+	for id := len(b.images) - 1; id >= 0; id-- {
+		if !b.visible(id) {
+			continue
+		}
+		rect := b.card(id)
+		if p.x >= rect.x && p.x <= rect.x+rect.w && p.y >= rect.y && p.y <= rect.y+rect.h {
+			return id
+		}
 	}
-	col, row := int(p.x)/(cardW+gapX), int(p.y)/(cardH+gapY)
-	if col < 0 || col >= columns || row < 0 {
-		return -1
-	}
-	x, y := int(p.x)-col*(cardW+gapX), int(p.y)-row*(cardH+gapY)
-	if x >= cardW || y >= cardH {
-		return -1
-	}
-	id := row*columns + col
-	if id < 0 || id >= len(b.images) {
-		return -1
-	}
-	if !b.visible(id) {
-		return -1
-	}
-	return id
+	return -1
 }
 
 func (b *board) fit() {
@@ -87,10 +84,11 @@ func (b *board) fit() {
 		b.pendingFit = true
 		return
 	}
-	worldW, worldH := float32(columns*(cardW+gapX)), float32(26*(cardH+gapY))
+	minX, minY, maxX, maxY := b.bounds()
+	worldW, worldH := maxX-minX, maxY-minY
 	b.zoom = min((b.width-48)/worldW, (b.height-48)/worldH)
 	b.zoom = max(.05, min(4, b.zoom))
-	b.x, b.y = (b.width-worldW*b.zoom)/2, (b.height-worldH*b.zoom)/2
+	b.x, b.y = (b.width-worldW*b.zoom)/2-minX*b.zoom, (b.height-worldH*b.zoom)/2-minY*b.zoom
 	b.pendingFit = false
 }
 
@@ -194,8 +192,8 @@ func (b *board) input(ev ui.InputEvent) bool {
 					if !b.visible(i) {
 						continue
 					}
-					x, y := float32(i%columns*(cardW+gapX)), float32(i/columns*(cardH+gapY))
-					if x < hi.x && x+cardW > lo.x && y < hi.y && y+cardH > lo.y {
+					rect := b.card(i)
+					if rect.x < hi.x && rect.x+rect.w > lo.x && rect.y < hi.y && rect.y+rect.h > lo.y {
 						b.selected[i] = true
 					}
 				}
@@ -358,9 +356,10 @@ func (b *board) view(c *ui.Context) {
 			if !b.visible(i) {
 				continue
 			}
-			world := point{float32(i % columns * (cardW + gapX)), float32(i / columns * (cardH + gapY))}
+			geometry := b.card(i)
+			world := point{geometry.x, geometry.y}
 			at := b.screen(world)
-			rect := ui.Rect{X: at.x, Y: at.y, W: cardW * b.zoom, H: cardH * b.zoom}
+			rect := ui.Rect{X: at.x, Y: at.y, W: geometry.w * b.zoom, H: geometry.h * b.zoom}
 			if rect.X+rect.W < r.X || rect.Y+rect.H < r.Y || rect.X > r.X+r.W || rect.Y > r.Y+r.H {
 				continue
 			}
@@ -435,15 +434,44 @@ func itoa(i int) string {
 	}
 	return string(buf[n:])
 }
-func (b *board) center(i int) point {
-	return point{float32(i%columns*(cardW+gapX) + cardW/2), float32(i/columns*(cardH+gapY) + cardH/2)}
-}
-
 func main() {
-	b := newBoard()
-	b.trace = os.Getenv("MYGO_TRACE") == "1"
+	repoPath := flag.String("repo", "", "Load real Loom data from this repo by copying it into a disposable temp directory")
+	width := flag.Int("width", 1100, "native window width")
+	height := flag.Int("height", 760, "native window height")
+	cameraX := flag.Float64("camera-x", math.NaN(), "optional camera x override")
+	cameraY := flag.Float64("camera-y", math.NaN(), "optional camera y override")
+	zoom := flag.Float64("zoom", 0, "optional camera zoom override")
+	inspect := flag.Bool("inspect", false, "load repository data and print aggregate counts without opening a window")
+	flag.Parse()
+	var b *board
+	if *repoPath != "" {
+		loaded, err := loadLoomBoard(*repoPath)
+		if err != nil {
+			log.Fatalf("Could not load the local Loom fixture into a disposable copy (stage: %v)", err)
+		}
+		b = loaded
+		if !math.IsNaN(*cameraX) {
+			b.x = float32(*cameraX)
+		}
+		if !math.IsNaN(*cameraY) {
+			b.y = float32(*cameraY)
+		}
+		if *zoom > 0 {
+			b.zoom = max(float32(0.05), min(float32(4), float32(*zoom)))
+		}
+	} else {
+		b = newBoard()
+	}
+	if b.cleanup != nil {
+		defer b.cleanup()
+	}
+	if *inspect {
+		log.Printf("private fixture aggregate: images=%d links=%d geometry-fallbacks=%d thumbnail-fallbacks=%d", len(b.images), len(b.edges), b.geometryFallbacks, b.thumbnailFallbacks)
+		return
+	}
+	b.trace = *repoPath == "" && os.Getenv("MYGO_TRACE") == "1"
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "Loom native canvas experiment", Width: 1100, Height: 760, Content: ui.View(b.view)})
+		mygo.NewWindow(mygo.WindowOptions{Title: "Loom native canvas experiment", Width: *width, Height: *height, Content: ui.View(b.view)})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

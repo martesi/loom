@@ -20,7 +20,13 @@ directly testable.
 The disposable fixture writes 650 unique generated PNGs to a temporary directory,
 decodes them through the normal image decoder, and removes the directory after
 loading. A corrupt or unreadable PNG falls back to its deterministic generated
-image. It has 458 directed links. The fixture does not read Loom repositories.
+image. It has 458 directed links. Committed fixture tests use only synthetic
+data. Optional local-only `--repo` mode copies a supplied Loom repository into
+a disposable directory, remaps media paths inside the copy, and uses Loom's
+`ImageService.LoadCanvas` and rendition handlers. It skips external symlinks and
+refuses to proceed if image sources are not present in the copied repository.
+Repository-mode diagnostics expose only stage names and aggregate counts. No
+private run artifacts are tracked.
 
 | Slice | Status | Evidence / acceptance check |
 | --- | --- | --- |
@@ -33,6 +39,21 @@ image. It has 458 directed links. The fixture does not read Loom repositories.
 | Loom thumbnail / preview lookup and fallback tiers | **Gap** | Acceptance not implemented: resolve a generated fixture through Loom's actual preview/thumbnail service, exercise decode failure and tier fallback/retry, and compare resulting geometry. Current PNGs are synthetic local files. |
 | Controls, native smoke, IME/dialog/window behavior | **Gap / partial** | Native smoke is available below. There is no complete toolbar/control parity, IME, dialogs, native window behavior, accessibility review, or native pinch proof. |
 | Visual parity and performance | **Not claimed** | No matched Loom reference capture, independent visual review, frame-gap/p95/max, >34 ms count, or comparable CPU/GPU report is included. |
+
+Repository mode accepts an optional viewport and camera override. For example:
+
+```sh
+nix develop --command bash -lc 'cd experiments/mygo-board && go run . --repo /path/to/local/loom-repository --width 1707 --height 924 --zoom 0.05 --camera-x 0 --camera-y 0'
+nix develop --command bash -lc 'cd experiments/mygo-board && go run . --repo /path/to/local/loom-repository --inspect'
+```
+
+The first command opens the native experiment. The second prints aggregate
+image, link, geometry-fallback, and thumbnail-fallback counts, then removes the
+temporary copy. Persisted geometry is used where available. A fallback count
+means geometry is not matched. The loader rejects sources outside the supplied
+repository instead of reading them. A real-board comparison still requires the
+same resolved sources on both sides and an in-gesture timing harness. No real-
+board comparison is claimed here.
 
 `evidence/current-native-smoke.png` is a current synthetic capture after Fit.
 It shows the known card-label overlap at this density. It is not a matched Loom
