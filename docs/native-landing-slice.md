@@ -23,11 +23,11 @@ for native UI tests.
 | Loom brand mark | Gap | The MyGo view does not yet render the existing Loom mark. No replacement icon was drawn. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
-| Workspace assets and canvas data | Read from existing repository services | The native Assets view shows SQLite-backed filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and relationships. Adding an asset and changing the saved camera use existing `ImageService` operations. |
+| Workspace assets and canvas data | Read from existing repository services | The native Assets view shows SQLite-backed filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Adding an asset finds a free card cell in the visible viewport. Camera input is coalesced into serialized `ImageService` writes without reloading the workspace for each input. |
 | Cancel, failure, reopen, and durable recent persistence from native actions | Partial | UI tests exercise selection, open failure, placement, and camera persistence on disposable repositories. Native OS dialog behavior and running the native app alongside Wails are not covered. |
 | Focus existing window / already-open repository | Existing Wails behavior only | The native view does not own the Wails window registry. `OpenedElsewhere` handling remains in the existing React route. |
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
-| Keyboard/accessibility and platform behavior | Partial / gate | Headless keyboard focus and Enter activation pass. Native focus rings, screen-reader behavior, IME, DPI scaling, GPU presentation, and OS dialog behavior need per-platform smoke tests. |
+| Keyboard/accessibility and platform behavior | Partial / gate | Headless keyboard focus and Enter activation pass. Native focus rings, screen-reader behavior, IME, DPI scaling, GPU presentation, OS dialog behavior, and window-close behavior need per-platform smoke tests. |
 | Native workspace parity | Not claimed | This is a functional metadata workspace slice, not a replacement for the React canvas. It does not render source-image previews or implement the full edit, arrange, relationship, inspector, or pointer-camera workflows. |
 
 ## Evidence
@@ -63,6 +63,14 @@ The native workspace currently reads real SQLite-backed metadata. It can place
 an unplaced asset and persist basic camera zoom/pan controls. It does not show
 the image pixels, support pointer gestures, or implement the full Loom canvas
 editing workflow. Screen-reader behavior, OS dialogs, GPU presentation, DPI,
-and platform-specific window behavior need native smoke tests. This is an
-opt-in development surface, not a production entry point or a visual/native
-parity claim.
+and platform-specific window behavior need native smoke tests. The dialog call
+is made through MyGo's dialog API and its result is dispatched back through the
+window adapter, but modal behavior, focus, cancellation during shutdown, and
+platform-specific thread/lifecycle interactions have not been verified in a
+real native window. Closing a window invalidates UI callbacks and requests
+cancellation; service calls that do not accept a context may still finish in
+the background, but they cannot publish state after close. This is not a claim
+that those underlying operations are interrupted. Camera writes are
+asynchronous, so an intent still queued when the window closes is not
+guaranteed to be persisted. This is an opt-in development surface, not a
+production entry point or a visual/native parity claim.

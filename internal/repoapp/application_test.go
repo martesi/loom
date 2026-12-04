@@ -1,6 +1,7 @@
 package repoapp
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,13 +12,19 @@ import (
 )
 
 type pickerResult struct {
-	path  string
-	err   error
-	title string
+	path    string
+	err     error
+	title   string
+	started chan struct{}
+	release <-chan struct{}
 }
 
-func (p *pickerResult) PickDirectory(title string) (string, error) {
+func (p *pickerResult) PickDirectory(_ context.Context, title string) (string, error) {
 	p.title = title
+	if p.started != nil {
+		close(p.started)
+		<-p.release
+	}
 	return p.path, p.err
 }
 
@@ -95,6 +102,34 @@ func TestFolderPickerErrorIsReturnedWithoutChangingRecents(t *testing.T) {
 	}
 }
 
+func TestCanceledPickerCannotOpenRepositoryAfterDialogReturns(t *testing.T) {
+	isolateConfig(t)
+	path := filepath.Join(t.TempDir(), "selected-after-cancel")
+	started, release := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := New(&pickerResult{path: path, started: started, release: release}).OpenFolderContext(ctx)
+		result <- err
+	}()
+	<-started
+	cancel()
+	close(release)
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("OpenFolderContext() error = %v, want context canceled", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("canceled dialog bootstrapped repository path: stat err=%v", err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Recent) != 0 {
+		t.Fatalf("canceled dialog changed recent list: %#v", cfg.Recent)
+	}
+}
+
 func TestOpenFailureDoesNotPersistAndRecentListSkipsMissingRepo(t *testing.T) {
 	isolateConfig(t)
 	badPath := filepath.Join(t.TempDir(), "not a directory")
@@ -126,6 +161,36 @@ func TestOpenFailureDoesNotPersistAndRecentListSkipsMissingRepo(t *testing.T) {
 	}
 	if len(listing) != 0 {
 		t.Fatalf("missing repository remained in recents: %#v", listing)
+	}
+}
+
+func TestListRecentKeepsAccessibleReposWhenOneRecentRepoIsUnreadable(t *testing.T) {
+	isolateConfig(t)
+	validPath := filepath.Join(t.TempDir(), "valid")
+	if _, err := New(nil).Open(validPath); err != nil {
+		t.Fatal(err)
+	}
+	brokenPath := filepath.Join(t.TempDir(), "broken")
+	if err := os.MkdirAll(filepath.Join(brokenPath, ".loom"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brokenPath, ".loom", "db.sqlite"), []byte("not a sqlite database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.TouchRecent(brokenPath); err != nil {
+		t.Fatal(err)
+	}
+
+	listing, err := New(nil).ListRecent()
+	if err == nil {
+		t.Fatal("ListRecent() did not report the unreadable recent repo")
+	}
+	if len(listing) != 1 || listing[0].Path != validPath {
+		t.Fatalf("ListRecent() = %#v, %v; want accessible repo alongside a partial error", listing, err)
 	}
 }
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/egoist/mygo"
@@ -13,7 +14,7 @@ import (
 
 type directoryPicker struct{ parent *mygo.Window }
 
-func (p *directoryPicker) PickDirectory(title string) (string, error) {
+func (p *directoryPicker) PickDirectory(_ context.Context, title string) (string, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: p.parent, Title: title, Directory: true, CreateDirectories: true,
 	})

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
+	"loom/internal/repoconfig"
 	"loom/internal/service"
 	"loom/internal/store"
 )
@@ -103,6 +104,19 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndCamera(t *testing.T) {
 	if placedCount(desktop.workspace.Canvas) != 2 {
 		t.Fatalf("placed assets = %d, want 2", placedCount(desktop.workspace.Canvas))
 	}
+	var portrait, unplaced *service.ImageInfo
+	for i := range desktop.workspace.Canvas.Images {
+		item := &desktop.workspace.Canvas.Images[i]
+		switch item.ID {
+		case placedID:
+			portrait = item
+		case unplacedID:
+			unplaced = item
+		}
+	}
+	if portrait == nil || unplaced == nil || cardRectsOverlap(portrait.CanvasX, portrait.CanvasY, unplaced.CanvasX, unplaced.CanvasY) {
+		t.Fatalf("sequential additions overlap: portrait=%#v unplaced=%#v", portrait, unplaced)
+	}
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +132,11 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndCamera(t *testing.T) {
 	}
 }
 
+func cardRectsOverlap(ax, ay, bx, by float64) bool {
+	return ax < bx+canvasCardWidth && ax+canvasCardWidth > bx &&
+		ay < by+canvasCardHeight && ay+canvasCardHeight > by
+}
+
 func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.T) {
 	isolateConfigDir(t)
 	badPath := filepath.Join(t.TempDir(), "not a repository directory")
@@ -131,8 +150,39 @@ func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.
 	if desktop.workspace != nil || !strings.Contains(desktop.errorText, "open repo at") {
 		t.Fatalf("failed open state: workspace=%#v error=%q", desktop.workspace, desktop.errorText)
 	}
-	if !tester.HasText("Could not load repository:") {
+	if !tester.HasText("Workspace error:") {
 		t.Fatalf("user-visible open error missing: %q", tester.Texts())
+	}
+}
+
+func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testing.T) {
+	isolateConfigDir(t)
+	validPath := filepath.Join(t.TempDir(), "accessible recent")
+	if _, err := repoapp.New(nil).Open(validPath); err != nil {
+		t.Fatal(err)
+	}
+	brokenPath := filepath.Join(t.TempDir(), "unreadable recent")
+	if err := os.MkdirAll(filepath.Join(brokenPath, ".loom"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brokenPath, ".loom", "db.sqlite"), []byte("broken database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.TouchRecent(brokenPath); err != nil {
+		t.Fatal(err)
+	}
+
+	desktop := NewDesktop(nil)
+	if len(desktop.recent) != 1 || desktop.recent[0].Path != validPath || desktop.errorText == "" {
+		t.Fatalf("partial recent state = %#v, error=%q", desktop.recent, desktop.errorText)
+	}
+	tester := ui.NewTester(desktop.View, 900, 640)
+	if !tester.HasText("accessible recent") || !tester.HasText("Workspace error:") {
+		t.Fatalf("partial recent warning or accessible row missing: %q", tester.Texts())
 	}
 }
 

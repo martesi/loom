@@ -3,6 +3,8 @@
 package repoapp
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,9 +13,10 @@ import (
 )
 
 // DirectoryPicker is supplied by the active UI host. An empty path means the
-// user canceled the dialog.
+// user canceled the dialog. A host dialog may not support interruption; callers
+// still check ctx after it returns before opening the selected repository.
 type DirectoryPicker interface {
-	PickDirectory(title string) (string, error)
+	PickDirectory(context.Context, string) (string, error)
 }
 
 type Repository struct {
@@ -39,22 +42,26 @@ func (a *Application) ListRecent() ([]Repository, error) {
 		return nil, err
 	}
 	repos := make([]Repository, 0, len(cfg.Recent))
+	var failures []error
 	for _, recent := range cfg.Recent {
 		if !store.IsRepo(recent.Path) {
 			continue
 		}
 		repo, err := store.Bootstrap(recent.Path)
 		if err != nil {
-			return nil, fmt.Errorf("load recent repo at %s: %w", recent.Path, err)
+			failures = append(failures, fmt.Errorf("load recent repo at %s: %w", recent.Path, err))
+			continue
 		}
 		count, err := repo.ImageCount()
 		if err != nil {
 			_ = repo.Close()
-			return nil, fmt.Errorf("count images in recent repo at %s: %w", recent.Path, err)
+			failures = append(failures, fmt.Errorf("count images in recent repo at %s: %w", recent.Path, err))
+			continue
 		}
 		name, path := repo.Name(), repo.Path
 		if err := repo.Close(); err != nil {
-			return nil, fmt.Errorf("close recent repo at %s: %w", recent.Path, err)
+			failures = append(failures, fmt.Errorf("close recent repo at %s: %w", recent.Path, err))
+			continue
 		}
 		repos = append(repos, Repository{
 			ID:         path,
@@ -64,7 +71,7 @@ func (a *Application) ListRecent() ([]Repository, error) {
 			OpenedAt:   relativeTime(recent.OpenedAt),
 		})
 	}
-	return repos, nil
+	return repos, errors.Join(failures...)
 }
 
 // Open bootstraps path and records the canonical repository path as recent.
@@ -93,18 +100,32 @@ func (a *Application) Open(path string) (*Repository, error) {
 }
 
 func (a *Application) OpenFolder() (*Repository, error) {
-	return a.pickAndOpen("Open Folder")
+	return a.OpenFolderContext(context.Background())
 }
 
 func (a *Application) CreateRepo() (*Repository, error) {
-	return a.pickAndOpen("Create New Repo")
+	return a.CreateRepoContext(context.Background())
 }
 
-func (a *Application) pickAndOpen(title string) (*Repository, error) {
+func (a *Application) OpenFolderContext(ctx context.Context) (*Repository, error) {
+	return a.pickAndOpen(ctx, "Open Folder")
+}
+
+func (a *Application) CreateRepoContext(ctx context.Context) (*Repository, error) {
+	return a.pickAndOpen(ctx, "Create New Repo")
+}
+
+func (a *Application) pickAndOpen(ctx context.Context, title string) (*Repository, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if a.picker == nil {
 		return nil, fmt.Errorf("directory picker is not available")
 	}
-	path, err := a.picker.PickDirectory(title)
+	path, err := a.picker.PickDirectory(ctx, title)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err != nil || path == "" {
 		return nil, err
 	}

@@ -95,11 +95,12 @@ type workspaceActions struct {
 	Back         func()
 	SetPage      func(workspacePage)
 	SelectAsset  func(int64)
-	PlaceAsset   func(int64)
+	PlaceAsset   func(int64, float32, float32)
 	ChangeCamera func(service.Viewport)
 }
 
 func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
+	width, height := c.Size()
 	var selected *service.LibraryRow
 	ui.Row(c).Fill().Children(func() {
 		ui.Scroll(c).Width(280).FillHeight().Padding(8).Children(func() {
@@ -150,7 +151,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			}
 			if !selected.Placed {
 				if ui.Button(c, "Add to Canvas").Clicked() && actions.PlaceAsset != nil {
-					actions.PlaceAsset(selected.ID)
+					actions.PlaceAsset(selected.ID, width, height)
 				}
 			} else {
 				ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
