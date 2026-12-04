@@ -80,3 +80,9 @@ requests cancellation. A repository open already in progress may still
 bootstrap the repository and update recents because that operation is not
 context-aware; no rollback is claimed. This is an opt-in development surface,
 not a production entry point or a visual/native parity claim.
+
+The ordered repository command owner is an internal foundation only. It is not
+wired into `Desktop` navigation or native input, and it does not enable camera
+persistence or asset placement. Its executor and dispatcher tests use synthetic
+commands; they are not native interaction coverage. The exhaustive parity
+matrix and production native workspace remain incomplete.

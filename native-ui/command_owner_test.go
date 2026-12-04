@@ -2,7 +2,9 @@ package nativeui
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -27,7 +29,7 @@ func TestRepositoryCommandOwnerPreservesCameraPlaceCameraBarriers(t *testing.T) 
 	}, nil, nil)
 
 	_, _ = owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo/session-1"})
-	<-started
+	awaitSignal(t, started, "initial navigation start")
 	cameraA, ok := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo/session-1", camera: service.Viewport{X: 10, Zoom: 1}})
 	if !ok {
 		t.Fatal("camera A rejected")
@@ -57,7 +59,7 @@ func TestRepositoryCommandOwnerPreservesCameraPlaceCameraBarriers(t *testing.T) 
 	if outcome, ok := owner.Outcome(place); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("place outcome = %#v, %v", outcome, ok)
 	}
-	<-owner.Shutdown("repo/session-1")
+	awaitShutdown(t, owner, "repo/session-1")
 }
 
 func TestRepositoryCommandOwnerCoalescesOnlyAdjacentQueuedCameras(t *testing.T) {
@@ -76,7 +78,7 @@ func TestRepositoryCommandOwnerCoalescesOnlyAdjacentQueuedCameras(t *testing.T) 
 		return commandSucceeded, nil
 	}, nil, nil)
 	_, _ = owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo"})
-	<-started
+	awaitSignal(t, started, "initial navigation start")
 	oldCamera, _ := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo", camera: service.Viewport{X: 1, Zoom: 1}})
 	_, _ = owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo", camera: service.Viewport{X: 2, Zoom: 1}})
 	barrier, _ := owner.Accept(repositoryCommand{kind: placeCommand, session: "repo", imageID: 7})
@@ -95,7 +97,62 @@ func TestRepositoryCommandOwnerCoalescesOnlyAdjacentQueuedCameras(t *testing.T) 
 	if outcome, ok := owner.Outcome(barrier); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("barrier outcome = %#v, %v", outcome, ok)
 	}
-	<-owner.Shutdown("repo")
+	awaitShutdown(t, owner, "repo")
+}
+
+func TestRepositoryCommandOwnerDoesNotCoalesceReferencedCamera(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var cameras []repositoryCommand
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == navigateCommand {
+			close(started)
+			<-release
+		}
+		if command.kind == setCameraCommand {
+			mu.Lock()
+			cameras = append(cameras, command)
+			mu.Unlock()
+		}
+		return commandSucceeded, nil
+	}, nil, nil)
+	_, _ = owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo"})
+	awaitSignal(t, started, "navigation start")
+	cameraA, _ := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo", camera: service.Viewport{X: 1, Zoom: 1}})
+	cameraB, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo", camera: service.Viewport{X: 2, Zoom: 1}, dependsOn: cameraA})
+	if !accepted {
+		t.Fatal("dependent camera rejected")
+	}
+	close(release)
+	awaitCommand(t, owner, cameraB)
+	mu.Lock()
+	got := append([]repositoryCommand(nil), cameras...)
+	mu.Unlock()
+	if len(got) != 2 || got[0].camera.X != 1 || got[1].camera.X != 2 {
+		t.Fatalf("referenced camera was coalesced: %#v", got)
+	}
+	awaitShutdown(t, owner, "repo")
+}
+
+func TestRepositoryCommandOwnerRejectsDependencyOnSupersededCamera(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == navigateCommand {
+			close(started)
+			<-release
+		}
+		return commandSucceeded, nil
+	}, nil, nil)
+	_, _ = owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo"})
+	awaitSignal(t, started, "navigation start")
+	oldCamera, _ := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo", camera: service.Viewport{X: 1, Zoom: 1}})
+	_, _ = owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo", camera: service.Viewport{X: 2, Zoom: 1}})
+	if _, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "/next", dependsOn: oldCamera}); accepted {
+		t.Fatal("accepted a command depending on a superseded camera")
+	}
+	close(release)
+	awaitCommand(t, owner, oldCamera)
+	awaitShutdown(t, owner, "repo")
 }
 
 func TestRepositoryCommandOwnerFailureBlocksDependentNavigation(t *testing.T) {
@@ -115,7 +172,7 @@ func TestRepositoryCommandOwnerFailureBlocksDependentNavigation(t *testing.T) {
 	if outcome, _ := owner.Outcome(navigate); outcome.Status != commandBlocked {
 		t.Fatalf("dependent navigation outcome = %#v, want blocked", outcome)
 	}
-	<-owner.Shutdown("repo/session-1")
+	awaitShutdown(t, owner, "repo/session-1")
 }
 
 func TestRepositoryCommandOwnerKeepsOutcomeAcrossDelayedNavigationCallback(t *testing.T) {
@@ -143,7 +200,7 @@ func TestRepositoryCommandOwnerKeepsOutcomeAcrossDelayedNavigationCallback(t *te
 	if outcome, ok := owner.Outcome(first); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("delayed callback erased terminal result: %#v, %v", outcome, ok)
 	}
-	<-owner.Shutdown("repo/session-1")
+	awaitShutdown(t, owner, "repo/session-1")
 }
 
 func TestRepositoryCommandOwnerCancellationOnlyBeforeStart(t *testing.T) {
@@ -156,7 +213,7 @@ func TestRepositoryCommandOwnerCancellationOnlyBeforeStart(t *testing.T) {
 		return commandSucceeded, nil
 	}, nil, nil)
 	running, _ := owner.Accept(repositoryCommand{kind: placeCommand, session: "repo"})
-	<-started
+	awaitSignal(t, started, "service operation start")
 	queued, _ := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "/queued"})
 	if !owner.Cancel(queued) {
 		t.Fatal("queued command was not canceled")
@@ -169,7 +226,7 @@ func TestRepositoryCommandOwnerCancellationOnlyBeforeStart(t *testing.T) {
 	if outcome, ok := owner.Outcome(queued); !ok || outcome.Status != commandCanceled {
 		t.Fatalf("queued cancellation outcome = %#v, %v", outcome, ok)
 	}
-	<-owner.Shutdown("repo")
+	awaitShutdown(t, owner, "repo")
 }
 
 func TestRepositoryCommandOwnerUnknownOutcomeIsTerminalAndBlocksRetry(t *testing.T) {
@@ -190,7 +247,7 @@ func TestRepositoryCommandOwnerUnknownOutcomeIsTerminalAndBlocksRetry(t *testing
 	if outcome, _ := owner.Outcome(place); outcome.Status != commandUnknown {
 		t.Fatalf("unknown outcome = %#v", outcome)
 	}
-	<-owner.Shutdown("repo")
+	awaitShutdown(t, owner, "repo")
 }
 
 func TestRepositoryCommandOwnerShutdownDoesNotBlockAndDrainsRunningWork(t *testing.T) {
@@ -206,11 +263,14 @@ func TestRepositoryCommandOwnerShutdownDoesNotBlockAndDrainsRunningWork(t *testi
 		return commandSucceeded, nil
 	}, nil, nil)
 	place, _ := owner.Accept(repositoryCommand{kind: placeCommand, session: "repo/session-1"})
-	<-started
-	shutdownStart := time.Now()
-	done := owner.Shutdown("repo/session-1")
-	if time.Since(shutdownStart) > 100*time.Millisecond {
-		t.Fatal("shutdown blocked while an operation was running")
+	awaitSignal(t, started, "service operation start")
+	shutdownResult := make(chan (<-chan struct{}), 1)
+	go func() { shutdownResult <- owner.Shutdown("repo/session-1") }()
+	var done <-chan struct{}
+	select {
+	case done = <-shutdownResult:
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown blocked while operation was running")
 	}
 	if _, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo/session-1"}); accepted {
 		t.Fatal("command accepted after shutdown began")
@@ -234,33 +294,223 @@ func TestRepositoryCommandOwnerShutdownDoesNotBlockAndDrainsRunningWork(t *testi
 	}
 }
 
-func awaitCommand(t *testing.T, owner *repositoryCommandOwner, id uint64) {
-	t.Helper()
+func TestRepositoryCommandOwnerRejectsExternalAndCancelableClose(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == placeCommand {
+			close(started)
+			<-release
+		}
+		return commandSucceeded, nil
+	}, nil, nil)
+	_, _ = owner.Accept(repositoryCommand{kind: placeCommand, session: "repo"})
+	awaitSignal(t, started, "service operation start")
+	if _, accepted := owner.Accept(repositoryCommand{kind: closeCommand, session: "repo"}); accepted {
+		t.Fatal("external close command was accepted")
+	}
+	shutdownResult := make(chan (<-chan struct{}), 1)
+	cancelResult := make(chan bool, 1)
+	start := make(chan struct{})
+	go func() {
+		<-start
+		shutdownResult <- owner.Shutdown("repo")
+	}()
+	go func() {
+		<-start
+		cancelResult <- owner.Cancel(2) // Shutdown's internal ID is predictable but not cancelable.
+	}()
+	close(start)
+	if owner.Cancel(2) {
+		t.Fatal("guessed close ID was cancelable")
+	}
+	var done <-chan struct{}
 	select {
-	case <-owner.completion(id):
+	case done = <-shutdownResult:
 	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out waiting for command %d terminal outcome", id)
+		t.Fatal("shutdown blocked in close/cancel race")
+	}
+	select {
+	case canceled := <-cancelResult:
+		if canceled {
+			t.Fatal("racing cancel removed the close barrier")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancel blocked in close/cancel race")
+	}
+	if owner.Cancel(2) {
+		t.Fatal("close barrier became cancelable after shutdown")
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close barrier did not complete")
 	}
 }
 
-func awaitCallback(t *testing.T, callbacks <-chan func()) func() {
-	t.Helper()
-	select {
-	case callback := <-callbacks:
-		return callback
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for dispatched outcome callback")
-		return nil
+func TestRepositoryCommandOwnerConcurrentAcceptsExecuteInAssignedOrder(t *testing.T) {
+	const count = 32
+	var mu sync.Mutex
+	var executed []int
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		var value int
+		_, _ = fmt.Sscan(command.targetPath, &value)
+		mu.Lock()
+		executed = append(executed, value)
+		mu.Unlock()
+		return commandSucceeded, nil
+	}, nil, nil)
+	type accepted struct {
+		id    uint64
+		value int
 	}
+	acceptedCommands := make([]accepted, count)
+	var wait sync.WaitGroup
+	for i := 0; i < count; i++ {
+		wait.Add(1)
+		go func(value int) {
+			defer wait.Done()
+			id, ok := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: fmt.Sprint(value)})
+			if !ok {
+				t.Errorf("concurrent command %d rejected", value)
+				return
+			}
+			acceptedCommands[value] = accepted{id: id, value: value}
+		}(i)
+	}
+	acceptedDone := make(chan struct{})
+	go func() {
+		wait.Wait()
+		close(acceptedDone)
+	}()
+	select {
+	case <-acceptedDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("concurrent command acceptance blocked")
+	}
+	var last uint64
+	for _, command := range acceptedCommands {
+		last = max(last, command.id)
+	}
+	awaitCommand(t, owner, last)
+	sort.Slice(acceptedCommands, func(i, j int) bool { return acceptedCommands[i].id < acceptedCommands[j].id })
+	mu.Lock()
+	got := append([]int(nil), executed...)
+	mu.Unlock()
+	for index, command := range acceptedCommands {
+		if got[index] != command.value {
+			t.Fatalf("execution order = %v; accepted order = %#v", got, acceptedCommands)
+		}
+	}
+	awaitShutdown(t, owner, "repo")
 }
 
-func awaitNotification(t *testing.T, notifications <-chan commandOutcome) commandOutcome {
-	t.Helper()
-	select {
-	case outcome := <-notifications:
-		return outcome
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for dispatched outcome notification")
-		return commandOutcome{}
+func TestRepositoryCommandOwnerDispatcherCannotBlockOwnerAndCanReenter(t *testing.T) {
+	dispatchStarted, releaseDispatch := make(chan struct{}), make(chan struct{})
+	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
+	secondStarted, releaseSecond := make(chan struct{}), make(chan struct{})
+	firstID := uint64(0)
+	var owner *repositoryCommandOwner
+	var calls int
+	var callsMu sync.Mutex
+	reentrantID := make(chan uint64, 1)
+	owner = newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.targetPath == "first" {
+			close(firstStarted)
+			<-releaseFirst
+			return commandSucceeded, nil
+		}
+		if command.targetPath == "second" {
+			close(secondStarted)
+			<-releaseSecond
+		}
+		return commandSucceeded, nil
+	}, func(callback func()) {
+		callsMu.Lock()
+		calls++
+		firstDispatch := calls == 1
+		callsMu.Unlock()
+		if firstDispatch {
+			close(dispatchStarted)
+			<-releaseDispatch
+		}
+		callback()
+	}, func(outcome commandOutcome) {
+		if outcome.ID == firstID {
+			id, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "reentrant"})
+			if !accepted {
+				t.Error("reentrant command was rejected")
+				return
+			}
+			reentrantID <- id
+		}
+	})
+	firstID, _ = owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "first"})
+	awaitSignal(t, firstStarted, "first command start")
+	close(releaseFirst)
+	awaitSignal(t, dispatchStarted, "first UI dispatch")
+	secondID, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "second"})
+	if !accepted {
+		t.Fatal("accept blocked or rejected while dispatcher was blocked")
 	}
+	awaitSignal(t, secondStarted, "second command start")
+	canceledID, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "queued"})
+	if !accepted || !owner.Cancel(canceledID) {
+		t.Fatal("cancel blocked or failed while dispatcher was blocked")
+	}
+	close(releaseDispatch)
+	select {
+	case <-reentrantID:
+	case <-time.After(2 * time.Second):
+		t.Fatal("reentrant dispatcher callback deadlocked")
+	}
+	close(releaseSecond)
+	awaitCommand(t, owner, secondID)
+	awaitShutdown(t, owner, "repo")
+}
+
+func TestRepositoryCommandOwnerNilAndPanickingExecutorsAreTerminal(t *testing.T) {
+	nilOwner := newRepositoryCommandOwner(nil, nil, nil)
+	nilCommand, _ := nilOwner.Accept(repositoryCommand{kind: placeCommand, session: "repo"})
+	awaitCommand(t, nilOwner, nilCommand)
+	if outcome, _ := nilOwner.Outcome(nilCommand); outcome.Status != commandFailed || outcome.Err == nil {
+		t.Fatalf("nil executor outcome = %#v", outcome)
+	}
+	awaitShutdown(t, nilOwner, "repo")
+
+	panicOwner := newRepositoryCommandOwner(func(repositoryCommand) (commandStatus, error) {
+		panic("fixture panic")
+	}, nil, nil)
+	panicCommand, _ := panicOwner.Accept(repositoryCommand{kind: placeCommand, session: "repo"})
+	awaitCommand(t, panicOwner, panicCommand)
+	if outcome, _ := panicOwner.Outcome(panicCommand); outcome.Status != commandUnknown || outcome.Err == nil {
+		t.Fatalf("panicking executor outcome = %#v", outcome)
+	}
+	awaitShutdown(t, panicOwner, "repo")
+}
+
+func TestRepositoryCommandOwnerBoundsTerminalHistory(t *testing.T) {
+	owner := newRepositoryCommandOwner(func(repositoryCommand) (commandStatus, error) {
+		return commandSucceeded, nil
+	}, nil, nil)
+	first, _ := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo"})
+	awaitCommand(t, owner, first)
+	var latest uint64
+	for i := 0; i < commandHistoryLimit+8; i++ {
+		latest, _ = owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo"})
+		awaitCommand(t, owner, latest)
+	}
+	if _, ok := owner.Outcome(first); ok {
+		t.Fatal("old terminal outcome survived bounded retention")
+	}
+	if outcome, ok := owner.Outcome(latest); !ok || outcome.Status != commandSucceeded {
+		t.Fatalf("latest terminal outcome = %#v, %v", outcome, ok)
+	}
+	owner.mu.Lock()
+	retained := len(owner.outcomes)
+	owner.mu.Unlock()
+	if retained > commandHistoryLimit {
+		t.Fatalf("retained %d outcomes, limit %d", retained, commandHistoryLimit)
+	}
+	awaitShutdown(t, owner, "repo")
 }
