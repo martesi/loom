@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -153,5 +154,53 @@ func TestListRecentReposMapsOpenClosedAndMissingEntries(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Path != openPath || !got[0].IsOpen || got[1].Path != closedPath || got[1].IsOpen {
 		t.Fatalf("ListRecentRepos() = %#v", got)
+	}
+}
+
+func TestListRecentReposDoesNotWaitForConfigWriter(t *testing.T) {
+	isolateRepoConfig(t)
+	if err := repoconfig.Update(func(cfg *repoconfig.Config) error {
+		cfg.Recent = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	writerEntered := make(chan struct{})
+	releaseWriter := make(chan struct{})
+	writerDone := make(chan error, 1)
+	go func() {
+		writerDone <- repoconfig.Update(func(*repoconfig.Config) error {
+			close(writerEntered)
+			<-releaseWriter
+			return nil
+		})
+	}()
+	select {
+	case <-writerEntered:
+	case <-time.After(5 * time.Second):
+		close(releaseWriter)
+		t.Fatal("config writer did not acquire the lock")
+	}
+
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := (&RepoService{}).ListRecentRepos()
+		readDone <- err
+	}()
+	select {
+	case err := <-readDone:
+		if err != nil {
+			close(releaseWriter)
+			t.Fatalf("ListRecentRepos() while config write lock held: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		close(releaseWriter)
+		<-writerDone
+		t.Fatal("ListRecentRepos() blocked behind config writer")
+	}
+	close(releaseWriter)
+	if err := <-writerDone; err != nil {
+		t.Fatalf("config writer: %v", err)
 	}
 }

@@ -15,6 +15,53 @@ import (
 type RecentRepo struct {
 	Path     string    `json:"path"`
 	OpenedAt time.Time `json:"openedAt"`
+	extra    map[string]json.RawMessage
+}
+
+type knownRecentRepoFields struct {
+	Path     string    `json:"path"`
+	OpenedAt time.Time `json:"openedAt"`
+}
+
+func (r *RecentRepo) UnmarshalJSON(data []byte) error {
+	var known knownRecentRepoFields
+	if err := json.Unmarshal(data, &known); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for name := range fields {
+		if strings.EqualFold(name, "path") || strings.EqualFold(name, "openedAt") {
+			delete(fields, name)
+		}
+	}
+	r.Path = known.Path
+	r.OpenedAt = known.OpenedAt
+	r.extra = fields
+	return nil
+}
+
+func (r RecentRepo) MarshalJSON() ([]byte, error) {
+	fields := make(map[string]json.RawMessage, len(r.extra)+2)
+	for name, value := range r.extra {
+		if strings.EqualFold(name, "path") || strings.EqualFold(name, "openedAt") {
+			continue
+		}
+		fields[name] = value
+	}
+	pathJSON, err := json.Marshal(r.Path)
+	if err != nil {
+		return nil, err
+	}
+	openedAtJSON, err := json.Marshal(r.OpenedAt)
+	if err != nil {
+		return nil, err
+	}
+	fields["path"] = pathJSON
+	fields["openedAt"] = openedAtJSON
+	return json.Marshal(fields)
 }
 
 type Config struct {
@@ -85,6 +132,20 @@ func path() (string, error) {
 	return filepath.Join(d, "config.json"), nil
 }
 
+func rejectConfigSymlink(filename string) error {
+	info, err := os.Lstat(filename)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("Loom config path must not be a symbolic link")
+	}
+	return nil
+}
+
 func acquireConfigLock() (func() error, error) {
 	d, err := dir()
 	if err != nil {
@@ -107,17 +168,11 @@ func acquireConfigLock() (func() error, error) {
 	}, nil
 }
 
+// Load reads config.json without taking the writer lock. Writers publish via
+// same-directory atomic replacement, so a reader sees a complete old or new
+// file and does not block behind a slow writer.
 func Load() (*Config, error) {
-	release, err := acquireConfigLock()
-	if err != nil {
-		return nil, err
-	}
-	cfg, loadErr := loadUnlocked()
-	releaseErr := release()
-	if loadErr != nil || releaseErr != nil {
-		return nil, errors.Join(loadErr, releaseErr)
-	}
-	return cfg, nil
+	return loadUnlocked()
 }
 
 func loadUnlocked() (*Config, error) {
@@ -125,7 +180,10 @@ func loadUnlocked() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(p)
+	if err := rejectConfigSymlink(p); err != nil {
+		return nil, err
+	}
+	data, err := readConfigFile(p)
 	if os.IsNotExist(err) {
 		return &Config{Language: "en"}, nil
 	}
@@ -145,8 +203,9 @@ func loadUnlocked() (*Config, error) {
 // locks, or perform external I/O. Lock order is repository work, then config
 // lock; no repository or UI lock may be acquired from the callback.
 //
-// The lock coordinates cooperating Loom versions on local filesystems. Older
-// versions and network/sync filesystems may not honor the same lock semantics.
+// The lock coordinates cooperating Loom versions on local filesystems and has
+// no timeout. Older versions and network/sync filesystems may not honor the
+// same lock or rename semantics.
 func Update(mutate func(*Config) error) (result error) {
 	if mutate == nil {
 		return errors.New("config update callback is nil")
@@ -183,11 +242,17 @@ func saveUnlocked(c *Config) error {
 	if err != nil {
 		return err
 	}
-	mode := os.FileMode(0o644)
-	if info, statErr := os.Stat(p); statErr == nil {
-		mode = info.Mode().Perm()
+	mode := os.FileMode(0o600)
+	if info, statErr := os.Lstat(p); statErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("Loom config path must not be a symbolic link")
+		}
+		mode = info.Mode().Perm() & 0o600
 	} else if !os.IsNotExist(statErr) {
 		return statErr
+	}
+	if err := rejectConfigSymlink(p); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(d, ".config-*.tmp")
 	if err != nil {
@@ -210,6 +275,9 @@ func saveUnlocked(c *Config) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	if err := rejectConfigSymlink(p); err != nil {
+		return err
+	}
 	return replaceConfigFile(tmpPath, p)
 }
 
@@ -218,12 +286,17 @@ func saveUnlocked(c *Config) error {
 func TouchRecent(repoPath string) error {
 	return Update(func(cfg *Config) error {
 		filtered := cfg.Recent[:0]
+		updated := RecentRepo{Path: repoPath, OpenedAt: time.Now()}
 		for _, repo := range cfg.Recent {
-			if repo.Path != repoPath {
-				filtered = append(filtered, repo)
+			if repo.Path == repoPath {
+				if updated.extra == nil {
+					updated.extra = repo.extra
+				}
+				continue
 			}
+			filtered = append(filtered, repo)
 		}
-		cfg.Recent = append([]RecentRepo{{Path: repoPath, OpenedAt: time.Now()}}, filtered...)
+		cfg.Recent = append([]RecentRepo{updated}, filtered...)
 		return nil
 	})
 }

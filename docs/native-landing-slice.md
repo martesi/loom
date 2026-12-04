@@ -13,11 +13,22 @@ continues to use the unchanged root `go.mod`, and a separate Windows job uses
 
 The global `config.json` uses an OS-backed lock file. Every write reloads the
 latest JSON while holding that lock, applies a narrow update, then replaces the
-file from a synced temporary file in the same directory. The recent-repository
-writer uses this transaction, so cooperating Loom processes do not overwrite
-each other's recent entries or language setting. Unknown JSON fields are
-retained when a config update reads and writes the file. Corrupt JSON is an
-error; an update does not replace it.
+file from a synced temporary file in the same directory. New config files are
+owner-only on Unix; updates retain only owner read/write bits from an existing
+file. Windows uses the directory's inherited ACL and does not explicitly
+inspect or modify that ACL. The recent-repository writer uses this transaction,
+so cooperating Loom processes do not overwrite each other's recent entries or
+language setting. Unknown JSON fields at both the config and recent-entry
+levels are retained. Corrupt JSON and symbolic-link config paths are errors; an
+update does not replace them.
+
+Readers do not take the writer lock. They read a complete old or new config
+through atomic replacement and do not wait for a writer. Writers wait on the
+OS lock without a timeout. On Unix, Loom syncs the containing directory after
+rename; if that sync fails, the update returns an error even though the new
+file may already be visible, and crash durability is uncertain. On Windows,
+Loom requests `MOVEFILE_WRITE_THROUGH` with `MoveFileEx`; exact crash and
+replacement behavior remains dependent on Windows and filesystem semantics.
 
 The lock is released by the operating system when a process exits. It
 coordinates versions that use this lock on filesystems with working OS file
