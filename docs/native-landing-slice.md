@@ -98,5 +98,8 @@ and return without waiting for it to run. A blocked dispatcher can delay
 notification delivery; when the notice queue is full, the oldest queued notice
 is dropped. The navigation payload remains in Desktop state until a current
 generation applies it; no unique mutation command is connected to this preview.
-Shutdown drains accepted navigation and the close barrier to terminal outcomes,
-not UI callbacks.
+The command owner drains accepted navigation and the close barrier to terminal
+outcomes, not UI callbacks. The native dev launcher waits after the MyGo event
+loop exits. If the bounded wait times out or the barrier ends in error or
+unknown state, the launcher exits with an error and reports that accepted work
+may still be in progress; it does not claim the repository mutation completed.

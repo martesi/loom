@@ -314,7 +314,7 @@ func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testin
 		t.Fatal(err)
 	}
 	metadataPath := filepath.Join(brokenPath, ".loom")
-	if err := os.Symlink(metadataPath, metadataPath); err != nil {
+	if err := os.WriteFile(metadataPath, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := repoconfig.Load()
@@ -325,14 +325,39 @@ func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testin
 		t.Fatal(err)
 	}
 
-	desktop := NewDesktop(nil)
-	if len(desktop.recent) != 1 || desktop.recent[0].Path != validRepository.Path || !strings.Contains(desktop.errorText, "repository metadata") {
-		t.Fatalf("partial recent state = %#v, error=%q", desktop.recent, desktop.errorText)
+	picker := &cancelDirectoryPicker{}
+	desktop := NewDesktop(picker)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	if len(desktop.recent) != 1 || desktop.recent[0].Path != validRepository.Path || !strings.Contains(desktop.recentWarning, "repository metadata") {
+		t.Fatalf("partial recent state = %#v, warning=%q", desktop.recent, desktop.recentWarning)
 	}
 	tester := ui.NewTester(desktop.View, 900, 640)
-	if !tester.HasText("accessible recent") || !tester.HasText("Workspace error:") {
+	if !tester.HasText("accessible recent") || !tester.HasText("Recent repositories warning:") {
 		t.Fatalf("partial recent warning or accessible row missing: %q", tester.Texts())
 	}
+	if err := tester.Click("Open Folder"); err != nil {
+		t.Fatalf("click Open Folder: %v", err)
+	}
+	desktop.stateMu.Lock()
+	commandID := desktop.activeID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, commandID)
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
+	tester.Frame()
+	if picker.calls != 1 || desktop.workspace != nil || !tester.HasText("Recent repositories warning:") {
+		t.Fatalf("cancel cleared recent warning or entered workspace: calls=%d workspace=%#v texts=%q", picker.calls, desktop.workspace, tester.Texts())
+	}
+}
+
+type cancelDirectoryPicker struct{ calls int }
+
+func (p *cancelDirectoryPicker) PickDirectory(context.Context, string) (string, error) {
+	p.calls++
+	return "", nil
 }
 
 func writePNG(t *testing.T, path string, fill color.Color) {

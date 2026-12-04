@@ -46,6 +46,29 @@ const (
 	commandBlocked
 )
 
+func (s commandStatus) String() string {
+	switch s {
+	case commandQueued:
+		return "queued"
+	case commandRunning:
+		return "running"
+	case commandSucceeded:
+		return "succeeded"
+	case commandFailed:
+		return "failed"
+	case commandUnknown:
+		return "unknown"
+	case commandCanceled:
+		return "canceled"
+	case commandSuperseded:
+		return "superseded"
+	case commandBlocked:
+		return "blocked"
+	default:
+		return "invalid"
+	}
+}
+
 type commandOutcome struct {
 	ID     uint64
 	Status commandStatus
@@ -84,6 +107,7 @@ type repositoryCommandOwner struct {
 	history      []uint64
 	dependents   map[uint64]int
 	nextID       uint64
+	shutdownID   uint64
 	closed       bool
 	done         chan struct{}
 	wake         chan struct{}
@@ -189,6 +213,7 @@ func (o *repositoryCommandOwner) Shutdown(session string) <-chan struct{} {
 		o.closed = true
 		o.nextID++
 		item := &ownedCommand{id: o.nextID, command: repositoryCommand{kind: closeCommand, session: session}, status: commandQueued, done: make(chan struct{})}
+		o.shutdownID = item.id
 		o.byID[item.id] = item
 		o.queue = append(o.queue, item)
 	}
@@ -196,6 +221,16 @@ func (o *repositoryCommandOwner) Shutdown(session string) <-chan struct{} {
 	o.mu.Unlock()
 	o.signal()
 	return done
+}
+
+func (o *repositoryCommandOwner) shutdownOutcome() (commandOutcome, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.shutdownID == 0 {
+		return commandOutcome{}, false
+	}
+	outcome, ok := o.outcomes[o.shutdownID]
+	return outcome, ok
 }
 
 func (o *repositoryCommandOwner) Outcome(id uint64) (commandOutcome, bool) {

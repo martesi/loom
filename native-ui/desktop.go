@@ -29,6 +29,7 @@ type Desktop struct {
 	dispatcher    uiDispatcher
 	owner         *repositoryCommandOwner
 	recent        []repoapp.Repository
+	recentWarning string
 	workspace     *WorkspaceData
 	page          workspacePage
 	selectedID    int64
@@ -60,7 +61,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	}
 	recent, err := desktop.repositories.ListRecent()
 	desktop.recent = recent
-	desktop.setError(err)
+	desktop.setRecentWarning(err)
 	return desktop
 }
 
@@ -81,7 +82,7 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 }
 
 func (d *Desktop) View(c *ui.Context) {
-	errorText := d.errorText
+	errorText := d.displayErrorText()
 	if d.workspace == nil {
 		actions := LandingActions{
 			OpenFolder: d.openFolder,
@@ -256,6 +257,8 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 	}
 	if recent != nil {
 		d.recent = recent
+		d.setRecentWarning(err)
+		err = nil
 	}
 	if err != nil {
 		d.setError(err)
@@ -351,10 +354,61 @@ func (d *Desktop) Close() {
 	d.stateMu.Unlock()
 }
 
+// WaitForShutdown waits for accepted repository operations and the close
+// barrier to reach terminal outcomes. Call it after the app event loop exits.
+func (d *Desktop) WaitForShutdown(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("native desktop shutdown wait requires a context")
+	}
+	d.stateMu.Lock()
+	owner, done := d.owner, d.shutdownDone
+	d.stateMu.Unlock()
+	if owner == nil {
+		return nil
+	}
+	if done == nil {
+		return fmt.Errorf("native desktop shutdown was not requested")
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return fmt.Errorf("accepted native repository work may still be running: %w", ctx.Err())
+	}
+	outcome, ok := owner.shutdownOutcome()
+	if !ok {
+		return fmt.Errorf("native command owner drained without a shutdown outcome")
+	}
+	if outcome.Status != commandSucceeded {
+		if outcome.Err != nil {
+			return fmt.Errorf("native shutdown barrier ended with status %s: %w", outcome.Status, outcome.Err)
+		}
+		return fmt.Errorf("native shutdown barrier ended with status %s", outcome.Status)
+	}
+	return nil
+}
+
 func (d *Desktop) setError(err error) {
 	if err == nil {
 		d.errorText = ""
 		return
 	}
 	d.errorText = "Workspace error: " + err.Error()
+}
+
+func (d *Desktop) setRecentWarning(err error) {
+	if err == nil {
+		d.recentWarning = ""
+		return
+	}
+	d.recentWarning = "Recent repositories warning: " + err.Error()
+}
+
+func (d *Desktop) displayErrorText() string {
+	if d.errorText == "" {
+		return d.recentWarning
+	}
+	if d.recentWarning == "" {
+		return d.errorText
+	}
+	return d.errorText + "\n" + d.recentWarning
 }

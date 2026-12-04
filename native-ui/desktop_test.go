@@ -2,8 +2,13 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"image/color"
+	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -138,6 +143,102 @@ func TestClosePreventsDelayedLoadsFromDispatching(t *testing.T) {
 	}
 	if desktop.workspace != nil {
 		t.Fatalf("closed desktop restored workspace: %#v", desktop.workspace)
+	}
+}
+
+func TestWaitForShutdownDrainsBlockedNavigationAndReportsTimeout(t *testing.T) {
+	isolateConfigDir(t)
+	repoPath := filepath.Join(t.TempDir(), "blocked shutdown open")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePNG(t, filepath.Join(repoPath, "fixture.png"), color.RGBA{R: 40, G: 120, B: 200, A: 255})
+	dispatcher := newQueuedDispatcher()
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(dispatcher)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	mutated := make(chan struct{})
+	openedPath := ""
+	var releaseOnce sync.Once
+	releaseMutation := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		releaseMutation()
+		closeDesktopAndWait(t, desktop)
+	})
+
+	desktop.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+		close(started)
+		<-release
+		opened, err := repoapp.New(nil).Open(repoPath)
+		if err != nil {
+			return nil, nil, err
+		}
+		openedPath = opened.Path
+		workspace, err := LoadWorkspace(*opened)
+		if err != nil {
+			return nil, nil, err
+		}
+		recent, err := repoapp.New(nil).ListRecent()
+		close(mutated)
+		return workspace, recent, err
+	})
+	<-started
+	desktop.Close()
+
+	timeout, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	err := desktop.WaitForShutdown(timeout)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "may still be running") {
+		t.Fatalf("timed shutdown error = %v, want explicit incomplete-work timeout", err)
+	}
+
+	releaseMutation()
+	drain, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := desktop.WaitForShutdown(drain); err != nil {
+		t.Fatalf("wait after blocked work was released: %v", err)
+	}
+	select {
+	case <-mutated:
+	default:
+		t.Fatal("shutdown returned before the accepted operation finished")
+	}
+	if openedPath == "" || !hasRecentRepository(t, openedPath) {
+		t.Fatalf("blocked repository open did not finish its recent-list mutation: %q", openedPath)
+	}
+	assets, err := (&service.LibraryService{}).ListImages(openedPath, service.LibraryQuery{Status: "active"})
+	if err != nil || len(assets) != 1 || assets[0].Width != 32 || assets[0].Height != 24 {
+		t.Fatalf("blocked workspace scan did not finish its image registration: %#v, %v", assets, err)
+	}
+}
+
+func TestWaitForShutdownReportsTerminalBarrierFailures(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status commandStatus
+	}{
+		{name: "failed", status: commandFailed},
+		{name: "unknown", status: commandUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			isolateConfigDir(t)
+			desktop := NewDesktop(nil)
+			desktop.attachDispatcher(newQueuedDispatcher())
+			barrierErr := errors.New("barrier executor failed")
+			desktop.owner.execute = func(repositoryCommand) (commandStatus, error) {
+				return test.status, barrierErr
+			}
+			t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+
+			desktop.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			err := desktop.WaitForShutdown(ctx)
+			if !errors.Is(err, barrierErr) || !strings.Contains(err.Error(), test.name) {
+				t.Fatalf("shutdown error = %v, want %s barrier error", err, test.name)
+			}
+		})
 	}
 }
 
