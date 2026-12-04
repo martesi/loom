@@ -47,6 +47,16 @@ tasks:
     cmds:
       - task: common:build:server
 
+  build:native-landing:
+    summary: Builds an opt-in combined binary with the MyGo landing mode
+    deps:
+      - task: common:build:frontend
+        vars:
+          DEV: 'false'
+          BUILD_FLAGS: ''
+    cmds:
+      - go -C native-ui build -tags 'production{{if eq .GOOS "linux"}},purego{{end}}' -trimpath -buildvcs=false -ldflags='-w -s' -o ../loom-native{{exeExt}} ./cmd/loom
+
   run:server:
     summary: Runs the application in server mode
     cmds:

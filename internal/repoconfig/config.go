@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
+
+var recentWriteMu sync.Mutex
 
 type RecentRepo struct {
 	Path     string    `json:"path"`
@@ -71,12 +74,56 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p, data, 0o644)
+	mode := os.FileMode(0o644)
+	if info, statErr := os.Stat(p); statErr == nil {
+		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+	tmp, err := os.CreateTemp(d, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, p)
 }
 
 // TouchRecent moves repoPath to the front of the recent list (adding it if
 // absent) and persists the config.
 func (c *Config) TouchRecent(repoPath string) error {
+	return c.touchRecent(repoPath)
+}
+
+// TouchRecent loads, updates and atomically saves the recent list under one
+// process-wide lock. Other processes may read while this happens; Save writes
+// a temporary file and renames it so readers do not observe truncated JSON.
+func TouchRecent(repoPath string) error {
+	recentWriteMu.Lock()
+	defer recentWriteMu.Unlock()
+	cfg, err := Load()
+	if err != nil {
+		return err
+	}
+	return cfg.touchRecent(repoPath)
+}
+
+func (c *Config) touchRecent(repoPath string) error {
 	filtered := c.Recent[:0]
 	for _, r := range c.Recent {
 		if r.Path != repoPath {

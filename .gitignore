@@ -6,6 +6,8 @@ r/
 .test
 .example
 bin
+loom-native
+loom-native.exe
 result
 frontend/bindings/
 frontend/.bindings-tmp-*

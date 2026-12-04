@@ -50,10 +50,20 @@ func TestOpenRecentAbsentWindowBootstrapsTouchesAndRegisters(t *testing.T) {
 		t.Fatal(err)
 	}
 	registered := ""
+	callbackCalls := 0
+	service := NewRepoService(func(callbackPath string, info *RepoInfo, callbackErr error) {
+		callbackCalls++
+		if callbackPath != path || callbackErr != nil || info == nil || info.Path != path {
+			t.Errorf("handoff callback = (%q, %#v, %v)", callbackPath, info, callbackErr)
+		}
+	})
 	setRepoServiceAdapters(t, func(string) (focusableWindow, bool) { return nil, false }, func(path string) { registered = path }, nil)
-	got, err := (&RepoService{}).OpenRecent(path)
+	got, err := service.OpenRecent(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if callbackCalls != 1 {
+		t.Fatalf("handoff callback calls = %d, want 1", callbackCalls)
 	}
 	if got.Name != "repo" || got.OpenedElsewhere {
 		t.Fatalf("OpenRecent() = %#v", got)
