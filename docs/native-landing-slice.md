@@ -9,25 +9,6 @@ Go 1.26.10. The Linux CI Go job tests both modules. The Windows clipboard job
 continues to use the unchanged root `go.mod`, and a separate Windows job uses
 `native-ui/go.mod` for native UI tests.
 
-## Shared global config writes
-
-The global `config.json` uses an OS-backed lock file. Every write reloads the
-latest JSON while holding that lock, applies a narrow update, then replaces the
-file from a synced temporary file in the same directory. The recent-repository
-writer uses this transaction, so cooperating Loom processes do not overwrite
-each other's recent entries or language setting. Unknown JSON fields are
-retained when a config update reads and writes the file. Corrupt JSON is an
-error; an update does not replace it.
-
-The lock is released by the operating system when a process exits. It
-coordinates versions that use this lock on filesystems with working OS file
-locks. Older Loom versions do not participate. Network, sync, and unusual
-filesystem locking or rename semantics are not guaranteed. The update callback
-runs under the config lock and must not perform I/O or acquire other locks; do
-repository work before entering the config transaction. This is storage
-coordination only. It does not coordinate window ownership or enable a native
-workspace handoff.
-
 ## Scoped parity checklist
 
 | Landing behavior | Status | Evidence or limit |

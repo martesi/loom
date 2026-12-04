@@ -196,7 +196,11 @@ func bootstrapAndTouch(path string) (*RepoInfo, error) {
 		return nil, err
 	}
 
-	if err := repoconfig.TouchRecent(path); err != nil {
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.TouchRecent(path); err != nil {
 		return nil, err
 	}
 

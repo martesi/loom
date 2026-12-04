@@ -82,7 +82,11 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := repoconfig.TouchRecent(repoPath); err != nil {
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.TouchRecent(repoPath); err != nil {
 		t.Fatal(err)
 	}
 
@@ -172,7 +176,11 @@ func TestLandingLongRepositoryDetailsFitNarrowWindow(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := repoconfig.TouchRecent(repoPath); err != nil {
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.TouchRecent(repoPath); err != nil {
 		t.Fatal(err)
 	}
 	repos, err := (&service.RepoService{}).ListRecentRepos()
