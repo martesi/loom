@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,11 +28,11 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	assertFound(t, tester, "Assets — browse every file, including unplaced images.")
 	assertFound(t, tester, "Open Folder")
 	assertFound(t, tester, "Create New Repo")
+	assertRenderedText(t, tester.Image(), mustFind(t, tester, "Welcome to Loom"))
 	writeScreenshot(t, "empty", tester.Image())
-	openBounds, ok := tester.Find("Open Folder")
-	if !ok || openBounds.W <= 0 || openBounds.H <= 0 || openBounds.X < 0 || openBounds.Y < 0 {
-		t.Fatalf("Open Folder bounds = %#v, found=%v", openBounds, ok)
-	}
+	openBounds := mustFind(t, tester, "Open Folder")
+	assertContained(t, tester, "Open Folder", 1200, 800)
+	assertRenderedText(t, tester.Image(), openBounds)
 	beforeHover := append([]byte(nil), tester.Image().Pix...)
 	tester.Move(openBounds.X+openBounds.W/2, openBounds.Y+openBounds.H/2)
 	tester.Advance(500 * time.Millisecond)
@@ -53,6 +54,19 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	if opened != 1 || created != 1 {
 		t.Fatalf("actions called: open=%d create=%d, want one each", opened, created)
 	}
+
+	keyboardTester := ui.NewTester(Landing(nil, actions), 360, 640)
+	keyboardTester.Key(0, ui.KeyTab)
+	if !keyboardTester.Focused("Open Folder") {
+		t.Fatal("Tab did not focus the Open Folder button")
+	}
+	keyboardTester.Key(0, ui.KeyEnter)
+	if opened != 2 {
+		t.Fatalf("Enter activation calls = %d, want 2 after pointer and keyboard activation", opened)
+	}
+	assertContained(t, keyboardTester, "Welcome to Loom", 360, 640)
+	assertContained(t, keyboardTester, "Create New Repo", 360, 640)
+	writeScreenshot(t, "empty-narrow", keyboardTester.Image())
 }
 
 func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
@@ -102,10 +116,76 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 	}
 }
 
+func TestLandingLongRepositoryDetailsFitNarrowWindow(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	repoPath := filepath.Join(t.TempDir(), strings.Repeat("parent-", 10), "child", strings.Repeat("repo-", 18))
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.TouchRecent(repoPath); err != nil {
+		t.Fatal(err)
+	}
+	repos, err := (&service.RepoService{}).ListRecentRepos()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tester := ui.NewTester(Landing(repos, LandingActions{}), 360, 640)
+	assertContained(t, tester, repoPath, 360, 640)
+	assertContained(t, tester, repos[0].Name, 360, 640)
+	assertRenderedText(t, tester.Image(), mustFind(t, tester, repos[0].Name))
+	writeScreenshot(t, "recent-narrow-long-path", tester.Image())
+}
+
 func assertFound(t *testing.T, tester *ui.Tester, text string) {
 	t.Helper()
 	if _, ok := tester.Find(text); !ok {
 		t.Fatalf("tester could not find %q", text)
+	}
+}
+
+func mustFind(t *testing.T, tester *ui.Tester, text string) ui.Rect {
+	t.Helper()
+	rect, ok := tester.Find(text)
+	if !ok {
+		t.Fatalf("tester could not find %q", text)
+	}
+	return rect
+}
+
+func assertContained(t *testing.T, tester *ui.Tester, text string, width, height int) {
+	t.Helper()
+	rect := mustFind(t, tester, text)
+	if rect.W <= 0 || rect.H <= 0 || rect.X < 0 || rect.Y < 0 || rect.X+rect.W > float32(width) || rect.Y+rect.H > float32(height) {
+		t.Fatalf("%q bounds %#v exceed %dx%d viewport", text, rect, width, height)
+	}
+}
+
+func assertRenderedText(t *testing.T, img *image.RGBA, rect ui.Rect) {
+	t.Helper()
+	left, top := max(0, int(rect.X)), max(0, int(rect.Y))
+	right, bottom := min(img.Bounds().Dx(), int(rect.X+rect.W)), min(img.Bounds().Dy(), int(rect.Y+rect.H))
+	background := img.RGBAAt(left, top)
+	changed := 0
+	for y := top; y < bottom; y++ {
+		for x := left; x < right; x++ {
+			if img.RGBAAt(x, y) != background {
+				changed++
+			}
+		}
+	}
+	if changed < 5 {
+		t.Fatalf("text bounds %#v contain only %d non-background pixels", rect, changed)
 	}
 }
 
@@ -114,7 +194,7 @@ func writeScreenshot(t *testing.T, name string, img *image.RGBA) {
 	if img.Bounds().Empty() {
 		t.Fatal("tester returned an empty image")
 	}
-	path := filepath.Join("..", "..", ".cache", "native-landing", name+".png")
+	path := filepath.Join("..", ".cache", "native-landing", name+".png")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

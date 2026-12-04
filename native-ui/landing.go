@@ -30,8 +30,15 @@ func Landing(repos []service.RepoInfo, actions LandingActions) func(*ui.Context)
 
 func emptyLanding(c *ui.Context, actions LandingActions) {
 	theme := c.Theme()
+	width, _ := c.Size()
+	cardWidth := min(float32(420), max(float32(240), width-32))
+	narrow := width < 480
+	padding, gap := float32(40), float32(20)
+	if narrow {
+		padding, gap = 24, 16
+	}
 	ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Width(420).Padding(40).Gap(20).AlignItems(ui.Center).
+		ui.Column(c).Width(cardWidth).Padding(padding).Gap(gap).AlignItems(ui.Center).
 			Background(theme.Surface).Border(1, theme.Border).
 			Children(func() {
 				ui.Text(c, "Loom").FontSize(24).FontWeight(650).TextColor(theme.Text)
@@ -43,7 +50,11 @@ func emptyLanding(c *ui.Context, actions LandingActions) {
 					ui.Text(c, "Canvas — organizes selected images and source → derived links.").FontSize(12).TextColor(theme.TextMuted)
 					ui.Text(c, "Inspector — edits metadata for the current selection.").FontSize(12).TextColor(theme.TextMuted)
 				})
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				buttons := ui.Row(c)
+				if narrow {
+					buttons = ui.Column(c).AlignItems(ui.Stretch)
+				}
+				buttons.Gap(10).AlignItems(ui.Center).Children(func() {
 					if ui.Button(c, "Open Folder").Clicked() && actions.OpenFolder != nil {
 						actions.OpenFolder()
 					}
@@ -57,10 +68,16 @@ func emptyLanding(c *ui.Context, actions LandingActions) {
 
 func recentLanding(c *ui.Context, repos []service.RepoInfo, actions LandingActions) {
 	theme := c.Theme()
+	width, _ := c.Size()
+	narrow := width < 560
+	headerPadding := float32(28)
+	if narrow {
+		headerPadding = 16
+	}
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Padding(28, 20).Gap(12).AlignItems(ui.Center).
+		ui.Row(c).FillWidth().Padding(20, headerPadding).Gap(12).AlignItems(ui.Center).
 			Background(theme.Background).Border(0, theme.Border).Children(func() {
-			ui.Text(c, "Loom").FontSize(16).FontWeight(650).TextColor(theme.Text).Grow(1)
+			ui.Text(c, "Loom").FontSize(16).FontWeight(650).TextColor(theme.Text).Grow(1).MinWidth(0).SingleLine()
 			if ui.Button(c, "Open Folder").Clicked() && actions.OpenFolder != nil {
 				actions.OpenFolder()
 			}
@@ -69,7 +86,11 @@ func recentLanding(c *ui.Context, repos []service.RepoInfo, actions LandingActio
 			}
 		})
 		ui.Text(c, "RECENT").Padding(20, 28, 0, 28).FontSize(12).FontWeight(650).TextColor(theme.TextMuted)
-		ui.Scroll(c).Fill().Padding(20, 10).Children(func() {
+		listInset := float32(20)
+		if narrow {
+			listInset = 8
+		}
+		ui.Scroll(c).Fill().Padding(12, listInset).Children(func() {
 			ui.Column(c).FillWidth().Gap(3).Children(func() {
 				for _, repo := range repos {
 					repo := repo
@@ -77,18 +98,15 @@ func recentLanding(c *ui.Context, repos []service.RepoInfo, actions LandingActio
 					if repo.ImageCount == 1 {
 						label = fmt.Sprintf("%s, %s, 1 image, %s", repo.Name, repo.Path, repo.OpenedAt)
 					}
-					row := ui.ButtonBase(c).FillWidth().Padding(12).Label(label).Children(func() {
-						ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
-							ui.Column(c).Grow(1).Gap(4).AlignItems(ui.Start).Children(func() {
-								ui.Text(c, repo.Name).FontSize(14).FontWeight(600).TextColor(theme.Text)
-								ui.Text(c, repo.Path).FontSize(12).TextColor(theme.TextMuted)
-							})
-							count := "images"
-							if repo.ImageCount == 1 {
-								count = "image"
-							}
-							ui.Text(c, fmt.Sprintf("%d %s", repo.ImageCount, count)).FontSize(12).TextColor(theme.TextMuted)
-							ui.Text(c, repo.OpenedAt).Width(130).FontSize(12).TextColor(theme.TextMuted)
+					row := ui.ButtonBase(c).FillWidth().MinWidth(0).Padding(12).Label(label).Children(func() {
+						if narrow {
+							narrowRepoRow(c, repo, theme)
+							return
+						}
+						ui.Row(c).FillWidth().MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
+							repoText(c, repo, theme)
+							ui.Text(c, imageCount(repo.ImageCount)).FontSize(12).TextColor(theme.TextMuted)
+							ui.Text(c, repo.OpenedAt).Width(130).SingleLine().FontSize(12).TextColor(theme.TextMuted)
 						})
 					})
 					if row.Clicked() && actions.SelectRepo != nil {
@@ -98,4 +116,30 @@ func recentLanding(c *ui.Context, repos []service.RepoInfo, actions LandingActio
 			})
 		})
 	})
+}
+
+func narrowRepoRow(c *ui.Context, repo service.RepoInfo, theme *ui.Theme) {
+	ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
+		repoText(c, repo, theme)
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, imageCount(repo.ImageCount)).FontSize(12).TextColor(theme.TextMuted)
+			ui.Spacer(c).Grow(1)
+			ui.Text(c, repo.OpenedAt).MaxWidth(130).SingleLine().FontSize(12).TextColor(theme.TextMuted)
+		})
+	})
+}
+
+func repoText(c *ui.Context, repo service.RepoInfo, theme *ui.Theme) {
+	ui.Column(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Start).Children(func() {
+		ui.Text(c, repo.Name).FillWidth().SingleLine().Ellipsis("…").FontSize(14).FontWeight(600).TextColor(theme.Text)
+		ui.Text(c, repo.Path).FillWidth().SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
+	})
+}
+
+func imageCount(count int) string {
+	unit := "images"
+	if count == 1 {
+		unit = "image"
+	}
+	return fmt.Sprintf("%d %s", count, unit)
 }
