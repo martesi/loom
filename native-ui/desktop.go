@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -27,28 +28,27 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
-	repositories     *repoapp.Application
-	dispatcher       uiDispatcher
-	owner            *repositoryCommandOwner
-	recent           []repoapp.Repository
-	recentWarning    string
-	workspace        *WorkspaceData
-	page             workspacePage
-	selectedID       int64
-	errorText        string
-	loading          bool
-	closed           bool
-	generation       uint64
-	cancel           context.CancelFunc
-	activeID         uint64
-	shutdownActiveID uint64
-	commandState     map[uint64]desktopCommandState
-	shutdownDone     <-chan struct{}
-	stateMu          sync.Mutex
-	operationMu      sync.Mutex
-	noticeMu         sync.Mutex
-	noticeQueued     bool
-	pendingNotice    func()
+	repositories  *repoapp.Application
+	dispatcher    uiDispatcher
+	owner         *repositoryCommandOwner
+	recent        []repoapp.Repository
+	recentWarning string
+	workspace     *WorkspaceData
+	page          workspacePage
+	selectedID    int64
+	errorText     string
+	loading       bool
+	closed        bool
+	generation    uint64
+	cancel        context.CancelFunc
+	activeID      uint64
+	commandState  map[uint64]desktopCommandState
+	shutdownDone  <-chan struct{}
+	stateMu       sync.Mutex
+	operationMu   sync.Mutex
+	noticeMu      sync.Mutex
+	noticeQueued  bool
+	pendingNotice func()
 }
 
 type desktopCommandState struct {
@@ -350,10 +350,10 @@ func (d *Desktop) Close() {
 		d.cancel()
 		d.cancel = nil
 	}
-	d.shutdownActiveID = d.activeID
+	activeID := d.activeID
 	d.activeID = 0
 	if d.owner != nil {
-		d.shutdownDone = d.owner.Shutdown("native-window")
+		d.shutdownDone = d.owner.Shutdown("native-window", activeID)
 	}
 	d.stateMu.Unlock()
 }
@@ -366,7 +366,7 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 		return fmt.Errorf("native desktop shutdown wait requires a context")
 	}
 	d.stateMu.Lock()
-	owner, done, activeID := d.owner, d.shutdownDone, d.shutdownActiveID
+	owner, done := d.owner, d.shutdownDone
 	d.stateMu.Unlock()
 	if owner == nil {
 		return nil
@@ -391,7 +391,7 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 			shutdownErrors = append(shutdownErrors, fmt.Errorf("native shutdown barrier ended with status %s", outcome.Status))
 		}
 	}
-	for _, operation := range owner.shutdownFailures(activeID) {
+	for _, operation := range owner.shutdownFailures() {
 		if operation.Err != nil {
 			shutdownErrors = append(shutdownErrors, fmt.Errorf("accepted repository command %d ended with status %s during shutdown: %w", operation.ID, operation.Status, operation.Err))
 		} else {
@@ -414,6 +414,7 @@ func (d *Desktop) RunApp(run func() error) error {
 
 func (d *Desktop) runApp(run func() error, waitLimit time.Duration, onWaitLimit func()) (err error) {
 	defer func() {
+		panicValue := recover()
 		d.Close()
 		ctx := context.Background()
 		cancel := func() {}
@@ -429,6 +430,14 @@ func (d *Desktop) runApp(run func() error, waitLimit time.Duration, onWaitLimit 
 			// A test deadline, or a future bounded status wait, is not permission
 			// to exit while accepted work can still be mutating repository state.
 			shutdownErr = d.WaitForShutdown(context.Background())
+		}
+		if panicValue != nil {
+			if shutdownErr != nil {
+				// The return value is lost while a panic is unwinding. Preserve the
+				// diagnostic on stderr before re-panicking with the original value.
+				log.Printf("native desktop shutdown failed while unwinding application panic: %v", shutdownErr)
+			}
+			panic(panicValue)
 		}
 		err = errors.Join(err, shutdownErr)
 	}()

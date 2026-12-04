@@ -33,6 +33,7 @@ func TestDesktopRunAppPanicSubprocessHelper(t *testing.T) {
 	quitPath := os.Getenv("LOOM_NATIVE_DESKTOP_LIFECYCLE_QUIT")
 	dbReleasePath := os.Getenv("LOOM_NATIVE_DESKTOP_LIFECYCLE_DB_RELEASE")
 	dbGatePath := os.Getenv("LOOM_NATIVE_DESKTOP_LIFECYCLE_DB_GATE")
+	dbFailure := os.Getenv("LOOM_NATIVE_DESKTOP_LIFECYCLE_DB_FAILURE") == "1"
 	deadlinePath := os.Getenv("LOOM_NATIVE_DESKTOP_LIFECYCLE_DEADLINE")
 	loopReturnedPath := os.Getenv("LOOM_NATIVE_DESKTOP_LIFECYCLE_LOOP_RETURNED")
 	panicPreservedPath := os.Getenv("LOOM_NATIVE_DESKTOP_LIFECYCLE_PANIC_PRESERVED")
@@ -51,6 +52,9 @@ func TestDesktopRunAppPanicSubprocessHelper(t *testing.T) {
 			return nil, gateErr
 		}
 		<-gateRelease
+		if dbFailure {
+			return nil, errors.New("injected purge delete failure")
+		}
 		return int64(0), nil
 	}); err != nil {
 		t.Fatal(err)
@@ -143,7 +147,7 @@ func TestDesktopRunAppSubprocessDrainsMutationAndPreservesPanic(t *testing.T) {
 		"LOOM_NATIVE_DESKTOP_LIFECYCLE_PANIC_PRESERVED": filepath.Join(root, "panic-preserved"),
 	}
 	command := exec.Command(os.Args[0], "-test.run=^TestDesktopRunAppPanicSubprocessHelper$")
-	command.Env = append(os.Environ(), lifecycleHelperEnv+"=1", "XDG_CONFIG_HOME="+configPath, "APPDATA="+configPath)
+	command.Env = append(os.Environ(), lifecycleHelperEnv+"=1", "XDG_CONFIG_HOME="+configPath, "APPDATA="+configPath, "LOOM_NATIVE_DESKTOP_LIFECYCLE_DB_FAILURE=1")
 	for name, value := range signals {
 		command.Env = append(command.Env, name+"="+value)
 	}
@@ -224,6 +228,9 @@ func TestDesktopRunAppSubprocessDrainsMutationAndPreservesPanic(t *testing.T) {
 	if panicValue, err := os.ReadFile(signals["LOOM_NATIVE_DESKTOP_LIFECYCLE_PANIC_PRESERVED"]); err != nil || string(panicValue) != "native app loop panic sentinel" {
 		t.Fatalf("recovered panic = %q, %v; want original sentinel", panicValue, err)
 	}
+	if !strings.Contains(output.String(), "injected purge delete failure") {
+		t.Fatalf("shutdown failure missing from panic diagnostics: %s", output.String())
+	}
 	if _, err := os.Stat(trashPath); !os.IsNotExist(err) {
 		t.Fatalf("purged file remains after shutdown: %v", err)
 	}
@@ -231,7 +238,8 @@ func TestDesktopRunAppSubprocessDrainsMutationAndPreservesPanic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	images, err := repository.ListImages()
+	var imageCount, trashedCount int
+	err = repository.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(trashed), 0) FROM images`).Scan(&imageCount, &trashedCount)
 	closeErr := repository.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -239,8 +247,8 @@ func TestDesktopRunAppSubprocessDrainsMutationAndPreservesPanic(t *testing.T) {
 	if closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	if len(images) != 0 {
-		t.Fatalf("expired DB rows after shutdown = %d, want 0", len(images))
+	if imageCount != 1 || trashedCount != 1 {
+		t.Fatalf("failed purge DB state after shutdown = %d rows, %d trashed; want the expired trash row retained", imageCount, trashedCount)
 	}
 }
 

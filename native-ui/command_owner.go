@@ -102,38 +102,44 @@ type ownedCommand struct {
 // executor receives no cancellation signal after a command starts: a caller
 // can cancel queued work, but cannot imply that an in-flight mutation stopped.
 type repositoryCommandOwner struct {
-	mu              sync.Mutex
-	queue           []*ownedCommand
-	byID            map[uint64]*ownedCommand
-	outcomes        map[uint64]commandOutcome
-	history         []uint64
-	dependents      map[uint64]int
-	nextID          uint64
-	shutdownID      uint64
-	shutdownRunning []uint64
-	closed          bool
-	done            chan struct{}
-	wake            chan struct{}
-	execute         commandExecution
-	dispatch        commandDispatch
-	onOutcome       func(commandOutcome)
-	notifyMu        sync.Mutex
-	notices         []commandOutcome
-	notifyWake      chan struct{}
-	notifyClosed    bool
+	mu                      sync.Mutex
+	queue                   []*ownedCommand
+	byID                    map[uint64]*ownedCommand
+	outcomes                map[uint64]commandOutcome
+	history                 []uint64
+	dependents              map[uint64]int
+	nextID                  uint64
+	shutdownID              uint64
+	shutdownRunning         []uint64
+	shutdownRunningSet      map[uint64]struct{}
+	shutdownWatched         map[uint64]struct{}
+	shutdownFailureOutcomes map[uint64]commandOutcome
+	closed                  bool
+	done                    chan struct{}
+	wake                    chan struct{}
+	execute                 commandExecution
+	dispatch                commandDispatch
+	onOutcome               func(commandOutcome)
+	notifyMu                sync.Mutex
+	notices                 []commandOutcome
+	notifyWake              chan struct{}
+	notifyClosed            bool
 }
 
 func newRepositoryCommandOwner(execute commandExecution, dispatch commandDispatch, onOutcome func(commandOutcome)) *repositoryCommandOwner {
 	owner := &repositoryCommandOwner{
-		byID:       make(map[uint64]*ownedCommand),
-		outcomes:   make(map[uint64]commandOutcome),
-		dependents: make(map[uint64]int),
-		done:       make(chan struct{}),
-		wake:       make(chan struct{}, 1),
-		notifyWake: make(chan struct{}, 1),
-		execute:    execute,
-		dispatch:   dispatch,
-		onOutcome:  onOutcome,
+		byID:                    make(map[uint64]*ownedCommand),
+		outcomes:                make(map[uint64]commandOutcome),
+		dependents:              make(map[uint64]int),
+		shutdownRunningSet:      make(map[uint64]struct{}),
+		shutdownWatched:         make(map[uint64]struct{}),
+		shutdownFailureOutcomes: make(map[uint64]commandOutcome),
+		done:                    make(chan struct{}),
+		wake:                    make(chan struct{}, 1),
+		notifyWake:              make(chan struct{}, 1),
+		execute:                 execute,
+		dispatch:                dispatch,
+		onOutcome:               onOutcome,
 	}
 	go owner.run()
 	go owner.dispatchOutcomes()
@@ -210,16 +216,23 @@ func (o *repositoryCommandOwner) Cancel(id uint64) bool {
 // Done closes after accepted work drains and close reaches a terminal outcome.
 // Outcome data is already recorded then; UI notifications may still be queued
 // or dropped if the bounded notification queue overflowed.
-func (o *repositoryCommandOwner) Shutdown(session string) <-chan struct{} {
+func (o *repositoryCommandOwner) Shutdown(session string, watchIDs ...uint64) <-chan struct{} {
 	o.mu.Lock()
 	if !o.closed {
 		o.closed = true
 		for id, item := range o.byID {
 			if item.status == commandRunning && item.command.kind != closeCommand {
 				o.shutdownRunning = append(o.shutdownRunning, id)
+				o.shutdownRunningSet[id] = struct{}{}
+				o.watchShutdownFailureLocked(id)
 			}
 		}
 		sort.Slice(o.shutdownRunning, func(i, j int) bool { return o.shutdownRunning[i] < o.shutdownRunning[j] })
+		for _, id := range watchIDs {
+			if id != 0 {
+				o.watchShutdownFailureLocked(id)
+			}
+		}
 		o.nextID++
 		item := &ownedCommand{id: o.nextID, command: repositoryCommand{kind: closeCommand, session: session}, status: commandQueued, done: make(chan struct{})}
 		o.shutdownID = item.id
@@ -242,33 +255,40 @@ func (o *repositoryCommandOwner) shutdownOutcome() (commandOutcome, bool) {
 	return outcome, ok
 }
 
-func (o *repositoryCommandOwner) shutdownFailures(activeID uint64) []commandOutcome {
+func (o *repositoryCommandOwner) shutdownFailures() []commandOutcome {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	ids := append([]uint64(nil), o.shutdownRunning...)
-	running := make(map[uint64]struct{}, len(ids))
-	for _, id := range ids {
-		running[id] = struct{}{}
-	}
-	if activeID != 0 && activeID != o.shutdownID {
-		ids = append(ids, activeID)
+	ids := make([]uint64, 0, len(o.shutdownFailureOutcomes))
+	for id := range o.shutdownFailureOutcomes {
+		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	failures := make([]commandOutcome, 0, len(ids))
-	var previous uint64
 	for _, id := range ids {
-		if id == previous {
-			continue
-		}
-		previous = id
-		outcome, ok := o.outcomes[id]
-		_, wasRunningAtShutdown := running[id]
-		if !ok || (outcome.Status != commandFailed && outcome.Status != commandUnknown) || (errors.Is(outcome.Err, context.Canceled) && !wasRunningAtShutdown) {
-			continue
-		}
-		failures = append(failures, outcome)
+		failures = append(failures, o.shutdownFailureOutcomes[id])
 	}
 	return failures
+}
+
+func (o *repositoryCommandOwner) watchShutdownFailureLocked(id uint64) {
+	o.shutdownWatched[id] = struct{}{}
+	if outcome, ok := o.outcomes[id]; ok {
+		o.retainShutdownFailureLocked(outcome)
+	}
+}
+
+func (o *repositoryCommandOwner) retainShutdownFailureLocked(outcome commandOutcome) {
+	if outcome.Status != commandFailed && outcome.Status != commandUnknown {
+		return
+	}
+	if errors.Is(outcome.Err, context.Canceled) {
+		if _, wasRunning := o.shutdownRunningSet[outcome.ID]; !wasRunning {
+			return
+		}
+	}
+	if _, watched := o.shutdownWatched[outcome.ID]; watched {
+		o.shutdownFailureOutcomes[outcome.ID] = outcome
+	}
 }
 
 func (o *repositoryCommandOwner) Outcome(id uint64) (commandOutcome, bool) {
@@ -337,7 +357,9 @@ func (o *repositoryCommandOwner) run() {
 }
 
 func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status commandStatus, err error) {
-	o.outcomes[item.id] = commandOutcome{ID: item.id, Status: status, Err: err}
+	outcome := commandOutcome{ID: item.id, Status: status, Err: err}
+	o.outcomes[item.id] = outcome
+	o.retainShutdownFailureLocked(outcome)
 	if item.command.dependsOn != 0 {
 		o.dependents[item.command.dependsOn]--
 		if o.dependents[item.command.dependsOn] == 0 {
