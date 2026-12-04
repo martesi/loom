@@ -11,13 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func makeFixtureBitmaps() []*ui.Bitmap {
-	dir, err := os.MkdirTemp("", "loom-mygo-fixture-")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(dir)
-
+func makeFixtureBitmaps(dir string) []*ui.Bitmap {
 	images := make([]*ui.Bitmap, 0, 650)
 	for i := 0; i < 650; i++ {
 		path := filepath.Join(dir, "image-"+itoa(i)+".png")

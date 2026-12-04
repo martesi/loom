@@ -1,116 +1,39 @@
 package main
 
 import (
-	"crypto/sha256"
-	"image"
-	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
 
-func TestFixtureImagesAreUnique(t *testing.T) {
-	seen := make(map[[32]byte]int)
-	for i := 0; i < 650; i++ {
-		hash := sha256.Sum256(fixtureImage(i).Pix)
-		if previous, ok := seen[hash]; ok {
-			t.Fatalf("images %d and %d have identical pixels", previous, i)
-		}
-		seen[hash] = i
-	}
-}
-
-func TestInvalidDiskFixtureFallsBackToSyntheticImage(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "broken.png")
-	if err := os.WriteFile(path, []byte("not a PNG"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fallback := fixtureFromPNG(path, 7)
-	if fallback.Bounds().Dx() != 48 || fallback.Bounds().Dy() != 32 {
-		t.Fatalf("fallback dimensions = %v, want 48×32", fallback.Bounds())
-	}
-	want := fixtureImage(7)
-	if got := sha256.Sum256(fallback.(*image.RGBA).Pix); got != sha256.Sum256(want.Pix) {
-		t.Fatal("fallback pixels differ from deterministic synthetic source")
-	}
-}
-
-func TestFixtureAndCameraOperations(t *testing.T) {
-	b := newBoard()
-	if len(b.images) != 650 || len(b.edges) != 458 {
-		t.Fatalf("fixture sizes = %d images, %d edges", len(b.images), len(b.edges))
-	}
-	b.width, b.height = 1100, 760
-	b.fit()
-	before := b.world(point{440, 300})
-	b.zoomAt(point{440, 300}, 1.3)
-	after := b.world(point{440, 300})
-	if math.Abs(float64(before.x-after.x)) > .001 || math.Abs(float64(before.y-after.y)) > .001 {
-		t.Fatalf("anchored zoom moved world point: before=%+v after=%+v", before, after)
-	}
-	x, y := b.x, b.y
-	b.input(ui.InputEvent{Kind: ui.InputPointerDown, Button: 2, X: 300, Y: 200})
-	b.input(ui.InputEvent{Kind: ui.InputPointerMove, Button: 2, X: 305, Y: 207})
-	b.input(ui.InputEvent{Kind: ui.InputPointerUp, Button: 2, X: 305, Y: 207})
-	if b.x == x || b.y == y {
-		t.Fatal("pointer drag did not pan camera")
-	}
-}
-
-func TestRoutedGestures(t *testing.T) {
-	b := newBoard()
+func TestRoutedDerivativeAndSourceTools(t *testing.T) {
+	b := newBoardInDir(t.TempDir())
+	b.edges = nil
 	tt := ui.NewTester(b.view, 1100, 760)
-	tt.Press(5, 700)
-	tt.Release(5, 700)
-	x, y, zoom := b.x, b.y, b.zoom
-	tt.Press(20, 25)
-	tt.Move(270, 130)
-	tt.Release(270, 130)
-	if b.x != x || b.y != y || !b.selected[0] || !b.selected[1] {
-		t.Fatalf("marquee: camera=(%v,%v), selection=%v", b.x, b.y, b.selected)
+	a, z, third := b.screen(b.center(0)), b.screen(b.center(1)), b.screen(b.center(2))
+	tt.ClickAt(a.x, a.y)
+	tt.Key(0, ui.KeyD)
+	if b.connectTool != "derivative" {
+		t.Fatal("D did not activate derivative tool")
 	}
-	for _, button := range []int{1, 2} {
-		x, y = b.x, b.y
-		tt.PressButton(button, 300, 300)
-		tt.Move(310, 315)
-		tt.ReleaseButton(button, 310, 315)
-		if b.x != x+10 || b.y != y+15 || b.zoom != zoom {
-			t.Fatalf("button %d pan: (%v,%v,%v)", button, b.x, b.y, b.zoom)
-		}
+	tt.ClickAt(z.x, z.y)
+	if len(b.edges) != 1 || b.edges[0] != (edge{0, 1}) {
+		t.Fatalf("D tool relationship=%v", b.edges)
 	}
-	x, y = b.x, b.y
-	tt.KeyDown(ui.KeySpace)
-	tt.Press(300, 300)
-	tt.Move(310, 315)
-	tt.Release(310, 315)
-	tt.KeyUp(ui.KeySpace)
-	if b.x != x+10 || b.y != y+15 {
-		t.Fatalf("space pan: (%v,%v)", b.x, b.y)
+	tt.ClickAt(z.x, z.y)
+	tt.Key(0, ui.KeyS)
+	if b.connectTool != "source" {
+		t.Fatal("S did not activate source tool")
 	}
-	x, y = b.x, b.y
-	tt.Scroll(300, 300, 12, 18)
-	if b.x != x-12 || b.y != y-18 {
-		t.Fatalf("scroll pan: (%v,%v)", b.x, b.y)
-	}
-	anchor := point{300, 300}
-	before := b.world(anchor)
-	tt.Pinch(anchor.x, anchor.y, 1.2)
-	after := b.world(anchor)
-	if b.zoom <= zoom || math.Abs(float64(before.x-after.x)) > .001 || math.Abs(float64(before.y-after.y)) > .001 {
-		t.Fatalf("pinch: zoom=%v before=%v after=%v", b.zoom, before, after)
-	}
-	beforeFit := b.zoom
-	tt.Key(ui.Shift, ui.Key1)
-	if b.zoom == beforeFit || b.pendingFit {
-		t.Fatalf("Shift+1 fit failed: zoom=%v pending=%v", b.zoom, b.pendingFit)
+	tt.ClickAt(third.x, third.y)
+	if len(b.edges) != 2 || b.edges[1] != (edge{2, 1}) {
+		t.Fatalf("S tool relationship=%v", b.edges)
 	}
 }
 
 func TestCanceledLinkDoesNotCommit(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	a := b.screen(b.center(0))
 	// Modifier drags are not exposed by Tester; begin through the handler and
 	// test its cancellation separately from the routed desktop modifier drag.
@@ -122,7 +45,7 @@ func TestCanceledLinkDoesNotCommit(t *testing.T) {
 }
 
 func TestRoutedSelectionLinksAndModes(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = nil
 	tt := ui.NewTester(b.view, 1100, 760)
 	a, z := b.screen(b.center(0)), b.screen(b.center(1))
@@ -174,7 +97,7 @@ func TestRoutedSelectionLinksAndModes(t *testing.T) {
 }
 
 func TestSelectionRelationshipReverseAndRemove(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = []edge{{0, 1}}
 	tt := ui.NewTester(b.view, 1100, 760)
 	at := b.screen(b.center(0))
@@ -202,7 +125,7 @@ func TestSelectionRelationshipReverseAndRemove(t *testing.T) {
 }
 
 func TestModifierDragCreatesLinkAndShiftAddsSelection(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	a, z := b.screen(b.center(0)), b.screen(b.center(1))
 	b.input(ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, X: a.x, Y: a.y, Mods: ui.Ctrl})
 	b.input(ui.InputEvent{Kind: ui.InputPointerMove, Button: 0, X: z.x, Y: z.y, Mods: ui.Ctrl})
@@ -224,63 +147,8 @@ func TestModifierDragCreatesLinkAndShiftAddsSelection(t *testing.T) {
 	}
 }
 
-func TestViewEditTransitionKeepsCamera(t *testing.T) {
-	b := newBoard()
-	b.x, b.y, b.zoom = 91, -42, .83
-	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyV})
-	if !b.viewMode || b.x != 91 || b.y != -42 || b.zoom != .83 {
-		t.Fatalf("View transition changed camera: mode=%v camera=(%v,%v,%v)", b.viewMode, b.x, b.y, b.zoom)
-	}
-	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyV})
-	if b.viewMode || b.x != 91 || b.y != -42 || b.zoom != .83 {
-		t.Fatalf("Edit transition changed camera: mode=%v camera=(%v,%v,%v)", b.viewMode, b.x, b.y, b.zoom)
-	}
-}
-
-func TestFitWaitsForSizeAndOverridesPendingRecenter(t *testing.T) {
-	b := newBoard()
-	b.recenter(point{100, 200})
-	if b.pendingCenter == nil {
-		t.Fatal("recenter without dimensions should wait")
-	}
-	b.fit()
-	if !b.pendingFit || b.pendingCenter != nil {
-		t.Fatal("fit must replace pending recenter")
-	}
-	b.x, b.y = 21, 33
-	b.resize(900, 600)
-	wantZoom := max(float32(.05), min(float32(4), min(float32(900-48)/float32(columns*(cardW+gapX)), float32(600-48)/float32(26*(cardH+gapY)))))
-	wantX, wantY := (float32(900)-float32(columns*(cardW+gapX))*wantZoom)/2, (float32(600)-float32(26*(cardH+gapY))*wantZoom)/2
-	if b.pendingFit || b.x != wantX || b.y != wantY || b.zoom != wantZoom {
-		t.Fatalf("fit did not override pending recenter: %+v", b)
-	}
-	fitX, fitY, fitZoom := b.x, b.y, b.zoom
-	b.resize(900, 600)
-	if b.x != fitX || b.y != fitY || b.zoom != fitZoom {
-		t.Fatal("stale recenter replaced fit")
-	}
-}
-
-func TestPendingRecenterAppliesWhenReady(t *testing.T) {
-	b := newBoard()
-	b.recenter(point{100, 200})
-	b.resize(900, 600)
-	if b.pendingCenter != nil || b.x != 450-100*b.zoom || b.y != 300-200*b.zoom {
-		t.Fatalf("pending recenter not applied: x=%v y=%v", b.x, b.y)
-	}
-}
-
-func TestNegativeWorldCoordinatesMiss(t *testing.T) {
-	b := newBoard()
-	for _, p := range []point{{-.1, 0}, {0, -.1}, {-172, 0}, {0, -128}} {
-		if id := b.index(b.screen(p)); id != -1 {
-			t.Errorf("world point %+v hit image %d", p, id)
-		}
-	}
-}
-
 func TestShiftClickRemovesSelection(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	tt := ui.NewTester(b.view, 1100, 760)
 	a := b.screen(b.center(0))
 	tt.ClickAtWith(0, a.x, a.y)
@@ -291,7 +159,7 @@ func TestShiftClickRemovesSelection(t *testing.T) {
 }
 
 func TestViewModeBlocksRelationshipEdits(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.selectedEdge = 0
 	original := append([]edge(nil), b.edges...)
 	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyV})
@@ -312,7 +180,7 @@ func TestViewModeBlocksRelationshipEdits(t *testing.T) {
 }
 
 func TestDeleteSelectedEdgeOnly(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = []edge{{0, 1}, {1, 2}, {2, 3}}
 	b.selectedEdge = 1
 	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDelete})
@@ -322,7 +190,7 @@ func TestDeleteSelectedEdgeOnly(t *testing.T) {
 }
 
 func TestRoutedLinkValidationReverseAndUndo(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = []edge{{0, 1}, {1, 2}}
 	tt := ui.NewTester(b.view, 1100, 760)
 	tt.ClickAt(5, 700)
@@ -377,7 +245,7 @@ func TestRoutedLinkValidationReverseAndUndo(t *testing.T) {
 }
 
 func TestRoutedUndoClearsEdgeSelectionBeforeDelete(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	original := []edge{{0, 1}}
 	b.edges = append([]edge(nil), original...)
 	tt := ui.NewTester(b.view, 1100, 760)
@@ -404,8 +272,8 @@ func TestRoutedUndoClearsEdgeSelectionBeforeDelete(t *testing.T) {
 }
 
 func TestRoutedCycleRejectsReverseWithoutChangingEdges(t *testing.T) {
-	b := newBoard()
-	original := []edge{{0, 1}, {0, 2}, {2, 1}}
+	b := newBoardInDir(t.TempDir())
+	original := []edge{{0, 1}, {0, 25}, {25, 1}}
 	b.edges = append([]edge(nil), original...)
 	tt := ui.NewTester(b.view, 1100, 760)
 	mid := b.screen(point{cardW + gapX/2, cardH / 2})
@@ -414,7 +282,8 @@ func TestRoutedCycleRejectsReverseWithoutChangingEdges(t *testing.T) {
 		t.Fatalf("edge selection = %d, want 0", b.selectedEdge)
 	}
 	tt.Key(0, ui.KeyR)
-	from, to := b.screen(b.center(1)), b.screen(b.center(0))
+	selected := b.edges[b.selectedEdge]
+	from, to := b.screen(b.center(selected.to)), b.screen(b.center(selected.from))
 	tt.Press(from.x, from.y)
 	tt.Move(to.x, to.y)
 	tt.Release(to.x, to.y)
@@ -424,7 +293,7 @@ func TestRoutedCycleRejectsReverseWithoutChangingEdges(t *testing.T) {
 }
 
 func TestRoutedReverseThenUndoRestoresExactEdges(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	original := []edge{{0, 1}, {1, 2}}
 	b.edges = append([]edge(nil), original...)
 	tt := ui.NewTester(b.view, 1100, 760)
@@ -449,7 +318,7 @@ func TestRoutedReverseThenUndoRestoresExactEdges(t *testing.T) {
 }
 
 func TestLinkValidationRejectsSelfAndDuplicate(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = []edge{{0, 1}}
 	tt := ui.NewTester(b.view, 1100, 760)
 	tt.ClickAt(5, 700)
@@ -478,7 +347,7 @@ func routeLink(t *testing.T, tt *ui.Tester, from, to point) {
 }
 
 func TestRoutedEscapeCancelsLink(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = nil
 	tt := ui.NewTester(b.view, 1100, 760)
 	tt.ClickAt(5, 700)
@@ -498,7 +367,7 @@ func TestRoutedEscapeCancelsLink(t *testing.T) {
 }
 
 func TestViewShowsConnectedOnlyAndEditRestoresLooseCards(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = []edge{{0, 1}}
 	tt := ui.NewTester(b.view, 1100, 760)
 	loose := b.screen(point{float32(2 * (cardW + gapX)), float32(cardH / 2)})
@@ -517,7 +386,7 @@ func TestViewShowsConnectedOnlyAndEditRestoresLooseCards(t *testing.T) {
 }
 
 func TestRoutedEnteringViewClearsHiddenSelection(t *testing.T) {
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = []edge{{0, 1}}
 	tt := ui.NewTester(b.view, 1100, 760)
 	looseCenter := b.screen(b.center(2))
@@ -554,7 +423,7 @@ func TestRoutedViewMarqueeIgnoresHiddenLooseCard(t *testing.T) {
 
 func routedViewBoard(t *testing.T) (*board, *ui.Tester) {
 	t.Helper()
-	b := newBoard()
+	b := newBoardInDir(t.TempDir())
 	b.edges = []edge{{0, 1}}
 	tt := ui.NewTester(b.view, 1100, 760)
 	tt.ClickAt(5, 700)

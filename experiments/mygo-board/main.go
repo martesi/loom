@@ -37,80 +37,19 @@ type board struct {
 	controlHeld   bool
 	linkFrom      int
 	linking       bool
+	connectTool   string
+	linkTo        int
 	reverseMode   bool
 	undoEdges     [][]edge
 	message       string
 	viewMode      bool
 	pendingFit    bool
 	pendingCenter *point
+	pendingReset  bool
+	fixtureDir    string
+	cleanup       func()
 	trace         bool
 	backendLogged bool
-}
-
-func newBoard() *board {
-	b := &board{x: 36, y: 36, zoom: .72, selected: make(map[int]bool), selectedEdge: -1, linkFrom: -1}
-	b.images = makeFixtureBitmaps()
-	for i := 0; i < 458; i++ {
-		b.edges = append(b.edges, edge{i, (i*17 + 11) % 650})
-	}
-	return b
-}
-
-func (b *board) world(at point) point  { return point{(at.x - b.x) / b.zoom, (at.y - b.y) / b.zoom} }
-func (b *board) screen(at point) point { return point{b.x + at.x*b.zoom, b.y + at.y*b.zoom} }
-func (b *board) index(at point) int {
-	p := b.world(at)
-	if p.x < 0 || p.y < 0 {
-		return -1
-	}
-	col, row := int(p.x)/(cardW+gapX), int(p.y)/(cardH+gapY)
-	if col < 0 || col >= columns || row < 0 {
-		return -1
-	}
-	x, y := int(p.x)-col*(cardW+gapX), int(p.y)-row*(cardH+gapY)
-	if x >= cardW || y >= cardH {
-		return -1
-	}
-	id := row*columns + col
-	if id < 0 || id >= len(b.images) {
-		return -1
-	}
-	if !b.visible(id) {
-		return -1
-	}
-	return id
-}
-
-func (b *board) fit() {
-	b.pendingCenter = nil
-	if b.width <= 0 || b.height <= 0 {
-		b.pendingFit = true
-		return
-	}
-	worldW, worldH := float32(columns*(cardW+gapX)), float32(26*(cardH+gapY))
-	b.zoom = min((b.width-48)/worldW, (b.height-48)/worldH)
-	b.zoom = max(.05, min(4, b.zoom))
-	b.x, b.y = (b.width-worldW*b.zoom)/2, (b.height-worldH*b.zoom)/2
-	b.pendingFit = false
-}
-
-func (b *board) recenter(at point) {
-	if b.width <= 0 || b.height <= 0 {
-		b.pendingFit = false
-		b.pendingCenter = &at
-		return
-	}
-	b.pendingCenter = nil
-	b.x, b.y = b.width/2-at.x*b.zoom, b.height/2-at.y*b.zoom
-}
-
-func (b *board) resize(width, height float32) {
-	b.width, b.height = width, height
-	if b.pendingFit {
-		b.fit()
-	} else if b.pendingCenter != nil {
-		b.recenter(*b.pendingCenter)
-	}
 }
 
 func (b *board) input(ev ui.InputEvent) bool {
@@ -135,17 +74,32 @@ func (b *board) input(ev ui.InputEvent) bool {
 			return true
 		}
 		id := b.index(at)
+		if !b.viewMode && b.connectTool != "" && id >= 0 {
+			selected := -1
+			for candidate := range b.selected {
+				selected = candidate
+			}
+			if b.connectTool == "derivative" {
+				b.linkFrom, b.linkTo = selected, -1
+			} else {
+				b.linkFrom, b.linkTo = id, selected
+			}
+			b.linking = true
+			return true
+		}
 		if !b.viewMode && b.reverseMode && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
 			if id != b.edges[b.selectedEdge].to {
 				b.message = "Start from the current target to reverse this relationship"
 				return true
 			}
 			b.linkFrom, b.linking = b.edges[b.selectedEdge].to, true
+			b.linkTo = -1
 			return true
 		}
 		if !b.viewMode && mods&(ui.Super|ui.Ctrl) != 0 {
 			if id >= 0 {
 				b.linkFrom, b.linking = id, true
+				b.linkTo = -1
 				return true
 			}
 		}
@@ -166,7 +120,12 @@ func (b *board) input(ev ui.InputEvent) bool {
 		at := point{ev.X, ev.Y}
 		if b.dragging {
 			b.dragging = false
-			if ev.Canceled || b.panning {
+			wasPanning := b.panning
+			b.panning = false
+			if ev.Canceled || wasPanning {
+				if wasPanning {
+					b.saveCamera()
+				}
 				return true
 			}
 			if math.Hypot(float64(at.x-b.dragStart.x), float64(at.y-b.dragStart.y)) < 3 {
@@ -204,6 +163,9 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		if b.linking {
 			to := b.index(at)
+			if b.linkTo >= 0 {
+				to = b.linkTo
+			}
 			if !ev.Canceled && to >= 0 {
 				if b.reverseMode && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
 					old := b.edges[b.selectedEdge]
@@ -213,24 +175,29 @@ func (b *board) input(ev ui.InputEvent) bool {
 						b.message = "Choose the current source to reverse this relationship"
 					}
 				} else {
-					b.addEdge(b.linkFrom, to)
+					if b.addEdge(b.linkFrom, to) {
+						b.connectTool = ""
+					}
 				}
 			} else if !ev.Canceled {
 				b.message = "An image is unavailable"
 			}
-			b.linking, b.linkFrom = false, -1
+			b.linking, b.linkFrom, b.linkTo = false, -1, -1
 			return true
 		}
 	case ui.InputScroll:
 		if ev.Mods&ui.Ctrl != 0 || b.space {
 			b.zoomAt(point{ev.X, ev.Y}, float32(math.Pow(1.12, float64(-ev.DY/48))))
+			b.saveCamera()
 			return true
 		}
 		b.x -= ev.DX
 		b.y -= ev.DY
+		b.saveCamera()
 		return true
 	case ui.InputZoom:
 		b.zoomAt(point{ev.X, ev.Y}, ev.Scale)
+		b.saveCamera()
 		return true
 	case ui.InputKeyDown:
 		if ev.Key == ui.KeySpace {
@@ -243,7 +210,8 @@ func (b *board) input(ev ui.InputEvent) bool {
 		if ev.Key == ui.KeyV {
 			enteringView := !b.viewMode
 			b.viewMode = enteringView
-			b.linking, b.linkFrom = false, -1
+			b.linking, b.linkFrom, b.linkTo = false, -1, -1
+			b.connectTool = ""
 			b.reverseMode = false
 			if enteringView {
 				for id := range b.selected {
@@ -258,7 +226,8 @@ func (b *board) input(ev ui.InputEvent) bool {
 			return true
 		}
 		if ev.Key == ui.KeyEscape {
-			b.linking, b.linkFrom, b.reverseMode = false, -1, false
+			b.linking, b.linkFrom, b.linkTo, b.reverseMode = false, -1, -1, false
+			b.connectTool = ""
 			b.message = "Canceled"
 			return true
 		}
@@ -273,6 +242,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 			b.selectedEdge = -1
 			b.reverseMode = false
 			b.linking, b.linkFrom = false, -1
+			b.linkTo, b.connectTool = -1, ""
 			b.message = "Undid relationship change"
 			return true
 		}
@@ -303,6 +273,20 @@ func (b *board) input(ev ui.InputEvent) bool {
 			b.fit()
 			return true
 		}
+		if (ev.Key == ui.Key0 || ev.PhysicalKey == ui.Key0) && mods&(ui.Ctrl|ui.Super) != 0 {
+			b.resetZoom()
+			return true
+		}
+		if !b.viewMode && mods&(ui.Ctrl|ui.Super|ui.Alt) == 0 && (ev.Key == ui.KeyD || ev.Key == ui.KeyS) && len(b.selected) == 1 {
+			for id := range b.selected {
+				b.connectTool, b.linkFrom, b.linkTo = "derivative", id, -1
+				if ev.Key == ui.KeyS {
+					b.connectTool, b.linkFrom, b.linkTo = "source", -1, id
+				}
+				b.message = "Choose the related image"
+				return true
+			}
+		}
 	case ui.InputKeyUp:
 		if ev.Key == ui.KeySpace {
 			b.space = false
@@ -323,17 +307,12 @@ func (b *board) edgeAt(at point) int {
 		t := ((float64(at.x-a.x) * dx) + (float64(at.y-a.y) * dy)) / (dx*dx + dy*dy)
 		t = math.Max(0, math.Min(1, t))
 		d := math.Hypot(float64(at.x-a.x)-t*dx, float64(at.y-a.y)-t*dy)
-		if d < distance {
+		// Later-drawn relationships are visually on top when lines overlap.
+		if d <= distance+0.001 {
 			best, distance = i, d
 		}
 	}
 	return best
-}
-
-func (b *board) zoomAt(at point, factor float32) {
-	world := b.world(at)
-	b.zoom = max(.05, min(4, b.zoom*factor))
-	b.x, b.y = at.x-world.x*b.zoom, at.y-world.y*b.zoom
 }
 
 func (b *board) view(c *ui.Context) {
@@ -379,7 +358,7 @@ func (b *board) view(c *ui.Context) {
 		if b.viewMode {
 			mode = "View"
 		}
-		p.Text(16, 24, "MyGo v0.10.0 · "+mode+" (V) · "+itoa(len(b.selected))+" selected · "+itoa(len(b.edges))+" links · Ctrl-drag link · R reverse mode · Shift+1 fit · Ctrl+Z undo", 13, ui.RGB(220, 225, 235))
+		p.Text(16, 24, "MyGo v0.10.0 · "+mode+" (V) · "+itoa(len(b.selected))+" selected · "+itoa(len(b.edges))+" links · Ctrl-drag · D/S link · R reverse · Shift+1 fit · Ctrl+0 reset · Ctrl+Z undo", 13, ui.RGB(220, 225, 235))
 		if b.message != "" {
 			p.Text(16, 44, b.message, 12, ui.RGB(255, 193, 107))
 		}
@@ -435,17 +414,18 @@ func itoa(i int) string {
 	}
 	return string(buf[n:])
 }
-func (b *board) center(i int) point {
-	return point{float32(i%columns*(cardW+gapX) + cardW/2), float32(i/columns*(cardH+gapY) + cardH/2)}
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
 }
 
-func main() {
+func run() error {
 	b := newBoard()
+	defer b.cleanup()
 	b.trace = os.Getenv("MYGO_TRACE") == "1"
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{Title: "Loom native canvas experiment", Width: 1100, Height: 760, Content: ui.View(b.view)})
 	})
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
-	}
+	return mygo.App.Run()
 }

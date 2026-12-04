@@ -17,19 +17,20 @@ directly testable.
 
 ## Scope inventory and acceptance evidence
 
-The disposable fixture writes 650 unique generated PNGs to a temporary directory,
-decodes them through the normal image decoder, and removes the directory after
-loading. A corrupt or unreadable PNG falls back to its deterministic generated
-image. It has 458 directed links. The fixture does not read Loom repositories.
+The disposable fixture writes 650 unique generated PNGs to a fresh temporary
+directory and decodes them through the normal image decoder. The images stay on
+disk while the board is open; the app removes its temporary directory on exit.
+A corrupt or unreadable PNG falls back to its deterministic generated image.
+It has 458 directed links. The fixture does not read Loom repositories.
 
 | Slice | Status | Evidence / acceptance check |
 | --- | --- | --- |
-| Camera pan, anchored zoom, Fit, recenter | Partial | `go test ./...`: MyGo `ui.NewTester` replays pan, pinch and Shift+1; state assertions cover anchor and camera. No persisted camera or Ctrl/Meta+0 reset. |
+| Camera pan, anchored zoom, Fit, recenter, reset and reopen | Partial | MyGo `ui.NewTester` routes pan, pinch, Fit and Ctrl/Cmd+0. `camera_test.go` uses a fresh temp fixture, writes camera state to `camera.json`, checks reset preserves viewport center, checks reset wins over the prior Fit intent, then opens a new board from the same fixture and asserts the saved camera. This local JSON sidecar is not Loom's SQLite persistence or async camera queue. |
 | Selection and modifiers | Partial | `ui.NewTester` replays click, Shift multi-select and marquee. Ctrl modifier playback uses pinned `CodeDown/CodeUp`, because `HoldModifiers` is not included in later pointer events in MyGo v0.10.0. |
-| Relationship creation and validation | Partial | Tester replays Ctrl-drag; accepts valid edge and rejects self, duplicate, missing endpoint and cycle with visible status state. Escape cancels. Loom's `d`/`s` source/target controls are not implemented. |
+| Relationship creation and validation | Partial | Tester replays Ctrl-drag and the Loom-inspired `d`/`s` target tools; accepts valid edge and rejects self, duplicate, missing endpoint and cycle with visible status state. Escape cancels. The key tools require one selected image. |
 | Reverse and undo | Partial | Tester replays `R`, reverse drag and Ctrl+Z. Undo covers relationship changes only. The `R` two-step interaction is an experiment affordance, not claimed as Loom's control parity. |
 | View/Edit and loose images | Partial | Tester asserts a loose card changes rendered pixels when hidden in View and restored in Edit. This does not match Loom's linked-cluster layout/filtering in all cases. |
-| Rearrange, persistence, reopen | **Gap** | Acceptance not implemented: drag a node, assert stored geometry, close/reopen with the same fixture and assert geometry and camera. |
+| Rearrange and geometry persistence/reopen | **Gap** | Cards cannot be rearranged. Only the shared camera is persisted in the experiment sidecar; node geometry is not written. |
 | Loom thumbnail / preview lookup and fallback tiers | **Gap** | Acceptance not implemented: resolve a generated fixture through Loom's actual preview/thumbnail service, exercise decode failure and tier fallback/retry, and compare resulting geometry. Current PNGs are synthetic local files. |
 | Controls, native smoke, IME/dialog/window behavior | **Gap / partial** | Native smoke is available below. There is no complete toolbar/control parity, IME, dialogs, native window behavior, accessibility review, or native pinch proof. |
 | Visual parity and performance | **Not claimed** | No matched Loom reference capture, independent visual review, frame-gap/p95/max, >34 ms count, or comparable CPU/GPU report is included. |
@@ -38,7 +39,11 @@ image. It has 458 directed links. The fixture does not read Loom repositories.
 It shows the known card-label overlap at this density. It is not a matched Loom
 comparison and does not establish visual parity.
 
-Loom source remains authoritative. Relevant references include
+The synthetic journey persists only camera state in a local `camera.json` file
+beside generated fixture PNGs. It tests last-intent ordering synchronously
+(Fit, then reset) and reopen behavior. It does not implement Loom's async write
+queue, repository-scoped state, or SQLite behavior. Loom source remains
+authoritative. Relevant references include
 `frontend/e2e/canvas-preview.spec.ts`, `shared-camera-modes.spec.ts`,
 `board-behaviors.spec.ts`, `relationship-editing.spec.ts`,
 `frontend/src/components/canvas/canvas-camera.ts`, and
@@ -57,7 +62,7 @@ nix shell nixpkgs#gtk3 --command bash -lc 'gtk3=$(dirname "$(dirname "$(readlink
 
 The final command opens the native Linux desktop app with a local fixture; it
 does not compile to WASM. Linux MyGo needs GTK3, which the repository's default
-Nix shell does not provide. The captured click/mode-toggle/Fit/drag smoke
+Nix shell does not provide. The captured click/mode-toggle/Fit/reset/drag smoke
 sequence builds the current source in a fresh directory, prints the binary hash
 and Go build information, asserts state from opt-in input traces, and captures
 a screenshot. Run it with:
