@@ -66,6 +66,9 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	}
 	assertContained(t, keyboardTester, "Welcome to Loom", 360, 640)
 	assertContained(t, keyboardTester, "Create New Repo", 360, 640)
+	warning := "Non-editable preview. Opening a repository updates its recent entry and may bootstrap metadata, register discovered images, repair dimensions, and permanently purge trash older than 30 days."
+	assertContained(t, keyboardTester, warning, 360, 640)
+	assertRenderedText(t, keyboardTester.Image(), mustFind(t, keyboardTester, warning))
 	writeScreenshot(t, "empty-narrow", keyboardTester.Image())
 }
 
