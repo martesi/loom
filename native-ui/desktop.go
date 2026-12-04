@@ -102,12 +102,32 @@ func (d *Desktop) View(c *ui.Context) {
 		return
 	}
 	d.ensurePreviewBitmap()
+	var selectRepository func(string)
+	var openRecentRepositories func()
+	if !d.closed && !d.loading && d.owner != nil && d.dispatcher != nil {
+		selectRepository = d.switchRecentRepository
+		openRecentRepositories = func() {
+			if !d.closed && !d.loading {
+				d.backToRecent()
+			}
+		}
+	}
 	workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
-		Back:         d.backToRecent,
-		SetPage:      d.changePage,
-		SelectAsset:  d.selectAsset,
-		ChangeCamera: d.changeCamera,
+		Back:                   d.backToRecent,
+		SetPage:                d.changePage,
+		SelectAsset:            d.selectAsset,
+		ChangeCamera:           d.changeCamera,
+		Repositories:           d.recent,
+		SelectRepository:       selectRepository,
+		OpenRecentRepositories: openRecentRepositories,
 	}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
+}
+
+func (d *Desktop) switchRecentRepository(path string) {
+	if d.closed || d.loading || d.owner == nil || d.dispatcher == nil || d.workspace == nil || path == "" || path == d.workspace.Repository.Path {
+		return
+	}
+	d.openRepository(path)
 }
 
 func (d *Desktop) changePage(page workspacePage) {
@@ -253,6 +273,7 @@ func (d *Desktop) startLoad(load desktopLoad) {
 		if !accepted {
 			d.endOperation(generation)
 			d.loading = false
+			d.restoreWorkspacePreview()
 			d.setError(fmt.Errorf("repository navigation queue is full or shutting down; try again"))
 			return
 		}
@@ -312,14 +333,19 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 		err = nil
 	}
 	if err != nil {
-		if d.workspace != nil && d.preview != nil {
-			d.preview.setRepository(d.workspace.Repository.Path)
-			d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
-		}
+		d.restoreWorkspacePreview()
 		d.setError(err)
 		return
 	}
 	d.errorText = ""
+}
+
+func (d *Desktop) restoreWorkspacePreview() {
+	if d.workspace == nil || d.preview == nil {
+		return
+	}
+	d.preview.setRepository(d.workspace.Repository.Path)
+	d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
 }
 
 func (d *Desktop) beginOperation() (context.Context, uint64, uint64) {

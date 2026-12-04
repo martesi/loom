@@ -1,7 +1,10 @@
 package nativeui
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"loom/internal/repoapp"
 
@@ -11,8 +14,11 @@ import (
 type workspaceToolbarMode string
 
 const (
-	workspaceToolbarView workspaceToolbarMode = "view"
-	workspaceToolbarEdit workspaceToolbarMode = "edit"
+	workspaceToolbarView     workspaceToolbarMode = "view"
+	workspaceToolbarEdit     workspaceToolbarMode = "edit"
+	repositoryMenuLimit                           = 24
+	repositoryMenuScanLimit                       = 128
+	repositoryMenuLabelLimit                      = 128
 )
 
 // WorkspaceToolbarData is the read-only state shown by the native toolbar.
@@ -31,15 +37,16 @@ type WorkspaceToolbarData struct {
 // WorkspaceToolbarActions routes user intent to the parent. A nil callback
 // makes its control unavailable and disabled.
 type WorkspaceToolbarActions struct {
-	ChangeMode         func(string)
-	OpenCommandPalette func()
-	ToggleAssets       func()
-	ToggleInspector    func()
-	OpenSettings       func()
-	OpenPromptLibrary  func()
-	ImportMedia        func()
-	ToggleFocusCanvas  func()
-	SelectRepository   func(string)
+	ChangeMode             func(string)
+	OpenCommandPalette     func()
+	ToggleAssets           func()
+	ToggleInspector        func()
+	OpenSettings           func()
+	OpenPromptLibrary      func()
+	ImportMedia            func()
+	ToggleFocusCanvas      func()
+	SelectRepository       func(string)
+	OpenRecentRepositories func()
 }
 
 // WorkspaceToolbar renders the canvas toolbar using injected state and
@@ -160,58 +167,107 @@ func repositoryActions(c *ui.Context, actions WorkspaceToolbarActions, theme *ui
 }
 
 func switchRepository(c *ui.Context, data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
-	choices := otherRepositories(data.Repository, data.Repositories)
+	choices, hasMore := repositoryMenuChoices(data.Repository, data.Repositories)
+	labels := repositoryMenuLabels(data.Repository, choices)
 	button := toolbarButton(c, "Switch repository", "Switch to another repository", "", theme,
-		actions.SelectRepository != nil && len(choices) > 0)
+		(actions.SelectRepository != nil && len(choices) > 0) || (actions.OpenRecentRepositories != nil && hasMore))
 	button.PopoverMenuButton(func(menu *ui.Menu) {
-		current := data.Repository.Name
-		if current == "" {
-			current = data.Repository.Path
-		}
-		menu.Item(current + " · Current").Disabled(true)
+		menu.Item(truncateRepositoryLabel(repositoryDisplayName(data.Repository)+" · Current", repositoryMenuLabelLimit)).Disabled(true)
 		menu.Separator()
-		for _, repository := range choices {
-			label := repository.Name
-			if label == "" {
-				label = repository.Path
-			}
+		for i, repository := range choices {
+			label := labels[i]
 			if menu.Item(label).Disabled(actions.SelectRepository == nil).Chosen() && actions.SelectRepository != nil {
 				actions.SelectRepository(repository.Path)
+			}
+		}
+		if hasMore {
+			if menu.Item("Open all recent repositories…").Disabled(actions.OpenRecentRepositories == nil).Chosen() && actions.OpenRecentRepositories != nil {
+				actions.OpenRecentRepositories()
 			}
 		}
 	})
 }
 
-// otherRepositories preserves input order and keeps the first entry for each
-// non-current path or ID. A path is required because it is the selection value.
-func otherRepositories(current repoapp.Repository, repositories []repoapp.Repository) []repoapp.Repository {
-	seenPaths := make(map[string]struct{}, len(repositories)+1)
-	seenIDs := make(map[string]struct{}, len(repositories)+1)
+// repositoryMenuChoices uses path identity and caps both candidate iteration
+// and menu size. Recent loading itself is owned by repoapp and is not bounded
+// by this menu.
+func repositoryMenuChoices(current repoapp.Repository, repositories []repoapp.Repository) ([]repoapp.Repository, bool) {
+	seenPaths := make(map[string]struct{}, repositoryMenuLimit+1)
 	if current.Path != "" {
 		seenPaths[current.Path] = struct{}{}
 	}
-	if current.ID != "" {
-		seenIDs[current.ID] = struct{}{}
-	}
-
-	choices := make([]repoapp.Repository, 0, len(repositories))
-	for _, repository := range repositories {
+	choices := make([]repoapp.Repository, 0, repositoryMenuLimit)
+	limit := min(len(repositories), repositoryMenuScanLimit)
+	for i := 0; i < limit; i++ {
+		repository := repositories[i]
 		if repository.Path == "" {
 			continue
 		}
 		if _, exists := seenPaths[repository.Path]; exists {
 			continue
 		}
-		if repository.ID != "" {
-			if _, exists := seenIDs[repository.ID]; exists {
-				continue
-			}
-			seenIDs[repository.ID] = struct{}{}
-		}
 		seenPaths[repository.Path] = struct{}{}
+		if len(choices) == repositoryMenuLimit {
+			return choices, true
+		}
 		choices = append(choices, repository)
 	}
-	return choices
+	return choices, len(repositories) > limit
+}
+
+func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Repository) []string {
+	bases := make([]string, len(repositories))
+	currentBase := truncateRepositoryLabel(repositoryDisplayName(current), repositoryMenuLabelLimit)
+	counts := make(map[string]int, len(repositories)+1)
+	counts[currentBase]++
+	for i, repository := range repositories {
+		bases[i] = truncateRepositoryLabel(repositoryDisplayName(repository), repositoryMenuLabelLimit)
+		counts[bases[i]]++
+	}
+
+	labels := make([]string, len(repositories))
+	used := make(map[string]int, len(repositories))
+	for i, repository := range repositories {
+		label := bases[i]
+		if counts[label] > 1 {
+			pathHint := filepath.Base(filepath.Dir(filepath.Clean(repository.Path)))
+			if pathHint == "." || pathHint == string(filepath.Separator) {
+				pathHint = filepath.Base(filepath.Clean(repository.Path))
+			}
+			digest := sha256.Sum256([]byte(repository.Path))
+			suffix := fmt.Sprintf(" — %s · %x", truncateRepositoryLabel(pathHint, 32), digest[:4])
+			label = truncateRepositoryLabel(label, repositoryMenuLabelLimit-len([]rune(suffix))) + suffix
+		}
+		baseLabel := label
+		for duplicate := 2; used[label] > 0; duplicate++ {
+			suffix := fmt.Sprintf(" · %d", duplicate)
+			label = truncateRepositoryLabel(baseLabel, repositoryMenuLabelLimit-len([]rune(suffix))) + suffix
+		}
+		used[label] = 1
+		labels[i] = label
+	}
+	return labels
+}
+
+func repositoryDisplayName(repository repoapp.Repository) string {
+	if repository.Name != "" {
+		return repository.Name
+	}
+	return repository.Path
+}
+
+func truncateRepositoryLabel(label string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := make([]rune, 0, limit+1)
+	for _, r := range strings.TrimSpace(label) {
+		runes = append(runes, r)
+		if len(runes) > limit {
+			return string(runes[:limit-1]) + "…"
+		}
+	}
+	return string(runes)
 }
 
 func focusControl(c *ui.Context, actions WorkspaceToolbarActions, theme *ui.Theme) {

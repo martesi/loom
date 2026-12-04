@@ -65,6 +65,11 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				ui.Text(c, data.Repository.Name).FontSize(16).FontWeight(650).TextColor(theme.Text).SingleLine()
 				ui.Text(c, data.Repository.Path).FontSize(11).TextColor(theme.TextMuted).SingleLine().TruncateMiddle()
 			})
+			switchRepository(c, WorkspaceToolbarData{
+				Repository: data.Repository, Repositories: actions.Repositories,
+			}, WorkspaceToolbarActions{
+				SelectRepository: actions.SelectRepository, OpenRecentRepositories: actions.OpenRecentRepositories,
+			}, theme)
 			ui.Textf(c, "%d assets", len(data.Assets)).FontSize(12).TextColor(theme.TextMuted)
 		})
 		ui.Row(c).FillWidth().Padding(8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -96,10 +101,13 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 }
 
 type workspaceActions struct {
-	Back         func()
-	SetPage      func(workspacePage)
-	SelectAsset  func(int64)
-	ChangeCamera func(service.Viewport)
+	Back                   func()
+	SetPage                func(workspacePage)
+	SelectAsset            func(int64)
+	ChangeCamera           func(service.Viewport)
+	Repositories           []repoapp.Repository
+	SelectRepository       func(string)
+	OpenRecentRepositories func()
 }
 
 func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {

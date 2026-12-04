@@ -185,11 +185,18 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 	if state, ok := selection.Access("Current repo · Current"); !ok || !state.Disabled {
 		t.Fatalf("current repository menu entry = %#v, found %v", state, ok)
 	}
-	for _, duplicate := range []string{"Duplicate current path", "Duplicate current ID", "Duplicate path", "Duplicate ID"} {
+	for _, duplicate := range []string{"Duplicate current path", "Duplicate path"} {
 		if _, ok := selection.Access(duplicate); ok {
-			t.Errorf("duplicate repository entry %q was shown", duplicate)
+			t.Errorf("duplicate repository path %q was shown", duplicate)
 		}
 	}
+	if _, ok := selection.Access("Duplicate current ID"); !ok {
+		t.Fatal("distinct repository path was dropped because its ID collided")
+	}
+	if _, ok := selection.Access("Duplicate ID"); !ok {
+		t.Fatal("distinct repository path was dropped because its ID collided")
+	}
+	selection.Key(0, ui.KeyDown)
 	other, ok := selection.Access("Other repo")
 	if !ok || other.Bounds.X < 0 || other.Bounds.Y < 0 || other.Bounds.X+other.Bounds.W > 320 || other.Bounds.Y+other.Bounds.H > 220 {
 		t.Fatalf("repository menu item is missing or clipped at 320×220: %#v, found %v", other, ok)
@@ -251,6 +258,129 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 	}
 }
 
+func TestWorkspaceToolbarSwitchPreservesDistinctPathsAndDisambiguatesNames(t *testing.T) {
+	current := repoapp.Repository{ID: "shared-id", Name: "Current", Path: "/repos/current"}
+	first := repoapp.Repository{ID: "shared-id", Name: "Same name", Path: "/teams/one/project"}
+	second := repoapp.Repository{ID: "shared-id", Name: "Same name", Path: "/teams/two/project"}
+	var selected string
+	tester := ui.NewTester(WorkspaceToolbar(WorkspaceToolbarData{
+		Repository:   current,
+		Repositories: []repoapp.Repository{current, first, second},
+	}, WorkspaceToolbarActions{
+		SelectRepository: func(path string) { selected = path },
+	}), 640, 240)
+
+	if err := tester.Click("Switch repository"); err != nil {
+		t.Fatalf("open switch menu: %v", err)
+	}
+	var labels []string
+	for _, access := range tester.AccessAll() {
+		if strings.Contains(access.Name, "Same name") {
+			labels = append(labels, access.Name)
+		}
+	}
+	if len(labels) != 2 || labels[0] == labels[1] {
+		t.Fatalf("same-name repositories have ambiguous menu labels: %q", labels)
+	}
+	if !strings.Contains(labels[0], "one") || !strings.Contains(labels[1], "two") {
+		t.Fatalf("same-name repository labels do not expose their distinct parent paths: %q", labels)
+	}
+	if err := tester.Click(labels[1]); err != nil {
+		t.Fatalf("select second same-name repository: %v", err)
+	}
+	if selected != second.Path {
+		t.Fatalf("selected path = %q, want %q", selected, second.Path)
+	}
+}
+
+func TestWorkspaceToolbarRepositoryMenuBoundsEntriesAndOffersRecentRoute(t *testing.T) {
+	current := repoapp.Repository{ID: "current", Name: "Current", Path: "/repos/current"}
+	repositories := make([]repoapp.Repository, 0, repositoryMenuLimit+1)
+	for i := 0; i <= repositoryMenuLimit; i++ {
+		repositories = append(repositories, repoapp.Repository{
+			ID: "colliding-id", Name: strings.Repeat("Long repository name ", 20),
+			Path: fmt.Sprintf("/repos/repository-%02d", i),
+		})
+	}
+	more := 0
+	tester := ui.NewTester(WorkspaceToolbar(WorkspaceToolbarData{
+		Repository: current, Repositories: repositories,
+	}, WorkspaceToolbarActions{
+		SelectRepository:       func(string) {},
+		OpenRecentRepositories: func() { more++ },
+	}), 640, 300)
+	if err := tester.Click("Switch repository"); err != nil {
+		t.Fatalf("open switch menu: %v", err)
+	}
+	visible := 0
+	for _, access := range tester.AccessAll() {
+		if strings.Contains(access.Name, "Long repository name") {
+			visible++
+			if len([]rune(access.Name)) > repositoryMenuLabelLimit {
+				t.Errorf("menu label exceeds %d runes: %d", repositoryMenuLabelLimit, len([]rune(access.Name)))
+			}
+		}
+	}
+	if visible != repositoryMenuLimit {
+		t.Fatalf("rendered %d repository choices, want bounded %d", visible, repositoryMenuLimit)
+	}
+	if _, ok := tester.Access("Open all recent repositories…"); !ok {
+		t.Fatal("truncated repository menu does not offer a route to Recent")
+	}
+	tester.Key(0, ui.KeyEnd)
+	if !tester.Focused("Open all recent repositories…") {
+		t.Fatal("keyboard could not reach the full Recent route after truncation")
+	}
+	tester.Key(0, ui.KeyEnter)
+	if more != 1 {
+		t.Fatalf("Recent route callback calls = %d, want 1", more)
+	}
+}
+
+func TestRepositoryMenuChoiceScanStopsAtBoundAndOffersRecentRoute(t *testing.T) {
+	current := repoapp.Repository{Path: "/repos/current"}
+	repositories := make([]repoapp.Repository, repositoryMenuScanLimit+8)
+	repositories[0] = repoapp.Repository{Name: "Visible alternative", Path: "/repos/visible"}
+	for i := 1; i < repositoryMenuScanLimit; i++ {
+		repositories[i] = repoapp.Repository{Name: "Duplicate path", Path: "/repos/visible"}
+	}
+	for i := repositoryMenuScanLimit; i < len(repositories); i++ {
+		repositories[i] = repoapp.Repository{Name: "Beyond scan bound", Path: fmt.Sprintf("/repos/beyond-%d", i)}
+	}
+
+	choices, hasMore := repositoryMenuChoices(current, repositories)
+	if len(choices) != 1 || choices[0].Path != "/repos/visible" || !hasMore {
+		t.Fatalf("bounded repository choices = %#v, hasMore=%v; want one visible choice and Recent route", choices, hasMore)
+	}
+
+	duplicates := make([]repoapp.Repository, repositoryMenuScanLimit+1)
+	for i := range duplicates {
+		duplicates[i] = current
+	}
+	duplicates[len(duplicates)-1] = repoapp.Repository{Name: "Beyond scan bound", Path: "/repos/beyond"}
+	recentCalls := 0
+	tester := ui.NewTester(WorkspaceToolbar(WorkspaceToolbarData{
+		Repository: current, Repositories: duplicates,
+	}, WorkspaceToolbarActions{
+		OpenRecentRepositories: func() { recentCalls++ },
+	}), 640, 240)
+	button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
+	if !ok || button.Disabled {
+		t.Fatalf("unseen repository overflow is not reachable: %#v, found %v", button, ok)
+	}
+	if err := tester.Click("Switch repository"); err != nil {
+		t.Fatalf("open overflow-only repository menu: %v", err)
+	}
+	if _, ok := tester.Access("Open all recent repositories…"); !ok {
+		t.Fatal("overflow-only menu does not expose Recent route")
+	}
+	tester.Key(0, ui.KeyEnd)
+	tester.Key(0, ui.KeyEnter)
+	if recentCalls != 1 {
+		t.Fatalf("overflow-only Recent route calls = %d, want 1", recentCalls)
+	}
+}
+
 func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 	current := repoapp.Repository{ID: "current", Name: "Current repo", Path: "/repos/current"}
 	data := WorkspaceToolbarData{
@@ -309,7 +439,7 @@ func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 	}
 }
 
-func TestWorkspaceToolbarDisablesSwitchForDuplicateCurrentRepositories(t *testing.T) {
+func TestWorkspaceToolbarPreservesDistinctPathWithCollidingID(t *testing.T) {
 	current := repoapp.Repository{ID: "same-id", Name: "Current", Path: "/repos/current"}
 	selected := ""
 	tester := ui.NewTester(WorkspaceToolbar(WorkspaceToolbarData{
@@ -323,12 +453,20 @@ func TestWorkspaceToolbarDisablesSwitchForDuplicateCurrentRepositories(t *testin
 		SelectRepository: func(path string) { selected = path },
 	}), 320, 220)
 	button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
-	if !ok || !button.Disabled {
-		t.Fatalf("duplicate current entries enabled repository switching: %#v, found %v", button, ok)
+	if !ok || button.Disabled {
+		t.Fatalf("distinct path with a colliding ID should enable repository switching: %#v, found %v", button, ok)
 	}
-	_ = tester.Click("Switch repository")
-	if selected != "" {
-		t.Fatalf("disabled repository picker selected %q", selected)
+	if err := tester.Click("Switch repository"); err != nil {
+		t.Fatalf("open switch menu: %v", err)
+	}
+	if _, ok := tester.Access("Same ID"); !ok {
+		t.Fatal("distinct path with colliding ID is absent from the menu")
+	}
+	if err := tester.Click("Same ID"); err != nil {
+		t.Fatalf("choose repository with colliding ID: %v", err)
+	}
+	if selected != "/repos/other-path" {
+		t.Fatalf("selected path = %q, want distinct path", selected)
 	}
 }
 
