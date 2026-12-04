@@ -82,6 +82,82 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	}
 }
 
+func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
+	isolateConfigDir(t)
+	dispatcher := newQueuedDispatcher()
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(dispatcher)
+
+	loadStarted := make(chan struct{})
+	releaseLoad := make(chan struct{})
+	var releaseLoadOnce sync.Once
+	finishLoad := func() { releaseLoadOnce.Do(func() { close(releaseLoad) }) }
+	completionCaptured := make(chan func(), 1)
+	releaseDispatch := make(chan struct{})
+	var releaseDispatchOnce sync.Once
+	allowDispatch := func() { releaseDispatchOnce.Do(func() { close(releaseDispatch) }) }
+	originalDispatch := desktop.owner.dispatch
+	var blockFirstDispatch sync.Once
+	// Hold the first owner completion notice so the test can deliver it only
+	// after Back has invalidated the original navigation.
+	desktop.owner.dispatch = func(notice func()) {
+		block := false
+		blockFirstDispatch.Do(func() { block = true })
+		if block {
+			completionCaptured <- notice
+			<-releaseDispatch
+		}
+		originalDispatch(notice)
+	}
+	t.Cleanup(func() {
+		finishLoad()
+		allowDispatch()
+		desktop.Close()
+		select {
+		case <-desktop.shutdownDone:
+		case <-time.After(2 * time.Second):
+			t.Error("desktop command owner did not drain during test cleanup")
+		}
+	})
+
+	desktop.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+		close(loadStarted)
+		<-releaseLoad // Ignore cancellation so completion occurs after Back.
+		return workspaceFixture("delayed stale"), nil, nil
+	})
+	awaitSignal(t, loadStarted, "delayed workspace load start")
+	desktop.stateMu.Lock()
+	oldID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if oldID == 0 {
+		t.Fatal("initial workspace load did not start")
+	}
+
+	desktop.backToRecent()
+	desktop.stateMu.Lock()
+	backID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if backID == 0 || backID == oldID {
+		t.Fatalf("Back active command ID = %d, old command ID = %d", backID, oldID)
+	}
+	desktop.errorText = "refresh error marker"
+	finishLoad()
+	oldCompletion := awaitCallback(t, completionCaptured)
+	oldCompletion()
+	if desktop.workspace != nil || !desktop.loading || desktop.errorText != "refresh error marker" {
+		t.Fatalf("delayed completion changed Back state: workspace=%#v loading=%v error=%q", desktop.workspace, desktop.loading, desktop.errorText)
+	}
+
+	allowDispatch()
+	awaitCommand(t, desktop.owner, backID)
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
+	if desktop.workspace != nil || desktop.loading || desktop.errorText != "" {
+		t.Fatalf("Back refresh state = workspace=%#v loading=%v error=%q; want completed recent view", desktop.workspace, desktop.loading, desktop.errorText)
+	}
+}
+
 func TestRepositorySwitchPublishesOnlyLatestLoad(t *testing.T) {
 	isolateConfigDir(t)
 	dispatcher := newQueuedDispatcher()
