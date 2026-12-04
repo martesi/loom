@@ -78,7 +78,7 @@ MYGO_GPU=0 MYGO_TRACE="$trace" TMPDIR="$fixture_dir" timeout 45s xvfb-run -a -s 
   trap "kill $app 2>/dev/null || true; wait $app 2>/dev/null || true" EXIT
   script=smoke.py
   if [[ "${MYGO_COMPARISON_SMOKE:-0}" == 1 ]]; then script=smoke_comparison.py; fi
-  python3 "$3/$script" "$2"
+  python3 -B "$3/$script" "$2"
  ' _ "$binary" "$dir" "$source_dir" >"$dir/smoke.log" 2>&1 &
 runner_pid=$!
 if wait "$runner_pid"; then

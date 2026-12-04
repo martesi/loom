@@ -206,7 +206,7 @@ From the repository root, with the repo's Nix flake:
 
 ```sh
 nix develop --command bash -lc 'cd experiments/mygo-board && go test ./...'
-python3 -m unittest discover -s experiments/mygo-board -p 'test_*.py'
+python3 -B -m unittest discover -s experiments/mygo-board -p 'test_*.py'
 nix develop --command bash -lc 'cd experiments/mygo-board && go build -o /tmp/opencode/mygo-board .'
 nix shell nixpkgs#gtk3 --command bash -lc 'gtk3=$(dirname "$(dirname "$(readlink -f "$(command -v gtk-launch)")")"); LD_LIBRARY_PATH="$gtk3/lib:${LD_LIBRARY_PATH:-}" nix develop .#e2e --command bash -lc "MYGO_GPU=0 xvfb-run -a /tmp/opencode/mygo-board"'
 ```
