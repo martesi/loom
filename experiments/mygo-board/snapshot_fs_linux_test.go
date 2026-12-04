@@ -50,15 +50,10 @@ func TestSecureDirectoryDescriptorSurvivesParentPathReplacement(t *testing.T) {
 	}
 }
 
-func TestSnapshotCleanupDoesNotFollowReplacedOutputSymlink(t *testing.T) {
+func TestClosingStagedOutputDoesNotDeleteReplacedDirectories(t *testing.T) {
 	root := t.TempDir()
 	parent := filepath.Join(root, "private-output-parent")
 	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	outside := t.TempDir()
-	marker := filepath.Join(outside, "keep.txt")
-	if err := os.WriteFile(marker, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	outputPath := filepath.Join(parent, "snapshot")
@@ -66,26 +61,47 @@ func TestSnapshotCleanupDoesNotFollowReplacedOutputSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := output.dir.Close(); err != nil {
+	originalNested := filepath.Join(outputPath, "nested")
+	if err := os.Mkdir(originalNested, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(originalNested, "keep.txt"), []byte("keep original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ownedNested := filepath.Join(outputPath, "nested-owned")
+	if err := os.Rename(originalNested, ownedNested); err != nil {
+		t.Fatal(err)
+	}
+	replacementNested := filepath.Join(outputPath, "nested")
+	if err := os.Mkdir(replacementNested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(replacementNested, "keep.txt"), []byte("keep replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	ownedPath := filepath.Join(parent, "snapshot-owned")
 	if err := os.Rename(outputPath, ownedPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, outputPath); err != nil {
+	replacementPath := filepath.Join(parent, "snapshot")
+	if err := os.Mkdir(replacementPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := output.Cleanup(); err == nil {
-		t.Fatal("cleanup accepted a symlink substituted for the output directory")
-	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("cleanup followed the substituted symlink and removed outside content: %v", err)
-	}
-	if err := os.Remove(outputPath); err != nil {
+	if err := os.WriteFile(filepath.Join(replacementPath, "keep.txt"), []byte("keep output replacement"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeSecureDirectory(ownedPath); err != nil {
+
+	if err := output.Close(); err != nil {
 		t.Fatal(err)
+	}
+	for _, path := range []string{
+		filepath.Join(ownedPath, "nested-owned", "keep.txt"),
+		filepath.Join(ownedPath, "nested", "keep.txt"),
+		filepath.Join(replacementPath, "keep.txt"),
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("closing output unexpectedly removed %q: %v", path, err)
+		}
 	}
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,11 +14,7 @@ func newBoard() *board {
 		panic(err)
 	}
 	b := newBoardInDir(dir)
-	b.cleanup = func() {
-		if err := removeSecureDirectory(dir); err != nil {
-			log.Printf("could not safely remove temporary fixture: %v", err)
-		}
-	}
+	b.cleanup = func() { _ = os.RemoveAll(dir) }
 	return b
 }
 

@@ -46,11 +46,10 @@ func stageSnapshot(args []string) (result error) {
 	}
 	complete := false
 	defer func() {
-		if complete {
-			result = errors.Join(result, output.Close())
-		} else {
-			result = errors.Join(result, output.Cleanup())
+		if !complete {
+			fmt.Fprintf(os.Stderr, "Incomplete staged snapshot left at %s for manual cleanup.\n", output.path)
 		}
+		result = errors.Join(result, output.Close())
 	}()
 
 	manifest.Version = snapshotVersion
@@ -103,11 +102,7 @@ func stageSyntheticSnapshot(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := removeSecureDirectory(root); err != nil {
-			fmt.Fprintf(os.Stderr, "could not safely clean synthetic staging source %q: %v\n", filepath.Base(root), err)
-		}
-	}()
+	defer os.RemoveAll(root)
 	sourceDir, err := openSecureDirectory(root)
 	if err != nil {
 		return err

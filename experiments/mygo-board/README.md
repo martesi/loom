@@ -69,9 +69,10 @@ opened relative to directory file descriptors with `O_NOFOLLOW`; reads and
 writes stay anchored to those descriptors rather than re-resolving checked
 path strings. Staging requires an absolute clean destination in a parent
 directory owned by the current user and not group/world writable. It creates a
-new mode-0700 directory, writes mode-0600 files, and removes incomplete output
-through the opened parent descriptor without following symlinks. Staging is
-disabled on non-Linux systems.
+new mode-0700 directory and writes mode-0600 files. The stager does not
+recursively remove output on failure: directory names can change after the
+program opens them. An incomplete output is left in place for manual cleanup.
+Staging is disabled on non-Linux systems.
 
 Limits are enforced by both the stager and loader:
 
@@ -83,7 +84,7 @@ Limits are enforced by both the stager and loader:
   and the entire snapshot is at most 64 megapixels (up to about 256 MiB of
   decoded RGBA pixels before renderer overhead).
 - Node `x`/`y` and right/bottom edges are finite and within ±50,000 world
-  units. Width and height are 100–600 units.
+  units. Width is 100–600 units; height is 80–600 units.
 - Camera `x`/`y` are finite and within ±50,000; zoom must be exactly 0.05.
 - The visible viewport is fixed at 1707×924. Scene JSON and staged manifest
   JSON are limited to 1 MiB.
@@ -110,14 +111,20 @@ for the parent; `/tmp` itself is not accepted.
 Add one `--image` for every node. Do not put source paths, original filenames,
 IDs, prompts, or other metadata in `scene.json`. The tool strips image metadata
 and writes mode-0600 numbered PNGs and a mode-0600 manifest in a mode-0700
-directory. The snapshot stays local; do not add it to Git or upload its images.
+directory. If staging fails after creating the output directory, it leaves the
+partial directory in place. Review it and remove it manually. The snapshot stays
+local; do not add it to Git or upload its images.
 
 To exercise the fixed native comparison path with generated data only:
 
 ```sh
 MYGO_SYNTHETIC_SNAPSHOT=1 MYGO_COMPARISON_SMOKE=1 \
-  nix develop --offline .#e2e --command bash -lc \
-  'bash experiments/mygo-board/smoke.sh'
+  nix shell nixpkgs#gtk3 --command bash -lc '
+    gtk3=$(dirname "$(dirname "$(readlink -f "$(command -v gtk-launch)")")")
+    export LD_LIBRARY_PATH="$gtk3/lib:${LD_LIBRARY_PATH:-}"
+    nix develop --offline .#e2e --command bash -lc \
+      "MYGO_SYNTHETIC_SNAPSHOT=1 MYGO_COMPARISON_SMOKE=1 bash experiments/mygo-board/smoke.sh"
+  '
 ```
 
 To run the same bounded input with a locally staged snapshot, set
@@ -127,12 +134,16 @@ To run the same bounded input with a locally staged snapshot, set
 
 ```sh
 MYGO_COMPARISON_SMOKE=1 MYGO_SNAPSHOT_DIR=/absolute/path/to/mygo-snapshot \
-  nix develop --offline .#e2e --command bash -lc \
-  'bash experiments/mygo-board/smoke.sh'
+  nix shell nixpkgs#gtk3 --command bash -lc '
+    gtk3=$(dirname "$(dirname "$(readlink -f "$(command -v gtk-launch)")")")
+    export LD_LIBRARY_PATH="$gtk3/lib:${LD_LIBRARY_PATH:-}"
+    nix develop --offline .#e2e --command bash -lc \
+      "MYGO_COMPARISON_SMOKE=1 MYGO_SNAPSHOT_DIR=/absolute/path/to/mygo-snapshot bash experiments/mygo-board/smoke.sh"
+  '
 ```
 
-The runner retains its runner log, app log, and metrics in the printed artifact directory,
-then removes its built binary, temporary camera sidecar, generated synthetic
+The runner retains its runner log, app log, and metrics in the printed artifact
+directory, then removes its built binary, temporary camera sidecar, generated synthetic
 snapshot, and isolated fixture root. It does not capture a screenshot by
 default. Set `MYGO_CAPTURE_SCREENSHOT=1` only when all input is sanitized; the
 runner warns before capture and writes the file with mode 0600. Keep any such
@@ -141,9 +152,11 @@ read-only from the experiment and is not copied into the artifact directory.
 
 Pan metrics separate the requested pointer delta from the observed change in
 MyGo's camera transform. They wait for the initial draw callback, then include
-one warm-up pan and its inverse, followed by five
-measured pans with an inverse restore after each. Each measured pan must start
-at the same snapshot camera. The pointer path uses 16 real X11 motion steps
+one warm-up pan and its inverse, followed by five measured pans with an inverse
+restore after each. Each measured pan must start at the exact same float32
+camera value as the snapshot camera. Camera values are logged as float32 bit
+patterns and checked for exact equality; the smoke has a regression check that
+rejects a 0.0001-unit drift. The pointer path uses 16 real X11 motion steps
 over 32×16 px, 20 ms apart. A run is invalid when fewer than two draw callbacks
 occur; invalid runs have null gap statistics and fail the smoke. The first and
 last gesture boundary gaps are included in callback-gap p95/max and the >34 ms

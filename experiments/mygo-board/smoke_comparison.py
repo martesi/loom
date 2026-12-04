@@ -3,6 +3,8 @@
 import json
 import os
 import pathlib
+import re
+import struct
 import subprocess
 import sys
 import time
@@ -72,8 +74,36 @@ def assert_displacement(measured, dx, dy, label):
     assert_valid(measured, label)
     if abs(measured["requested_dx_px"] - dx) > 0.5 or abs(measured["requested_dy_px"] - dy) > 0.5:
         raise AssertionError(f"{label} requested pointer displacement mismatch: {measured}")
-    if abs(measured["observed_camera_dx_px"] - dx) > 0.5 or abs(measured["observed_camera_dy_px"] - dy) > 0.5:
+    if measured["observed_camera_dx_px"] != dx or measured["observed_camera_dy_px"] != dy:
         raise AssertionError(f"{label} observed camera displacement mismatch: {measured}")
+
+
+def camera_matches(actual, expected):
+    return actual == expected
+
+
+if camera_matches(36.0001, 36.0):
+    raise AssertionError("camera comparison must reject sub-pixel drift")
+
+
+def camera_bits(line):
+    match = re.search(r"camera_bits=\(([0-9a-f]{8}),([0-9a-f]{8}),([0-9a-f]{8})\)", line)
+    if not match:
+        raise AssertionError(f"missing exact camera bits: {line}")
+    return tuple(int(value, 16) for value in match.groups())
+
+
+def float32_from_bits(bits):
+    return struct.unpack("!f", struct.pack("!I", bits))[0]
+
+
+def float32(value):
+    return struct.unpack("!f", struct.pack("!f", value))[0]
+
+
+def assert_camera(actual, expected, label):
+    if not camera_matches(actual, expected):
+        raise AssertionError(f"{label} camera mismatch: got {actual!r}, want {expected!r}")
 
 
 window = wait_for(
@@ -103,13 +133,11 @@ print(backend_line, flush=True)
 print(ready, flush=True)
 command("xdotool", "windowfocus", "--sync", window)
 
-camera_fields = snapshot.split("camera=(", 1)[1].split(")", 1)[0].split(",")
-initial_camera = (float(camera_fields[0]), float(camera_fields[1]))
-if "viewport=1707x924" not in snapshot or float(camera_fields[2]) != 0.05:
+initial_bits = camera_bits(snapshot)
+if "viewport=1707x924" not in snapshot or initial_bits[2] != struct.unpack("!I", struct.pack("!f", 0.05))[0]:
     raise AssertionError(f"unexpected comparison viewport/camera: {snapshot}")
-ready_camera_fields = ready.split("camera=(", 1)[1].split(")", 1)[0].split(",")
-ready_camera = tuple(float(value) for value in ready_camera_fields[:2])
-if any(abs(actual - expected) > 0.5 for actual, expected in zip(ready_camera, initial_camera, strict=True)):
+initial_camera = tuple(float32_from_bits(value) for value in initial_bits[:2])
+if camera_bits(ready) != initial_bits:
     raise AssertionError(f"initial draw callback changed the snapshot camera: {ready}")
 
 # Warm the draw path, then reverse the warm-up gesture before collecting runs.
@@ -117,25 +145,22 @@ warmup = run_drag(path_start, path_end)
 assert_displacement(warmup, 32, 16, "warm-up forward")
 warmup_return = run_drag(path_end, path_start)
 assert_displacement(warmup_return, -32, -16, "warm-up restore")
-if abs(warmup["start_camera_x"] - initial_camera[0]) > 0.5 or abs(warmup["start_camera_y"] - initial_camera[1]) > 0.5:
-    raise AssertionError(f"warm-up did not start at snapshot camera: {warmup}")
-if abs(warmup_return["start_camera_x"] - (initial_camera[0] + 32)) > 0.5 or abs(warmup_return["start_camera_y"] - (initial_camera[1] + 16)) > 0.5:
-    raise AssertionError(f"warm-up restore started from an unexpected camera: {warmup_return}")
+assert_camera((warmup["start_camera_x"], warmup["start_camera_y"]), initial_camera, "warm-up start")
+restored_camera = (float32(initial_camera[0] + 32), float32(initial_camera[1] + 16))
+assert_camera((warmup_return["start_camera_x"], warmup_return["start_camera_y"]), restored_camera, "warm-up restore start")
 
 measurements = []
 restores = []
 for index in range(5):
     measured = run_drag(path_start, path_end)
     assert_displacement(measured, 32, 16, f"warm run {index + 1}")
-    if abs(measured["start_camera_x"] - initial_camera[0]) > 0.5 or abs(measured["start_camera_y"] - initial_camera[1]) > 0.5:
-        raise AssertionError(f"warm run {index + 1} did not start at the same camera: {measured}")
+    assert_camera((measured["start_camera_x"], measured["start_camera_y"]), initial_camera, f"warm run {index + 1} start")
     measurements.append(measured)
     print(f"PASS same-camera warm pan {index + 1}: {json.dumps(measured, sort_keys=True)}", flush=True)
 
     restored = run_drag(path_end, path_start)
     assert_displacement(restored, -32, -16, f"warm run {index + 1} restore")
-    if abs(restored["start_camera_x"] - (initial_camera[0] + 32)) > 0.5 or abs(restored["start_camera_y"] - (initial_camera[1] + 16)) > 0.5:
-        raise AssertionError(f"warm run {index + 1} restore started at an unexpected camera: {restored}")
+    assert_camera((restored["start_camera_x"], restored["start_camera_y"]), restored_camera, f"warm run {index + 1} restore start")
     restores.append(restored)
 
 if not backend_line or "renderer accelerated=" not in backend_line:

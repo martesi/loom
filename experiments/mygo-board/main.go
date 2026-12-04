@@ -354,7 +354,7 @@ func (b *board) view(c *ui.Context) {
 			b.resize(r.W, r.H)
 		}
 		if b.snapshot != nil && !b.viewportLogged {
-			log.Printf("MYGO_SNAPSHOT nodes=%d relationships=%d viewport=%dx%d camera=(%.3f,%.3f,%.3f)", len(b.nodes), len(b.edges), int(r.W), int(r.H), b.x, b.y, b.zoom)
+			log.Printf("MYGO_SNAPSHOT nodes=%d relationships=%d viewport=%dx%d camera=(%.9g,%.9g,%.9g) camera_bits=(%08x,%08x,%08x)", len(b.nodes), len(b.edges), int(r.W), int(r.H), b.x, b.y, b.zoom, math.Float32bits(b.x), math.Float32bits(b.y), math.Float32bits(b.zoom))
 			b.viewportLogged = true
 		}
 		p.Fill(r, ui.RGB(25, 27, 32), 0)
@@ -398,7 +398,7 @@ func (b *board) view(c *ui.Context) {
 			p.Text(16, 44, b.message, 12, ui.RGB(255, 193, 107))
 		}
 		if b.measurePan && b.snapshot != nil && !b.comparisonReady {
-			log.Printf("MYGO_COMPARISON_READY initial_draw_callback camera=(%.3f,%.3f,%.3f)", b.x, b.y, b.zoom)
+			log.Printf("MYGO_COMPARISON_READY initial_draw_callback camera=(%.9g,%.9g,%.9g) camera_bits=(%08x,%08x,%08x)", b.x, b.y, b.zoom, math.Float32bits(b.x), math.Float32bits(b.y), math.Float32bits(b.zoom))
 			b.comparisonReady = true
 		}
 	})

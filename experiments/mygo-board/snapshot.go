@@ -8,7 +8,6 @@ import (
 	"image"
 	_ "image/jpeg"
 	"io"
-	"log"
 	"math"
 	"os"
 
@@ -208,10 +207,6 @@ func newBoardFromSnapshot(snapshot *stagedSnapshot) (*board, error) {
 	for _, relation := range manifest.Relationships {
 		b.edges = append(b.edges, edge{relation.Source, relation.Target})
 	}
-	b.cleanup = func() {
-		if err := removeSecureDirectory(dir); err != nil {
-			log.Printf("could not safely remove temporary camera sidecar: %v", err)
-		}
-	}
+	b.cleanup = func() { _ = os.RemoveAll(dir) }
 	return b, nil
 }

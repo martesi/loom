@@ -24,12 +24,10 @@ func (*secureDirectory) readFile(string, int64) ([]byte, error) {
 func (*secureDirectory) readNames() ([]string, error)     { return nil, errSecureSnapshotFSUnavailable }
 func (*secureDirectory) Close() error                     { return nil }
 func readRegularNoSymlinks(string, int64) ([]byte, error) { return nil, errSecureSnapshotFSUnavailable }
-func removeSecureDirectory(string) error                  { return errSecureSnapshotFSUnavailable }
 func createSnapshotDirectory(string) (*snapshotOutput, error) {
 	return nil, errSecureSnapshotFSUnavailable
 }
 func (*snapshotOutput) WriteFile(string, []byte, uint32) error { return errSecureSnapshotFSUnavailable }
-func (*snapshotOutput) Cleanup() error                         { return nil }
 func (*snapshotOutput) Close() error                           { return nil }
 func validateAbsoluteCleanPath(string) error                   { return errSecureSnapshotFSUnavailable }
 func validateLeaf(name string) error {

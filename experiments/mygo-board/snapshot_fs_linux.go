@@ -11,22 +11,18 @@ import (
 	"sort"
 	"strings"
 	"syscall"
-	"unsafe"
 )
 
 const (
 	noFollowDirectoryFlags = syscall.O_RDONLY | syscall.O_DIRECTORY | syscall.O_NOFOLLOW | syscall.O_CLOEXEC
 	noFollowFileFlags      = syscall.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_CLOEXEC | syscall.O_NONBLOCK
-	removeDirectoryFlag    = 0x200
 )
 
 type secureDirectory struct{ fd int }
 
 type snapshotOutput struct {
-	parent *secureDirectory
-	dir    *secureDirectory
-	name   string
-	path   string
+	dir  *secureDirectory
+	path string
 }
 
 func openSecureDirectory(path string) (*secureDirectory, error) {
@@ -153,18 +149,6 @@ func readRegularNoSymlinks(path string, limit int64) ([]byte, error) {
 	return parent.readFile(filepath.Base(path), limit)
 }
 
-func removeSecureDirectory(path string) error {
-	if err := validateAbsoluteCleanPath(path); err != nil {
-		return err
-	}
-	parent, err := openSecureDirectory(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer parent.Close()
-	return removeDirectoryAt(parent.fd, filepath.Base(path))
-}
-
 func createSnapshotDirectory(path string) (*snapshotOutput, error) {
 	if err := validateAbsoluteCleanPath(path); err != nil {
 		return nil, err
@@ -192,97 +176,24 @@ func createSnapshotDirectory(path string) (*snapshotOutput, error) {
 	}
 	dir, err := parent.openChildDirectory(name)
 	if err != nil {
-		cleanupErr := removeDirectoryAt(parent.fd, name)
 		parent.Close()
-		return nil, errors.Join(fmt.Errorf("open created snapshot directory: %w", err), cleanupErr)
+		return nil, fmt.Errorf("open created snapshot directory %q; it may remain for manual cleanup: %w", name, err)
 	}
-	return &snapshotOutput{parent: parent, dir: dir, name: name, path: path}, nil
+	if err := parent.Close(); err != nil {
+		return nil, errors.Join(fmt.Errorf("close output parent descriptor; created directory %q may remain for manual cleanup: %w", path, err), dir.Close())
+	}
+	return &snapshotOutput{dir: dir, path: path}, nil
 }
 
 func (o *snapshotOutput) WriteFile(name string, data []byte, mode uint32) error {
 	return o.dir.writeFile(name, data, mode)
 }
 
-func (o *snapshotOutput) Cleanup() error {
-	if o == nil {
-		return nil
-	}
-	removeErr := removeDirectoryAt(o.parent.fd, o.name)
-	return errors.Join(removeErr, o.Close())
-}
-
 func (o *snapshotOutput) Close() error {
 	if o == nil {
 		return nil
 	}
-	return errors.Join(o.dir.Close(), o.parent.Close())
-}
-
-func removeDirectoryAt(parentFD int, name string) error {
-	if err := validateLeaf(name); err != nil {
-		return err
-	}
-	fd, err := syscall.Openat(parentFD, name, noFollowDirectoryFlags, 0)
-	if err != nil {
-		return err
-	}
-	dir := &secureDirectory{fd: fd}
-	names, readErr := dir.readNames()
-	if readErr != nil {
-		dir.Close()
-		return readErr
-	}
-	for _, child := range names {
-		if err := removeEntryAt(dir.fd, child); err != nil {
-			dir.Close()
-			return err
-		}
-	}
-	if err := dir.Close(); err != nil {
-		return err
-	}
-	return unlinkat(parentFD, name, removeDirectoryFlag)
-}
-
-func removeEntryAt(parentFD int, name string) error {
-	if err := validateLeaf(name); err != nil {
-		return err
-	}
-	fd, err := syscall.Openat(parentFD, name, noFollowDirectoryFlags, 0)
-	if err == nil {
-		dir := &secureDirectory{fd: fd}
-		names, readErr := dir.readNames()
-		if readErr != nil {
-			dir.Close()
-			return readErr
-		}
-		for _, child := range names {
-			if err := removeEntryAt(dir.fd, child); err != nil {
-				dir.Close()
-				return err
-			}
-		}
-		if err := dir.Close(); err != nil {
-			return err
-		}
-		return unlinkat(parentFD, name, removeDirectoryFlag)
-	}
-	if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) {
-		return syscall.Unlinkat(parentFD, name)
-	}
-	return err
-}
-
-func unlinkat(dirfd int, name string, flags uintptr) error {
-	namePointer, err := syscall.BytePtrFromString(name)
-	if err != nil {
-		return err
-	}
-	_, _, errno := syscall.Syscall6(syscall.SYS_UNLINKAT, uintptr(dirfd), uintptr(unsafe.Pointer(namePointer)), flags, 0, 0, 0)
-	if errno != 0 {
-		return errno
-	}
-	return nil
+	return o.dir.Close()
 }
 
 func validateAbsoluteCleanPath(path string) error {
