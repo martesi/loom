@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -19,8 +18,9 @@ import (
 )
 
 const (
-	previewTier       = 640
-	previewBitmapSide = 384
+	previewTier                   = 640
+	previewBitmapSide             = 384
+	maxPreviewDiagnosticsRetained = 8
 )
 
 type previewViewKind uint8
@@ -71,7 +71,7 @@ type desktopPreview struct {
 	activeCancel context.CancelFunc
 	closed       bool
 	retired      []*service.PreviewSession
-	shutdownErr  error
+	diagnostics  previewDiagnostics
 	wake         chan struct{}
 	stop         chan struct{}
 	done         chan struct{}
@@ -177,7 +177,7 @@ func (p *desktopPreview) wait(ctx context.Context) error {
 	case <-p.done:
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.shutdownErr
+		return p.diagnostics.err()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -301,20 +301,6 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 	}
 }
 
-func (p *desktopPreview) recordFailure(identity previewIdentity, result service.PreviewResult, err error) {
-	if result.Outcome != service.PreviewFailed {
-		return
-	}
-	if err == nil {
-		err = errors.New("preview service returned PreviewFailed without a diagnostic")
-	}
-	diagnostic := fmt.Errorf("native cached preview failed image_id=%d tier=%d: %w", identity.imageID, identity.tier, err)
-	log.Print(diagnostic)
-	p.mu.Lock()
-	p.shutdownErr = errors.Join(p.shutdownErr, diagnostic)
-	p.mu.Unlock()
-}
-
 func (p *desktopPreview) drainSessions() {
 	for {
 		p.mu.Lock()
@@ -332,9 +318,9 @@ func (p *desktopPreview) drainSessions() {
 				closeErrors = append(closeErrors, diagnostic)
 			}
 		}
-		p.mu.Lock()
-		p.shutdownErr = errors.Join(p.shutdownErr, errors.Join(closeErrors...))
-		p.mu.Unlock()
+		for _, err := range closeErrors {
+			p.recordDiagnostic(err)
+		}
 	}
 }
 
@@ -352,10 +338,8 @@ func (p *desktopPreview) drainRetiredSessions() {
 	if len(closeErrors) > 0 {
 		for _, err := range closeErrors {
 			log.Print(err)
+			p.recordDiagnostic(err)
 		}
-		p.mu.Lock()
-		p.shutdownErr = errors.Join(p.shutdownErr, errors.Join(closeErrors...))
-		p.mu.Unlock()
 	}
 }
 

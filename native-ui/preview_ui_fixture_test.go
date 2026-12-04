@@ -103,25 +103,24 @@ func mustPreviewFixture(t *testing.T) []byte {
 	return data
 }
 
-func containsPreviewPixel(screenshot *image.RGBA, source image.Image) bool {
-	if screenshot == nil || source == nil {
+func hasExpectedPreviewPixels(screenshot *image.RGBA) bool {
+	if screenshot == nil {
 		return false
 	}
-	// The square bitmap is contained in the centered preview box in the Assets
-	// detail pane. Search only that rendered image area, not the full screenshot.
-	previewRegion := image.Rect(520, 140, 900, 430).Intersect(screenshot.Bounds())
-	for y := previewRegion.Min.Y; y < previewRegion.Max.Y; y++ {
-		for x := previewRegion.Min.X; x < previewRegion.Max.X; x++ {
-			got := screenshot.RGBAAt(x, y)
-			for sy := source.Bounds().Min.Y; sy < source.Bounds().Max.Y; sy++ {
-				for sx := source.Bounds().Min.X; sx < source.Bounds().Max.X; sx++ {
-					want := color.RGBAModel.Convert(source.At(sx, sy)).(color.RGBA)
-					if absInt(int(got.R)-int(want.R)) <= 8 && absInt(int(got.G)-int(want.G)) <= 8 && absInt(int(got.B)-int(want.B)) <= 8 && got.A > 240 {
-						return true
-					}
-				}
-			}
+	// These points sample separate strokes in the deterministic embedded WebP
+	// after the square bitmap is contained in the centered Assets preview.
+	samples := []struct {
+		point [2]int
+		shade uint8
+	}{{point: [2]int{720, 250}, shade: 6}, {point: [2]int{760, 250}, shade: 0}, {point: [2]int{800, 290}, shade: 55}}
+	for _, sample := range samples {
+		if !image.Pt(sample.point[0], sample.point[1]).In(screenshot.Bounds()) {
+			return false
+		}
+		got := screenshot.RGBAAt(sample.point[0], sample.point[1])
+		if got.A < 240 || absInt(int(got.R)-int(sample.shade)) > 64 || absInt(int(got.G)-int(sample.shade)) > 64 || absInt(int(got.B)-int(sample.shade)) > 64 {
+			return false
 		}
 	}
-	return false
+	return true
 }

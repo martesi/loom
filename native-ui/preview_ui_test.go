@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"golang.org/x/image/webp"
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
@@ -46,8 +44,7 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	shot := tester.Image()
-	decoded := mustDecodePreviewFixture(t)
-	if !containsPreviewPixel(shot, decoded) {
+	if !hasExpectedPreviewPixels(shot) {
 		writeScreenshot(t, "workspace-cached-preview-missing-pixels", shot)
 		t.Fatal("Assets detail pane did not render pixels from the preseeded cached WebP")
 	}
@@ -92,19 +89,10 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 	if !identity.isVideo || identity.tier != 320 || previewTierForMedia(identity.isVideo) != 320 {
 		t.Fatalf("video preview identity = video:%t tier:%d", identity.isVideo, identity.tier)
 	}
-	if !containsPreviewPixel(tester.Image(), mustDecodePreviewFixture(t)) {
+	if !hasExpectedPreviewPixels(tester.Image()) {
 		t.Fatal("video Assets detail pane did not render the preseeded 320px WebP cache")
 	}
 	writeScreenshot(t, "workspace-cached-video-preview", tester.Image())
-}
-
-func mustDecodePreviewFixture(t *testing.T) image.Image {
-	t.Helper()
-	decoded, err := webp.Decode(bytes.NewReader(mustPreviewFixture(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return decoded
 }
 
 func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
