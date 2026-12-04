@@ -26,6 +26,8 @@ func landingState(repos []repoapp.Repository, actions LandingActions, errorText 
 				if errorText != "" {
 					ui.Text(c, errorText).Padding(10, 16).TextColor(c.Theme().Danger)
 				}
+				ui.Text(c, "Non-editable preview. Opening a repository updates its recent entry and may bootstrap metadata, register discovered images, repair dimensions, and permanently purge trash older than 30 days.").
+					Padding(10, 16).FontSize(12).TextColor(c.Theme().TextMuted)
 				if loading {
 					ui.Text(c, "Opening repository…").Padding(10, 16).TextColor(c.Theme().TextMuted)
 				}

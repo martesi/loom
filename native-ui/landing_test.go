@@ -24,6 +24,7 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	}
 	tester := ui.NewTester(Landing(nil, actions), 1200, 800)
 	assertFound(t, tester, "Welcome to Loom")
+	assertFound(t, tester, "Non-editable preview. Opening a repository updates its recent entry and may bootstrap metadata, register discovered images, repair dimensions, and permanently purge trash older than 30 days.")
 	assertFound(t, tester, "Assets — browse every file, including unplaced images.")
 	assertFound(t, tester, "Open Folder")
 	assertFound(t, tester, "Create New Repo")

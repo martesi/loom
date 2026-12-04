@@ -23,8 +23,8 @@ for native UI tests.
 | Loom brand mark | Gap | The MyGo view does not yet render the existing Loom mark. No replacement icon was drawn. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
-| Workspace assets and canvas data | Read-only native preview | The native Assets view shows SQLite-backed filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Asset placement is unavailable. Camera controls change the current view in memory only and are explicitly not saved. |
-| Cancel, failure, reopen, and durable recent persistence from native actions | Partial | UI tests exercise repository selection, open failure, and read-only workspace state on disposable repositories. Native OS dialog behavior and running the native app alongside Wails are not covered. |
+| Workspace assets and canvas data | Non-editable native preview | The native Assets view shows repository filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Asset placement is unavailable. Camera controls change the current view in memory only and are not saved. Opening is not database-read-only: the existing services can register discovered images, fill missing dimensions, and purge expired trash. |
+| Cancel, failure, reopen, and recent persistence from native actions | Partial | UI tests exercise repository selection, open failure, and non-editable workspace state on disposable repositories. Repository opening can bootstrap metadata and update recents. Native OS dialog behavior and running the native app alongside Wails are not covered. |
 | Focus existing window / already-open repository | Existing Wails behavior only | The native view does not own the Wails window registry. `OpenedElsewhere` handling remains in the existing React route. |
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
 | Keyboard/accessibility and platform behavior | Partial / gate | Headless keyboard focus and Enter activation pass. Native focus rings, screen-reader behavior, IME, DPI scaling, GPU presentation, OS dialog behavior, and window-close behavior need per-platform smoke tests. |
@@ -52,19 +52,25 @@ package tasks.
 ## Process and capability limits
 
 The MyGo dev entry and the Wails executable are separate programs. They share
-the user's existing recent-repository config, but that config's current
-read/modify/write path is not coordinated across processes. Do not run both
-programs against the same config at the same time if preserving every recent
-update matters. No cross-process config or window-ownership guarantee is
+the user's existing recent-repository config, but config read/modify/write is
+not coordinated across processes. The native `LoadWorkspace` path also uses
+existing service calls whose locks do not coordinate with another process.
+Concurrent native and Wails activity on the same repository is not guaranteed
+safe. No cross-process config, database, or window-ownership guarantee is
 claimed. The MyGo entry never starts Wails and does not route through Wails'
 window registry.
 
-The native workspace currently reads real SQLite-backed metadata. Asset
-placement is disabled. Camera controls are temporary, in-memory view changes;
-they do not write saved camera settings. Repository bootstrap and recent-list
-updates still occur when a repository is opened. The workspace does not show
-image pixels, support pointer gestures, or implement the full Loom canvas
-editing workflow. Screen-reader behavior, OS dialogs, GPU presentation, DPI,
+The native workspace is non-editable, but opening a repository is not free of
+side effects. `repoapp.Open` can bootstrap `.loom` metadata and update the
+recent-repository config. `LoadWorkspace` calls `ImageService.LoadCanvas`,
+which can register discovered image files and source metadata, fill missing
+image dimensions, and permanently delete trashed image files and rows past the
+30-day retention period. It also clears rendition metadata cache state. These
+are existing service behaviors, not native editing controls. Asset placement
+is disabled. Camera controls are temporary, in-memory view changes; they do not
+write saved camera settings. The workspace does not show image pixels, support
+pointer gestures, or implement the full Loom canvas editing workflow.
+Screen-reader behavior, OS dialogs, GPU presentation, DPI,
 and platform-specific window behavior need native smoke tests. The dialog call
 is made through MyGo's dialog API and its result is dispatched back through the
 window adapter, but modal behavior, focus, cancellation during shutdown, and

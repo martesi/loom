@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -74,6 +75,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 2 || len(desktop.workspace.Canvas.Images) != 2 {
 		t.Fatalf("workspace state = %#v", desktop.workspace)
 	}
+	if !tester.HasText("Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days.") {
+		t.Fatalf("missing workspace side-effect disclosure: %q", tester.Texts())
+	}
 	if err := tester.Click("portrait.png · " + fmt.Sprint(placedID)); err != nil {
 		t.Fatalf("select prompt-backed asset: %v", err)
 	}
@@ -111,7 +115,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 		t.Fatalf("in-memory camera did not zoom: %#v", desktop.workspace.Viewport)
 	}
 	if placedCount(desktop.workspace.Canvas) != 1 {
-		t.Fatalf("read-only native view changed placement state: %d assets placed", placedCount(desktop.workspace.Canvas))
+		t.Fatalf("non-editable native preview changed placement state: %d assets placed", placedCount(desktop.workspace.Canvas))
 	}
 	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
 	if err != nil || viewport != nil {
@@ -120,6 +124,138 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Temporary view · not saved") {
 		t.Fatalf("zoomed canvas state missing: %q", tester.Texts())
 	}
+}
+
+func TestLoadWorkspaceRunsRepositoryMaintenanceWithoutPlacingAssets(t *testing.T) {
+	isolateConfigDir(t)
+	repoPath := filepath.Join(t.TempDir(), "maintenance fixture")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seedPath := filepath.Join(repoPath, "seed.png")
+	expiredPath := filepath.Join(repoPath, "expired.png")
+	newPath := filepath.Join(repoPath, "discovered after bootstrap.png")
+	writePNG(t, seedPath, color.RGBA{R: 80, G: 130, B: 190, A: 255})
+	writePNG(t, expiredPath, color.RGBA{R: 190, G: 100, B: 70, A: 255})
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.ListImages()
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("initial fixture rows = %#v, %v", rows, err)
+	}
+	var seedID, expiredID int64
+	for _, row := range rows {
+		switch filepath.Base(row.FilePath) {
+		case "seed.png":
+			seedID = row.ID
+			if row.Width != 0 || row.Height != 0 {
+				t.Fatalf("seed fixture dimensions before native load = %d×%d, want missing", row.Width, row.Height)
+			}
+		case "expired.png":
+			expiredID = row.ID
+		}
+	}
+	if seedID == 0 || expiredID == 0 {
+		t.Fatalf("fixture ids: seed=%d expired=%d", seedID, expiredID)
+	}
+	if err := repo.SetCanvasPosition(seedID, 96, 72); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetTrashed(expiredID, true); err != nil {
+		t.Fatal(err)
+	}
+	expiredRow, err := repo.GetImageByID(expiredID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.Exec(`UPDATE images SET trashed_at = ? WHERE id = ?`, time.Now().Add(-31*24*time.Hour).UTC().Format("2006-01-02T15:04:05.000Z"), expiredID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writePNG(t, newPath, color.RGBA{R: 30, G: 160, B: 100, A: 255})
+
+	opened, err := repoapp.New(nil).Open(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasRecentRepository(t, repoPath) {
+		t.Fatalf("opening repository did not update recents for %s", repoPath)
+	}
+	loaded, err := LoadWorkspace(*opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Canvas.Images) != 2 {
+		t.Fatalf("canvas images after discovery and purge = %d, want seed and newly discovered asset", len(loaded.Canvas.Images))
+	}
+	var discovered *service.ImageInfo
+	for i := range loaded.Canvas.Images {
+		if loaded.Canvas.Images[i].FileName == filepath.Base(newPath) {
+			discovered = &loaded.Canvas.Images[i]
+		}
+	}
+	if discovered == nil || discovered.Placed {
+		t.Fatalf("newly registered image = %#v, want present and unplaced", discovered)
+	}
+
+	checkRepo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkRepo.Close()
+	seed, err := checkRepo.GetImageByID(seedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seed.Width != 32 || seed.Height != 24 || !seed.HasCanvasPos || seed.CanvasX != 96 || seed.CanvasY != 72 {
+		t.Fatalf("seed row after workspace load = %#v; want repaired dimensions and unchanged placement", seed)
+	}
+	registered, err := checkRepo.GetImageByID(discovered.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registered.Width != 32 || registered.Height != 24 || registered.HasCanvasPos {
+		t.Fatalf("newly discovered row after workspace load = %#v; want dimensions and no placement", registered)
+	}
+	if _, err := checkRepo.GetImageByID(expiredID); err == nil {
+		t.Fatal("expired trashed row was not purged")
+	}
+	if _, err := os.Stat(expiredRow.FilePath); !os.IsNotExist(err) {
+		t.Fatalf("expired trashed file still exists at %s (stat error %v)", expiredRow.FilePath, err)
+	}
+
+	newRepoPath := filepath.Join(t.TempDir(), "bootstrap on open")
+	if _, err := repoapp.New(nil).Open(newRepoPath); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := os.Stat(filepath.Join(newRepoPath, ".loom"))
+	if err != nil || !metadata.IsDir() {
+		t.Fatalf("repository open did not bootstrap .loom metadata: info=%v err=%v", metadata, err)
+	}
+	if !hasRecentRepository(t, newRepoPath) {
+		t.Fatalf("repository open did not add bootstrap fixture to recents")
+	}
+}
+
+func hasRecentRepository(t *testing.T, path string) bool {
+	t.Helper()
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, recent := range cfg.Recent {
+		if recent.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.T) {

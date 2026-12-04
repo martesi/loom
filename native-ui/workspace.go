@@ -25,7 +25,9 @@ type WorkspaceData struct {
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
-// discovers assets and reads the saved canvas state without fabricating rows.
+// discovers assets and reads canvas state without fabricating rows. Loading is
+// not database-read-only: LoadCanvas may register files, fill missing image
+// dimensions, and purge expired trash.
 func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 	images := &service.ImageService{}
 	canvas, err := images.LoadCanvas(repository.Path)
@@ -80,6 +82,8 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		if errorText != "" {
 			ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
 		}
+		ui.Text(c, "Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
+			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
 		if loading {
 			ui.Text(c, "Loading repository data…").Padding(10, 16).TextColor(theme.TextMuted)
 		}
