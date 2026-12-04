@@ -94,16 +94,31 @@ def camera_bits(line):
 
 
 def float32_from_bits(bits):
-    return struct.unpack("!f", struct.pack("!I", bits))[0]
+    return struct.unpack("!f", struct.pack("!I", int(bits, 16)))[0]
 
 
 def float32(value):
     return struct.unpack("!f", struct.pack("!f", value))[0]
 
 
+def camera_bit(value):
+    return f"{struct.unpack('!I', struct.pack('!f', value))[0]:08x}"
+
+
+if camera_bit(float32(36.0001)) == camera_bit(36.0):
+    raise AssertionError("camera bit comparison must reject sub-pixel float32 drift")
+
+
 def assert_camera(actual, expected, label):
     if not camera_matches(actual, expected):
         raise AssertionError(f"{label} camera mismatch: got {actual!r}, want {expected!r}")
+
+
+def assert_camera_bits(actual, expected, label):
+    actual = tuple(actual)
+    expected = tuple(expected)
+    if actual != expected:
+        raise AssertionError(f"{label} camera bits mismatch: got {actual!r}, want {expected!r}")
 
 
 window = wait_for(
@@ -134,20 +149,25 @@ print(ready, flush=True)
 command("xdotool", "windowfocus", "--sync", window)
 
 initial_bits = camera_bits(snapshot)
-if "viewport=1707x924" not in snapshot or initial_bits[2] != struct.unpack("!I", struct.pack("!f", 0.05))[0]:
+if "viewport=1707x924" not in snapshot or initial_bits[2] != camera_bit(0.05):
     raise AssertionError(f"unexpected comparison viewport/camera: {snapshot}")
 initial_camera = tuple(float32_from_bits(value) for value in initial_bits[:2])
-if camera_bits(ready) != initial_bits:
-    raise AssertionError(f"initial draw callback changed the snapshot camera: {ready}")
+assert_camera_bits(camera_bits(ready), initial_bits, "initial draw callback")
 
 # Warm the draw path, then reverse the warm-up gesture before collecting runs.
 warmup = run_drag(path_start, path_end)
 assert_displacement(warmup, 32, 16, "warm-up forward")
+assert_camera_bits(warmup["start_camera_bits"], initial_bits, "warm-up forward start")
 warmup_return = run_drag(path_end, path_start)
 assert_displacement(warmup_return, -32, -16, "warm-up restore")
-assert_camera((warmup["start_camera_x"], warmup["start_camera_y"]), initial_camera, "warm-up start")
 restored_camera = (float32(initial_camera[0] + 32), float32(initial_camera[1] + 16))
+restored_bits = (camera_bit(restored_camera[0]), camera_bit(restored_camera[1]), initial_bits[2])
+assert_camera((warmup["start_camera_x"], warmup["start_camera_y"]), initial_camera, "warm-up start")
 assert_camera((warmup_return["start_camera_x"], warmup_return["start_camera_y"]), restored_camera, "warm-up restore start")
+assert_camera_bits(warmup["end_camera_bits"], restored_bits, "warm-up forward end")
+assert_camera_bits(warmup_return["start_camera_bits"], restored_bits, "warm-up restore start")
+assert_camera_bits(warmup_return["end_camera_bits"], initial_bits, "warm-up inverse end")
+print(f"PASS warm-up inverse restored initial camera bits: {initial_bits}", flush=True)
 
 measurements = []
 restores = []
@@ -155,13 +175,18 @@ for index in range(5):
     measured = run_drag(path_start, path_end)
     assert_displacement(measured, 32, 16, f"warm run {index + 1}")
     assert_camera((measured["start_camera_x"], measured["start_camera_y"]), initial_camera, f"warm run {index + 1} start")
+    assert_camera_bits(measured["start_camera_bits"], initial_bits, f"warm run {index + 1} start")
+    assert_camera_bits(measured["end_camera_bits"], restored_bits, f"warm run {index + 1} end")
     measurements.append(measured)
     print(f"PASS same-camera warm pan {index + 1}: {json.dumps(measured, sort_keys=True)}", flush=True)
 
     restored = run_drag(path_end, path_start)
     assert_displacement(restored, -32, -16, f"warm run {index + 1} restore")
     assert_camera((restored["start_camera_x"], restored["start_camera_y"]), restored_camera, f"warm run {index + 1} restore start")
+    assert_camera_bits(restored["start_camera_bits"], restored_bits, f"warm run {index + 1} restore start")
+    assert_camera_bits(restored["end_camera_bits"], initial_bits, f"warm run {index + 1} inverse end")
     restores.append(restored)
+    print(f"PASS warm run {index + 1} inverse restored initial camera bits: {initial_bits}", flush=True)
 
 if not backend_line or "renderer accelerated=" not in backend_line:
     raise AssertionError("missing backend diagnostic")

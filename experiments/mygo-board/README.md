@@ -158,9 +158,10 @@ Pan metrics separate the requested pointer delta from the observed change in
 MyGo's camera transform. They wait for the initial draw callback, then include
 one warm-up pan and its inverse, followed by five measured pans with an inverse
 restore after each. Each measured pan must start at the exact same float32
-camera value as the snapshot camera. Camera values are logged as float32 bit
-patterns and checked for exact equality; the smoke has a regression check that
-rejects a 0.0001-unit drift. The pointer path uses 16 real X11 motion steps
+camera value as the snapshot camera. Start and final camera values are logged
+as float32 bit patterns. Every inverse pan, including the fifth, must end with
+the exact initial camera bits. The smoke has a regression check that rejects a
+0.0001-unit drift. The pointer path uses 16 real X11 motion steps
 over 32×16 px, 20 ms apart. A run is invalid when fewer than two draw callbacks
 occur; invalid runs have null gap statistics and fail the smoke. The first and
 last gesture boundary gaps are included in callback-gap p95/max and the >34 ms

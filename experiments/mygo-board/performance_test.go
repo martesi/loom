@@ -8,13 +8,13 @@ import (
 func TestPanMetricsSeparateDisplacementAndIncludeGestureBoundaries(t *testing.T) {
 	started := time.Unix(10, 0)
 	var metrics gestureMetrics
-	metrics.begin(21, -14, started)
+	metrics.begin(21, -14, .75, started)
 	metrics.drawCallback(started.Add(2 * time.Millisecond))
 	metrics.requested(20, -5)
 	metrics.drawCallback(started.Add(20 * time.Millisecond))
 	metrics.requested(30, 5)
 	metrics.drawCallback(started.Add(60 * time.Millisecond))
-	result := metrics.finish(71, -14, "software request", false, started.Add(65*time.Millisecond))
+	result := metrics.finish(71, -14, .75, "software request", false, started.Add(65*time.Millisecond))
 	if !result.Valid || result.DrawCallbacks != 3 || result.GapSamples != 4 {
 		t.Fatalf("validity/sample metrics=%+v", result)
 	}
@@ -26,6 +26,9 @@ func TestPanMetricsSeparateDisplacementAndIncludeGestureBoundaries(t *testing.T)
 	}
 	if result.RequestedDX != 50 || result.RequestedDY != 0 || result.StartCameraX != 21 || result.StartCameraY != -14 || result.ObservedCameraDX != 50 || result.ObservedCameraDY != 0 {
 		t.Fatalf("displacement metrics=%+v", result)
+	}
+	if result.StartCameraBits != cameraBits(21, -14, .75) || result.EndCameraBits != cameraBits(71, -14, .75) {
+		t.Fatalf("camera bit metrics=%+v", result)
 	}
 	if result.PainterAccelerated || result.RendererRequest != "software request" {
 		t.Fatalf("renderer metrics=%+v", result)
@@ -50,11 +53,11 @@ func TestPanMetricsMarksInsufficientDrawCallbacksInvalid(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var metrics gestureMetrics
-			metrics.begin(0, 0, started)
+			metrics.begin(0, 0, .05, started)
 			for _, at := range test.draws {
 				metrics.drawCallback(started.Add(at))
 			}
-			result := metrics.finish(0, 0, "hardware request", true, started.Add(100*time.Millisecond))
+			result := metrics.finish(0, 0, .05, "hardware request", true, started.Add(100*time.Millisecond))
 			if result.Valid || result.InvalidReason != "fewer_than_two_draw_callbacks" {
 				t.Fatalf("insufficient callbacks marked valid: %+v", result)
 			}
@@ -68,11 +71,19 @@ func TestPanMetricsMarksInsufficientDrawCallbacksInvalid(t *testing.T) {
 func TestPanMetricsCountsStalledBoundaryAndInteriorGaps(t *testing.T) {
 	started := time.Unix(30, 0)
 	var metrics gestureMetrics
-	metrics.begin(5, 6, started)
+	metrics.begin(5, 6, .05, started)
 	metrics.drawCallback(started.Add(40 * time.Millisecond)) // slow start boundary
 	metrics.drawCallback(started.Add(55 * time.Millisecond))
-	result := metrics.finish(5, 6, "software request", false, started.Add(100*time.Millisecond)) // slow end boundary
+	result := metrics.finish(5, 6, .05, "software request", false, started.Add(100*time.Millisecond)) // slow end boundary
 	if !result.Valid || result.CallbackGapsOver34MS != 2 || result.CallbackGapMaxMS == nil || *result.CallbackGapMaxMS != 45 {
 		t.Fatalf("stalled boundary gaps not represented: %+v", result)
+	}
+}
+
+func TestCameraBitsPreserveSmallFloat32Drift(t *testing.T) {
+	initial := cameraBits(36, 52, .05)
+	drifted := cameraBits(float32(36.0001), 52, .05)
+	if initial[0] == drifted[0] {
+		t.Fatalf("camera bit representation hid small translation drift: initial=%v drifted=%v", initial, drifted)
 	}
 }

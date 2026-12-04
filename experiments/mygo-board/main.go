@@ -83,7 +83,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 		at := point{ev.X, ev.Y}
 		if ev.Button != 0 || b.space {
 			b.cancelPendingCamera()
-			b.gesture.begin(b.x, b.y, time.Now())
+			b.gesture.begin(b.x, b.y, b.zoom, time.Now())
 			b.dragging, b.panning, b.drag, b.dragStart = true, true, at, at
 			return true
 		}
@@ -137,7 +137,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 			b.dragging = false
 			wasPanning := b.panning
 			if wasPanning && b.measurePan {
-				reportPanMeasurement(b.gesture.finish(b.x, b.y, os.Getenv("MYGO_GPU"), b.rendererAccelerated, time.Now()))
+				reportPanMeasurement(b.gesture.finish(b.x, b.y, b.zoom, os.Getenv("MYGO_GPU"), b.rendererAccelerated, time.Now()))
 			} else if wasPanning {
 				b.gesture = gestureMetrics{}
 			}
