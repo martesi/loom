@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"testing"
+
+	xdraw "golang.org/x/image/draw"
 
 	"loom/internal/store"
 )
@@ -134,7 +137,7 @@ func hasExpectedPreviewPixels(screenshot *image.RGBA) bool {
 	samples := []struct {
 		point [2]int
 		want  color.RGBA
-	}{{point: [2]int{640, 270}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{710, 270}, want: color.RGBA{G: 255, A: 255}}, {point: [2]int{800, 270}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{640, 210}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{640, 375}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}}
+	}{{point: [2]int{640, 231}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{710, 270}, want: color.RGBA{G: 255, A: 255}}, {point: [2]int{800, 270}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{640, 230}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{640, 352}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{640, 353}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{617, 270}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{618, 270}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{730, 270}, want: color.RGBA{G: 255, A: 255}}, {point: [2]int{748, 270}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}}
 	for _, sample := range samples {
 		if !image.Pt(sample.point[0], sample.point[1]).In(screenshot.Bounds()) {
 			return false
@@ -147,4 +150,26 @@ func hasExpectedPreviewPixels(screenshot *image.RGBA) bool {
 	// A fixed point outside the preview must not match any bright fixture color.
 	background := screenshot.RGBAAt(500, 150)
 	return background.A == 255 && absInt(int(background.R)-244) <= 8 && absInt(int(background.G)-244) <= 8 && absInt(int(background.B)-244) <= 8
+}
+
+func assertPreviewScreenshotRejectsShiftAndScale(t *testing.T, screenshot *image.RGBA) {
+	t.Helper()
+	viewport := image.Rect(300, 162, 1200, 422).Intersect(screenshot.Bounds())
+	shifted := image.NewRGBA(screenshot.Bounds())
+	draw.Draw(shifted, screenshot.Bounds(), screenshot, screenshot.Bounds().Min, draw.Src)
+	draw.Draw(shifted, viewport, image.NewUniform(color.White), image.Point{}, draw.Src)
+	delta := image.Pt(0, 8)
+	source := viewport.Sub(delta).Intersect(viewport)
+	draw.Draw(shifted, source.Add(delta), screenshot, source.Min, draw.Src)
+	if hasExpectedPreviewPixels(shifted) {
+		t.Fatal("fixed-position screenshot assertions accepted a deliberately shifted preview")
+	}
+
+	scaled := image.NewRGBA(screenshot.Bounds())
+	draw.Draw(scaled, screenshot.Bounds(), screenshot, screenshot.Bounds().Min, draw.Src)
+	draw.Draw(scaled, viewport, image.NewUniform(color.White), image.Point{}, draw.Src)
+	xdraw.BiLinear.Scale(scaled, image.Rect(600, 152, 880, 432), screenshot, image.Rect(618, 170, 862, 414), draw.Src, nil)
+	if hasExpectedPreviewPixels(scaled) {
+		t.Fatal("fixed-position screenshot assertions accepted deliberately mis-scaled preview output")
+	}
 }
