@@ -160,15 +160,23 @@ func TestDesktopRunAppSubprocessDrainsMutationAndPreservesPanic(t *testing.T) {
 	waited := make(chan error, 1)
 	go func() { waited <- command.Wait() }()
 	defer func() {
-		// Release every gate on failure. Do not kill the helper process; let its
-		// real purge and deferred shutdown finish.
+		// Let the real purge and deferred shutdown finish before terminating the
+		// test-owned process if it cannot exit on its own.
 		_ = os.WriteFile(signals["LOOM_NATIVE_DESKTOP_LIFECYCLE_BEGIN"], nil, 0o600)
 		_ = os.WriteFile(signals["LOOM_NATIVE_DESKTOP_LIFECYCLE_QUIT"], nil, 0o600)
 		_ = os.WriteFile(signals["LOOM_NATIVE_DESKTOP_LIFECYCLE_DB_RELEASE"], nil, 0o600)
 		select {
 		case <-waited:
 		case <-time.After(10 * time.Second):
-			t.Error("helper did not exit after releasing the event loop and database lock")
+			t.Error("helper did not exit after releasing its event loop and database gates; terminating test-owned subprocess")
+			if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Errorf("terminate stuck test-owned helper: %v", err)
+			}
+			select {
+			case <-waited:
+			case <-time.After(2 * time.Second):
+				t.Error("test-owned helper did not report exit after termination")
+			}
 		}
 	}()
 
