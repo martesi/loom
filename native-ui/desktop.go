@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"log"
 	"sync"
 	"time"
@@ -44,6 +45,10 @@ type Desktop struct {
 	activeID      uint64
 	commandState  map[uint64]desktopCommandState
 	shutdownDone  <-chan struct{}
+	preview       *desktopPreview
+	previewBitmap *ui.Bitmap
+	previewPixels *image.RGBA
+	previewStatus previewViewState
 	stateMu       sync.Mutex
 	operationMu   sync.Mutex
 	noticeMu      sync.Mutex
@@ -81,6 +86,7 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 	}
 	d.dispatcher = dispatcher
 	d.commandState = make(map[uint64]desktopCommandState)
+	d.preview = newDesktopPreview(d)
 	d.owner = newRepositoryCommandOwner(d.executeRepositoryCommand, d.dispatchCommandNotice, d.applyCommandOutcome)
 }
 
@@ -95,12 +101,35 @@ func (d *Desktop) View(c *ui.Context) {
 		landingState(d.recent, actions, errorText, d.loading)(c)
 		return
 	}
+	d.ensurePreviewBitmap()
 	workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 		Back:         d.backToRecent,
-		SetPage:      func(page workspacePage) { d.page = page },
-		SelectAsset:  func(id int64) { d.selectedID = id },
+		SetPage:      d.changePage,
+		SelectAsset:  d.selectAsset,
 		ChangeCamera: d.changeCamera,
-	})
+	}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
+}
+
+func (d *Desktop) changePage(page workspacePage) {
+	d.page = page
+	if page == assetsPage && d.selectedID > 0 {
+		d.previewStatus = previewViewState{Kind: previewViewLoading}
+	}
+	if d.preview != nil {
+		d.preview.setSelection(d.selectedID, page == assetsPage)
+	}
+}
+
+func (d *Desktop) selectAsset(id int64) {
+	if d.selectedID == id {
+		return
+	}
+	d.selectedID = id
+	d.previewStatus = previewViewState{Kind: previewViewLoading}
+	d.clearPreviewBitmap()
+	if d.preview != nil {
+		d.preview.setSelection(id, d.page == assetsPage)
+	}
 }
 
 func (d *Desktop) openRepository(path string) {
@@ -184,6 +213,11 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 
 func (d *Desktop) backToRecent() {
 	d.invalidateOperation()
+	if d.preview != nil {
+		d.preview.setRepository("")
+	}
+	d.previewStatus = previewViewState{Kind: previewViewIdle}
+	d.clearPreviewBitmap()
 	d.workspace = nil
 	d.selectedID = 0
 	d.page = assetsPage
@@ -195,6 +229,11 @@ func (d *Desktop) backToRecent() {
 }
 
 func (d *Desktop) startLoad(load desktopLoad) {
+	if d.preview != nil {
+		d.preview.setRepository("")
+	}
+	d.previewStatus = previewViewState{Kind: previewViewIdle}
+	d.clearPreviewBitmap()
 	ctx, generation, previousID := d.beginOperation()
 	if d.owner != nil && previousID != 0 {
 		d.owner.Cancel(previousID)
@@ -255,8 +294,17 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 		if d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path {
 			d.selectedID = 0
 			d.page = assetsPage
+			d.previewStatus = previewViewState{Kind: previewViewIdle}
+			d.clearPreviewBitmap()
 		}
 		d.workspace = workspace
+		if d.preview != nil {
+			d.preview.setRepository(workspace.Repository.Path)
+			d.preview.setSelection(d.selectedID, d.page == assetsPage)
+			if d.selectedID > 0 && d.page == assetsPage {
+				d.previewStatus = previewViewState{Kind: previewViewLoading}
+			}
+		}
 	}
 	if recent != nil {
 		d.recent = recent
@@ -264,6 +312,10 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 		err = nil
 	}
 	if err != nil {
+		if d.workspace != nil && d.preview != nil {
+			d.preview.setRepository(d.workspace.Repository.Path)
+			d.preview.setSelection(d.selectedID, d.page == assetsPage)
+		}
 		d.setError(err)
 		return
 	}
@@ -355,6 +407,9 @@ func (d *Desktop) Close() {
 	if d.owner != nil {
 		d.shutdownDone = d.owner.Shutdown("native-window", activeID)
 	}
+	if d.preview != nil {
+		d.preview.close()
+	}
 	d.stateMu.Unlock()
 }
 
@@ -368,16 +423,23 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	d.stateMu.Lock()
 	owner, done := d.owner, d.shutdownDone
 	d.stateMu.Unlock()
+	if owner != nil {
+		if done == nil {
+			return fmt.Errorf("native desktop shutdown was not requested")
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return fmt.Errorf("accepted native repository work may still be running: %w", ctx.Err())
+		}
+	}
+	if d.preview != nil {
+		if err := d.preview.wait(ctx); err != nil {
+			return fmt.Errorf("native preview shutdown failed: %w", err)
+		}
+	}
 	if owner == nil {
 		return nil
-	}
-	if done == nil {
-		return fmt.Errorf("native desktop shutdown was not requested")
-	}
-	select {
-	case <-done:
-	case <-ctx.Done():
-		return fmt.Errorf("accepted native repository work may still be running: %w", ctx.Err())
 	}
 	outcome, ok := owner.shutdownOutcome()
 	if !ok {

@@ -64,26 +64,61 @@ func (s *previewSnapshot) Close() error {
 }
 
 func previewSnapshotSource(ctx context.Context, repo *store.Repo, root *confinedPreview, id int64, tier int, expected string) (previewSnapshotRow, error) {
+	row, token, err := previewResolveSource(ctx, repo, root, id, tier)
+	if err != nil {
+		return row, err
+	}
+	if token != expected {
+		return row, errPreviewSnapshotStale
+	}
+	return row, nil
+}
+
+func previewResolveSource(ctx context.Context, repo *store.Repo, root *confinedPreview, id int64, tier int) (previewSnapshotRow, string, error) {
 	var row previewSnapshotRow
 	var trashed, undone bool
 	err := repo.DB.QueryRowContext(ctx, `SELECT file_path, COALESCE(source_fingerprint, ''), source_revision, trashed, import_undone FROM images WHERE id = ?`, id).Scan(&row.path, &row.fingerprint, &row.revision, &trashed, &undone)
 	if err != nil {
-		return row, err
+		return row, "", err
 	}
 	if trashed || undone || row.fingerprint == "" || row.revision <= 0 {
-		return row, errPreviewSnapshotStale
+		return row, "", errPreviewSnapshotStale
 	}
 	if store.IsVideoFile(row.path) && tier != 320 {
-		return row, errPreviewSnapshotInvalid
+		return row, "", errPreviewSnapshotInvalid
 	}
 	info, err := root.sourceSnapshot(row.path)
 	if err != nil {
-		return row, markPreviewMissingPath(err)
+		return row, "", markPreviewMissingPath(err)
 	}
-	if previewRevision(row.path, info.Size(), info.ModTime(), row.revision) != expected {
-		return row, errPreviewSnapshotStale
+	return row, previewRevision(row.path, info.Size(), info.ModTime(), row.revision), nil
+}
+
+// currentPreviewRevision runs under the same ordered try-locks used by the
+// snapshot. The later snapshot and validation must recheck the returned token.
+func currentPreviewRevision(ctx context.Context, repo *store.Repo, root *confinedPreview, id int64, tier int) (string, error) {
+	if repo == nil || root == nil || repo.DB == nil || repo.Path != root.path {
+		return "", errPreviewSnapshotInvalid
 	}
-	return row, nil
+	if _, err := previewCacheName(id, tier, "0000000000000000"); err != nil {
+		return "", errPreviewSnapshotInvalid
+	}
+	unlock, ok := tryPreviewReadLocks(ctx, repo.Path, id)
+	if !ok {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return "", errPreviewSnapshotBusy
+	}
+	defer unlock()
+	_, token, err := previewResolveSource(ctx, repo, root, id, tier)
+	if err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 func takePreviewSnapshot(ctx context.Context, repo *store.Repo, root *confinedPreview, id int64, tier int, expected string) (snapshot *previewSnapshot, err error) {

@@ -54,7 +54,7 @@ func validViewport(viewport service.Viewport) bool {
 		!math.IsNaN(viewport.Zoom) && !math.IsInf(viewport.Zoom, 0) && viewport.Zoom > 0
 }
 
-func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions) {
+func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
 	theme := c.Theme()
 	ui.Column(c).Fill().Background(theme.Background).Children(func() {
 		ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -90,7 +90,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		if page == canvasPage {
 			canvasWorkspace(c, data, selectedID, actions, theme)
 		} else {
-			assetsWorkspace(c, data, selectedID, actions, theme)
+			assetsWorkspace(c, data, selectedID, actions, theme, preview)
 		}
 	})
 }
@@ -102,7 +102,7 @@ type workspaceActions struct {
 	ChangeCamera func(service.Viewport)
 }
 
-func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
+func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
 	var selected *service.LibraryRow
 	ui.Row(c).Fill().Children(func() {
 		ui.Scroll(c).Width(280).FillHeight().Padding(8).Children(func() {
@@ -140,6 +140,16 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
 				return
 			}
+			ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
+				if preview.Bitmap != nil {
+					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+				}
+				if preview.Status.Text != "" {
+					ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
+				} else if preview.Status.Kind == previewViewLoading {
+					ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+				}
+			})
 			ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
 			ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
 			ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)

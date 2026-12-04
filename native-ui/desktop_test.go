@@ -414,4 +414,9 @@ func closeDesktopAndWait(t *testing.T, desktop *Desktop) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("command owner did not drain")
 	}
+	select {
+	case <-desktop.preview.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("preview session did not drain")
+	}
 }
