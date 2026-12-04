@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -125,6 +126,11 @@ func TestClosePreventsDelayedLoadsFromDispatching(t *testing.T) {
 		t.Fatal("load did not finish")
 	}
 	select {
+	case <-desktop.shutdownDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("command owner did not drain during window close")
+	}
+	select {
 	case update := <-dispatcher.updates:
 		update()
 		t.Fatal("closed desktop received a state update")
@@ -132,6 +138,47 @@ func TestClosePreventsDelayedLoadsFromDispatching(t *testing.T) {
 	}
 	if desktop.workspace != nil {
 		t.Fatalf("closed desktop restored workspace: %#v", desktop.workspace)
+	}
+}
+
+func TestDesktopBoundsQueuedCommandNoticesAndPublishesLatestNavigation(t *testing.T) {
+	isolateConfigDir(t)
+	dispatcher := newQueuedDispatcher()
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() {
+		desktop.Close()
+		select {
+		case <-desktop.shutdownDone:
+		case <-time.After(2 * time.Second):
+			t.Error("command owner did not drain during cleanup")
+		}
+	})
+
+	for i := 0; i < 40; i++ {
+		path := fmt.Sprintf("navigation-%02d", i)
+		desktop.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+			return workspaceFixture(path), nil, nil
+		})
+	}
+	desktop.stateMu.Lock()
+	latestID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if latestID == 0 {
+		t.Fatal("latest navigation was not accepted")
+	}
+	awaitCommand(t, desktop.owner, latestID)
+	for attempts := 0; attempts < 50; attempts++ {
+		if desktop.workspace != nil && desktop.workspace.Repository.Path == "navigation-39" && !desktop.loading {
+			break
+		}
+		awaitUpdate(t, dispatcher)()
+	}
+	if queued := len(dispatcher.updates); queued > 1 {
+		t.Fatalf("coalesced UI queue contains %d notifications, want at most one", queued)
+	}
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != "navigation-39" || desktop.loading {
+		t.Fatalf("latest navigation state = %#v, loading=%v", desktop.workspace, desktop.loading)
 	}
 }
 
@@ -148,4 +195,14 @@ func awaitUpdate(t *testing.T, dispatcher *queuedDispatcher) func() {
 
 func workspaceFixture(path string) *WorkspaceData {
 	return &WorkspaceData{Repository: repoapp.Repository{Path: filepath.Clean(path)}, Canvas: &service.CanvasData{}, Viewport: service.Viewport{Zoom: 1}}
+}
+
+func closeDesktopAndWait(t *testing.T, desktop *Desktop) {
+	t.Helper()
+	desktop.Close()
+	select {
+	case <-desktop.shutdownDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("command owner did not drain")
+	}
 }

@@ -48,10 +48,10 @@ func TestRepositoryCommandOwnerPreservesCameraPlaceCameraBarriers(t *testing.T) 
 	got := append([]repositoryCommand(nil), order...)
 	mu.Unlock()
 	want := []repositoryCommand{
-		{kind: navigateCommand, session: "repo/session-1"},
-		{kind: setCameraCommand, session: "repo/session-1", camera: service.Viewport{X: 10, Zoom: 1}},
-		{kind: placeCommand, session: "repo/session-1", imageID: 42, dependsOn: cameraA},
-		{kind: setCameraCommand, session: "repo/session-1", camera: service.Viewport{X: 20, Zoom: 1}},
+		{id: 1, kind: navigateCommand, session: "repo/session-1"},
+		{id: 2, kind: setCameraCommand, session: "repo/session-1", camera: service.Viewport{X: 10, Zoom: 1}},
+		{id: 3, kind: placeCommand, session: "repo/session-1", imageID: 42, dependsOn: cameraA},
+		{id: 4, kind: setCameraCommand, session: "repo/session-1", camera: service.Viewport{X: 20, Zoom: 1}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("execution order = %#v, want %#v", got, want)

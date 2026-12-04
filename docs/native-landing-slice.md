@@ -81,18 +81,22 @@ bootstrap the repository and update recents because that operation is not
 context-aware; no rollback is claimed. This is an opt-in development surface,
 not a production entry point or a visual/native parity claim.
 
-The ordered repository command owner is an internal foundation only. It is not
-wired into `Desktop` navigation or native input, and it does not enable camera
-persistence or asset placement. Its executor and dispatcher tests use synthetic
-commands; they are not native interaction coverage. The exhaustive parity
-matrix and production native workspace remain incomplete.
+The ordered repository command owner serializes the opt-in native `Desktop`
+navigation and close barrier. Desktop keeps the latest navigation payload in
+session-owned state until the UI applies it; bounded notifications only wake a
+coalescing UI handoff and are not the result store. Stale generations are
+discarded. The owner is not wired to native input, asset placement, or saved
+camera changes. Those commands remain unavailable in the native preview. The
+full parity matrix and production native workspace remain incomplete.
 
 The command owner retains up to 256 unreferenced terminal outcomes. Dependency-
 referenced outcomes stay available until their dependents finish; older
 unreferenced outcomes can then be pruned. UI outcome notifications are
-best-effort and bounded to 256 queued notices. The dispatcher must enqueue a
-callback and return without waiting for it to run. A blocked dispatcher can
-delay notification delivery; when the notice queue is full, the oldest queued
-notice is dropped. Stored command outcomes are authoritative. Shutdown waits
-for accepted commands and its close barrier to reach terminal outcomes, not for
-UI callbacks to run.
+best-effort and bounded to 256 queued notices. Desktop coalesces these notices
+into at most one queued MyGo UI callback. The dispatcher must enqueue a callback
+and return without waiting for it to run. A blocked dispatcher can delay
+notification delivery; when the notice queue is full, the oldest queued notice
+is dropped. The navigation payload remains in Desktop state until a current
+generation applies it; no unique mutation command is connected to this preview.
+Shutdown drains accepted navigation and the close barrier to terminal outcomes,
+not UI callbacks.

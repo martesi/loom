@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -24,19 +25,33 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
-	repositories *repoapp.Application
-	dispatcher   uiDispatcher
-	recent       []repoapp.Repository
-	workspace    *WorkspaceData
-	page         workspacePage
-	selectedID   int64
-	errorText    string
-	loading      bool
-	closed       bool
-	generation   uint64
-	cancel       context.CancelFunc
-	stateMu      sync.Mutex
-	operationMu  sync.Mutex
+	repositories  *repoapp.Application
+	dispatcher    uiDispatcher
+	owner         *repositoryCommandOwner
+	recent        []repoapp.Repository
+	workspace     *WorkspaceData
+	page          workspacePage
+	selectedID    int64
+	errorText     string
+	loading       bool
+	closed        bool
+	generation    uint64
+	cancel        context.CancelFunc
+	activeID      uint64
+	commandState  map[uint64]desktopCommandState
+	shutdownDone  <-chan struct{}
+	stateMu       sync.Mutex
+	operationMu   sync.Mutex
+	noticeMu      sync.Mutex
+	noticeQueued  bool
+	pendingNotice func()
+}
+
+type desktopCommandState struct {
+	generation uint64
+	workspace  *WorkspaceData
+	recent     []repoapp.Repository
+	err        error
 }
 
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
@@ -52,11 +67,18 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 // AttachWindow enables background database and native-dialog work to publish
 // state on MyGo's UI thread. Tests leave it nil for synchronous UI actions.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
-	d.dispatcher = windowDispatcher{window: window}
+	d.attachDispatcher(windowDispatcher{window: window})
 	window.OnClosed(d.Close)
 }
 
-func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) { d.dispatcher = dispatcher }
+func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
+	if d.owner != nil {
+		return
+	}
+	d.dispatcher = dispatcher
+	d.commandState = make(map[uint64]desktopCommandState)
+	d.owner = newRepositoryCommandOwner(d.executeRepositoryCommand, d.dispatchCommandNotice, d.applyCommandOutcome)
+}
 
 func (d *Desktop) View(c *ui.Context) {
 	errorText := d.errorText
@@ -169,9 +191,35 @@ func (d *Desktop) backToRecent() {
 }
 
 func (d *Desktop) startLoad(load desktopLoad) {
-	ctx, generation := d.beginOperation()
+	ctx, generation, previousID := d.beginOperation()
+	if d.owner != nil && previousID != 0 {
+		d.owner.Cancel(previousID)
+	}
 	d.loading = true
 	d.errorText = ""
+	if d.owner != nil {
+		if d.dispatcher != nil {
+			d.dispatcher.Invalidate()
+		}
+		id, accepted := d.owner.Accept(repositoryCommand{
+			kind:       navigateCommand,
+			generation: generation,
+			ctx:        ctx,
+			load:       load,
+		})
+		if !accepted {
+			d.endOperation(generation)
+			d.loading = false
+			d.setError(fmt.Errorf("repository navigation queue is full or shutting down; try again"))
+			return
+		}
+		d.stateMu.Lock()
+		if !d.closed && d.generation == generation {
+			d.activeID = id
+		}
+		d.stateMu.Unlock()
+		return
+	}
 	if d.dispatcher == nil {
 		workspace, recent, err := d.runOperation(ctx, load)
 		d.finishLoad(generation, workspace, recent, err)
@@ -216,33 +264,45 @@ func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent
 	d.errorText = ""
 }
 
-func (d *Desktop) beginOperation() (context.Context, uint64) {
+func (d *Desktop) beginOperation() (context.Context, uint64, uint64) {
 	d.stateMu.Lock()
 	defer d.stateMu.Unlock()
+	previousID := d.activeID
+	d.activeID = 0
+	clear(d.commandState)
 	if d.cancel != nil {
 		d.cancel()
 	}
 	d.generation++
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
-	return ctx, d.generation
+	return ctx, d.generation, previousID
 }
 
 func (d *Desktop) invalidateOperation() {
 	d.stateMu.Lock()
+	previousID := d.activeID
+	d.activeID = 0
+	clear(d.commandState)
 	if d.cancel != nil {
 		d.cancel()
 		d.cancel = nil
 	}
 	d.generation++
 	d.stateMu.Unlock()
+	if d.owner != nil && previousID != 0 {
+		d.owner.Cancel(previousID)
+	}
 }
 
 func (d *Desktop) endOperation(generation uint64) {
 	d.stateMu.Lock()
-	if d.generation == generation && d.cancel != nil {
-		d.cancel()
-		d.cancel = nil
+	if d.generation == generation {
+		d.activeID = 0
+		if d.cancel != nil {
+			d.cancel()
+			d.cancel = nil
+		}
 	}
 	d.stateMu.Unlock()
 }
@@ -283,6 +343,10 @@ func (d *Desktop) Close() {
 	if d.cancel != nil {
 		d.cancel()
 		d.cancel = nil
+	}
+	d.activeID = 0
+	if d.owner != nil {
+		d.shutdownDone = d.owner.Shutdown("native-window")
 	}
 	d.stateMu.Unlock()
 }

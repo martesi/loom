@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
@@ -20,6 +21,10 @@ const (
 // never changes its payload. A queued camera may be replaced only by a newer
 // adjacent camera for the same session.
 type repositoryCommand struct {
+	id         uint64
+	generation uint64
+	ctx        context.Context
+	load       desktopLoad
 	kind       repositoryCommandKind
 	session    string
 	dependsOn  uint64
@@ -126,6 +131,7 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 	}
 	o.nextID++
 	item := &ownedCommand{id: o.nextID, command: command, status: commandQueued, done: make(chan struct{})}
+	item.command.id = item.id
 	o.byID[item.id] = item
 	// Pin before any coalesced terminal record can trigger history pruning.
 	if command.dependsOn != 0 {

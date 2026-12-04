@@ -71,11 +71,22 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	}
 
 	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	rowLabel := "Synthetic Native Workspace, " + repoPath + ", 2 images, Opened just now"
 	if err := tester.Click(rowLabel); err != nil {
 		t.Fatalf("open recent workspace: %v", err)
 	}
+	desktop.stateMu.Lock()
+	commandID := desktop.activeID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, commandID)
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
+	tester.Frame()
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 2 || len(desktop.workspace.Canvas.Images) != 2 {
 		t.Fatalf("workspace state = %#v", desktop.workspace)
 	}
@@ -269,8 +280,16 @@ func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.
 		t.Fatal(err)
 	}
 	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 900, 640)
 	desktop.openRepository(badPath)
+	desktop.stateMu.Lock()
+	commandID := desktop.activeID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, commandID)
+	awaitUpdate(t, dispatcher)()
 	tester.Frame()
 	if desktop.workspace != nil || !strings.Contains(desktop.errorText, "open repo at") {
 		t.Fatalf("failed open state: workspace=%#v error=%q", desktop.workspace, desktop.errorText)
