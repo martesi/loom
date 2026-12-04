@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
+	"fmt"
 	"log"
 	"math"
 	"os"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -21,37 +24,43 @@ const (
 type point struct{ x, y float32 }
 type edge struct{ from, to int }
 type board struct {
-	images        []*ui.Bitmap
-	selected      map[int]bool
-	selectedEdge  int
-	edges         []edge
-	x, y          float32
-	zoom          float32
-	width         float32
-	height        float32
-	drag          point
-	dragStart     point
-	dragging      bool
-	panning       bool
-	space         bool
-	controlHeld   bool
-	linkFrom      int
-	linking       bool
-	connectTool   string
-	connectAnchor int
-	linkTo        int
-	reverseMode   bool
-	undoEdges     [][]edge
-	message       string
-	viewMode      bool
-	pendingFit    bool
-	pendingCenter *point
-	pendingReset  bool
-	deferLayout   bool
-	fixtureDir    string
-	cleanup       func()
-	trace         bool
-	backendLogged bool
+	images              []*ui.Bitmap
+	nodes               []snapshotRect
+	selected            map[int]bool
+	selectedEdge        int
+	edges               []edge
+	x, y                float32
+	zoom                float32
+	width               float32
+	height              float32
+	drag                point
+	dragStart           point
+	dragging            bool
+	panning             bool
+	space               bool
+	controlHeld         bool
+	linkFrom            int
+	linking             bool
+	connectTool         string
+	connectAnchor       int
+	linkTo              int
+	reverseMode         bool
+	undoEdges           [][]edge
+	message             string
+	viewMode            bool
+	pendingFit          bool
+	pendingCenter       *point
+	pendingReset        bool
+	deferLayout         bool
+	fixtureDir          string
+	snapshot            *stagedSnapshot
+	cleanup             func()
+	trace               bool
+	measurePan          bool
+	backendLogged       bool
+	rendererAccelerated bool
+	viewportLogged      bool
+	gesture             gestureMetrics
 }
 
 func (b *board) input(ev ui.InputEvent) bool {
@@ -73,6 +82,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 		at := point{ev.X, ev.Y}
 		if ev.Button != 0 || b.space {
 			b.cancelPendingCamera()
+			b.gesture.begin(b.x, b.y, time.Now())
 			b.dragging, b.panning, b.drag, b.dragStart = true, true, at, at
 			return true
 		}
@@ -111,8 +121,10 @@ func (b *board) input(ev ui.InputEvent) bool {
 		at := point{ev.X, ev.Y}
 		if b.dragging {
 			if b.panning {
-				b.x += at.x - b.drag.x
-				b.y += at.y - b.drag.y
+				dx, dy := at.x-b.drag.x, at.y-b.drag.y
+				b.gesture.requested(dx, dy)
+				b.x += dx
+				b.y += dy
 			}
 			b.drag = at
 			return true
@@ -123,6 +135,11 @@ func (b *board) input(ev ui.InputEvent) bool {
 		if b.dragging {
 			b.dragging = false
 			wasPanning := b.panning
+			if wasPanning && b.measurePan {
+				reportPanMeasurement(b.gesture.finish(b.x, b.y, os.Getenv("MYGO_GPU"), b.rendererAccelerated, time.Now()))
+			} else if wasPanning {
+				b.gesture = gestureMetrics{}
+			}
 			b.panning = false
 			if ev.Canceled || wasPanning {
 				if wasPanning {
@@ -155,8 +172,8 @@ func (b *board) input(ev ui.InputEvent) bool {
 					if !b.visible(i) {
 						continue
 					}
-					x, y := float32(i%columns*(cardW+gapX)), float32(i/columns*(cardH+gapY))
-					if x < hi.x && x+cardW > lo.x && y < hi.y && y+cardH > lo.y {
+					node := b.nodeRect(i)
+					if node.X < float64(hi.x) && node.X+node.W > float64(lo.x) && node.Y < float64(hi.y) && node.Y+node.H > float64(lo.y) {
 						b.selected[i] = true
 					}
 				}
@@ -325,12 +342,18 @@ func (b *board) edgeAt(at point) int {
 func (b *board) view(c *ui.Context) {
 	root := ui.Box(c).Fill().Focusable().HandleInput(b.handleInput)
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
-		if b.trace && !b.backendLogged {
-			log.Printf("renderer accelerated=%t", p.Accelerated())
+		if (b.trace || b.measurePan) && !b.backendLogged {
+			b.rendererAccelerated = p.Accelerated()
+			log.Printf("renderer accelerated=%t", b.rendererAccelerated)
 			b.backendLogged = true
 		}
+		b.gesture.frame(time.Now())
 		if !b.deferLayout {
 			b.resize(r.W, r.H)
+		}
+		if b.snapshot != nil && !b.viewportLogged {
+			log.Printf("MYGO_SNAPSHOT nodes=%d relationships=%d viewport=%dx%d camera=(%.3f,%.3f,%.3f)", len(b.nodes), len(b.edges), int(r.W), int(r.H), b.x, b.y, b.zoom)
+			b.viewportLogged = true
 		}
 		p.Fill(r, ui.RGB(25, 27, 32), 0)
 		for _, e := range b.edges {
@@ -346,9 +369,10 @@ func (b *board) view(c *ui.Context) {
 			if !b.visible(i) {
 				continue
 			}
-			world := point{float32(i % columns * (cardW + gapX)), float32(i / columns * (cardH + gapY))}
+			node := b.nodeRect(i)
+			world := point{float32(node.X), float32(node.Y)}
 			at := b.screen(world)
-			rect := ui.Rect{X: at.x, Y: at.y, W: cardW * b.zoom, H: cardH * b.zoom}
+			rect := ui.Rect{X: at.x, Y: at.y, W: float32(node.W) * b.zoom, H: float32(node.H) * b.zoom}
 			if rect.X+rect.W < r.X || rect.Y+rect.H < r.Y || rect.X > r.X+r.W || rect.Y > r.Y+r.H {
 				continue
 			}
@@ -424,17 +448,54 @@ func itoa(i int) string {
 	return string(buf[n:])
 }
 func main() {
-	if err := run(); err != nil {
+	if len(os.Args) > 1 && os.Args[1] == "stage" {
+		if err := stageSnapshot(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "synthetic" {
+		if err := stageSyntheticSnapshot(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if err := run(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run() error {
-	b := newBoard()
+func run(args []string) error {
+	flags := flag.NewFlagSet("mygo-board", flag.ContinueOnError)
+	snapshotDir := flags.String("snapshot-dir", os.Getenv("MYGO_SNAPSHOT_DIR"), "bounded staged synthetic/reference snapshot")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected positional arguments")
+	}
+	var b *board
+	if *snapshotDir != "" {
+		loaded, err := loadSnapshot(*snapshotDir)
+		if err != nil {
+			return err
+		}
+		b, err = newBoardFromSnapshot(loaded)
+		if err != nil {
+			return err
+		}
+	} else {
+		b = newBoard()
+	}
 	defer b.cleanup()
 	b.trace = os.Getenv("MYGO_TRACE") == "1"
+	b.measurePan = b.trace || os.Getenv("MYGO_COMPARISON_SMOKE") == "1"
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "Loom native canvas experiment", Width: 1100, Height: 760, Content: ui.View(b.view)})
+		width, height := 1100, 760
+		if b.snapshot != nil {
+			width, height = b.snapshot.manifest.Viewport.Width, b.snapshot.manifest.Viewport.Height
+		}
+		mygo.NewWindow(mygo.WindowOptions{Title: "Loom native canvas experiment", Width: width, Height: height, Content: ui.View(b.view)})
 	})
 	return mygo.App.Run()
 }

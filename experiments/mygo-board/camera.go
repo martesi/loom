@@ -75,6 +75,15 @@ func (b *board) screen(at point) point { return point{b.x + at.x*b.zoom, b.y + a
 
 func (b *board) index(at point) int {
 	p := b.world(at)
+	if len(b.nodes) > 0 {
+		for i := range b.nodes {
+			node := b.nodeRect(i)
+			if float64(p.x) >= node.X && float64(p.x) < node.X+node.W && float64(p.y) >= node.Y && float64(p.y) < node.Y+node.H && b.visible(i) {
+				return i
+			}
+		}
+		return -1
+	}
 	if p.x < 0 || p.y < 0 {
 		return -1
 	}
@@ -104,9 +113,32 @@ func (b *board) fit() {
 		return
 	}
 	worldW, worldH := float32(columns*(cardW+gapX)), float32(26*(cardH+gapY))
+	if len(b.nodes) > 0 {
+		minX, minY := float32(math.Inf(1)), float32(math.Inf(1))
+		maxX, maxY := float32(math.Inf(-1)), float32(math.Inf(-1))
+		for i := range b.nodes {
+			node := b.nodeRect(i)
+			minX, minY = min(minX, float32(node.X)), min(minY, float32(node.Y))
+			maxX, maxY = max(maxX, float32(node.X+node.W)), max(maxY, float32(node.Y+node.H))
+		}
+		worldW, worldH = maxX-minX, maxY-minY
+		b.x, b.y = -minX, -minY
+	}
 	b.zoom = min((b.width-48)/worldW, (b.height-48)/worldH)
 	b.zoom = max(.05, min(4, b.zoom))
-	b.x, b.y = (b.width-worldW*b.zoom)/2, (b.height-worldH*b.zoom)/2
+	if len(b.nodes) == 0 {
+		b.x, b.y = (b.width-worldW*b.zoom)/2, (b.height-worldH*b.zoom)/2
+	} else {
+		minX, minY := float32(math.Inf(1)), float32(math.Inf(1))
+		maxX, maxY := float32(math.Inf(-1)), float32(math.Inf(-1))
+		for i := range b.nodes {
+			node := b.nodeRect(i)
+			minX, minY = min(minX, float32(node.X)), min(minY, float32(node.Y))
+			maxX, maxY = max(maxX, float32(node.X+node.W)), max(maxY, float32(node.Y+node.H))
+		}
+		b.x = (b.width-worldW*b.zoom)/2 - minX*b.zoom
+		b.y = (b.height-worldH*b.zoom)/2 - minY*b.zoom
+	}
 	b.pendingFit = false
 	b.saveCamera()
 }
@@ -162,5 +194,21 @@ func (b *board) zoomAt(at point, factor float32) {
 }
 
 func (b *board) center(i int) point {
+	if len(b.nodes) > 0 {
+		node := b.nodeRect(i)
+		return point{float32(node.X + node.W/2), float32(node.Y + node.H/2)}
+	}
 	return point{float32(i%columns*(cardW+gapX) + cardW/2), float32(i/columns*(cardH+gapY) + cardH/2)}
+}
+
+func (b *board) nodeRect(i int) snapshotRect {
+	if len(b.nodes) > 0 {
+		return b.nodes[i]
+	}
+	return snapshotRect{
+		X: float64(i % columns * (cardW + gapX)),
+		Y: float64(i / columns * (cardH + gapY)),
+		W: cardW,
+		H: cardH,
+	}
 }

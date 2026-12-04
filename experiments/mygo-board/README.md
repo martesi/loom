@@ -34,7 +34,115 @@ has 458 directed links. The fixture does not read Loom repositories.
 | Rearrange and geometry persistence/reopen | **Gap** | Cards cannot be rearranged. Only the shared camera is persisted in the experiment sidecar; node geometry is not written. |
 | Loom thumbnail / preview lookup and fallback tiers | **Gap** | Acceptance not implemented: resolve a generated fixture through Loom's actual preview/thumbnail service, exercise decode failure and tier fallback/retry, and compare resulting geometry. Current PNGs are synthetic local files. |
 | Controls, native smoke, IME/dialog/window behavior | **Gap / partial** | Native smoke is available below. There is no complete toolbar/control parity, IME, dialogs, native window behavior, accessibility review, or native pinch proof. |
-| Visual parity and performance | **Not claimed** | No matched Loom reference capture, independent visual review, frame-gap/p95/max, >34 ms count, or comparable CPU/GPU report is included. |
+| Visual parity and performance | **Bounded comparison input / metrics added** | `stage` accepts only an explicitly ordered list of sanitized local thumbnails plus a bounded node/edge scene. `smoke_comparison.py` repeats a fixed five-pan gesture and records frame-gap p95/max, gaps above 34 ms, requested pointer displacement, observed camera-transform displacement, and MyGo's backend acceleration report. This is not a Loom frame benchmark or visual-parity claim. |
+
+## Bounded local snapshot contract
+
+The comparison path reads only an explicitly staged directory. It is not a Loom
+repository adapter. It never scans a repository, opens SQLite, resolves URLs,
+or stores original IDs, filenames, labels, or source paths. The caller chooses
+the source images and supplies geometry and directed relationships as separate
+data. The staging command decodes each image and re-encodes it as PNG, which
+drops source metadata. Staged files use opaque names (`0001.png`, `0002.png`,
+...).
+
+The on-disk `manifest.json` schema is exactly:
+
+```json
+{
+  "version": 1,
+  "viewport": { "width": 1707, "height": 924 },
+  "camera": { "x": 160, "y": 80, "zoom": 0.05 },
+  "nodes": [
+    { "image": "0001.png", "x": 0, "y": 0, "w": 150, "h": 110 },
+    { "image": "0002.png", "x": 480, "y": 0, "w": 150, "h": 110 }
+  ],
+  "relationships": [{ "source": 0, "target": 1 }]
+}
+```
+
+The manifest contains no original metadata. Relationship endpoints are
+zero-based indexes into `nodes`; direction is preserved. The loader rejects
+unknown JSON keys, invalid indexes, self-edges, duplicate directed edges,
+unexpected files, and non-numbered image names. It rejects symlinks in every
+path component and requires the staging destination to be a new absolute clean
+path.
+
+Limits are enforced by both the stager and loader:
+
+- 2–1,200 nodes and 0–2,400 directed relationships. The synthetic board-scale
+  fixture exercises 650 nodes and 458 relationships.
+- PNG or JPEG input only; each source file is at most 8 MiB, and the source and
+  normalized staged image totals are each at most 256 MiB.
+- Each image side is at most 2048 pixels; each image is at most 4 megapixels,
+  and the entire snapshot is at most 64 megapixels (up to about 256 MiB of
+  decoded RGBA pixels before renderer overhead).
+- Node `x`/`y` and right/bottom edges are finite and within ±50,000 world
+  units. Width and height are 100–600 units.
+- Camera `x`/`y` are finite and within ±50,000; zoom must be exactly 0.05.
+- The visible viewport is fixed at 1707×924. Scene JSON and staged manifest
+  JSON are limited to 1 MiB.
+
+Root can prepare a local snapshot without giving the experiment a board path.
+First make a `scene.json` containing only `camera`, ordered `nodes` rectangles,
+and `relationships`, then pass each local thumbnail in the same node order.
+The source file paths are explicit command arguments and are not copied into
+the staged manifest:
+
+```sh
+nix develop --offline --command bash -lc \
+  'cd experiments/mygo-board && go build -o /tmp/opencode/mygo-board .'
+/tmp/opencode/mygo-board stage \
+  --scene /absolute/local/scene.json \
+  --output /absolute/new/path/mygo-snapshot \
+  --image /absolute/local/thumb-1.png \
+  --image /absolute/local/thumb-2.png
+```
+
+The `--output` parent must already exist and the destination must not exist.
+Add one `--image` for every node. Do not put source paths, original filenames,
+IDs, prompts, or other metadata in `scene.json`. The tool strips image metadata
+and writes mode-0600 numbered PNGs and a mode-0600 manifest in a mode-0700
+directory. The snapshot stays local; do not add it to Git or upload its images.
+
+To exercise the fixed native comparison path with generated data only:
+
+```sh
+MYGO_SYNTHETIC_SNAPSHOT=1 MYGO_COMPARISON_SMOKE=1 \
+  nix develop --offline .#e2e --command bash -lc \
+  'bash experiments/mygo-board/smoke.sh'
+```
+
+To run the same bounded input with a locally staged snapshot, set
+`MYGO_COMPARISON_SMOKE=1` and
+`MYGO_SNAPSHOT_DIR=/absolute/path/to/mygo-snapshot`; omit
+`MYGO_SYNTHETIC_SNAPSHOT=1`. For example:
+
+```sh
+MYGO_COMPARISON_SMOKE=1 MYGO_SNAPSHOT_DIR=/absolute/path/to/mygo-snapshot \
+  nix develop --offline .#e2e --command bash -lc \
+  'bash experiments/mygo-board/smoke.sh'
+```
+
+The runner retains its screenshot, app log, and
+metrics in the printed artifact directory, then removes its built binary,
+temporary camera sidecar, and private temporary root. The supplied snapshot is
+read-only from the experiment and is not copied into the artifact directory.
+
+Pan metrics separate the requested pointer delta from the observed change in
+MyGo's camera transform. The transform delta is measured from retained state;
+it is not image-based pixel-motion analysis. `MYGO_GPU=0` is recorded as the
+requested renderer setting. `Painter.Accelerated()` is recorded separately as
+the backend report; it does not identify a GPU or prove hardware acceleration.
+Frame intervals are measured between MyGo draw callbacks during the drag, not
+from Loom's React/browser frame pipeline. The five-repeat native result is a
+prototype observation, not a matched Loom performance benchmark.
+
+Known comparison gaps remain: MyGo draws straight relationships while Loom
+uses React Flow edges; card styling, typography, hover metadata, labels, and
+toolbar controls are not equivalent. This path compares only a bounded canvas
+surface and input displacement. It does not establish visual parity, real-board
+performance, migration readiness, or production persistence behavior.
 
 `evidence/historical-native-smoke-before-camera-reset.png` is a historical
 synthetic capture from before the current toolbar and reset controls. It shows
