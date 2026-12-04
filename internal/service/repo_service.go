@@ -14,15 +14,7 @@ import (
 	"loom/internal/store"
 )
 
-type RepoService struct {
-	onOpenRecent func(string, *RepoInfo, error)
-}
-
-// NewRepoService creates the Wails-bound repository service. onOpenRecent is
-// an optional host notification used by the opt-in native handoff.
-func NewRepoService(onOpenRecent func(string, *RepoInfo, error)) *RepoService {
-	return &RepoService{onOpenRecent: onOpenRecent}
-}
+type RepoService struct{}
 
 type RepoInfo struct {
 	ID         string `json:"id"`
@@ -126,15 +118,12 @@ func (s *RepoService) pickAndOpen(title string) (*RepoInfo, error) {
 // OpenRecent re-opens an already-known repo by path (e.g. clicking a row in
 // the recent-repos list).
 func (s *RepoService) OpenRecent(path string) (*RepoInfo, error) {
-	info, err := s.open(path)
-	if s.onOpenRecent != nil {
-		s.onOpenRecent(path, info, err)
-	}
-	return info, err
+	return s.open(path)
 }
 
 func (s *RepoService) open(path string) (*RepoInfo, error) {
-	if FocusOpenRepo(path) {
+	if window, ok := focusedWindowForRepo(path); ok {
+		window.Focus()
 		return &RepoInfo{ID: path, Path: path, OpenedElsewhere: true}, nil
 	}
 
@@ -147,18 +136,6 @@ func (s *RepoService) open(path string) (*RepoInfo, error) {
 	return info, nil
 }
 
-// FocusOpenRepo focuses a repo window in this process without changing the
-// recent-repository list. Native launcher handoff uses this before deciding
-// whether it needs to create a Wails window.
-func FocusOpenRepo(path string) bool {
-	window, ok := focusedWindowForRepo(path)
-	if !ok {
-		return false
-	}
-	window.Focus()
-	return true
-}
-
 // SwitchTo opens path in a brand-new top-level window rather than the
 // calling window. It exists for the repo-switcher (Stage 10): when a
 // window already showing repo A wants to switch to repo B, it must never
@@ -168,7 +145,8 @@ func FocusOpenRepo(path string) bool {
 // If path is already open somewhere, that window is focused instead of
 // creating a duplicate.
 func (s *RepoService) SwitchTo(path string) (*RepoInfo, error) {
-	if FocusOpenRepo(path) {
+	if window, ok := focusedWindowForRepo(path); ok {
+		window.Focus()
 		return &RepoInfo{ID: path, Path: path, OpenedElsewhere: true}, nil
 	}
 
@@ -218,7 +196,11 @@ func bootstrapAndTouch(path string) (*RepoInfo, error) {
 		return nil, err
 	}
 
-	if err := repoconfig.TouchRecent(path); err != nil {
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.TouchRecent(path); err != nil {
 		return nil, err
 	}
 
