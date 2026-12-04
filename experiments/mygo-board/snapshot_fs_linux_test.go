@@ -5,8 +5,24 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestSnapshotInputPathsRejectSymlinksAndTraversal(t *testing.T) {
+	root := t.TempDir()
+	imagePath := filepath.Join(root, "linked.png")
+	if err := os.Symlink(filepath.Join(root, "missing.png"), imagePath); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, _, _, err := sanitizedPNG(imagePath); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("symlink source error=%v", err)
+	}
+	traversal := root + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "outside"
+	if _, err := createSnapshotDirectory(traversal); err == nil {
+		t.Fatal("output traversal path was accepted")
+	}
+}
 
 func TestSecureDirectoryRejectsSymlinkAncestors(t *testing.T) {
 	root := t.TempDir()
