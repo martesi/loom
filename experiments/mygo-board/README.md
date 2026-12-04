@@ -25,7 +25,7 @@ It has 458 directed links. The fixture does not read Loom repositories.
 
 | Slice | Status | Evidence / acceptance check |
 | --- | --- | --- |
-| Camera pan, anchored zoom, Fit, recenter, reset and reopen | Partial | MyGo `ui.NewTester` routes pan, pinch, Fit and Ctrl/Cmd+0. `camera_test.go` uses a fresh temp fixture, writes camera state to `camera.json`, checks reset preserves viewport center, checks reset wins over the prior Fit intent, then opens a new board from the same fixture and asserts the saved camera. This local JSON sidecar is not Loom's SQLite persistence or async camera queue. |
+| Camera pan, anchored zoom, Fit, recenter, reset and reopen | Partial | MyGo `ui.NewTester` routes pan, pinch, Fit and Ctrl+0; the implementation accepts Ctrl/Super, but Cmd is not separately asserted. `camera_test.go` uses a fresh temp fixture, writes camera state to `camera.json`, checks reset preserves viewport center, checks reset wins over the prior Fit intent, then constructs a second board instance from the same fixture directory and asserts the saved camera. This is not a native process relaunch. The local JSON sidecar is not Loom's SQLite persistence or async camera queue. |
 | Selection and modifiers | Partial | `ui.NewTester` replays click, Shift multi-select and marquee. Ctrl modifier playback uses pinned `CodeDown/CodeUp`, because `HoldModifiers` is not included in later pointer events in MyGo v0.10.0. |
 | Relationship creation and validation | Partial | Tester replays Ctrl-drag and the Loom-inspired `d`/`s` target tools; accepts valid edge and rejects self, duplicate, missing endpoint and cycle with visible status state. Escape cancels. The key tools require one selected image. |
 | Reverse and undo | Partial | Tester replays `R`, reverse drag and Ctrl+Z. Undo covers relationship changes only. The `R` two-step interaction is an experiment affordance, not claimed as Loom's control parity. |
@@ -35,9 +35,10 @@ It has 458 directed links. The fixture does not read Loom repositories.
 | Controls, native smoke, IME/dialog/window behavior | **Gap / partial** | Native smoke is available below. There is no complete toolbar/control parity, IME, dialogs, native window behavior, accessibility review, or native pinch proof. |
 | Visual parity and performance | **Not claimed** | No matched Loom reference capture, independent visual review, frame-gap/p95/max, >34 ms count, or comparable CPU/GPU report is included. |
 
-`evidence/current-native-smoke.png` is a current synthetic capture after Fit.
-It shows the known card-label overlap at this density. It is not a matched Loom
-comparison and does not establish visual parity.
+`evidence/historical-native-smoke-before-camera-reset.png` is a historical
+synthetic capture from before the current toolbar and reset controls. It shows
+the known card-label overlap at this density. It is not current UI evidence, a
+matched Loom comparison, or proof of visual parity.
 
 The synthetic journey persists only camera state in a local `camera.json` file
 beside generated fixture PNGs. It tests last-intent ordering synchronously

@@ -2,6 +2,7 @@
 
 `initial.png` and `after-input.png` show an earlier prototype with `F` for Fit.
 They do not document the current Shift+1 shortcut or the current smoke test.
-`current-native-smoke.png` is the current synthetic native capture after Fit;
-it shows label overlap and is not a Loom comparison. See the experiment README
-for the smoke command and the list of remaining visual/performance gaps.
+`historical-native-smoke-before-camera-reset.png` is a synthetic native capture
+from before the current toolbar and reset controls. It shows label overlap and
+is not current UI evidence or a Loom comparison. See the experiment README for
+the smoke command and the remaining visual/performance gaps.

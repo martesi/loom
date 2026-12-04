@@ -14,7 +14,7 @@ func TestRoutedDerivativeAndSourceTools(t *testing.T) {
 	a, z, third := b.screen(b.center(0)), b.screen(b.center(1)), b.screen(b.center(2))
 	tt.ClickAt(a.x, a.y)
 	tt.Key(0, ui.KeyD)
-	if b.connectTool != "derivative" {
+	if b.connectTool != "derivative" || b.connectAnchor != 0 {
 		t.Fatal("D did not activate derivative tool")
 	}
 	tt.ClickAt(z.x, z.y)
@@ -23,12 +23,48 @@ func TestRoutedDerivativeAndSourceTools(t *testing.T) {
 	}
 	tt.ClickAt(z.x, z.y)
 	tt.Key(0, ui.KeyS)
-	if b.connectTool != "source" {
+	if b.connectTool != "source" || b.connectAnchor != 1 {
 		t.Fatal("S did not activate source tool")
 	}
 	tt.ClickAt(third.x, third.y)
 	if len(b.edges) != 2 || b.edges[1] != (edge{2, 1}) {
 		t.Fatalf("S tool relationship=%v", b.edges)
+	}
+}
+
+func TestRoutedConnectToolCancelsWhenSelectionChanges(t *testing.T) {
+	for _, action := range []string{"empty-click", "new-selection", "shift-selection", "delete", "view"} {
+		t.Run(action, func(t *testing.T) {
+			b := newBoardInDir(t.TempDir())
+			b.edges = nil
+			tt := ui.NewTester(b.view, 1100, 760)
+			a := b.screen(b.center(0))
+			tt.ClickAt(a.x, a.y)
+			tt.Key(0, ui.KeyD)
+			if b.connectAnchor != 0 || b.connectTool != "derivative" {
+				t.Fatal("D did not capture the selected image as its anchor")
+			}
+			switch action {
+			case "empty-click":
+				tt.ClickAt(5, 700)
+			case "new-selection":
+				z := b.screen(b.center(1))
+				tt.ClickAt(z.x, z.y)
+			case "shift-selection":
+				z := b.screen(b.center(1))
+				tt.ClickAtWith(ui.Shift, z.x, z.y)
+			case "delete":
+				tt.Key(0, ui.KeyDelete)
+			case "view":
+				tt.Key(0, ui.KeyV)
+			}
+			if b.connectTool != "" || b.connectAnchor != -1 {
+				t.Fatalf("tool survived selection/mode change: tool=%q anchor=%d", b.connectTool, b.connectAnchor)
+			}
+			if len(b.edges) != 0 {
+				t.Fatalf("canceled tool created a relationship: %v", b.edges)
+			}
+		})
 	}
 }
 

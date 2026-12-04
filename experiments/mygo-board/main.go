@@ -38,6 +38,7 @@ type board struct {
 	linkFrom      int
 	linking       bool
 	connectTool   string
+	connectAnchor int
 	linkTo        int
 	reverseMode   bool
 	undoEdges     [][]edge
@@ -46,6 +47,7 @@ type board struct {
 	pendingFit    bool
 	pendingCenter *point
 	pendingReset  bool
+	deferLayout   bool
 	fixtureDir    string
 	cleanup       func()
 	trace         bool
@@ -70,22 +72,22 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		at := point{ev.X, ev.Y}
 		if ev.Button != 0 || b.space {
+			b.cancelPendingCamera()
 			b.dragging, b.panning, b.drag, b.dragStart = true, true, at, at
 			return true
 		}
 		id := b.index(at)
-		if !b.viewMode && b.connectTool != "" && id >= 0 {
-			selected := -1
-			for candidate := range b.selected {
-				selected = candidate
+		if !b.viewMode && b.connectTool != "" {
+			if !b.connectAnchorSelected() || ev.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
+				b.clearConnectTool()
+			} else if id >= 0 {
+				b.linkFrom, b.linkTo = b.connectAnchor, -1
+				if b.connectTool == "source" {
+					b.linkFrom, b.linkTo = id, b.connectAnchor
+				}
+				b.linking = true
+				return true
 			}
-			if b.connectTool == "derivative" {
-				b.linkFrom, b.linkTo = selected, -1
-			} else {
-				b.linkFrom, b.linkTo = id, selected
-			}
-			b.linking = true
-			return true
 		}
 		if !b.viewMode && b.reverseMode && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
 			if id != b.edges[b.selectedEdge].to {
@@ -159,6 +161,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 					}
 				}
 			}
+			b.reconcileConnectTool()
 			return true
 		}
 		if b.linking {
@@ -176,7 +179,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 					}
 				} else {
 					if b.addEdge(b.linkFrom, to) {
-						b.connectTool = ""
+						b.clearConnectTool()
 					}
 				}
 			} else if !ev.Canceled {
@@ -186,6 +189,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 			return true
 		}
 	case ui.InputScroll:
+		b.cancelPendingCamera()
 		if ev.Mods&ui.Ctrl != 0 || b.space {
 			b.zoomAt(point{ev.X, ev.Y}, float32(math.Pow(1.12, float64(-ev.DY/48))))
 			b.saveCamera()
@@ -196,6 +200,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 		b.saveCamera()
 		return true
 	case ui.InputZoom:
+		b.cancelPendingCamera()
 		b.zoomAt(point{ev.X, ev.Y}, ev.Scale)
 		b.saveCamera()
 		return true
@@ -211,7 +216,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 			enteringView := !b.viewMode
 			b.viewMode = enteringView
 			b.linking, b.linkFrom, b.linkTo = false, -1, -1
-			b.connectTool = ""
+			b.clearConnectTool()
 			b.reverseMode = false
 			if enteringView {
 				for id := range b.selected {
@@ -227,7 +232,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		if ev.Key == ui.KeyEscape {
 			b.linking, b.linkFrom, b.linkTo, b.reverseMode = false, -1, -1, false
-			b.connectTool = ""
+			b.clearConnectTool()
 			b.message = "Canceled"
 			return true
 		}
@@ -242,7 +247,8 @@ func (b *board) input(ev ui.InputEvent) bool {
 			b.selectedEdge = -1
 			b.reverseMode = false
 			b.linking, b.linkFrom = false, -1
-			b.linkTo, b.connectTool = -1, ""
+			b.linkTo = -1
+			b.clearConnectTool()
 			b.message = "Undid relationship change"
 			return true
 		}
@@ -258,6 +264,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 				b.edges = kept
 				clear(b.selected)
 				b.selectedEdge = -1
+				b.clearConnectTool()
 				return true
 			}
 		}
@@ -279,9 +286,9 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		if !b.viewMode && mods&(ui.Ctrl|ui.Super|ui.Alt) == 0 && (ev.Key == ui.KeyD || ev.Key == ui.KeyS) && len(b.selected) == 1 {
 			for id := range b.selected {
-				b.connectTool, b.linkFrom, b.linkTo = "derivative", id, -1
+				b.connectTool, b.connectAnchor, b.linkFrom, b.linkTo = "derivative", id, id, -1
 				if ev.Key == ui.KeyS {
-					b.connectTool, b.linkFrom, b.linkTo = "source", -1, id
+					b.connectTool, b.linkFrom, b.linkTo = "source", id, -1
 				}
 				b.message = "Choose the related image"
 				return true
@@ -322,7 +329,9 @@ func (b *board) view(c *ui.Context) {
 			log.Printf("renderer accelerated=%t", p.Accelerated())
 			b.backendLogged = true
 		}
-		b.resize(r.W, r.H)
+		if !b.deferLayout {
+			b.resize(r.W, r.H)
+		}
 		p.Fill(r, ui.RGB(25, 27, 32), 0)
 		for _, e := range b.edges {
 			a, z := b.screen(b.center(e.from)), b.screen(b.center(e.to))

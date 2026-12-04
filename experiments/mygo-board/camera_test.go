@@ -136,6 +136,56 @@ func TestDiskBackedCameraResetLastIntentAndReopen(t *testing.T) {
 	}
 }
 
+func TestRoutedCameraGesturesSupersedePendingLayoutIntents(t *testing.T) {
+	intents := []string{"fit", "recenter", "reset"}
+	gestures := []string{"scroll", "pinch", "pan"}
+	for _, intent := range intents {
+		for _, gesture := range gestures {
+			t.Run(intent+"-then-"+gesture, func(t *testing.T) {
+				b := newBoardInDir(t.TempDir())
+				b.deferLayout = true
+				tt := ui.NewTester(b.view, 1100, 760)
+				tt.ClickAt(5, 700)
+				switch intent {
+				case "fit":
+					tt.Key(ui.Shift, ui.Key1)
+				case "recenter":
+					at := b.screen(b.center(0))
+					tt.ClickAt(at.x, at.y)
+					tt.Key(0, ui.KeyC)
+				case "reset":
+					tt.KeyAt(ui.Ctrl, ui.Key0)
+				}
+				if !(b.pendingFit || b.pendingCenter != nil || b.pendingReset) {
+					t.Fatalf("%s did not wait for layout", intent)
+				}
+				switch gesture {
+				case "scroll":
+					tt.Scroll(300, 300, 10, 8)
+				case "pinch":
+					tt.Pinch(300, 300, 1.2)
+				case "pan":
+					tt.PressButton(1, 300, 300)
+					tt.Move(310, 310)
+					tt.ReleaseButton(1, 310, 310)
+				}
+				if b.pendingFit || b.pendingCenter != nil || b.pendingReset {
+					t.Fatalf("%s gesture left a stale camera intent", gesture)
+				}
+				want := pointCamera{b.x, b.y, b.zoom}
+				b.deferLayout = false
+				tt.Move(5, 700)
+				if b.width != 1100 || b.height != 760 {
+					t.Fatalf("layout did not arrive: %vx%v", b.width, b.height)
+				}
+				if got := (pointCamera{b.x, b.y, b.zoom}); got != want {
+					t.Fatalf("layout overrode the later gesture: got=%+v want=%+v", got, want)
+				}
+			})
+		}
+	}
+}
+
 func TestViewEditTransitionKeepsCamera(t *testing.T) {
 	b := newBoardInDir(t.TempDir())
 	b.x, b.y, b.zoom = 91, -42, .83

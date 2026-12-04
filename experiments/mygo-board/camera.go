@@ -19,7 +19,7 @@ func newBoard() *board {
 }
 
 func newBoardInDir(dir string) *board {
-	b := &board{x: 36, y: 36, zoom: .72, selected: make(map[int]bool), selectedEdge: -1, linkFrom: -1, linkTo: -1, fixtureDir: dir}
+	b := &board{x: 36, y: 36, zoom: .72, selected: make(map[int]bool), selectedEdge: -1, linkFrom: -1, connectAnchor: -1, linkTo: -1, fixtureDir: dir}
 	b.images = makeFixtureBitmaps(dir)
 	for i := 0; i < 458; i++ {
 		b.edges = append(b.edges, edge{i, (i*17 + 11) % 650})
@@ -147,6 +147,12 @@ func (b *board) resize(width, height float32) {
 	} else if b.pendingCenter != nil {
 		b.recenter(*b.pendingCenter)
 	}
+}
+
+func (b *board) cancelPendingCamera() {
+	b.pendingFit = false
+	b.pendingCenter = nil
+	b.pendingReset = false
 }
 
 func (b *board) zoomAt(at point, factor float32) {
