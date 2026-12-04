@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,7 +30,7 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
-	label := fmt.Sprintf("%s, %s, 1 image, Opened just now", filepath.Base(repoPath), repoPath)
+	label := filepath.Base(repoPath)
 	if err := tester.Click(label); err != nil {
 		t.Fatalf("open recent repository: %v", err)
 	}
@@ -41,6 +42,13 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	assetLabel := fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)
 	if err := tester.Click(assetLabel); err != nil {
 		t.Fatalf("select asset %q from %q: %v", assetLabel, tester.Texts(), err)
+	}
+	if runtime.GOOS != "linux" {
+		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
+		if !tester.HasText("Cached previews are unavailable on this platform.") {
+			t.Fatal("unsupported preview message missing")
+		}
+		return
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	shot := tester.Image()
@@ -73,7 +81,7 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
-	label := fmt.Sprintf("%s, %s, 1 image, Opened just now", filepath.Base(repoPath), repoPath)
+	label := filepath.Base(repoPath)
 	if err := tester.Click(label); err != nil {
 		t.Fatalf("open video repository: %v", err)
 	}
@@ -84,6 +92,13 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 	}
 	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
 		t.Fatalf("select video asset: %v; texts=%q", err, tester.Texts())
+	}
+	if runtime.GOOS != "linux" {
+		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
+		if !tester.HasText("Cached previews are unavailable on this platform.") {
+			t.Fatal("unsupported preview message missing")
+		}
+		return
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	identity, _, _, _ := desktop.preview.current()
@@ -111,7 +126,7 @@ func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
-	label := fmt.Sprintf("%s, %s, 1 image, Opened just now", filepath.Base(repoPath), repoPath)
+	label := filepath.Base(repoPath)
 	if err := tester.Click(label); err != nil {
 		t.Fatalf("open recent repository: %v", err)
 	}
@@ -120,8 +135,12 @@ func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
 	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
 		t.Fatal(err)
 	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewMiss)
-	if !tester.HasText("No cached preview is available. This view does not generate previews.") {
+	want, message := previewViewMiss, "No cached preview is available. This view does not generate previews."
+	if runtime.GOOS != "linux" {
+		want, message = previewViewUnsupported, "Cached previews are unavailable on this platform."
+	}
+	waitDesktopPreview(t, desktop, dispatcher, tester, want)
+	if !tester.HasText(message) {
 		t.Fatalf("cache miss state missing: %q", tester.Texts())
 	}
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
@@ -136,7 +155,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	}})
 	var calls atomic.Int32
 	outcomes := []service.PreviewOutcome{service.PreviewBusy, service.PreviewFailed, service.PreviewMiss}
-	desktop.preview.lookup = func(_ context.Context, _ *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+	desktop.preview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		index := int(calls.Add(1) - 1)
 		outcome := outcomes[min(index, len(outcomes)-1)]
 		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: outcome}, errors.New("synthetic preview diagnostic")
@@ -171,6 +190,26 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("Cached previews are unavailable on this platform.") {
 		t.Fatalf("unsupported-platform message missing: %q", tester.Texts())
+	}
+}
+
+func TestDesktopPreviewUnsupportedDoesNotOpenSession(t *testing.T) {
+	repoPath, asset, _ := seedCachedPreviewRepository(t, "unsupported preview")
+	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, []service.LibraryRow{{
+		ID: asset.ID, FileName: filepath.Base(asset.FilePath), FilePath: asset.FilePath,
+	}})
+	desktop.preview.platformState = func() (previewViewKind, bool) { return previewPlatformState("windows") }
+	var opened atomic.Int32
+	desktop.preview.openSession = func(string) (desktopPreviewSession, error) {
+		opened.Add(1)
+		return nil, errors.New("unexpected session open")
+	}
+	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
+		t.Fatal(err)
+	}
+	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
+	if opened.Load() != 0 || !tester.HasText("Cached previews are unavailable on this platform.") {
+		t.Fatalf("unsupported preview: opens=%d texts=%q", opened.Load(), tester.Texts())
 	}
 }
 
@@ -239,7 +278,7 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 	var calls, active, maximum atomic.Int32
 	delayedCleanupErr := errors.New("delayed preview cleanup failure")
 	queuedCleanupErr := errors.New("queued preview cleanup failure")
-	desktop.preview.lookup = func(_ context.Context, _ *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+	desktop.preview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		current := active.Add(1)
 		defer active.Add(-1)
 		for old := maximum.Load(); current > old && !maximum.CompareAndSwap(old, current); old = maximum.Load() {
@@ -334,7 +373,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	})
 	var calls atomic.Int32
 	closeCleanupErr := errors.New("close-time preview cleanup failure")
-	desktop.preview.lookup = func(_ context.Context, _ *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+	desktop.preview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		call := calls.Add(1)
 		started <- call
 		switch call {
@@ -368,7 +407,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 		awaitUpdate(t, dispatcher)()
 	}
 	tester.Frame()
-	secondLabel := fmt.Sprintf("%s, %s, %d images, Opened just now", secondRepo.Name, secondRepo.Path, secondRepo.ImageCount)
+	secondLabel := secondRepo.Name
 	if err := tester.Click(secondLabel); err != nil {
 		t.Fatalf("open second repository: %v; recents=%q", err, tester.Texts())
 	}
@@ -423,11 +462,31 @@ func newPreviewPaneHarness(t *testing.T, repoPath string, assets []service.Libra
 	desktop.workspace = &WorkspaceData{Repository: repoapp.Repository{Path: repoPath}, Assets: assets, Canvas: &service.CanvasData{}, Viewport: service.Viewport{Zoom: 1}}
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
+	desktop.preview.platformState = func() (previewViewKind, bool) { return previewViewLoading, true }
+	desktop.preview.openSession = func(string) (desktopPreviewSession, error) { return newFakePreviewSession(nil), nil }
 	desktop.preview.setRepository(repoPath)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
 	return desktop, tester, dispatcher
+}
+
+type fakePreviewSession struct {
+	once     sync.Once
+	done     chan struct{}
+	closeErr error
+}
+
+func newFakePreviewSession(err error) *fakePreviewSession {
+	return &fakePreviewSession{done: make(chan struct{}), closeErr: err}
+}
+func (s *fakePreviewSession) Close() <-chan struct{} {
+	s.once.Do(func() { close(s.done) })
+	return s.done
+}
+func (s *fakePreviewSession) CloseError() error { <-s.Close(); return s.closeErr }
+func (s *fakePreviewSession) Lookup(context.Context, service.PreviewRequest) (service.PreviewResult, error) {
+	return service.PreviewResult{}, errors.New("fake lookup not configured")
 }
 
 func awaitPreviewStart(t *testing.T, started <-chan int64) int64 {

@@ -52,42 +52,50 @@ type previewIdentity struct {
 	version    uint64
 }
 
+type desktopPreviewSession interface {
+	Close() <-chan struct{}
+	CloseError() error
+	Lookup(context.Context, service.PreviewRequest) (service.PreviewResult, error)
+}
+
 type desktopPreview struct {
 	desktop *Desktop
 
-	mu           sync.Mutex
-	repository   string
-	repoGen      uint64
-	selectedID   int64
-	isVideo      bool
-	visible      bool
-	requestID    uint64
-	version      uint64
-	completedID  uint64
-	session      *service.PreviewSession
-	activeCancel context.CancelFunc
-	closed       bool
-	retired      []*service.PreviewSession
-	diagnostics  previewDiagnostics
-	wake         chan struct{}
-	stop         chan struct{}
-	done         chan struct{}
-	openSession  func(string) (*service.PreviewSession, error)
-	closeSession func(*service.PreviewSession) error
-	lookup       func(context.Context, *service.PreviewSession, service.PreviewRequest) (service.PreviewResult, error)
+	mu            sync.Mutex
+	repository    string
+	repoGen       uint64
+	selectedID    int64
+	isVideo       bool
+	visible       bool
+	requestID     uint64
+	version       uint64
+	completedID   uint64
+	session       desktopPreviewSession
+	activeCancel  context.CancelFunc
+	closed        bool
+	retired       []desktopPreviewSession
+	diagnostics   previewDiagnostics
+	wake          chan struct{}
+	stop          chan struct{}
+	done          chan struct{}
+	platformState func() (previewViewKind, bool)
+	openSession   func(string) (desktopPreviewSession, error)
+	closeSession  func(desktopPreviewSession) error
+	lookup        func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
 }
 
 func newDesktopPreview(desktop *Desktop) *desktopPreview {
 	p := &desktopPreview{
-		desktop:     desktop,
-		wake:        make(chan struct{}, 1),
-		stop:        make(chan struct{}),
-		done:        make(chan struct{}),
-		openSession: service.OpenPreviewSession,
-		closeSession: func(session *service.PreviewSession) error {
+		desktop:       desktop,
+		wake:          make(chan struct{}, 1),
+		stop:          make(chan struct{}),
+		done:          make(chan struct{}),
+		platformState: func() (previewViewKind, bool) { return previewPlatformState(runtime.GOOS) },
+		openSession:   func(path string) (desktopPreviewSession, error) { return service.OpenPreviewSession(path) },
+		closeSession: func(session desktopPreviewSession) error {
 			return session.CloseError()
 		},
-		lookup: func(ctx context.Context, session *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		lookup: func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 			return session.Lookup(ctx, request)
 		},
 	}
@@ -191,7 +199,7 @@ func (p *desktopPreview) signal() {
 	}
 }
 
-func (p *desktopPreview) current() (previewIdentity, *service.PreviewSession, bool, bool) {
+func (p *desktopPreview) current() (previewIdentity, desktopPreviewSession, bool, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	identity := previewIdentity{repository: p.repository, repoGen: p.repoGen, imageID: p.selectedID, isVideo: p.isVideo, tier: previewTierForMedia(p.isVideo), requestID: p.requestID, version: p.version}
@@ -216,7 +224,7 @@ func (p *desktopPreview) run() {
 			<-p.wake
 			continue
 		}
-		if kind, supported := previewPlatformState(runtime.GOOS); !supported {
+		if kind, supported := p.platformState(); !supported {
 			p.markCompleted(identity.requestID)
 			p.publish(identity, service.PreviewResult{}, nil, kind)
 			continue
@@ -305,7 +313,7 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 func (p *desktopPreview) drainSessions() {
 	for {
 		p.mu.Lock()
-		sessions := append([]*service.PreviewSession(nil), p.retired...)
+		sessions := append([]desktopPreviewSession(nil), p.retired...)
 		p.retired = nil
 		p.mu.Unlock()
 		if len(sessions) == 0 {
@@ -321,7 +329,7 @@ func (p *desktopPreview) drainSessions() {
 
 func (p *desktopPreview) drainRetiredSessions() {
 	p.mu.Lock()
-	sessions := append([]*service.PreviewSession(nil), p.retired...)
+	sessions := append([]desktopPreviewSession(nil), p.retired...)
 	p.retired = nil
 	p.mu.Unlock()
 	for _, session := range sessions {
