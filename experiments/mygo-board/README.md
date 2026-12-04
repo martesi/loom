@@ -15,28 +15,35 @@ The experiment uses `ui.Box(...).HandleInput(...)`, `Element.Draw`,
 camera transform in retained board state to make coordinate and anchor logic
 directly testable.
 
-## Fixture and behaviors
+## Scope inventory and acceptance evidence
 
-The local deterministic fixture creates 650 distinct in-memory synthetic
-thumbnail bitmaps and 458 graph links. No real repository data is read.
+The disposable fixture writes 650 unique generated PNGs to a temporary directory,
+decodes them through the normal image decoder, and removes the directory after
+loading. A corrupt or unreadable PNG falls back to its deterministic generated
+image. It has 458 directed links. The fixture does not read Loom repositories.
 
-| Behavior | Evidence/status |
-| --- | --- |
-| Marquee, middle/right drag and Space-left drag pan, scroll pan | MyGo-routed tests and desktop state assertions pass. Marquee selects partially intersected cards. |
-| Pointer-anchored zoom | MyGo-routed pinch and desktop Ctrl-wheel assertions pass. A native pinch was not tested. |
-| Select one / multi-select with Shift | MyGo-routed and desktop assertions pass. |
-| Create relationship by Ctrl/Super-drag | Direct handler and desktop Ctrl-drag assertions pass. MyGo's headless drag API cannot attach modifiers. |
-| Reverse selected relationship with `R` | MyGo-routed and desktop assertions pass. `R` is an experiment-only affordance; Loom exposes reverse through its action catalog, not a documented shortcut. |
-| Remove selected relationship with Delete/Backspace | MyGo-routed and desktop assertions check the exact removed edge. |
-| Toggle View/Edit with `V`, preserve camera | MyGo-routed and desktop assertions pass. View blocks relationship changes, but is not full Loom mode behavior. |
-| Shift+1 Fit supersedes pending recenter | Pending camera operations and MyGo-routed Fit have tests; desktop Fit has a state assertion. `C` recenters the first selected card in this experiment. |
+| Slice | Status | Evidence / acceptance check |
+| --- | --- | --- |
+| Camera pan, anchored zoom, Fit, recenter | Partial | `go test ./...`: MyGo `ui.NewTester` replays pan, pinch and Shift+1; state assertions cover anchor and camera. No persisted camera or Ctrl/Meta+0 reset. |
+| Selection and modifiers | Partial | `ui.NewTester` replays click, Shift multi-select and marquee. Ctrl modifier playback uses pinned `CodeDown/CodeUp`, because `HoldModifiers` is not included in later pointer events in MyGo v0.10.0. |
+| Relationship creation and validation | Partial | Tester replays Ctrl-drag; accepts valid edge and rejects self, duplicate, missing endpoint and cycle with visible status state. Escape cancels. Loom's `d`/`s` source/target controls are not implemented. |
+| Reverse and undo | Partial | Tester replays `R`, reverse drag and Ctrl+Z. Undo covers relationship changes only. The `R` two-step interaction is an experiment affordance, not claimed as Loom's control parity. |
+| View/Edit and loose images | Partial | Tester asserts a loose card changes rendered pixels when hidden in View and restored in Edit. This does not match Loom's linked-cluster layout/filtering in all cases. |
+| Rearrange, persistence, reopen | **Gap** | Acceptance not implemented: drag a node, assert stored geometry, close/reopen with the same fixture and assert geometry and camera. |
+| Loom thumbnail / preview lookup and fallback tiers | **Gap** | Acceptance not implemented: resolve a generated fixture through Loom's actual preview/thumbnail service, exercise decode failure and tier fallback/retry, and compare resulting geometry. Current PNGs are synthetic local files. |
+| Controls, native smoke, IME/dialog/window behavior | **Gap / partial** | Native smoke is available below. There is no complete toolbar/control parity, IME, dialogs, native window behavior, accessibility review, or native pinch proof. |
+| Visual parity and performance | **Not claimed** | No matched Loom reference capture, independent visual review, frame-gap/p95/max, >34 ms count, or comparable CPU/GPU report is included. |
 
-The POC does not implement Loom's graph validity rules, relationship edge
-selection gestures beyond nearest-edge hit testing, full mode-specific edit policy,
-persisted camera, accessibility, or undo. The synthetic thumbnails are unique
-generated images, not representative product imagery. No comparative frame-gap
-or memory benchmark was run: there is no equivalent Loom run with the same
-fixture geometry and runner in this checkpoint.
+`evidence/current-native-smoke.png` is a current synthetic capture after Fit.
+It shows the known card-label overlap at this density. It is not a matched Loom
+comparison and does not establish visual parity.
+
+Loom source remains authoritative. Relevant references include
+`frontend/e2e/canvas-preview.spec.ts`, `shared-camera-modes.spec.ts`,
+`board-behaviors.spec.ts`, `relationship-editing.spec.ts`,
+`frontend/src/components/canvas/canvas-camera.ts`, and
+`internal/service/preview_handler.go`. This standalone experiment is not a Loom
+implementation and these slices are not a parity claim.
 
 ## Reproduce
 
@@ -73,6 +80,10 @@ of its current screenshot and trace; it removes its freshly built binary on exit
 - Linux MyGo needs GTK3, which the default shell does not provide. The smoke
   command supplies it separately. It uses X focus rather than window-manager
   activation, and asserts that a keyboard action changed the selected edge.
+- The default Nix shell does not provide Pango, so headless tester runs log that
+  text cannot render. Use the GTK3/e2e smoke command for a rendered native
+  screenshot; this limitation prevents claiming text-rendering parity from Go
+  unit tests alone.
 - Fit-all compresses the synthetic grid far enough that labels overlap. The
   experiment prioritizes retained camera/input logic over dense-board styling.
 - A warm-frame comparison is intentionally omitted. Fixture and runner parity

@@ -2,8 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"image"
-	"image/color"
 	"log"
 	"math"
 	"os"
@@ -36,8 +34,12 @@ type board struct {
 	dragging      bool
 	panning       bool
 	space         bool
+	controlHeld   bool
 	linkFrom      int
 	linking       bool
+	reverseMode   bool
+	undoEdges     [][]edge
+	message       string
 	viewMode      bool
 	pendingFit    bool
 	pendingCenter *point
@@ -47,25 +49,11 @@ type board struct {
 
 func newBoard() *board {
 	b := &board{x: 36, y: 36, zoom: .72, selected: make(map[int]bool), selectedEdge: -1, linkFrom: -1}
-	for i := 0; i < 650; i++ {
-		b.images = append(b.images, ui.NewBitmap(fixtureImage(i)))
-	}
+	b.images = makeFixtureBitmaps()
 	for i := 0; i < 458; i++ {
 		b.edges = append(b.edges, edge{i, (i*17 + 11) % 650})
 	}
 	return b
-}
-
-func fixtureImage(i int) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, 48, 32))
-	base := color.RGBA{R: uint8((i*37)%200 + 30), G: uint8((i*67)%200 + 30), B: uint8((i*97)%200 + 30), A: 255}
-	for y := 0; y < 32; y++ {
-		for x := 0; x < 48; x++ {
-			shade := uint8((x*5 + y*3 + i) % 48)
-			img.SetRGBA(x, y, color.RGBA{R: base.R - shade/2, G: base.G - shade/2, B: base.B - shade/2, A: 255})
-		}
-	}
-	return img
 }
 
 func (b *board) world(at point) point  { return point{(at.x - b.x) / b.zoom, (at.y - b.y) / b.zoom} }
@@ -123,6 +111,16 @@ func (b *board) resize(width, height float32) {
 }
 
 func (b *board) input(ev ui.InputEvent) bool {
+	if ev.Kind == ui.InputKeyDown && (ev.Code == ui.CodeControlLeft || ev.Code == ui.CodeControlRight) {
+		b.controlHeld = true
+	}
+	if ev.Kind == ui.InputKeyUp && (ev.Code == ui.CodeControlLeft || ev.Code == ui.CodeControlRight) {
+		b.controlHeld = false
+	}
+	mods := ev.Mods
+	if b.controlHeld {
+		mods |= ui.Ctrl
+	}
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		if ev.Button < 0 || ev.Button > 2 {
@@ -134,7 +132,15 @@ func (b *board) input(ev ui.InputEvent) bool {
 			return true
 		}
 		id := b.index(at)
-		if !b.viewMode && ev.Mods&(ui.Super|ui.Ctrl) != 0 {
+		if !b.viewMode && b.reverseMode && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
+			if id != b.edges[b.selectedEdge].to {
+				b.message = "Start from the current target to reverse this relationship"
+				return true
+			}
+			b.linkFrom, b.linking = b.edges[b.selectedEdge].to, true
+			return true
+		}
+		if !b.viewMode && mods&(ui.Super|ui.Ctrl) != 0 {
 			if id >= 0 {
 				b.linkFrom, b.linking = id, true
 				return true
@@ -192,8 +198,19 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		if b.linking {
 			to := b.index(at)
-			if !ev.Canceled && to >= 0 && to != b.linkFrom {
-				b.edges = append(b.edges, edge{b.linkFrom, to})
+			if !ev.Canceled && to >= 0 {
+				if b.reverseMode && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
+					old := b.edges[b.selectedEdge]
+					if to == old.from {
+						b.reverseSelectedEdge()
+					} else {
+						b.message = "Choose the current source to reverse this relationship"
+					}
+				} else {
+					b.addEdge(b.linkFrom, to)
+				}
+			} else if !ev.Canceled {
+				b.message = "An image is unavailable"
 			}
 			b.linking, b.linkFrom = false, -1
 			return true
@@ -220,15 +237,28 @@ func (b *board) input(ev ui.InputEvent) bool {
 		if ev.Key == ui.KeyV {
 			b.viewMode = !b.viewMode
 			b.linking, b.linkFrom = false, -1
+			b.reverseMode = false
+			return true
+		}
+		if ev.Key == ui.KeyEscape {
+			b.linking, b.linkFrom, b.reverseMode = false, -1, false
+			b.message = "Canceled"
 			return true
 		}
 		if !b.viewMode && ev.Key == ui.KeyR && b.selectedEdge >= 0 && b.selectedEdge < len(b.edges) {
-			e := b.edges[b.selectedEdge]
-			b.edges[b.selectedEdge] = edge{e.to, e.from}
+			b.reverseMode = true
+			b.message = "Reverse: drag from the current target to the current source"
+			return true
+		}
+		if !b.viewMode && ev.Key == ui.KeyZ && mods&(ui.Ctrl|ui.Super) != 0 && len(b.undoEdges) > 0 {
+			b.edges = b.undoEdges[len(b.undoEdges)-1]
+			b.undoEdges = b.undoEdges[:len(b.undoEdges)-1]
+			b.message = "Undid relationship change"
 			return true
 		}
 		if !b.viewMode && (ev.Key == ui.KeyDelete || ev.Key == ui.KeyBackspace) {
 			if len(b.selected) > 0 || b.selectedEdge >= 0 {
+				b.undoEdges = append(b.undoEdges, append([]edge(nil), b.edges...))
 				kept := b.edges[:0]
 				for i, e := range b.edges {
 					if !b.selected[e.from] && !b.selected[e.to] && i != b.selectedEdge {
@@ -305,6 +335,9 @@ func (b *board) view(c *ui.Context) {
 			p.Line(a.x, a.y, z.x, z.y, 3, ui.RGB(82, 159, 255))
 		}
 		for i, img := range b.images {
+			if b.viewMode && !b.connected(i) {
+				continue
+			}
 			world := point{float32(i % columns * (cardW + gapX)), float32(i / columns * (cardH + gapY))}
 			at := b.screen(world)
 			rect := ui.Rect{X: at.x, Y: at.y, W: cardW * b.zoom, H: cardH * b.zoom}
@@ -326,7 +359,10 @@ func (b *board) view(c *ui.Context) {
 		if b.viewMode {
 			mode = "View"
 		}
-		p.Text(16, 24, "MyGo v0.10.0 · "+mode+" (V) · 650 synthetic thumbnails · 458 links · Ctrl-drag link · R reverse · Shift+1 fit · Delete unlink", 13, ui.RGB(220, 225, 235))
+		p.Text(16, 24, "MyGo v0.10.0 · "+mode+" (V) · "+itoa(len(b.selected))+" selected · "+itoa(len(b.edges))+" links · Ctrl-drag link · R reverse mode · Shift+1 fit · Ctrl+Z undo", 13, ui.RGB(220, 225, 235))
+		if b.message != "" {
+			p.Text(16, 44, b.message, 12, ui.RGB(255, 193, 107))
+		}
 	})
 }
 
@@ -347,7 +383,9 @@ func (b *board) handleInput(ev ui.InputEvent) bool {
 			SelectedEdge int
 			Edges        []edgeTrace
 			View         bool
-		}{ev.Kind, ev.Key, b.x, b.y, b.zoom, selected, b.selectedEdge, nil, b.viewMode}
+			Reverse      bool
+			Message      string
+		}{ev.Kind, ev.Key, b.x, b.y, b.zoom, selected, b.selectedEdge, nil, b.viewMode, b.reverseMode, b.message}
 		for _, e := range b.edges {
 			state.Edges = append(state.Edges, edgeTrace{e.from, e.to})
 		}

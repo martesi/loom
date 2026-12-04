@@ -58,7 +58,10 @@ action("create link 0→1", ["keydown", "Control_L", "mousemove", "--window", wi
 state = action("select relationship", ["mousemove", "--window", window, "151", "73", "click", "1"], lambda s: s["SelectedEdge"] >= 0)
 index = state["SelectedEdge"]
 old = state["Edges"][index]
-state = action("reverse relationship and confirm keyboard focus", ["key", "r"], lambda s: s["Edges"][index] == {"From": old["To"], "To": old["From"]})
+action("enter reverse mode", ["key", "r"], lambda s: s["Reverse"] and "Reverse:" in s["Message"])
+state = action("reverse relationship by dragging target to source", ["mousemove", "--window", window, "190", "70", "mousedown", "1", "mousemove", "--window", window, "65", "70", "mouseup", "1"], lambda s: s["Edges"][index] == {"From": old["To"], "To": old["From"]} and not s["Reverse"])
+state = action("select reversed relationship", ["mousemove", "--window", window, "151", "73", "click", "1"], lambda s: s["SelectedEdge"] >= 0)
+index = state["SelectedEdge"]
 state = action("delete exact relationship", ["key", "Delete"], lambda s: len(s["Edges"]) == len(state["Edges"]) - 1 and s["Edges"] == state["Edges"][:index] + state["Edges"][index + 1:])
 camera = (state["X"], state["Y"], state["Zoom"])
 state = action("view mode retains camera", ["key", "v"], lambda s: s["View"] and (s["X"], s["Y"], s["Zoom"]) == camera)

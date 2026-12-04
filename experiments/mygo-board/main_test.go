@@ -2,7 +2,10 @@ package main
 
 import (
 	"crypto/sha256"
+	"image"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +19,21 @@ func TestFixtureImagesAreUnique(t *testing.T) {
 			t.Fatalf("images %d and %d have identical pixels", previous, i)
 		}
 		seen[hash] = i
+	}
+}
+
+func TestInvalidDiskFixtureFallsBackToSyntheticImage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "broken.png")
+	if err := os.WriteFile(path, []byte("not a PNG"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fallback := fixtureFromPNG(path, 7)
+	if fallback.Bounds().Dx() != 48 || fallback.Bounds().Dy() != 32 {
+		t.Fatalf("fallback dimensions = %v, want 48×32", fallback.Bounds())
+	}
+	want := fixtureImage(7)
+	if got := sha256.Sum256(fallback.(*image.RGBA).Pix); got != sha256.Sum256(want.Pix) {
+		t.Fatal("fallback pixels differ from deterministic synthetic source")
 	}
 }
 
@@ -122,7 +140,7 @@ func TestRoutedSelectionLinksAndModes(t *testing.T) {
 	if len(b.selected) != 2 || !b.selected[1] {
 		t.Fatalf("routed shift selection: %v", b.selected)
 	}
-	// Tester's drag API does not attach modifiers to pointer events.
+	// A reverse gesture is an explicit mode followed by the target drag.
 	b.edges = []edge{{0, 1}}
 	// Select the exposed gap between cards, where the relationship crosses it.
 	mid := b.screen(point{cardW + gapX/2, cardH / 2})
@@ -132,6 +150,10 @@ func TestRoutedSelectionLinksAndModes(t *testing.T) {
 		t.Fatalf("routed edge selection: %d", b.selectedEdge)
 	}
 	tt.Key(0, ui.KeyR)
+	from, to := b.screen(b.center(1)), b.screen(b.center(0))
+	tt.Press(from.x, from.y)
+	tt.Move(to.x, to.y)
+	tt.Release(to.x, to.y)
 	if b.edges[0] != (edge{1, 0}) {
 		t.Fatalf("routed reverse: %v", b.edges)
 	}
@@ -142,6 +164,8 @@ func TestRoutedSelectionLinksAndModes(t *testing.T) {
 		t.Fatal("view transition changed relationship or camera")
 	}
 	tt.Key(0, ui.KeyV)
+	mid = b.screen(point{cardW + gapX/2, cardH / 2})
+	tt.ClickAt(mid.x, mid.y)
 	tt.Key(0, ui.KeyDelete)
 	if len(b.edges) != 0 {
 		t.Fatalf("routed delete: %v", b.edges)
@@ -150,18 +174,24 @@ func TestRoutedSelectionLinksAndModes(t *testing.T) {
 
 func TestSelectionRelationshipReverseAndRemove(t *testing.T) {
 	b := newBoard()
-	b.input(ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, X: 60, Y: 60})
-	b.input(ui.InputEvent{Kind: ui.InputPointerUp, Button: 0, X: 60, Y: 60})
+	b.edges = []edge{{0, 1}}
+	tt := ui.NewTester(b.view, 1100, 760)
+	at := b.screen(b.center(0))
+	tt.ClickAt(at.x, at.y)
 	if !b.selected[0] {
 		t.Fatal("click did not select image")
 	}
 	b.selectedEdge = 0
 	original := b.edges[0]
-	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyR})
+	tt.Key(0, ui.KeyR)
+	from, to := b.screen(b.center(original.to)), b.screen(b.center(original.from))
+	tt.Press(from.x, from.y)
+	tt.Move(to.x, to.y)
+	tt.Release(to.x, to.y)
 	if b.edges[0] != (edge{original.to, original.from}) {
-		t.Fatal("R did not reverse selected relationship")
+		t.Fatal("routed reverse gesture did not reverse selected relationship")
 	}
-	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDelete})
+	tt.Key(0, ui.KeyDelete)
 	if len(b.edges) >= 458 || b.selectedEdge != -1 {
 		t.Fatalf("delete left %d relationships, selected=%d", len(b.edges), b.selectedEdge)
 	}
@@ -287,5 +317,128 @@ func TestDeleteSelectedEdgeOnly(t *testing.T) {
 	b.input(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDelete})
 	if len(b.edges) != 2 || b.edges[0] != (edge{0, 1}) || b.edges[1] != (edge{2, 3}) {
 		t.Fatalf("unexpected remaining edges: %v", b.edges)
+	}
+}
+
+func TestRoutedLinkValidationReverseAndUndo(t *testing.T) {
+	b := newBoard()
+	b.edges = []edge{{0, 1}, {1, 2}}
+	tt := ui.NewTester(b.view, 1100, 760)
+	tt.ClickAt(5, 700)
+	start, end := b.screen(b.center(2)), b.screen(b.center(0))
+	tt.CodeDown(ui.Ctrl, ui.CodeControlLeft)
+	if !b.controlHeld {
+		t.Fatal("MyGo Tester CodeDown did not route held Control into canvas state")
+	}
+	tt.Press(start.x, start.y)
+	if !b.linking {
+		t.Fatalf("MyGo Tester pointer down did not start Ctrl link: point=%+v modifiers=%v", start, ui.Ctrl)
+	}
+	tt.Move(end.x, end.y)
+	tt.Release(end.x, end.y)
+	tt.CodeUp(0, ui.CodeControlLeft)
+	if len(b.edges) != 2 || b.message != "This relationship would create a cycle" {
+		t.Fatalf("cycle was not rejected visibly: edges=%v message=%q", b.edges, b.message)
+	}
+
+	start, end = b.screen(b.center(0)), b.screen(b.center(2))
+	tt.CodeDown(ui.Ctrl, ui.CodeControlLeft)
+	tt.Press(start.x, start.y)
+	tt.Move(end.x, end.y)
+	tt.Release(end.x, end.y)
+	tt.CodeUp(0, ui.CodeControlLeft)
+	if len(b.edges) != 3 || b.message != "Relationship created" {
+		t.Fatalf("routed relationship did not publish state: edges=%v message=%q", b.edges, b.message)
+	}
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	if len(b.edges) != 2 {
+		t.Fatalf("routed undo did not restore visible state: edges=%v text=%v", b.edges, tt.Texts())
+	}
+
+	b.selectedEdge = 0
+	tt.Key(0, ui.KeyR)
+	if !b.reverseMode || b.message != "Reverse: drag from the current target to the current source" {
+		t.Fatal("R did not enter the user-visible reverse mode")
+	}
+	wrong := b.screen(b.center(0))
+	tt.Press(wrong.x, wrong.y)
+	tt.Release(wrong.x, wrong.y)
+	if !b.reverseMode || b.edges[0] != (edge{0, 1}) {
+		t.Fatal("reverse mode accepted a drag that did not start at the current target")
+	}
+	start, end = b.screen(b.center(1)), b.screen(b.center(0))
+	tt.Press(start.x, start.y)
+	tt.Move(end.x, end.y)
+	tt.Release(end.x, end.y)
+	if b.edges[0] != (edge{1, 0}) || b.reverseMode || len(b.edges) != 2 {
+		t.Fatalf("reverse gesture did not replace direction: edges=%v reverseMode=%v", b.edges, b.reverseMode)
+	}
+}
+
+func TestLinkValidationRejectsSelfAndDuplicate(t *testing.T) {
+	b := newBoard()
+	b.edges = []edge{{0, 1}}
+	tt := ui.NewTester(b.view, 1100, 760)
+	tt.ClickAt(5, 700)
+	routeLink(t, tt, b.screen(b.center(0)), b.screen(b.center(0)))
+	if len(b.edges) != 1 || b.message != "An image cannot be related to itself" {
+		t.Fatalf("self-link accepted or feedback absent: edges=%v message=%q", b.edges, b.message)
+	}
+	routeLink(t, tt, b.screen(b.center(0)), b.screen(b.center(1)))
+	if len(b.edges) != 1 || b.message != "This relationship already exists" {
+		t.Fatalf("duplicate accepted or feedback absent: edges=%v message=%q", b.edges, b.message)
+	}
+	missing := b.screen(point{cardW + gapX/2, cardH / 2})
+	routeLink(t, tt, b.screen(b.center(0)), missing)
+	if len(b.edges) != 1 || b.message != "An image is unavailable" {
+		t.Fatalf("missing image accepted or feedback absent: edges=%v message=%q", b.edges, b.message)
+	}
+}
+
+func routeLink(t *testing.T, tt *ui.Tester, from, to point) {
+	t.Helper()
+	tt.CodeDown(ui.Ctrl, ui.CodeControlLeft)
+	tt.Press(from.x, from.y)
+	tt.Move(to.x, to.y)
+	tt.Release(to.x, to.y)
+	tt.CodeUp(0, ui.CodeControlLeft)
+}
+
+func TestRoutedEscapeCancelsLink(t *testing.T) {
+	b := newBoard()
+	b.edges = nil
+	tt := ui.NewTester(b.view, 1100, 760)
+	tt.ClickAt(5, 700)
+	start, end := b.screen(b.center(0)), b.screen(b.center(1))
+	tt.CodeDown(ui.Ctrl, ui.CodeControlLeft)
+	tt.Press(start.x, start.y)
+	if !b.linking {
+		t.Fatal("routed Ctrl press did not start link mode")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Move(end.x, end.y)
+	tt.Release(end.x, end.y)
+	tt.CodeUp(0, ui.CodeControlLeft)
+	if b.linking || len(b.edges) != 0 || b.message != "Canceled" {
+		t.Fatalf("Escape did not visibly cancel link: linking=%v edges=%v message=%q", b.linking, b.edges, b.message)
+	}
+}
+
+func TestViewShowsConnectedOnlyAndEditRestoresLooseCards(t *testing.T) {
+	b := newBoard()
+	b.edges = []edge{{0, 1}}
+	tt := ui.NewTester(b.view, 1100, 760)
+	loose := b.screen(point{float32(2 * (cardW + gapX)), float32(cardH / 2)})
+	tt.ClickAt(loose.x, loose.y)
+	before := tt.Image().RGBAAt(int(loose.x+15), int(loose.y+15))
+	tt.Key(0, ui.KeyV)
+	viewPixel := tt.Image().RGBAAt(int(loose.x+15), int(loose.y+15))
+	if before == viewPixel || !b.viewMode {
+		t.Fatal("View did not visibly hide the loose image")
+	}
+	tt.Key(0, ui.KeyV)
+	editPixel := tt.Image().RGBAAt(int(loose.x+15), int(loose.y+15))
+	if editPixel == viewPixel || b.viewMode {
+		t.Fatal("Edit did not visibly restore the loose image")
 	}
 }
