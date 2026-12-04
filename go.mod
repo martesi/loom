@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	github.com/wailsapp/wails/v3 v3.1.0
+	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.62.0
 )
