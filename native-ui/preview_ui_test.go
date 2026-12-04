@@ -44,7 +44,7 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	shot := tester.Image()
-	if !hasExpectedPreviewPixels(shot) {
+	if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(shot) {
 		writeScreenshot(t, "workspace-cached-preview-missing-pixels", shot)
 		t.Fatal("Assets detail pane did not render pixels from the preseeded cached WebP")
 	}
@@ -89,7 +89,7 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 	if !identity.isVideo || identity.tier != 320 || previewTierForMedia(identity.isVideo) != 320 {
 		t.Fatalf("video preview identity = video:%t tier:%d", identity.isVideo, identity.tier)
 	}
-	if !hasExpectedPreviewPixels(tester.Image()) {
+	if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image()) {
 		t.Fatal("video Assets detail pane did not render the preseeded 320px WebP cache")
 	}
 	writeScreenshot(t, "workspace-cached-video-preview", tester.Image())

@@ -33,6 +33,7 @@ type previewSession struct {
 	work                  sync.WaitGroup
 	done                  chan struct{}
 	closeErr              error
+	afterClose            func() error
 	afterSnapshotClose    func() error
 	afterAdmissionFailure func()
 	afterRevision         func()
@@ -79,6 +80,9 @@ func (s *previewSession) Close() <-chan struct{} {
 		go func() {
 			s.work.Wait()
 			s.closeErr = errors.Join(s.repo.Close(), s.root.Close())
+			if s.afterClose != nil {
+				s.closeErr = errors.Join(s.closeErr, s.afterClose())
+			}
 			close(s.done)
 		}()
 	}

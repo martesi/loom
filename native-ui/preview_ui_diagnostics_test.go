@@ -43,6 +43,11 @@ func TestDesktopPreviewBoundsFailureDiagnosticsAcrossStaleAndClose(t *testing.T)
 	started := make(chan int64, len(assets))
 	privatePath := filepath.Join(t.TempDir(), "private-board", "secret.png")
 	pathErr := errors.Join(os.ErrPermission, fmt.Errorf("open %s: permission denied", privatePath))
+	desktop.preview.openSession = func(path string) (*service.PreviewSession, error) {
+		return service.OpenPreviewSessionWithHooks(path, service.PreviewSessionHooks{
+			AfterClose: func() error { return pathErr },
+		})
+	}
 	desktop.preview.lookup = func(_ context.Context, _ *service.PreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		started <- request.ImageID
 		err := pathErr
@@ -97,9 +102,6 @@ func TestDesktopPreviewBoundsFailureDiagnosticsAcrossStaleAndClose(t *testing.T)
 	clickAsset(32)
 	if got := awaitPreviewStart(t, started); got != 32 {
 		t.Fatalf("closing preview request = %d, want 32", got)
-	}
-	desktop.preview.closeSession = func(session *service.PreviewSession) error {
-		return errors.Join(session.CloseError(), pathErr)
 	}
 	desktop.Close()
 	close(releaseClose)

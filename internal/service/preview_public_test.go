@@ -67,6 +67,28 @@ func TestPublicPreviewNoIntentionalWritesAndFailure(t *testing.T) {
 	}
 }
 
+func TestPublicPreviewCloseHookIsPerSession(t *testing.T) {
+	repo, _, _, _, _ := snapshotFixture(t)
+	hookErr := errors.New("injected per-session close failure")
+	withHook, err := OpenPreviewSessionWithHooks(repo.Path, PreviewSessionHooks{
+		AfterClose: func() error { return hookErr },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutHook, err := OpenPreviewSession(repo.Path)
+	if err != nil {
+		_ = withHook.CloseError()
+		t.Fatal(err)
+	}
+	if err := withHook.CloseError(); !errors.Is(err, hookErr) {
+		t.Fatalf("hooked session close error = %v, want injected close failure", err)
+	}
+	if err := withoutHook.CloseError(); err != nil {
+		t.Fatalf("unhooked session inherited another instance's close failure: %v", err)
+	}
+}
+
 func TestPublicPreviewRescanChangesRevision(t *testing.T) {
 	repo, _, id, _, _ := snapshotFixture(t)
 	session, err := OpenPreviewSession(repo.Path)

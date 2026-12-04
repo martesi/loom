@@ -16,9 +16,8 @@ import (
 )
 
 const (
-	previewTier                   = 640
-	previewBitmapSide             = 384
-	maxPreviewDiagnosticsRetained = 8
+	previewTier       = 640
+	previewBitmapSide = 384
 )
 
 type previewViewKind uint8

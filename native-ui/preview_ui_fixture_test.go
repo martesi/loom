@@ -15,7 +15,7 @@ import (
 	"loom/internal/store"
 )
 
-const uiPreviewFixture = "UklGRkQAAABXRUJQVlA4IDgAAACQAQCdASoQABAAASA0J7ACdLoAA5gA/tif//PE+X3//CFb/5Sv/12f/y0L/lP3/5Nl/39S7cgAAA=="
+const uiPreviewFixture = "UklGRnYAAABXRUJQVlA4WAoAAAAQAAAADwAABwAAQUxQSBIAAAABDzD/ERFCLJjMX7ozhYj+Rw5WUDggPgAAALABAJ0BKhAACAABIDQnsAJ0R/+CQAAA/vVq//8Fh//rT/+sB7/057AsP/+OewLDNP+nwt7g6B//T4W9vgAA"
 
 func seedCachedPreviewRepository(t *testing.T, name string) (string, store.Image, string) {
 	t.Helper()
@@ -103,22 +103,44 @@ func mustPreviewFixture(t *testing.T) []byte {
 	return data
 }
 
+func hasExpectedPreviewBitmap(bitmap *image.RGBA) bool {
+	if bitmap == nil || bitmap.Bounds().Dx() != previewBitmapSide || bitmap.Bounds().Dy() != previewBitmapSide {
+		return false
+	}
+	opaqueSamples := []struct {
+		point [2]int
+		want  color.RGBA
+	}{{point: [2]int{48, 144}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{144, 144}, want: color.RGBA{G: 255, A: 255}}}
+	for _, sample := range opaqueSamples {
+		got := bitmap.RGBAAt(sample.point[0], sample.point[1])
+		if got.A != 255 || absInt(int(got.R)-int(sample.want.R)) > 24 || absInt(int(got.G)-int(sample.want.G)) > 24 || got.B > 24 {
+			return false
+		}
+	}
+	for _, point := range [][2]int{{288, 144}, {48, 48}, {48, 335}} {
+		if got := bitmap.RGBAAt(point[0], point[1]); got.A != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func hasExpectedPreviewPixels(screenshot *image.RGBA) bool {
 	if screenshot == nil {
 		return false
 	}
-	// Sample the four known fixture quadrants in the actual tester screenshot.
-	// The points lie well inside the centered image, not on scaled edges.
+	// The 16×8 fixture is centered inside the square bitmap. It has opaque red
+	// and green regions on the left and a transparent region on the right.
 	samples := []struct {
 		point [2]int
 		want  color.RGBA
-	}{{point: [2]int{680, 230}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{800, 230}, want: color.RGBA{G: 255, A: 255}}, {point: [2]int{680, 350}, want: color.RGBA{B: 255, A: 255}}, {point: [2]int{800, 350}, want: color.RGBA{R: 255, G: 255, A: 255}}}
+	}{{point: [2]int{640, 270}, want: color.RGBA{R: 255, A: 255}}, {point: [2]int{710, 270}, want: color.RGBA{G: 255, A: 255}}, {point: [2]int{800, 270}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{640, 210}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, {point: [2]int{640, 375}, want: color.RGBA{R: 255, G: 255, B: 255, A: 255}}}
 	for _, sample := range samples {
 		if !image.Pt(sample.point[0], sample.point[1]).In(screenshot.Bounds()) {
 			return false
 		}
 		got := screenshot.RGBAAt(sample.point[0], sample.point[1])
-		if got.A != 255 || absInt(int(got.R)-int(sample.want.R)) > 24 || absInt(int(got.G)-int(sample.want.G)) > 24 || absInt(int(got.B)-int(sample.want.B)) > 24 {
+		if got.A != sample.want.A || absInt(int(got.R)-int(sample.want.R)) > 24 || absInt(int(got.G)-int(sample.want.G)) > 24 || absInt(int(got.B)-int(sample.want.B)) > 24 {
 			return false
 		}
 	}

@@ -45,13 +45,27 @@ type PreviewResult struct {
 // No adversarial database binding or cross-process freshness is guaranteed.
 type PreviewSession struct{ inner *previewSession }
 
+// PreviewSessionHooks contains per-session hooks for deterministic lifecycle
+// failure tests. A nil hook leaves normal session behavior unchanged.
+type PreviewSessionHooks struct {
+	AfterClose func() error
+}
+
 // OpenPreviewSession opens an existing selected repository. On unsupported
 // platforms or when secure file opening is unavailable it fails closed.
 func OpenPreviewSession(selectedPath string) (*PreviewSession, error) {
+	return OpenPreviewSessionWithHooks(selectedPath, PreviewSessionHooks{})
+}
+
+// OpenPreviewSessionWithHooks opens an existing repository with optional
+// per-instance lifecycle hooks. Production callers should use
+// OpenPreviewSession; hooks are intended for deterministic failure tests.
+func OpenPreviewSessionWithHooks(selectedPath string, hooks PreviewSessionHooks) (*PreviewSession, error) {
 	inner, err := openPreviewSession(selectedPath)
 	if err != nil {
 		return nil, err
 	}
+	inner.afterClose = hooks.AfterClose
 	return &PreviewSession{inner: inner}, nil
 }
 
