@@ -33,7 +33,7 @@ func TestRoutedDerivativeAndSourceTools(t *testing.T) {
 }
 
 func TestRoutedConnectToolCancelsWhenSelectionChanges(t *testing.T) {
-	for _, action := range []string{"empty-click", "new-selection", "shift-selection", "delete", "view"} {
+	for _, action := range []string{"empty-click", "shift-selection", "delete", "view"} {
 		t.Run(action, func(t *testing.T) {
 			b := newBoardInDir(t.TempDir())
 			b.edges = nil
@@ -47,12 +47,12 @@ func TestRoutedConnectToolCancelsWhenSelectionChanges(t *testing.T) {
 			switch action {
 			case "empty-click":
 				tt.ClickAt(5, 700)
-			case "new-selection":
-				z := b.screen(b.center(1))
-				tt.ClickAt(z.x, z.y)
 			case "shift-selection":
 				z := b.screen(b.center(1))
 				tt.ClickAtWith(ui.Shift, z.x, z.y)
+				if !b.selected[0] || !b.selected[1] || len(b.selected) != 2 {
+					t.Fatalf("Shift click did not change selection: %v", b.selected)
+				}
 			case "delete":
 				tt.Key(0, ui.KeyDelete)
 			case "view":
@@ -65,6 +65,42 @@ func TestRoutedConnectToolCancelsWhenSelectionChanges(t *testing.T) {
 				t.Fatalf("canceled tool created a relationship: %v", b.edges)
 			}
 		})
+	}
+}
+
+func TestRoutedConnectToolTargetClickCompletes(t *testing.T) {
+	b := newBoardInDir(t.TempDir())
+	b.edges = nil
+	tt := ui.NewTester(b.view, 1100, 760)
+	a, z := b.screen(b.center(0)), b.screen(b.center(1))
+	tt.ClickAt(a.x, a.y)
+	tt.Key(0, ui.KeyD)
+	tt.ClickAt(z.x, z.y)
+	if len(b.edges) != 1 || b.edges[0] != (edge{0, 1}) {
+		t.Fatalf("target click did not complete derivative tool: %v", b.edges)
+	}
+	if b.connectTool != "" || b.connectAnchor != -1 {
+		t.Fatalf("completed tool remained armed: tool=%q anchor=%d", b.connectTool, b.connectAnchor)
+	}
+}
+
+func TestRoutedHeldControlCancelsConnectToolBeforeModifierLink(t *testing.T) {
+	b := newBoardInDir(t.TempDir())
+	b.edges = nil
+	tt := ui.NewTester(b.view, 1100, 760)
+	a, from, to := b.screen(b.center(0)), b.screen(b.center(1)), b.screen(b.center(2))
+	tt.ClickAt(a.x, a.y)
+	tt.Key(0, ui.KeyD)
+	tt.CodeDown(ui.Ctrl, ui.CodeControlLeft)
+	tt.Press(from.x, from.y)
+	if b.connectTool != "" || b.connectAnchor != -1 || !b.linking || b.linkFrom != 1 {
+		t.Fatalf("held Control did not replace D tool with modifier link: tool=%q anchor=%d linking=%v from=%d", b.connectTool, b.connectAnchor, b.linking, b.linkFrom)
+	}
+	tt.Move(to.x, to.y)
+	tt.Release(to.x, to.y)
+	tt.CodeUp(0, ui.CodeControlLeft)
+	if len(b.edges) != 1 || b.edges[0] != (edge{1, 2}) {
+		t.Fatalf("held-Control link = %v, want 1→2", b.edges)
 	}
 }
 

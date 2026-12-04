@@ -78,7 +78,7 @@ func (b *board) input(ev ui.InputEvent) bool {
 		}
 		id := b.index(at)
 		if !b.viewMode && b.connectTool != "" {
-			if !b.connectAnchorSelected() || ev.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
+			if !b.connectAnchorSelected() || mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 				b.clearConnectTool()
 			} else if id >= 0 {
 				b.linkFrom, b.linkTo = b.connectAnchor, -1
