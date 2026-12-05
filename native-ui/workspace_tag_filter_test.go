@@ -181,6 +181,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	// No-op and a changed filter that keeps the selection both leave the current
 	// preview request alone. A later excluded selection is cleared normally.
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	var previewCalls atomic.Int64
 	if desktop.preview != nil {
 		lookup := desktop.preview.lookup
@@ -211,6 +212,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		t.Fatal("selecting the current tag requested another preview")
 	}
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names[""])
+	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)
 	if desktop.selectedID != selectedID {
 		t.Fatal("changing to another matching tag changed selection")
 	}
@@ -219,6 +221,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		t.Fatal("changing to another matching tag changed preview identity")
 	}
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Case"])
+	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
 	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || previewCalls.Load() != calls {
 		t.Fatalf("excluded selection was not cleared: selected=%d preview=%+v", desktop.selectedID, desktop.previewStatus)
 	}
@@ -232,6 +235,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	// Shared is attached to Oldest and tie-a. Pairing and chronological sorting
 	// remain independent intersections over the same loaded rows.
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	if !tester.HasText("2 shown of 4 active") {
 		t.Fatalf("Shared tag count incorrect: %q", tester.Texts())
 	}
