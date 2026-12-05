@@ -344,19 +344,7 @@ func collectAssetListItemIDs(access []ui.AccessInfo, knownIDs map[int64]bool) ([
 	return actual, nil
 }
 
-func containsAssetID(ids []int64, want int64) bool {
-	for _, id := range ids {
-		if id == want {
-			return true
-		}
-	}
-	return false
-}
-
 func compareAssetListItemIDs(actual []int64, want map[int64]bool) error {
-	if len(actual) != len(want) {
-		return fmt.Errorf("row count %d, want %d", len(actual), len(want))
-	}
 	seen := make(map[int64]bool, len(actual))
 	for _, id := range actual {
 		if seen[id] {
@@ -372,6 +360,9 @@ func compareAssetListItemIDs(actual []int64, want map[int64]bool) error {
 			return fmt.Errorf("missing asset ID %d", id)
 		}
 	}
+	if len(actual) != len(want) {
+		return fmt.Errorf("row count %d, want %d", len(actual), len(want))
+	}
 	return nil
 }
 
@@ -384,7 +375,10 @@ func TestCollectAssetListItemIDsEnforcesExplicitOwnershipLabels(t *testing.T) {
 		want []int64
 		bad  bool
 	}{
-		{name: "unrelated relationship button with same filename", rows: []ui.AccessInfo{button("portrait.png · 1")}, want: []int64{}},
+		{name: "relationship action and same-filename asset row", rows: []ui.AccessInfo{
+			button(relationshipActionName("portrait.png · 1")),
+			button(assetListItemLabel(1, "portrait.png")),
+		}, want: []int64{1}},
 		{name: "valid canonical IDs", rows: []ui.AccessInfo{button(assetListItemLabel(1, "portrait.png")), button(assetListItemLabel(2, "portrait.png"))}, want: []int64{1, 2}},
 		{name: "malformed label", rows: []ui.AccessInfo{button("Asset list item 1 portrait.png")}, bad: true},
 		{name: "zero ID", rows: []ui.AccessInfo{button("Asset list item 0: portrait.png")}, bad: true},
@@ -407,11 +401,11 @@ func TestCollectAssetListItemIDsEnforcesExplicitOwnershipLabels(t *testing.T) {
 			}
 		})
 	}
-	got, err := collectAssetListItemIDs([]ui.AccessInfo{button(assetListItemLabel(1, "one.png"))}, known)
+	got, err := collectAssetListItemIDs([]ui.AccessInfo{button(relationshipActionName("portrait.png · 1"))}, known)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := compareAssetListItemIDs(got, map[int64]bool{1: true, 2: true}); err == nil || !strings.Contains(err.Error(), "missing asset ID 2") {
+	if err := compareAssetListItemIDs(got, map[int64]bool{1: true}); err == nil || !strings.Contains(err.Error(), "missing asset ID 1") {
 		t.Fatalf("missing expected asset row was not rejected: IDs=%v err=%v", got, err)
 	}
 }

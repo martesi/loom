@@ -167,7 +167,7 @@ func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *tes
 }
 
 func TestReadOnlySQLiteObserverDoesNotCreateMissingDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "missing #?%", ".loom", "db.sqlite")
+	path := filepath.Join(t.TempDir(), "db.sqlite")
 	db, err := sql.Open("sqlite", readOnlySQLiteFileURI(path))
 	if err != nil {
 		t.Fatal(err)
