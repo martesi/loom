@@ -150,11 +150,12 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 		desktop.previewBitmap == previewBitmapBefore && desktop.previewPixels != nil && bytes.Equal(desktop.previewPixels.Pix, previewPixelsBefore) &&
 		bytes.Equal(previewRegionAfter, previewRegionBefore)
 	if !unchanged {
+		previewPixelsSame := desktop.previewPixels != nil && bytes.Equal(desktop.previewPixels.Pix, previewPixelsBefore)
 		t.Fatalf("outside press changed popup, workspace, or preview: trigger=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%+v bitmapSame=%t pixelsSame=%t displaySame=%t",
 			control, triggerFound, popupStillFound, neutralTargetClicks, desktop.tagFilterKey, desktop.selectedID,
 			desktop.pairingFilter, desktop.assetSort, desktop.page, repositoryAfter,
 			previewRequestID(desktop.preview), desktop.previewStatus, desktop.previewBitmap == previewBitmapBefore,
-			bytes.Equal(desktop.previewPixels.Pix, previewPixelsBefore), bytes.Equal(previewRegionAfter, previewRegionBefore))
+			previewPixelsSame, bytes.Equal(previewRegionAfter, previewRegionBefore))
 	}
 	if runtime.GOOS == "linux" && !hasExpectedPreviewPixels(tester.Image()) {
 		t.Fatal("outside popup dismissal changed the visible cached-preview colors")
