@@ -45,7 +45,7 @@ func TestCommandPaletteClickRunsCurrentEmittedAction(t *testing.T) {
 	}
 }
 
-func TestCommandPaletteQueryChangeRejectsPreviouslyEmittedResult(t *testing.T) {
+func TestCommandPaletteQueryChangeEmitsCurrentResultsBeforeEnter(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
 	var ran string
 	actions := []CommandAction{
@@ -58,17 +58,17 @@ func TestCommandPaletteQueryChangeRejectsPreviouslyEmittedResult(t *testing.T) {
 			Run:                    func(action CommandAction) { ran = action.ID },
 		})
 	}, 900, 700)
+	// MyGo's Tester settles after each sent event, so this integration test
+	// verifies the query refresh pass. Synthetic same-build query changes are
+	// covered by TestDecidePaletteActivationUsesOneBoundedTransaction.
 	tester.Type("z")
-	tester.Frame()
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if ran != "" || !state.Open || state.Query != "z" {
-		t.Fatalf("query change activated the previously emitted result: ran=%q open=%t query=%q", ran, state.Open, state.Query)
+	if ran != "" || !state.Open || state.Query != "z" || !tester.HasText("Zulu") {
+		t.Fatalf("query update did not settle on current results: ran=%q open=%t query=%q texts=%q", ran, state.Open, state.Query, tester.Texts())
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if ran != "zulu" || state.Open {
-		t.Fatalf("Enter on refreshed query ran=%q open=%t; want current matching result", ran, state.Open)
+		t.Fatalf("Enter after refreshed query ran=%q open=%t; want current matching result", ran, state.Open)
 	}
 }
 
