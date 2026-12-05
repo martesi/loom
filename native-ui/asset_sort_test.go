@@ -96,7 +96,7 @@ func TestAssetNameSortStableIndexesWithDeterministicCollation(t *testing.T) {
 }
 
 func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testing.T) {
-	path, images := seedChronologicalAssets(t)
+	path, images := seedAssetSortAssets(t)
 	application := repoapp.New(nil)
 	if _, err := application.Open(path); err != nil {
 		t.Fatal(err)
@@ -333,23 +333,37 @@ func TestAssetSortRepositoryLifecycleKeepsFailedSwitchAndRejectsStaleAction(t *t
 }
 
 func seedChronologicalAssets(t *testing.T) (string, map[string]store.Image) {
+	return seedChronologicalAssetsWithUndated(t, false)
+}
+
+func seedAssetSortAssets(t *testing.T) (string, map[string]store.Image) {
+	return seedChronologicalAssetsWithUndated(t, true)
+}
+
+func seedChronologicalAssetsWithUndated(t *testing.T, includeUndated bool) (string, map[string]store.Image) {
 	t.Helper()
 	isolateConfigDir(t)
 	path := filepath.Join(t.TempDir(), "Chronological assets")
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fixtures := []struct {
+	type assetFixture struct {
 		name      string
 		id        int64
 		createdAt string
 		color     color.RGBA
-	}{
+	}
+	fixtures := []assetFixture{
 		{name: "newest.png", id: 1, createdAt: "2022-01-01T00:00:00.000Z", color: color.RGBA{R: 40, G: 90, B: 170, A: 255}},
 		{name: "oldest.png", id: 2, createdAt: "2020-01-01T00:00:00.000Z", color: color.RGBA{R: 70, G: 90, B: 170, A: 255}},
 		{name: "tie-a.png", id: 3, createdAt: "2021-01-01T00:00:00.000Z", color: color.RGBA{R: 100, G: 90, B: 170, A: 255}},
 		{name: "tie-b.png", id: 4, createdAt: "2021-01-01T00:00:00.000Z", color: color.RGBA{R: 130, G: 90, B: 170, A: 255}},
-		{name: "undated.png", id: 5, createdAt: "not-canonical", color: color.RGBA{R: 160, G: 90, B: 170, A: 255}},
+	}
+	if includeUndated {
+		fixtures = append(fixtures, assetFixture{
+			name: "undated.png", id: 5, createdAt: "not-canonical",
+			color: color.RGBA{R: 160, G: 90, B: 170, A: 255},
+		})
 	}
 	for _, fixture := range fixtures {
 		writePNG(t, filepath.Join(path, fixture.name), fixture.color)
