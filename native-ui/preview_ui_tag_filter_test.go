@@ -91,6 +91,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	if desktop.tagFilterKey != caseKey || desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle {
 		t.Fatalf("excluding filter did not clear selection: key=%d selected=%d preview=%+v", desktop.tagFilterKey, desktop.selectedID, desktop.previewStatus)
 	}
+	tester.Frame()
 	select {
 	case call := <-lookupCanceled:
 		if call != 1 {
@@ -110,6 +111,11 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	newest := images["newest.png"]
 	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(newest.FilePath), newest.ID)); err != nil {
 		t.Fatalf("select the matching row after filtering: %v; text=%q", err, tester.Texts())
+	}
+	identity, _, requested, closed := desktop.preview.current()
+	if desktop.selectedID != newest.ID || identity.imageID != newest.ID || !requested || closed {
+		t.Fatalf("row click did not select and request preview for intended asset: selected=%d request=%+v requested=%t closed=%t",
+			desktop.selectedID, identity, requested, closed)
 	}
 	deadline := time.After(3 * time.Second)
 	secondStarted := false
