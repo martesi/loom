@@ -83,12 +83,19 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 }
 
 func TestDesktopCloseResetsCommandPalette(t *testing.T) {
-	desktop := &Desktop{palette: CommandPaletteState{Open: true, Query: "canvas", AssetRequestID: "stale"}}
+	desktop := &Desktop{palette: CommandPaletteState{
+		Open: true, Query: "canvas", AssetRepositoryID: "repo", AssetRequestID: "stale",
+		optionsOpened: true, inputFocused: true, restoreFocus: true,
+		emission: paletteEmission{
+			Context: paletteEmissionContext{Query: "canvas", OwnerGeneration: 7, Ready: true},
+			Options: []paletteEmittedOption{{ID: "command:stale", Enabled: true}}, PopupEmitted: true,
+		},
+	}}
 	desktop.Close()
 	palette := desktop.palette
 	if palette.Open || palette.Query != "" || palette.AssetRepositoryID != "" || palette.AssetRequestID != "" ||
 		palette.optionsOpened || palette.inputFocused || palette.restoreFocus ||
-		palette.emission.Context != (paletteEmissionContext{}) || len(palette.emission.Options) != 0 || palette.emission.PopupEmitted {
+		palette.emission.Context != (paletteEmissionContext{}) || palette.emission.Options != nil || palette.emission.PopupEmitted {
 		t.Fatalf("closed desktop retained palette state: %#v", desktop.palette)
 	}
 }
