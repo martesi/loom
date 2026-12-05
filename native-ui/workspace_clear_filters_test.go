@@ -80,6 +80,8 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Keep data_version reads on one audit connection. Commits from the
+	// repository's other SQLite connections then remain observable.
 	auditConn, err := auditRepo.DB.Conn(context.Background())
 	if err != nil {
 		_ = auditRepo.Close()

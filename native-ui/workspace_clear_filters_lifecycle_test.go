@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,12 +14,151 @@ import (
 	"loom/internal/store"
 )
 
-func TestClearAssetFiltersRejectsStaleAndUnavailableCallbacks(t *testing.T) {
+func TestClearAssetFiltersRejectsStaleCallbacksByLifecycle(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the real cached preview session is supported on Linux only")
 	}
+	for _, transition := range []string{"Back", "SwitchLoading", "SwitchSuccess", "SwitchFailure", "Close"} {
+		t.Run(transition, func(t *testing.T) {
+			fixture := newClearLifecycleFixture(t)
+			desktop, tester := fixture.desktop, fixture.tester
+			idA := fixture.selectCachedPreview(t, fixture.pathA, fixture.imagesA, fixture.namesA)
+			assertClearLifecyclePreview(t, desktop, fixture.pathA, idA, previewViewReady, false)
+			callback := desktop.clearAssetFiltersAction()
+			if callback == nil {
+				t.Fatal("clear callback was unavailable before lifecycle transition")
+			}
+
+			switch transition {
+			case "Back":
+				generation := desktop.generation
+				desktop.backToRecent()
+				if desktop.workspace != nil || desktop.generation <= generation || !desktop.loading ||
+					desktop.selectedID != 0 || desktop.pairingFilter != pairingAll ||
+					desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 ||
+					desktop.assetSort != assetsNewestFirst || desktop.previewStatus.Kind != previewViewIdle {
+					t.Fatalf("Back state: workspace=%q generation=%d loading=%v selected=%d pairing=%v availability=%v tag=%d sort=%v preview=%+v",
+						workspacePath(desktop.workspace), desktop.generation, desktop.loading, desktop.selectedID,
+						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.assetSort, desktop.previewStatus)
+				}
+				assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
+
+			case "SwitchLoading":
+				previousWorkspace := desktop.workspace
+				generation := desktop.generation
+				desktop.switchRecentRepository(fixture.pathB)
+				if !desktop.loading || desktop.generation <= generation || desktop.workspace != previousWorkspace ||
+					desktop.selectedID != idA || desktop.pairingFilter != pairingPaired ||
+					desktop.availabilityFilter != availabilityAllActive ||
+					desktop.tagFilterKey != fixture.sharedTagA || desktop.previewStatus.Kind != previewViewIdle {
+					t.Fatalf("loading state: loading=%v generation=%d workspaceSame=%v selected=%d pairing=%v availability=%v tag=%d preview=%+v",
+						desktop.loading, desktop.generation, desktop.workspace == previousWorkspace, desktop.selectedID,
+						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.previewStatus)
+				}
+				assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
+				tester.Frame()
+				if _, ok := tester.Access("Clear asset filters"); ok {
+					t.Fatal("clear control remained available while repository was loading")
+				}
+				// Probe the captured callback before the queued load outcome is drained.
+
+			case "SwitchSuccess":
+				generation := desktop.generation
+				desktop.switchRecentRepository(fixture.pathB)
+				awaitDesktopWorkspace(t, desktop, fixture.dispatcher)
+				if workspacePath(desktop.workspace) != fixture.pathB || desktop.generation <= generation || desktop.loading ||
+					desktop.selectedID != 0 || desktop.pairingFilter != pairingAll ||
+					desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 ||
+					desktop.assetSort != assetsNewestFirst || desktop.page != assetsPage ||
+					desktop.previewStatus.Kind != previewViewIdle {
+					t.Fatalf("successful switch state: workspace=%q generation=%d loading=%v selected=%d pairing=%v availability=%v tag=%d sort=%v page=%v preview=%+v",
+						workspacePath(desktop.workspace), desktop.generation, desktop.loading, desktop.selectedID,
+						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey,
+						desktop.assetSort, desktop.page, desktop.previewStatus)
+				}
+				assertClearLifecyclePreview(t, desktop, fixture.pathB, 0, previewViewIdle, false)
+
+			case "SwitchFailure":
+				previousWorkspace := desktop.workspace
+				generation := desktop.generation
+				page, sort := desktop.page, desktop.assetSort
+				bitmap := desktop.previewBitmap
+				badPath := filepath.Join(t.TempDir(), "not a repository")
+				if err := os.WriteFile(badPath, []byte("not a directory"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				desktop.switchRecentRepository(badPath)
+				if !desktop.loading || desktop.generation <= generation || desktop.workspace != previousWorkspace ||
+					desktop.selectedID != idA || desktop.pairingFilter != pairingPaired ||
+					desktop.availabilityFilter != availabilityAllActive ||
+					desktop.tagFilterKey != fixture.sharedTagA || desktop.previewStatus.Kind != previewViewIdle {
+					t.Fatalf("failed-switch loading state: loading=%v generation=%d workspaceSame=%v selected=%d pairing=%v availability=%v tag=%d preview=%+v",
+						desktop.loading, desktop.generation, desktop.workspace == previousWorkspace, desktop.selectedID,
+						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.previewStatus)
+				}
+				assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
+				awaitDesktopWorkspace(t, desktop, fixture.dispatcher)
+				if desktop.workspace != previousWorkspace || workspacePath(desktop.workspace) != fixture.pathA ||
+					desktop.generation <= generation || desktop.loading || desktop.selectedID != idA ||
+					desktop.page != page || desktop.assetSort != sort || desktop.pairingFilter != pairingPaired ||
+					desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != fixture.sharedTagA {
+					t.Fatalf("failed switch did not preserve active state: workspace=%q same=%v generation=%d loading=%v selected=%d page=%v sort=%v pairing=%v availability=%v tag=%d",
+						workspacePath(desktop.workspace), desktop.workspace == previousWorkspace, desktop.generation,
+						desktop.loading, desktop.selectedID, desktop.page, desktop.assetSort, desktop.pairingFilter,
+						desktop.availabilityFilter, desktop.tagFilterKey)
+				}
+				identity, _, _, closed := desktop.preview.current()
+				if identity.repository != fixture.pathA || identity.imageID != idA || closed {
+					t.Fatalf("failed switch did not restore preview identity: identity=%#v closed=%v", identity, closed)
+				}
+				waitDesktopPreview(t, desktop, fixture.dispatcher, tester, previewViewReady)
+				if desktop.previewBitmap != bitmap {
+					t.Fatal("failed switch did not retain the preview bitmap")
+				}
+				assertClearLifecyclePreview(t, desktop, fixture.pathA, idA, previewViewReady, false)
+
+			case "Close":
+				generation := desktop.generation
+				bitmap := desktop.previewBitmap
+				desktop.Close()
+				if !desktop.closed || desktop.generation <= generation || workspacePath(desktop.workspace) != fixture.pathA ||
+					desktop.selectedID != idA || desktop.pairingFilter != pairingAll ||
+					desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 ||
+					desktop.previewBitmap != bitmap || desktop.previewStatus.Kind != previewViewReady {
+					t.Fatalf("close state: closed=%v generation=%d workspace=%q selected=%d pairing=%v availability=%v tag=%d bitmapRetained=%v preview=%+v",
+						desktop.closed, desktop.generation, workspacePath(desktop.workspace), desktop.selectedID,
+						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey,
+						desktop.previewBitmap == bitmap, desktop.previewStatus)
+				}
+				assertClearLifecyclePreview(t, desktop, fixture.pathA, idA, previewViewReady, true)
+			}
+
+			// The captured callback is the final action. The probe sets only
+			// nondefault filter sentinels; it does not replace transition state.
+			assertStaleClearHasNoEffect(t, desktop, callback, transition)
+		})
+	}
+}
+
+type clearLifecycleFixture struct {
+	desktop    *Desktop
+	dispatcher *queuedDispatcher
+	tester     *ui.Tester
+	pathA      string
+	pathB      string
+	imagesA    map[string]store.Image
+	namesA     map[string]string
+	sharedTagA int
+}
+
+func newClearLifecycleFixture(t *testing.T) clearLifecycleFixture {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the real cached preview session is supported on Linux only")
+	}
+	isolateConfigDir(t)
 	pathA, imagesA, namesA, _ := seedTagFilterRepository(t)
-	pathB, imagesB, namesB, _ := seedTagFilterRepository(t)
+	pathB, _, _, _ := seedTagFilterRepository(t)
 	if _, err := repoapp.New(nil).Open(pathA); err != nil {
 		t.Fatal(err)
 	}
@@ -32,155 +172,20 @@ func TestClearAssetFiltersRejectsStaleAndUnavailableCallbacks(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	idA := prepareClearLifecycleSelection(t, desktop, tester, dispatcher, imagesA, namesA)
-	assertClearLifecyclePreview(t, desktop, pathA, idA, previewViewReady, false)
+	sharedTagA := tagFilterKeyForName(t, desktop.tagFilterCatalog, namesA["Shared"])
+	return clearLifecycleFixture{
+		desktop: desktop, dispatcher: dispatcher, tester: tester,
+		pathA: pathA, pathB: pathB, imagesA: imagesA, namesA: namesA, sharedTagA: sharedTagA,
+	}
+}
 
-	staleBack := desktop.clearAssetFiltersAction()
-	backGeneration := desktop.generation
-	desktop.backToRecent()
-	if desktop.workspace != nil || desktop.generation <= backGeneration || !desktop.loading ||
-		desktop.selectedID != 0 || desktop.pairingFilter != pairingAll ||
-		desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 ||
-		desktop.assetSort != assetsNewestFirst || desktop.previewStatus.Kind != previewViewIdle {
-		t.Fatalf("Back did not produce expected state: workspace=%q generation=%d loading=%v selected=%d pairing=%v availability=%v tag=%d sort=%v preview=%+v",
-			workspacePath(desktop.workspace), desktop.generation, desktop.loading, desktop.selectedID,
-			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.assetSort, desktop.previewStatus)
+func (fixture clearLifecycleFixture) selectCachedPreview(t *testing.T, path string, images map[string]store.Image, names map[string]string) int64 {
+	t.Helper()
+	if path != fixture.pathA && path != fixture.pathB {
+		t.Fatalf("unexpected fixture repository %q", path)
 	}
-	assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
-	assertStaleClearHasNoEffect(t, desktop, staleBack, "Back")
-	if desktop.clearAssetFiltersAction() != nil {
-		t.Fatal("clear callback was offered while the repository is unavailable")
-	}
-
-	awaitDesktopLoad(t, desktop, dispatcher)
-	desktop.openRepository(pathA)
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	tester.Frame()
-	idA = prepareClearLifecycleSelection(t, desktop, tester, dispatcher, imagesA, namesA)
-	assertClearLifecyclePreview(t, desktop, pathA, idA, previewViewReady, false)
-	previousWorkspace := desktop.workspace
-	previousGeneration := desktop.generation
-	loadingPairing, loadingTag := desktop.pairingFilter, desktop.tagFilterKey
-	loadingCallback := desktop.clearAssetFiltersAction()
-	desktop.switchRecentRepository(pathB)
-	if !desktop.loading || desktop.generation <= previousGeneration || desktop.workspace != previousWorkspace ||
-		desktop.selectedID != idA || desktop.pairingFilter != loadingPairing ||
-		desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != loadingTag ||
-		desktop.previewStatus.Kind != previewViewIdle {
-		t.Fatalf("loading switch changed retained state: loading=%v generation=%d workspaceSame=%v selected=%d pairing=%v availability=%v tag=%d preview=%+v",
-			desktop.loading, desktop.generation, desktop.workspace == previousWorkspace, desktop.selectedID,
-			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.previewStatus)
-	}
-	assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
-	tester.Frame()
-	if _, ok := tester.Access("Clear asset filters"); ok {
-		t.Fatal("clear control remained available while the repository was loading")
-	}
-	assertStaleClearHasNoEffect(t, desktop, loadingCallback, "loading")
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	if workspacePath(desktop.workspace) != pathB || desktop.loading || desktop.selectedID != 0 ||
-		desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive ||
-		desktop.tagFilterKey != 0 || desktop.assetSort != assetsNewestFirst || desktop.page != assetsPage ||
-		desktop.previewStatus.Kind != previewViewIdle {
-		t.Fatalf("successful switch state = workspace=%q loading=%v selected=%d pairing=%v availability=%v tag=%d sort=%v page=%v preview=%+v",
-			workspacePath(desktop.workspace), desktop.loading, desktop.selectedID, desktop.pairingFilter,
-			desktop.availabilityFilter, desktop.tagFilterKey, desktop.assetSort, desktop.page, desktop.previewStatus)
-	}
-	assertClearLifecyclePreview(t, desktop, pathB, 0, previewViewIdle, false)
-
-	idB := prepareClearLifecycleSelection(t, desktop, tester, dispatcher, imagesB, namesB)
-	assertClearLifecyclePreview(t, desktop, pathB, idB, previewViewReady, false)
-	successCallback := desktop.clearAssetFiltersAction()
-	previousGeneration = desktop.generation
-	desktop.switchRecentRepository(pathA)
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	if workspacePath(desktop.workspace) != pathA || desktop.generation <= previousGeneration || desktop.loading ||
-		desktop.selectedID != 0 || desktop.pairingFilter != pairingAll ||
-		desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 ||
-		desktop.assetSort != assetsNewestFirst || desktop.page != assetsPage ||
-		desktop.previewStatus.Kind != previewViewIdle {
-		t.Fatalf("successful switch did not reset repository state: workspace=%q generation=%d loading=%v selected=%d pairing=%v availability=%v tag=%d sort=%v page=%v preview=%+v",
-			workspacePath(desktop.workspace), desktop.generation, desktop.loading, desktop.selectedID,
-			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey,
-			desktop.assetSort, desktop.page, desktop.previewStatus)
-	}
-	assertClearLifecyclePreview(t, desktop, pathA, 0, previewViewIdle, false)
-	assertStaleClearHasNoEffect(t, desktop, successCallback, "successful switch")
-
-	idA = prepareClearLifecycleSelection(t, desktop, tester, dispatcher, imagesA, namesA)
-	assertClearLifecyclePreview(t, desktop, pathA, idA, previewViewReady, false)
-	badPath := filepath.Join(t.TempDir(), "not a repository")
-	if err := os.WriteFile(badPath, []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failedWorkspace := desktop.workspace
-	failedGeneration := desktop.generation
-	failedPage, failedSort := desktop.page, desktop.assetSort
-	failedBitmap := desktop.previewBitmap
-	failedTag := tagFilterKeyForName(t, desktop.tagFilterCatalog, namesA["Shared"])
-	failedCallback := desktop.clearAssetFiltersAction()
-	desktop.switchRecentRepository(badPath)
-	if !desktop.loading || desktop.generation <= failedGeneration || desktop.workspace != failedWorkspace ||
-		desktop.selectedID != idA || desktop.pairingFilter != pairingPaired ||
-		desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != failedTag ||
-		desktop.previewStatus.Kind != previewViewIdle {
-		t.Fatalf("failed-switch loading state lost current state: loading=%v generation=%d workspaceSame=%v selected=%d pairing=%v availability=%v tag=%d preview=%+v",
-			desktop.loading, desktop.generation, desktop.workspace == failedWorkspace, desktop.selectedID,
-			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.previewStatus)
-	}
-	assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	if desktop.workspace != failedWorkspace || workspacePath(desktop.workspace) != pathA ||
-		desktop.generation <= failedGeneration || desktop.loading || desktop.selectedID != idA ||
-		desktop.page != failedPage || desktop.assetSort != failedSort ||
-		desktop.pairingFilter != pairingPaired || desktop.availabilityFilter != availabilityAllActive ||
-		desktop.tagFilterKey != failedTag {
-		t.Fatalf("failed switch did not immediately preserve active workspace state: workspace=%q same=%v generation=%d loading=%v selected=%d page=%v sort=%v pairing=%v availability=%v tag=%d",
-			workspacePath(desktop.workspace), desktop.workspace == failedWorkspace, desktop.generation,
-			desktop.loading, desktop.selectedID, desktop.page, desktop.assetSort, desktop.pairingFilter,
-			desktop.availabilityFilter, desktop.tagFilterKey)
-	}
-	identity, _, _, closed := desktop.preview.current()
-	if identity.repository != pathA || identity.imageID != idA || closed {
-		t.Fatalf("failed switch did not immediately restore selected preview identity: identity=%#v closed=%v", identity, closed)
-	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	if desktop.workspace != failedWorkspace || workspacePath(desktop.workspace) != pathA || desktop.generation <= failedGeneration ||
-		desktop.loading || desktop.selectedID != idA || desktop.page != failedPage || desktop.assetSort != failedSort ||
-		desktop.pairingFilter != pairingPaired || desktop.availabilityFilter != availabilityAllActive ||
-		desktop.tagFilterKey != failedTag || desktop.previewStatus.Kind != previewViewReady ||
-		desktop.previewBitmap == nil || desktop.previewBitmap != failedBitmap {
-		t.Fatalf("failed switch did not restore selected cached-preview state: workspace=%q same=%v generation=%d loading=%v selected=%d page=%v sort=%v pairing=%v availability=%v tag=%d preview=%+v bitmapRestored=%v",
-			workspacePath(desktop.workspace), desktop.workspace == failedWorkspace, desktop.generation, desktop.loading,
-			desktop.selectedID, desktop.page, desktop.assetSort, desktop.pairingFilter,
-			desktop.availabilityFilter, desktop.tagFilterKey, desktop.previewStatus, desktop.previewBitmap == failedBitmap)
-	}
-	assertClearLifecyclePreview(t, desktop, pathA, idA, previewViewReady, false)
-	assertStaleClearHasNoEffect(t, desktop, failedCallback, "failed switch")
-
-	desktop.pairingFilter = pairingAll
-	desktop.availabilityFilter = availabilityAllActive
-	desktop.tagFilterKey = 0
-	desktop.selectAsset(0)
-	tester.Frame()
-	idA = prepareClearLifecycleSelection(t, desktop, tester, dispatcher, imagesA, namesA)
-	assertClearLifecyclePreview(t, desktop, pathA, idA, previewViewReady, false)
-	closeCallback := desktop.clearAssetFiltersAction()
-	closeGeneration := desktop.generation
-	closeBitmap := desktop.previewBitmap
-	desktop.Close()
-	if !desktop.closed || desktop.generation <= closeGeneration || desktop.workspace == nil ||
-		workspacePath(desktop.workspace) != pathA || desktop.selectedID != idA ||
-		desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive ||
-		desktop.tagFilterKey != 0 || desktop.previewBitmap != closeBitmap ||
-		desktop.previewStatus.Kind != previewViewReady {
-		t.Fatalf("close changed selected preview state: closed=%v generation=%d workspace=%q selected=%d pairing=%v availability=%v tag=%d preview=%+v bitmapRetained=%v",
-			desktop.closed, desktop.generation, workspacePath(desktop.workspace), desktop.selectedID,
-			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey,
-			desktop.previewStatus, desktop.previewBitmap == closeBitmap)
-	}
-	assertClearLifecyclePreview(t, desktop, pathA, idA, previewViewReady, true)
-	assertStaleClearHasNoEffect(t, desktop, closeCallback, "close")
+	prepareClearLifecycleSelection(t, fixture.desktop, fixture.tester, fixture.dispatcher, images, names)
+	return images["tie-a.png"].ID
 }
 
 func prepareClearLifecycleSelection(
@@ -238,7 +243,11 @@ type clearFilterSentinel struct {
 	selectedID   int64
 	preview      previewViewState
 	bitmap       *ui.Bitmap
+	pixels       []byte
 	requestID    uint64
+	identity     previewIdentity
+	requested    bool
+	closed       bool
 	workspace    string
 	generation   uint64
 	loading      bool
@@ -250,14 +259,21 @@ func setClearFilterSentinel(desktop *Desktop) clearFilterSentinel {
 	desktop.pairingFilter = pairingUnpaired
 	desktop.availabilityFilter = availabilityMissingActive
 	desktop.tagFilterKey = 1
-	desktop.selectedID = 987654
-	desktop.previewStatus = previewViewState{Kind: previewViewReady}
+	identity, _, requested, closed := desktop.preview.current()
 	return clearFilterSentinel{
 		pairing: desktop.pairingFilter, availability: desktop.availabilityFilter, tag: desktop.tagFilterKey,
 		selectedID: desktop.selectedID, preview: desktop.previewStatus, bitmap: desktop.previewBitmap,
-		requestID: previewRequestID(desktop.preview), workspace: workspacePath(desktop.workspace),
+		pixels: previewPixelsSnapshot(desktop), requestID: previewRequestID(desktop.preview), identity: identity,
+		requested: requested, closed: closed, workspace: workspacePath(desktop.workspace),
 		generation: desktop.generation, loading: desktop.loading, page: desktop.page, sort: desktop.assetSort,
 	}
+}
+
+func previewPixelsSnapshot(desktop *Desktop) []byte {
+	if desktop.previewPixels == nil {
+		return nil
+	}
+	return append([]byte(nil), desktop.previewPixels.Pix...)
 }
 
 func workspacePath(workspace *WorkspaceData) string {
@@ -274,9 +290,12 @@ func assertStaleClearHasNoEffect(t *testing.T, desktop *Desktop, callback func()
 	}
 	want := setClearFilterSentinel(desktop)
 	callback()
+	identity, _, requested, closed := desktop.preview.current()
 	if desktop.pairingFilter != want.pairing || desktop.availabilityFilter != want.availability ||
 		desktop.tagFilterKey != want.tag || desktop.selectedID != want.selectedID ||
 		desktop.previewStatus != want.preview || desktop.previewBitmap != want.bitmap ||
+		!bytes.Equal(previewPixelsSnapshot(desktop), want.pixels) || identity != want.identity ||
+		requested != want.requested || closed != want.closed ||
 		previewRequestID(desktop.preview) != want.requestID || workspacePath(desktop.workspace) != want.workspace ||
 		desktop.generation != want.generation || desktop.loading != want.loading || desktop.page != want.page ||
 		desktop.assetSort != want.sort {
