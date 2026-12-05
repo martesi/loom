@@ -254,7 +254,8 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		writeScreenshot(t, "relationship-explorer-assets", tester.Image())
 	}
 	placedAction := relationshipActionName(fmt.Sprintf("placed.png · %d", placedID))
-	placedBounds, placedFound := tester.Find(fmt.Sprintf("placed.png · %d", placedID))
+	placedButton, placedFound := tester.AccessByRole(ui.RoleButton, placedAction)
+	placedBounds := placedButton.Bounds
 	region, regionFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
 	if !placedFound || !regionFound || !rectContainedBy(region.Bounds, window) || desktop.assetDetailsScroll.MaxY <= 0 {
 		t.Fatalf("duplicate source traversal is missing its Assets scroll owner or target: owner=%#v found=%v target=%#v found=%v scroll=%#v",
@@ -271,7 +272,8 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		tester.Scroll(pointX, pointY, 0, deltaY)
 		tester.Frame()
 		region, regionFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
-		placedBounds, placedFound = tester.Find(fmt.Sprintf("placed.png · %d", placedID))
+		placedButton, placedFound = tester.AccessByRole(ui.RoleButton, placedAction)
+		placedBounds = placedButton.Bounds
 		if !regionFound || !placedFound || !rectContainedBy(region.Bounds, window) {
 			t.Fatalf("duplicate source scroll event %d lost the Assets owner or target: point=(%.1f,%.1f) owner=%#v found=%v target=%#v found=%v scroll=%#v",
 				event+1, pointX, pointY, region, regionFound, placedBounds, placedFound, desktop.assetDetailsScroll)
