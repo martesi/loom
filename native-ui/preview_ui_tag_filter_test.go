@@ -19,7 +19,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the real cached preview session is supported on Linux only")
 	}
-	path, images, names := seedTagFilterRepository(t)
+	path, images, names, _ := seedTagFilterRepository(t)
 	repository, err := repoapp.New(nil).Open(path)
 	if err != nil {
 		t.Fatal(err)

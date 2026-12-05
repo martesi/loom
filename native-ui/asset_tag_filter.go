@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"crypto/sha256"
 	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -61,13 +62,13 @@ func (c *assetTagCursorHeap) Pop() any {
 	return value
 }
 
-// buildAssetTagFilterCatalog merges the per-row name-sorted tag slices from
-// LibraryService. TagsForImages in internal/store/tag.go orders each row by
-// t.name; this merge relies on that contract. It bounds retained choices, but
-// keeps one cursor per asset while counting the loaded snapshot, so temporary
-// catalog-building memory is O(assets), not globally bounded. Select uses each
-// display string as its option identity, so generated labels are unique and
-// map back to the unmodified tag name; "All tags" is reserved.
+// buildAssetTagFilterCatalog merges per-row tag names in Go byte order.
+// SQLite ORDER BY t.name is not a sufficient merge contract: TEXT sorts before
+// BLOB, but both storage classes scan into Go strings. Sort each already-loaded
+// Tags slice in place before merging. Retained choices are bounded, but the
+// merge keeps one cursor per asset, so temporary memory is O(assets), not
+// globally bounded. Select uses each display string as its option identity, so
+// generated labels map to the unmodified tag name; "All tags" is reserved.
 func buildAssetTagFilterCatalog(assets []service.LibraryRow) assetTagFilterCatalog {
 	catalog := assetTagFilterCatalog{
 		labels:      []string{allAssetTagsLabel},
@@ -75,6 +76,7 @@ func buildAssetTagFilterCatalog(assets []service.LibraryRow) assetTagFilterCatal
 	}
 	cursors := make(assetTagCursorHeap, 0, len(assets))
 	for row := range assets {
+		sort.Strings(assets[row].Tags)
 		if len(assets[row].Tags) > 0 {
 			cursors = append(cursors, assetTagCursor{name: assets[row].Tags[0], row: row})
 		}

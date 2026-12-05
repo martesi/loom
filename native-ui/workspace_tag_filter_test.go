@@ -19,7 +19,36 @@ import (
 )
 
 func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
-	path, images, names := seedTagFilterRepository(t)
+	path, images, names, tagIDs := seedTagFilterRepository(t)
+	wantPersistedTagOrder := []persistedTagExpectation{
+		{key: "", storage: "text", name: []byte{}},
+		{key: names["nul"], storage: "text", name: []byte{0x00, 't', 'a', 'g'}},
+		{key: "All tags", storage: "text", name: []byte("All tags")},
+		{key: "Case", storage: "text", name: []byte("Case")},
+		{key: "Shared", storage: "text", name: []byte("Shared")},
+		{key: "case", storage: "text", name: []byte("case")},
+		{key: names["decomposed"], storage: "text", name: []byte("e\u0301")},
+		{key: names["long"], storage: "text", name: []byte(names["long"])},
+		{key: names["same"], storage: "text", name: []byte("same-bytes")},
+		{key: names["composed"], storage: "text", name: []byte("é")},
+		{key: names["accent"], storage: "text", name: []byte("éclair")},
+		{key: names["cjk"], storage: "text", name: []byte("界")},
+		{key: names["textFF"], storage: "text", name: []byte{0xff}},
+		{key: names["invalid"], storage: "text", name: []byte{0xff, 0x80, 'x'}},
+		{key: "blob-one", storage: "blob", name: []byte{0x01}},
+		{key: "blob-same", storage: "blob", name: []byte("same-bytes")},
+	}
+	assertStoredTagOrder(t, path, tagIDs, wantPersistedTagOrder)
+	wantServiceTags := [][]byte{
+		{0x00, 't', 'a', 'g'}, []byte("Case"), []byte("case"), []byte("e\u0301"),
+		[]byte("same-bytes"), []byte("é"), []byte("éclair"), []byte("界"),
+		{0xff}, {0xff, 0x80, 'x'}, {0x01}, []byte("same-bytes"),
+	}
+	loadedRows, err := (&service.LibraryService{}).ListImages(path, service.LibraryQuery{Status: "active"})
+	if err != nil {
+		t.Fatalf("load real active-asset tag rows: %v", err)
+	}
+	assertServiceTagBytes(t, loadedRows, images["tie-b.png"].ID, wantServiceTags)
 	if _, err := repoapp.New(nil).Open(path); err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +67,14 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	}
 	for _, asset := range desktop.workspace.Assets {
 		if !sort.StringsAreSorted(asset.Tags) {
-			t.Fatalf("LibraryService tags for asset %d are not name-sorted: %#v; catalog merge relies on TagsForImages ORDER BY t.name", asset.ID, asset.Tags)
+			t.Fatalf("catalog did not sort loaded tag names for asset %d by Go byte order: %#v", asset.ID, asset.Tags)
 		}
 	}
-	wantCatalogNames := []string{"", "All tags", "Case", "Shared", "case", names["long"], "éclair", "界", names["invalid"]}
+	wantCatalogNames := []string{
+		"", names["nul"], names["blobOne"], "All tags", "Case", "Shared", "case",
+		names["decomposed"], names["long"], names["same"], names["composed"],
+		names["accent"], names["cjk"], names["textFF"], names["invalid"],
+	}
 	if desktop.tagFilterCatalog.totalUnique != len(wantCatalogNames) ||
 		desktop.tagFilterCatalog.totalBytes != tagNameBytes(wantCatalogNames) ||
 		desktop.tagFilterCatalog.omittedUnique != 0 || desktop.tagFilterCatalog.omittedBytes != 0 ||
@@ -63,7 +96,11 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 			break
 		}
 	}
-	wantSameAssetTags := []string{"Case", "case", "éclair", "界", names["invalid"]}
+	wantSameAssetTags := []string{
+		names["nul"], names["blobOne"], "Case", "case", names["decomposed"],
+		"same-bytes", "same-bytes", names["composed"], names["accent"],
+		names["cjk"], names["textFF"], names["invalid"],
+	}
 	if len(sameAssetTags) != len(wantSameAssetTags) {
 		t.Fatalf("synthetic asset tag count = %d, want %d: %#v", len(sameAssetTags), len(wantSameAssetTags), sameAssetTags)
 	}
@@ -124,6 +161,18 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["accent"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["cjk"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["nul"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["blobOne"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["textFF"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["same"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["composed"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["decomposed"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["long"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
@@ -214,26 +263,38 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	}
 }
 
-func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[string]string) {
+func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[string]string, map[string]int64) {
 	t.Helper()
 	path, images := seedChronologicalAssets(t)
 	longName := "long-" + strings.Repeat("界", 100)
 	invalidName := string([]byte{0xff, 0x80, 'x'})
+	textFFName := string([]byte{0xff})
+	nulName := "\x00tag"
+	composedName := "é"
+	decomposedName := "e\u0301"
+	sameBytesName := "same-bytes"
+	blobOneName := string([]byte{0x01})
 	tags := map[string][]string{
-		"All tags":  {"newest.png"},
-		"Case":      {"newest.png", "tie-b.png"},
-		"case":      {"oldest.png", "tie-b.png"},
-		"":          {"tie-a.png"},
-		longName:    {"oldest.png"},
-		invalidName: {"tie-b.png"},
-		"Shared":    {"oldest.png", "tie-a.png"},
-		"éclair":    {"tie-b.png"},
-		"界":         {"tie-b.png"},
+		"All tags":     {"newest.png"},
+		"Case":         {"newest.png", "tie-b.png"},
+		"case":         {"oldest.png", "tie-b.png"},
+		"":             {"tie-a.png"},
+		longName:       {"oldest.png"},
+		invalidName:    {"tie-b.png"},
+		"Shared":       {"oldest.png", "tie-a.png"},
+		"éclair":       {"tie-b.png"},
+		"界":            {"tie-b.png"},
+		textFFName:     {"tie-b.png"},
+		nulName:        {"tie-b.png"},
+		composedName:   {"tie-b.png"},
+		decomposedName: {"tie-b.png"},
+		sameBytesName:  {"tie-b.png"},
 	}
 	repo, err := store.Bootstrap(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	tagIDs := make(map[string]int64, len(tags)+2)
 	for name, filenames := range tags {
 		tagID, err := repo.FindOrCreateTag(name)
 		if err != nil {
@@ -246,6 +307,30 @@ func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[
 				t.Fatalf("attach tag %q to %s: %v", name, filename, err)
 			}
 		}
+		tagIDs[name] = tagID
+	}
+	for _, blob := range []struct {
+		key  string
+		name []byte
+	}{
+		{key: "blob-one", name: []byte{0x01}},
+		{key: "blob-same", name: []byte("same-bytes")},
+	} {
+		result, err := repo.DB.Exec(`INSERT INTO tags (name) VALUES (?)`, blob.name)
+		if err != nil {
+			_ = repo.Close()
+			t.Fatalf("persist BLOB tag %x: %v", blob.name, err)
+		}
+		tagID, err := result.LastInsertId()
+		if err != nil {
+			_ = repo.Close()
+			t.Fatalf("read BLOB tag ID for %x: %v", blob.name, err)
+		}
+		if _, err := repo.AddImageTag(images["tie-b.png"].ID, tagID); err != nil {
+			_ = repo.Close()
+			t.Fatalf("attach BLOB tag %x: %v", blob.name, err)
+		}
+		tagIDs[blob.key] = tagID
 	}
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
@@ -253,7 +338,79 @@ func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[
 	return path, images, map[string]string{
 		"All tags": "All tags", "Case": "Case", "case": "case", "": "", "long": longName,
 		"invalid": invalidName, "Shared": "Shared", "accent": "éclair", "cjk": "界",
+		"textFF": textFFName, "nul": nulName, "composed": composedName, "decomposed": decomposedName,
+		"same": sameBytesName, "blobOne": blobOneName,
+	}, tagIDs
+}
+
+type persistedTagExpectation struct {
+	key     string
+	storage string
+	name    []byte
+}
+
+func assertStoredTagOrder(t *testing.T, path string, tagIDs map[string]int64, want []persistedTagExpectation) {
+	t.Helper()
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatalf("reopen tag fixture: %v", err)
 	}
+	defer repo.Close()
+	var encoding string
+	if err := repo.DB.QueryRow(`PRAGMA encoding`).Scan(&encoding); err != nil {
+		t.Fatalf("read SQLite encoding: %v", err)
+	}
+	if !strings.EqualFold(encoding, "UTF-8") {
+		t.Fatalf("SQLite fixture encoding = %q, want UTF-8", encoding)
+	}
+	rows, err := repo.DB.Query(`SELECT id, typeof(name), CAST(name AS BLOB) FROM tags ORDER BY name`)
+	if err != nil {
+		t.Fatalf("read persisted tag storage classes and bytes: %v", err)
+	}
+	defer rows.Close()
+	seen := 0
+	for i := 0; rows.Next(); i++ {
+		seen++
+		if i >= len(want) {
+			t.Fatalf("SQLite returned extra tag row %d", i)
+		}
+		var id int64
+		var storage string
+		var name []byte
+		if err := rows.Scan(&id, &storage, &name); err != nil {
+			t.Fatalf("scan persisted tag row %d: %v", i, err)
+		}
+		expected := want[i]
+		if expectedID, ok := tagIDs[expected.key]; !ok || id != expectedID || storage != expected.storage || !bytes.Equal(name, expected.name) {
+			t.Fatalf("SQLite ORDER BY row %d = id %d, typeof %q, bytes % x; want id %d, typeof %q, bytes % x",
+				i, id, storage, name, expectedID, expected.storage, expected.name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read persisted tag rows: %v", err)
+	}
+	if seen != len(want) {
+		t.Fatalf("persisted tag row count = %d, want %d", seen, len(want))
+	}
+}
+
+func assertServiceTagBytes(t *testing.T, rows []service.LibraryRow, assetID int64, want [][]byte) {
+	t.Helper()
+	for _, row := range rows {
+		if row.ID != assetID {
+			continue
+		}
+		if len(row.Tags) != len(want) {
+			t.Fatalf("LibraryService tag count for asset %d = %d, want %d: %#v", assetID, len(row.Tags), len(want), row.Tags)
+		}
+		for i, tag := range row.Tags {
+			if !bytes.Equal([]byte(tag), want[i]) {
+				t.Fatalf("LibraryService tag %d for asset %d = % x, want % x", i, assetID, []byte(tag), want[i])
+			}
+		}
+		return
+	}
+	t.Fatalf("LibraryService omitted synthetic asset %d", assetID)
 }
 
 func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, catalog assetTagFilterCatalog, name string) {

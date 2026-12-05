@@ -13,8 +13,8 @@ import (
 )
 
 func TestTagFilterLifecycleResetsOnSuccessAndRetainsFailedSwitch(t *testing.T) {
-	pathA, imagesA, names := seedTagFilterRepository(t)
-	pathB, imagesB, _ := seedTagFilterRepository(t)
+	pathA, imagesA, names, _ := seedTagFilterRepository(t)
+	pathB, imagesB, _, _ := seedTagFilterRepository(t)
 	if imagesA["tie-a.png"].ID != imagesB["tie-a.png"].ID || imagesA["tie-a.png"].FilePath == imagesB["tie-a.png"].FilePath {
 		t.Fatalf("fixture does not provide same-ID distinct-path rows: A=%+v B=%+v", imagesA["tie-a.png"], imagesB["tie-a.png"])
 	}
