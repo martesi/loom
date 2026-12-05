@@ -8,23 +8,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
-	"loom/internal/store"
 )
 
 func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testing.T) {
 	path, images, names, _ := seedTagFilterRepository(t)
-	repository, err := store.Bootstrap(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repository.DB.Exec(`INSERT INTO relationships(source_image_id, derived_image_id) VALUES (?, ?)`,
-		images["oldest.png"].ID, images["tie-a.png"].ID); err != nil {
-		_ = repository.Close()
-		t.Fatal(err)
-	}
-	if err := repository.Close(); err != nil {
-		t.Fatal(err)
-	}
 	for _, name := range []string{"oldest.png", "tie-a.png"} {
 		if err := os.Remove(images[name].FilePath); err != nil {
 			t.Fatal(err)
