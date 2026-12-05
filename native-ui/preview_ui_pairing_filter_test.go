@@ -135,10 +135,7 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 		}
 		return result, err
 	}
-	assetLabel := assetListItemLabel(pairedRow.ID, pairedRow.FileName)
-	if err := tester.Click(assetLabel); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, pairedRow.ID, pairedRow.FileName)
 	select {
 	case <-lookupDone:
 	case <-time.After(3 * time.Second):
@@ -160,10 +157,7 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 	case <-time.After(2 * time.Second):
 		t.Fatal("leaving Assets did not cancel its active preview request")
 	}
-	unpairedLabel := assetListItemLabel(unpairedRow.ID, unpairedRow.FileName)
-	if err := tester.Click(unpairedLabel); err != nil {
-		t.Fatalf("select unpaired row on Canvas: %v; text=%q", err, tester.Texts())
-	}
+	clickCanvasAsset(t, tester, desktop, unpairedRow.ID, unpairedRow.FileName)
 	if desktop.selectedID != unpairedID {
 		t.Fatalf("Canvas selection = %d, want unpaired asset %d", desktop.selectedID, unpairedID)
 	}

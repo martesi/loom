@@ -37,9 +37,7 @@ func TestRelationshipNavigationBackRejectsGatedRealPreviewResult(t *testing.T) {
 		return result, lookupErr
 	}
 	desktop.preview.afterLookup = func(_ previewIdentity, current bool) { lookupDecision <- current }
-	if err := tester.Click(relationshipActionName("derived.png · " + fmt.Sprint(derivedID))); err != nil {
-		t.Fatalf("navigate through mounted real relationship: %v; texts=%q", err, tester.Texts())
-	}
+	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
 	if desktop.selectedID != derivedID {
 		t.Fatalf("relationship navigation selected %d, want %d", desktop.selectedID, derivedID)
 	}
@@ -113,9 +111,7 @@ func TestRelationshipPreviewCloseRejectsGatedRealPreviewResult(t *testing.T) {
 		return result, lookupErr
 	}
 	desktop.preview.afterLookup = func(_ previewIdentity, current bool) { lookupDecision <- current }
-	if err := tester.Click(relationshipActionName("derived.png · " + fmt.Sprint(derivedID))); err != nil {
-		t.Fatalf("navigate through mounted real relationship: %v; texts=%q", err, tester.Texts())
-	}
+	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
 	select {
 	case outcome := <-lookupFinished:
 		if outcome.err != nil || outcome.result.Outcome != service.PreviewReady || outcome.result.Image == nil {

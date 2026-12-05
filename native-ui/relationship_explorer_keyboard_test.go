@@ -13,14 +13,15 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click(assetListItemLabel(rootID, "root.png")); err != nil {
-		t.Fatalf("select placed root on Canvas: %v; texts=%q", err, tester.Texts())
-	}
+	requireDesktopPage(t, desktop, canvasPage)
+	clickCanvasAsset(t, tester, desktop, rootID, "root.png")
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatalf("open Assets details: %v; texts=%q", err, tester.Texts())
 	}
+	requireDesktopPage(t, desktop, assetsPage)
 	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
 	deepAction := relationshipActionName(deepLabel)
+	requirePageButton(t, tester, desktop, assetsPage, deepAction)
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
 	window := ui.Rect{W: windowWidth, H: windowHeight}
 	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || !rectContainedBy(region.Bounds, window) ||

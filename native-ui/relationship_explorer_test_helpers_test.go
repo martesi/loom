@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,8 +24,8 @@ func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
 	// PRAGMA data_version on this dedicated observer connection detects commits
 	// made by other connections after its baseline. It does not detect filesystem
 	// changes or writes made before the observer was opened.
-	uri := readOnlySQLiteFileURI(path)
-	db, err := sql.Open("sqlite", uri)
+	dsn := readOnlySQLiteFileURI(path)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,11 +40,12 @@ func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
 		_ = db.Close()
 	})
 	observer := readOnlyDataVersion{conn: conn}
+	assertSQLiteMainDatabase(t, conn, path, dsn)
 	observer.dataVersion(t)
 	return observer
 }
 
-func readOnlySQLiteFileURI(path string) string {
+func sqliteFileURI(path, mode string) string {
 	switch {
 	case len(path) >= 3 && isWindowsDriveLetter(path[0]) && path[1] == ':' && (path[2] == '/' || path[2] == '\\'):
 		// A Windows drive letter is a file URI path segment, not an authority.
@@ -61,7 +63,44 @@ func readOnlySQLiteFileURI(path string) string {
 	if strings.HasPrefix(path, "/") {
 		prefix += "//"
 	}
-	return prefix + (&url.URL{Path: path}).EscapedPath() + "?mode=ro"
+	return prefix + (&url.URL{Path: path}).EscapedPath() + "?mode=" + mode
+}
+
+func readOnlySQLiteFileURI(path string) string {
+	return sqliteFileURI(path, "ro")
+}
+
+func assertSQLiteMainDatabase(t *testing.T, conn *sql.Conn, intendedPath, dsn string) {
+	t.Helper()
+	rows, err := conn.QueryContext(context.Background(), "PRAGMA database_list")
+	if err != nil {
+		t.Fatalf("PRAGMA database_list failed: intended=%q dsn=%q: %v", intendedPath, dsn, err)
+	}
+	defer rows.Close()
+	var mainPath string
+	for rows.Next() {
+		var sequence int
+		var name, file string
+		if err := rows.Scan(&sequence, &name, &file); err != nil {
+			t.Fatalf("scan PRAGMA database_list: intended=%q dsn=%q: %v", intendedPath, dsn, err)
+		}
+		if name == "main" {
+			mainPath = file
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read PRAGMA database_list: intended=%q dsn=%q returned-main=%q: %v", intendedPath, dsn, mainPath, err)
+	}
+	if mainPath == "" {
+		t.Fatalf("SQLite main database has no filesystem path: intended=%q dsn=%q returned-main=%q", intendedPath, dsn, mainPath)
+	}
+	wantInfo, wantErr := os.Stat(intendedPath)
+	gotInfo, gotErr := os.Stat(mainPath)
+	if wantErr != nil || gotErr != nil || !os.SameFile(wantInfo, gotInfo) {
+		t.Fatalf("SQLite connection opened a different file: intended=%q (stat err=%v), dsn=%q, PRAGMA database_list main=%q (stat err=%v), same-file=%v",
+			intendedPath, wantErr, dsn, mainPath, gotErr, wantErr == nil && gotErr == nil && os.SameFile(wantInfo, gotInfo))
+	}
 }
 
 func isWindowsDriveLetter(b byte) bool {
@@ -132,18 +171,28 @@ func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *tes
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writer, err := sql.Open("sqlite", path)
+	writerDSN := sqliteFileURI(path, "rwc")
+	writerDB, err := sql.Open("sqlite", writerDSN)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writer.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = writer.Close() })
-	if _, err := writer.Exec(`CREATE TABLE observer_check (value TEXT NOT NULL)`); err != nil {
+	writerDB.SetMaxOpenConns(1)
+	writer, err := writerDB.Conn(context.Background())
+	if err != nil {
+		_ = writerDB.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = writer.Close()
+		_ = writerDB.Close()
+	})
+	if _, err := writer.ExecContext(context.Background(), `CREATE TABLE observer_check (value TEXT NOT NULL)`); err != nil {
 		t.Fatalf("create existing observer database: %v", err)
 	}
-	if _, err := writer.Exec(`INSERT INTO observer_check(value) VALUES ('existing sentinel')`); err != nil {
+	if _, err := writer.ExecContext(context.Background(), `INSERT INTO observer_check(value) VALUES ('existing sentinel')`); err != nil {
 		t.Fatalf("write existing database sentinel: %v", err)
 	}
+	assertSQLiteMainDatabase(t, writer, path, writerDSN)
 
 	observer := openReadOnlyDataVersion(t, path)
 	baseline := observer.dataVersion(t)
@@ -154,31 +203,33 @@ func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *tes
 	if _, err := observer.conn.ExecContext(context.Background(), `INSERT INTO observer_check(value) VALUES ('observer write')`); err == nil {
 		t.Fatal("read-only observer accepted a write")
 	}
-	if _, err := writer.Exec(`INSERT INTO observer_check(value) VALUES ('writer commit')`); err != nil {
+	if _, err := writer.ExecContext(context.Background(), `INSERT INTO observer_check(value) VALUES ('writer commit')`); err != nil {
 		t.Fatalf("commit through independent writable connection: %v", err)
 	}
+	assertSQLiteMainDatabase(t, writer, path, writerDSN)
 	if got := observer.dataVersion(t); got == baseline {
 		t.Fatalf("read-only observer did not detect the external commit: data_version stayed %d", got)
 	}
 	var rows int
-	if err := writer.QueryRow(`SELECT count(*) FROM observer_check`).Scan(&rows); err != nil || rows != 2 {
+	if err := writer.QueryRowContext(context.Background(), `SELECT count(*) FROM observer_check`).Scan(&rows); err != nil || rows != 2 {
 		t.Fatalf("observer write changed the database: rows=%d err=%v, want the sentinel and writer's committed row", rows, err)
 	}
 }
 
 func TestReadOnlySQLiteObserverDoesNotCreateMissingDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db.sqlite")
-	db, err := sql.Open("sqlite", readOnlySQLiteFileURI(path))
+	dsn := readOnlySQLiteFileURI(path)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	var version int64
 	if err := db.QueryRow(`PRAGMA data_version`).Scan(&version); err == nil {
-		t.Fatal("read-only observer opened a missing database")
+		t.Fatalf("read-only observer opened missing file: intended=%q dsn=%q", path, dsn)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("read-only observer created a missing database: stat err=%v", err)
+		t.Fatalf("read-only observer created a missing database: intended=%q dsn=%q stat err=%v", path, dsn, err)
 	}
 }
 
@@ -210,13 +261,83 @@ func rectOutside(rect, owner ui.Rect) bool {
 	return !rectIntersects(rect, owner)
 }
 
-func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, actionName, regionName string, ownerScroll, otherScroll *ui.ScrollState, window ui.Rect) {
+func workspacePageButtonName(desktop *Desktop, want workspacePage, name string) (string, error) {
+	if desktop == nil {
+		return "", fmt.Errorf("workspace is not mounted; expected page %v for button %q", want, name)
+	}
+	if desktop.page != want {
+		return "", fmt.Errorf("workspace page = %v, want %v for button %q", desktop.page, want, name)
+	}
+	return name, nil
+}
+
+func requireDesktopPage(t *testing.T, desktop *Desktop, want workspacePage) {
 	t.Helper()
-	button, buttonFound := tester.AccessByRole(ui.RoleButton, actionName)
+	if _, err := workspacePageButtonName(desktop, want, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func requirePageButton(t *testing.T, tester *ui.Tester, desktop *Desktop, page workspacePage, name string) ui.AccessInfo {
+	t.Helper()
+	name, err := workspacePageButtonName(desktop, page, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	button, found := tester.AccessByRole(ui.RoleButton, name)
+	if !found {
+		t.Fatalf("expected exact button %q on workspace page %v; accessibility=%#v", name, page, tester.AccessAll())
+	}
+	return button
+}
+
+func clickAssetListItem(t *testing.T, tester *ui.Tester, desktop *Desktop, id int64, fileName string) {
+	t.Helper()
+	name := assetListItemLabel(id, fileName)
+	requirePageButton(t, tester, desktop, assetsPage, name)
+	if err := tester.Click(name); err != nil {
+		t.Fatalf("click Assets-list item %q: %v", name, err)
+	}
+}
+
+func canvasAssetLabel(id int64, fileName string) string {
+	return fmt.Sprintf("%s · %d", fileName, id)
+}
+
+func clickCanvasAsset(t *testing.T, tester *ui.Tester, desktop *Desktop, id int64, fileName string) {
+	t.Helper()
+	name := canvasAssetLabel(id, fileName)
+	requirePageButton(t, tester, desktop, canvasPage, name)
+	if err := tester.Click(name); err != nil {
+		t.Fatalf("click Canvas asset %q: %v", name, err)
+	}
+}
+
+func clickRelationshipAction(t *testing.T, tester *ui.Tester, desktop *Desktop, page workspacePage, endpoint string) {
+	t.Helper()
+	name := relationshipActionName(endpoint)
+	requirePageButton(t, tester, desktop, page, name)
+	if err := tester.Click(name); err != nil {
+		t.Fatalf("click relationship action %q: %v", name, err)
+	}
+}
+
+func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, desktop *Desktop, actionName, regionName string, ownerScroll, otherScroll *ui.ScrollState, window ui.Rect) {
+	t.Helper()
+	page := assetsPage
+	if regionName == "Canvas relationships" {
+		page = canvasPage
+	} else if regionName != "Asset details" {
+		t.Fatalf("unsupported relationship scroll region %q", regionName)
+	}
+	if !strings.HasPrefix(actionName, "Go to related asset: ") {
+		t.Fatalf("relationship selector does not use the relationship-action contract: %q", actionName)
+	}
+	button := requirePageButton(t, tester, desktop, page, actionName)
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, regionName)
-	if !buttonFound || !regionFound || !rectContainedBy(region.Bounds, window) {
-		t.Fatalf("relationship action or scroll owner is missing: action=%q button=%#v found=%v owner=%#v found=%v window=%#v",
-			actionName, button, buttonFound, region, regionFound, window)
+	if !regionFound || !rectContainedBy(region.Bounds, window) {
+		t.Fatalf("relationship action %q was found as %#v, but its scroll owner is missing or outside the window: owner=%#v found=%v window=%#v",
+			actionName, button, region, regionFound, window)
 	}
 	if (button.Bounds.W <= 0 || button.Bounds.H <= 0) && !rectOutside(button.Bounds, region.Bounds) {
 		t.Fatalf("clipped relationship action anchor starts inside its owner: action=%q button=%#v owner=%#v",
@@ -259,15 +380,25 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, acti
 	}
 }
 
-func clickVisibleWorkspaceTarget(t *testing.T, tester *ui.Tester, targetName string, window ui.Rect) {
+func clickVisibleWorkspaceTarget(t *testing.T, tester *ui.Tester, desktop *Desktop, page workspacePage, targetName string, window ui.Rect) {
 	t.Helper()
-	button, found := tester.AccessByRole(ui.RoleButton, targetName)
-	if !found || !rectContainedBy(button.Bounds, window) {
+	button := requirePageButton(t, tester, desktop, page, targetName)
+	if !rectContainedBy(button.Bounds, window) {
 		t.Fatalf("workspace button is not visible in the physical window: target=%q button=%#v found=%v window=%#v",
-			targetName, button, found, window)
+			targetName, button, true, window)
 	}
 	if err := tester.Click(targetName); err != nil {
 		t.Fatalf("hit-tested workspace target %q: %v", targetName, err)
+	}
+}
+
+func TestWorkspacePageButtonNameRejectsWrongPageBeforeInput(t *testing.T) {
+	desktop := &Desktop{page: canvasPage}
+	if name, err := workspacePageButtonName(desktop, assetsPage, assetListItemLabel(7, "portrait.png")); err == nil || name != "" {
+		t.Fatalf("Assets selector was accepted on the Canvas page: name=%q err=%v", name, err)
+	}
+	if name, err := workspacePageButtonName(desktop, canvasPage, canvasAssetLabel(7, "portrait.png")); err != nil || name != "portrait.png · 7" {
+		t.Fatalf("Canvas selector rejected on the Canvas page: name=%q err=%v", name, err)
 	}
 }
 

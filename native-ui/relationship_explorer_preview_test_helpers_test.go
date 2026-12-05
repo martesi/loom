@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -78,8 +77,6 @@ func newRelationshipPreviewJourney(t *testing.T) (*Desktop, *queuedDispatcher, *
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("source.png · " + fmt.Sprint(source.ID)); err != nil {
-		t.Fatalf("select real source asset: %v; texts=%q", err, tester.Texts())
-	}
+	clickCanvasAsset(t, tester, desktop, source.ID, "source.png")
 	return desktop, dispatcher, tester, repoPath, source.ID, derived.ID
 }

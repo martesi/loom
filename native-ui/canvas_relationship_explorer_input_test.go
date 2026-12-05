@@ -13,11 +13,11 @@ func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testi
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click(fmt.Sprintf("root.png · %d", rootID)); err != nil {
-		t.Fatalf("select root through mounted Canvas: %v; texts=%q", err, tester.Texts())
-	}
+	requireDesktopPage(t, desktop, canvasPage)
+	clickCanvasAsset(t, tester, desktop, rootID, "root.png")
 	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
 	deepAction := relationshipActionName(deepLabel)
+	requirePageButton(t, tester, desktop, canvasPage, deepAction)
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
 	window := ui.Rect{W: windowWidth, H: windowHeight}
 	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || !rectContainedBy(region.Bounds, window) ||
@@ -77,11 +77,11 @@ func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *test
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click(fmt.Sprintf("root.png · %d", rootID)); err != nil {
-		t.Fatalf("select root through mounted Canvas: %v; texts=%q", err, tester.Texts())
-	}
+	requireDesktopPage(t, desktop, canvasPage)
+	clickCanvasAsset(t, tester, desktop, rootID, "root.png")
 	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
 	deepAction := relationshipActionName(deepLabel)
+	requirePageButton(t, tester, desktop, canvasPage, deepAction)
 	firstAction := relationshipActionName(fmt.Sprintf("target-00.png · %d", ids["target-00.png"]))
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
 	window := ui.Rect{W: windowWidth, H: windowHeight}

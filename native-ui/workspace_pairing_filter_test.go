@@ -84,6 +84,7 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 shown of 3 active") {
 		t.Fatalf("paired state/count = %v", desktop.pairingFilter)
 	}
+	requireDesktopPage(t, desktop, assetsPage)
 	for _, row := range desktop.workspace.Assets[:2] {
 		label := assetListItemLabel(row.ID, row.FileName)
 		if _, found := tester.AccessByRole(ui.RoleButton, label); !found {

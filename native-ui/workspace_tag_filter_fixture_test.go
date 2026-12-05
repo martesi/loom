@@ -270,6 +270,7 @@ func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name strin
 
 func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ...int64) {
 	t.Helper()
+	requireDesktopPage(t, desktop, assetsPage)
 	if desktop.workspace == nil {
 		t.Fatal("tag row assertion requires a mounted workspace")
 	}

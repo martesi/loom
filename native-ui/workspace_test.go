@@ -93,9 +93,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if !tester.HasText("Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days.") {
 		t.Fatalf("missing workspace side-effect disclosure: %q", tester.Texts())
 	}
-	if err := tester.Click("portrait.png · " + fmt.Sprint(placedID)); err != nil {
-		t.Fatalf("select prompt-backed asset: %v", err)
-	}
+	clickAssetListItem(t, tester, desktop, placedID, "portrait.png")
 	if !tester.HasText("portrait.png") || !tester.HasText("unplaced.png") || !tester.HasText("synthetic prompt") {
 		t.Fatalf("asset data missing from workspace: %q", tester.Texts())
 	}
@@ -114,9 +112,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if got := imageIDLabel(t, desktop.workspace, "unplaced.png"); got != fmt.Sprint(unplacedID) {
 		t.Fatalf("unplaced fixture id = %s, want %d", got, unplacedID)
 	}
-	if err := tester.Click("unplaced.png · " + fmt.Sprint(unplacedID)); err != nil {
-		t.Fatalf("select unplaced asset: %v", err)
-	}
+	clickAssetListItem(t, tester, desktop, unplacedID, "unplaced.png")
 	if !tester.HasText("Placement is unavailable in this native preview.") {
 		t.Fatalf("missing placement limit: %q", tester.Texts())
 	}

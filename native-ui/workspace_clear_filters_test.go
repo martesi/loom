@@ -164,9 +164,7 @@ func TestClearAssetFiltersKeepsVisibleSelectionAndCachedPreview(t *testing.T) {
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	asset := images["tie-a.png"]
-	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	selectedID := desktop.selectedID
 	requestID := previewRequestID(desktop.preview)

@@ -74,10 +74,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	}
 
 	tieA := images["tie-a.png"]
-	tieALabel := assetListItemLabel(tieA.ID, filepath.Base(tieA.FilePath))
-	if err := tester.Click(tieALabel); err != nil {
-		t.Fatalf("select asset with seeded cached preview: %v", err)
-	}
+	clickAssetListItem(t, tester, desktop, tieA.ID, filepath.Base(tieA.FilePath))
 	previewKind := previewViewReady
 	if runtime.GOOS != "linux" {
 		previewKind = previewViewUnsupported

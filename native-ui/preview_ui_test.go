@@ -30,9 +30,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 		outcome := outcomes[min(index, len(outcomes)-1)]
 		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: outcome}, errors.New("synthetic preview diagnostic")
 	}
-	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewBusy)
 	if !tester.HasText("The cached preview is busy. Switch assets and return here to retry.") {
 		t.Fatalf("busy message missing: %q", tester.Texts())
@@ -74,9 +72,7 @@ func TestDesktopPreviewUnsupportedDoesNotOpenSession(t *testing.T) {
 		opened.Add(1)
 		return nil, errors.New("unexpected session open")
 	}
-	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
 	if opened.Load() != 0 || !tester.HasText("Cached previews are unavailable on this platform.") {
 		t.Fatalf("unsupported preview: opens=%d texts=%q", opened.Load(), tester.Texts())
@@ -164,18 +160,12 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 		}
 		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewMiss}, os.ErrNotExist
 	}
-	if err := tester.Click("one.png · 101"); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, 101, "one.png")
 	if got := awaitPreviewStart(t, started); got != 101 {
 		t.Fatalf("first request image = %d", got)
 	}
-	if err := tester.Click("two.png · 202"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("three.png · 303"); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, 202, "two.png")
+	clickAssetListItem(t, tester, desktop, 303, "three.png")
 	if queued := len(dispatcher.updates); queued != 0 {
 		t.Fatalf("callback queued before delayed lookup completed: %d", queued)
 	}
@@ -187,9 +177,7 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 	if queued := len(dispatcher.updates); queued != 1 {
 		t.Fatalf("pending callback count = %d, want one", queued)
 	}
-	if err := tester.Click("two.png · 202"); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, 202, "two.png")
 	if calls.Load() != 2 || len(dispatcher.updates) != 1 {
 		t.Fatalf("work advanced past pending callback: calls=%d queued=%d", calls.Load(), len(dispatcher.updates))
 	}
@@ -257,9 +245,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed, CleanupFailed: true}, closeCleanupErr
 		}
 	}
-	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	if got := awaitPreviewCall(t, started); got != 1 {
 		t.Fatalf("first preview call = %d", got)
 	}
@@ -287,9 +273,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 		t.Fatalf("second workspace not loaded: %#v", desktop.workspace)
 	}
 	secondAsset := desktop.workspace.Assets[0]
-	if err := tester.Click(assetListItemLabel(secondAsset.ID, secondAsset.FileName)); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, secondAsset.ID, secondAsset.FileName)
 	releaseOld()
 	if got := awaitPreviewCall(t, started); got != 2 {
 		t.Fatalf("second-repository preview call = %d", got)

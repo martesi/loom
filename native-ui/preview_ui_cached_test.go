@@ -30,10 +30,7 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	if _, err := os.Stat(cachePath); err != nil {
 		t.Fatalf("preseeded cache missing: %v", err)
 	}
-	assetLabel := assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))
-	if err := tester.Click(assetLabel); err != nil {
-		t.Fatalf("select asset %q from %q: %v", assetLabel, tester.Texts(), err)
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	if runtime.GOOS != "linux" {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
 		if !tester.HasText("Cached previews are unavailable on this platform.") {
@@ -81,9 +78,7 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 	if _, err := os.Stat(cachePath); err != nil {
 		t.Fatalf("preseeded video WebP missing: %v", err)
 	}
-	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
-		t.Fatalf("select video asset: %v; texts=%q", err, tester.Texts())
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	if runtime.GOOS != "linux" {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
 		if !tester.HasText("Cached previews are unavailable on this platform.") {
@@ -123,9 +118,7 @@ func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	want, message := previewViewMiss, "No cached preview is available. This view does not generate previews."
 	if runtime.GOOS != "linux" {
 		want, message = previewViewUnsupported, "Cached previews are unavailable on this platform."

@@ -67,9 +67,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	}
 
 	tieA := images["tie-a.png"]
-	if err := tester.Click(assetListItemLabel(tieA.ID, filepath.Base(tieA.FilePath))); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, tieA.ID, filepath.Base(tieA.FilePath))
 	var cachedResult service.PreviewResult
 	select {
 	case cachedResult = <-firstResult:
@@ -108,9 +106,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	// publish over the next valid selection.
 	releaseFirstLookup()
 	newest := images["newest.png"]
-	if err := tester.Click(assetListItemLabel(newest.ID, filepath.Base(newest.FilePath))); err != nil {
-		t.Fatalf("select the matching row after filtering: %v; text=%q", err, tester.Texts())
-	}
+	clickAssetListItem(t, tester, desktop, newest.ID, filepath.Base(newest.FilePath))
 	identity, _, requested, closed := desktop.preview.current()
 	if desktop.selectedID != newest.ID || identity.imageID != newest.ID || !requested || closed {
 		t.Fatalf("row click did not select and request preview for intended asset: selected=%d request=%+v requested=%t closed=%t",

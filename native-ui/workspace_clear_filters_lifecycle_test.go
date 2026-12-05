@@ -204,9 +204,7 @@ func prepareClearLifecycleSelection(
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	asset := images["tie-a.png"]
-	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
-		t.Fatal(err)
-	}
+	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	if desktop.selectedID != asset.ID || desktop.previewBitmap == nil {
 		t.Fatalf("fixture did not establish a selected cached preview: selected=%d asset=%d bitmap=%v",
