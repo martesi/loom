@@ -42,7 +42,7 @@ func TestCommandPalettePastePreservesOverLimitAndRecovers(t *testing.T) {
 	var ran string
 	actions := []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Actions: actions}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
 	}, 900, 700)
 	tester.SetClipboard(oversized)
 	tester.Command("paste")
@@ -70,8 +70,9 @@ func TestCommandPaletteCompositionDefersKeyboardActions(t *testing.T) {
 	var ran string
 	var dismissed int
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
-			Run: func(action CommandAction) { ran = action.ID }, Dismiss: func() { dismissed++ },
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
+			CurrentOwnerGeneration: func() uint64 { return 1 },
+			Run:                    func(action CommandAction) { ran = action.ID }, Dismiss: func() { dismissed++ },
 		})
 	}, 900, 700)
 	tester.Compose("open canvas", len([]rune("open canvas")))
@@ -120,12 +121,13 @@ func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T
 		Open: true, Query: "@portrait", AssetRepositoryID: "repo-a", AssetRequestID: "request-portrait",
 	}
 	data := CommandPaletteData{
+		OwnerGeneration:   1,
 		Assets:            []PaletteAsset{{ID: "portrait", FileName: "portrait.png", FilePath: "images/portrait.png"}},
 		AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
 	}
 	selected := false
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, data, CommandPaletteActions{ChooseAsset: func(PaletteAsset) { selected = true }})
+		CommandPalette(c, state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
 	}, 900, 700)
 	tester.Key(0, ui.KeyDown)
 	state.Query = "@" + strings.Repeat("x", commandPaletteMaxInputUTF16)
@@ -309,11 +311,11 @@ func TestPaletteAssetReadinessPreventsCandidateScanning(t *testing.T) {
 
 func TestPaletteOversizedQueryPrecedesProviderErrorsAndStaleChoices(t *testing.T) {
 	state := CommandPaletteState{
-		Query: "@" + strings.Repeat("x", commandPaletteMaxInputUTF16),
+		Query:             "@" + strings.Repeat("x", commandPaletteMaxInputUTF16),
 		AssetRepositoryID: "repo", AssetRequestID: "new-request",
 	}
 	snapshot := preparePaletteSnapshot(&state, CommandPaletteData{
-		Assets: []PaletteAsset{{ID: "stale", FileName: "stale.png"}},
+		Assets:            []PaletteAsset{{ID: "stale", FileName: "stale.png"}},
 		AssetRepositoryID: "repo", AssetRequestID: "old-request", AssetQuery: "old",
 		AssetsError: strings.Repeat("error", commandPaletteMaxFieldRunes),
 	})
@@ -365,7 +367,7 @@ func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
 		tester := ui.NewTester(func(c *ui.Context) {
 			CommandPalette(c, state, CommandPaletteData{
 				Assets: []PaletteAsset{{FileName: "portrait.png"}}, AssetRepositoryID: "repo",
-					AssetQuery: "portrait", AssetRequestID: "request",
+				AssetQuery: "portrait", AssetRequestID: "request",
 			}, CommandPaletteActions{})
 		}, 900, 700)
 		if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok ||
@@ -403,6 +405,25 @@ func TestShortcutPaletteIneligibleEmptyIDsDoNotReportIdentity(t *testing.T) {
 		if tester.HasText(paletteInvalidIdentityNotice) || tester.HasText(paletteCoverageNotice) || tester.HasText("Open Canvas") {
 			t.Fatalf("ineligible empty-ID action produced a warning or result: %q", tester.Texts())
 		}
+	}
+}
+
+func TestPaletteDuplicateIDsAreOmittedAndReported(t *testing.T) {
+	commandReport := paletteRenderReport{}
+	commands := paletteResultsWithBudget([]CommandAction{
+		{ID: "same", Label: "Open Canvas", Enabled: true},
+		{ID: "same", Label: "Open Camera", Enabled: true},
+	}, nil, "open", false, &commandReport)
+	if len(commands) != 0 || !commandReport.InvalidIdentity {
+		t.Fatalf("duplicate command identities were emitted: results=%#v report=%#v", commands, commandReport)
+	}
+	assetReport := paletteRenderReport{}
+	assets := boundedPaletteAssets([]PaletteAsset{
+		{ID: "same", FileName: "first.png"},
+		{ID: "same", FileName: "second.png"},
+	}, &assetReport)
+	if len(assets) != 0 || !assetReport.InvalidIdentity {
+		t.Fatalf("duplicate asset identities were emitted: results=%#v report=%#v", assets, assetReport)
 	}
 }
 

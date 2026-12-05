@@ -142,6 +142,12 @@ func boundedPaletteAssets(assets []PaletteAsset, report *paletteRenderReport) []
 		report.CoverageIncomplete = true
 	}
 	assets = assets[:min(len(assets), commandPaletteMaxResults)]
+	counts := make(map[string]int, len(assets))
+	for _, asset := range assets {
+		if asset.ID != "" && paletteFieldWithinLimit(asset.ID) {
+			counts[asset.ID]++
+		}
+	}
 	bounded := make([]paletteAssetResult, 0, len(assets))
 	for index, asset := range assets {
 		report.AssetCandidates++
@@ -150,6 +156,10 @@ func boundedPaletteAssets(assets []PaletteAsset, report *paletteRenderReport) []
 			continue
 		}
 		if !paletteFieldWithinLimit(asset.ID) {
+			report.InvalidIdentity = true
+			continue
+		}
+		if counts[asset.ID] > 1 {
 			report.InvalidIdentity = true
 			continue
 		}

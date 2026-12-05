@@ -16,8 +16,8 @@ const commandPaletteMaxSearchTerms = 16
 const commandPaletteMaxTags = 16
 
 type paletteRenderReport struct {
-	CoverageIncomplete   bool
-	DetailsTruncated     bool
+	CoverageIncomplete  bool
+	DetailsTruncated    bool
 	DiagnosticTruncated bool
 	InvalidIdentity     bool
 	CommandCandidates   int
@@ -36,14 +36,14 @@ type paletteActionDisplay struct {
 }
 
 type paletteResult struct {
-	actionIndex  int
-	id           string
-	enabled      bool
-	display      paletteActionDisplay
-	recent       bool
-	score        int
-	sortKey      string
-	sortClipped  bool
+	actionIndex int
+	id          string
+	enabled     bool
+	display     paletteActionDisplay
+	recent      bool
+	score       int
+	sortKey     string
+	sortClipped bool
 }
 
 type paletteGroup struct {
@@ -73,28 +73,31 @@ const (
 )
 
 type paletteSnapshot struct {
-	query               string
-	assetMode           bool
-	queryTooLong        bool
-	assetState          paletteAssetState
-	commands            []paletteResult
-	commandGroups       []paletteGroup
-	assets              []paletteAssetResult
-	commandError        string
-	assetError          string
-	noMatchText         string
-	resultCount         int
-	report              paletteRenderReport
+	query         string
+	assetMode     bool
+	queryTooLong  bool
+	assetState    paletteAssetState
+	commands      []paletteResult
+	commandGroups []paletteGroup
+	assets        []paletteAssetResult
+	commandError  string
+	assetError    string
+	noMatchText   string
+	resultCount   int
+	report        paletteRenderReport
 }
 
-func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult, highlighted *bool) {
+func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult, highlighted *bool, ownerCurrent bool, emitted *[]paletteEmittedOption) {
 	theme := c.Theme()
-	item := combobox.Item(commandOptionID(result.id)).FillWidth().Padding(9, 10).Label(result.display.Label)
+	id := commandOptionID(result.id)
+	item := combobox.Item(id)
+	*emitted = append(*emitted, paletteEmittedOption{ID: id, Enabled: result.enabled && ownerCurrent})
+	item.FillWidth().Padding(9, 10).Label(result.display.Label)
 	if item.Highlighted() {
 		*highlighted = true
 		item.Background(theme.Selection)
 	}
-	item.Disabled(!result.enabled).Children(func() {
+	item.Disabled(!result.enabled || !ownerCurrent).Children(func() {
 		ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -127,6 +130,7 @@ func dismissCommandPalette(state *CommandPaletteState, actions CommandPaletteAct
 	state.Query = ""
 	state.optionsOpened = false
 	state.inputFocused = false
+	state.emission = paletteEmission{}
 	if actions.Dismiss != nil {
 		actions.Dismiss()
 	}
@@ -137,6 +141,19 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 	results := make([]paletteResult, 0, min(len(actions), commandPaletteMaxResults))
 	if len(actions) > commandPaletteMaxResults {
 		report.CoverageIncomplete = true
+	}
+	actions = actions[:min(len(actions), commandPaletteMaxResults)]
+	seenIDs := make(map[string]struct{}, len(actions))
+	duplicateIDs := make(map[string]struct{})
+	for _, action := range actions {
+		if action.ID == "" || !paletteFieldWithinLimit(action.ID) {
+			continue
+		}
+		if _, exists := seenIDs[action.ID]; exists {
+			duplicateIDs[action.ID] = struct{}{}
+		} else {
+			seenIDs[action.ID] = struct{}{}
+		}
 	}
 	var recentOrder map[string]int
 	if needle == "" && !shortcutsOnly {
@@ -159,7 +176,7 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 			}
 		}
 	}
-	for actionIndex, action := range actions[:min(len(actions), commandPaletteMaxResults)] {
+	for actionIndex, action := range actions {
 		report.CommandCandidates++
 		if action.Label == "" {
 			continue
@@ -182,6 +199,12 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 		}
 		validID := action.ID != "" && paletteFieldWithinLimit(action.ID)
 		if !validID {
+			if match || matchReport.CoverageIncomplete {
+				report.InvalidIdentity = true
+			}
+			continue
+		}
+		if _, duplicate := duplicateIDs[action.ID]; duplicate {
 			if match || matchReport.CoverageIncomplete {
 				report.InvalidIdentity = true
 			}
