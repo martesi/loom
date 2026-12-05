@@ -375,7 +375,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 					}
 				})
 			})
-			popupEmitted = popup != nil
+			popupEmitted = popup.Valid()
 
 			if snapshot.commandError != "" {
 				ui.Text(c, snapshot.commandError).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
