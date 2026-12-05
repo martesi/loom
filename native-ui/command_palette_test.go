@@ -434,3 +434,27 @@ func TestCommandPaletteErrorRetryAndDisabledAction(t *testing.T) {
 		t.Fatalf("runs=%d open=%t, want no run and palette still open", runs, state.Open)
 	}
 }
+
+func TestCommandPaletteStandaloneCommandRetryWithoutOwnerGeneration(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	retries := 0
+	errorText := "Could not load commands."
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{Error: errorText}, CommandPaletteActions{
+			Retry: func() { retries++; errorText = "" },
+		})
+	}, 800, 600)
+	if !tester.HasText("Could not load commands.") {
+		t.Fatalf("error state missing: %q", tester.Texts())
+	}
+	tester.Key(0, ui.KeyTab)
+	tester.Frame()
+	if !tester.Focused("Retry commands") {
+		t.Fatal("Tab did not focus the command retry control")
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if retries != 1 || tester.HasText("Could not load commands.") {
+		t.Fatalf("standalone retry=%d error visible=%t; want one retry and cleared error", retries, tester.HasText("Could not load commands."))
+	}
+}
