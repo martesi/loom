@@ -200,7 +200,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	pageBeforeOutsideClick := desktop.page
 	repositoryBeforeOutsideClick := desktop.workspace.Repository.Path
 	previewIDBeforeOutsideClick := previewRequestID(desktop.preview)
-	previewKindBeforeOutsideClick := desktop.previewStatus.Kind
+	previewStatusBeforeOutsideClick := desktop.previewStatus
 	if tester.WebViewAt(neutralX, neutralY) != nil {
 		t.Fatalf("neutral button center (%g,%g) is covered by a web view", neutralX, neutralY)
 	}
@@ -217,11 +217,11 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		desktop.selectedID != selectionBeforeOutsideClick || desktop.pairingFilter != pairingBeforeOutsideClick ||
 		desktop.assetSort != sortBeforeOutsideClick || desktop.page != pageBeforeOutsideClick ||
 		repositoryAfterOutsideClick != repositoryBeforeOutsideClick ||
-		previewRequestID(desktop.preview) != previewIDBeforeOutsideClick || desktop.previewStatus.Kind != previewKindBeforeOutsideClick {
-		t.Fatalf("outside press did not only dismiss modal popup: control=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%v",
+		previewRequestID(desktop.preview) != previewIDBeforeOutsideClick || desktop.previewStatus != previewStatusBeforeOutsideClick {
+		t.Fatalf("outside press did not only dismiss modal popup: control=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%+v",
 			control, triggerFound, popupStillFound, neutralTargetClicks, desktop.tagFilterKey, desktop.selectedID,
 			desktop.pairingFilter, desktop.assetSort, desktop.page, repositoryAfterOutsideClick,
-			previewRequestID(desktop.preview), desktop.previewStatus.Kind)
+			previewRequestID(desktop.preview), desktop.previewStatus)
 	}
 
 	// The DB stores case-distinct names and the filter compares the exact loaded
