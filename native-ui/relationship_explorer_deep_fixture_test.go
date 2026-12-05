@@ -58,6 +58,11 @@ func newDeepRelationshipJourney(t *testing.T, width, height int) (*Desktop, *que
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// The missing-file suffix gives the deep relationship's visible text a
+	// unique label that does not collide with the Assets list row.
+	if err := os.Remove(filepath.Join(repoPath, "target-19.png")); err != nil {
+		t.Fatal(err)
+	}
 	prompt := "A long synthetic prompt for keyboard scrolling coverage. " + strings.Repeat("More text. ", 80)
 	if _, err := (&service.PromptService{}).CreateAndAttachPrompt(repoPath, rootID, "Keyboard scroll prompt", prompt, ""); err != nil {
 		t.Fatal(err)

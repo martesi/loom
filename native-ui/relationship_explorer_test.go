@@ -111,6 +111,9 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(repoPath, "source-15.png")); err != nil {
+		t.Fatal(err)
+	}
 	longPrompt := strings.Repeat("Synthetic prompt paragraph for scroll coverage. ", 80)
 	if _, err := (&service.PromptService{}).CreateAndAttachPrompt(repoPath, derivedID, "Synthetic long prompt", longPrompt, ""); err != nil {
 		t.Fatal(err)
@@ -141,6 +144,12 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
+	}
+	canvasRegion, canvasRegionFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
+	if !canvasRegionFound || canvasRegion.Bounds.W <= 0 || canvasRegion.Bounds.H <= 0 ||
+		!rectContainedBy(canvasRegion.Bounds, ui.Rect{W: 1400, H: 900}) {
+		t.Fatalf("large-window Canvas scroll owner is outside the physical window: owner=%#v found=%v window=%#v",
+			canvasRegion, canvasRegionFound, ui.Rect{W: 1400, H: 900})
 	}
 	if err := tester.Click(fmt.Sprintf("placed.png · %d", placedID)); err != nil {
 		t.Fatalf("select placed Canvas asset: %v; texts=%q", err, tester.Texts())
@@ -175,35 +184,53 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 			tester.HasText(longPrompt), tester.HasText("Read-only relationships. This preview cannot edit links or placement."))
 	}
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
-	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || desktop.assetDetailsScroll.MaxY <= 0 || desktop.assetDetailsScroll.Y != 0 {
+	window := ui.Rect{W: 1400, H: 900}
+	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || !rectContainedBy(region.Bounds, window) ||
+		desktop.assetDetailsScroll.MaxY <= 0 || desktop.assetDetailsScroll.Y != 0 {
 		t.Fatalf("Assets detail scroll surface is not mounted at its initial position: region=%#v found=%v scroll=%#v",
 			region, regionFound, desktop.assetDetailsScroll)
 	}
-	visibleRegion := rectIntersection(region.Bounds, ui.Rect{W: 1400, H: 900})
-	if visibleRegion.W <= 0 || visibleRegion.H <= 0 {
-		t.Fatalf("Assets detail region has no visible intersection with the tester window: region=%#v", region)
-	}
 	// Resolve the relationship control by its accessible button name, not the
 	// duplicate asset-row label in the left-hand list.
-	deepLabel := fmt.Sprintf("source-15.png · %d", deepSourceID)
+	deepLabel := fmt.Sprintf("source-15.png · %d · missing file", deepSourceID)
 	deepAction := relationshipActionName(deepLabel)
-	beforeButton, beforeFound := tester.AccessByRole(ui.RoleButton, deepAction)
-	if beforeFound && rectContainedBy(beforeButton.Bounds, visibleRegion) {
-		t.Fatalf("deep relationship action unexpectedly starts inside the visible detail viewport: action=%#v region=%#v",
-			beforeButton, region)
+	beforeButton, beforeFound := tester.Find(deepLabel)
+	if !beforeFound || beforeButton.W <= 0 || beforeButton.H <= 0 || rectIntersects(beforeButton, region.Bounds) {
+		t.Fatalf("deep relationship action must start with positive bounds outside the Assets viewport: text=%#v found=%v region=%#v window=%#v",
+			beforeButton, beforeFound, region, window)
 	}
-	tester.Scroll(visibleRegion.X+visibleRegion.W/2, visibleRegion.Y+visibleRegion.H/2, 0, 1800)
-	tester.Frame()
-	regionAfter, regionAfterFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
-	visibleRegionAfter := rectIntersection(regionAfter.Bounds, ui.Rect{W: 1400, H: 900})
-	afterButton, afterFound := tester.AccessByRole(ui.RoleButton, deepAction)
-	if !regionAfterFound || !afterFound || !rectContainedBy(afterButton.Bounds, visibleRegionAfter) ||
-		desktop.assetDetailsScroll.Y <= 0 || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY {
-		t.Fatalf("pointer scrolling did not bring the deep relationship action into the real detail viewport: region=%#v action=%#v found=%v scroll=%#v",
-			regionAfter, afterButton, afterFound, desktop.assetDetailsScroll)
+	pointX, pointY := region.Bounds.X+region.Bounds.W/2, region.Bounds.Y+region.Bounds.H/2
+	otherOwnerY := desktop.canvasRelScroll.Y
+	initialScrollY := desktop.assetDetailsScroll.Y
+	lastScrollY := initialScrollY
+	var regionAfter ui.AccessInfo
+	var afterButton ui.Rect
+	regionAfterFound, afterFound := false, false
+	for event := 0; event < 12; event++ {
+		tester.Scroll(pointX, pointY, 0, 180)
+		tester.Frame()
+		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
+		afterButton, afterFound = tester.Find(deepLabel)
+		if !regionAfterFound || !afterFound || afterButton.W <= 0 || afterButton.H <= 0 ||
+			!rectContainedBy(regionAfter.Bounds, window) {
+			t.Fatalf("pointer event %d lost the Assets scroll owner or deep action: point=(%.1f,%.1f) owner=%#v found=%v text=%#v found=%v window=%#v scroll=%#v",
+				event+1, pointX, pointY, regionAfter, regionAfterFound, afterButton, afterFound, window, desktop.assetDetailsScroll)
+		}
+		if desktop.assetDetailsScroll.Y <= lastScrollY || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY || desktop.canvasRelScroll.Y != otherOwnerY {
+			t.Fatalf("pointer event %d did not advance only the Assets owner: point=(%.1f,%.1f) beforeY=%.1f assets=%#v canvasY=%.1f target=%#v",
+				event+1, pointX, pointY, lastScrollY, desktop.assetDetailsScroll, desktop.canvasRelScroll.Y, afterButton)
+		}
+		lastScrollY = desktop.assetDetailsScroll.Y
+		if rectContainedBy(afterButton, regionAfter.Bounds) {
+			break
+		}
+	}
+	if !regionAfterFound || !afterFound || !rectContainedBy(afterButton, regionAfter.Bounds) || desktop.assetDetailsScroll.Y <= initialScrollY {
+		t.Fatalf("bounded precise pointer scroll did not reveal the deep Assets action: point=(%.1f,%.1f) initial=%#v final=%#v owner=%#v target=%#v window=%#v",
+			pointX, pointY, beforeButton, desktop.assetDetailsScroll, regionAfter, afterButton, window)
 	}
 	coverageBounds, found := tester.Find("Showing 20 of 25 relationships; 5 not shown.")
-	if !found || !rectContainedBy(coverageBounds, visibleRegionAfter) {
+	if !found || !rectContainedBy(coverageBounds, regionAfter.Bounds) {
 		t.Fatalf("relationship truncation notice is not reachable after scrolling: bounds=%#v found=%v", coverageBounds, found)
 	}
 	if err := tester.Click(deepAction); err != nil || desktop.selectedID != deepSourceID {

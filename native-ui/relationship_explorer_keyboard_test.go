@@ -8,7 +8,8 @@ import (
 )
 
 func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T) {
-	desktop, _, tester, ids, rootID, deepID := newDeepRelationshipJourney(t, 1400, 900)
+	const windowWidth, windowHeight = 1000, 500
+	desktop, _, tester, ids, rootID, deepID := newDeepRelationshipJourney(t, windowWidth, windowHeight)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
@@ -18,16 +19,19 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatalf("open Assets details: %v; texts=%q", err, tester.Texts())
 	}
-	deepLabel := fmt.Sprintf("target-19.png · %d", deepID)
+	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
 	deepAction := relationshipActionName(deepLabel)
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
-	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || desktop.assetDetailsScroll.MaxY <= 0 || desktop.assetDetailsScroll.Y != 0 {
+	window := ui.Rect{W: windowWidth, H: windowHeight}
+	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || !rectContainedBy(region.Bounds, window) ||
+		desktop.assetDetailsScroll.MaxY <= 0 || desktop.assetDetailsScroll.Y != 0 {
 		t.Fatalf("Assets detail scroll surface is not mounted at its initial position: region=%#v found=%v scroll=%#v",
 			region, regionFound, desktop.assetDetailsScroll)
 	}
-	before, beforeFound := tester.AccessByRole(ui.RoleButton, deepAction)
-	if beforeFound && rectContainedBy(before.Bounds, region.Bounds) {
-		t.Fatalf("deep relationship action unexpectedly starts inside the detail viewport: action=%#v region=%#v", before, region)
+	before, beforeFound := tester.Find(deepLabel)
+	if !beforeFound || before.W <= 0 || before.H <= 0 || rectIntersects(before, region.Bounds) {
+		t.Fatalf("deep relationship action must start with positive bounds outside the detail viewport: action=%#v found=%v region=%#v window=%#v",
+			before, beforeFound, region, window)
 	}
 	// Focus a child relationship action first. PageDown must then scroll its
 	// actual parent surface through the focus chain, not through pointer hover.
@@ -41,17 +45,39 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 		}
 	}
 	if !focusedFirst {
-		t.Fatalf("Tab did not focus the first relationship action: %q", tester.Texts())
+		t.Fatalf("Tab did not focus the first relationship action: focus=%#v accessibility=%#v", focusedAccess(tester), tester.AccessAll())
 	}
-	beforeScrollY := desktop.assetDetailsScroll.Y
-	tester.Key(0, ui.KeyPageDown)
-	tester.Frame()
-	regionAfter, regionAfterFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
-	after, found := tester.AccessByRole(ui.RoleButton, deepAction)
-	if !regionAfterFound || !found || !rectContainedBy(after.Bounds, regionAfter.Bounds) ||
-		desktop.assetDetailsScroll.Y <= beforeScrollY || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY {
-		t.Fatalf("keyboard scrolling did not bring the deep relationship action into the detail viewport: before=%#v after=%#v region=%#v found=%v scroll=%#v",
-			before, after, regionAfter, found, desktop.assetDetailsScroll)
+	initialScrollY := desktop.assetDetailsScroll.Y
+	lastScrollY := initialScrollY
+	var regionAfter ui.AccessInfo
+	var after ui.Rect
+	regionAfterFound, found := false, false
+	for page := 0; page < 12; page++ {
+		if !tester.Focused(firstAction) {
+			t.Fatalf("focus left the first relationship action before PageDown %d: focused=%#v scroll=%#v",
+				focusedAccess(tester), desktop.assetDetailsScroll)
+		}
+		tester.Key(0, ui.KeyPageDown)
+		tester.Frame()
+		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
+		after, found = tester.Find(deepLabel)
+		if !regionAfterFound || !found || after.W <= 0 || after.H <= 0 ||
+			!rectContainedBy(regionAfter.Bounds, window) {
+			t.Fatalf("PageDown %d lost the real scroll owner or deep action: owner=%#v found=%v target=%#v found=%v window=%#v scroll=%#v focus=%#v",
+				page+1, regionAfter, regionAfterFound, after, found, window, desktop.assetDetailsScroll, focusedAccess(tester))
+		}
+		if desktop.assetDetailsScroll.Y <= lastScrollY || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY {
+			t.Fatalf("PageDown %d did not advance the Assets owner: beforeY=%.1f after=%#v owner=%#v target=%#v focus=%#v",
+				page+1, lastScrollY, desktop.assetDetailsScroll, regionAfter, after, focusedAccess(tester))
+		}
+		lastScrollY = desktop.assetDetailsScroll.Y
+		if rectContainedBy(after, regionAfter.Bounds) {
+			break
+		}
+	}
+	if !regionAfterFound || !found || !rectContainedBy(after, regionAfter.Bounds) || desktop.assetDetailsScroll.Y <= initialScrollY {
+		t.Fatalf("bounded PageDown sequence did not reveal the deep relationship action: initialY=%.1f final=%#v owner=%#v target=%#v window=%#v focus=%#v",
+			initialScrollY, desktop.assetDetailsScroll, regionAfter, after, window, focusedAccess(tester))
 	}
 	focused := false
 	for i := 0; i < 100; i++ {
@@ -62,7 +88,7 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 		}
 	}
 	if !focused {
-		t.Fatalf("Tab did not reach the deep relationship action; bounds=%#v", after.Bounds)
+		t.Fatalf("Tab did not reach the deep relationship action; bounds=%#v", after)
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()

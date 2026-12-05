@@ -54,13 +54,17 @@ func rectContainedBy(inner, outer ui.Rect) bool {
 		inner.X+inner.W <= outer.X+outer.W && inner.Y+inner.H <= outer.Y+outer.H
 }
 
-func rectIntersection(a, b ui.Rect) ui.Rect {
-	x1 := max(a.X, b.X)
-	y1 := max(a.Y, b.Y)
-	x2 := min(a.X+a.W, b.X+b.W)
-	y2 := min(a.Y+a.H, b.Y+b.H)
-	if x2 <= x1 || y2 <= y1 {
-		return ui.Rect{}
+func rectIntersects(a, b ui.Rect) bool {
+	return a.W > 0 && a.H > 0 && b.W > 0 && b.H > 0 &&
+		a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
+}
+
+func focusedAccess(tester *ui.Tester) []ui.AccessInfo {
+	var focused []ui.AccessInfo
+	for _, access := range tester.AccessAll() {
+		if access.Focused {
+			focused = append(focused, access)
+		}
 	}
-	return ui.Rect{X: x1, Y: y1, W: x2 - x1, H: y2 - y1}
+	return focused
 }

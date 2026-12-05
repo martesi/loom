@@ -225,8 +225,8 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			visibleCount++
 		}
 	}
-	ui.Row(c).Fill().Children(func() {
-		ui.Scroll(c).Width(280).FillHeight().Padding(8).Children(func() {
+	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+		ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				if actions.SetPairingFilter != nil {
 					value := actions.PairingFilter.label()
@@ -335,7 +335,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				}
 			})
 		})
-		details := ui.Scroll(c).Grow(1).MinWidth(0).FillHeight().Padding(20).Background(theme.Surface)
+		details := ui.Scroll(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Padding(20).Background(theme.Surface)
 		if actions.AssetDetailsScroll != nil {
 			details = details.TrackScroll(actions.AssetDetailsScroll)
 		}
@@ -387,11 +387,11 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			placed++
 		}
 	}
-	ui.Column(c).Fill().MinWidth(0).Children(func() {
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
 		ui.Textf(c, "Canvas · %d placed · %d relationships · camera %.2f×", placed, len(data.Canvas.Relationships), data.Viewport.Zoom).
 			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
-		ui.Row(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Box(c).Grow(1).MinWidth(0).Background(theme.Background).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+			ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).Background(theme.Background).Children(func() {
 				width, height := c.Size()
 				if placed == 0 {
 					ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -426,7 +426,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 				}
 			})
-			relationships := ui.Scroll(c).Width(300).FillHeight().Padding(12).Background(theme.Surface)
+			relationships := ui.Scroll(c).Width(300).MinHeight(0).FillHeight().Padding(12).Background(theme.Surface)
 			if actions.CanvasRelScroll != nil {
 				relationships = relationships.TrackScroll(actions.CanvasRelScroll)
 			}

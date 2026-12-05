@@ -8,6 +8,7 @@ import (
 )
 
 func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testing.T) {
+	const windowWidth, windowHeight = 1000, 500
 	desktop, _, tester, _, rootID, deepID := newDeepRelationshipJourney(t, 1000, 500)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
@@ -15,29 +16,48 @@ func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testi
 	if err := tester.Click(fmt.Sprintf("root.png · %d", rootID)); err != nil {
 		t.Fatalf("select root through mounted Canvas: %v; texts=%q", err, tester.Texts())
 	}
-	deepAction := relationshipActionName(fmt.Sprintf("target-19.png · %d", deepID))
+	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
+	deepAction := relationshipActionName(deepLabel)
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
-	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || desktop.canvasRelScroll.MaxY <= 0 || desktop.canvasRelScroll.Y != 0 {
+	window := ui.Rect{W: windowWidth, H: windowHeight}
+	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || !rectContainedBy(region.Bounds, window) ||
+		desktop.canvasRelScroll.MaxY <= 0 || desktop.canvasRelScroll.Y != 0 {
 		t.Fatalf("Canvas relationship scroll surface is not mounted at its initial position: region=%#v found=%v scroll=%#v",
 			region, regionFound, desktop.canvasRelScroll)
 	}
-	visibleRegion := rectIntersection(region.Bounds, ui.Rect{W: 1000, H: 500})
-	if visibleRegion.W <= 0 || visibleRegion.H <= 0 {
-		t.Fatalf("Canvas relationship region has no visible intersection with the tester window: region=%#v", region)
+	pointX, pointY := region.Bounds.X+region.Bounds.W/2, region.Bounds.Y+region.Bounds.H/2
+	before, found := tester.Find(deepLabel)
+	if !found || before.W <= 0 || before.H <= 0 || rectIntersects(before, region.Bounds) {
+		t.Fatalf("deep Canvas relationship action must start with positive bounds outside its viewport: action=%#v found=%v region=%#v window=%#v",
+			before, found, region, window)
 	}
-	before, found := tester.AccessByRole(ui.RoleButton, deepAction)
-	if found && rectContainedBy(before.Bounds, visibleRegion) {
-		t.Fatalf("deep Canvas relationship action unexpectedly starts in view: action=%#v region=%#v", before, region)
+	otherOwnerY := desktop.assetDetailsScroll.Y
+	lastY := desktop.canvasRelScroll.Y
+	var regionAfter ui.AccessInfo
+	var after ui.Rect
+	regionAfterFound, afterFound := false, false
+	for event := 0; event < 12; event++ {
+		tester.Scroll(pointX, pointY, 0, 180)
+		tester.Frame()
+		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
+		after, afterFound = tester.Find(deepLabel)
+		if !regionAfterFound || !afterFound || after.W <= 0 || after.H <= 0 ||
+			!rectContainedBy(regionAfter.Bounds, window) {
+			t.Fatalf("pointer event %d lost the Canvas scroll owner or deep action: point=(%.1f,%.1f) owner=%#v found=%v target=%#v found=%v window=%#v scroll=%#v",
+				event+1, pointX, pointY, regionAfter, regionAfterFound, after, afterFound, window, desktop.canvasRelScroll)
+		}
+		if desktop.canvasRelScroll.Y <= lastY || desktop.canvasRelScroll.Y > desktop.canvasRelScroll.MaxY || desktop.assetDetailsScroll.Y != otherOwnerY {
+			t.Fatalf("pointer event %d did not advance only the Canvas owner: point=(%.1f,%.1f) beforeY=%.1f canvas=%#v assetsY=%.1f target=%#v",
+				event+1, pointX, pointY, lastY, desktop.canvasRelScroll, desktop.assetDetailsScroll.Y, after)
+		}
+		lastY = desktop.canvasRelScroll.Y
+		if rectContainedBy(after, regionAfter.Bounds) {
+			break
+		}
 	}
-	tester.Scroll(visibleRegion.X+visibleRegion.W/2, visibleRegion.Y+visibleRegion.H/2, 0, 1200)
-	tester.Frame()
-	regionAfter, regionAfterFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
-	visibleRegionAfter := rectIntersection(regionAfter.Bounds, ui.Rect{W: 1000, H: 500})
-	after, found := tester.AccessByRole(ui.RoleButton, deepAction)
-	if !regionAfterFound || !found || !rectContainedBy(after.Bounds, visibleRegionAfter) ||
-		desktop.canvasRelScroll.Y <= 0 || desktop.canvasRelScroll.Y > desktop.canvasRelScroll.MaxY {
-		t.Fatalf("pointer scrolling did not bring the deep Canvas action into its viewport: before=%#v after=%#v region=%#v found=%v scroll=%#v",
-			before, after, regionAfter, found, desktop.canvasRelScroll)
+	if !regionAfterFound || !afterFound || !rectContainedBy(after, regionAfter.Bounds) || desktop.canvasRelScroll.Y <= 0 {
+		t.Fatalf("bounded precise pointer scroll did not reveal the deep Canvas action: point=(%.1f,%.1f) initial=%#v final=%#v owner=%#v target=%#v window=%#v",
+			pointX, pointY, before, desktop.canvasRelScroll, regionAfter, after, window)
 	}
 	if err := tester.Click(deepAction); err != nil || desktop.selectedID != deepID || desktop.page != assetsPage {
 		t.Fatalf("pointer activation: err=%v selected %d on page %v, want endpoint %d on Assets", err, desktop.selectedID, desktop.page, deepID)
@@ -45,6 +65,7 @@ func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testi
 }
 
 func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T) {
+	const windowWidth, windowHeight = 1000, 500
 	desktop, _, tester, ids, rootID, deepID := newDeepRelationshipJourney(t, 1000, 500)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
@@ -52,20 +73,20 @@ func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *test
 	if err := tester.Click(fmt.Sprintf("root.png · %d", rootID)); err != nil {
 		t.Fatalf("select root through mounted Canvas: %v; texts=%q", err, tester.Texts())
 	}
-	deepAction := relationshipActionName(fmt.Sprintf("target-19.png · %d", deepID))
+	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
+	deepAction := relationshipActionName(deepLabel)
 	firstAction := relationshipActionName(fmt.Sprintf("target-00.png · %d", ids["target-00.png"]))
 	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
-	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || desktop.canvasRelScroll.MaxY <= 0 || desktop.canvasRelScroll.Y != 0 {
+	window := ui.Rect{W: windowWidth, H: windowHeight}
+	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || !rectContainedBy(region.Bounds, window) ||
+		desktop.canvasRelScroll.MaxY <= 0 || desktop.canvasRelScroll.Y != 0 {
 		t.Fatalf("Canvas relationship scroll surface is not mounted at its initial position: region=%#v found=%v scroll=%#v",
 			region, regionFound, desktop.canvasRelScroll)
 	}
-	visibleRegion := rectIntersection(region.Bounds, ui.Rect{W: 1000, H: 500})
-	if visibleRegion.W <= 0 || visibleRegion.H <= 0 {
-		t.Fatalf("Canvas relationship region has no visible intersection with the tester window: region=%#v", region)
-	}
-	before, beforeFound := tester.AccessByRole(ui.RoleButton, deepAction)
-	if beforeFound && rectContainedBy(before.Bounds, visibleRegion) {
-		t.Fatalf("deep Canvas relationship action unexpectedly starts in view: action=%#v region=%#v", before, region)
+	before, beforeFound := tester.Find(deepLabel)
+	if !beforeFound || before.W <= 0 || before.H <= 0 || rectIntersects(before, region.Bounds) {
+		t.Fatalf("deep Canvas relationship action must start with positive bounds outside its viewport: action=%#v found=%v region=%#v window=%#v",
+			before, beforeFound, region, window)
 	}
 	focusedFirst := false
 	for i := 0; i < 100; i++ {
@@ -76,18 +97,40 @@ func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *test
 		}
 	}
 	if !focusedFirst {
-		t.Fatalf("Tab did not focus the first Canvas relationship action: %q", tester.Texts())
+		t.Fatalf("Tab did not focus the first Canvas relationship action: focus=%#v accessibility=%#v",
+			focusedAccess(tester), tester.AccessAll())
 	}
-	beforeScrollY := desktop.canvasRelScroll.Y
-	tester.Key(0, ui.KeyPageDown)
-	tester.Frame()
-	regionAfter, regionAfterFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
-	visibleRegionAfter := rectIntersection(regionAfter.Bounds, ui.Rect{W: 1000, H: 500})
-	after, found := tester.AccessByRole(ui.RoleButton, deepAction)
-	if !regionAfterFound || !found || !rectContainedBy(after.Bounds, visibleRegionAfter) ||
-		desktop.canvasRelScroll.Y <= beforeScrollY || desktop.canvasRelScroll.Y > desktop.canvasRelScroll.MaxY {
-		t.Fatalf("PageDown did not bring the deep Canvas action into its viewport: before=%#v after=%#v region=%#v found=%v scroll=%#v",
-			before, after, regionAfter, found, desktop.canvasRelScroll)
+	initialY := desktop.canvasRelScroll.Y
+	lastY := initialY
+	var regionAfter ui.AccessInfo
+	var after ui.Rect
+	regionAfterFound, found := false, false
+	for page := 0; page < 12; page++ {
+		if !tester.Focused(firstAction) {
+			t.Fatalf("focus left the first Canvas relationship action before PageDown %d: focused=%#v scroll=%#v",
+				page+1, focusedAccess(tester), desktop.canvasRelScroll)
+		}
+		tester.Key(0, ui.KeyPageDown)
+		tester.Frame()
+		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
+		after, found = tester.Find(deepLabel)
+		if !regionAfterFound || !found || after.W <= 0 || after.H <= 0 ||
+			!rectContainedBy(regionAfter.Bounds, window) {
+			t.Fatalf("PageDown %d lost the Canvas owner or deep action: owner=%#v found=%v target=%#v found=%v window=%#v scroll=%#v focus=%#v",
+				page+1, regionAfter, regionAfterFound, after, found, window, desktop.canvasRelScroll, focusedAccess(tester))
+		}
+		if desktop.canvasRelScroll.Y <= lastY || desktop.canvasRelScroll.Y > desktop.canvasRelScroll.MaxY {
+			t.Fatalf("PageDown %d did not advance the Canvas owner: beforeY=%.1f after=%#v owner=%#v target=%#v focus=%#v",
+				page+1, lastY, desktop.canvasRelScroll, regionAfter, after, focusedAccess(tester))
+		}
+		lastY = desktop.canvasRelScroll.Y
+		if rectContainedBy(after, regionAfter.Bounds) {
+			break
+		}
+	}
+	if !regionAfterFound || !found || !rectContainedBy(after, regionAfter.Bounds) || desktop.canvasRelScroll.Y <= initialY {
+		t.Fatalf("bounded PageDown sequence did not reveal the deep Canvas action: initialY=%.1f final=%#v owner=%#v target=%#v window=%#v focus=%#v",
+			initialY, desktop.canvasRelScroll, regionAfter, after, window, focusedAccess(tester))
 	}
 	focusedDeep := false
 	for i := 0; i < 100; i++ {
@@ -98,7 +141,7 @@ func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *test
 		}
 	}
 	if !focusedDeep {
-		t.Fatalf("Tab did not focus the deep Canvas relationship action: bounds=%#v", after.Bounds)
+		t.Fatalf("Tab did not focus the deep Canvas relationship action: bounds=%#v", after)
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
