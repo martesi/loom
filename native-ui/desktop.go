@@ -226,11 +226,28 @@ func (d *Desktop) switchRecentRepository(path string) {
 func (d *Desktop) changePage(page workspacePage) {
 	d.page = page
 	if page == assetsPage && d.selectedID > 0 {
-		d.previewStatus = previewViewState{Kind: previewViewLoading}
+		if !d.selectedAssetMatchesPairingFilter() {
+			d.selectAsset(0)
+		} else {
+			d.previewStatus = previewViewState{Kind: previewViewLoading}
+		}
 	}
 	if d.preview != nil {
 		d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), page == assetsPage)
 	}
+}
+
+func (d *Desktop) selectedAssetMatchesPairingFilter() bool {
+	if d.workspace == nil || d.selectedID <= 0 {
+		return false
+	}
+	for i := range d.workspace.Assets {
+		asset := d.workspace.Assets[i]
+		if asset.ID == d.selectedID {
+			return d.pairingFilter.matches(asset)
+		}
+	}
+	return false
 }
 
 func (d *Desktop) selectAsset(id int64) {

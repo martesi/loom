@@ -18,6 +18,7 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
@@ -145,6 +146,168 @@ func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
 	}
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("cache miss path was generated or replaced: %v", err)
+	}
+}
+
+func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the real cached preview session is supported on Linux only")
+	}
+	repoPath, cachedAsset, _ := seedCachedPreviewRepository(t, "canvas pairing preview cancellation")
+	writePNG(t, filepath.Join(repoPath, "unpaired.png"), color.RGBA{R: 40, G: 180, B: 90, A: 255})
+	writePNG(t, filepath.Join(repoPath, "trashed.png"), color.RGBA{R: 180, G: 90, B: 40, A: 255})
+	repository, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.ScanAndRegisterImages(context.Background()); err != nil {
+		_ = repository.Close()
+		t.Fatal(err)
+	}
+	images, err := repository.ListImages()
+	if err != nil {
+		_ = repository.Close()
+		t.Fatal(err)
+	}
+	var unpairedID, trashedID int64
+	for _, item := range images {
+		switch filepath.Base(item.FilePath) {
+		case "unpaired.png":
+			unpairedID = item.ID
+		case "trashed.png":
+			trashedID = item.ID
+		}
+		if item.ID == cachedAsset.ID || item.ID == unpairedID {
+			x := 20.0
+			if item.ID == unpairedID {
+				x = 300
+			}
+			if _, err := repository.DB.Exec(`UPDATE images SET canvas_x = ?, canvas_y = 20 WHERE id = ?`, x, item.ID); err != nil {
+				_ = repository.Close()
+				t.Fatal(err)
+			}
+		}
+	}
+	if unpairedID == 0 || trashedID == 0 {
+		_ = repository.Close()
+		t.Fatalf("fixture IDs missing: unpaired=%d trashed=%d", unpairedID, trashedID)
+	}
+	if _, err := repository.DB.Exec(`INSERT INTO relationships(source_image_id, derived_image_id) VALUES (?, ?)`, cachedAsset.ID, trashedID); err != nil {
+		_ = repository.Close()
+		t.Fatal(err)
+	}
+	if err := repository.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&service.ImageService{}).TrashImage(repoPath, trashedID); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := repoapp.New(nil).Open(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := LoadWorkspace(*opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pairedRow, unpairedRow *service.LibraryRow
+	for i := range workspace.Assets {
+		row := &workspace.Assets[i]
+		if row.ID == cachedAsset.ID {
+			pairedRow = row
+		}
+		if row.ID == unpairedID {
+			unpairedRow = row
+		}
+	}
+	if pairedRow == nil || !pairedRow.Paired || unpairedRow == nil || unpairedRow.Paired {
+		t.Fatalf("loaded rows do not preserve trashed-endpoint pairing: %#v", workspace.Assets)
+	}
+	if len(workspace.Canvas.Images) == 0 {
+		t.Fatal("Canvas has no loaded image rows")
+	}
+
+	desktop := NewDesktop(nil)
+	desktop.workspace = workspace
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	desktop.preview.setRepository(repoPath)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester.Frame()
+	var lookedUp struct {
+		result service.PreviewResult
+		err    error
+	}
+	lookupDone := make(chan struct{})
+	requestCanceled := make(chan struct{})
+	releaseLookup := make(chan struct{})
+	var lookupDoneOnce, canceledOnce, releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseLookup) }) }
+	t.Cleanup(release)
+	var calls atomic.Int32
+	desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		calls.Add(1)
+		result, err := session.Lookup(ctx, request)
+		lookedUp.result, lookedUp.err = result, err
+		lookupDoneOnce.Do(func() { close(lookupDone) })
+		select {
+		case <-ctx.Done():
+			canceledOnce.Do(func() { close(requestCanceled) })
+			<-releaseLookup
+		case <-releaseLookup:
+		}
+		return result, err
+	}
+	assetLabel := fmt.Sprintf("%s · %d", pairedRow.FileName, pairedRow.ID)
+	if err := tester.Click(assetLabel); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-lookupDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("real cached preview lookup did not complete")
+	}
+	if lookedUp.err != nil || lookedUp.result.Outcome != service.PreviewReady || lookedUp.result.Image == nil {
+		t.Fatalf("real cached preview result = outcome %v, image=%t, err=%v", lookedUp.result.Outcome, lookedUp.result.Image != nil, lookedUp.err)
+	}
+	filterAction := desktop.pairingFilterAction()
+	filterAction(pairingPaired)
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-requestCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("leaving Assets did not cancel its active preview request")
+	}
+	unpairedLabel := fmt.Sprintf("%s · %d", unpairedRow.FileName, unpairedRow.ID)
+	if err := tester.Click(unpairedLabel); err != nil {
+		t.Fatalf("select unpaired row on Canvas: %v; text=%q", err, tester.Texts())
+	}
+	if desktop.selectedID != unpairedID {
+		t.Fatalf("Canvas selection = %d, want unpaired asset %d", desktop.selectedID, unpairedID)
+	}
+	if err := tester.Click("Assets"); err != nil {
+		t.Fatal(err)
+	}
+	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle {
+		t.Fatalf("filtered Canvas selection survived Assets entry: selected=%d preview=%+v", desktop.selectedID, desktop.previewStatus)
+	}
+	if desktop.previewPixels == nil || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
+		t.Fatal("Assets entry did not leave the preview bitmap cleared")
+	}
+	_, _, requested, closed := desktop.preview.current()
+	if requested || closed || calls.Load() != 1 {
+		t.Fatalf("filtered unpaired selection queued an Assets preview: requested=%v closed=%v calls=%d", requested, closed, calls.Load())
+	}
+	release()
+	desktop.Close()
+	if err := desktop.preview.wait(context.Background()); err != nil {
+		t.Fatalf("drain real preview session: %v", err)
+	}
+	if calls.Load() != 1 || desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
+		t.Fatalf("late preview changed filtered Assets state: calls=%d selected=%d status=%+v pixel=%v", calls.Load(), desktop.selectedID, desktop.previewStatus, desktop.previewPixels.RGBAAt(0, 0))
 	}
 }
 

@@ -56,19 +56,28 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 	if desktop.selectedID != 1 || desktop.page != canvasPage {
 		t.Fatalf("pre-switch state: selection=%d page=%d", desktop.selectedID, desktop.page)
 	}
+	desktop.pairingFilter = pairingPaired
 	desktop.openCommandPalette()
 	desktop.switchRecentRepository(second.Path)
 	if desktop.palette.Open || desktop.palette.Query != "" {
 		t.Fatalf("repository switch retained palette state: %#v", desktop.palette)
+	}
+	tester.Frame()
+	if _, visible := tester.Access("Asset pairing"); visible {
+		t.Fatal("pairing control remained visible during repository loading")
 	}
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != second.Path {
 		t.Fatalf("palette reset switch did not load second repository: %#v", desktop.workspace)
 	}
+	if desktop.pairingFilter != pairingAll {
+		t.Fatalf("successful repository switch retained pairing filter %v", desktop.pairingFilter)
+	}
 
 	switchFromHeader := func(wantPath string) {
 		t.Helper()
+		desktop.pairingFilter = pairingPaired
 		if err := tester.Click("Switch repository"); err != nil {
 			t.Fatalf("open workspace repository switcher: %v", err)
 		}
@@ -95,6 +104,9 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 		}
 		if desktop.selectedID != 0 || desktop.page != assetsPage {
 			t.Fatalf("repository switch leaked prior view state: selection=%d page=%d", desktop.selectedID, desktop.page)
+		}
+		if desktop.pairingFilter != pairingAll {
+			t.Fatalf("successful header switch retained pairing filter %v", desktop.pairingFilter)
 		}
 		identity, _, requested, closed := desktop.preview.current()
 		if identity.repository != wantPath || identity.imageID != 0 || requested || closed {
@@ -125,6 +137,7 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	desktop.recent = append(desktop.recent, repoapp.Repository{ID: "stale-id", Name: "Stale Project", Path: badPath})
 	desktop.selectAsset(1)
 	desktop.page = canvasPage
+	desktop.pairingFilter = pairingPaired
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open workspace repository switcher: %v", err)
@@ -139,6 +152,9 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	tester.Frame()
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path || desktop.selectedID != 1 || desktop.page != canvasPage {
 		t.Fatalf("failed switch replaced current workspace state: workspace=%#v selection=%d page=%d", desktop.workspace, desktop.selectedID, desktop.page)
+	}
+	if desktop.pairingFilter != pairingPaired {
+		t.Fatalf("failed repository switch reset pairing filter to %v", desktop.pairingFilter)
 	}
 	identity, _, _, _ := desktop.preview.current()
 	if identity.repository != first.Path || identity.imageID != 1 {

@@ -111,17 +111,96 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
 		t.Fatalf("filtered selection was not cleared safely: selected=%d status=%v pixel=%v", desktop.selectedID, desktop.previewStatus.Kind, desktop.previewPixels.RGBAAt(0, 0))
 	}
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("return to Recent: %v", err)
+	}
+	if desktop.workspace != nil || desktop.pairingFilter != pairingAll {
+		t.Fatalf("Back did not reset pairing filter: workspace=%#v filter=%v", desktop.workspace, desktop.pairingFilter)
+	}
 }
 
 func TestPairingFilterRejectsStaleGeneration(t *testing.T) {
 	rows := []service.LibraryRow{{ID: 1, Paired: true}, {ID: 2}}
 	desktop := NewDesktop(nil)
 	desktop.workspace = &WorkspaceData{Repository: repoapp.Repository{Path: "/repo"}, Assets: rows}
+	desktop.selectedID = 1
 	action := desktop.pairingFilterAction()
 	desktop.generation++
+	desktop.workspace = &WorkspaceData{Repository: repoapp.Repository{Path: "/other-repo"}, Assets: []service.LibraryRow{{ID: 1}}}
 	action(pairingPaired)
-	if desktop.pairingFilter != pairingAll {
-		t.Fatalf("stale action changed filter to %v", desktop.pairingFilter)
+	if desktop.pairingFilter != pairingAll || desktop.selectedID != 1 {
+		t.Fatalf("stale action for reused row ID changed state: filter=%v selected=%d", desktop.pairingFilter, desktop.selectedID)
 	}
+
+	tester := ui.NewTester(desktop.View, 800, 500)
+	tester.Frame()
+	if _, visible := tester.Access("Asset pairing"); !visible {
+		t.Fatal("pairing filter is missing while repository is ready")
+	}
+	desktop.loading = true
+	tester.Frame()
+	if _, visible := tester.Access("Asset pairing"); visible {
+		t.Fatal("pairing control remained visible while loading")
+	}
+	desktop.loading = false
+	tester.Frame()
+	if _, visible := tester.Access("Asset pairing"); !visible {
+		t.Fatal("pairing filter did not return after loading")
+	}
+	desktop.pairingFilter = pairingPaired
 	desktop.Close()
+	tester.Frame()
+	if desktop.pairingFilter != pairingAll {
+		t.Fatalf("closing desktop retained filter %v", desktop.pairingFilter)
+	}
+	if _, visible := tester.Access("Asset pairing"); visible {
+		t.Fatal("pairing control remained visible after close")
+	}
+}
+
+func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
+	isolateConfigDir(t)
+	repository := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "No paired rows"))
+	workspace, err := LoadWorkspace(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(workspace.Assets) != 1 || workspace.Assets[0].Paired {
+		t.Fatalf("empty-match SQLite fixture = %#v", workspace.Assets)
+	}
+	desktop := NewDesktop(nil)
+	desktop.workspace = workspace
+	t.Cleanup(desktop.Close)
+	tester := ui.NewTester(desktop.View, 900, 600)
+	tester.Frame()
+	if err := tester.Click("Asset pairing"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if desktop.pairingFilter != pairingAll || !tester.Focused("Asset pairing") {
+		t.Fatalf("Escape did not dismiss filter popup and retain trigger focus: filter=%v focused=%v", desktop.pairingFilter, tester.Focused("Asset pairing"))
+	}
+	if err := tester.Click("Asset pairing"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatalf("outside click on Canvas: %v", err)
+	}
+	tester.Frame()
+	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll {
+		t.Fatalf("outside click left filter popup open or changed value: open=%v filter=%v", open, desktop.pairingFilter)
+	}
+	if err := tester.Click("Assets"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Asset pairing"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("0 shown of 1 active") || !tester.HasText("No paired assets in this repository.") {
+		t.Fatalf("empty Paired state/count/message incorrect: filter=%v text=%q", desktop.pairingFilter, tester.Texts())
+	}
 }
