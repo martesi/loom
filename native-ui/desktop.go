@@ -30,6 +30,7 @@ type Desktop struct {
 	workspace           *WorkspaceData
 	page                workspacePage
 	pairingFilter       assetPairingFilter
+	availabilityFilter  assetAvailabilityFilter
 	tagFilterKey        int
 	tagFilterCatalog    assetTagFilterCatalog
 	selectedID          int64
@@ -138,6 +139,7 @@ func (d *Desktop) View(c *ui.Context) {
 		}
 	}
 	setPairingFilter := d.pairingFilterAction()
+	setAvailabilityFilter := d.availabilityFilterAction()
 	setTagFilter := d.tagFilterAction()
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
@@ -148,6 +150,8 @@ func (d *Desktop) View(c *ui.Context) {
 			SelectAsset:            d.selectAsset,
 			PairingFilter:          d.pairingFilter,
 			SetPairingFilter:       setPairingFilter,
+			AvailabilityFilter:     d.availabilityFilter,
+			SetAvailabilityFilter:  setAvailabilityFilter,
 			TagFilterKey:           d.tagFilterKey,
 			TagFilterCatalog:       d.tagFilterCatalog,
 			SetTagFilter:           setTagFilter,
@@ -249,7 +253,8 @@ func (d *Desktop) selectedAssetMatchesFilters() bool {
 	for i := range d.workspace.Assets {
 		asset := d.workspace.Assets[i]
 		if asset.ID == d.selectedID {
-			return d.pairingFilter.matches(asset) && d.tagFilterCatalog.matches(asset, d.tagFilterKey)
+			return d.pairingFilter.matches(asset) && d.availabilityFilter.matches(asset) &&
+				d.tagFilterCatalog.matches(asset, d.tagFilterKey)
 		}
 	}
 	return false
@@ -289,7 +294,38 @@ func (d *Desktop) pairingFilterAction() func(assetPairingFilter) {
 		for i := range d.workspace.Assets {
 			asset := d.workspace.Assets[i]
 			if asset.ID == d.selectedID {
-				if filter.matches(asset) && d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
+				if filter.matches(asset) && d.availabilityFilter.matches(asset) &&
+					d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
+					return
+				}
+				d.selectAsset(0)
+				return
+			}
+		}
+		d.selectAsset(0)
+	}
+}
+
+func (d *Desktop) availabilityFilterAction() func(assetAvailabilityFilter) {
+	if d.closed || d.loading || d.workspace == nil {
+		return nil
+	}
+	generation := d.generation
+	repositoryPath := d.workspace.Repository.Path
+	return func(filter assetAvailabilityFilter) {
+		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
+			d.workspace.Repository.Path != repositoryPath || !filter.valid() {
+			return
+		}
+		d.availabilityFilter = filter
+		if d.selectedID == 0 {
+			return
+		}
+		for i := range d.workspace.Assets {
+			asset := d.workspace.Assets[i]
+			if asset.ID == d.selectedID {
+				if d.pairingFilter.matches(asset) && filter.matches(asset) &&
+					d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
 					return
 				}
 				d.selectAsset(0)
@@ -318,7 +354,8 @@ func (d *Desktop) tagFilterAction() func(int) {
 		for i := range d.workspace.Assets {
 			asset := d.workspace.Assets[i]
 			if asset.ID == d.selectedID {
-				if d.pairingFilter.matches(asset) && d.tagFilterCatalog.matches(asset, key) {
+				if d.pairingFilter.matches(asset) && d.availabilityFilter.matches(asset) &&
+					d.tagFilterCatalog.matches(asset, key) {
 					return
 				}
 				d.selectAsset(0)

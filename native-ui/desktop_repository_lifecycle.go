@@ -114,6 +114,7 @@ func (d *Desktop) backToRecent() {
 	d.rebuildAssetOrder()
 	d.selectedID = 0
 	d.pairingFilter = pairingAll
+	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0
 	d.tagFilterCatalog = assetTagFilterCatalog{}
 	d.page = assetsPage
@@ -210,6 +211,7 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 		if repositoryChanged {
 			d.selectedID = 0
 			d.pairingFilter = pairingAll
+			d.availabilityFilter = availabilityAllActive
 			d.page = assetsPage
 			d.assetSort = assetsNewestFirst
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
@@ -341,6 +343,7 @@ func (d *Desktop) Close() {
 	}
 	d.closed = true
 	d.pairingFilter = pairingAll
+	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0
 	d.tagFilterCatalog = assetTagFilterCatalog{}
 	d.assetSort = assetsNewestFirst

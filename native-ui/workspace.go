@@ -36,6 +36,37 @@ func (filter assetPairingFilter) label() string {
 	}
 }
 
+type assetAvailabilityFilter uint8
+
+const (
+	availabilityAllActive assetAvailabilityFilter = iota
+	availabilityMissingActive
+)
+
+func (filter assetAvailabilityFilter) label() string {
+	if filter == availabilityMissingActive {
+		return "Missing active assets"
+	}
+	return "All active assets"
+}
+
+func (filter assetAvailabilityFilter) valid() bool { return filter <= availabilityMissingActive }
+
+func (filter assetAvailabilityFilter) matches(asset service.LibraryRow) bool {
+	return filter != availabilityMissingActive || asset.Missing
+}
+
+func parseAssetAvailabilityFilter(label string) (assetAvailabilityFilter, bool) {
+	switch label {
+	case "All active assets":
+		return availabilityAllActive, true
+	case "Missing active assets":
+		return availabilityMissingActive, true
+	default:
+		return availabilityAllActive, false
+	}
+}
+
 func (filter assetPairingFilter) valid() bool {
 	return filter <= pairingUnpaired
 }
@@ -162,6 +193,8 @@ type workspaceActions struct {
 	SelectAsset            func(int64)
 	PairingFilter          assetPairingFilter
 	SetPairingFilter       func(assetPairingFilter)
+	AvailabilityFilter     assetAvailabilityFilter
+	SetAvailabilityFilter  func(assetAvailabilityFilter)
 	TagFilterKey           int
 	TagFilterCatalog       assetTagFilterCatalog
 	SetTagFilter           func(int)
@@ -179,7 +212,8 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	var selected *service.LibraryRow
 	visibleCount := 0
 	for i := range data.Assets {
-		if actions.PairingFilter.matches(data.Assets[i]) && actions.TagFilterCatalog.matches(data.Assets[i], actions.TagFilterKey) {
+		if actions.PairingFilter.matches(data.Assets[i]) && actions.AvailabilityFilter.matches(data.Assets[i]) &&
+			actions.TagFilterCatalog.matches(data.Assets[i], actions.TagFilterKey) {
 			visibleCount++
 		}
 	}
@@ -196,6 +230,18 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						}
 					}
 				}
+				if actions.SetAvailabilityFilter != nil {
+					value := actions.AvailabilityFilter.label()
+					control := ui.Select(c, &value, []string{"All active assets", "Missing active assets"}).
+						Label("Source availability").HasPopup(ui.PopupListBox)
+					if control.Changed() {
+						if filter, ok := parseAssetAvailabilityFilter(value); ok {
+							actions.SetAvailabilityFilter(filter)
+						}
+					}
+				}
+				ui.Text(c, "Availability uses the snapshot from the last repository load. File access errors count as missing.").
+					FontSize(11).TextColor(theme.TextMuted)
 				if actions.SetTagFilter != nil {
 					value := actions.TagFilterCatalog.labelForKey(actions.TagFilterKey)
 					control := ui.Select(c, &value, actions.TagFilterCatalog.labels).
@@ -226,14 +272,18 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				if visibleCount == 0 && len(data.Assets) == 0 {
 					ui.Text(c, "No image assets in this repository.").Padding(12).TextColor(theme.TextMuted)
 				} else if visibleCount == 0 {
-					message := "No assets match this pairing filter."
-					if actions.TagFilterKey != 0 && actions.PairingFilter == pairingAll {
+					message := "No active assets match these filters."
+					if actions.AvailabilityFilter == availabilityMissingActive &&
+						actions.TagFilterKey == 0 && actions.PairingFilter == pairingAll {
+						message = "No missing active assets in this repository."
+					} else if actions.AvailabilityFilter == availabilityAllActive &&
+						actions.TagFilterKey != 0 && actions.PairingFilter == pairingAll {
 						message = "No active assets carry this tag."
-					} else if actions.TagFilterKey != 0 {
-						message = "No active assets match these filters."
-					} else if actions.PairingFilter == pairingPaired {
+					} else if actions.AvailabilityFilter == availabilityAllActive &&
+						actions.TagFilterKey == 0 && actions.PairingFilter == pairingPaired {
 						message = "No paired assets in this repository."
-					} else if actions.PairingFilter == pairingUnpaired {
+					} else if actions.AvailabilityFilter == availabilityAllActive &&
+						actions.TagFilterKey == 0 && actions.PairingFilter == pairingUnpaired {
 						message = "No unpaired assets in this repository."
 					}
 					ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
@@ -244,7 +294,8 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						i = actions.AssetOrder[position]
 					}
 					asset := data.Assets[i]
-					if !actions.PairingFilter.matches(asset) || !actions.TagFilterCatalog.matches(asset, actions.TagFilterKey) {
+					if !actions.PairingFilter.matches(asset) || !actions.AvailabilityFilter.matches(asset) ||
+						!actions.TagFilterCatalog.matches(asset, actions.TagFilterKey) {
 						continue
 					}
 					if asset.ID == selectedID {
