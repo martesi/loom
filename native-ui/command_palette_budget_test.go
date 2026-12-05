@@ -181,7 +181,11 @@ func TestCommandPaletteReportsCommandSearchBudgets(t *testing.T) {
 			tester := ui.NewTester(func(c *ui.Context) {
 				CommandPalette(c, state, CommandPaletteData{Actions: test.actions, RecentIDs: test.recent}, CommandPaletteActions{})
 			}, 900, 700)
-			if !tester.HasText(paletteCoverageNotice) {
+			if test.name == "oversized action ID" {
+				if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok || tester.HasText(paletteCoverageNotice) {
+					t.Fatalf("invalid action ID was not reported distinctly: %q", tester.Texts())
+				}
+			} else if !tester.HasText(paletteCoverageNotice) {
 				t.Fatalf("budget omission lacks accessible notice: %q", tester.Texts())
 			}
 			if test.want != "" && !tester.HasText(test.want) {
@@ -218,7 +222,11 @@ func TestCommandPaletteReportsAssetDisplayBudgets(t *testing.T) {
 					Assets: test.assets, AssetRepositoryID: "repo", AssetQuery: "", AssetRequestID: "request",
 				}, CommandPaletteActions{})
 			}, 900, 700)
-			if (test.name == "asset candidate cap" || test.name == "oversized asset ID is omitted") && !tester.HasText(paletteCoverageNotice) {
+			if test.name == "oversized asset ID is omitted" {
+				if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok || tester.HasText(paletteCoverageNotice) {
+					t.Fatalf("invalid asset ID was not reported distinctly: %q", tester.Texts())
+				}
+			} else if test.name == "asset candidate cap" && !tester.HasText(paletteCoverageNotice) {
 				t.Fatalf("asset candidate omission lacks accessible coverage notice: %q", tester.Texts())
 			}
 			if test.name != "asset candidate cap" && test.name != "oversized asset ID is omitted" && !tester.HasText(paletteDetailsNotice) {
@@ -316,15 +324,40 @@ func TestPaletteOversizedQueryPrecedesProviderErrorsAndStaleChoices(t *testing.T
 }
 
 func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
-	t.Run("command", func(t *testing.T) {
-		state := &CommandPaletteState{Open: true}
+	t.Run("matching command", func(t *testing.T) {
+		state := &CommandPaletteState{Open: true, Query: "open"}
 		tester := ui.NewTester(func(c *ui.Context) {
 			CommandPalette(c, state, CommandPaletteData{
-				Actions: []CommandAction{{Label: "Unaddressable command", Enabled: true}},
+				Actions: []CommandAction{{Label: "Open Canvas", Enabled: true}},
 			}, CommandPaletteActions{})
 		}, 900, 700)
-		if !tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
+		if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok ||
+			tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
 			t.Fatalf("empty command ID was omitted without an honest warning: %q", tester.Texts())
+		}
+	})
+	t.Run("unrelated command has no false warning", func(t *testing.T) {
+		state := &CommandPaletteState{Open: true, Query: "open"}
+		tester := ui.NewTester(func(c *ui.Context) {
+			CommandPalette(c, state, CommandPaletteData{
+				Actions: []CommandAction{{Label: "Delete", Enabled: true}},
+			}, CommandPaletteActions{})
+		}, 900, 700)
+		if tester.HasText(paletteCoverageNotice) || tester.HasText(paletteInvalidIdentityNotice) ||
+			!tester.HasText("No matching commands") {
+			t.Fatalf("unmatched empty command ID generated a warning: %q", tester.Texts())
+		}
+	})
+	t.Run("clipped fields retain identity uncertainty", func(t *testing.T) {
+		state := &CommandPaletteState{Open: true, Query: "hidden"}
+		alias := strings.Repeat("x", commandPaletteMaxFieldRunes) + "hidden"
+		tester := ui.NewTester(func(c *ui.Context) {
+			CommandPalette(c, state, CommandPaletteData{
+				Actions: []CommandAction{{Label: "Delete", Aliases: []string{alias}, Enabled: true}},
+			}, CommandPaletteActions{})
+		}, 900, 700)
+		if !tester.HasText(paletteCoverageNotice) || !tester.HasText(paletteInvalidIdentityNotice) {
+			t.Fatalf("clipped search field hid possible empty-ID match: %q", tester.Texts())
 		}
 	})
 	t.Run("asset", func(t *testing.T) {
@@ -335,7 +368,8 @@ func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
 					AssetQuery: "portrait", AssetRequestID: "request",
 			}, CommandPaletteActions{})
 		}, 900, 700)
-		if !tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
+		if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok ||
+			tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
 			t.Fatalf("empty asset ID was omitted without an honest warning: %q", tester.Texts())
 		}
 	})

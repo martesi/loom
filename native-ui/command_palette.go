@@ -9,6 +9,7 @@ import (
 const paletteCoverageNotice = "Some results or ordering may be incomplete due to palette search limits."
 const paletteDetailsNotice = "Some displayed or accessible details were truncated due to palette limits."
 const paletteDiagnosticNotice = "Error details were truncated."
+const paletteInvalidIdentityNotice = "A candidate with a missing or oversized ID was omitted; results may be incomplete."
 
 // CommandAction is the display and eligibility data for one palette command.
 // The palette does not discover commands or perform their work.
@@ -102,7 +103,7 @@ func preparePaletteSnapshot(state *CommandPaletteState, data CommandPaletteData)
 		snapshot.resultCount = len(snapshot.commands)
 		if snapshot.resultCount == 0 {
 			snapshot.noMatchText = "No matching commands"
-			if snapshot.report.CoverageIncomplete {
+			if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
 				snapshot.noMatchText = "No matches among inspected candidates; results may be incomplete."
 			}
 		}
@@ -145,7 +146,7 @@ func preparePaletteSnapshot(state *CommandPaletteState, data CommandPaletteData)
 	snapshot.resultCount = len(snapshot.assets)
 	if snapshot.resultCount == 0 {
 		snapshot.noMatchText = "No matching assets"
-		if snapshot.report.CoverageIncomplete {
+		if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
 			snapshot.noMatchText = "No matches among inspected candidates; results may be incomplete."
 		}
 	}
@@ -181,6 +182,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		statusRows++
 	}
 	if snapshot.report.DetailsTruncated {
+		statusRows++
+	}
+	if snapshot.report.InvalidIdentity {
 		statusRows++
 	}
 	if snapshot.commandError != "" || snapshot.assetError != "" {
@@ -269,6 +273,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			}
 			if snapshot.report.DetailsTruncated {
 				paletteStatus(c, paletteDetailsNotice, theme)
+			}
+			if snapshot.report.InvalidIdentity {
+				paletteStatus(c, paletteInvalidIdentityNotice, theme)
 			}
 			if snapshot.noMatchText != "" {
 				paletteStatus(c, snapshot.noMatchText, theme)

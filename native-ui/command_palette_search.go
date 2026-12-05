@@ -19,6 +19,7 @@ type paletteRenderReport struct {
 	CoverageIncomplete   bool
 	DetailsTruncated     bool
 	DiagnosticTruncated bool
+	InvalidIdentity     bool
 	CommandCandidates   int
 	AssetCandidates     int
 	RecentIDs           int
@@ -162,15 +163,16 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 		if action.Label == "" || shortcutsOnly && (!action.Enabled || !actionHasShortcut(action, report)) {
 			continue
 		}
-		if action.ID == "" {
-			report.CoverageIncomplete = true
+		matchReport := paletteRenderReport{}
+		match, score := commandMatch(needle, action, &matchReport)
+		report.CoverageIncomplete = report.CoverageIncomplete || matchReport.CoverageIncomplete
+		validID := action.ID != "" && paletteFieldWithinLimit(action.ID)
+		if !validID {
+			if match || matchReport.CoverageIncomplete {
+				report.InvalidIdentity = true
+			}
 			continue
 		}
-		if !paletteFieldWithinLimit(action.ID) {
-			report.CoverageIncomplete = true
-			continue
-		}
-		match, score := commandMatch(needle, action, report)
 		if !match {
 			continue
 		}

@@ -146,11 +146,11 @@ func boundedPaletteAssets(assets []PaletteAsset, report *paletteRenderReport) []
 	for index, asset := range assets {
 		report.AssetCandidates++
 		if asset.ID == "" {
-			report.CoverageIncomplete = true
+			report.InvalidIdentity = true
 			continue
 		}
 		if !paletteFieldWithinLimit(asset.ID) {
-			report.CoverageIncomplete = true
+			report.InvalidIdentity = true
 			continue
 		}
 		name, nameClipped := boundedPaletteText(asset.FileName, commandPaletteMaxFieldRunes)
