@@ -1,0 +1,321 @@
+package nativeui
+
+import (
+	"context"
+	"fmt"
+	"image/color"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/repoapp"
+	"loom/internal/service"
+	"loom/internal/store"
+)
+
+func TestAssetSortStableIndexesAndKeepsUndatedRowsInSnapshotOrder(t *testing.T) {
+	assets := []service.LibraryRow{
+		{ID: 1, CreatedAt: "2022-01-01T00:00:00.000Z"},
+		{ID: 2, CreatedAt: "2021-01-01T00:00:00.000Z"},
+		{ID: 3, CreatedAt: "2021-01-01T00:00:00.000Z"},
+		{ID: 4, CreatedAt: "not-a-supported-timestamp"},
+	}
+	newest, hasUndated := indexAssetsByCreatedAt(assets, assetsNewestFirst)
+	if !hasUndated || !equalIntSlice(newest, []int{0, 1, 2, 3}) {
+		t.Fatalf("newest indexes = %v, undated=%v", newest, hasUndated)
+	}
+	oldest, hasUndated := indexAssetsByCreatedAt(assets, assetsOldestFirst)
+	if !hasUndated || !equalIntSlice(oldest, []int{1, 2, 0, 3}) {
+		t.Fatalf("oldest indexes = %v, undated=%v", oldest, hasUndated)
+	}
+	if assets[0].ID != 1 || assets[1].ID != 2 || assets[2].ID != 3 || assets[3].ID != 4 {
+		t.Fatalf("sorting mutated the source snapshot: %#v", assets)
+	}
+}
+
+func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testing.T) {
+	path, images := seedChronologicalAssets(t)
+	application := repoapp.New(nil)
+	if _, err := application.Open(path); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	if err := tester.Click(filepath.Base(path)); err != nil {
+		t.Fatalf("open Recent repository: %v", err)
+	}
+	awaitDesktopWorkspace(t, desktop, dispatcher)
+	tester.Frame()
+	if !tester.HasText("4 shown of 4 active") {
+		t.Fatalf("active snapshot count missing: %q", tester.Texts())
+	}
+	assertAssetNamesInOrder(t, tester, "newest.png", "tie-b.png", "tie-a.png", "oldest.png")
+
+	trigger, ok := tester.Access("Asset sort")
+	if !ok || trigger.HasPopup != ui.PopupListBox || trigger.Expanded {
+		t.Fatalf("Asset sort accessible control = %#v, found=%v", trigger, ok)
+	}
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	trigger, ok = tester.Access("Asset sort")
+	if !ok || !trigger.Expanded {
+		t.Fatalf("Asset sort popup did not open: %#v, found=%v", trigger, ok)
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	trigger, ok = tester.Access("Asset sort")
+	if !ok || trigger.Expanded || !tester.Focused("Asset sort") {
+		t.Fatalf("Escape did not dismiss sort popup and retain focus: %#v", trigger)
+	}
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
+	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
+		t.Fatalf("open sort popup bounds = %#v, found=%v", popup, ok)
+	}
+	const outsideX, outsideY = float32(1000), float32(700)
+	if outsideX >= popup.Bounds.X && outsideX < popup.Bounds.X+popup.Bounds.W &&
+		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
+		t.Fatalf("outside click (%v, %v) falls inside popup %#v", outsideX, outsideY, popup.Bounds)
+	}
+	tester.ClickAt(outsideX, outsideY)
+	tester.Frame()
+	trigger, ok = tester.Access("Asset sort")
+	if !ok || trigger.Expanded || desktop.assetSort != assetsNewestFirst {
+		t.Fatalf("outside click changed sort or left popup open: %#v sort=%v", trigger, desktop.assetSort)
+	}
+
+	var previewCalls atomic.Int64
+	if desktop.preview != nil {
+		lookup := desktop.preview.lookup
+		desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+			previewCalls.Add(1)
+			return lookup(ctx, session, request)
+		}
+	}
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.assetSort != assetsOldestFirst {
+		t.Fatalf("keyboard selection did not choose Oldest first: %v", desktop.assetSort)
+	}
+	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-b.png", "tie-a.png", "newest.png")
+	selected := images["tie-a.png"]
+	if err := tester.Click(fmt.Sprintf("tie-a.png · %d", selected.ID)); err != nil {
+		t.Fatalf("select asset before repeated sort: %v", err)
+	}
+	if runtime.GOOS == "linux" {
+		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
+	}
+	selectedID := desktop.selectedID
+	requestID := previewRequestID(desktop.preview)
+	callsBeforeSort := previewCalls.Load()
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Newest first"); err != nil {
+		t.Fatalf("choose Newest first: %v", err)
+	}
+	tester.Frame()
+	if desktop.assetSort != assetsNewestFirst || desktop.selectedID != selectedID || previewRequestID(desktop.preview) != requestID {
+		t.Fatalf("sort changed selection/preview identity: sort=%v selected=%d request=%d (before %d)", desktop.assetSort, desktop.selectedID, previewRequestID(desktop.preview), requestID)
+	}
+	if calls := previewCalls.Load(); calls != callsBeforeSort {
+		t.Fatalf("sort triggered an extra preview lookup: %d -> %d", callsBeforeSort, calls)
+	}
+	assertAssetNamesInOrder(t, tester, "newest.png", "tie-b.png", "tie-a.png", "oldest.png")
+
+	if err := tester.Click("Asset pairing"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 shown of 4 active") {
+		t.Fatalf("pairing intersection/count after sort = %v, %q", desktop.pairingFilter, tester.Texts())
+	}
+	assertAssetNamesInOrder(t, tester, "tie-a.png", "oldest.png")
+}
+
+func TestAssetSortRepositoryLifecycleKeepsFailedSwitchAndRejectsStaleAction(t *testing.T) {
+	pathA, imagesA := seedChronologicalAssets(t)
+	pathB, imagesB := seedChronologicalAssets(t)
+	if imagesA["tie-a.png"].ID != imagesB["tie-a.png"].ID {
+		t.Fatalf("synthetic repositories do not share the expected IDs: A=%d B=%d", imagesA["tie-a.png"].ID, imagesB["tie-a.png"].ID)
+	}
+	if imagesA["tie-a.png"].FilePath == imagesB["tie-a.png"].FilePath {
+		t.Fatal("synthetic repository rows do not have distinct provenance")
+	}
+	application := repoapp.New(nil)
+	if _, err := application.Open(pathA); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	if err := tester.Click(filepath.Base(pathA)); err != nil {
+		t.Fatal(err)
+	}
+	awaitDesktopWorkspace(t, desktop, dispatcher)
+	tester.Frame()
+	staleSortAction := desktop.assetSortAction()
+	staleSortAction(assetsOldestFirst)
+	if desktop.assetSort != assetsOldestFirst {
+		t.Fatal("current sort action did not update the in-memory order")
+	}
+	desktop.switchRecentRepository(pathB)
+	awaitDesktopWorkspace(t, desktop, dispatcher)
+	if desktop.workspace.Repository.Path != pathB || desktop.assetSort != assetsNewestFirst {
+		t.Fatalf("successful repository switch did not reset sort: path=%q sort=%v", desktop.workspace.Repository.Path, desktop.assetSort)
+	}
+	var tieAFromB *service.LibraryRow
+	for i := range desktop.workspace.Assets {
+		if desktop.workspace.Assets[i].ID == imagesA["tie-a.png"].ID {
+			tieAFromB = &desktop.workspace.Assets[i]
+			break
+		}
+	}
+	if tieAFromB == nil || tieAFromB.ID != imagesB["tie-a.png"].ID ||
+		tieAFromB.FilePath != imagesB["tie-a.png"].FilePath || tieAFromB.FilePath == imagesA["tie-a.png"].FilePath ||
+		filepath.Clean(filepath.Dir(tieAFromB.FilePath)) != filepath.Clean(pathB) {
+		t.Fatalf("same-ID asset provenance after switch: A=%+v B=%+v", imagesA["tie-a.png"], tieAFromB)
+	}
+	staleSortAction(assetsOldestFirst)
+	if desktop.assetSort != assetsNewestFirst {
+		t.Fatal("stale repository A sort callback changed repository B")
+	}
+	if action := desktop.assetSortAction(); action != nil {
+		action(assetsOldestFirst)
+	}
+	if desktop.assetSort != assetsOldestFirst {
+		t.Fatal("repository B sort action failed")
+	}
+	badPath := filepath.Join(t.TempDir(), "not-a-repository")
+	if err := os.WriteFile(badPath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	desktop.switchRecentRepository(badPath)
+	awaitDesktopWorkspace(t, desktop, dispatcher)
+	if desktop.workspace.Repository.Path != pathB || desktop.assetSort != assetsOldestFirst {
+		t.Fatalf("failed switch changed current repository sort: path=%q sort=%v", desktop.workspace.Repository.Path, desktop.assetSort)
+	}
+	desktop.backToRecent()
+	for desktop.loading {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+		case <-time.After(3 * time.Second):
+			t.Fatal("Back did not finish")
+		}
+	}
+	if desktop.assetSort != assetsNewestFirst || desktop.assetOrder != nil {
+		t.Fatalf("Back did not clear sort state: sort=%v order=%v", desktop.assetSort, desktop.assetOrder)
+	}
+	staleSortAction(assetsOldestFirst)
+	if desktop.assetSort != assetsNewestFirst {
+		t.Fatal("stale sort callback changed state after Back")
+	}
+	desktop.Close()
+	if desktop.assetOrder != nil {
+		t.Fatalf("Close retained an asset index: %v", desktop.assetOrder)
+	}
+}
+
+func seedChronologicalAssets(t *testing.T) (string, map[string]store.Image) {
+	t.Helper()
+	isolateConfigDir(t)
+	path := filepath.Join(t.TempDir(), "Chronological assets")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for index, name := range []string{"oldest.png", "tie-a.png", "tie-b.png", "newest.png"} {
+		writePNG(t, filepath.Join(path, name), color.RGBA{R: uint8(40 + index*30), G: 90, B: 170, A: 255})
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
+	stored, err := repo.ListImages()
+	if err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
+	byName := make(map[string]store.Image, len(stored))
+	timestamps := map[string]string{
+		"oldest.png": "2020-01-01T00:00:00.000Z",
+		"tie-a.png":  "2021-01-01T00:00:00.000Z",
+		"tie-b.png":  "2021-01-01T00:00:00.000Z",
+		"newest.png": "2022-01-01T00:00:00.000Z",
+	}
+	for _, item := range stored {
+		name := filepath.Base(item.FilePath)
+		byName[name] = item
+		if _, err := repo.DB.Exec(`UPDATE images SET created_at = ? WHERE id = ?`, timestamps[name], item.ID); err != nil {
+			_ = repo.Close()
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.DB.Exec(`INSERT INTO relationships(source_image_id, derived_image_id) VALUES (?, ?)`, byName["oldest.png"].ID, byName["tie-a.png"].ID); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	seedPreviewCache(t, path, byName["tie-a.png"], previewTier)
+	return path, byName
+}
+
+func assertAssetNamesInOrder(t *testing.T, tester *ui.Tester, expected ...string) {
+	t.Helper()
+	text := strings.Join(tester.Texts(), "\n")
+	last := -1
+	for _, name := range expected {
+		position := strings.Index(text, name)
+		if position < 0 || position <= last {
+			t.Fatalf("asset order does not contain %q after index %d: %q", name, last, tester.Texts())
+		}
+		last = position
+	}
+}
+
+func previewRequestID(preview *desktopPreview) uint64 {
+	if preview == nil {
+		return 0
+	}
+	preview.mu.Lock()
+	defer preview.mu.Unlock()
+	return preview.requestID
+}
+
+func equalIntSlice(left, right []int) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}

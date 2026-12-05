@@ -40,6 +40,9 @@ type Desktop struct {
 	page                workspacePage
 	pairingFilter       assetPairingFilter
 	selectedID          int64
+	assetSort           assetSortOrder
+	assetOrder          []int
+	undatedAssetCount   bool
 	errorText           string
 	loading             bool
 	closed              bool
@@ -154,6 +157,10 @@ func (d *Desktop) View(c *ui.Context) {
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,
+			AssetSort:              d.assetSort,
+			AssetOrder:             d.assetOrder,
+			UndatedAssetCount:      d.undatedAssetCount,
+			SetAssetSort:           d.assetSortAction(),
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
 	d.renderCommandPalette(c)
@@ -295,6 +302,31 @@ func (d *Desktop) pairingFilterAction() func(assetPairingFilter) {
 	}
 }
 
+func (d *Desktop) assetSortAction() func(assetSortOrder) {
+	if d.closed || d.loading || d.workspace == nil {
+		return nil
+	}
+	generation := d.generation
+	repositoryPath := d.workspace.Repository.Path
+	return func(order assetSortOrder) {
+		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
+			d.workspace.Repository.Path != repositoryPath || !order.valid() || order == d.assetSort {
+			return
+		}
+		d.assetSort = order
+		d.rebuildAssetOrder()
+	}
+}
+
+func (d *Desktop) rebuildAssetOrder() {
+	if d.workspace == nil {
+		d.assetOrder = nil
+		d.undatedAssetCount = false
+		return
+	}
+	d.assetOrder, d.undatedAssetCount = indexAssetsByCreatedAt(d.workspace.Assets, d.assetSort)
+}
+
 func (d *Desktop) openRepository(path string) {
 	d.openRepositoryWithErrorPolicy(path, false)
 }
@@ -384,12 +416,14 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 
 func (d *Desktop) backToRecent() {
 	d.invalidateOperation()
+	d.assetSort = assetsNewestFirst
 	if d.preview != nil {
 		d.preview.setRepository("")
 	}
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
 	d.clearPreviewBitmap()
 	d.workspace = nil
+	d.rebuildAssetOrder()
 	d.selectedID = 0
 	d.pairingFilter = pairingAll
 	d.page = assetsPage
@@ -482,14 +516,17 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 	d.endOperation(generation)
 	d.loading = false
 	if workspace != nil {
-		if d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path {
+		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
+		if repositoryChanged {
 			d.selectedID = 0
 			d.pairingFilter = pairingAll
 			d.page = assetsPage
+			d.assetSort = assetsNewestFirst
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
 		}
 		d.workspace = workspace
+		d.rebuildAssetOrder()
 		if d.preview != nil {
 			d.preview.setRepository(workspace.Repository.Path)
 			d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
@@ -612,6 +649,9 @@ func (d *Desktop) Close() {
 	}
 	d.closed = true
 	d.pairingFilter = pairingAll
+	d.assetSort = assetsNewestFirst
+	d.assetOrder = nil
+	d.undatedAssetCount = false
 	d.resetCommandPalette()
 	d.generation++
 	if d.cancel != nil {

@@ -166,6 +166,10 @@ type workspaceActions struct {
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
 	OpenRecentRepositories func()
+	AssetSort              assetSortOrder
+	AssetOrder             []int
+	UndatedAssetCount      bool
+	SetAssetSort           func(assetSortOrder)
 }
 
 func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
@@ -189,6 +193,20 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						}
 					}
 				}
+				if actions.SetAssetSort != nil {
+					value := actions.AssetSort.label()
+					control := ui.Select(c, &value, []string{"Newest first", "Oldest first"}).
+						Label("Asset sort").HasPopup(ui.PopupListBox)
+					if control.Changed() {
+						if order, ok := parseAssetSortOrder(value); ok {
+							actions.SetAssetSort(order)
+						}
+					}
+				}
+				if actions.UndatedAssetCount {
+					ui.Text(c, "Some timestamps are not canonical UTC values; those assets remain after dated assets in loaded order.").
+						FontSize(11).TextColor(theme.TextMuted)
+				}
 				ui.Textf(c, "%d shown of %d active", visibleCount, len(data.Assets)).
 					FontSize(11).TextColor(theme.TextMuted)
 				if visibleCount == 0 && len(data.Assets) == 0 {
@@ -202,7 +220,11 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 					ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
 				}
-				for i := range data.Assets {
+				for position := 0; position < len(data.Assets); position++ {
+					i := position
+					if len(actions.AssetOrder) == len(data.Assets) {
+						i = actions.AssetOrder[position]
+					}
 					asset := data.Assets[i]
 					if !actions.PairingFilter.matches(asset) {
 						continue
