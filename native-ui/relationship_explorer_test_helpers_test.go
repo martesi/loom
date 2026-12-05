@@ -67,6 +67,63 @@ func rectOutside(rect, owner ui.Rect) bool {
 	return !rectIntersects(rect, owner)
 }
 
+func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, actionName, regionName string, ownerScroll, otherScroll *ui.ScrollState, window ui.Rect) {
+	t.Helper()
+	button, buttonFound := tester.AccessByRole(ui.RoleButton, actionName)
+	region, regionFound := tester.AccessByRole(ui.RoleRegion, regionName)
+	if !buttonFound || !regionFound || !rectContainedBy(region.Bounds, window) {
+		t.Fatalf("relationship action or scroll owner is missing: action=%q button=%#v found=%v owner=%#v found=%v window=%#v",
+			actionName, button, buttonFound, region, regionFound, window)
+	}
+	lastY := ownerScroll.Y
+	otherY := otherScroll.Y
+	for event := 0; event < 12 && !rectContainedBy(button.Bounds, region.Bounds); event++ {
+		pointX := region.Bounds.X + region.Bounds.W/2
+		pointY := region.Bounds.Y + region.Bounds.H/2
+		deltaY := float32(180)
+		if button.Bounds.Y < region.Bounds.Y {
+			deltaY = -deltaY
+		}
+		tester.Scroll(pointX, pointY, 0, deltaY)
+		tester.Frame()
+		button, buttonFound = tester.AccessByRole(ui.RoleButton, actionName)
+		region, regionFound = tester.AccessByRole(ui.RoleRegion, regionName)
+		if !buttonFound || !regionFound || !rectContainedBy(region.Bounds, window) {
+			t.Fatalf("relationship scroll event %d lost the action or owner: action=%q button=%#v found=%v owner=%#v found=%v scroll=%#v",
+				event+1, actionName, button, buttonFound, region, regionFound, *ownerScroll)
+		}
+		if (button.Bounds.W <= 0 || button.Bounds.H <= 0) && !rectOutside(button.Bounds, region.Bounds) {
+			t.Fatalf("relationship scroll event %d left a clipped action anchor inside its owner: action=%q button=%#v owner=%#v scroll=%#v",
+				event+1, actionName, button, region, *ownerScroll)
+		}
+		movedTowardTarget := (deltaY > 0 && ownerScroll.Y > lastY) || (deltaY < 0 && ownerScroll.Y < lastY)
+		if !movedTowardTarget || ownerScroll.Y < 0 || ownerScroll.Y > ownerScroll.MaxY || otherScroll.Y != otherY {
+			t.Fatalf("relationship scroll event %d did not move only the intended owner toward action %q: beforeY=%.1f owner=%#v otherY=%.1f target=%#v",
+				event+1, actionName, lastY, *ownerScroll, otherScroll.Y, button.Bounds)
+		}
+		lastY = ownerScroll.Y
+	}
+	if !rectContainedBy(button.Bounds, region.Bounds) {
+		t.Fatalf("bounded scrolling did not reveal relationship action %q: owner=%#v button=%#v scroll=%#v",
+			actionName, region, button.Bounds, *ownerScroll)
+	}
+	if err := tester.Click(actionName); err != nil {
+		t.Fatalf("hit-tested relationship action %q: %v", actionName, err)
+	}
+}
+
+func clickVisibleWorkspaceTarget(t *testing.T, tester *ui.Tester, targetName string, window ui.Rect) {
+	t.Helper()
+	bounds, found := tester.Find(targetName)
+	if !found || !rectContainedBy(bounds, window) {
+		t.Fatalf("workspace target is not visible in the physical window: target=%q bounds=%#v found=%v window=%#v",
+			targetName, bounds, found, window)
+	}
+	if err := tester.Click(targetName); err != nil {
+		t.Fatalf("hit-tested workspace target %q: %v", targetName, err)
+	}
+}
+
 func focusedAccess(tester *ui.Tester) []ui.AccessInfo {
 	var focused []ui.AccessInfo
 	for _, access := range tester.AccessAll() {
