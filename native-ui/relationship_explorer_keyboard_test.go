@@ -29,7 +29,7 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 			region, regionFound, desktop.assetDetailsScroll)
 	}
 	before, beforeFound := tester.Find(deepLabel)
-	if !beforeFound || rectIntersects(before, region.Bounds) {
+	if !beforeFound || !rectOutside(before, region.Bounds) {
 		t.Fatalf("deep relationship action must start outside the detail viewport: clippedText=%#v found=%v region=%#v window=%#v",
 			before, beforeFound, region, window)
 	}

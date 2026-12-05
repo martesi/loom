@@ -59,6 +59,14 @@ func rectIntersects(a, b ui.Rect) bool {
 		a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
 }
 
+func rectOutside(rect, owner ui.Rect) bool {
+	if rect.W <= 0 || rect.H <= 0 {
+		return rect.X < owner.X || rect.X >= owner.X+owner.W ||
+			rect.Y < owner.Y || rect.Y >= owner.Y+owner.H
+	}
+	return !rectIntersects(rect, owner)
+}
+
 func focusedAccess(tester *ui.Tester) []ui.AccessInfo {
 	var focused []ui.AccessInfo
 	for _, access := range tester.AccessAll() {

@@ -195,7 +195,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	deepLabel := fmt.Sprintf("source-15.png · %d · missing file", deepSourceID)
 	deepAction := relationshipActionName(deepLabel)
 	beforeButton, beforeFound := tester.Find(deepLabel)
-	if !beforeFound || rectIntersects(beforeButton, region.Bounds) {
+	if !beforeFound || !rectOutside(beforeButton, region.Bounds) {
 		t.Fatalf("deep relationship action must start outside the Assets viewport: clippedText=%#v found=%v region=%#v window=%#v",
 			beforeButton, beforeFound, region, window)
 	}

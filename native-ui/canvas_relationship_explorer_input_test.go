@@ -27,7 +27,7 @@ func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testi
 	}
 	pointX, pointY := region.Bounds.X+region.Bounds.W/2, region.Bounds.Y+region.Bounds.H/2
 	before, found := tester.Find(deepLabel)
-	if !found || rectIntersects(before, region.Bounds) {
+	if !found || !rectOutside(before, region.Bounds) {
 		t.Fatalf("deep Canvas relationship action must start outside its viewport: clippedText=%#v found=%v region=%#v window=%#v",
 			before, found, region, window)
 	}
@@ -88,7 +88,7 @@ func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *test
 			region, regionFound, desktop.canvasRelScroll)
 	}
 	before, beforeFound := tester.Find(deepLabel)
-	if !beforeFound || rectIntersects(before, region.Bounds) {
+	if !beforeFound || !rectOutside(before, region.Bounds) {
 		t.Fatalf("deep Canvas relationship action must start outside its viewport: clippedText=%#v found=%v region=%#v window=%#v",
 			before, beforeFound, region, window)
 	}
