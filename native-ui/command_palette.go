@@ -165,7 +165,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 
 	snapshot := preparePaletteSnapshot(state, data)
 	resultCountLabel := paletteResultCount(snapshot.resultCount)
-	if snapshot.report.CoverageIncomplete {
+	if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
 		resultCountLabel = strings.TrimSuffix(resultCountLabel, " result")
 		resultCountLabel = strings.TrimSuffix(resultCountLabel, " results") + " shown"
 	}

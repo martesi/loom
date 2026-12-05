@@ -160,12 +160,25 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 	}
 	for actionIndex, action := range actions[:min(len(actions), commandPaletteMaxResults)] {
 		report.CommandCandidates++
-		if action.Label == "" || shortcutsOnly && (!action.Enabled || !actionHasShortcut(action, report)) {
+		if action.Label == "" {
 			continue
+		}
+		hasShortcut, shortcutEligibilityUnknown := true, false
+		if shortcutsOnly {
+			if !action.Enabled {
+				continue
+			}
+			hasShortcut, shortcutEligibilityUnknown = actionHasShortcut(action)
+			if !hasShortcut && !shortcutEligibilityUnknown {
+				continue
+			}
 		}
 		matchReport := paletteRenderReport{}
 		match, score := commandMatch(needle, action, &matchReport)
 		report.CoverageIncomplete = report.CoverageIncomplete || matchReport.CoverageIncomplete
+		if shortcutEligibilityUnknown {
+			report.CoverageIncomplete = true
+		}
 		validID := action.ID != "" && paletteFieldWithinLimit(action.ID)
 		if !validID {
 			if match || matchReport.CoverageIncomplete {
@@ -173,7 +186,7 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 			}
 			continue
 		}
-		if !match {
+		if !match || !hasShortcut {
 			continue
 		}
 		recent := false
@@ -335,19 +348,16 @@ func subsequenceScoreNormalized(needle []rune, value string) (int, bool) {
 	return score, true
 }
 
-func actionHasShortcut(action CommandAction, report *paletteRenderReport) bool {
+func actionHasShortcut(action CommandAction) (bool, bool) {
 	if action.Shortcut != "" {
-		return true
-	}
-	if len(action.Shortcuts) > commandPaletteMaxSearchTerms {
-		report.CoverageIncomplete = true
+		return true, false
 	}
 	for _, shortcut := range action.Shortcuts[:min(len(action.Shortcuts), commandPaletteMaxSearchTerms)] {
 		if shortcut != "" {
-			return true
+			return true, false
 		}
 	}
-	return false
+	return false, len(action.Shortcuts) > commandPaletteMaxSearchTerms
 }
 
 func commandOptionID(id string) string { return "command:" + id }

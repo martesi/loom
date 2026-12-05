@@ -375,6 +375,37 @@ func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
 	})
 }
 
+func TestShortcutPaletteUnknownEligibilityReportsInvalidIdentity(t *testing.T) {
+	shortcuts := make([]string, commandPaletteMaxSearchTerms+1)
+	shortcuts[len(shortcuts)-1] = "Mod+X"
+	action := CommandAction{Label: "Open Canvas", Shortcuts: shortcuts, Enabled: true}
+	state := &CommandPaletteState{Open: true, Query: "open"}
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{ShortcutsOnly: true, Actions: []CommandAction{action}}, CommandPaletteActions{})
+	}, 900, 700)
+	if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok ||
+		!tester.HasText(paletteCoverageNotice) || !tester.HasText("0 shown") || tester.HasText("Open Canvas") {
+		t.Fatalf("uncertain shortcut eligibility hid the invalid identity or count warning: %q", tester.Texts())
+	}
+}
+
+func TestShortcutPaletteIneligibleEmptyIDsDoNotReportIdentity(t *testing.T) {
+	noShortcut := CommandAction{Label: "Open Canvas", Shortcuts: make([]string, commandPaletteMaxSearchTerms), Enabled: true}
+	disabledShortcut := CommandAction{
+		Label: "Open Canvas", Shortcuts: []string{"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Mod+X"},
+		Enabled: false,
+	}
+	for _, action := range []CommandAction{noShortcut, disabledShortcut} {
+		state := &CommandPaletteState{Open: true, Query: "open"}
+		tester := ui.NewTester(func(c *ui.Context) {
+			CommandPalette(c, state, CommandPaletteData{ShortcutsOnly: true, Actions: []CommandAction{action}}, CommandPaletteActions{})
+		}, 900, 700)
+		if tester.HasText(paletteInvalidIdentityNotice) || tester.HasText(paletteCoverageNotice) || tester.HasText("Open Canvas") {
+			t.Fatalf("ineligible empty-ID action produced a warning or result: %q", tester.Texts())
+		}
+	}
+}
+
 func TestPaletteClippedLabelSortReportsOrderingUncertainty(t *testing.T) {
 	sharedPrefix := strings.Repeat("界", commandPaletteMaxFieldRunes)
 	actions := []CommandAction{
