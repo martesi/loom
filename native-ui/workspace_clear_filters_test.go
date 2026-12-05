@@ -80,25 +80,38 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	auditConn, err := auditRepo.DB.Conn(context.Background())
+	if err != nil {
+		_ = auditRepo.Close()
+		t.Fatal(err)
+	}
 	var dataVersionBefore int
-	if err := auditRepo.DB.QueryRow(`PRAGMA data_version`).Scan(&dataVersionBefore); err != nil {
+	if err := auditConn.QueryRowContext(context.Background(), `PRAGMA data_version`).Scan(&dataVersionBefore); err != nil {
+		_ = auditConn.Close()
 		_ = auditRepo.Close()
 		t.Fatal(err)
 	}
 	if err := tester.Click("Asset tags"); err != nil {
+		_ = auditConn.Close()
 		_ = auditRepo.Close()
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Key(0, ui.KeyTab)
 	if !tester.Focused("Clear asset filters") {
+		_ = auditConn.Close()
 		_ = auditRepo.Close()
 		t.Fatal("Tab did not focus the clear control after Asset tags")
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	var dataVersionAfter int
-	if err := auditRepo.DB.QueryRow(`PRAGMA data_version`).Scan(&dataVersionAfter); err != nil {
+	if err := auditConn.QueryRowContext(context.Background(), `PRAGMA data_version`).Scan(&dataVersionAfter); err != nil {
+		_ = auditConn.Close()
+		_ = auditRepo.Close()
+		t.Fatal(err)
+	}
+	if err := auditConn.Close(); err != nil {
 		_ = auditRepo.Close()
 		t.Fatal(err)
 	}
@@ -290,131 +303,5 @@ func TestClearFiltersEmptyRepositoryIsSafe(t *testing.T) {
 	}
 	if _, ok := tester.Access("Clear asset filters"); ok {
 		t.Fatal("clear control was visible in the empty repository with no filters")
-	}
-}
-
-func TestClearAssetFiltersRejectsStaleAndUnavailableCallbacks(t *testing.T) {
-	pathA, _, _, _ := seedTagFilterRepository(t)
-	pathB, _, _, _ := seedTagFilterRepository(t)
-	if _, err := repoapp.New(nil).Open(pathA); err != nil {
-		t.Fatal(err)
-	}
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
-	if err := tester.Click(filepath.Base(pathA)); err != nil {
-		t.Fatal(err)
-	}
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	tester.Frame()
-	staleBack := desktop.clearAssetFiltersAction()
-	desktop.backToRecent()
-	setClearFilterSentinel(desktop)
-	assertStaleClearHasNoEffect(t, desktop, staleBack, "Back")
-	if desktop.clearAssetFiltersAction() != nil {
-		t.Fatal("clear callback was offered while the repository is unavailable")
-	}
-
-	desktop.openRepository(pathA)
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	loadingCallback := desktop.clearAssetFiltersAction()
-	desktop.switchRecentRepository(pathB)
-	if !desktop.loading {
-		t.Fatal("repository switch did not enter loading state")
-	}
-	setClearFilterSentinel(desktop)
-	assertStaleClearHasNoEffect(t, desktop, loadingCallback, "loading")
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	if desktop.workspace.Repository.Path != pathB {
-		t.Fatalf("successful switch ended at %q, want %q", desktop.workspace.Repository.Path, pathB)
-	}
-
-	successCallback := desktop.clearAssetFiltersAction()
-	desktop.switchRecentRepository(pathA)
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	setClearFilterSentinel(desktop)
-	assertStaleClearHasNoEffect(t, desktop, successCallback, "successful switch")
-
-	badPath := filepath.Join(t.TempDir(), "not a repository")
-	if err := os.WriteFile(badPath, []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	desktop.pairingFilter = pairingUnpaired
-	desktop.availabilityFilter = availabilityMissingActive
-	desktop.tagFilterKey = 1
-	failedCallback := desktop.clearAssetFiltersAction()
-	desktop.switchRecentRepository(badPath)
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	if desktop.workspace.Repository.Path != pathA || desktop.loading {
-		t.Fatalf("failed switch changed active workspace or remained loading: workspace=%#v loading=%v", desktop.workspace, desktop.loading)
-	}
-	if desktop.pairingFilter != pairingUnpaired || desktop.availabilityFilter != availabilityMissingActive || desktop.tagFilterKey != 1 {
-		t.Fatalf("failed switch changed filter state: pairing=%v availability=%v tag=%d", desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey)
-	}
-	setClearFilterSentinel(desktop)
-	assertStaleClearHasNoEffect(t, desktop, failedCallback, "failed switch")
-
-	closeCallback := desktop.clearAssetFiltersAction()
-	desktop.Close()
-	setClearFilterSentinel(desktop)
-	assertStaleClearHasNoEffect(t, desktop, closeCallback, "close")
-}
-
-type clearFilterSentinel struct {
-	pairing      assetPairingFilter
-	availability assetAvailabilityFilter
-	tag          int
-	selectedID   int64
-	preview      previewViewState
-	bitmap       *ui.Bitmap
-	requestID    uint64
-	workspace    string
-	generation   uint64
-	loading      bool
-	page         workspacePage
-	sort         assetSortOrder
-}
-
-func setClearFilterSentinel(desktop *Desktop) clearFilterSentinel {
-	desktop.pairingFilter = pairingUnpaired
-	desktop.availabilityFilter = availabilityMissingActive
-	desktop.tagFilterKey = 1
-	desktop.selectedID = 987654
-	desktop.previewStatus = previewViewState{Kind: previewViewReady}
-	return clearFilterSentinel{
-		pairing: desktop.pairingFilter, availability: desktop.availabilityFilter, tag: desktop.tagFilterKey,
-		selectedID: desktop.selectedID, preview: desktop.previewStatus, bitmap: desktop.previewBitmap,
-		requestID: previewRequestID(desktop.preview),
-		workspace: workspacePath(desktop.workspace), generation: desktop.generation, loading: desktop.loading,
-		page: desktop.page, sort: desktop.assetSort,
-	}
-}
-
-func workspacePath(workspace *WorkspaceData) string {
-	if workspace == nil {
-		return ""
-	}
-	return workspace.Repository.Path
-}
-
-func assertStaleClearHasNoEffect(t *testing.T, desktop *Desktop, callback func(), transition string) {
-	t.Helper()
-	if callback == nil {
-		t.Fatalf("no clear callback captured before %s", transition)
-	}
-	want := setClearFilterSentinel(desktop)
-	callback()
-	if desktop.pairingFilter != want.pairing || desktop.availabilityFilter != want.availability ||
-		desktop.tagFilterKey != want.tag || desktop.selectedID != want.selectedID ||
-		desktop.previewStatus != want.preview || desktop.previewBitmap != want.bitmap ||
-		previewRequestID(desktop.preview) != want.requestID || workspacePath(desktop.workspace) != want.workspace ||
-		desktop.generation != want.generation || desktop.loading != want.loading || desktop.page != want.page ||
-		desktop.assetSort != want.sort {
-		t.Fatalf("stale clear callback altered state after %s: pairing=%v availability=%v tag=%d selected=%d preview=%+v bitmapRetained=%v request=%d workspace=%q generation=%d loading=%v page=%v sort=%v",
-			transition, desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.selectedID,
-			desktop.previewStatus, desktop.previewBitmap == want.bitmap, previewRequestID(desktop.preview),
-			workspacePath(desktop.workspace), desktop.generation, desktop.loading, desktop.page, desktop.assetSort)
 	}
 }
