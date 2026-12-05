@@ -19,7 +19,7 @@ func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
 	// PRAGMA data_version on this dedicated observer connection detects commits
 	// made by other connections after its baseline. It does not detect filesystem
 	// changes or writes made before the observer was opened.
-	uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String() + "?mode=ro"
+	uri := readOnlySQLiteFileURI(path)
 	db, err := sql.Open("sqlite", uri)
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +37,23 @@ func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
 	observer := readOnlyDataVersion{conn: conn}
 	observer.dataVersion(t)
 	return observer
+}
+
+func readOnlySQLiteFileURI(path string) string {
+	path = filepath.ToSlash(path)
+	if len(path) >= 3 && path[1] == ':' && path[2] == '/' {
+		// A Windows drive letter is a file URI path segment, not an authority.
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String() + "?mode=ro"
+}
+
+func TestReadOnlySQLiteFileURIKeepsWindowsDriveInPath(t *testing.T) {
+	got := readOnlySQLiteFileURI("C:/Users/test repo/.loom/db.sqlite")
+	want := "file:///C:/Users/test%20repo/.loom/db.sqlite?mode=ro"
+	if got != want {
+		t.Fatalf("Windows read-only SQLite URI = %q, want %q", got, want)
+	}
 }
 
 func (observer readOnlyDataVersion) dataVersion(t *testing.T) int64 {

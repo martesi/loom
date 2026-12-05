@@ -214,9 +214,10 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if !strings.Contains(logs.String(), "operation=repository_switch category="+category+"\n") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
 		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
 	}
-	if err := tester.Click(relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID))); err != nil || desktop.selectedID != sourceID {
-		t.Fatalf("retained real relationship action failed after switch failure: err=%v selection=%d want=%d texts=%q",
-			err, desktop.selectedID, sourceID, tester.Texts())
+	clickRelationshipActionInScrollRegion(t, tester, relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID)),
+		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, ui.Rect{W: 1000, H: 700})
+	if desktop.selectedID != sourceID {
+		t.Fatalf("retained real relationship action selected %d, want %d", desktop.selectedID, sourceID)
 	}
 }
 

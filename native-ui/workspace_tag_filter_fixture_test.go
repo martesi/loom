@@ -279,11 +279,12 @@ func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ..
 	}
 	for _, row := range desktop.workspace.Assets {
 		label := fmt.Sprintf("%s · %d", row.FileName, row.ID)
-		if want[row.ID] && !tester.HasText(label) {
-			t.Fatalf("matching asset %q is hidden: %q", label, tester.Texts())
+		_, assetRowFound := tester.AccessByRole(ui.RoleButton, label)
+		if want[row.ID] && !assetRowFound {
+			t.Fatalf("matching asset-list button %q is hidden: %q", label, tester.Texts())
 		}
-		if !want[row.ID] && tester.HasText(label) {
-			t.Fatalf("non-matching asset %q remains visible: %q", label, tester.Texts())
+		if !want[row.ID] && assetRowFound {
+			t.Fatalf("non-matching asset-list button %q remains visible: %q", label, tester.Texts())
 		}
 	}
 }
