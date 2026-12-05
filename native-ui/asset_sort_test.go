@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
@@ -36,6 +39,64 @@ func TestAssetSortStableIndexesAndKeepsUndatedRowsInSnapshotOrder(t *testing.T) 
 	}
 	if assets[0].ID != 1 || assets[1].ID != 2 || assets[2].ID != 3 || assets[3].ID != 4 {
 		t.Fatalf("sorting mutated the source snapshot: %#v", assets)
+	}
+}
+
+func TestAssetNameSortStableIndexesWithDeterministicCollation(t *testing.T) {
+	for _, fixture := range []struct {
+		label string
+		order assetSortOrder
+	}{
+		{label: "Name A to Z", order: assetsNameAscending},
+		{label: "Name Z to A", order: assetsNameDescending},
+	} {
+		if order, ok := parseAssetSortOrder(fixture.label); !ok || order != fixture.order || order.label() != fixture.label {
+			t.Fatalf("sort label %q parsed as %v, valid=%v", fixture.label, order, ok)
+		}
+	}
+	assets := []service.LibraryRow{
+		{FileName: "item10", CreatedAt: "not-canonical"}, {FileName: "Éclair"}, {FileName: "banana"},
+		{FileName: "Item2"}, {FileName: "apple"}, {FileName: "item2"},
+		{FileName: "!start"}, {FileName: "eclair"}, {FileName: ""},
+		{FileName: "same"}, {FileName: "same"},
+	}
+	original := append([]service.LibraryRow(nil), assets...)
+	ascending, hasUndated := indexAssetsByName(assets, assetsNameAscending)
+	if hasUndated || len(ascending) != len(assets) {
+		t.Fatalf("ascending indexes = %v, undated=%v", ascending, hasUndated)
+	}
+	descending, hasUndated := indexAssetsByName(assets, assetsNameDescending)
+	if hasUndated || len(descending) != len(assets) {
+		t.Fatalf("descending indexes = %v, undated=%v", descending, hasUndated)
+	}
+	if ascending[len(ascending)-2] != 9 || ascending[len(ascending)-1] != 10 ||
+		descending[0] != 9 || descending[1] != 10 {
+		t.Fatalf("collation order = ascending %v, descending %v", ascending, descending)
+	}
+	if indexes, undated := indexAssetsByName(nil, assetsNameAscending); len(indexes) != 0 || undated {
+		t.Fatalf("empty snapshot order = %v, undated=%v", indexes, undated)
+	}
+	if _, hasUndated := indexAssetsByCreatedAt(assets, assetsNewestFirst); !hasUndated {
+		t.Fatal("chronological mode did not identify the synthetic undated row")
+	}
+	collator := collate.New(language.Und, collate.Numeric(true))
+	for index := 1; index < len(ascending); index++ {
+		left, right := assets[ascending[index-1]].FileName, assets[ascending[index]].FileName
+		if collator.CompareString(left, right) > 0 {
+			t.Fatalf("ascending collation order has %q after %q", left, right)
+		}
+		left, right = assets[descending[index-1]].FileName, assets[descending[index]].FileName
+		if collator.CompareString(left, right) < 0 {
+			t.Fatalf("descending collation order has %q before %q", left, right)
+		}
+	}
+	for index := range assets {
+		if assets[index].FileName != original[index].FileName {
+			t.Fatal("name sorting mutated the source snapshot")
+		}
+	}
+	if got := collate.New(language.Und, collate.Numeric(true)).CompareString("item2", "item10"); got >= 0 {
+		t.Fatalf("test collation must sort numeric runs: item2 vs item10 = %d", got)
 	}
 }
 
@@ -133,6 +194,28 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
+	if err := tester.Click("Name A to Z"); err != nil {
+		t.Fatalf("choose Name A to Z: %v", err)
+	}
+	tester.Frame()
+	assertAssetNamesInOrder(t, tester, "newest.png", "oldest.png", "tie-a.png", "tie-b.png")
+	if desktop.assetSort != assetsNameAscending || tester.HasText("Some timestamps are not canonical UTC values") {
+		t.Fatalf("name sort or undated notice is wrong: sort=%v text=%q", desktop.assetSort, tester.Texts())
+	}
+	if desktop.selectedID != selectedID || previewRequestID(desktop.preview) != requestID || previewCalls.Load() != callsBeforeSort {
+		t.Fatal("name sort changed the selected preview or requested another preview")
+	}
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Name Z to A"); err != nil {
+		t.Fatalf("choose Name Z to A: %v", err)
+	}
+	tester.Frame()
+	assertAssetNamesInOrder(t, tester, "tie-b.png", "tie-a.png", "oldest.png", "newest.png")
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tester.Click("Newest first"); err != nil {
 		t.Fatalf("choose Newest first: %v", err)
 	}
@@ -144,6 +227,9 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 		t.Fatalf("sort triggered an extra preview lookup: %d -> %d", callsBeforeSort, calls)
 	}
 	assertAssetNamesInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png")
+	if !tester.HasText("Some timestamps are not canonical UTC values") {
+		t.Fatal("chronological sort did not restore the undated notice")
+	}
 
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)

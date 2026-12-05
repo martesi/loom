@@ -57,6 +57,19 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	assertAssetNamesInOrder(t, tester, "tie-a.png", "oldest.png")
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Name A to Z"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if desktop.assetSort != assetsNameAscending || desktop.availabilityFilter != availabilityMissingActive ||
+		desktop.tagFilterKey != names["Shared"] || !tester.HasText("2 shown of 4 active") {
+		t.Fatalf("name sort lost availability/tag choices or count: sort=%v availability=%v tag=%d text=%q",
+			desktop.assetSort, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
+	}
+	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
 
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
@@ -80,6 +93,19 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	}
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Name Z to A"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if desktop.assetSort != assetsNameDescending || desktop.pairingFilter != pairingPaired ||
+		desktop.availabilityFilter != availabilityMissingActive || desktop.tagFilterKey != names["Shared"] {
+		t.Fatalf("descending name sort lost composed filters: sort=%v pairing=%v availability=%v tag=%d",
+			desktop.assetSort, desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey)
+	}
+	assertAssetNamesInOrder(t, tester, "tie-a.png", "oldest.png")
 
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)

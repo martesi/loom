@@ -388,6 +388,10 @@ func (d *Desktop) rebuildAssetOrder() {
 		d.undatedAssetCount = false
 		return
 	}
+	if d.assetSort >= assetsNameAscending {
+		d.assetOrder, d.undatedAssetCount = indexAssetsByName(d.workspace.Assets, d.assetSort)
+		return
+	}
 	d.assetOrder, d.undatedAssetCount = indexAssetsByCreatedAt(d.workspace.Assets, d.assetSort)
 }
 

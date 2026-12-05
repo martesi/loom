@@ -4,6 +4,9 @@ import (
 	"sort"
 	"time"
 
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+
 	"loom/internal/service"
 )
 
@@ -12,17 +15,25 @@ type assetSortOrder uint8
 const (
 	assetsNewestFirst assetSortOrder = iota
 	assetsOldestFirst
+	assetsNameAscending
+	assetsNameDescending
 )
 
 func (order assetSortOrder) label() string {
-	if order == assetsOldestFirst {
+	switch order {
+	case assetsOldestFirst:
 		return "Oldest first"
+	case assetsNameAscending:
+		return "Name A to Z"
+	case assetsNameDescending:
+		return "Name Z to A"
+	default:
+		return "Newest first"
 	}
-	return "Newest first"
 }
 
 func (order assetSortOrder) valid() bool {
-	return order <= assetsOldestFirst
+	return order <= assetsNameDescending
 }
 
 func parseAssetSortOrder(label string) (assetSortOrder, bool) {
@@ -31,6 +42,10 @@ func parseAssetSortOrder(label string) (assetSortOrder, bool) {
 		return assetsNewestFirst, true
 	case "Oldest first":
 		return assetsOldestFirst, true
+	case "Name A to Z":
+		return assetsNameAscending, true
+	case "Name Z to A":
+		return assetsNameDescending, true
 	default:
 		return assetsNewestFirst, false
 	}
@@ -58,6 +73,26 @@ func indexAssetsByCreatedAt(assets []service.LibraryRow, order assetSortOrder) (
 		return left > right
 	})
 	return append(valid, undated...), len(undated) != 0
+}
+
+// indexAssetsByName sorts snapshot indexes with a fixed Unicode collation.
+// Unlike the browser's localeCompare, language.Und does not depend on the
+// machine's runtime locale. x/text also keeps collation data consistent across
+// operating systems. Numeric runs are compared by value (item2 before item10).
+func indexAssetsByName(assets []service.LibraryRow, order assetSortOrder) ([]int, bool) {
+	indexes := make([]int, len(assets))
+	for index := range indexes {
+		indexes[index] = index
+	}
+	collator := collate.New(language.Und, collate.Numeric(true))
+	sort.SliceStable(indexes, func(left, right int) bool {
+		comparison := collator.CompareString(assets[indexes[left]].FileName, assets[indexes[right]].FileName)
+		if order == assetsNameDescending {
+			return comparison > 0
+		}
+		return comparison < 0
+	})
+	return indexes, false
 }
 
 func canonicalAssetTimestamp(value string) bool {

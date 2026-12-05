@@ -255,7 +255,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				ui.Text(c, actions.TagFilterCatalog.notice()).FontSize(11).TextColor(theme.TextMuted)
 				if actions.SetAssetSort != nil {
 					value := actions.AssetSort.label()
-					control := ui.Select(c, &value, []string{"Newest first", "Oldest first"}).
+					control := ui.Select(c, &value, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
 						Label("Asset sort").HasPopup(ui.PopupListBox)
 					if control.Changed() {
 						if order, ok := parseAssetSortOrder(value); ok {
@@ -263,7 +263,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						}
 					}
 				}
-				if actions.UndatedAssetCount {
+				if actions.UndatedAssetCount && actions.AssetSort <= assetsOldestFirst {
 					ui.Text(c, "Some timestamps are not canonical UTC values; those assets remain after dated assets in loaded order.").
 						FontSize(11).TextColor(theme.TextMuted)
 				}
