@@ -114,11 +114,10 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 	releaseFirst := make(chan struct{})
 	releaseSecond := make(chan struct{})
 	var lookupDoneOnce, releaseFirstOnce, releaseSecondOnce sync.Once
-	release := func() {
-		releaseFirstOnce.Do(func() { close(releaseFirst) })
-		releaseSecondOnce.Do(func() { close(releaseSecond) })
-	}
-	t.Cleanup(release)
+	releaseFirstLookup := func() { releaseFirstOnce.Do(func() { close(releaseFirst) }) }
+	releaseSecondLookup := func() { releaseSecondOnce.Do(func() { close(releaseSecond) }) }
+	t.Cleanup(releaseFirstLookup)
+	t.Cleanup(releaseSecondLookup)
 	var calls atomic.Int32
 	desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		call := calls.Add(1)
@@ -183,6 +182,8 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 		t.Fatalf("filtered unpaired selection queued an Assets preview: requested=%v closed=%v calls=%d", requested, closed, calls.Load())
 	}
 
+	// Let the canceled real lookup return its cached result while Desktop stays open.
+	releaseFirstLookup()
 	// The second request is a worker barrier: the single preview goroutine can
 	// start it only after it has consumed the canceled first result. The first
 	// result must not have queued an unprocessed UI callback.
@@ -234,7 +235,7 @@ drainUpdates:
 	if desktop.closed || desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
 		t.Fatalf("late result changed cleared state before Close: closed=%v selected=%d status=%+v pixel=%v", desktop.closed, desktop.selectedID, desktop.previewStatus, desktop.previewPixels.RGBAAt(0, 0))
 	}
-	release()
+	releaseSecondLookup()
 	desktop.Close()
 	if err := desktop.preview.wait(context.Background()); err != nil {
 		t.Fatalf("drain real preview session: %v", err)
