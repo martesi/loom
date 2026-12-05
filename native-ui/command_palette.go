@@ -52,17 +52,20 @@ type CommandPaletteState struct {
 // can still arrive. The component rejects missing or mismatched IDs, query,
 // and repository, but cannot detect reuse of an opaque ID by its owner.
 // Provider integration and ID-generation behavior need host-level tests.
+// AssetSearchAvailable is an explicit host capability; false shows an
+// unavailable status and prevents any supplied asset rows from being selected.
 type CommandPaletteData struct {
-	Actions           []CommandAction
-	Assets            []PaletteAsset
-	AssetRepositoryID string
-	AssetQuery        string
-	AssetRequestID    string
-	RecentIDs         []string
-	Error             string
-	AssetsLoading     bool
-	AssetsError       string
-	ShortcutsOnly     bool
+	Actions              []CommandAction
+	Assets               []PaletteAsset
+	AssetRepositoryID    string
+	AssetQuery           string
+	AssetRequestID       string
+	RecentIDs            []string
+	Error                string
+	AssetsLoading        bool
+	AssetsError          string
+	ShortcutsOnly        bool
+	AssetSearchAvailable bool
 }
 
 // CommandPaletteActions contains side effects selected by the caller.
@@ -91,12 +94,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	assetResultsCurrent := !assetMode || (state.AssetRepositoryID != "" && data.AssetRepositoryID != "" &&
 		data.AssetRepositoryID == state.AssetRepositoryID && state.AssetRequestID != "" &&
 		data.AssetRequestID != "" && data.AssetQuery == query && data.AssetRequestID == state.AssetRequestID)
-	assetResults := data.Assets
+	assetResults := data.Assets[:min(len(data.Assets), commandPaletteMaxResults)]
 	shortcutGroups := groupPaletteResults(commandResults)
 	resultCount := len(commandResults)
 	if assetMode {
 		resultCount = len(assetResults)
-		if !assetResultsCurrent || data.AssetsLoading || data.AssetsError != "" {
+		if !data.AssetSearchAvailable || !assetResultsCurrent || data.AssetsLoading || data.AssetsError != "" {
 			resultCount = 0
 		}
 	} else if data.Error != "" {
@@ -123,9 +126,16 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		} else if data.ShortcutsOnly {
 			title = "Keyboard shortcuts"
 		}
-		description := "Search commands by name, description, category, or shortcut; type @ to search assets."
+		description := "Search commands by name, description, category, or shortcut; type @ to check asset-search availability."
+		if data.AssetSearchAvailable {
+			description = "Search commands by name, description, category, or shortcut; type @ to search assets."
+		}
 		if assetMode {
-			description = "Search repository assets by filename, tag, or path."
+			if data.AssetSearchAvailable {
+				description = "Search repository assets by filename, tag, or path."
+			} else {
+				description = "Asset search is unavailable in this native window."
+			}
 		} else if data.ShortcutsOnly {
 			description = "Search available keyboard shortcuts."
 		}
@@ -136,14 +146,22 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			ui.Text(c, description).FontSize(12).TextColor(theme.TextMuted)
 
 			combobox := ui.ComboboxBase(c, &state.Query)
-			label, placeholder := "Search commands", "Commands · > commands · @ assets"
+			label, placeholder := "Search commands", "Commands · > commands · @ availability"
+			if data.AssetSearchAvailable {
+				placeholder = "Commands · > commands · @ assets"
+			}
 			if assetMode {
-				label, placeholder = "Search repository assets", "Search assets by name, tag, or path"
+				label = "Search repository assets"
+				if data.AssetSearchAvailable {
+					placeholder = "Search assets by name, tag, or path"
+				} else {
+					placeholder = "Asset search unavailable"
+				}
 			} else if data.ShortcutsOnly {
 				label, placeholder = "Search keyboard shortcuts", "Search shortcuts"
 			}
 			combobox.Input.FillWidth().Label(label).Placeholder(placeholder).AutoComplete(ui.AutoCompleteList).
-				AutoFocus().Padding(10, 12).Background(theme.Background).Border(1, theme.Border)
+				MaxLength(commandPaletteMaxInputUTF16).AutoFocus().Padding(10, 12).Background(theme.Background).Border(1, theme.Border)
 			if state.restoreFocus {
 				combobox.Input.Focus()
 				state.restoreFocus = false
@@ -160,6 +178,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(4).Gap(2).
 					Label("Palette result viewport").Children(func() {
 					switch {
+					case assetMode && !data.AssetSearchAvailable:
+						ui.Text(c, "Asset search is unavailable in this native window.").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
 					case assetMode && (!assetResultsCurrent || data.AssetsLoading):
 						ui.Text(c, "Loading assets…").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
 					case assetMode && data.AssetsError != "" && assetResultsCurrent:
@@ -174,16 +194,17 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 						for _, result := range assetResults {
 							result := result
 							item := combobox.Item(assetOptionID(result.ID)).FillWidth().Padding(9, 10).
-								Label(result.FileName + ", " + result.FilePath)
+								Label(paletteDisplayText(paletteDisplayText(result.FileName) + ", " + paletteDisplayText(result.FilePath)))
 							if item.Highlighted() {
 								item.Background(theme.Selection)
 							}
 							item.Children(func() {
 								ui.Column(c).FillWidth().MinWidth(0).Gap(3).Children(func() {
-									ui.Text(c, result.FileName).FontSize(13).FontWeight(600).TextColor(theme.Text)
-									ui.Text(c, result.FilePath).FontSize(11).TextColor(theme.TextMuted)
+									ui.Text(c, paletteDisplayText(result.FileName)).FontSize(13).FontWeight(600).TextColor(theme.Text)
+									ui.Text(c, paletteDisplayText(result.FilePath)).FontSize(11).TextColor(theme.TextMuted)
 									if len(result.Tags) > 0 {
-										ui.Text(c, strings.Join(result.Tags, " · ")).FontSize(10).TextColor(theme.TextMuted)
+										tags := result.Tags[:min(len(result.Tags), 16)]
+										ui.Text(c, paletteDisplayText(strings.Join(tags, " · "))).FontSize(10).TextColor(theme.TextMuted)
 									}
 								})
 							})
@@ -243,7 +264,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		return
 	}
 	if assetMode {
-		if !assetResultsCurrent || data.AssetsLoading || data.AssetsError != "" {
+		if !data.AssetSearchAvailable || !assetResultsCurrent || data.AssetsLoading || data.AssetsError != "" {
 			return
 		}
 		id := strings.TrimPrefix(chosenID, "asset:")

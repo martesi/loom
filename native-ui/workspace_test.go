@@ -139,6 +139,59 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Temporary view · not saved") {
 		t.Fatalf("zoomed canvas state missing: %q", tester.Texts())
 	}
+	if err := tester.Click("Show commands"); err != nil {
+		t.Fatalf("open command palette from workspace header: %v", err)
+	}
+	if !tester.HasText("Open Assets") || !tester.HasText("Open Canvas") || !tester.HasText("Recent repositories") {
+		t.Fatalf("native palette commands = %q", tester.Texts())
+	}
+	tester.Type("@portrait")
+	tester.Frame()
+	if !tester.HasText("Asset search is unavailable in this native window.") || tester.HasText("Loading assets…") {
+		t.Fatalf("unsupported asset search state = %q", tester.Texts())
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if desktop.palette.Open || !tester.Focused("Show commands") {
+		t.Fatalf("Escape did not dismiss and restore header focus: open=%t texts=%q", desktop.palette.Open, tester.Texts())
+	}
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if !tester.HasText("Command palette") {
+		t.Fatal("Mod+K did not reopen the palette")
+	}
+	if err := tester.Click("Open Assets"); err != nil {
+		t.Fatalf("activate Open Assets: %v", err)
+	}
+	if desktop.page != assetsPage || desktop.palette.Open || !tester.Focused("Workspace page") {
+		t.Fatalf("palette navigation page=%d open=%t, want assets and closed", desktop.page, desktop.palette.Open)
+	}
+	if err := tester.Click("Show commands"); err != nil {
+		t.Fatalf("reopen palette after page transition: %v", err)
+	}
+	tester.ClickAt(4, 4)
+	tester.Frame()
+	if desktop.palette.Open || !tester.Focused("Show commands") {
+		t.Fatalf("outside click did not dismiss and restore header focus: open=%t", desktop.palette.Open)
+	}
+	if err := tester.Click("Show commands"); err != nil {
+		t.Fatalf("reopen palette after outside dismissal: %v", err)
+	}
+	if err := tester.Click("Recent repositories"); err != nil {
+		t.Fatalf("activate Recent repositories: %v", err)
+	}
+	if desktop.workspace != nil || !desktop.loading {
+		t.Fatalf("Recent repositories did not use desktop navigation: workspace=%#v loading=%t", desktop.workspace, desktop.loading)
+	}
+	recentCommandID := desktop.activeID
+	awaitCommand(t, desktop.owner, recentCommandID)
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
+	tester.Frame()
+	if desktop.workspace != nil || !tester.HasText("RECENT") || !tester.Focused("Recent repositories") {
+		t.Fatalf("Recent repositories route did not return focus to landing: workspace=%#v focused=%t text=%q", desktop.workspace, tester.Focused("Recent repositories"), tester.Texts())
+	}
 }
 
 func TestLoadWorkspaceRunsRepositoryMaintenanceWithoutPlacingAssets(t *testing.T) {

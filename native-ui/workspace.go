@@ -61,6 +61,13 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			if ui.Button(c, "Recent").Clicked() && actions.Back != nil {
 				actions.Back()
 			}
+			commandButton := ui.Button(c, "Show commands")
+			if actions.CommandPaletteFocus != nil {
+				commandButton.Bind(actions.CommandPaletteFocus)
+			}
+			if commandButton.Clicked() && actions.OpenCommandPalette != nil {
+				actions.OpenCommandPalette()
+			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(c, data.Repository.Name).FontSize(16).FontWeight(650).TextColor(theme.Text).SingleLine()
 				ui.Text(c, data.Repository.Path).FontSize(11).TextColor(theme.TextMuted).SingleLine().TruncateMiddle()
@@ -102,6 +109,8 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 
 type workspaceActions struct {
 	Back                   func()
+	OpenCommandPalette     func()
+	CommandPaletteFocus    *ui.Handle
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
 	ChangeCamera           func(service.Viewport)

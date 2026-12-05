@@ -42,6 +42,11 @@ type Desktop struct {
 	errorText           string
 	loading             bool
 	closed              bool
+	palette             CommandPaletteState
+	pageFocus           ui.Handle
+	commandButtonFocus  ui.Handle
+	paletteFromHeader   bool
+	focusLanding        bool
 	generation          uint64
 	cancel              context.CancelFunc
 	activeID            uint64
@@ -95,6 +100,10 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 }
 
 func (d *Desktop) View(c *ui.Context) {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
+		d.paletteFromHeader = false
+		d.openCommandPalette()
+	})
 	errorText := d.displayErrorText()
 	if d.workspace == nil {
 		actions := LandingActions{
@@ -102,29 +111,100 @@ func (d *Desktop) View(c *ui.Context) {
 			CreateRepo: d.createRepo,
 			SelectRepo: d.openRepository,
 		}
-		landingState(d.recent, actions, errorText, d.loading)(c)
+		ui.Box(c).Fill().Focusable().Label("Recent repositories").Bind(&d.pageFocus).Children(func() {
+			landingState(d.recent, actions, errorText, d.loading)(c)
+		})
+		if d.focusLanding {
+			d.pageFocus.Focus(c)
+			d.focusLanding = false
+		}
+		d.renderCommandPalette(c)
 		return
 	}
 	d.ensurePreviewBitmap()
 	var selectRepository func(string)
 	var openRecentRepositories func()
+	var openCommandPalette func()
 	if !d.closed && !d.loading && d.owner != nil && d.dispatcher != nil {
 		selectRepository = d.switchRecentRepository
+		openCommandPalette = func() {
+			d.paletteFromHeader = true
+			d.openCommandPalette()
+		}
 		openRecentRepositories = func() {
 			if !d.closed && !d.loading {
 				d.backToRecent()
 			}
 		}
 	}
-	workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
-		Back:                   d.backToRecent,
-		SetPage:                d.changePage,
-		SelectAsset:            d.selectAsset,
-		ChangeCamera:           d.changeCamera,
-		Repositories:           d.recent,
-		SelectRepository:       selectRepository,
-		OpenRecentRepositories: openRecentRepositories,
-	}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
+	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
+		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
+			Back:                   d.backToRecent,
+			OpenCommandPalette:     openCommandPalette,
+			CommandPaletteFocus:    &d.commandButtonFocus,
+			SetPage:                d.changePage,
+			SelectAsset:            d.selectAsset,
+			ChangeCamera:           d.changeCamera,
+			Repositories:           d.recent,
+			SelectRepository:       selectRepository,
+			OpenRecentRepositories: openRecentRepositories,
+		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
+	})
+	d.renderCommandPalette(c)
+}
+
+func (d *Desktop) openCommandPalette() {
+	if d.closed || d.loading || d.workspace == nil {
+		return
+	}
+	d.palette.Open = true
+	d.palette.Query = ""
+	d.palette.AssetRepositoryID = ""
+	d.palette.AssetRequestID = ""
+}
+
+func (d *Desktop) renderCommandPalette(c *ui.Context) {
+	if !d.palette.Open {
+		return
+	}
+	ready := !d.closed && !d.loading && d.workspace != nil
+	actions := []CommandAction{
+		{ID: "open-assets", Label: "Open Assets", Description: "Show repository assets", Category: "Workspace", Enabled: ready},
+		{ID: "open-canvas", Label: "Open Canvas", Description: "Show placed assets", Category: "Workspace", Enabled: ready},
+		{ID: "recent-repositories", Label: "Recent repositories", Description: "Return to recent repositories", Category: "Workspace", Enabled: ready},
+	}
+	CommandPalette(c, &d.palette, CommandPaletteData{
+		Actions:              actions,
+		AssetSearchAvailable: false,
+	}, CommandPaletteActions{
+		Dismiss: func() {
+			if d.paletteFromHeader {
+				d.commandButtonFocus.Focus(c)
+				d.paletteFromHeader = false
+			}
+		},
+		Run: func(action CommandAction) {
+			if d.closed || d.loading || d.workspace == nil {
+				return
+			}
+			switch action.ID {
+			case "open-assets":
+				d.changePage(assetsPage)
+				d.pageFocus.Focus(c)
+			case "open-canvas":
+				d.changePage(canvasPage)
+				d.pageFocus.Focus(c)
+			case "recent-repositories":
+				d.focusLanding = true
+				d.backToRecent()
+			}
+		},
+	})
+}
+
+func (d *Desktop) resetCommandPalette() {
+	d.palette = CommandPaletteState{}
+	d.paletteFromHeader = false
 }
 
 func (d *Desktop) switchRecentRepository(path string) {
@@ -265,6 +345,7 @@ func (d *Desktop) startLoad(load desktopLoad) {
 }
 
 func (d *Desktop) startLoadWithSafeError(load desktopLoad, safeError bool) {
+	d.resetCommandPalette()
 	if d.preview != nil {
 		d.preview.setRepository("")
 	}
@@ -469,6 +550,7 @@ func (d *Desktop) Close() {
 		return
 	}
 	d.closed = true
+	d.resetCommandPalette()
 	d.generation++
 	if d.cancel != nil {
 		d.cancel()

@@ -82,6 +82,14 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	}
 }
 
+func TestDesktopCloseResetsCommandPalette(t *testing.T) {
+	desktop := &Desktop{palette: CommandPaletteState{Open: true, Query: "canvas", AssetRequestID: "stale"}}
+	desktop.Close()
+	if desktop.palette != (CommandPaletteState{}) {
+		t.Fatalf("closed desktop retained palette state: %#v", desktop.palette)
+	}
+}
+
 func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
 	isolateConfigDir(t)
 	dispatcher := newQueuedDispatcher()

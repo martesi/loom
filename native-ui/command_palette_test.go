@@ -96,7 +96,7 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	assetQuery, assetRequestID := "portrait", "portrait-1"
 	var selected string
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Assets: visibleAssets, AssetRepositoryID: "repo-a", AssetQuery: assetQuery, AssetRequestID: assetRequestID}, CommandPaletteActions{
+		CommandPalette(c, state, CommandPaletteData{Assets: visibleAssets, AssetRepositoryID: "repo-a", AssetQuery: assetQuery, AssetRequestID: assetRequestID, AssetSearchAvailable: true}, CommandPaletteActions{
 			ChooseAsset: func(asset PaletteAsset) { selected = asset.ID },
 		})
 	}, 900, 700)
@@ -135,7 +135,7 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 
 	loadingState := &CommandPaletteState{Open: true, Query: "@"}
 	loadingTester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, loadingState, CommandPaletteData{Assets: assets, AssetRepositoryID: "repo-a", AssetQuery: "", AssetRequestID: "load-1", AssetsLoading: true}, CommandPaletteActions{})
+		CommandPalette(c, loadingState, CommandPaletteData{Assets: assets, AssetRepositoryID: "repo-a", AssetQuery: "", AssetRequestID: "load-1", AssetsLoading: true, AssetSearchAvailable: true}, CommandPaletteActions{})
 	}, 900, 700)
 	if !loadingTester.HasText("Loading assets…") || loadingTester.HasText("No matching assets") {
 		t.Fatalf("asset loading state = %q", loadingTester.Texts())
@@ -148,7 +148,7 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	errorTester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, errorState, CommandPaletteData{
 			Assets: visibleAssets, AssetRepositoryID: "repo-a", AssetQuery: "", AssetRequestID: "error-1",
-			AssetsError: assetsError, AssetsLoading: assetsLoading,
+			AssetsError: assetsError, AssetsLoading: assetsLoading, AssetSearchAvailable: true,
 		}, CommandPaletteActions{
 			RetryAssets: func() { retries++; assetsLoading = true },
 		})
@@ -194,7 +194,7 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 			selected := false
 			staleTester := ui.NewTester(func(c *ui.Context) {
 				CommandPalette(c, staleState, CommandPaletteData{
-					Assets: assets[:1], AssetRepositoryID: test.dataRepo, AssetQuery: "portrait", AssetRequestID: test.dataRequest,
+					Assets: assets[:1], AssetRepositoryID: test.dataRepo, AssetQuery: "portrait", AssetRequestID: test.dataRequest, AssetSearchAvailable: true,
 				}, CommandPaletteActions{ChooseAsset: func(PaletteAsset) { selected = true }})
 			}, 900, 700)
 			if !staleTester.HasText("Loading assets…") || staleTester.HasText("Café portrait.png") {
@@ -222,7 +222,7 @@ func TestCommandPaletteStaleAssetCannotBeSelectedByKeyboard(t *testing.T) {
 			}
 			data := CommandPaletteData{
 				Assets:            []PaletteAsset{{ID: "portrait", FileName: "portrait.png", FilePath: "images/portrait.png"}},
-				AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
+				AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait", AssetSearchAvailable: true,
 			}
 			selected := false
 			tester := ui.NewTester(func(c *ui.Context) {
@@ -336,6 +336,48 @@ func TestCommandPaletteSearchEmptyAndEscape(t *testing.T) {
 	tester.Frame()
 	if state.Open || state.Query != "" || dismissed != 1 {
 		t.Fatalf("Escape left open=%t query=%q, dismiss calls=%d", state.Open, state.Query, dismissed)
+	}
+}
+
+func TestCommandPaletteBoundsTypedQuery(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{}, CommandPaletteActions{})
+	}, 900, 700)
+	tester.Type(strings.Repeat("a", commandPaletteMaxInputUTF16+32))
+	tester.Frame()
+	if got := len([]rune(state.Query)); got != commandPaletteMaxInputUTF16 {
+		t.Fatalf("typed query length = %d, want %d", got, commandPaletteMaxInputUTF16)
+	}
+	if got := paletteQuery(strings.Repeat("x", commandPaletteMaxQueryRunes+50)); len([]rune(got)) != commandPaletteMaxQueryRunes {
+		t.Fatalf("normalized oversized query length = %d, want %d", len([]rune(got)), commandPaletteMaxQueryRunes)
+	}
+	fields := make([]CommandAction, commandPaletteMaxResults+1)
+	for i := range fields {
+		fields[i] = CommandAction{ID: fmt.Sprint(i), Label: "Command", Enabled: true}
+	}
+	if got := len(paletteResults(fields, nil, "", false)); got != commandPaletteMaxResults {
+		t.Fatalf("rendered command results = %d, want %d", got, commandPaletteMaxResults)
+	}
+}
+
+func TestCommandPaletteOutsideDismisses(t *testing.T) {
+	state := &CommandPaletteState{}
+	tester := ui.NewTester(func(c *ui.Context) {
+		if ui.Button(c, "Show commands").AutoFocus().Clicked() {
+			state.Open = true
+		}
+		CommandPalette(c, state, CommandPaletteData{}, CommandPaletteActions{})
+	}, 800, 600)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if !state.Open {
+		t.Fatal("palette did not open")
+	}
+	tester.ClickAt(4, 4)
+	tester.Frame()
+	if state.Open {
+		t.Fatalf("outside click did not dismiss: open=%t texts=%q", state.Open, tester.Texts())
 	}
 }
 

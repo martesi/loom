@@ -56,6 +56,16 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 	if desktop.selectedID != 1 || desktop.page != canvasPage {
 		t.Fatalf("pre-switch state: selection=%d page=%d", desktop.selectedID, desktop.page)
 	}
+	desktop.openCommandPalette()
+	desktop.switchRecentRepository(second.Path)
+	if desktop.palette.Open || desktop.palette.Query != "" {
+		t.Fatalf("repository switch retained palette state: %#v", desktop.palette)
+	}
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != second.Path {
+		t.Fatalf("palette reset switch did not load second repository: %#v", desktop.workspace)
+	}
 
 	switchFromHeader := func(wantPath string) {
 		t.Helper()
@@ -91,8 +101,8 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 			t.Fatalf("preview owner after switch = identity=%#v requested=%v closed=%v", identity, requested, closed)
 		}
 	}
-	switchFromHeader(second.Path)
 	switchFromHeader(first.Path)
+	switchFromHeader(second.Path)
 }
 
 func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *testing.T) {
