@@ -1,0 +1,271 @@
+package nativeui
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/repoapp"
+	"loom/internal/service"
+	"loom/internal/store"
+)
+
+func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
+	path, images, names := seedTagFilterRepository(t)
+	if _, err := repoapp.New(nil).Open(path); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	if err := tester.Click(filepath.Base(path)); err != nil {
+		t.Fatalf("open tagged SQLite repository from Recent: %v", err)
+	}
+	awaitDesktopWorkspace(t, desktop, dispatcher)
+	tester.Frame()
+	if len(desktop.workspace.Assets) != 4 || desktop.tagFilterCatalog.totalUnique != len(names) {
+		t.Fatalf("loaded tag snapshot/catalog = %d assets, %d tags; want 4/%d", len(desktop.workspace.Assets), desktop.tagFilterCatalog.totalUnique, len(names))
+	}
+	for _, asset := range desktop.workspace.Assets {
+		if !sort.StringsAreSorted(asset.Tags) {
+			t.Fatalf("LibraryService tags for asset %d are not name-sorted: %#v; catalog merge relies on TagsForImages ORDER BY t.name", asset.ID, asset.Tags)
+		}
+	}
+	if desktop.tagFilterCatalog.omittedUnique != 0 || !tester.HasText("4 shown of 4 active") ||
+		!tester.HasText("Tag options come from loaded active assets") {
+		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
+	}
+	control, ok := tester.Access("Asset tags")
+	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox ||
+		control.Value != allAssetTagsLabel || !control.Focusable {
+		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
+	}
+
+	// Exercise the pinned Select's keyboard and dismissal contracts.
+	if err := tester.Click("Asset tags"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || !tester.Focused("Asset tags") {
+		t.Fatalf("Escape did not dismiss tag options: %#v, found=%v", control, ok)
+	}
+	if err := tester.Click("Asset tags"); err != nil {
+		t.Fatal(err)
+	}
+	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
+	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
+		t.Fatalf("tag listbox bounds = %#v, found=%v", popup, ok)
+	}
+	const outsideX, outsideY = float32(1100), float32(700)
+	if outsideX >= popup.Bounds.X && outsideX < popup.Bounds.X+popup.Bounds.W &&
+		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
+		t.Fatalf("outside click falls within tag listbox: %#v", popup.Bounds)
+	}
+	tester.ClickAt(outsideX, outsideY)
+	tester.Frame()
+	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || desktop.tagFilterKey != 0 {
+		t.Fatalf("outside click changed tag filter or left popup open: %#v, found=%v key=%d", control, ok, desktop.tagFilterKey)
+	}
+
+	// The DB stores case-distinct names and the filter compares the exact loaded
+	// name, not a display label, case-folded string, SQL query, or tag ID.
+	chooseAssetTagWithKeyboard(t, tester, desktop.tagFilterCatalog, names["Case"])
+	assertTagRows(t, tester, desktop, images["newest.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["case"])
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names[""])
+	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["All tags"])
+	assertTagRows(t, tester, desktop, images["newest.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["invalid"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["long"])
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
+
+	// No-op and a changed filter that keeps the selection both leave the current
+	// preview request alone. A later excluded selection is cleared normally.
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["Shared"])
+	var previewCalls atomic.Int64
+	if desktop.preview != nil {
+		lookup := desktop.preview.lookup
+		desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+			previewCalls.Add(1)
+			return lookup(ctx, session, request)
+		}
+	}
+	if err := tester.Click(fmt.Sprintf("tie-a.png · %d", images["tie-a.png"].ID)); err != nil {
+		t.Fatalf("select a tagged asset: %v", err)
+	}
+	if runtime.GOOS == "linux" {
+		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
+	}
+	selectedID := desktop.selectedID
+	requestID := previewRequestID(desktop.preview)
+	calls := previewCalls.Load()
+	sharedKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, names["Shared"])
+	if action := desktop.tagFilterAction(); action != nil {
+		action(sharedKey)
+	}
+	tester.Frame()
+	if desktop.selectedID != selectedID {
+		t.Fatal("selecting the current tag changed the selected asset")
+	}
+	if runtime.GOOS == "linux" &&
+		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
+		t.Fatal("selecting the current tag requested another preview")
+	}
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names[""])
+	if desktop.selectedID != selectedID {
+		t.Fatal("changing to another matching tag changed selection")
+	}
+	if runtime.GOOS == "linux" &&
+		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
+		t.Fatal("changing to another matching tag changed preview identity")
+	}
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["Case"])
+	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || previewCalls.Load() != calls {
+		t.Fatalf("excluded selection was not cleared: selected=%d preview=%+v", desktop.selectedID, desktop.previewStatus)
+	}
+	if !tester.HasText("1 shown of 4 active") || !tester.HasText("newest.png") {
+		t.Fatalf("Case filter count/row incorrect: %q", tester.Texts())
+	}
+	if desktop.previewPixels == nil || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
+		t.Fatal("clearing an excluded tag selection did not clear the preview")
+	}
+
+	// Shared is attached to Oldest and tie-a. Pairing and chronological sorting
+	// remain independent intersections over the same loaded rows.
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["Shared"])
+	if !tester.HasText("2 shown of 4 active") {
+		t.Fatalf("Shared tag count incorrect: %q", tester.Texts())
+	}
+	if err := tester.Click("Asset sort"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	if err := tester.Click("Asset pairing"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 shown of 4 active") {
+		t.Fatalf("tag/pairing composition count incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
+	}
+	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	if err := tester.Click("Asset pairing"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnd)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("0 shown of 4 active") ||
+		!tester.HasText("No active assets match these filters.") {
+		t.Fatalf("empty tag/pairing state incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
+	}
+}
+
+func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[string]string) {
+	t.Helper()
+	path, images := seedChronologicalAssets(t)
+	longName := "long-" + strings.Repeat("界", 100)
+	invalidName := string([]byte{0xff, 0x80, 'x'})
+	tags := map[string][]string{
+		"All tags":  {"newest.png"},
+		"Case":      {"newest.png"},
+		"case":      {"oldest.png"},
+		"":          {"tie-a.png"},
+		longName:    {"oldest.png"},
+		invalidName: {"tie-b.png"},
+		"Shared":    {"oldest.png", "tie-a.png"},
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, filenames := range tags {
+		tagID, err := repo.FindOrCreateTag(name)
+		if err != nil {
+			_ = repo.Close()
+			t.Fatalf("persist tag %q: %v", name, err)
+		}
+		for _, filename := range filenames {
+			if _, err := repo.AddImageTag(images[filename].ID, tagID); err != nil {
+				_ = repo.Close()
+				t.Fatalf("attach tag %q to %s: %v", name, filename, err)
+			}
+		}
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path, images, map[string]string{
+		"All tags": "All tags", "Case": "Case", "case": "case", "": "", "long": longName,
+		"invalid": invalidName, "Shared": "Shared",
+	}
+}
+
+func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, catalog assetTagFilterCatalog, name string) {
+	t.Helper()
+	key := tagFilterKeyForName(t, catalog, name)
+	if err := tester.Click("Asset tags"); err != nil {
+		t.Fatal(err)
+	}
+	for range key {
+		tester.Key(0, ui.KeyDown)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+}
+
+func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, catalog assetTagFilterCatalog, name string) {
+	t.Helper()
+	key := tagFilterKeyForName(t, catalog, name)
+	if err := tester.Click("Asset tags"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click(catalog.labelForKey(key)); err != nil {
+		t.Fatalf("choose tag option %q: %v", name, err)
+	}
+	tester.Frame()
+}
+
+func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name string) int {
+	t.Helper()
+	for _, option := range catalog.options {
+		if option.name == name {
+			return option.key
+		}
+	}
+	t.Fatalf("tag name %q is absent from the bounded catalog", name)
+	return 0
+}
+
+func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantID int64) {
+	t.Helper()
+	if !tester.HasText("1 shown of 4 active") {
+		t.Fatalf("tag filter count incorrect: %q", tester.Texts())
+	}
+	for _, row := range desktop.workspace.Assets {
+		label := fmt.Sprintf("%s · %d", row.FileName, row.ID)
+		if row.ID == wantID && !tester.HasText(label) {
+			t.Fatalf("matching asset %q is hidden: %q", label, tester.Texts())
+		}
+		if row.ID != wantID && tester.HasText(label) {
+			t.Fatalf("non-matching asset %q remains visible: %q", label, tester.Texts())
+		}
+	}
+}

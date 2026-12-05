@@ -162,6 +162,9 @@ type workspaceActions struct {
 	SelectAsset            func(int64)
 	PairingFilter          assetPairingFilter
 	SetPairingFilter       func(assetPairingFilter)
+	TagFilterKey           int
+	TagFilterCatalog       assetTagFilterCatalog
+	SetTagFilter           func(int)
 	ChangeCamera           func(service.Viewport)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
@@ -176,7 +179,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	var selected *service.LibraryRow
 	visibleCount := 0
 	for i := range data.Assets {
-		if actions.PairingFilter.matches(data.Assets[i]) {
+		if actions.PairingFilter.matches(data.Assets[i]) && actions.TagFilterCatalog.matches(data.Assets[i], actions.TagFilterKey) {
 			visibleCount++
 		}
 	}
@@ -193,6 +196,17 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						}
 					}
 				}
+				if actions.SetTagFilter != nil {
+					value := actions.TagFilterCatalog.labelForKey(actions.TagFilterKey)
+					control := ui.Select(c, &value, actions.TagFilterCatalog.labels).
+						Label("Asset tags").HasPopup(ui.PopupListBox)
+					if control.Changed() {
+						if key, ok := actions.TagFilterCatalog.keyForLabel(value); ok {
+							actions.SetTagFilter(key)
+						}
+					}
+				}
+				ui.Text(c, actions.TagFilterCatalog.notice()).FontSize(11).TextColor(theme.TextMuted)
 				if actions.SetAssetSort != nil {
 					value := actions.AssetSort.label()
 					control := ui.Select(c, &value, []string{"Newest first", "Oldest first"}).
@@ -213,7 +227,11 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					ui.Text(c, "No image assets in this repository.").Padding(12).TextColor(theme.TextMuted)
 				} else if visibleCount == 0 {
 					message := "No assets match this pairing filter."
-					if actions.PairingFilter == pairingPaired {
+					if actions.TagFilterKey != 0 && actions.PairingFilter == pairingAll {
+						message = "No active assets carry this tag."
+					} else if actions.TagFilterKey != 0 {
+						message = "No active assets match these filters."
+					} else if actions.PairingFilter == pairingPaired {
 						message = "No paired assets in this repository."
 					} else if actions.PairingFilter == pairingUnpaired {
 						message = "No unpaired assets in this repository."
@@ -226,7 +244,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						i = actions.AssetOrder[position]
 					}
 					asset := data.Assets[i]
-					if !actions.PairingFilter.matches(asset) {
+					if !actions.PairingFilter.matches(asset) || !actions.TagFilterCatalog.matches(asset, actions.TagFilterKey) {
 						continue
 					}
 					if asset.ID == selectedID {
