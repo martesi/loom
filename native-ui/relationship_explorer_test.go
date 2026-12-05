@@ -386,9 +386,23 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if desktop.filterNotice != "" {
 		t.Fatalf("ordinary filter change did not reset the navigation notice: %q", desktop.filterNotice)
 	}
+	chooseRelationshipFilter(t, tester, "Asset pairing", ui.KeyEnd)
+	if desktop.pairingFilter != pairingUnpaired {
+		t.Fatalf("unpaired filter was not applied before selecting the fixture's unpaired asset: pairing=%v", desktop.pairingFilter)
+	}
 	clickVisibleWorkspaceTarget(t, tester, fmt.Sprintf("empty.png · %d", emptyID), windowBounds)
-	if !tester.HasText("Sources") || !tester.HasText("Derived") {
-		t.Fatalf("empty relationship sections missing: %q", tester.Texts())
+	if desktop.selectedID != emptyID {
+		t.Fatalf("unpaired asset selection = %d, want %d", desktop.selectedID, emptyID)
+	}
+	texts := tester.Texts()
+	noneSections := 0
+	for _, text := range texts {
+		if text == "None" {
+			noneSections++
+		}
+	}
+	if !tester.HasText("Sources") || !tester.HasText("Derived") || noneSections != 2 {
+		t.Fatalf("unpaired asset relationship sections are not both empty: None sections=%d texts=%q", noneSections, texts)
 	}
 
 	if got := observer.dataVersion(t); got != baselineVersion {
