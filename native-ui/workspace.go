@@ -208,6 +208,8 @@ type workspaceActions struct {
 	OpenRecentRepositories func()
 	AssetSort              assetSortOrder
 	AssetOrder             []int
+	AssetDetailsScroll     *ui.ScrollState
+	CanvasRelScroll        *ui.ScrollState
 	UndatedAssetCount      bool
 	SetAssetSort           func(assetSortOrder)
 	NavigateAsset          func(int64)
@@ -333,7 +335,11 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				}
 			})
 		})
-		ui.Scroll(c).Grow(1).MinWidth(0).FillHeight().Padding(20).Background(theme.Surface).Children(func() {
+		details := ui.Scroll(c).Grow(1).MinWidth(0).FillHeight().Padding(20).Background(theme.Surface)
+		if actions.AssetDetailsScroll != nil {
+			details = details.TrackScroll(actions.AssetDetailsScroll)
+		}
+		details.Role(ui.RoleRegion).Label("Asset details").Children(func() {
 			ui.Column(c).FillWidth().MinWidth(0).Gap(12).Children(func() {
 				if actions.FilterNotice != "" {
 					ui.Text(c, actions.FilterNotice).TextColor(theme.Accent)
@@ -420,7 +426,11 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 				}
 			})
-			ui.Scroll(c).Width(300).FillHeight().Padding(12).Background(theme.Surface).Children(func() {
+			relationships := ui.Scroll(c).Width(300).FillHeight().Padding(12).Background(theme.Surface)
+			if actions.CanvasRelScroll != nil {
+				relationships = relationships.TrackScroll(actions.CanvasRelScroll)
+			}
+			relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
 				if selectedID == 0 {
 					ui.Text(c, "Select a placed asset to inspect its relationships.").TextColor(theme.TextMuted)
 					return

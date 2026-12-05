@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type readOnlyDataVersion struct {
@@ -44,4 +46,10 @@ func (observer readOnlyDataVersion) dataVersion(t *testing.T) int64 {
 		t.Fatal(err)
 	}
 	return version
+}
+
+func rectContainedBy(inner, outer ui.Rect) bool {
+	return inner.W > 0 && inner.H > 0 && outer.W > 0 && outer.H > 0 &&
+		inner.X >= outer.X && inner.Y >= outer.Y &&
+		inner.X+inner.W <= outer.X+outer.W && inner.Y+inner.H <= outer.Y+outer.H
 }

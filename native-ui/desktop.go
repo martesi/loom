@@ -36,6 +36,8 @@ type Desktop struct {
 	selectedID          int64
 	assetSort           assetSortOrder
 	assetOrder          []int
+	assetDetailsScroll  ui.ScrollState
+	canvasRelScroll     ui.ScrollState
 	undatedAssetCount   bool
 	errorText           string
 	filterNotice        string
@@ -164,6 +166,8 @@ func (d *Desktop) View(c *ui.Context) {
 			OpenRecentRepositories: openRecentRepositories,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
+			AssetDetailsScroll:     &d.assetDetailsScroll,
+			CanvasRelScroll:        &d.canvasRelScroll,
 			UndatedAssetCount:      d.undatedAssetCount,
 			SetAssetSort:           d.assetSortAction(),
 			NavigateAsset:          d.relationshipNavigationAction(),
