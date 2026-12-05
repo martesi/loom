@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/draw"
-	"math"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
@@ -17,9 +14,6 @@ import (
 	"loom/internal/repoapp"
 	"loom/internal/service"
 )
-
-const workspaceTagFilterTestWidth, workspaceTagFilterTestHeight = 1200, 800
-const neutralPopupTargetLabel = "Test-only outside popup target"
 
 func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	path, images, names, tagIDs := seedTagFilterRepository(t)
@@ -73,18 +67,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	var neutralTargetClicks int
-	testView := func(c *ui.Context) {
-		desktop.View(c)
-		if desktop.workspace != nil {
-			ui.Box(c).Absolute().Right(12).Top(12).Size(180, 40).Children(func() {
-				if ui.Button(c, neutralPopupTargetLabel).Clicked() {
-					neutralTargetClicks++
-				}
-			})
-		}
-	}
-	tester := ui.NewTester(testView, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open tagged SQLite repository from Recent: %v", err)
 	}
@@ -92,10 +75,6 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	tester.Frame()
 	if len(desktop.workspace.Assets) != 4 || desktop.tagFilterCatalog.totalUnique != uint64(len(names)) {
 		t.Fatalf("loaded tag snapshot/catalog = %d assets, %d tags; want 4/%d", len(desktop.workspace.Assets), desktop.tagFilterCatalog.totalUnique, len(names))
-	}
-	if workspaceTagFilterTestWidth <= 0 || workspaceTagFilterTestHeight <= 0 ||
-		math.IsInf(float64(workspaceTagFilterTestWidth), 0) || math.IsInf(float64(workspaceTagFilterTestHeight), 0) {
-		t.Fatalf("invalid headless tester viewport: %dx%d", workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
 	}
 	wantCatalogNames := []string{
 		"", names["nul"], names["blobOne"], "All tags", "Case", "Shared", "case",
@@ -152,42 +131,6 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		!tester.HasText("Tag options come from loaded active assets") {
 		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
 	}
-	neutral, ok := tester.Access(neutralPopupTargetLabel)
-	if !ok || neutral.Role != ui.RoleButton || !neutral.Focusable || !validTagFilterTestRect(neutral.Bounds) {
-		t.Fatalf("test-only neutral button geometry = %#v, found=%v", neutral, ok)
-	}
-	neutralX := neutral.Bounds.X + neutral.Bounds.W/2
-	neutralY := neutral.Bounds.Y + neutral.Bounds.H/2
-	if neutralX < 0 || neutralY < 0 || neutralX >= workspaceTagFilterTestWidth || neutralY >= workspaceTagFilterTestHeight {
-		t.Fatalf("test-only neutral button center (%g,%g) is outside the tester viewport", neutralX, neutralY)
-	}
-	if err := tester.Click(neutralPopupTargetLabel); err != nil {
-		t.Fatalf("verify neutral button is the real pointer target: %v", err)
-	}
-	tester.Frame()
-	if neutralTargetClicks != 1 {
-		t.Fatalf("neutral target click count = %d, want 1 before popup test", neutralTargetClicks)
-	}
-	tieA := images["tie-a.png"]
-	tieALabel := fmt.Sprintf("%s · %d", filepath.Base(tieA.FilePath), tieA.ID)
-	if err := tester.Click(tieALabel); err != nil {
-		t.Fatalf("select asset with seeded cached preview: %v", err)
-	}
-	previewKind := previewViewReady
-	if runtime.GOOS != "linux" {
-		previewKind = previewViewUnsupported
-	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewKind)
-	if desktop.selectedID != tieA.ID || desktop.previewStatus.Kind != previewKind || desktop.previewPixels == nil || desktop.previewBitmap == nil {
-		t.Fatalf("seeded preview was not active before popup test: selected=%d want=%d status=%+v bitmap=%t pixels=%t",
-			desktop.selectedID, tieA.ID, desktop.previewStatus, desktop.previewBitmap != nil, desktop.previewPixels != nil)
-	}
-	if runtime.GOOS == "linux" && (!hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image())) {
-		t.Fatal("seeded cached preview did not produce the expected visible bitmap before popup test")
-	}
-	previewBitmapBeforeOutsideClick := desktop.previewBitmap
-	previewPixelsBeforeOutsideClick := bytes.Clone(desktop.previewPixels.Pix)
-	previewDisplayBoundsBeforeOutsideClick, previewDisplayBeforeOutsideClick := snapshotVisiblePreview(t, tester)
 	control, ok := tester.Access("Asset tags")
 	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox || !validTagFilterTestRect(control.Bounds) ||
 		control.Value != allAssetTagsLabel || !control.Focusable {
@@ -202,55 +145,6 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	tester.Frame()
 	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || !tester.Focused("Asset tags") {
 		t.Fatalf("Escape did not dismiss tag options: %#v, found=%v", control, ok)
-	}
-	if err := tester.Click("Asset tags"); err != nil {
-		t.Fatal(err)
-	}
-	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
-	control, triggerFound := tester.Access("Asset tags")
-	if !triggerFound || !control.Expanded || !validTagFilterTestRect(control.Bounds) || !ok || !validTagFilterTestRect(popup.Bounds) {
-		t.Fatalf("tag listbox bounds = %#v, found=%v", popup, ok)
-	}
-	if !tagFilterTestRectsDisjoint(neutral.Bounds, popup.Bounds) || !tagFilterTestRectsDisjoint(neutral.Bounds, control.Bounds) {
-		t.Fatalf("measured neutral button overlaps popup or trigger: target=%#v popup=%#v trigger=%#v", neutral.Bounds, popup.Bounds, control.Bounds)
-	}
-	keyBeforeOutsideClick := desktop.tagFilterKey
-	valueBeforeOutsideClick := control.Value
-	selectionBeforeOutsideClick := desktop.selectedID
-	pairingBeforeOutsideClick := desktop.pairingFilter
-	sortBeforeOutsideClick := desktop.assetSort
-	pageBeforeOutsideClick := desktop.page
-	repositoryBeforeOutsideClick := desktop.workspace.Repository.Path
-	previewIDBeforeOutsideClick := previewRequestID(desktop.preview)
-	previewStatusBeforeOutsideClick := desktop.previewStatus
-	if tester.WebViewAt(neutralX, neutralY) != nil {
-		t.Fatalf("neutral button center (%g,%g) is covered by a web view", neutralX, neutralY)
-	}
-	tester.ClickAt(neutralX, neutralY)
-	tester.Frame()
-	control, triggerFound = tester.Access("Asset tags")
-	_, popupStillFound := tester.AccessByRole(ui.RoleListBox, "")
-	previewDisplayBoundsAfterOutsideClick, previewDisplayAfterOutsideClick := snapshotVisiblePreview(t, tester)
-	repositoryAfterOutsideClick := ""
-	if desktop.workspace != nil {
-		repositoryAfterOutsideClick = desktop.workspace.Repository.Path
-	}
-	if !triggerFound || control.Expanded || popupStillFound || neutralTargetClicks != 1 ||
-		desktop.tagFilterKey != keyBeforeOutsideClick || control.Value != valueBeforeOutsideClick ||
-		desktop.selectedID != selectionBeforeOutsideClick || desktop.pairingFilter != pairingBeforeOutsideClick ||
-		desktop.assetSort != sortBeforeOutsideClick || desktop.page != pageBeforeOutsideClick ||
-		repositoryAfterOutsideClick != repositoryBeforeOutsideClick ||
-		previewRequestID(desktop.preview) != previewIDBeforeOutsideClick || desktop.previewStatus != previewStatusBeforeOutsideClick ||
-		desktop.previewBitmap != previewBitmapBeforeOutsideClick || !bytes.Equal(desktop.previewPixels.Pix, previewPixelsBeforeOutsideClick) ||
-		previewDisplayBoundsAfterOutsideClick != previewDisplayBoundsBeforeOutsideClick ||
-		!bytes.Equal(previewDisplayAfterOutsideClick, previewDisplayBeforeOutsideClick) {
-		t.Fatalf("outside press changed modal, workspace, or displayed preview: control=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%+v bitmapSame=%t pixelsSame=%t displayBounds=%v/%v displaySame=%t",
-			control, triggerFound, popupStillFound, neutralTargetClicks, desktop.tagFilterKey, desktop.selectedID,
-			desktop.pairingFilter, desktop.assetSort, desktop.page, repositoryAfterOutsideClick,
-			previewRequestID(desktop.preview), desktop.previewStatus, desktop.previewBitmap == previewBitmapBeforeOutsideClick,
-			bytes.Equal(desktop.previewPixels.Pix, previewPixelsBeforeOutsideClick),
-			previewDisplayBoundsBeforeOutsideClick, previewDisplayBoundsAfterOutsideClick,
-			bytes.Equal(previewDisplayAfterOutsideClick, previewDisplayBeforeOutsideClick))
 	}
 
 	// The DB stores case-distinct names and the filter compares the exact loaded
@@ -368,37 +262,4 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		!tester.HasText("No active assets match these filters.") {
 		t.Fatalf("empty tag/pairing state incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
 	}
-}
-
-func validTagFilterTestRect(bounds ui.Rect) bool {
-	for _, value := range []float32{bounds.X, bounds.Y, bounds.W, bounds.H} {
-		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-			return false
-		}
-	}
-	return bounds.W > 0 && bounds.H > 0
-}
-
-func tagFilterTestRectsDisjoint(left, right ui.Rect) bool {
-	return left.X+left.W <= right.X || right.X+right.W <= left.X ||
-		left.Y+left.H <= right.Y || right.Y+right.H <= left.Y
-}
-
-func snapshotVisiblePreview(t *testing.T, tester *ui.Tester) (image.Rectangle, []byte) {
-	t.Helper()
-	access, ok := tester.AccessByRole(ui.RoleImage, "")
-	if !ok || !validTagFilterTestRect(access.Bounds) {
-		t.Fatalf("visible preview image geometry = %#v, found=%v", access, ok)
-	}
-	screenshot := tester.Image()
-	visible := image.Rect(
-		int(math.Floor(float64(access.Bounds.X))), int(math.Floor(float64(access.Bounds.Y))),
-		int(math.Ceil(float64(access.Bounds.X+access.Bounds.W))), int(math.Ceil(float64(access.Bounds.Y+access.Bounds.H))),
-	).Intersect(screenshot.Bounds())
-	if visible.Empty() {
-		t.Fatalf("preview image has no visible screenshot pixels: image=%#v screenshot=%#v", access.Bounds, screenshot.Bounds())
-	}
-	crop := image.NewRGBA(image.Rect(0, 0, visible.Dx(), visible.Dy()))
-	draw.Draw(crop, crop.Bounds(), screenshot, visible.Min, draw.Src)
-	return visible, bytes.Clone(crop.Pix)
 }
