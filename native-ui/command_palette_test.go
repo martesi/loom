@@ -286,8 +286,14 @@ func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleComboBox, "Search keyboard shortcuts"); !ok {
 		t.Fatal("shortcut search is missing combobox semantics")
 	}
+	// The blank-query Wails order puts Select first; move across the group
+	// heading to Zoom and back before activating Select.
 	tester.Key(0, ui.KeyDown)
+	tester.Frame()
 	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	tester.Key(0, ui.KeyUp)
+	tester.Frame()
 	tester.Key(0, ui.KeyEnter)
 	if ran != "select" || state.Open {
 		t.Fatalf("keyboard navigation across shortcut groups ran=%q open=%t, want select and closed", ran, state.Open)
