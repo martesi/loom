@@ -208,7 +208,7 @@ func TestCommandPaletteReportsAssetDisplayBudgets(t *testing.T) {
 		{name: "filename suffix is clipped", assets: []PaletteAsset{{ID: "name", FileName: longName, FilePath: "images/portrait.png"}}, want: strings.Repeat("界", commandPaletteMaxFieldRunes)},
 		{name: "tag field is clipped", assets: []PaletteAsset{{ID: "tag", FileName: "portrait.png", FilePath: "images/portrait.png", Tags: []string{longTag}}}, want: strings.Repeat("界", commandPaletteMaxFieldRunes)},
 		{name: "tags after count budget are omitted", assets: []PaletteAsset{{ID: "tags", FileName: "portrait.png", FilePath: "images/portrait.png", Tags: tooManyTags}}, want: "tag-15"},
-		{name: "asset candidate cap", assets: manyPaletteAssets(), want: "First 128 asset candidates · 128 results"},
+		{name: "asset candidate cap", assets: manyPaletteAssets(), want: "128 shown"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

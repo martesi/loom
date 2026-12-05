@@ -298,6 +298,14 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 								})
 							})
 						}
+					case data.ShortcutsOnly:
+						for _, group := range snapshot.commandGroups {
+							ui.Text(c, group.Category).Role(ui.RoleHeading).Level(3).
+								Padding(8, 10, 4, 10).FontSize(10).FontWeight(650).TextColor(theme.TextMuted)
+							for _, result := range group.Results {
+								renderCommandOption(c, combobox, result)
+							}
+						}
 					default:
 						for _, result := range snapshot.commands {
 							renderCommandOption(c, combobox, result)
