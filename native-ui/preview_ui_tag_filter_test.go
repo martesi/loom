@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -67,7 +68,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	}
 
 	tieA := images["tie-a.png"]
-	if err := tester.Click(fmt.Sprintf("%s · %d", tieA.FileName, tieA.ID)); err != nil {
+	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(tieA.FilePath), tieA.ID)); err != nil {
 		t.Fatal(err)
 	}
 	var cachedResult service.PreviewResult
@@ -107,7 +108,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	// publish over the next valid selection.
 	releaseFirstLookup()
 	newest := images["newest.png"]
-	if err := tester.Click(fmt.Sprintf("%s · %d", newest.FileName, newest.ID)); err != nil {
+	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(newest.FilePath), newest.ID)); err != nil {
 		t.Fatalf("select the matching row after filtering: %v; text=%q", err, tester.Texts())
 	}
 	deadline := time.After(3 * time.Second)
