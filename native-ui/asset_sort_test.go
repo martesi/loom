@@ -268,6 +268,9 @@ func seedChronologicalAssets(t *testing.T) (string, map[string]store.Image) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Bootstrap stores and scans the canonical root. Seed rows with that same
+	// path so Windows extended-length paths do not register duplicate rows.
+	path = repo.Path
 	for _, fixture := range fixtures {
 		if _, err := repo.DB.Exec(`INSERT INTO images(id, file_path, created_at) VALUES (?, ?, ?)`, fixture.id, filepath.Join(path, fixture.name), fixture.createdAt); err != nil {
 			_ = repo.Close()
