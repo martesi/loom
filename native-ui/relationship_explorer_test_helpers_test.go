@@ -161,8 +161,8 @@ func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *tes
 		t.Fatalf("read-only observer did not detect the external commit: data_version stayed %d", got)
 	}
 	var rows int
-	if err := writer.QueryRow(`SELECT count(*) FROM observer_check`).Scan(&rows); err != nil || rows != 1 {
-		t.Fatalf("observer write changed the database: rows=%d err=%v, want only the writer's committed row", rows, err)
+	if err := writer.QueryRow(`SELECT count(*) FROM observer_check`).Scan(&rows); err != nil || rows != 2 {
+		t.Fatalf("observer write changed the database: rows=%d err=%v, want the sentinel and writer's committed row", rows, err)
 	}
 }
 
