@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -14,8 +13,9 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
-	"loom/internal/store"
 )
+
+const workspaceTagFilterTestWidth, workspaceTagFilterTestHeight = 1200, 800
 
 func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	path, images, names, tagIDs := seedTagFilterRepository(t)
@@ -155,11 +155,24 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
 		t.Fatalf("tag listbox bounds = %#v, found=%v", popup, ok)
 	}
-	outsideX, outsideY := neutralOutsidePopupPoint(t, tester, popup.Bounds,
-		float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
+	const neutralLabel = "Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days."
+	neutral, ok := tester.Access(neutralLabel)
+	if !ok || neutral.Role != ui.RoleText || neutral.Focusable {
+		t.Fatalf("outside-click target is not accessible non-interactive text: %#v, found=%v", neutral, ok)
+	}
+	outsideX := neutral.Bounds.X + neutral.Bounds.W/2
+	outsideY := neutral.Bounds.Y + neutral.Bounds.H/2
+	if outsideX < 0 || outsideY < 0 || outsideX >= workspaceTagFilterTestWidth || outsideY >= workspaceTagFilterTestHeight ||
+		(outsideX >= popup.Bounds.X && outsideX < popup.Bounds.X+popup.Bounds.W &&
+			outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H) {
+		t.Fatalf("measured neutral text center (%g,%g) is not in the viewport outside popup %#v; text=%#v",
+			outsideX, outsideY, popup.Bounds, neutral)
+	}
 	keyBeforeOutsideClick := desktop.tagFilterKey
 	selectionBeforeOutsideClick := desktop.selectedID
-	tester.ClickAt(outsideX, outsideY)
+	if err := tester.Click(neutralLabel); err != nil {
+		t.Fatalf("click measured non-interactive text outside tag listbox at (%g,%g): %v", outsideX, outsideY, err)
+	}
 	tester.Frame()
 	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || !control.Focused ||
 		desktop.tagFilterKey != keyBeforeOutsideClick || desktop.selectedID != selectionBeforeOutsideClick {
@@ -281,218 +294,5 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("0 shown of 4 active") ||
 		!tester.HasText("No active assets match these filters.") {
 		t.Fatalf("empty tag/pairing state incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
-	}
-}
-
-func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[string]string, map[string]int64) {
-	t.Helper()
-	path, images := seedChronologicalAssets(t)
-	longName := "long-" + strings.Repeat("界", 100)
-	invalidName := string([]byte{0xff, 0x80, 'x'})
-	textFFName := string([]byte{0xff})
-	nulName := "\x00tag"
-	composedName := "é"
-	decomposedName := "e\u0301"
-	sameBytesName := "same-bytes"
-	blobOneName := string([]byte{0x01})
-	tags := map[string][]string{
-		"All tags":     {"newest.png"},
-		"Case":         {"newest.png", "tie-b.png"},
-		"case":         {"oldest.png", "tie-b.png"},
-		"":             {"tie-a.png"},
-		longName:       {"oldest.png"},
-		invalidName:    {"tie-b.png"},
-		"Shared":       {"oldest.png", "tie-a.png"},
-		"éclair":       {"tie-b.png"},
-		"界":            {"tie-b.png"},
-		textFFName:     {"tie-b.png"},
-		nulName:        {"tie-b.png"},
-		composedName:   {"tie-b.png"},
-		decomposedName: {"tie-b.png"},
-		sameBytesName:  {"tie-b.png"},
-		"tag-a":        {"tie-b.png"},
-		"tag-b":        {"tie-b.png"},
-		"tag-c":        {"tie-b.png"},
-		"tag-d":        {"tie-b.png"},
-		"tag-e":        {"tie-b.png"},
-		"tag-f":        {"tie-b.png"},
-	}
-	repo, err := store.Bootstrap(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tagIDs := make(map[string]int64, len(tags)+2)
-	for name, filenames := range tags {
-		tagID, err := repo.FindOrCreateTag(name)
-		if err != nil {
-			_ = repo.Close()
-			t.Fatalf("persist tag %q: %v", name, err)
-		}
-		for _, filename := range filenames {
-			if _, err := repo.AddImageTag(images[filename].ID, tagID); err != nil {
-				_ = repo.Close()
-				t.Fatalf("attach tag %q to %s: %v", name, filename, err)
-			}
-		}
-		tagIDs[name] = tagID
-	}
-	for _, blob := range []struct {
-		key  string
-		name []byte
-	}{
-		{key: "blob-one", name: []byte{0x01}},
-		{key: "blob-same", name: []byte("same-bytes")},
-	} {
-		result, err := repo.DB.Exec(`INSERT INTO tags (name) VALUES (?)`, blob.name)
-		if err != nil {
-			_ = repo.Close()
-			t.Fatalf("persist BLOB tag %x: %v", blob.name, err)
-		}
-		tagID, err := result.LastInsertId()
-		if err != nil {
-			_ = repo.Close()
-			t.Fatalf("read BLOB tag ID for %x: %v", blob.name, err)
-		}
-		if _, err := repo.AddImageTag(images["tie-b.png"].ID, tagID); err != nil {
-			_ = repo.Close()
-			t.Fatalf("attach BLOB tag %x: %v", blob.name, err)
-		}
-		tagIDs[blob.key] = tagID
-	}
-	if err := repo.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return path, images, map[string]string{
-		"All tags": "All tags", "Case": "Case", "case": "case", "": "", "long": longName,
-		"invalid": invalidName, "Shared": "Shared", "accent": "éclair", "cjk": "界",
-		"textFF": textFFName, "nul": nulName, "composed": composedName, "decomposed": decomposedName,
-		"same": sameBytesName, "blobOne": blobOneName,
-		"tag-a": "tag-a", "tag-b": "tag-b", "tag-c": "tag-c", "tag-d": "tag-d", "tag-e": "tag-e", "tag-f": "tag-f",
-	}, tagIDs
-}
-
-type persistedTagExpectation struct {
-	key     string
-	storage string
-	name    []byte
-}
-
-func assertStoredTagOrder(t *testing.T, path string, tagIDs map[string]int64, want []persistedTagExpectation) {
-	t.Helper()
-	repo, err := store.Bootstrap(path)
-	if err != nil {
-		t.Fatalf("reopen tag fixture: %v", err)
-	}
-	defer repo.Close()
-	var encoding string
-	if err := repo.DB.QueryRow(`PRAGMA encoding`).Scan(&encoding); err != nil {
-		t.Fatalf("read SQLite encoding: %v", err)
-	}
-	if !strings.EqualFold(encoding, "UTF-8") {
-		t.Fatalf("SQLite fixture encoding = %q, want UTF-8", encoding)
-	}
-	rows, err := repo.DB.Query(`SELECT id, typeof(name), CAST(name AS BLOB) FROM tags ORDER BY name`)
-	if err != nil {
-		t.Fatalf("read persisted tag storage classes and bytes: %v", err)
-	}
-	defer rows.Close()
-	seen := 0
-	for i := 0; rows.Next(); i++ {
-		seen++
-		if i >= len(want) {
-			t.Fatalf("SQLite returned extra tag row %d", i)
-		}
-		var id int64
-		var storage string
-		var name []byte
-		if err := rows.Scan(&id, &storage, &name); err != nil {
-			t.Fatalf("scan persisted tag row %d: %v", i, err)
-		}
-		expected := want[i]
-		if expectedID, ok := tagIDs[expected.key]; !ok || id != expectedID || storage != expected.storage || !bytes.Equal(name, expected.name) {
-			t.Fatalf("SQLite ORDER BY row %d = id %d, typeof %q, bytes % x; want id %d, typeof %q, bytes % x",
-				i, id, storage, name, expectedID, expected.storage, expected.name)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("read persisted tag rows: %v", err)
-	}
-	if seen != len(want) {
-		t.Fatalf("persisted tag row count = %d, want %d", seen, len(want))
-	}
-}
-
-func assertServiceTagBytes(t *testing.T, rows []service.LibraryRow, assetID int64, want [][]byte) {
-	t.Helper()
-	for _, row := range rows {
-		if row.ID != assetID {
-			continue
-		}
-		if len(row.Tags) != len(want) {
-			t.Fatalf("LibraryService tag count for asset %d = %d, want %d: %#v", assetID, len(row.Tags), len(want), row.Tags)
-		}
-		for i, tag := range row.Tags {
-			if !bytes.Equal([]byte(tag), want[i]) {
-				t.Fatalf("LibraryService tag %d for asset %d = % x, want % x", i, assetID, []byte(tag), want[i])
-			}
-		}
-		return
-	}
-	t.Fatalf("LibraryService omitted synthetic asset %d", assetID)
-}
-
-func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, catalog assetTagFilterCatalog, name string) {
-	t.Helper()
-	key := tagFilterKeyForName(t, catalog, name)
-	if err := tester.Click("Asset tags"); err != nil {
-		t.Fatal(err)
-	}
-	for range key {
-		tester.Key(0, ui.KeyDown)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-}
-
-func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, catalog assetTagFilterCatalog, name string) {
-	t.Helper()
-	key := tagFilterKeyForName(t, catalog, name)
-	if err := tester.Click("Asset tags"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click(catalog.labelForKey(key)); err != nil {
-		t.Fatalf("choose tag option %q: %v", name, err)
-	}
-	tester.Frame()
-}
-
-func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name string) int {
-	t.Helper()
-	for _, option := range catalog.options {
-		if option.name == name {
-			return option.key
-		}
-	}
-	t.Fatalf("tag name %q is absent from the bounded catalog", name)
-	return 0
-}
-
-func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ...int64) {
-	t.Helper()
-	want := make(map[int64]bool, len(wantIDs))
-	for _, id := range wantIDs {
-		want[id] = true
-	}
-	if !tester.HasText(fmt.Sprintf("%d shown of 4 active", len(want))) {
-		t.Fatalf("tag filter count incorrect: %q", tester.Texts())
-	}
-	for _, row := range desktop.workspace.Assets {
-		label := fmt.Sprintf("%s · %d", row.FileName, row.ID)
-		if want[row.ID] && !tester.HasText(label) {
-			t.Fatalf("matching asset %q is hidden: %q", label, tester.Texts())
-		}
-		if !want[row.ID] && tester.HasText(label) {
-			t.Fatalf("non-matching asset %q remains visible: %q", label, tester.Texts())
-		}
 	}
 }
