@@ -64,10 +64,11 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 3 || !desktop.workspace.Assets[0].Paired || !desktop.workspace.Assets[1].Paired || desktop.workspace.Assets[2].Paired {
 		t.Fatalf("loaded pairing rows = %#v", desktop.workspace)
 	}
-	if access, ok := tester.Access("Asset pairing"); !ok || access.Role != ui.RolePopUpButton {
+	access, ok := tester.Access("Asset pairing")
+	if !ok || access.Role != ui.RolePopUpButton || access.HasPopup != ui.PopupListBox || access.Value != "All" || access.Expanded || access.Expandable {
 		t.Fatalf("pairing filter accessibility = %#v, found=%v", access, ok)
 	}
-	if access, _ := tester.Access("Asset pairing"); !access.Focusable {
+	if !access.Focusable {
 		t.Fatal("pairing filter is not keyboard focusable")
 	}
 	if !tester.HasText("3 shown of 3 active") {
@@ -176,10 +177,19 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
+	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.HasPopup != ui.PopupListBox || !popupTrigger.Expanded {
+		t.Fatalf("open pairing filter accessibility = %#v, found=%v", popupTrigger, ok)
+	}
+	if _, open := tester.Access("Paired"); !open {
+		t.Fatal("pairing popup did not open before Escape")
+	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if desktop.pairingFilter != pairingAll || !tester.Focused("Asset pairing") {
-		t.Fatalf("Escape did not dismiss filter popup and retain trigger focus: filter=%v focused=%v", desktop.pairingFilter, tester.Focused("Asset pairing"))
+	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.HasPopup != ui.PopupListBox || popupTrigger.Expanded || !tester.Focused("Asset pairing") {
+		t.Fatalf("Escape did not dismiss filter popup and retain trigger focus: accessibility=%#v found=%v focused=%v", popupTrigger, ok, tester.Focused("Asset pairing"))
+	}
+	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll {
+		t.Fatalf("Escape left popup open or changed the filter: open=%v filter=%v", open, desktop.pairingFilter)
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
@@ -187,8 +197,18 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	if _, open := tester.Access("Paired"); !open {
 		t.Fatal("pairing popup did not open before the outside click")
 	}
-	// Click outside the popup in the detail pane, without unmounting Assets.
-	tester.ClickAt(800, 500)
+	// Click outside the measured listbox in the detail pane, without
+	// unmounting Assets.
+	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
+	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
+		t.Fatalf("open pairing popup accessibility bounds = %#v, found=%v", popup, ok)
+	}
+	const outsideX, outsideY = float32(800), float32(500)
+	if outsideX >= popup.Bounds.X && outsideX < popup.Bounds.X+popup.Bounds.W &&
+		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
+		t.Fatalf("outside click (%v, %v) falls inside popup bounds %#v", outsideX, outsideY, popup.Bounds)
+	}
+	tester.ClickAt(outsideX, outsideY)
 	tester.Frame()
 	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != assetsPage {
 		t.Fatalf("outside click did not dismiss the popup while Assets stayed mounted: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
@@ -205,8 +225,14 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	}
 	tester.ClickAt(canvas.Bounds.X+canvas.Bounds.W/2, canvas.Bounds.Y+canvas.Bounds.H/2)
 	tester.Frame()
-	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != canvasPage {
-		t.Fatalf("outside click left filter popup open or failed to activate Canvas: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
+	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != assetsPage {
+		t.Fatalf("outside click on Canvas did not dismiss the popup while Assets stayed mounted: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
+	}
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatalf("navigate to Canvas after popup dismissal: %v", err)
+	}
+	if desktop.page != canvasPage {
+		t.Fatalf("Canvas click did not navigate after popup dismissal: page=%v", desktop.page)
 	}
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatal(err)

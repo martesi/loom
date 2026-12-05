@@ -181,7 +181,8 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				if actions.SetPairingFilter != nil {
 					value := actions.PairingFilter.label()
-					control := ui.Select(c, &value, []string{"All", "Paired", "Unpaired"}).Label("Asset pairing")
+					control := ui.Select(c, &value, []string{"All", "Paired", "Unpaired"}).
+						Label("Asset pairing").HasPopup(ui.PopupListBox)
 					if control.Changed() {
 						if filter, ok := parseAssetPairingFilter(value); ok {
 							actions.SetPairingFilter(filter)
