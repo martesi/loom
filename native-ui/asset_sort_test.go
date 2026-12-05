@@ -58,7 +58,13 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if !tester.HasText("4 shown of 4 active") {
 		t.Fatalf("active snapshot count missing: %q", tester.Texts())
 	}
-	assertAssetNamesInOrder(t, tester, "newest.png", "tie-b.png", "tie-a.png", "oldest.png")
+	tieFirst, tieSecond := "tie-a.png", "tie-b.png"
+	if images[tieFirst].ID < images[tieSecond].ID {
+		tieFirst, tieSecond = tieSecond, tieFirst
+	}
+	// The SQLite snapshot breaks equal created_at values by descending ID;
+	// stable oldest/newest sorts retain that tie order in both directions.
+	assertAssetNamesInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png")
 
 	trigger, ok := tester.Access("Asset sort")
 	if !ok || trigger.HasPopup != ui.PopupListBox || trigger.Expanded {
@@ -113,7 +119,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if desktop.assetSort != assetsOldestFirst {
 		t.Fatalf("keyboard selection did not choose Oldest first: %v", desktop.assetSort)
 	}
-	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-b.png", "tie-a.png", "newest.png")
+	assertAssetNamesInOrder(t, tester, "oldest.png", tieFirst, tieSecond, "newest.png")
 	selected := images["tie-a.png"]
 	if err := tester.Click(fmt.Sprintf("tie-a.png · %d", selected.ID)); err != nil {
 		t.Fatalf("select asset before repeated sort: %v", err)
@@ -137,7 +143,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if calls := previewCalls.Load(); calls != callsBeforeSort {
 		t.Fatalf("sort triggered an extra preview lookup: %d -> %d", callsBeforeSort, calls)
 	}
-	assertAssetNamesInOrder(t, tester, "newest.png", "tie-b.png", "tie-a.png", "oldest.png")
+	assertAssetNamesInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png")
 
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
