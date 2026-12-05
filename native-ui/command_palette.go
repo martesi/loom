@@ -6,6 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const palettePartialResultsNotice = "Partial results: candidates or fields were omitted or clipped by palette limits (128 candidates, 16 aliases/shortcuts, 16 tags, 1,024 runes per field)."
+
 // CommandAction is the display and eligibility data for one palette command.
 // The palette does not discover commands or perform their work.
 type CommandAction struct {
@@ -92,11 +94,19 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	assetMode, query := false, ""
 	var commandResults []paletteResult
 	var assetResults []PaletteAsset
+	partialResults := false
 	if !queryTooLong {
 		assetMode = strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
 		query = paletteQuery(boundedQuery)
-		commandResults = paletteResults(data.Actions, data.RecentIDs, query, data.ShortcutsOnly)
-		assetResults = boundedPaletteAssets(data.Assets)
+		if assetMode {
+			assetResults, partialResults = boundedPaletteAssets(data.Assets)
+			_, resultQueryTooLong := boundedPaletteInput(data.AssetQuery)
+			partialResults = partialResults || resultQueryTooLong || !paletteFieldWithinLimit(state.AssetRepositoryID) ||
+				!paletteFieldWithinLimit(data.AssetRepositoryID) || !paletteFieldWithinLimit(state.AssetRequestID) ||
+				!paletteFieldWithinLimit(data.AssetRequestID)
+		} else {
+			commandResults, partialResults = paletteResultsWithBudget(data.Actions, data.RecentIDs, query, data.ShortcutsOnly)
+		}
 	}
 	assetResultsCurrent := !assetMode
 	if assetMode {
@@ -200,6 +210,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				list.Width(max(float32(0), panelWidth-32)).Padding(0).Background(theme.Surface).Border(1, theme.Border)
 				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(4).Gap(2).
 					Label("Palette result viewport").Children(func() {
+					if partialResults {
+						ui.Text(c, palettePartialResultsNotice).Role(ui.RoleStatus).Padding(8, 10).TextColor(theme.TextMuted)
+					}
 					switch {
 					case queryTooLong:
 						ui.Text(c, "Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
@@ -228,7 +241,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 									ui.Text(c, paletteDisplayText(result.FileName)).FontSize(13).FontWeight(600).TextColor(theme.Text)
 									ui.Text(c, paletteDisplayText(result.FilePath)).FontSize(11).TextColor(theme.TextMuted)
 									if len(result.Tags) > 0 {
-										ui.Text(c, boundedPaletteTags(result.Tags)).FontSize(10).TextColor(theme.TextMuted)
+										tags, _ := boundedPaletteTags(result.Tags)
+										ui.Text(c, tags).FontSize(10).TextColor(theme.TextMuted)
 									}
 								})
 							})

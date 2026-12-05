@@ -1,0 +1,256 @@
+package nativeui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestCommandPaletteBoundsTypedQuery(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{}, CommandPaletteActions{})
+	}, 900, 700)
+	oversized := strings.Repeat("界", commandPaletteMaxInputUTF16+1)
+	tester.Type(oversized)
+	tester.Frame()
+	if state.Query != oversized || !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") {
+		t.Fatalf("over-limit typed query changed or lacked status: len=%d text=%q", len([]rune(state.Query)), tester.Texts())
+	}
+	if got, tooLong := boundedPaletteInput(oversized); !tooLong || got != strings.Repeat("界", commandPaletteMaxInputUTF16) {
+		t.Fatalf("bounded Unicode query prefix = %q, tooLong=%t", got, tooLong)
+	}
+	if got, tooLong := boundedPaletteInput(strings.Repeat("😀", commandPaletteMaxInputUTF16/2)); tooLong || got != strings.Repeat("😀", commandPaletteMaxInputUTF16/2) {
+		t.Fatalf("exact UTF-16 boundary rejected: len=%d tooLong=%t", len(got), tooLong)
+	}
+	if _, tooLong := boundedPaletteInput(strings.Repeat("😀", commandPaletteMaxInputUTF16/2) + "x"); !tooLong {
+		t.Fatal("UTF-16 query one code unit over the boundary was accepted")
+	}
+	spacedQuery := strings.Repeat(" ", commandPaletteMaxInputUTF16+1) + "Open"
+	state.Query = spacedQuery
+	tester.Frame()
+	if state.Query != spacedQuery || !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") || tester.HasText("Open Canvas") {
+		t.Fatalf("oversized whitespace query was trimmed/searched: text=%q", tester.Texts())
+	}
+}
+
+func TestCommandPalettePastePreservesOverLimitAndRecovers(t *testing.T) {
+	oversized := strings.Repeat("かな😀", 65)
+	state := &CommandPaletteState{Open: true}
+	var ran string
+	actions := []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{Actions: actions}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
+	}, 900, 700)
+	tester.SetClipboard(oversized)
+	tester.Command("paste")
+	tester.Frame()
+	if state.Query != oversized || !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") || tester.HasText("Open Canvas") || ran != "" {
+		t.Fatalf("oversized paste was not preserved/refused safely: queryLen=%d ran=%q text=%q", len([]rune(state.Query)), ran, tester.Texts())
+	}
+	tester.Command("selectAll")
+	tester.SetClipboard("open canvas")
+	tester.Command("paste")
+	tester.Frame()
+	if state.Query != "open canvas" || !tester.HasText("Open Canvas") || tester.HasText("exceeds the 256") {
+		t.Fatalf("palette did not recover after shortening the query: query=%q text=%q", state.Query, tester.Texts())
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if ran != "open-canvas" || state.Open {
+		t.Fatalf("recovered result could not be activated: ran=%q open=%t", ran, state.Open)
+	}
+}
+
+func TestCommandPaletteCompositionDefersKeyboardActions(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	var ran string
+	var dismissed int
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
+			Run: func(action CommandAction) { ran = action.ID }, Dismiss: func() { dismissed++ },
+		})
+	}, 900, 700)
+	tester.Compose("open canvas", len([]rune("open canvas")))
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if ran != "" || dismissed != 0 || !state.Open {
+		t.Fatalf("keyboard action escaped active composition: ran=%q dismissed=%d open=%t", ran, dismissed, state.Open)
+	}
+	tester.Type("open canvas")
+	tester.Frame()
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if ran != "open-canvas" || state.Open {
+		t.Fatalf("committed composition query did not activate result: ran=%q open=%t", ran, state.Open)
+	}
+}
+
+func TestWindowPaletteShortcutWaitsBehindOtherModal(t *testing.T) {
+	modalOpen := false
+	opens := 0
+	tester := ui.NewTester(func(c *ui.Context) {
+		c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() { opens++ })
+		if modalOpen {
+			ui.Modal(c, &modalOpen, func() {
+				ui.Column(c).Padding(12).Children(func() {
+					ui.Text(c, "Other modal")
+					ui.Button(c, "Modal action")
+				})
+			})
+		}
+	}, 800, 600)
+	modalOpen = true
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if opens != 0 || !modalOpen {
+		t.Fatalf("window shortcut escaped another modal scope: opens=%d modalOpen=%t", opens, modalOpen)
+	}
+}
+
+func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T) {
+	state := &CommandPaletteState{
+		Open: true, Query: "@portrait", AssetRepositoryID: "repo-a", AssetRequestID: "request-portrait",
+	}
+	data := CommandPaletteData{
+		Assets:            []PaletteAsset{{ID: "portrait", FileName: "portrait.png", FilePath: "images/portrait.png"}},
+		AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
+	}
+	selected := false
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, data, CommandPaletteActions{ChooseAsset: func(PaletteAsset) { selected = true }})
+	}, 900, 700)
+	tester.Key(0, ui.KeyDown)
+	state.Query = "@" + strings.Repeat("x", commandPaletteMaxInputUTF16)
+	tester.Frame()
+	if !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") || tester.HasText("portrait.png") {
+		t.Fatalf("oversized @ query rendered stale options: %q", tester.Texts())
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if selected || !state.Open {
+		t.Fatalf("oversized query activated stale asset: selected=%t open=%t", selected, state.Open)
+	}
+}
+
+func TestCommandPaletteReportsCommandSearchBudgets(t *testing.T) {
+	longField := strings.Repeat("界", commandPaletteMaxFieldRunes) + "hidden-suffix"
+	tooMany := make([]CommandAction, commandPaletteMaxResults+1)
+	for index := range tooMany {
+		tooMany[index] = CommandAction{ID: fmt.Sprint(index), Label: "Command", Enabled: true}
+	}
+	aliases := make([]string, 17)
+	for index := range aliases {
+		aliases[index] = fmt.Sprintf("alias-%d", index)
+	}
+	aliases[len(aliases)-1] = "hidden-alias"
+	shortcuts := make([]string, 17)
+	for index := range shortcuts {
+		shortcuts[index] = fmt.Sprintf("shortcut-%d", index)
+	}
+	shortcuts[len(shortcuts)-1] = "HiddenShortcut"
+	oversizedID := strings.Repeat("i", commandPaletteMaxFieldRunes+1)
+
+	tests := []struct {
+		name    string
+		query   string
+		actions []CommandAction
+		recent  []string
+		want    string
+	}{
+		{name: "aliases after search budget", query: "hidden-alias", actions: []CommandAction{{ID: "aliases", Label: "Other", Aliases: aliases, Enabled: true}}, want: "No matching commands"},
+		{name: "shortcuts after search budget", query: "HiddenShortcut", actions: []CommandAction{{ID: "shortcuts", Label: "Other", Shortcuts: shortcuts, Enabled: true}}, want: "No matching commands"},
+		{name: "oversized alias field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "alias-field", Label: "Other", Aliases: []string{longField}, Enabled: true}}, want: "No matching commands"},
+		{name: "oversized shortcut field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "shortcut-field", Label: "Other", Shortcuts: []string{longField}, Enabled: true}}, want: "No matching commands"},
+		{name: "searchable field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "field", Label: longField, Enabled: true}}, want: "No matching commands"},
+		{name: "oversized action ID", actions: []CommandAction{{ID: oversizedID, Label: "Open Canvas", Enabled: true}}, want: "No matching commands"},
+		{name: "candidate cap", actions: tooMany, want: "First 128 command candidates · 128 results"},
+		{name: "recent ID cap", actions: []CommandAction{{ID: "recent", Label: "Recent", Enabled: true}}, recent: makeRecentIDs(), want: "Recent order uses first 128 IDs"},
+		{name: "oversized recent ID", actions: []CommandAction{{ID: "recent", Label: "Recent", Enabled: true}}, recent: []string{oversizedID}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			state := &CommandPaletteState{Open: true, Query: test.query}
+			tester := ui.NewTester(func(c *ui.Context) {
+				CommandPalette(c, state, CommandPaletteData{Actions: test.actions, RecentIDs: test.recent}, CommandPaletteActions{})
+			}, 900, 700)
+			if !tester.HasText(palettePartialResultsNotice) {
+				t.Fatalf("budget omission lacks accessible notice: %q", tester.Texts())
+			}
+			if test.want != "" && !tester.HasText(test.want) {
+				t.Fatalf("budget result/status %q missing: %q", test.want, tester.Texts())
+			}
+		})
+	}
+}
+
+func TestCommandPaletteReportsAssetDisplayBudgets(t *testing.T) {
+	oversizedID := strings.Repeat("i", commandPaletteMaxFieldRunes+1)
+	longName := strings.Repeat("界", commandPaletteMaxFieldRunes+1)
+	longTag := strings.Repeat("界", commandPaletteMaxFieldRunes+1)
+	tooManyTags := make([]string, 17)
+	for index := range tooManyTags {
+		tooManyTags[index] = fmt.Sprintf("tag-%d", index)
+	}
+	tests := []struct {
+		name   string
+		assets []PaletteAsset
+		want   string
+	}{
+		{name: "oversized asset ID is omitted", assets: []PaletteAsset{{ID: oversizedID, FileName: "portrait.png", FilePath: "images/portrait.png"}}, want: "No matching assets"},
+		{name: "filename suffix is clipped", assets: []PaletteAsset{{ID: "name", FileName: longName, FilePath: "images/portrait.png"}}, want: strings.Repeat("界", commandPaletteMaxFieldRunes)},
+		{name: "tag field is clipped", assets: []PaletteAsset{{ID: "tag", FileName: "portrait.png", FilePath: "images/portrait.png", Tags: []string{longTag}}}, want: strings.Repeat("界", commandPaletteMaxFieldRunes)},
+		{name: "tags after count budget are omitted", assets: []PaletteAsset{{ID: "tags", FileName: "portrait.png", FilePath: "images/portrait.png", Tags: tooManyTags}}, want: "tag-15"},
+		{name: "asset candidate cap", assets: manyPaletteAssets(), want: "First 128 asset candidates · 128 results"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			state := &CommandPaletteState{Open: true, Query: "@", AssetRepositoryID: "repo", AssetRequestID: "request"}
+			tester := ui.NewTester(func(c *ui.Context) {
+				CommandPalette(c, state, CommandPaletteData{
+					Assets: test.assets, AssetRepositoryID: "repo", AssetQuery: "", AssetRequestID: "request",
+				}, CommandPaletteActions{})
+			}, 900, 700)
+			if !tester.HasText(palettePartialResultsNotice) {
+				t.Fatalf("asset budget omission lacks accessible notice: %q", tester.Texts())
+			}
+			if test.want != "" && !tester.HasText(test.want) {
+				t.Fatalf("asset budget result/status %q missing: %q", test.want, tester.Texts())
+			}
+		})
+	}
+}
+
+func TestBoundedPaletteTagsClipBeforeJoining(t *testing.T) {
+	longTag := strings.Repeat("界", commandPaletteMaxFieldRunes+300)
+	joined, partial := boundedPaletteTags([]string{longTag, strings.Repeat("z", commandPaletteMaxFieldRunes)})
+	if got := len([]rune(joined)); got != commandPaletteMaxFieldRunes {
+		t.Fatalf("joined tag runes = %d, want %d", got, commandPaletteMaxFieldRunes)
+	}
+	if joined != strings.Repeat("界", commandPaletteMaxFieldRunes) || !partial {
+		t.Fatal("bounded tag rendering did not report and preserve only the bounded Unicode prefix")
+	}
+}
+
+func makeRecentIDs() []string {
+	ids := make([]string, commandPaletteMaxResults+1)
+	for index := range ids {
+		ids[index] = fmt.Sprintf("recent-%d", index)
+	}
+	return ids
+}
+
+func manyPaletteAssets() []PaletteAsset {
+	assets := make([]PaletteAsset, commandPaletteMaxResults+1)
+	for index := range assets {
+		assets[index] = PaletteAsset{ID: fmt.Sprintf("asset-%d", index), FileName: "Asset", FilePath: "assets/asset.png"}
+	}
+	return assets
+}

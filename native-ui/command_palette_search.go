@@ -13,6 +13,8 @@ import (
 const commandPaletteMaxInputUTF16 = 256
 const commandPaletteMaxResults = 128
 const commandPaletteMaxFieldRunes = 1024
+const commandPaletteMaxSearchTerms = 16
+const commandPaletteMaxTags = 16
 
 type paletteResult struct {
 	CommandAction
@@ -77,12 +79,14 @@ func dismissCommandPalette(state *CommandPaletteState, actions CommandPaletteAct
 	}
 }
 
-func paletteResults(actions []CommandAction, recentIDs []string, query string, shortcutsOnly bool) []paletteResult {
+func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query string, shortcutsOnly bool) ([]paletteResult, bool) {
 	needle := paletteQuery(query)
+	partial := len(actions) > commandPaletteMaxResults || len(recentIDs) > commandPaletteMaxResults
 	recentIDs = recentIDs[:min(len(recentIDs), commandPaletteMaxResults)]
 	recentOrder := make(map[string]int, len(recentIDs))
 	for index, id := range recentIDs {
 		if !paletteFieldWithinLimit(id) {
+			partial = true
 			continue
 		}
 		if _, exists := recentOrder[id]; !exists {
@@ -91,6 +95,9 @@ func paletteResults(actions []CommandAction, recentIDs []string, query string, s
 	}
 	results := make([]paletteResult, 0, min(len(actions), commandPaletteMaxResults))
 	for _, action := range actions[:min(len(actions), commandPaletteMaxResults)] {
+		if actionHasSearchBudgetOmission(action) {
+			partial = true
+		}
 		if action.ID == "" || !paletteFieldWithinLimit(action.ID) || action.Label == "" || shortcutsOnly && (!action.Enabled || !actionHasShortcut(action)) {
 			continue
 		}
@@ -119,7 +126,30 @@ func paletteResults(actions []CommandAction, recentIDs []string, query string, s
 		}
 		return strings.Compare(normalizePaletteText(left.Label), normalizePaletteText(right.Label))
 	})
-	return results
+	return results, partial
+}
+
+func actionHasSearchBudgetOmission(action CommandAction) bool {
+	if len(action.Aliases) > commandPaletteMaxSearchTerms || len(action.Shortcuts) > commandPaletteMaxSearchTerms {
+		return true
+	}
+	fields := [...]string{action.ID, action.Label, action.Description, action.Category, action.Shortcut, action.Context, action.DisabledReason}
+	for _, field := range fields {
+		if !paletteFieldWithinLimit(field) {
+			return true
+		}
+	}
+	for _, field := range action.Aliases[:min(len(action.Aliases), commandPaletteMaxSearchTerms)] {
+		if !paletteFieldWithinLimit(field) {
+			return true
+		}
+	}
+	for _, field := range action.Shortcuts[:min(len(action.Shortcuts), commandPaletteMaxSearchTerms)] {
+		if !paletteFieldWithinLimit(field) {
+			return true
+		}
+	}
+	return false
 }
 
 func groupPaletteResults(results []paletteResult) []paletteGroup {
@@ -146,8 +176,8 @@ func commandMatch(query string, action CommandAction) (bool, int) {
 		return true, 0
 	}
 	fields := []string{action.Label, action.Description, action.Category, action.Shortcut, action.Context}
-	fields = append(fields, action.Shortcuts[:min(len(action.Shortcuts), 16)]...)
-	fields = append(fields, action.Aliases[:min(len(action.Aliases), 16)]...)
+	fields = append(fields, action.Shortcuts[:min(len(action.Shortcuts), commandPaletteMaxSearchTerms)]...)
+	fields = append(fields, action.Aliases[:min(len(action.Aliases), commandPaletteMaxSearchTerms)]...)
 	best, found := 0, false
 	for _, field := range fields {
 		if score, ok := subsequenceScore(needle, field); ok && (!found || score > best) {
@@ -238,26 +268,37 @@ func boundedPaletteInput(value string) (string, bool) {
 }
 
 func paletteFieldWithinLimit(value string) bool {
+	return !paletteTextExceedsRunes(value, commandPaletteMaxFieldRunes)
+}
+
+func paletteTextExceedsRunes(value string, limit int) bool {
 	count := 0
 	for range value {
 		count++
-		if count > commandPaletteMaxFieldRunes {
-			return false
+		if count > limit {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
-func boundedPaletteAssets(assets []PaletteAsset) []PaletteAsset {
+func boundedPaletteAssets(assets []PaletteAsset) ([]PaletteAsset, bool) {
+	partial := len(assets) > commandPaletteMaxResults
 	assets = assets[:min(len(assets), commandPaletteMaxResults)]
 	bounded := make([]PaletteAsset, 0, len(assets))
 	for _, asset := range assets {
+		if !paletteFieldWithinLimit(asset.ID) || paletteTextExceedsRunes(asset.FileName, commandPaletteMaxFieldRunes) ||
+			paletteTextExceedsRunes(asset.FilePath, commandPaletteMaxFieldRunes) {
+			partial = true
+		}
+		_, tagsPartial := boundedPaletteTags(asset.Tags)
+		partial = partial || tagsPartial
 		if asset.ID == "" || !paletteFieldWithinLimit(asset.ID) {
 			continue
 		}
 		bounded = append(bounded, asset)
 	}
-	return bounded
+	return bounded, partial
 }
 
 func limitPaletteRunes(value string, limit int) string {
@@ -274,29 +315,36 @@ func limitPaletteRunes(value string, limit int) string {
 	return value
 }
 
-func boundedPaletteTags(tags []string) string {
+func boundedPaletteTags(tags []string) (string, bool) {
 	var joined strings.Builder
 	remaining, count := commandPaletteMaxFieldRunes, 0
-	for _, tag := range tags {
-		if count == 16 || remaining == 0 {
+	partial := len(tags) > commandPaletteMaxTags
+	for _, tag := range tags[:min(len(tags), commandPaletteMaxTags)] {
+		if remaining == 0 {
+			partial = true
 			break
 		}
 		if count > 0 {
 			if remaining < len([]rune(" · ")) {
+				partial = true
 				break
 			}
 			joined.WriteString(" · ")
 			remaining -= len([]rune(" · "))
 		}
 		bounded := limitPaletteRunes(tag, remaining)
+		fieldClipped := paletteTextExceedsRunes(tag, remaining)
+		if fieldClipped {
+			partial = true
+		}
 		joined.WriteString(bounded)
 		remaining -= len([]rune(bounded))
 		count++
-		if len(tag) > len(bounded) {
+		if fieldClipped {
 			break
 		}
 	}
-	return joined.String()
+	return joined.String(), partial
 }
 
 func actionHasShortcut(action CommandAction) bool {

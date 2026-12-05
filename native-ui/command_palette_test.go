@@ -58,20 +58,26 @@ func TestCommandPaletteRecentSearchAndRun(t *testing.T) {
 	}
 }
 
-func TestCommandPaletteWailsSearchParityFixture(t *testing.T) {
+func TestCommandPaletteSearchNormalizationAndRanking(t *testing.T) {
 	fixture := []CommandAction{
 		{ID: "prefix", Label: "Open", Enabled: true},
 		{ID: "spaced", Label: "O p e n", Enabled: true},
 		{ID: "accent", Label: "Café upload", Enabled: true},
 	}
-	results := paletteResults(fixture, nil, "open", false)
+	results, partial := paletteResultsWithBudget(fixture, nil, "open", false)
+	if partial {
+		t.Fatal("ordinary search data was reported as partial")
+	}
 	if len(results) != 2 || results[0].ID != "prefix" || results[1].ID != "spaced" {
 		t.Fatalf("Wails-compatible prefix ranking = %#v", results)
 	}
 	if got, want := normalizePaletteText("Café"), "cafe"; got != want {
 		t.Fatalf("diacritic normalization = %q, want %q", got, want)
 	}
-	results = paletteResults(fixture, nil, "cafe", false)
+	results, partial = paletteResultsWithBudget(fixture, nil, "cafe", false)
+	if partial {
+		t.Fatal("ordinary diacritic search was reported as partial")
+	}
 	if len(results) != 1 || results[0].ID != "accent" {
 		t.Fatalf("diacritic-insensitive results = %#v", results)
 	}
@@ -252,31 +258,6 @@ func TestCommandPaletteStaleAssetCannotBeSelectedByKeyboard(t *testing.T) {
 	}
 }
 
-func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T) {
-	state := &CommandPaletteState{
-		Open: true, Query: "@portrait", AssetRepositoryID: "repo-a", AssetRequestID: "request-portrait",
-	}
-	data := CommandPaletteData{
-		Assets:            []PaletteAsset{{ID: "portrait", FileName: "portrait.png", FilePath: "images/portrait.png"}},
-		AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
-	}
-	selected := false
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, data, CommandPaletteActions{ChooseAsset: func(PaletteAsset) { selected = true }})
-	}, 900, 700)
-	tester.Key(0, ui.KeyDown)
-	state.Query = "@" + strings.Repeat("x", commandPaletteMaxInputUTF16)
-	tester.Frame()
-	if !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") || tester.HasText("portrait.png") {
-		t.Fatalf("oversized @ query rendered stale options: %q", tester.Texts())
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if selected || !state.Open {
-		t.Fatalf("oversized query activated stale asset: selected=%t open=%t", selected, state.Open)
-	}
-}
-
 func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
 	data := CommandPaletteData{
@@ -361,131 +342,6 @@ func TestCommandPaletteSearchEmptyAndEscape(t *testing.T) {
 	tester.Frame()
 	if state.Open || state.Query != "" || dismissed != 1 {
 		t.Fatalf("Escape left open=%t query=%q, dismiss calls=%d", state.Open, state.Query, dismissed)
-	}
-}
-
-func TestCommandPaletteBoundsTypedQuery(t *testing.T) {
-	state := &CommandPaletteState{Open: true}
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{}, CommandPaletteActions{})
-	}, 900, 700)
-	oversized := strings.Repeat("界", commandPaletteMaxInputUTF16+1)
-	tester.Type(oversized)
-	tester.Frame()
-	if state.Query != oversized || !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") {
-		t.Fatalf("over-limit typed query changed or lacked status: len=%d text=%q", len([]rune(state.Query)), tester.Texts())
-	}
-	if got, tooLong := boundedPaletteInput(oversized); !tooLong || got != strings.Repeat("界", commandPaletteMaxInputUTF16) {
-		t.Fatalf("bounded Unicode query prefix = %q, tooLong=%t", got, tooLong)
-	}
-	if got, tooLong := boundedPaletteInput(strings.Repeat("😀", commandPaletteMaxInputUTF16/2)); tooLong || got != strings.Repeat("😀", commandPaletteMaxInputUTF16/2) {
-		t.Fatalf("exact UTF-16 boundary rejected: len=%d tooLong=%t", len(got), tooLong)
-	}
-	if _, tooLong := boundedPaletteInput(strings.Repeat("😀", commandPaletteMaxInputUTF16/2) + "x"); !tooLong {
-		t.Fatal("UTF-16 query one code unit over the boundary was accepted")
-	}
-	spacedQuery := strings.Repeat(" ", commandPaletteMaxInputUTF16+1) + "Open"
-	state.Query = spacedQuery
-	tester.Frame()
-	if state.Query != spacedQuery || !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") || tester.HasText("Open Canvas") {
-		t.Fatalf("oversized whitespace query was trimmed/searched: text=%q", tester.Texts())
-	}
-	fields := make([]CommandAction, commandPaletteMaxResults+1)
-	for i := range fields {
-		fields[i] = CommandAction{ID: fmt.Sprint(i), Label: "Command", Enabled: true}
-	}
-	if got := len(paletteResults(fields, nil, "", false)); got != commandPaletteMaxResults {
-		t.Fatalf("rendered command results = %d, want %d", got, commandPaletteMaxResults)
-	}
-}
-
-func TestBoundedPaletteTagsClipBeforeJoining(t *testing.T) {
-	longTag := strings.Repeat("界", commandPaletteMaxFieldRunes+300)
-	joined := boundedPaletteTags([]string{longTag, strings.Repeat("z", commandPaletteMaxFieldRunes)})
-	if got := len([]rune(joined)); got != commandPaletteMaxFieldRunes {
-		t.Fatalf("joined tag runes = %d, want %d", got, commandPaletteMaxFieldRunes)
-	}
-	if joined != strings.Repeat("界", commandPaletteMaxFieldRunes) {
-		t.Fatal("bounded tag rendering joined later tags or split Unicode text")
-	}
-}
-
-func TestCommandPalettePastePreservesOverLimitAndRecovers(t *testing.T) {
-	oversized := strings.Repeat("かな😀", 65)
-	state := &CommandPaletteState{Open: true}
-	var ran string
-	actions := []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Actions: actions}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
-	}, 900, 700)
-	tester.SetClipboard(oversized)
-	tester.Command("paste")
-	tester.Frame()
-	if state.Query != oversized || !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") || tester.HasText("Open Canvas") || ran != "" {
-		t.Fatalf("oversized paste was not preserved/refused safely: queryLen=%d ran=%q text=%q", len([]rune(state.Query)), ran, tester.Texts())
-	}
-	tester.Command("selectAll")
-	tester.SetClipboard("open canvas")
-	tester.Command("paste")
-	tester.Frame()
-	if state.Query != "open canvas" || !tester.HasText("Open Canvas") || tester.HasText("exceeds the 256") {
-		t.Fatalf("palette did not recover after shortening the query: query=%q text=%q", state.Query, tester.Texts())
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if ran != "open-canvas" || state.Open {
-		t.Fatalf("recovered result could not be activated: ran=%q open=%t", ran, state.Open)
-	}
-}
-
-func TestCommandPaletteCompositionDefersKeyboardActions(t *testing.T) {
-	state := &CommandPaletteState{Open: true}
-	var ran string
-	var dismissed int
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
-			Run: func(action CommandAction) { ran = action.ID }, Dismiss: func() { dismissed++ },
-		})
-	}, 900, 700)
-	tester.Compose("open canvas", len([]rune("open canvas")))
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	if ran != "" || dismissed != 0 || !state.Open {
-		t.Fatalf("keyboard action escaped active composition: ran=%q dismissed=%d open=%t", ran, dismissed, state.Open)
-	}
-	tester.Type("open canvas")
-	tester.Frame()
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if ran != "open-canvas" || state.Open {
-		t.Fatalf("committed composition query did not activate result: ran=%q open=%t", ran, state.Open)
-	}
-}
-
-func TestWindowPaletteShortcutWaitsBehindOtherModal(t *testing.T) {
-	modalOpen := false
-	opens := 0
-	tester := ui.NewTester(func(c *ui.Context) {
-		c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() { opens++ })
-		if modalOpen {
-			ui.Modal(c, &modalOpen, func() {
-				ui.Column(c).Padding(12).Children(func() {
-					ui.Text(c, "Other modal")
-					ui.Button(c, "Modal action")
-				})
-			})
-		}
-	}, 800, 600)
-	modalOpen = true
-	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
-	if opens != 0 || !modalOpen {
-		t.Fatalf("window shortcut escaped another modal scope: opens=%d modalOpen=%t", opens, modalOpen)
 	}
 }
 
