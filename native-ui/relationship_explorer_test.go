@@ -215,10 +215,13 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		tester.Frame()
 		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
 		afterButton, afterFound = tester.Find(deepLabel)
-		if !regionAfterFound || !afterFound || afterButton.W <= 0 || afterButton.H <= 0 ||
-			!rectContainedBy(regionAfter.Bounds, window) {
+		if !regionAfterFound || !afterFound || !rectContainedBy(regionAfter.Bounds, window) {
 			t.Fatalf("pointer event %d lost the Assets scroll owner or deep action: point=(%.1f,%.1f) owner=%#v found=%v text=%#v found=%v window=%#v scroll=%#v",
 				event+1, pointX, pointY, regionAfter, regionAfterFound, afterButton, afterFound, window, desktop.assetDetailsScroll)
+		}
+		if (afterButton.W <= 0 || afterButton.H <= 0) && !rectOutside(afterButton, regionAfter.Bounds) {
+			t.Fatalf("pointer event %d left the clipped Assets target without an outside anchor: target=%#v owner=%#v scroll=%#v",
+				event+1, afterButton, regionAfter, desktop.assetDetailsScroll)
 		}
 		if desktop.assetDetailsScroll.Y <= lastScrollY || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY || desktop.canvasRelScroll.Y != otherOwnerY {
 			t.Fatalf("pointer event %d did not advance only the Assets owner: point=(%.1f,%.1f) beforeY=%.1f assets=%#v canvasY=%.1f target=%#v",

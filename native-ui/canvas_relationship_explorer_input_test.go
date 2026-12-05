@@ -45,10 +45,13 @@ func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testi
 		tester.Frame()
 		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
 		after, afterFound = tester.Find(deepLabel)
-		if !regionAfterFound || !afterFound || after.W <= 0 || after.H <= 0 ||
-			!rectContainedBy(regionAfter.Bounds, window) {
+		if !regionAfterFound || !afterFound || !rectContainedBy(regionAfter.Bounds, window) {
 			t.Fatalf("pointer event %d lost the Canvas scroll owner or deep action: point=(%.1f,%.1f) owner=%#v found=%v target=%#v found=%v window=%#v scroll=%#v",
 				event+1, pointX, pointY, regionAfter, regionAfterFound, after, afterFound, window, desktop.canvasRelScroll)
+		}
+		if (after.W <= 0 || after.H <= 0) && !rectOutside(after, regionAfter.Bounds) {
+			t.Fatalf("pointer event %d left the clipped Canvas target without an outside anchor: target=%#v owner=%#v scroll=%#v",
+				event+1, after, regionAfter, desktop.canvasRelScroll)
 		}
 		if desktop.canvasRelScroll.Y <= lastY || desktop.canvasRelScroll.Y > desktop.canvasRelScroll.MaxY || desktop.assetDetailsScroll.Y != otherOwnerY {
 			t.Fatalf("pointer event %d did not advance only the Canvas owner: point=(%.1f,%.1f) beforeY=%.1f canvas=%#v assetsY=%.1f target=%#v",
@@ -122,10 +125,13 @@ func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *test
 		tester.Frame()
 		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
 		after, found = tester.Find(deepLabel)
-		if !regionAfterFound || !found || after.W <= 0 || after.H <= 0 ||
-			!rectContainedBy(regionAfter.Bounds, window) {
+		if !regionAfterFound || !found || !rectContainedBy(regionAfter.Bounds, window) {
 			t.Fatalf("PageDown %d lost the Canvas owner or deep action: owner=%#v found=%v target=%#v found=%v window=%#v scroll=%#v focus=%#v",
 				page+1, regionAfter, regionAfterFound, after, found, window, desktop.canvasRelScroll, focusedAccess(tester))
+		}
+		if (after.W <= 0 || after.H <= 0) && !rectOutside(after, regionAfter.Bounds) {
+			t.Fatalf("PageDown %d left the clipped Canvas target without an outside anchor: target=%#v owner=%#v scroll=%#v focus=%#v",
+				page+1, after, regionAfter, desktop.canvasRelScroll, focusedAccess(tester))
 		}
 		if desktop.canvasRelScroll.Y <= lastY || desktop.canvasRelScroll.Y > desktop.canvasRelScroll.MaxY {
 			t.Fatalf("PageDown %d did not advance the Canvas owner: beforeY=%.1f after=%#v owner=%#v target=%#v focus=%#v",

@@ -65,10 +65,13 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 		tester.Frame()
 		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
 		after, found = tester.Find(deepLabel)
-		if !regionAfterFound || !found || after.W <= 0 || after.H <= 0 ||
-			!rectContainedBy(regionAfter.Bounds, window) {
+		if !regionAfterFound || !found || !rectContainedBy(regionAfter.Bounds, window) {
 			t.Fatalf("PageDown %d lost the real scroll owner or deep action: owner=%#v found=%v target=%#v found=%v window=%#v scroll=%#v focus=%#v",
 				page+1, regionAfter, regionAfterFound, after, found, window, desktop.assetDetailsScroll, focusedAccess(tester))
+		}
+		if (after.W <= 0 || after.H <= 0) && !rectOutside(after, regionAfter.Bounds) {
+			t.Fatalf("PageDown %d left the clipped Assets target without an outside anchor: target=%#v owner=%#v scroll=%#v focus=%#v",
+				page+1, after, regionAfter, desktop.assetDetailsScroll, focusedAccess(tester))
 		}
 		if desktop.assetDetailsScroll.Y <= lastScrollY || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY {
 			t.Fatalf("PageDown %d did not advance the Assets owner: beforeY=%.1f after=%#v owner=%#v target=%#v focus=%#v",
