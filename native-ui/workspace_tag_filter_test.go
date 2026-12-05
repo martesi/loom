@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,6 +29,12 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		{key: names["decomposed"], storage: "text", name: []byte("e\u0301")},
 		{key: names["long"], storage: "text", name: []byte(names["long"])},
 		{key: names["same"], storage: "text", name: []byte("same-bytes")},
+		{key: "tag-a", storage: "text", name: []byte("tag-a")},
+		{key: "tag-b", storage: "text", name: []byte("tag-b")},
+		{key: "tag-c", storage: "text", name: []byte("tag-c")},
+		{key: "tag-d", storage: "text", name: []byte("tag-d")},
+		{key: "tag-e", storage: "text", name: []byte("tag-e")},
+		{key: "tag-f", storage: "text", name: []byte("tag-f")},
 		{key: names["composed"], storage: "text", name: []byte("é")},
 		{key: names["accent"], storage: "text", name: []byte("éclair")},
 		{key: names["cjk"], storage: "text", name: []byte("界")},
@@ -41,7 +46,8 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	assertStoredTagOrder(t, path, tagIDs, wantPersistedTagOrder)
 	wantServiceTags := [][]byte{
 		{0x00, 't', 'a', 'g'}, []byte("Case"), []byte("case"), []byte("e\u0301"),
-		[]byte("same-bytes"), []byte("é"), []byte("éclair"), []byte("界"),
+		[]byte("same-bytes"), []byte("tag-a"), []byte("tag-b"), []byte("tag-c"), []byte("tag-d"), []byte("tag-e"), []byte("tag-f"),
+		[]byte("é"), []byte("éclair"), []byte("界"),
 		{0xff}, {0xff, 0x80, 'x'}, {0x01}, []byte("same-bytes"),
 	}
 	loadedRows, err := (&service.LibraryService{}).ListImages(path, service.LibraryQuery{Status: "active"})
@@ -49,6 +55,13 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		t.Fatalf("load real active-asset tag rows: %v", err)
 	}
 	assertServiceTagBytes(t, loadedRows, images["tie-b.png"].ID, wantServiceTags)
+	var inspectorTags []string
+	for _, row := range loadedRows {
+		if row.ID == images["tie-b.png"].ID {
+			inspectorTags = append([]string(nil), row.Tags...)
+			break
+		}
+	}
 	if _, err := repoapp.New(nil).Open(path); err != nil {
 		t.Fatal(err)
 	}
@@ -62,20 +75,15 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	if len(desktop.workspace.Assets) != 4 || desktop.tagFilterCatalog.totalUnique != len(names) {
+	if len(desktop.workspace.Assets) != 4 || desktop.tagFilterCatalog.totalUnique != uint64(len(names)) {
 		t.Fatalf("loaded tag snapshot/catalog = %d assets, %d tags; want 4/%d", len(desktop.workspace.Assets), desktop.tagFilterCatalog.totalUnique, len(names))
-	}
-	for _, asset := range desktop.workspace.Assets {
-		if !sort.StringsAreSorted(asset.Tags) {
-			t.Fatalf("catalog did not sort loaded tag names for asset %d by Go byte order: %#v", asset.ID, asset.Tags)
-		}
 	}
 	wantCatalogNames := []string{
 		"", names["nul"], names["blobOne"], "All tags", "Case", "Shared", "case",
-		names["decomposed"], names["long"], names["same"], names["composed"],
+		names["decomposed"], names["long"], names["same"], "tag-a", "tag-b", "tag-c", "tag-d", "tag-e", "tag-f", names["composed"],
 		names["accent"], names["cjk"], names["textFF"], names["invalid"],
 	}
-	if desktop.tagFilterCatalog.totalUnique != len(wantCatalogNames) ||
+	if desktop.tagFilterCatalog.totalUnique != uint64(len(wantCatalogNames)) ||
 		desktop.tagFilterCatalog.totalBytes != tagNameBytes(wantCatalogNames) ||
 		desktop.tagFilterCatalog.omittedUnique != 0 || desktop.tagFilterCatalog.omittedBytes != 0 ||
 		len(desktop.tagFilterCatalog.options) != len(wantCatalogNames) {
@@ -97,9 +105,9 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		}
 	}
 	wantSameAssetTags := []string{
-		names["nul"], names["blobOne"], "Case", "case", names["decomposed"],
-		"same-bytes", "same-bytes", names["composed"], names["accent"],
-		names["cjk"], names["textFF"], names["invalid"],
+		names["nul"], "Case", "case", names["decomposed"], "same-bytes",
+		"tag-a", "tag-b", "tag-c", "tag-d", "tag-e", "tag-f", names["composed"],
+		names["accent"], names["cjk"], names["textFF"], names["invalid"], names["blobOne"], "same-bytes",
 	}
 	if len(sameAssetTags) != len(wantSameAssetTags) {
 		t.Fatalf("synthetic asset tag count = %d, want %d: %#v", len(sameAssetTags), len(wantSameAssetTags), sameAssetTags)
@@ -108,6 +116,18 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		if !bytes.Equal([]byte(sameAssetTags[i]), []byte(want)) {
 			t.Fatalf("synthetic asset tag %d bytes = % x, want % x", i, []byte(sameAssetTags[i]), []byte(want))
 		}
+	}
+	assertServiceTagBytes(t, desktop.workspace.Assets, images["tie-b.png"].ID, wantServiceTags)
+	if joinTags(inspectorTags) != joinTags(sameAssetTags) {
+		t.Fatal("building the tag catalog changed the inspector's tag order")
+	}
+	var paletteBeforeReport, paletteAfterReport paletteRenderReport
+	paletteBefore := boundedPaletteTags(inspectorTags, &paletteBeforeReport)
+	paletteAfter := boundedPaletteTags(sameAssetTags, &paletteAfterReport)
+	if len(inspectorTags) <= commandPaletteMaxTags || paletteBefore != paletteAfter ||
+		!paletteBeforeReport.DetailsTruncated || !paletteAfterReport.DetailsTruncated {
+		t.Fatalf("catalog build changed >%d-tag palette order: before=%q after=%q reports=%+v/%+v",
+			commandPaletteMaxTags, paletteBefore, paletteAfter, paletteBeforeReport, paletteAfterReport)
 	}
 	if desktop.tagFilterCatalog.omittedUnique != 0 || !tester.HasText("4 shown of 4 active") ||
 		!tester.HasText("Tag options come from loaded active assets") {
@@ -289,6 +309,12 @@ func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[
 		composedName:   {"tie-b.png"},
 		decomposedName: {"tie-b.png"},
 		sameBytesName:  {"tie-b.png"},
+		"tag-a":        {"tie-b.png"},
+		"tag-b":        {"tie-b.png"},
+		"tag-c":        {"tie-b.png"},
+		"tag-d":        {"tie-b.png"},
+		"tag-e":        {"tie-b.png"},
+		"tag-f":        {"tie-b.png"},
 	}
 	repo, err := store.Bootstrap(path)
 	if err != nil {
@@ -340,6 +366,7 @@ func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[
 		"invalid": invalidName, "Shared": "Shared", "accent": "éclair", "cjk": "界",
 		"textFF": textFFName, "nul": nulName, "composed": composedName, "decomposed": decomposedName,
 		"same": sameBytesName, "blobOne": blobOneName,
+		"tag-a": "tag-a", "tag-b": "tag-b", "tag-c": "tag-c", "tag-d": "tag-d", "tag-e": "tag-e", "tag-f": "tag-f",
 	}, tagIDs
 }
 
