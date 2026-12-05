@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 )
 
 const workspaceTagFilterTestWidth, workspaceTagFilterTestHeight = 1200, 800
+const neutralPopupTargetLabel = "Test-only outside popup target"
 
 func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	path, images, names, tagIDs := seedTagFilterRepository(t)
@@ -69,7 +71,18 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	var neutralTargetClicks int
+	testView := func(c *ui.Context) {
+		desktop.View(c)
+		if desktop.workspace != nil {
+			ui.Box(c).Absolute().Right(12).Top(12).Size(180, 40).Children(func() {
+				if ui.Button(c, neutralPopupTargetLabel).Clicked() {
+					neutralTargetClicks++
+				}
+			})
+		}
+	}
+	tester := ui.NewTester(testView, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open tagged SQLite repository from Recent: %v", err)
 	}
@@ -77,6 +90,10 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	tester.Frame()
 	if len(desktop.workspace.Assets) != 4 || desktop.tagFilterCatalog.totalUnique != uint64(len(names)) {
 		t.Fatalf("loaded tag snapshot/catalog = %d assets, %d tags; want 4/%d", len(desktop.workspace.Assets), desktop.tagFilterCatalog.totalUnique, len(names))
+	}
+	if workspaceTagFilterTestWidth <= 0 || workspaceTagFilterTestHeight <= 0 ||
+		math.IsInf(float64(workspaceTagFilterTestWidth), 0) || math.IsInf(float64(workspaceTagFilterTestHeight), 0) {
+		t.Fatalf("invalid headless tester viewport: %dx%d", workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
 	}
 	wantCatalogNames := []string{
 		"", names["nul"], names["blobOne"], "All tags", "Case", "Shared", "case",
@@ -133,8 +150,24 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		!tester.HasText("Tag options come from loaded active assets") {
 		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
 	}
+	neutral, ok := tester.Access(neutralPopupTargetLabel)
+	if !ok || neutral.Role != ui.RoleButton || !neutral.Focusable || !validTagFilterTestRect(neutral.Bounds) {
+		t.Fatalf("test-only neutral button geometry = %#v, found=%v", neutral, ok)
+	}
+	neutralX := neutral.Bounds.X + neutral.Bounds.W/2
+	neutralY := neutral.Bounds.Y + neutral.Bounds.H/2
+	if neutralX < 0 || neutralY < 0 || neutralX >= workspaceTagFilterTestWidth || neutralY >= workspaceTagFilterTestHeight {
+		t.Fatalf("test-only neutral button center (%g,%g) is outside the tester viewport", neutralX, neutralY)
+	}
+	if err := tester.Click(neutralPopupTargetLabel); err != nil {
+		t.Fatalf("verify neutral button is the real pointer target: %v", err)
+	}
+	tester.Frame()
+	if neutralTargetClicks != 1 {
+		t.Fatalf("neutral target click count = %d, want 1 before popup test", neutralTargetClicks)
+	}
 	control, ok := tester.Access("Asset tags")
-	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox ||
+	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox || !validTagFilterTestRect(control.Bounds) ||
 		control.Value != allAssetTagsLabel || !control.Focusable {
 		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
 	}
@@ -152,32 +185,43 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		t.Fatal(err)
 	}
 	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
-	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
+	control, triggerFound := tester.Access("Asset tags")
+	if !triggerFound || !control.Expanded || !validTagFilterTestRect(control.Bounds) || !ok || !validTagFilterTestRect(popup.Bounds) {
 		t.Fatalf("tag listbox bounds = %#v, found=%v", popup, ok)
 	}
-	const neutralLabel = "Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days."
-	neutral, ok := tester.Access(neutralLabel)
-	if !ok || neutral.Role != ui.RoleText || neutral.Focusable {
-		t.Fatalf("outside-click target is not accessible non-interactive text: %#v, found=%v", neutral, ok)
-	}
-	outsideX := neutral.Bounds.X + neutral.Bounds.W/2
-	outsideY := neutral.Bounds.Y + neutral.Bounds.H/2
-	if outsideX < 0 || outsideY < 0 || outsideX >= workspaceTagFilterTestWidth || outsideY >= workspaceTagFilterTestHeight ||
-		(outsideX >= popup.Bounds.X && outsideX < popup.Bounds.X+popup.Bounds.W &&
-			outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H) {
-		t.Fatalf("measured neutral text center (%g,%g) is not in the viewport outside popup %#v; text=%#v",
-			outsideX, outsideY, popup.Bounds, neutral)
+	if !tagFilterTestRectsDisjoint(neutral.Bounds, popup.Bounds) || !tagFilterTestRectsDisjoint(neutral.Bounds, control.Bounds) {
+		t.Fatalf("measured neutral button overlaps popup or trigger: target=%#v popup=%#v trigger=%#v", neutral.Bounds, popup.Bounds, control.Bounds)
 	}
 	keyBeforeOutsideClick := desktop.tagFilterKey
+	valueBeforeOutsideClick := control.Value
 	selectionBeforeOutsideClick := desktop.selectedID
-	if err := tester.Click(neutralLabel); err != nil {
-		t.Fatalf("click measured non-interactive text outside tag listbox at (%g,%g): %v", outsideX, outsideY, err)
+	pairingBeforeOutsideClick := desktop.pairingFilter
+	sortBeforeOutsideClick := desktop.assetSort
+	pageBeforeOutsideClick := desktop.page
+	repositoryBeforeOutsideClick := desktop.workspace.Repository.Path
+	previewIDBeforeOutsideClick := previewRequestID(desktop.preview)
+	previewKindBeforeOutsideClick := desktop.previewStatus.Kind
+	if tester.WebViewAt(neutralX, neutralY) != nil {
+		t.Fatalf("neutral button center (%g,%g) is covered by a web view", neutralX, neutralY)
 	}
+	tester.ClickAt(neutralX, neutralY)
 	tester.Frame()
-	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || !control.Focused ||
-		desktop.tagFilterKey != keyBeforeOutsideClick || desktop.selectedID != selectionBeforeOutsideClick {
-		t.Fatalf("outside click changed selection/filter, left popup open, or lost focus: %#v, found=%v key=%d selected=%d click=(%g,%g)",
-			control, ok, desktop.tagFilterKey, desktop.selectedID, outsideX, outsideY)
+	control, triggerFound = tester.Access("Asset tags")
+	_, popupStillFound := tester.AccessByRole(ui.RoleListBox, "")
+	repositoryAfterOutsideClick := ""
+	if desktop.workspace != nil {
+		repositoryAfterOutsideClick = desktop.workspace.Repository.Path
+	}
+	if !triggerFound || control.Expanded || popupStillFound || neutralTargetClicks != 1 ||
+		desktop.tagFilterKey != keyBeforeOutsideClick || control.Value != valueBeforeOutsideClick ||
+		desktop.selectedID != selectionBeforeOutsideClick || desktop.pairingFilter != pairingBeforeOutsideClick ||
+		desktop.assetSort != sortBeforeOutsideClick || desktop.page != pageBeforeOutsideClick ||
+		repositoryAfterOutsideClick != repositoryBeforeOutsideClick ||
+		previewRequestID(desktop.preview) != previewIDBeforeOutsideClick || desktop.previewStatus.Kind != previewKindBeforeOutsideClick {
+		t.Fatalf("outside press did not only dismiss modal popup: control=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%v",
+			control, triggerFound, popupStillFound, neutralTargetClicks, desktop.tagFilterKey, desktop.selectedID,
+			desktop.pairingFilter, desktop.assetSort, desktop.page, repositoryAfterOutsideClick,
+			previewRequestID(desktop.preview), desktop.previewStatus.Kind)
 	}
 
 	// The DB stores case-distinct names and the filter compares the exact loaded
@@ -295,4 +339,18 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		!tester.HasText("No active assets match these filters.") {
 		t.Fatalf("empty tag/pairing state incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
 	}
+}
+
+func validTagFilterTestRect(bounds ui.Rect) bool {
+	for _, value := range []float32{bounds.X, bounds.Y, bounds.W, bounds.H} {
+		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+			return false
+		}
+	}
+	return bounds.W > 0 && bounds.H > 0
+}
+
+func tagFilterTestRectsDisjoint(left, right ui.Rect) bool {
+	return left.X+left.W <= right.X || right.X+right.W <= left.X ||
+		left.Y+left.H <= right.Y || right.Y+right.H <= left.Y
 }
