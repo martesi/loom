@@ -163,6 +163,7 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 			continue
 		}
 		if action.ID == "" {
+			report.CoverageIncomplete = true
 			continue
 		}
 		if !paletteFieldWithinLimit(action.ID) {

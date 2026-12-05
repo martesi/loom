@@ -315,6 +315,53 @@ func TestPaletteOversizedQueryPrecedesProviderErrorsAndStaleChoices(t *testing.T
 	}
 }
 
+func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
+	t.Run("command", func(t *testing.T) {
+		state := &CommandPaletteState{Open: true}
+		tester := ui.NewTester(func(c *ui.Context) {
+			CommandPalette(c, state, CommandPaletteData{
+				Actions: []CommandAction{{Label: "Unaddressable command", Enabled: true}},
+			}, CommandPaletteActions{})
+		}, 900, 700)
+		if !tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
+			t.Fatalf("empty command ID was omitted without an honest warning: %q", tester.Texts())
+		}
+	})
+	t.Run("asset", func(t *testing.T) {
+		state := &CommandPaletteState{Open: true, Query: "@portrait", AssetRepositoryID: "repo", AssetRequestID: "request"}
+		tester := ui.NewTester(func(c *ui.Context) {
+			CommandPalette(c, state, CommandPaletteData{
+				Assets: []PaletteAsset{{FileName: "portrait.png"}}, AssetRepositoryID: "repo",
+					AssetQuery: "portrait", AssetRequestID: "request",
+			}, CommandPaletteActions{})
+		}, 900, 700)
+		if !tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
+			t.Fatalf("empty asset ID was omitted without an honest warning: %q", tester.Texts())
+		}
+	})
+}
+
+func TestPaletteClippedLabelSortReportsOrderingUncertainty(t *testing.T) {
+	sharedPrefix := strings.Repeat("界", commandPaletteMaxFieldRunes)
+	actions := []CommandAction{
+		{ID: "first", Label: sharedPrefix + "z", Enabled: true},
+		{ID: "second", Label: sharedPrefix + "a", Enabled: true},
+	}
+	state := &CommandPaletteState{Open: true}
+	var snapshot paletteSnapshot
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{Actions: actions}, CommandPaletteActions{})
+		snapshot = preparePaletteSnapshot(state, CommandPaletteData{Actions: actions})
+	}, 900, 700)
+	if !snapshot.report.CoverageIncomplete || len(snapshot.commands) != 2 ||
+		snapshot.commands[0].actionIndex != 0 || snapshot.commands[1].actionIndex != 1 {
+		t.Fatalf("clipped-label sort report/order = %#v", snapshot)
+	}
+	if !tester.HasText(paletteCoverageNotice) {
+		t.Fatalf("clipped-label ordering uncertainty was not accessible: %q", tester.Texts())
+	}
+}
+
 func makeRecentIDs() []string {
 	ids := make([]string, commandPaletteMaxResults+1)
 	for index := range ids {

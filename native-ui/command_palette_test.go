@@ -271,8 +271,9 @@ func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 			{ID: "no-shortcut", Label: "Open panel", Category: "Workspace", Enabled: true},
 		},
 	}
+	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, data, CommandPaletteActions{})
+		CommandPalette(c, state, data, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
 	}, 900, 700)
 	if !tester.HasText("Zoom in") || !tester.HasText("Select all") || tester.HasText("Delete asset") || tester.HasText("Open panel") {
 		t.Fatalf("shortcut-only results = %q", tester.Texts())
@@ -284,6 +285,12 @@ func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 	}
 	if _, ok := tester.AccessByRole(ui.RoleComboBox, "Search keyboard shortcuts"); !ok {
 		t.Fatal("shortcut search is missing combobox semantics")
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	if ran != "select" || state.Open {
+		t.Fatalf("keyboard navigation across shortcut groups ran=%q open=%t, want select and closed", ran, state.Open)
 	}
 }
 
