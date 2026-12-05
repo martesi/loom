@@ -120,6 +120,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *testing.T) {
 	isolateConfigDir(t)
 	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Working Project"))
+	sourceID, derivedID := addRelatedImageFixture(t, first.Path, "derived.png")
 	badPath := filepath.Join(t.TempDir(), "no longer a repository")
 	if err := os.WriteFile(badPath, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
@@ -135,10 +136,17 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.recent = append(desktop.recent, repoapp.Repository{ID: "stale-id", Name: "Stale Project", Path: badPath})
-	desktop.selectAsset(1)
-	desktop.page = canvasPage
-	desktop.pairingFilter = pairingPaired
 	tester := ui.NewTester(desktop.View, 1000, 700)
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click(fmt.Sprintf("portrait.png · %d", sourceID)); err != nil {
+		t.Fatalf("select source through mounted Canvas: %v; texts=%q", err, tester.Texts())
+	}
+	if err := tester.Click(relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID))); err != nil {
+		t.Fatalf("navigate through real relationship before failed switch: %v; texts=%q", err, tester.Texts())
+	}
+	desktop.pairingFilter = pairingPaired
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open workspace repository switcher: %v", err)
 	}
@@ -150,15 +158,19 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	desktop.stateMu.Unlock()
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path || desktop.selectedID != 1 || desktop.page != canvasPage {
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path || desktop.selectedID != derivedID || desktop.page != assetsPage {
 		t.Fatalf("failed switch replaced current workspace state: workspace=%#v selection=%d page=%d", desktop.workspace, desktop.selectedID, desktop.page)
 	}
 	if desktop.pairingFilter != pairingPaired {
 		t.Fatalf("failed repository switch reset pairing filter to %v", desktop.pairingFilter)
 	}
 	identity, _, _, _ := desktop.preview.current()
-	if identity.repository != first.Path || identity.imageID != 1 {
+	if identity.repository != first.Path || identity.imageID != derivedID {
 		t.Fatalf("failed switch did not restore the current preview identity: %#v", identity)
+	}
+	if action, present := tester.AccessByRole(ui.RoleButton, relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID))); !present || action.Disabled {
+		t.Fatalf("failed switch did not retain the real relationship action: action=%#v present=%v texts=%q",
+			action, present, tester.Texts())
 	}
 	outcome, ok := desktop.owner.Outcome(switchID)
 	if !ok || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), badPath) {
@@ -194,28 +206,17 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if !strings.Contains(logs.String(), "operation=repository_switch category="+category+"\n") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
 		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
 	}
+	if err := tester.Click(relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID))); err != nil || desktop.selectedID != sourceID {
+		t.Fatalf("retained real relationship action failed after switch failure: err=%v selection=%d want=%d texts=%q",
+			err, desktop.selectedID, sourceID, tester.Texts())
+	}
 }
 
 func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *testing.T) {
 	isolateConfigDir(t)
 	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Gate Source"))
 	second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Gate Destination"))
-	writePNG(t, filepath.Join(first.Path, "related.png"), color.RGBA{R: 60, G: 90, B: 180, A: 255})
-	relationshipRepo, err := store.Bootstrap(first.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := relationshipRepo.ScanAndRegisterImages(context.Background()); err != nil {
-		_ = relationshipRepo.Close()
-		t.Fatal(err)
-	}
-	if _, err := relationshipRepo.LinkSource(1, 2); err != nil {
-		_ = relationshipRepo.Close()
-		t.Fatal(err)
-	}
-	if err := relationshipRepo.Close(); err != nil {
-		t.Fatal(err)
-	}
+	sourceID, relatedID := addRelatedImageFixture(t, first.Path, "related.png")
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
@@ -233,14 +234,16 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("portrait.png · 1"); err != nil {
+	sourceLabel := fmt.Sprintf("portrait.png · %d", sourceID)
+	relatedLabel := fmt.Sprintf("related.png · %d", relatedID)
+	if err := tester.Click(sourceLabel); err != nil {
 		t.Fatalf("select source asset through mounted Canvas: %v; texts=%q", err, tester.Texts())
 	}
-	if err := tester.Click(relationshipActionName("related.png · 2")); err != nil {
+	if err := tester.Click(relationshipActionName(relatedLabel)); err != nil {
 		t.Fatalf("exercise mounted real relationship action before switching: %v; texts=%q", err, tester.Texts())
 	}
-	if desktop.selectedID != 2 {
-		t.Fatalf("mounted relationship navigation selected %d, want destination 2", desktop.selectedID)
+	if desktop.selectedID != relatedID {
+		t.Fatalf("mounted relationship navigation selected %d, want destination %d", desktop.selectedID, relatedID)
 	}
 	staleNavigation := desktop.relationshipNavigationAction()
 	if staleNavigation == nil {
@@ -269,12 +272,12 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	if !desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path {
 		t.Fatalf("gated switch state: loading=%v workspace=%#v", desktop.loading, desktop.workspace)
 	}
-	staleNavigation(1)
-	if desktop.selectedID != 2 {
+	staleNavigation(sourceID)
+	if desktop.selectedID != relatedID {
 		t.Fatalf("old relationship action changed selection while destination load was gated: %d", desktop.selectedID)
 	}
 	tester.Frame()
-	if action, present := tester.AccessByRole(ui.RoleButton, relationshipActionName("portrait.png · 1")); present && !action.Disabled {
+	if action, present := tester.AccessByRole(ui.RoleButton, relationshipActionName(sourceLabel)); present && !action.Disabled {
 		t.Fatalf("old mounted relationship action remained enabled during repository loading: %#v", action)
 	}
 	releaseGate()

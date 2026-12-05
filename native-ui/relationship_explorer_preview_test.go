@@ -89,23 +89,23 @@ func TestRelationshipNavigationBackRejectsGatedRealPreviewResult(t *testing.T) {
 		result service.PreviewResult
 		err    error
 	}
-	lookupFinished := make(chan lookupResult, 1)
+	firstLookupFinished := make(chan lookupResult, 1)
 	lookupCanceled := make(chan struct{})
-	lookupReturned := make(chan struct{})
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseGate := func() { releaseOnce.Do(func() { close(release) }) }
-	t.Cleanup(releaseGate)
+	lookupDecision := make(chan bool, 1)
+	releaseFirst := make(chan struct{})
+	var releaseFirstOnce sync.Once
+	releaseFirstGate := func() { releaseFirstOnce.Do(func() { close(releaseFirst) }) }
+	t.Cleanup(releaseFirstGate)
 	realLookup := desktop.preview.lookup
 	desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		result, lookupErr := realLookup(ctx, session, request)
-		lookupFinished <- lookupResult{result: result, err: lookupErr}
+		firstLookupFinished <- lookupResult{result: result, err: lookupErr}
 		<-ctx.Done()
 		close(lookupCanceled)
-		<-release
-		close(lookupReturned)
+		<-releaseFirst
 		return result, lookupErr
 	}
+	desktop.preview.afterLookup = func(_ previewIdentity, current bool) { lookupDecision <- current }
 	if err := tester.Click(relationshipActionName("derived.png · " + fmt.Sprint(derived.ID))); err != nil {
 		t.Fatalf("navigate through mounted real relationship: %v; texts=%q", err, tester.Texts())
 	}
@@ -113,7 +113,7 @@ func TestRelationshipNavigationBackRejectsGatedRealPreviewResult(t *testing.T) {
 		t.Fatalf("relationship navigation selected %d, want %d", desktop.selectedID, derived.ID)
 	}
 	select {
-	case outcome := <-lookupFinished:
+	case outcome := <-firstLookupFinished:
 		if outcome.err != nil || outcome.result.Outcome != service.PreviewReady || outcome.result.Image == nil {
 			t.Fatalf("real cached preview did not produce a ready image before gating: outcome=%#v", outcome)
 		}
@@ -128,29 +128,30 @@ func TestRelationshipNavigationBackRejectsGatedRealPreviewResult(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Back did not cancel the gated real preview request")
 	}
-	releaseGate()
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace != nil || desktop.selectedID != 0 || desktop.previewStatus.Kind == previewViewReady {
+		t.Fatalf("Back did not leave Recent before releasing the real preview: workspace=%#v selection=%d preview=%#v",
+			desktop.workspace, desktop.selectedID, desktop.previewStatus)
+	}
+	releaseFirstGate()
 	select {
-	case <-lookupReturned:
-	case <-time.After(5 * time.Second):
-		t.Fatal("gated real preview lookup did not return")
-	}
-	desktop.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := desktop.preview.wait(ctx); err != nil {
-		t.Fatalf("preview shutdown did not drain the gated result: %v", err)
-	}
-	for {
-		select {
-		case update := <-dispatcher.updates:
-			update()
-		default:
-			tester.Frame()
-			if desktop.workspace != nil || desktop.selectedID != 0 || desktop.previewStatus.Kind == previewViewReady {
-				t.Fatalf("stale real preview or workspace was published after Back: workspace=%#v selection=%d preview=%#v",
-					desktop.workspace, desktop.selectedID, desktop.previewStatus)
-			}
-			return
+	case current := <-lookupDecision:
+		if current {
+			t.Fatal("late real preview lookup remained current after Back")
 		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("preview worker did not decide the gated real result was stale after Back")
+	}
+	select {
+	case update := <-dispatcher.updates:
+		update()
+		t.Fatal("stale preview queued a UI update after Back")
+	default:
+	}
+	tester.Frame()
+	if desktop.workspace != nil || desktop.selectedID != 0 || desktop.previewStatus.Kind == previewViewReady {
+		t.Fatalf("stale real preview changed workspace state after Back: workspace=%#v selection=%d preview=%#v",
+			desktop.workspace, desktop.selectedID, desktop.previewStatus)
 	}
 }

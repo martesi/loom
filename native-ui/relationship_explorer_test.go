@@ -86,18 +86,18 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, relation := range []struct {
-		source, derived int64
-		order           int
-	}{{placedID, derivedID, 9}, {missingID, derivedID, 2}, {otherID, derivedID, 2}, {placedID, derivedID, 2}, {placedID, archivedID, 4}} {
-		if _, err := repo.DB.Exec(`INSERT INTO relationships(source_image_id, derived_image_id, pairing_order) VALUES (?, ?, ?)`, relation.source, relation.derived, relation.order); err != nil {
+	for _, relation := range [][2]int64{
+		{placedID, derivedID}, {missingID, derivedID}, {otherID, derivedID},
+		{archivedID, derivedID}, {placedID, archivedID},
+	} {
+		if _, err := repo.LinkSource(relation[0], relation[1]); err != nil {
 			_ = repo.Close()
 			t.Fatal(err)
 		}
 	}
 	for i := 0; i < 21; i++ {
 		name := fmt.Sprintf("source-%02d.png", i)
-		if _, err := repo.DB.Exec(`INSERT INTO relationships(source_image_id, derived_image_id, pairing_order) VALUES (?, ?, ?)`, ids[name], derivedID, 10+i); err != nil {
+		if _, err := repo.LinkSource(ids[name], derivedID); err != nil {
 			_ = repo.Close()
 			t.Fatal(err)
 		}
@@ -156,10 +156,13 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		t.Fatal("snapshot endpoint index omitted the unplaced derived asset")
 	}
 	ordered := desktop.workspace.relations.sources[derivedID]
-	if len(ordered) != 25 || ordered[0].PairingOrder != 2 || ordered[1].PairingOrder != 2 || ordered[2].PairingOrder != 2 ||
-		ordered[0].ID >= ordered[1].ID || ordered[1].ID >= ordered[2].ID || ordered[3].PairingOrder != 9 ||
-		ordered[4].PairingOrder != 10 || ordered[24].PairingOrder != 30 {
+	if len(ordered) != 25 {
 		t.Fatalf("relationship snapshot order = %#v", ordered)
+	}
+	for i := 1; i < len(ordered); i++ {
+		if ordered[i-1].PairingOrder >= ordered[i].PairingOrder || ordered[i-1].ID >= ordered[i].ID {
+			t.Fatalf("real repository relationships are not in stable unique pairing order at %d: %#v then %#v", i, ordered[i-1], ordered[i])
+		}
 	}
 	if err := tester.Click(relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID))); err != nil {
 		t.Fatalf("navigate to active unplaced endpoint: %v; texts=%q", err, tester.Texts())
@@ -177,15 +180,15 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	// The bottom relationship action starts outside the viewport. Scroll the
 	// mounted Assets detail surface, verify its actual bounds move into view,
 	// then hit-test it through Tester.Click.
-	deepAction := relationshipActionName(fmt.Sprintf("source-15.png · %d", deepSourceID))
+	deepAction := fmt.Sprintf("source-15.png · %d", deepSourceID)
 	beforeScroll, found := tester.Find(deepAction)
-	if !found || beforeScroll.Y+beforeScroll.H <= 900 {
+	if !found || beforeScroll.W <= 0 || beforeScroll.H <= 0 || beforeScroll.Y+beforeScroll.H <= 900 {
 		t.Fatalf("deep relationship button was not below the initial viewport: bounds=%#v found=%v", beforeScroll, found)
 	}
 	tester.Scroll(1100, 790, 0, 1800)
 	tester.Frame()
 	afterScroll, found := tester.Find(deepAction)
-	if !found || afterScroll.Y == beforeScroll.Y || afterScroll.Y < 0 || afterScroll.Y+afterScroll.H > 900 ||
+	if !found || afterScroll.W <= 0 || afterScroll.H <= 0 || afterScroll.Y == beforeScroll.Y || afterScroll.Y < 0 || afterScroll.Y+afterScroll.H > 900 ||
 		afterScroll.X < 0 || afterScroll.X+afterScroll.W > 1400 {
 		t.Fatalf("pointer scrolling did not bring the deep relationship button into the viewport: before=%#v after=%#v found=%v",
 			beforeScroll, afterScroll, found)

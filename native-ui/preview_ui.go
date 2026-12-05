@@ -82,6 +82,8 @@ type desktopPreview struct {
 	openSession   func(string) (desktopPreviewSession, error)
 	closeSession  func(desktopPreviewSession) error
 	lookup        func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
+	// afterLookup observes the identity decision; nil in the application.
+	afterLookup func(previewIdentity, bool)
 }
 
 func newDesktopPreview(desktop *Desktop) *desktopPreview {
@@ -268,6 +270,9 @@ func (p *desktopPreview) run() {
 			p.completedID = identity.requestID
 		}
 		p.mu.Unlock()
+		if p.afterLookup != nil {
+			p.afterLookup(identity, current)
+		}
 		p.recordFailure(identity, result, err)
 		if !current {
 			continue

@@ -84,14 +84,14 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatalf("open Assets details: %v; texts=%q", err, tester.Texts())
 	}
-	deepAction := relationshipActionName(fmt.Sprintf("target-19.png · %d", deepID))
+	deepAction := fmt.Sprintf("target-19.png · %d", deepID)
 	before, found := tester.Find(deepAction)
-	if !found || before.Y+before.H <= 900 {
+	if !found || before.W <= 0 || before.H <= 0 || before.Y+before.H <= 900 {
 		t.Fatalf("deep relationship control was not initially below the viewport: bounds=%#v found=%v", before, found)
 	}
 	// Focus a child relationship action first. PageDown must then scroll its
 	// actual parent surface through the focus chain, not through pointer hover.
-	firstAction := relationshipActionName(fmt.Sprintf("target-00.png · %d", ids["target-00.png"]))
+	firstAction := fmt.Sprintf("target-00.png · %d", ids["target-00.png"])
 	focusedFirst := false
 	for i := 0; i < 100; i++ {
 		tester.Key(0, ui.KeyTab)
@@ -106,7 +106,7 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 	tester.Key(0, ui.KeyPageDown)
 	tester.Frame()
 	after, found := tester.Find(deepAction)
-	if !found || after.Y == before.Y || after.Y < 0 || after.Y+after.H > 900 || after.X < 0 || after.X+after.W > 1400 {
+	if !found || after.W <= 0 || after.H <= 0 || after.Y == before.Y || after.Y < 0 || after.Y+after.H > 900 || after.X < 0 || after.X+after.W > 1400 {
 		t.Fatalf("keyboard scrolling did not move the deep control into view: before=%#v after=%#v found=%v", before, after, found)
 	}
 	focused := false
