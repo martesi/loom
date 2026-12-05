@@ -365,7 +365,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	}
 	clickVisibleWorkspaceTarget(t, tester, fmt.Sprintf("placed.png · %d", placedID), windowBounds)
 	clickRelationshipActionInScrollRegion(t, tester, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
+		"Canvas relationships", &desktop.canvasRelScroll, &desktop.assetDetailsScroll, window)
 	if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey == 0 ||
 		!tester.HasText("Cleared incompatible Pairing, Source availability filters to show the related asset.") {
 		t.Fatalf("mixed compatibility was not applied per filter: pairing=%v availability=%v tag=%d texts=%q",

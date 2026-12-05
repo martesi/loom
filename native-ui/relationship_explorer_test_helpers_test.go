@@ -75,6 +75,10 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, acti
 		t.Fatalf("relationship action or scroll owner is missing: action=%q button=%#v found=%v owner=%#v found=%v window=%#v",
 			actionName, button, buttonFound, region, regionFound, window)
 	}
+	if (button.Bounds.W <= 0 || button.Bounds.H <= 0) && !rectOutside(button.Bounds, region.Bounds) {
+		t.Fatalf("clipped relationship action anchor starts inside its owner: action=%q button=%#v owner=%#v",
+			actionName, button, region)
+	}
 	lastY := ownerScroll.Y
 	otherY := otherScroll.Y
 	for event := 0; event < 12 && !rectContainedBy(button.Bounds, region.Bounds); event++ {
