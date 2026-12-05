@@ -154,7 +154,7 @@ func (d *Desktop) View(c *ui.Context) {
 }
 
 func (d *Desktop) openCommandPalette() {
-	if d.closed || d.loading || d.workspace == nil {
+	if d.closed || d.loading || d.workspace == nil || d.palette.Open {
 		return
 	}
 	d.palette.Open = true
@@ -174,8 +174,8 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 		{ID: "recent-repositories", Label: "Recent repositories", Description: "Return to recent repositories", Category: "Workspace", Enabled: ready},
 	}
 	CommandPalette(c, &d.palette, CommandPaletteData{
-		Actions:              actions,
-		AssetSearchAvailable: false,
+		Actions:                actions,
+		AssetSearchUnavailable: true,
 	}, CommandPaletteActions{
 		Dismiss: func() {
 			if d.paletteFromHeader {

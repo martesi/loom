@@ -160,8 +160,27 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if !tester.HasText("Command palette") {
 		t.Fatal("Mod+K did not reopen the palette")
 	}
-	if err := tester.Click("Open Assets"); err != nil {
-		t.Fatalf("activate Open Assets: %v", err)
+	stateQuery := desktop.palette.Query
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if !desktop.palette.Open || desktop.palette.Query != stateQuery {
+		t.Fatalf("repeated Mod+K changed an open palette: open=%t query=%q", desktop.palette.Open, desktop.palette.Query)
+	}
+	tester.Type("open canvas")
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.page != canvasPage || desktop.palette.Open || !tester.Focused("Workspace page") {
+		t.Fatalf("keyboard activation did not navigate to canvas: page=%d open=%t", desktop.page, desktop.palette.Open)
+	}
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	tester.Type("open assets")
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.page != assetsPage || desktop.palette.Open || !tester.Focused("Workspace page") {
+		t.Fatalf("keyboard activation did not navigate to assets: page=%d open=%t", desktop.page, desktop.palette.Open)
 	}
 	if desktop.page != assetsPage || desktop.palette.Open || !tester.Focused("Workspace page") {
 		t.Fatalf("palette navigation page=%d open=%t, want assets and closed", desktop.page, desktop.palette.Open)

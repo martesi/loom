@@ -11,7 +11,6 @@ import (
 )
 
 const commandPaletteMaxInputUTF16 = 256
-const commandPaletteMaxQueryRunes = 256
 const commandPaletteMaxResults = 128
 const commandPaletteMaxFieldRunes = 1024
 
@@ -83,13 +82,16 @@ func paletteResults(actions []CommandAction, recentIDs []string, query string, s
 	recentIDs = recentIDs[:min(len(recentIDs), commandPaletteMaxResults)]
 	recentOrder := make(map[string]int, len(recentIDs))
 	for index, id := range recentIDs {
+		if !paletteFieldWithinLimit(id) {
+			continue
+		}
 		if _, exists := recentOrder[id]; !exists {
 			recentOrder[id] = index
 		}
 	}
 	results := make([]paletteResult, 0, min(len(actions), commandPaletteMaxResults))
 	for _, action := range actions[:min(len(actions), commandPaletteMaxResults)] {
-		if action.ID == "" || action.Label == "" || shortcutsOnly && (!action.Enabled || !actionHasShortcut(action)) {
+		if action.ID == "" || !paletteFieldWithinLimit(action.ID) || action.Label == "" || shortcutsOnly && (!action.Enabled || !actionHasShortcut(action)) {
 			continue
 		}
 		match, score := commandMatch(needle, action)
@@ -124,7 +126,7 @@ func groupPaletteResults(results []paletteResult) []paletteGroup {
 	groups := make([]paletteGroup, 0)
 	groupIndex := make(map[string]int)
 	for _, result := range results {
-		category := result.Category
+		category := paletteDisplayText(result.Category)
 		if category == "" {
 			category = "Other"
 		}
@@ -205,13 +207,57 @@ func paletteDisplayText(value string) string {
 }
 
 func paletteQuery(query string) string {
-	// Keep normalization and matching bounded even if a caller supplies state
-	// that did not come through MyGo's MaxLength input boundary.
-	query = limitPaletteRunes(query, commandPaletteMaxQueryRunes)
+	_, tooLong := boundedPaletteInput(query)
+	if tooLong {
+		return ""
+	}
 	trimmed := strings.TrimSpace(query)
 	trimmed = strings.TrimPrefix(trimmed, "@")
 	trimmed = strings.TrimPrefix(trimmed, ">")
 	return strings.TrimSpace(trimmed)
+}
+
+// boundedPaletteInput inspects at most the first limit+1 UTF-16 code units.
+// It does not change the caller's text: an oversized value is reported and is
+// excluded from matching, rather than silently searched as a truncated query.
+// The controlled input and IME preedit remain owned by MyGo; this bounds
+// palette search work, not editor memory or text-layout work.
+func boundedPaletteInput(value string) (string, bool) {
+	units := 0
+	for index, character := range value {
+		width := 1
+		if character > 0xffff {
+			width = 2
+		}
+		if units+width > commandPaletteMaxInputUTF16 {
+			return value[:index], true
+		}
+		units += width
+	}
+	return value, false
+}
+
+func paletteFieldWithinLimit(value string) bool {
+	count := 0
+	for range value {
+		count++
+		if count > commandPaletteMaxFieldRunes {
+			return false
+		}
+	}
+	return true
+}
+
+func boundedPaletteAssets(assets []PaletteAsset) []PaletteAsset {
+	assets = assets[:min(len(assets), commandPaletteMaxResults)]
+	bounded := make([]PaletteAsset, 0, len(assets))
+	for _, asset := range assets {
+		if asset.ID == "" || !paletteFieldWithinLimit(asset.ID) {
+			continue
+		}
+		bounded = append(bounded, asset)
+	}
+	return bounded
 }
 
 func limitPaletteRunes(value string, limit int) string {
@@ -226,6 +272,31 @@ func limitPaletteRunes(value string, limit int) string {
 		count++
 	}
 	return value
+}
+
+func boundedPaletteTags(tags []string) string {
+	var joined strings.Builder
+	remaining, count := commandPaletteMaxFieldRunes, 0
+	for _, tag := range tags {
+		if count == 16 || remaining == 0 {
+			break
+		}
+		if count > 0 {
+			if remaining < len([]rune(" · ")) {
+				break
+			}
+			joined.WriteString(" · ")
+			remaining -= len([]rune(" · "))
+		}
+		bounded := limitPaletteRunes(tag, remaining)
+		joined.WriteString(bounded)
+		remaining -= len([]rune(bounded))
+		count++
+		if len(tag) > len(bounded) {
+			break
+		}
+	}
+	return joined.String()
 }
 
 func actionHasShortcut(action CommandAction) bool {
