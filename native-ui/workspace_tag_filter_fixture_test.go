@@ -270,21 +270,48 @@ func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name strin
 
 func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ...int64) {
 	t.Helper()
+	if desktop.workspace == nil {
+		t.Fatal("tag row assertion requires a mounted workspace")
+	}
 	want := make(map[int64]bool, len(wantIDs))
 	for _, id := range wantIDs {
+		if id <= 0 || want[id] {
+			t.Fatalf("expected asset IDs must be positive and unique: %#v", wantIDs)
+		}
 		want[id] = true
+	}
+	assetList, listFound := tester.AccessByRole(ui.RoleRegion, "Asset list")
+	if !listFound || !validTagFilterTestRect(assetList.Bounds) ||
+		!rectContainedBy(assetList.Bounds, ui.Rect{W: workspaceTagFilterTestWidth, H: workspaceTagFilterTestHeight}) {
+		t.Fatalf("asset-list semantic owner is missing or has invalid bounds: owner=%#v found=%v", assetList, listFound)
+	}
+	knownIDs := make(map[int64]bool, len(desktop.workspace.Assets))
+	for _, row := range desktop.workspace.Assets {
+		knownIDs[row.ID] = true
+	}
+	for id := range want {
+		if !knownIDs[id] {
+			t.Fatalf("expected asset ID %d is not present in the loaded workspace", id)
+		}
 	}
 	if !tester.HasText(fmt.Sprintf("%d shown of 4 active", len(want))) {
 		t.Fatalf("tag filter count incorrect: %q", tester.Texts())
 	}
+	access := tester.AccessAll()
 	for _, row := range desktop.workspace.Assets {
 		label := fmt.Sprintf("%s · %d", row.FileName, row.ID)
-		_, assetRowFound := tester.AccessByRole(ui.RoleButton, label)
-		if want[row.ID] && !assetRowFound {
+		assetRowCount := 0
+		for _, node := range access {
+			if node.Role == ui.RoleButton && node.Name == label && node.Bounds.W > 0 && node.Bounds.H > 0 &&
+				node.Bounds.X >= assetList.Bounds.X && node.Bounds.X+node.Bounds.W <= assetList.Bounds.X+assetList.Bounds.W {
+				assetRowCount++
+			}
+		}
+		if want[row.ID] && assetRowCount != 1 {
 			t.Fatalf("matching asset-list button %q is hidden: %q", label, tester.Texts())
 		}
-		if !want[row.ID] && assetRowFound {
-			t.Fatalf("non-matching asset-list button %q remains visible: %q", label, tester.Texts())
+		if !want[row.ID] && assetRowCount != 0 {
+			t.Fatalf("non-matching asset-list button %q remains in the Asset list region: count=%d texts=%q", label, assetRowCount, tester.Texts())
 		}
 	}
 }

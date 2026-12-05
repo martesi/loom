@@ -176,10 +176,16 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if identity.repository != first.Path || identity.imageID != derivedID {
 		t.Fatalf("failed switch did not restore the current preview identity: %#v", identity)
 	}
-	if action, present := tester.AccessByRole(ui.RoleButton, relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID))); !present || action.Disabled {
+	retainedActionName := relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID))
+	action, actionFound := tester.AccessByRole(ui.RoleButton, retainedActionName)
+	assetsOwner, ownerFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
+	window := ui.Rect{W: 1000, H: 700}
+	if !actionFound || action.Disabled || !ownerFound || !rectContainedBy(assetsOwner.Bounds, window) ||
+		!rectOutside(action.Bounds, assetsOwner.Bounds) || desktop.assetDetailsScroll.MaxY <= 0 {
 		t.Fatalf("failed switch did not retain the real relationship action: action=%#v present=%v texts=%q",
-			action, present, tester.Texts())
+			action, actionFound, tester.Texts())
 	}
+	initialAssetsY := desktop.assetDetailsScroll.Y
 	outcome, ok := desktop.owner.Outcome(switchID)
 	if !ok || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), badPath) {
 		t.Fatalf("switch cause was not retained for native shutdown reporting: outcome=%#v found=%v", outcome, ok)
@@ -214,10 +220,12 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if !strings.Contains(logs.String(), "operation=repository_switch category="+category+"\n") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
 		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
 	}
-	clickRelationshipActionInScrollRegion(t, tester, relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, ui.Rect{W: 1000, H: 700})
-	if desktop.selectedID != sourceID {
-		t.Fatalf("retained real relationship action selected %d, want %d", desktop.selectedID, sourceID)
+	clickRelationshipActionInScrollRegion(t, tester, retainedActionName,
+		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
+	if desktop.selectedID != sourceID || desktop.assetDetailsScroll.Y <= initialAssetsY ||
+		desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY {
+		t.Fatalf("retained real relationship action did not require bounded Assets scrolling and select its endpoint: selected=%d want=%d before=%#v after=%#v",
+			desktop.selectedID, sourceID, initialAssetsY, desktop.assetDetailsScroll)
 	}
 }
 

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -40,19 +42,95 @@ func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
 }
 
 func readOnlySQLiteFileURI(path string) string {
-	path = filepath.ToSlash(path)
-	if len(path) >= 3 && path[1] == ':' && path[2] == '/' {
+	switch {
+	case len(path) >= 3 && isWindowsDriveLetter(path[0]) && path[1] == ':' && (path[2] == '/' || path[2] == '\\'):
 		// A Windows drive letter is a file URI path segment, not an authority.
-		path = "/" + path
+		path = "/" + strings.ReplaceAll(path, `\`, "/")
+	case strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//"):
+		// SQLite accepts only an empty or localhost URI authority. Keep a UNC
+		// server/share in the path instead of emitting file://server/..., which
+		// SQLite rejects. This is URI formatting; it does not assert that a share
+		// is mounted or reachable on the current host.
+		path = "//" + strings.TrimLeft(strings.ReplaceAll(path, `\`, "/"), "/")
+	default:
+		path = filepath.ToSlash(path)
 	}
-	return (&url.URL{Scheme: "file", Path: path}).String() + "?mode=ro"
+	prefix := "file:"
+	if strings.HasPrefix(path, "/") {
+		prefix += "//"
+	}
+	return prefix + (&url.URL{Path: path}).EscapedPath() + "?mode=ro"
 }
 
-func TestReadOnlySQLiteFileURIKeepsWindowsDriveInPath(t *testing.T) {
-	got := readOnlySQLiteFileURI("C:/Users/test repo/.loom/db.sqlite")
-	want := "file:///C:/Users/test%20repo/.loom/db.sqlite?mode=ro"
-	if got != want {
-		t.Fatalf("Windows read-only SQLite URI = %q, want %q", got, want)
+func isWindowsDriveLetter(b byte) bool {
+	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
+}
+
+func TestReadOnlySQLiteFileURIEncodesPlatformPaths(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{
+			name: "Windows drive backslashes and reserved path characters",
+			path: `C:\Users\Ada Lovelace\repo#100%\.loom\db.sqlite`,
+			want: "file:///C:/Users/Ada%20Lovelace/repo%23100%25/.loom/db.sqlite?mode=ro",
+		},
+		{
+			name: "Windows drive slashes and query delimiter",
+			path: "C:/repo?draft=1#100%.sqlite",
+			want: "file:///C:/repo%3Fdraft=1%23100%25.sqlite?mode=ro",
+		},
+		{
+			name: "UNC path remains an empty-authority path",
+			path: `\\server\share\repo #100%\.loom\db.sqlite`,
+			want: "file:////server/share/repo%20%23100%25/.loom/db.sqlite?mode=ro",
+		},
+		{
+			name: "Unix reserved path characters",
+			path: "/tmp/repo ?#% name/.loom/db.sqlite",
+			want: "file:///tmp/repo%20%3F%23%25%20name/.loom/db.sqlite?mode=ro",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := readOnlySQLiteFileURI(test.path); got != test.want {
+				t.Fatalf("read-only SQLite URI = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "repo #100%", ".loom", "db.sqlite")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = writer.Close() })
+	if _, err := writer.Exec(`CREATE TABLE observer_check (value TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create existing observer database: %v", err)
+	}
+
+	observer := openReadOnlyDataVersion(t, path)
+	baseline := observer.dataVersion(t)
+	if _, err := observer.conn.ExecContext(context.Background(), `INSERT INTO observer_check(value) VALUES ('observer write')`); err == nil {
+		t.Fatal("read-only observer accepted a write")
+	}
+	if _, err := writer.Exec(`INSERT INTO observer_check(value) VALUES ('writer commit')`); err != nil {
+		t.Fatalf("commit through independent writable connection: %v", err)
+	}
+	if got := observer.dataVersion(t); got == baseline {
+		t.Fatalf("read-only observer did not detect the external commit: data_version stayed %d", got)
+	}
+	var rows int
+	if err := writer.QueryRow(`SELECT count(*) FROM observer_check`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("observer write changed the database: rows=%d err=%v, want only the writer's committed row", rows, err)
 	}
 }
 

@@ -226,7 +226,8 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		}
 	}
 	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).Children(func() {
+		ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).
+			Role(ui.RoleRegion).Label("Asset list").Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				if actions.SetPairingFilter != nil {
 					value := actions.PairingFilter.label()
