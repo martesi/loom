@@ -189,6 +189,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
+	tester.Key(0, ui.KeyHome)
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
