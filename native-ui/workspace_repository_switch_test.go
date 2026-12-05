@@ -140,7 +140,15 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click(fmt.Sprintf("portrait.png · %d", sourceID)); err != nil {
+	tester.Frame()
+	if desktop.page != canvasPage {
+		t.Fatalf("Canvas page did not mount before selecting the placed fixture: page=%d texts=%q", desktop.page, tester.Texts())
+	}
+	sourceLabel := fmt.Sprintf("portrait.png · %d", sourceID)
+	if _, present := tester.AccessByRole(ui.RoleButton, sourceLabel); !present {
+		t.Fatalf("placed source fixture is not mounted as a Canvas button: label=%q page=%d texts=%q", sourceLabel, desktop.page, tester.Texts())
+	}
+	if err := tester.Click(sourceLabel); err != nil {
 		t.Fatalf("select source through mounted Canvas: %v; texts=%q", err, tester.Texts())
 	}
 	if err := tester.Click(relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID))); err != nil {
@@ -234,8 +242,15 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
+	tester.Frame()
+	if desktop.page != canvasPage {
+		t.Fatalf("Canvas page did not mount before selecting the placed fixture: page=%d texts=%q", desktop.page, tester.Texts())
+	}
 	sourceLabel := fmt.Sprintf("portrait.png · %d", sourceID)
 	relatedLabel := fmt.Sprintf("related.png · %d", relatedID)
+	if _, present := tester.AccessByRole(ui.RoleButton, sourceLabel); !present {
+		t.Fatalf("placed source fixture is not mounted as a Canvas button: label=%q page=%d texts=%q", sourceLabel, desktop.page, tester.Texts())
+	}
 	if err := tester.Click(sourceLabel); err != nil {
 		t.Fatalf("select source asset through mounted Canvas: %v; texts=%q", err, tester.Texts())
 	}

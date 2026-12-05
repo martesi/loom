@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
 

@@ -38,6 +38,10 @@ func addRelatedImageFixture(t *testing.T, repoPath, relatedName string) (int64, 
 		_ = repo.Close()
 		t.Fatalf("scanned relationship fixture endpoints = %#v", images)
 	}
+	if err := repo.SetCanvasPosition(sourceID, 80, 80); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
 	if _, err := repo.LinkSource(sourceID, relatedID); err != nil {
 		_ = repo.Close()
 		t.Fatal(err)
