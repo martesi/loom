@@ -184,6 +184,9 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
+	if _, open := tester.Access("Paired"); !open {
+		t.Fatal("pairing popup did not open before the outside click")
+	}
 	// Click outside the popup in the detail pane, without unmounting Assets.
 	tester.ClickAt(800, 500)
 	tester.Frame()
@@ -192,6 +195,9 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
+	}
+	if _, open := tester.Access("Paired"); !open {
+		t.Fatal("pairing popup did not reopen before the Canvas click")
 	}
 	canvas, ok := tester.Access("Canvas")
 	if !ok {
