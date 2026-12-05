@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -41,9 +42,15 @@ type CommandPaletteState struct {
 	AssetRepositoryID string
 	AssetRequestID    string
 
-	optionsOpened bool
-	inputFocused  bool
-	restoreFocus  bool
+	optionsOpened      bool
+	inputFocused       bool
+	restoreFocus       bool
+	renderedOptions    []string
+	renderedQuery      string
+	renderedAssetMode  bool
+	renderedRepository string
+	renderedRequest    string
+	hasRenderedOptions bool
 }
 
 // CommandPaletteData is the command and asset data to show. RecentIDs are
@@ -160,10 +167,19 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	if !state.Open {
 		state.optionsOpened = false
 		state.inputFocused = false
+		state.hasRenderedOptions = false
+		state.renderedOptions = nil
 		return
 	}
 
+	queryAtRender := state.Query
 	snapshot := preparePaletteSnapshot(state, data)
+	optionIDs := paletteSnapshotOptionIDs(snapshot)
+	optionsCurrent := state.hasRenderedOptions && state.renderedQuery == snapshot.query &&
+		state.renderedAssetMode == snapshot.assetMode && slices.Equal(state.renderedOptions, optionIDs)
+	if snapshot.assetMode {
+		optionsCurrent = optionsCurrent && state.renderedRepository == state.AssetRepositoryID && state.renderedRequest == state.AssetRequestID
+	}
 	resultCountLabel := paletteResultCount(snapshot.resultCount)
 	if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
 		resultCountLabel = strings.TrimSuffix(resultCountLabel, " result")
@@ -201,6 +217,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	var hasChosen bool
 	var dismissOnEscape bool
 	var inputSubmitted, inputComposing, optionHighlighted bool
+	var inputStillFocused bool
+	var activationSnapshot paletteSnapshot
+	var queryUnchanged bool
 	modal := ui.Modal(c, &state.Open, func() {
 		theme := c.Theme()
 		windowWidth, windowHeight := c.Size()
@@ -324,6 +343,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 					}
 				})
 			})
+			state.renderedOptions = optionIDs
+			state.renderedQuery = snapshot.query
+			state.renderedAssetMode = snapshot.assetMode
+			state.renderedRepository = state.AssetRepositoryID
+			state.renderedRequest = state.AssetRequestID
+			state.hasRenderedOptions = true
 
 			if snapshot.commandError != "" {
 				ui.Text(c, snapshot.commandError).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
@@ -348,13 +373,30 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			}
 
 			chosenID, hasChosen = combobox.Chosen()
+			queryUnchanged = state.Query == queryAtRender
+			inputStillFocused = combobox.Input.Focused()
+			if hasChosen && (!optionsCurrent || !queryUnchanged || inputComposing || !inputStillFocused) {
+				// MyGo resolves Enter against options from the previous frame.
+				// Do not dispatch that identity if input, composition, or the current
+				// list changed. Keep the palette's popup available for a fresh choice.
+				hasChosen = false
+				combobox.SetOpen(true)
+			}
+			if queryUnchanged {
+				// Input and combobox events are applied during this build pass.
+				// Rebuild before dispatch so old-query options or asset identities
+				// cannot authorize an action after a same-pass input change.
+				activationSnapshot = preparePaletteSnapshot(state, data)
+			}
 			if !hasChosen && inputSubmitted && !inputComposing && inputFocused && !optionHighlighted &&
-				!snapshot.assetMode && !data.ShortcutsOnly && !snapshot.queryTooLong &&
-				snapshot.commandError == "" && len(snapshot.commands) > 0 && snapshot.commands[0].enabled {
+				queryUnchanged && !activationSnapshot.assetMode && !data.ShortcutsOnly && !activationSnapshot.queryTooLong &&
+				activationSnapshot.commandError == "" && len(activationSnapshot.commands) > 0 && activationSnapshot.commands[0].enabled {
 				// Wails starts its palette on the first result. MyGo's combobox
 				// starts unhighlighted and has no public initial-highlight setter.
-				// Match Enter's first-result behavior without overriding a real highlight.
-				chosenID, hasChosen = commandOptionID(snapshot.commands[0].id), true
+				// Match first-result activation only in the plain command list. Wails
+				// still activates its initial grouped/asset result; those modes remain
+				// parity gaps rather than receiving an unsafe synthetic highlight.
+				chosenID, hasChosen = commandOptionID(activationSnapshot.commands[0].id), true
 			}
 			dismissOnEscape = wasFocused && inputFocused && !combobox.Open() && !hasChosen
 			ui.Spacer(c).Grow(1)
@@ -378,15 +420,16 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	if dismissOnEscape {
 		dismissCommandPalette(state, actions)
 	}
-	if !hasChosen || snapshot.queryTooLong || snapshot.commandError != "" {
+	if !hasChosen || !queryUnchanged || inputComposing || !inputStillFocused ||
+		activationSnapshot.queryTooLong || activationSnapshot.commandError != "" {
 		return
 	}
-	if snapshot.assetMode {
-		if snapshot.assetState != paletteAssetsReady {
+	if activationSnapshot.assetMode {
+		if activationSnapshot.assetState != paletteAssetsReady {
 			return
 		}
 		id := strings.TrimPrefix(chosenID, "asset:")
-		for _, asset := range snapshot.assets {
+		for _, asset := range activationSnapshot.assets {
 			if asset.id == id {
 				dismissCommandPalette(state, actions)
 				if actions.ChooseAsset != nil {
@@ -398,7 +441,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		return
 	}
 	id := strings.TrimPrefix(chosenID, "command:")
-	for _, action := range snapshot.commands {
+	for _, action := range activationSnapshot.commands {
 		if action.id == id && action.enabled {
 			dismissCommandPalette(state, actions)
 			if actions.Run != nil {
@@ -407,6 +450,24 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			return
 		}
 	}
+}
+
+func paletteSnapshotOptionIDs(snapshot paletteSnapshot) []string {
+	if snapshot.assetMode {
+		if snapshot.assetState != paletteAssetsReady {
+			return nil
+		}
+		ids := make([]string, len(snapshot.assets))
+		for i, result := range snapshot.assets {
+			ids[i] = assetOptionID(result.id)
+		}
+		return ids
+	}
+	ids := make([]string, len(snapshot.commands))
+	for i, result := range snapshot.commands {
+		ids[i] = commandOptionID(result.id)
+	}
+	return ids
 }
 
 func paletteStatus(c *ui.Context, text string, theme *ui.Theme) {
