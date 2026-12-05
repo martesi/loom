@@ -141,6 +141,7 @@ func (d *Desktop) View(c *ui.Context) {
 	setPairingFilter := d.pairingFilterAction()
 	setAvailabilityFilter := d.availabilityFilterAction()
 	setTagFilter := d.tagFilterAction()
+	clearAssetFilters := d.clearAssetFiltersAction()
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecent,
@@ -155,6 +156,7 @@ func (d *Desktop) View(c *ui.Context) {
 			TagFilterKey:           d.tagFilterKey,
 			TagFilterCatalog:       d.tagFilterCatalog,
 			SetTagFilter:           setTagFilter,
+			ClearAssetFilters:      clearAssetFilters,
 			ChangeCamera:           d.changeCamera,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
@@ -363,6 +365,26 @@ func (d *Desktop) tagFilterAction() func(int) {
 			}
 		}
 		d.selectAsset(0)
+	}
+}
+
+func (d *Desktop) clearAssetFiltersAction() func() {
+	if d.closed || d.loading || d.workspace == nil {
+		return nil
+	}
+	generation := d.generation
+	repositoryPath := d.workspace.Repository.Path
+	return func() {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace == nil ||
+			d.workspace.Repository.Path != repositoryPath {
+			return
+		}
+		d.pairingFilter = pairingAll
+		d.availabilityFilter = availabilityAllActive
+		d.tagFilterKey = 0
+		// Clearing only expands the offered rows. Keep any currently selected
+		// asset and its cached preview; filter selection already clears a hidden
+		// selection when it becomes hidden.
 	}
 }
 

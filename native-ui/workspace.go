@@ -198,6 +198,7 @@ type workspaceActions struct {
 	TagFilterKey           int
 	TagFilterCatalog       assetTagFilterCatalog
 	SetTagFilter           func(int)
+	ClearAssetFilters      func()
 	ChangeCamera           func(service.Viewport)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
@@ -250,6 +251,12 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						if key, ok := actions.TagFilterCatalog.keyForLabel(value); ok {
 							actions.SetTagFilter(key)
 						}
+					}
+				}
+				if actions.ClearAssetFilters != nil && (actions.PairingFilter != pairingAll ||
+					actions.AvailabilityFilter != availabilityAllActive || actions.TagFilterKey != 0) {
+					if ui.Button(c, "Clear filters").Label("Clear asset filters").Clicked() {
+						actions.ClearAssetFilters()
 					}
 				}
 				ui.Text(c, actions.TagFilterCatalog.notice()).FontSize(11).TextColor(theme.TextMuted)
