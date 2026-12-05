@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/draw"
 	"math"
 	"path/filepath"
 	"runtime"
@@ -166,6 +168,26 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if neutralTargetClicks != 1 {
 		t.Fatalf("neutral target click count = %d, want 1 before popup test", neutralTargetClicks)
 	}
+	tieA := images["tie-a.png"]
+	tieALabel := fmt.Sprintf("%s · %d", filepath.Base(tieA.FilePath), tieA.ID)
+	if err := tester.Click(tieALabel); err != nil {
+		t.Fatalf("select asset with seeded cached preview: %v", err)
+	}
+	previewKind := previewViewReady
+	if runtime.GOOS != "linux" {
+		previewKind = previewViewUnsupported
+	}
+	waitDesktopPreview(t, desktop, dispatcher, tester, previewKind)
+	if desktop.selectedID != tieA.ID || desktop.previewStatus.Kind != previewKind || desktop.previewPixels == nil || desktop.previewBitmap == nil {
+		t.Fatalf("seeded preview was not active before popup test: selected=%d want=%d status=%+v bitmap=%t pixels=%t",
+			desktop.selectedID, tieA.ID, desktop.previewStatus, desktop.previewBitmap != nil, desktop.previewPixels != nil)
+	}
+	if runtime.GOOS == "linux" && (!hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image())) {
+		t.Fatal("seeded cached preview did not produce the expected visible bitmap before popup test")
+	}
+	previewBitmapBeforeOutsideClick := desktop.previewBitmap
+	previewPixelsBeforeOutsideClick := bytes.Clone(desktop.previewPixels.Pix)
+	previewDisplayBoundsBeforeOutsideClick, previewDisplayBeforeOutsideClick := snapshotVisiblePreview(t, tester)
 	control, ok := tester.Access("Asset tags")
 	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox || !validTagFilterTestRect(control.Bounds) ||
 		control.Value != allAssetTagsLabel || !control.Focusable {
@@ -208,6 +230,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	tester.Frame()
 	control, triggerFound = tester.Access("Asset tags")
 	_, popupStillFound := tester.AccessByRole(ui.RoleListBox, "")
+	previewDisplayBoundsAfterOutsideClick, previewDisplayAfterOutsideClick := snapshotVisiblePreview(t, tester)
 	repositoryAfterOutsideClick := ""
 	if desktop.workspace != nil {
 		repositoryAfterOutsideClick = desktop.workspace.Repository.Path
@@ -217,11 +240,17 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		desktop.selectedID != selectionBeforeOutsideClick || desktop.pairingFilter != pairingBeforeOutsideClick ||
 		desktop.assetSort != sortBeforeOutsideClick || desktop.page != pageBeforeOutsideClick ||
 		repositoryAfterOutsideClick != repositoryBeforeOutsideClick ||
-		previewRequestID(desktop.preview) != previewIDBeforeOutsideClick || desktop.previewStatus != previewStatusBeforeOutsideClick {
-		t.Fatalf("outside press did not only dismiss modal popup: control=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%+v",
+		previewRequestID(desktop.preview) != previewIDBeforeOutsideClick || desktop.previewStatus != previewStatusBeforeOutsideClick ||
+		desktop.previewBitmap != previewBitmapBeforeOutsideClick || !bytes.Equal(desktop.previewPixels.Pix, previewPixelsBeforeOutsideClick) ||
+		previewDisplayBoundsAfterOutsideClick != previewDisplayBoundsBeforeOutsideClick ||
+		!bytes.Equal(previewDisplayAfterOutsideClick, previewDisplayBeforeOutsideClick) {
+		t.Fatalf("outside press changed modal, workspace, or displayed preview: control=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%+v bitmapSame=%t pixelsSame=%t displayBounds=%v/%v displaySame=%t",
 			control, triggerFound, popupStillFound, neutralTargetClicks, desktop.tagFilterKey, desktop.selectedID,
 			desktop.pairingFilter, desktop.assetSort, desktop.page, repositoryAfterOutsideClick,
-			previewRequestID(desktop.preview), desktop.previewStatus)
+			previewRequestID(desktop.preview), desktop.previewStatus, desktop.previewBitmap == previewBitmapBeforeOutsideClick,
+			bytes.Equal(desktop.previewPixels.Pix, previewPixelsBeforeOutsideClick),
+			previewDisplayBoundsBeforeOutsideClick, previewDisplayBoundsAfterOutsideClick,
+			bytes.Equal(previewDisplayAfterOutsideClick, previewDisplayBeforeOutsideClick))
 	}
 
 	// The DB stores case-distinct names and the filter compares the exact loaded
@@ -353,4 +382,23 @@ func validTagFilterTestRect(bounds ui.Rect) bool {
 func tagFilterTestRectsDisjoint(left, right ui.Rect) bool {
 	return left.X+left.W <= right.X || right.X+right.W <= left.X ||
 		left.Y+left.H <= right.Y || right.Y+right.H <= left.Y
+}
+
+func snapshotVisiblePreview(t *testing.T, tester *ui.Tester) (image.Rectangle, []byte) {
+	t.Helper()
+	access, ok := tester.AccessByRole(ui.RoleImage, "")
+	if !ok || !validTagFilterTestRect(access.Bounds) {
+		t.Fatalf("visible preview image geometry = %#v, found=%v", access, ok)
+	}
+	screenshot := tester.Image()
+	visible := image.Rect(
+		int(math.Floor(float64(access.Bounds.X))), int(math.Floor(float64(access.Bounds.Y))),
+		int(math.Ceil(float64(access.Bounds.X+access.Bounds.W))), int(math.Ceil(float64(access.Bounds.Y+access.Bounds.H))),
+	).Intersect(screenshot.Bounds())
+	if visible.Empty() {
+		t.Fatalf("preview image has no visible screenshot pixels: image=%#v screenshot=%#v", access.Bounds, screenshot.Bounds())
+	}
+	crop := image.NewRGBA(image.Rect(0, 0, visible.Dx(), visible.Dy()))
+	draw.Draw(crop, crop.Bounds(), screenshot, visible.Min, draw.Src)
+	return visible, bytes.Clone(crop.Pix)
 }
