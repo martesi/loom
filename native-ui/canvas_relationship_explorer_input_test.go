@@ -13,7 +13,7 @@ func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testi
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click(assetListItemLabel(rootID, "root.png")); err != nil {
+	if err := tester.Click(fmt.Sprintf("root.png · %d", rootID)); err != nil {
 		t.Fatalf("select root through mounted Canvas: %v; texts=%q", err, tester.Texts())
 	}
 	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
@@ -77,7 +77,7 @@ func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *test
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click(assetListItemLabel(rootID, "root.png")); err != nil {
+	if err := tester.Click(fmt.Sprintf("root.png · %d", rootID)); err != nil {
 		t.Fatalf("select root through mounted Canvas: %v; texts=%q", err, tester.Texts())
 	}
 	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)

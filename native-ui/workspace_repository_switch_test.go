@@ -136,7 +136,7 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.recent = append(desktop.recent, repoapp.Repository{ID: "stale-id", Name: "Stale Project", Path: badPath})
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, 1000, 520)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
@@ -179,9 +179,9 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	retainedActionName := relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID))
 	action, actionFound := tester.AccessByRole(ui.RoleButton, retainedActionName)
 	assetsOwner, ownerFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
-	window := ui.Rect{W: 1000, H: 700}
+	window := ui.Rect{W: 1000, H: 520}
 	if !actionFound || action.Disabled || !ownerFound || !rectContainedBy(assetsOwner.Bounds, window) ||
-		!rectOutside(action.Bounds, assetsOwner.Bounds) || desktop.assetDetailsScroll.MaxY <= 0 {
+		!rectOutside(action.Bounds, assetsOwner.Bounds) || rectContainedBy(action.Bounds, window) || desktop.assetDetailsScroll.MaxY <= 0 {
 		t.Fatalf("failed switch did not retain the real relationship action: action=%#v present=%v texts=%q",
 			action, actionFound, tester.Texts())
 	}
