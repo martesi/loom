@@ -104,6 +104,7 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 
 func (d *Desktop) backToRecent() {
 	d.invalidateOperation()
+	d.filterNotice = ""
 	d.assetSort = assetsNewestFirst
 	if d.preview != nil {
 		d.preview.setRepository("")
@@ -130,6 +131,7 @@ func (d *Desktop) startLoad(load desktopLoad) {
 }
 
 func (d *Desktop) startLoadWithSafeError(load desktopLoad, safeError bool) {
+	d.filterNotice = ""
 	d.resetCommandPalette()
 	if d.preview != nil {
 		d.preview.setRepository("")
@@ -209,6 +211,7 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 	if workspace != nil {
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
 		if repositoryChanged {
+			d.filterNotice = ""
 			d.selectedID = 0
 			d.pairingFilter = pairingAll
 			d.availabilityFilter = availabilityAllActive
@@ -342,6 +345,7 @@ func (d *Desktop) Close() {
 		return
 	}
 	d.closed = true
+	d.filterNotice = ""
 	d.pairingFilter = pairingAll
 	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0

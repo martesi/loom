@@ -2,7 +2,9 @@ package nativeui
 
 import (
 	"context"
+	"fmt"
 	"image"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -266,6 +268,7 @@ func (d *Desktop) selectedAssetMatchesFilters() bool {
 }
 
 func (d *Desktop) selectAsset(id int64) {
+	d.filterNotice = ""
 	if d.selectedID == id {
 		return
 	}
@@ -301,24 +304,37 @@ func (d *Desktop) relationshipNavigationAction() func(int64) {
 			d.selectedID != selectedID || id <= 0 {
 			return
 		}
-		if _, active := d.workspace.relations.active[id]; !active {
+		asset, active := d.workspace.relations.active[id]
+		if !active {
 			return
 		}
-		cleared := d.pairingFilter != pairingAll || d.availabilityFilter != availabilityAllActive || d.tagFilterKey != 0
-		if cleared {
+		var clearedFilters []string
+		if !d.pairingFilter.matches(asset) {
 			d.pairingFilter = pairingAll
+			clearedFilters = append(clearedFilters, "Pairing")
+		}
+		if !d.availabilityFilter.matches(asset) {
 			d.availabilityFilter = availabilityAllActive
+			clearedFilters = append(clearedFilters, "Source availability")
+		}
+		if !d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
 			d.tagFilterKey = 0
-			d.filterNotice = "Asset filters were cleared to show the related asset."
-		} else {
-			d.filterNotice = ""
+			clearedFilters = append(clearedFilters, "Asset tags")
 		}
 		// Cancel any preview inherited from the previous Assets selection before
 		// switching the page. A late result must not briefly restore that image.
 		d.selectAsset(0)
 		d.changePage(assetsPage)
 		d.selectAsset(id)
+		d.filterNotice = relationshipFilterNotice(clearedFilters)
 	}
+}
+
+func relationshipFilterNotice(filters []string) string {
+	if len(filters) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Cleared incompatible %s filters to show the related asset.", strings.Join(filters, ", "))
 }
 
 func (d *Desktop) pairingFilterAction() func(assetPairingFilter) {
@@ -331,6 +347,9 @@ func (d *Desktop) pairingFilterAction() func(assetPairingFilter) {
 		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
 			d.workspace.Repository.Path != repositoryPath || !filter.valid() {
 			return
+		}
+		if filter != d.pairingFilter {
+			d.filterNotice = ""
 		}
 		d.pairingFilter = filter
 		if d.selectedID == 0 {
@@ -362,6 +381,9 @@ func (d *Desktop) availabilityFilterAction() func(assetAvailabilityFilter) {
 			d.workspace.Repository.Path != repositoryPath || !filter.valid() {
 			return
 		}
+		if filter != d.availabilityFilter {
+			d.filterNotice = ""
+		}
 		d.availabilityFilter = filter
 		if d.selectedID == 0 {
 			return
@@ -392,6 +414,7 @@ func (d *Desktop) tagFilterAction() func(int) {
 			d.workspace.Repository.Path != repositoryPath || key < 0 || key > len(d.tagFilterCatalog.options) || key == d.tagFilterKey {
 			return
 		}
+		d.filterNotice = ""
 		d.tagFilterKey = key
 		if d.selectedID == 0 {
 			return
@@ -422,6 +445,7 @@ func (d *Desktop) clearAssetFiltersAction() func() {
 			d.workspace.Repository.Path != repositoryPath {
 			return
 		}
+		d.filterNotice = ""
 		d.pairingFilter = pairingAll
 		d.availabilityFilter = availabilityAllActive
 		d.tagFilterKey = 0

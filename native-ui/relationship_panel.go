@@ -15,7 +15,7 @@ type relationshipIndex struct {
 	sources   map[int64][]service.RelationshipInfo
 	derived   map[int64][]service.RelationshipInfo
 	endpoints map[int64]service.ImageInfo
-	active    map[int64]struct{}
+	active    map[int64]service.LibraryRow
 }
 
 func buildRelationshipIndex(canvas *service.CanvasData, assets []service.LibraryRow) relationshipIndex {
@@ -23,10 +23,12 @@ func buildRelationshipIndex(canvas *service.CanvasData, assets []service.Library
 		sources:   make(map[int64][]service.RelationshipInfo),
 		derived:   make(map[int64][]service.RelationshipInfo),
 		endpoints: make(map[int64]service.ImageInfo),
-		active:    make(map[int64]struct{}, len(assets)),
+		active:    make(map[int64]service.LibraryRow, len(assets)),
 	}
 	for _, asset := range assets {
-		index.active[asset.ID] = struct{}{}
+		if _, exists := index.active[asset.ID]; !exists {
+			index.active[asset.ID] = asset
+		}
 	}
 	if canvas == nil {
 		return index
@@ -60,6 +62,7 @@ func buildRelationshipIndex(canvas *service.CanvasData, assets []service.Library
 func renderRelationshipPanel(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
 	ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
 		ui.Text(c, "Relationships · last loaded snapshot").FontWeight(600).TextColor(theme.Text)
+		ui.Text(c, "Read-only relationships. This preview cannot edit links or placement.").FontSize(11).TextColor(theme.TextMuted)
 		renderRelationshipDirection(c, data, data.relations.sources[selectedID], true, actions, theme)
 		renderRelationshipDirection(c, data, data.relations.derived[selectedID], false, actions, theme)
 	})
@@ -94,7 +97,11 @@ func renderRelationshipDirection(c *ui.Context, data *WorkspaceData, relations [
 				ui.Text(c, label).FillWidth().SingleLine().Ellipsis("…").FontSize(12).TextColor(theme.TextMuted)
 				continue
 			}
-			if ui.Button(c, label).FillWidth().Clicked() {
+			button := ui.ButtonBase(c).FillWidth().Label(relationshipActionName(label))
+			button.Children(func() {
+				ui.Text(c, label).FillWidth().SingleLine().Ellipsis("…").FontSize(12).TextColor(theme.Text)
+			})
+			if button.Clicked() {
 				actions.NavigateAsset(endpointID)
 			}
 		}
@@ -103,6 +110,10 @@ func renderRelationshipDirection(c *ui.Context, data *WorkspaceData, relations [
 				FontSize(11).TextColor(theme.TextMuted)
 		}
 	})
+}
+
+func relationshipActionName(endpoint string) string {
+	return "Go to related asset: " + endpoint
 }
 
 func relationshipEndpoint(data *WorkspaceData, id int64) (string, string) {

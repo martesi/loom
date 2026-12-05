@@ -333,41 +333,44 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				}
 			})
 		})
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Padding(20).Gap(12).Background(theme.Surface).Children(func() {
-			if actions.FilterNotice != "" {
-				ui.Text(c, actions.FilterNotice).TextColor(theme.Accent)
-			}
-			if selected == nil {
-				ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
-				return
-			}
-			ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
-				if preview.Bitmap != nil {
-					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+		ui.Scroll(c).Grow(1).MinWidth(0).FillHeight().Padding(20).Background(theme.Surface).Children(func() {
+			ui.Column(c).FillWidth().MinWidth(0).Gap(12).Children(func() {
+				if actions.FilterNotice != "" {
+					ui.Text(c, actions.FilterNotice).TextColor(theme.Accent)
 				}
-				if preview.Status.Text != "" {
-					ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
-				} else if preview.Status.Kind == previewViewLoading {
-					ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+				if selected == nil {
+					ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
+					return
 				}
+				ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
+					if preview.Bitmap != nil {
+						ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+					}
+					if preview.Status.Text != "" {
+						ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
+					} else if preview.Status.Kind == previewViewLoading {
+						ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+					}
+				})
+				ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
+				ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
+				ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)
+				ui.Text(c, fmt.Sprintf("Tags: %s", joinTags(selected.Tags))).FontSize(12).TextColor(theme.TextMuted)
+				ui.Text(c, "Read-only relationships. This preview cannot edit links or placement.").FontSize(11).TextColor(theme.TextMuted)
+				if selected.PromptText != "" {
+					ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
+					ui.Text(c, selected.PromptText).FontSize(12).TextColor(theme.TextMuted).Wrap()
+				}
+				if selected.Missing {
+					ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
+				}
+				if !selected.Placed {
+					ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
+				} else {
+					ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
+				}
+				renderRelationshipPanel(c, data, selected.ID, actions, theme)
 			})
-			ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
-			ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
-			ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)
-			ui.Text(c, fmt.Sprintf("Tags: %s", joinTags(selected.Tags))).FontSize(12).TextColor(theme.TextMuted)
-			if selected.PromptText != "" {
-				ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
-				ui.Text(c, selected.PromptText).FontSize(12).TextColor(theme.TextMuted)
-			}
-			if selected.Missing {
-				ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
-			}
-			if !selected.Placed {
-				ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
-			} else {
-				ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
-			}
-			renderRelationshipPanel(c, data, selected.ID, actions, theme)
 		})
 	})
 }
