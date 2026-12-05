@@ -165,14 +165,14 @@ func TestCommandPaletteReportsCommandSearchBudgets(t *testing.T) {
 		recent  []string
 		want    string
 	}{
-		{name: "aliases after search budget", query: "hidden-alias", actions: []CommandAction{{ID: "aliases", Label: "Other", Aliases: aliases, Enabled: true}}, want: "No matching commands"},
-		{name: "shortcuts after search budget", query: "HiddenShortcut", actions: []CommandAction{{ID: "shortcuts", Label: "Other", Shortcuts: shortcuts, Enabled: true}}, want: "No matching commands"},
-		{name: "oversized alias field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "alias-field", Label: "Other", Aliases: []string{longField}, Enabled: true}}, want: "No matching commands"},
-		{name: "oversized shortcut field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "shortcut-field", Label: "Other", Shortcuts: []string{longField}, Enabled: true}}, want: "No matching commands"},
-		{name: "searchable field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "field", Label: longField, Enabled: true}}, want: "No matching commands"},
-		{name: "oversized action ID", actions: []CommandAction{{ID: oversizedID, Label: "Open Canvas", Enabled: true}}, want: "No matching commands"},
-		{name: "candidate cap", actions: tooMany, want: "First 128 command candidates · 128 results"},
-		{name: "recent ID cap", actions: []CommandAction{{ID: "recent", Label: "Recent", Enabled: true}}, recent: makeRecentIDs(), want: "Recent order uses first 128 IDs"},
+		{name: "aliases after search budget", query: "hidden-alias", actions: []CommandAction{{ID: "aliases", Label: "Other", Aliases: aliases, Enabled: true}}, want: "No matches among inspected candidates"},
+		{name: "shortcuts after search budget", query: "HiddenShortcut", actions: []CommandAction{{ID: "shortcuts", Label: "Other", Shortcuts: shortcuts, Enabled: true}}, want: "No matches among inspected candidates"},
+		{name: "oversized alias field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "alias-field", Label: "Other", Aliases: []string{longField}, Enabled: true}}, want: "No matches among inspected candidates"},
+		{name: "oversized shortcut field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "shortcut-field", Label: "Other", Shortcuts: []string{longField}, Enabled: true}}, want: "No matches among inspected candidates"},
+		{name: "searchable field suffix", query: "hidden-suffix", actions: []CommandAction{{ID: "field", Label: longField, Enabled: true}}, want: "No matches among inspected candidates"},
+		{name: "oversized action ID", actions: []CommandAction{{ID: oversizedID, Label: "Open Canvas", Enabled: true}}, want: "No matches among inspected candidates"},
+		{name: "candidate cap", actions: tooMany, want: "128 shown"},
+		{name: "recent ID cap", actions: []CommandAction{{ID: "recent", Label: "Recent", Enabled: true}}, recent: makeRecentIDs(), want: "Some results or ordering may be incomplete"},
 		{name: "oversized recent ID", actions: []CommandAction{{ID: "recent", Label: "Recent", Enabled: true}}, recent: []string{oversizedID}},
 	}
 	for _, test := range tests {
@@ -181,7 +181,7 @@ func TestCommandPaletteReportsCommandSearchBudgets(t *testing.T) {
 			tester := ui.NewTester(func(c *ui.Context) {
 				CommandPalette(c, state, CommandPaletteData{Actions: test.actions, RecentIDs: test.recent}, CommandPaletteActions{})
 			}, 900, 700)
-			if !tester.HasText(palettePartialResultsNotice) {
+			if !tester.HasText(paletteCoverageNotice) {
 				t.Fatalf("budget omission lacks accessible notice: %q", tester.Texts())
 			}
 			if test.want != "" && !tester.HasText(test.want) {
@@ -204,7 +204,7 @@ func TestCommandPaletteReportsAssetDisplayBudgets(t *testing.T) {
 		assets []PaletteAsset
 		want   string
 	}{
-		{name: "oversized asset ID is omitted", assets: []PaletteAsset{{ID: oversizedID, FileName: "portrait.png", FilePath: "images/portrait.png"}}, want: "No matching assets"},
+		{name: "oversized asset ID is omitted", assets: []PaletteAsset{{ID: oversizedID, FileName: "portrait.png", FilePath: "images/portrait.png"}}, want: "No matches among inspected candidates"},
 		{name: "filename suffix is clipped", assets: []PaletteAsset{{ID: "name", FileName: longName, FilePath: "images/portrait.png"}}, want: strings.Repeat("界", commandPaletteMaxFieldRunes)},
 		{name: "tag field is clipped", assets: []PaletteAsset{{ID: "tag", FileName: "portrait.png", FilePath: "images/portrait.png", Tags: []string{longTag}}}, want: strings.Repeat("界", commandPaletteMaxFieldRunes)},
 		{name: "tags after count budget are omitted", assets: []PaletteAsset{{ID: "tags", FileName: "portrait.png", FilePath: "images/portrait.png", Tags: tooManyTags}}, want: "tag-15"},
@@ -218,8 +218,11 @@ func TestCommandPaletteReportsAssetDisplayBudgets(t *testing.T) {
 					Assets: test.assets, AssetRepositoryID: "repo", AssetQuery: "", AssetRequestID: "request",
 				}, CommandPaletteActions{})
 			}, 900, 700)
-			if !tester.HasText(palettePartialResultsNotice) {
-				t.Fatalf("asset budget omission lacks accessible notice: %q", tester.Texts())
+			if (test.name == "asset candidate cap" || test.name == "oversized asset ID is omitted") && !tester.HasText(paletteCoverageNotice) {
+				t.Fatalf("asset candidate omission lacks accessible coverage notice: %q", tester.Texts())
+			}
+			if test.name != "asset candidate cap" && test.name != "oversized asset ID is omitted" && !tester.HasText(paletteDetailsNotice) {
+				t.Fatalf("asset display clipping lacks accessible detail notice: %q", tester.Texts())
 			}
 			if test.want != "" && !tester.HasText(test.want) {
 				t.Fatalf("asset budget result/status %q missing: %q", test.want, tester.Texts())
@@ -230,12 +233,85 @@ func TestCommandPaletteReportsAssetDisplayBudgets(t *testing.T) {
 
 func TestBoundedPaletteTagsClipBeforeJoining(t *testing.T) {
 	longTag := strings.Repeat("界", commandPaletteMaxFieldRunes+300)
-	joined, partial := boundedPaletteTags([]string{longTag, strings.Repeat("z", commandPaletteMaxFieldRunes)})
+	var report paletteRenderReport
+	joined := boundedPaletteTags([]string{longTag, strings.Repeat("z", commandPaletteMaxFieldRunes)}, &report)
 	if got := len([]rune(joined)); got != commandPaletteMaxFieldRunes {
 		t.Fatalf("joined tag runes = %d, want %d", got, commandPaletteMaxFieldRunes)
 	}
-	if joined != strings.Repeat("界", commandPaletteMaxFieldRunes) || !partial {
+	if joined != strings.Repeat("界", commandPaletteMaxFieldRunes) || !report.DetailsTruncated {
 		t.Fatal("bounded tag rendering did not report and preserve only the bounded Unicode prefix")
+	}
+}
+
+func TestPaletteAssetCombinedLabelBoundaryAndUnicode(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		nameRunes int
+		pathRunes int
+		wantClip  bool
+	}{
+		{name: "exact combined limit", nameRunes: 500, pathRunes: commandPaletteMaxFieldRunes - 502},
+		{name: "below combined limit", nameRunes: 500, pathRunes: commandPaletteMaxFieldRunes - 503},
+		{name: "above combined limit", nameRunes: 500, pathRunes: commandPaletteMaxFieldRunes - 501, wantClip: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			asset := PaletteAsset{
+				ID: "asset", FileName: strings.Repeat("界", test.nameRunes),
+				FilePath: strings.Repeat("😀", test.pathRunes),
+			}
+			var report paletteRenderReport
+			results := boundedPaletteAssets([]PaletteAsset{asset}, &report)
+			if len(results) != 1 {
+				t.Fatalf("bounded assets = %d, want 1", len(results))
+			}
+			wantLength := min(commandPaletteMaxFieldRunes, test.nameRunes+2+test.pathRunes)
+			if got := len([]rune(results[0].label)); got != wantLength {
+				t.Fatalf("combined label has %d runes, want %d", got, wantLength)
+			}
+			if report.DetailsTruncated != test.wantClip {
+				t.Fatalf("details truncated=%t, want %t", report.DetailsTruncated, test.wantClip)
+			}
+		})
+	}
+}
+
+func TestPaletteAssetReadinessPreventsCandidateScanning(t *testing.T) {
+	assets := []PaletteAsset{{ID: "asset", FileName: "portrait.png"}}
+	for _, test := range []struct {
+		name  string
+		state CommandPaletteState
+		data  CommandPaletteData
+		want  paletteAssetState
+	}{
+		{name: "unavailable wins", state: CommandPaletteState{Query: "@portrait"}, data: CommandPaletteData{AssetSearchUnavailable: true, Assets: assets}, want: paletteAssetsUnavailable},
+		{name: "missing identity loads", state: CommandPaletteState{Query: "@portrait"}, data: CommandPaletteData{Assets: assets}, want: paletteAssetsLoading},
+		{name: "invalid oversized identity", state: CommandPaletteState{Query: "@portrait", AssetRepositoryID: strings.Repeat("r", commandPaletteMaxFieldRunes+1), AssetRequestID: "request"}, data: CommandPaletteData{Assets: assets, AssetRepositoryID: "repo", AssetRequestID: "request", AssetQuery: "portrait"}, want: paletteAssetsInvalidIdentity},
+		{name: "stale identity", state: CommandPaletteState{Query: "@portrait", AssetRepositoryID: "repo", AssetRequestID: "new"}, data: CommandPaletteData{Assets: assets, AssetRepositoryID: "repo", AssetRequestID: "old", AssetQuery: "portrait"}, want: paletteAssetsStale},
+		{name: "loading", state: CommandPaletteState{Query: "@portrait", AssetRepositoryID: "repo", AssetRequestID: "request"}, data: CommandPaletteData{Assets: assets, AssetRepositoryID: "repo", AssetRequestID: "request", AssetQuery: "portrait", AssetsLoading: true}, want: paletteAssetsLoading},
+		{name: "error", state: CommandPaletteState{Query: "@portrait", AssetRepositoryID: "repo", AssetRequestID: "request"}, data: CommandPaletteData{Assets: assets, AssetRepositoryID: "repo", AssetRequestID: "request", AssetQuery: "portrait", AssetsError: "failed"}, want: paletteAssetsFailed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			snapshot := preparePaletteSnapshot(&test.state, test.data)
+			if snapshot.assetState != test.want || snapshot.report.AssetCandidates != 0 || len(snapshot.assets) != 0 {
+				t.Fatalf("state=%d scanned=%d results=%d, want state=%d and no scan", snapshot.assetState, snapshot.report.AssetCandidates, len(snapshot.assets), test.want)
+			}
+		})
+	}
+}
+
+func TestPaletteOversizedQueryPrecedesProviderErrorsAndStaleChoices(t *testing.T) {
+	state := CommandPaletteState{
+		Query: "@" + strings.Repeat("x", commandPaletteMaxInputUTF16),
+		AssetRepositoryID: "repo", AssetRequestID: "new-request",
+	}
+	snapshot := preparePaletteSnapshot(&state, CommandPaletteData{
+		Assets: []PaletteAsset{{ID: "stale", FileName: "stale.png"}},
+		AssetRepositoryID: "repo", AssetRequestID: "old-request", AssetQuery: "old",
+		AssetsError: strings.Repeat("error", commandPaletteMaxFieldRunes),
+	})
+	if !snapshot.queryTooLong || snapshot.assetState != paletteAssetsLoading || snapshot.report.AssetCandidates != 0 ||
+		snapshot.assetError != "" || snapshot.report.DiagnosticTruncated {
+		t.Fatalf("oversized query did not stop before stale/error processing: %#v", snapshot)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/text/unicode/norm"
@@ -16,10 +17,32 @@ const commandPaletteMaxFieldRunes = 1024
 const commandPaletteMaxSearchTerms = 16
 const commandPaletteMaxTags = 16
 
+type paletteRenderReport struct {
+	CoverageIncomplete   bool
+	DetailsTruncated     bool
+	DiagnosticTruncated bool
+	CommandCandidates   int
+	AssetCandidates     int
+	RecentIDs           int
+}
+
+type paletteActionDisplay struct {
+	Label           string
+	Category        string
+	RecentCategory  string
+	Description     string
+	Shortcut        string
+	Context         string
+	CategoryClipped bool
+}
+
 type paletteResult struct {
-	CommandAction
-	recent bool
-	score  int
+	actionIndex int
+	id          string
+	enabled     bool
+	display     paletteActionDisplay
+	recent      bool
+	score       int
 }
 
 type paletteGroup struct {
@@ -27,40 +50,68 @@ type paletteGroup struct {
 	Results  []paletteResult
 }
 
+type paletteAssetResult struct {
+	index int
+	id    string
+	name  string
+	path  string
+	label string
+	tags  string
+}
+
+type paletteAssetState uint8
+
+const (
+	paletteAssetsUnavailable paletteAssetState = iota
+	paletteAssetsLoading
+	paletteAssetsInvalidIdentity
+	paletteAssetsInvalidQuery
+	paletteAssetsStale
+	paletteAssetsFailed
+	paletteAssetsReady
+)
+
+type paletteSnapshot struct {
+	query               string
+	assetMode           bool
+	queryTooLong        bool
+	assetState          paletteAssetState
+	commands            []paletteResult
+	commandGroups       []paletteGroup
+	assets              []paletteAssetResult
+	commandError        string
+	assetError          string
+	noMatchText         string
+	resultCount         int
+	report              paletteRenderReport
+}
+
 func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult) {
 	theme := c.Theme()
-	item := combobox.Item(commandOptionID(result.ID)).FillWidth().Padding(9, 10).Label(paletteDisplayText(result.Label))
+	item := combobox.Item(commandOptionID(result.id)).FillWidth().Padding(9, 10).Label(result.display.Label)
 	if item.Highlighted() {
 		item.Background(theme.Selection)
 	}
-	item.Disabled(!result.Enabled).Children(func() {
+	item.Disabled(!result.enabled).Children(func() {
 		ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, paletteDisplayText(result.Label)).FontSize(13).FontWeight(600).TextColor(theme.Text)
+					ui.Text(c, result.display.Label).FontSize(13).FontWeight(600).TextColor(theme.Text)
 					if result.recent {
-						ui.Text(c, "Recent · "+paletteDisplayText(result.Category)).FontSize(10).TextColor(theme.TextMuted)
+						ui.Text(c, result.display.RecentCategory).FontSize(10).TextColor(theme.TextMuted)
 					} else {
-						ui.Text(c, paletteDisplayText(result.Category)).FontSize(10).TextColor(theme.TextMuted)
+						ui.Text(c, result.display.Category).FontSize(10).TextColor(theme.TextMuted)
 					}
 				})
-				description := result.Description
-				if !result.Enabled && result.DisabledReason != "" {
-					description = result.DisabledReason
-				}
-				if description != "" {
-					ui.Text(c, paletteDisplayText(description)).FontSize(11).TextColor(theme.TextMuted)
+				if result.display.Description != "" {
+					ui.Text(c, result.display.Description).FontSize(11).TextColor(theme.TextMuted)
 				}
 			})
-			shortcut := result.Shortcut
-			if shortcut == "" && len(result.Shortcuts) > 0 {
-				shortcut = result.Shortcuts[0]
+			if result.display.Shortcut != "" {
+				ui.Text(c, result.display.Shortcut).FontSize(10).TextColor(theme.TextMuted)
 			}
-			if shortcut != "" {
-				ui.Text(c, paletteDisplayText(shortcut)).FontSize(10).TextColor(theme.TextMuted)
-			}
-			if result.Context != "" {
-				ui.Text(c, paletteDisplayText(result.Context)).FontSize(10).TextColor(theme.TextMuted)
+			if result.display.Context != "" {
+				ui.Text(c, result.display.Context).FontSize(10).TextColor(theme.TextMuted)
 			}
 		})
 	})
@@ -79,37 +130,58 @@ func dismissCommandPalette(state *CommandPaletteState, actions CommandPaletteAct
 	}
 }
 
-func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query string, shortcutsOnly bool) ([]paletteResult, bool) {
+func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query string, shortcutsOnly bool, report *paletteRenderReport) []paletteResult {
 	needle := paletteQuery(query)
-	partial := len(actions) > commandPaletteMaxResults || len(recentIDs) > commandPaletteMaxResults
-	recentIDs = recentIDs[:min(len(recentIDs), commandPaletteMaxResults)]
-	recentOrder := make(map[string]int, len(recentIDs))
-	for index, id := range recentIDs {
-		if !paletteFieldWithinLimit(id) {
-			partial = true
-			continue
+	results := make([]paletteResult, 0, min(len(actions), commandPaletteMaxResults))
+	if len(actions) > commandPaletteMaxResults {
+		report.CoverageIncomplete = true
+	}
+	var recentOrder map[string]int
+	if needle == "" && !shortcutsOnly {
+		if len(recentIDs) > commandPaletteMaxResults {
+			report.CoverageIncomplete = true
 		}
-		if _, exists := recentOrder[id]; !exists {
-			recentOrder[id] = index
+		recentIDs = recentIDs[:min(len(recentIDs), commandPaletteMaxResults)]
+		recentOrder = make(map[string]int, len(recentIDs))
+		for index, id := range recentIDs {
+			report.RecentIDs++
+			if id == "" {
+				continue
+			}
+			if !paletteFieldWithinLimit(id) {
+				report.CoverageIncomplete = true
+				continue
+			}
+			if _, exists := recentOrder[id]; !exists {
+				recentOrder[strings.Clone(id)] = index
+			}
 		}
 	}
-	results := make([]paletteResult, 0, min(len(actions), commandPaletteMaxResults))
-	for _, action := range actions[:min(len(actions), commandPaletteMaxResults)] {
-		if actionHasSearchBudgetOmission(action) {
-			partial = true
-		}
-		if action.ID == "" || !paletteFieldWithinLimit(action.ID) || action.Label == "" || shortcutsOnly && (!action.Enabled || !actionHasShortcut(action)) {
+	for actionIndex, action := range actions[:min(len(actions), commandPaletteMaxResults)] {
+		report.CommandCandidates++
+		if action.Label == "" || shortcutsOnly && (!action.Enabled || !actionHasShortcut(action, report)) {
 			continue
 		}
-		match, score := commandMatch(needle, action)
+		if action.ID == "" {
+			continue
+		}
+		if !paletteFieldWithinLimit(action.ID) {
+			report.CoverageIncomplete = true
+			continue
+		}
+		match, score := commandMatch(needle, action, report)
 		if !match {
 			continue
 		}
-		recent := !shortcutsOnly
-		if recent {
+		recent := false
+		if needle == "" && !shortcutsOnly {
 			_, recent = recentOrder[action.ID]
 		}
-		results = append(results, paletteResult{CommandAction: action, recent: recent, score: score})
+		display := buildPaletteActionDisplay(action, recent, shortcutsOnly, report)
+		results = append(results, paletteResult{
+			actionIndex: actionIndex, id: strings.Clone(action.ID), enabled: action.Enabled,
+			display: display, recent: recent, score: score,
+		})
 	}
 	slices.SortStableFunc(results, func(left, right paletteResult) int {
 		if needle == "" && left.recent != right.recent {
@@ -119,68 +191,103 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 			return 1
 		}
 		if needle == "" && left.recent {
-			return recentOrder[left.ID] - recentOrder[right.ID]
+			return recentOrder[left.id] - recentOrder[right.id]
 		}
 		if left.score != right.score {
 			return right.score - left.score
 		}
-		return strings.Compare(normalizePaletteText(left.Label), normalizePaletteText(right.Label))
+		leftKey, leftClipped := normalizePaletteTextBounded(left.Label)
+		rightKey, rightClipped := normalizePaletteTextBounded(right.Label)
+		if leftClipped || rightClipped {
+			report.CoverageIncomplete = true
+		}
+		return strings.Compare(leftKey, rightKey)
 	})
-	return results, partial
+	return results
 }
 
-func actionHasSearchBudgetOmission(action CommandAction) bool {
-	if len(action.Aliases) > commandPaletteMaxSearchTerms || len(action.Shortcuts) > commandPaletteMaxSearchTerms {
-		return true
+func buildPaletteActionDisplay(action CommandAction, recent, shortcutsOnly bool, report *paletteRenderReport) paletteActionDisplay {
+	var display paletteActionDisplay
+	var clipped bool
+	display.Label, clipped = boundedPaletteText(action.Label, commandPaletteMaxFieldRunes)
+	report.DetailsTruncated = report.DetailsTruncated || clipped
+	if !recent || shortcutsOnly {
+		display.Category, display.CategoryClipped = boundedPaletteText(action.Category, commandPaletteMaxFieldRunes)
+		report.DetailsTruncated = report.DetailsTruncated || display.CategoryClipped
 	}
-	fields := [...]string{action.ID, action.Label, action.Description, action.Category, action.Shortcut, action.Context, action.DisabledReason}
-	for _, field := range fields {
-		if !paletteFieldWithinLimit(field) {
-			return true
-		}
+	if recent && !shortcutsOnly {
+		display.RecentCategory, clipped = boundedPaletteJoin("Recent · ", "", action.Category, commandPaletteMaxFieldRunes)
+		report.DetailsTruncated = report.DetailsTruncated || clipped
 	}
-	for _, field := range action.Aliases[:min(len(action.Aliases), commandPaletteMaxSearchTerms)] {
-		if !paletteFieldWithinLimit(field) {
-			return true
-		}
+	description := action.Description
+	if !action.Enabled && action.DisabledReason != "" {
+		description = action.DisabledReason
 	}
-	for _, field := range action.Shortcuts[:min(len(action.Shortcuts), commandPaletteMaxSearchTerms)] {
-		if !paletteFieldWithinLimit(field) {
-			return true
-		}
+	if description != "" {
+		display.Description, clipped = boundedPaletteText(description, commandPaletteMaxFieldRunes)
+		report.DetailsTruncated = report.DetailsTruncated || clipped
 	}
-	return false
+	shortcut := action.Shortcut
+	if shortcut == "" && len(action.Shortcuts) > 0 {
+		shortcut = action.Shortcuts[0]
+	}
+	if shortcut != "" {
+		display.Shortcut, clipped = boundedPaletteText(shortcut, commandPaletteMaxFieldRunes)
+		report.DetailsTruncated = report.DetailsTruncated || clipped
+	}
+	if action.Context != "" {
+		display.Context, clipped = boundedPaletteText(action.Context, commandPaletteMaxFieldRunes)
+		report.DetailsTruncated = report.DetailsTruncated || clipped
+	}
+	return display
 }
 
-func groupPaletteResults(results []paletteResult) []paletteGroup {
+func groupPaletteResults(results []paletteResult, report *paletteRenderReport) []paletteGroup {
 	groups := make([]paletteGroup, 0)
-	groupIndex := make(map[string]int)
-	for _, result := range results {
-		category := paletteDisplayText(result.Category)
+	type categoryKey struct {
+		value  string
+		unique int
+	}
+	groupIndex := make(map[categoryKey]int)
+	for resultIndex, result := range results {
+		category := result.display.Category
 		if category == "" {
 			category = "Other"
 		}
-		if index, exists := groupIndex[category]; exists {
+		key := categoryKey{value: category, unique: -1}
+		if result.display.CategoryClipped {
+			key.unique = resultIndex
+			report.CoverageIncomplete = true
+		}
+		if index, exists := groupIndex[key]; exists {
 			groups[index].Results = append(groups[index].Results, result)
 			continue
 		}
-		groupIndex[category] = len(groups)
+		groupIndex[key] = len(groups)
 		groups = append(groups, paletteGroup{Category: category, Results: []paletteResult{result}})
 	}
 	return groups
 }
 
-func commandMatch(query string, action CommandAction) (bool, int) {
-	needle := normalizePaletteText(query)
+func commandMatch(query string, action CommandAction, report *paletteRenderReport) (bool, int) {
+	needle, _ := normalizePaletteTextBounded(query)
 	if needle == "" {
 		return true, 0
 	}
+	needleRunes := []rune(needle)
 	fields := []string{action.Label, action.Description, action.Category, action.Shortcut, action.Context}
+	if len(action.Shortcuts) > commandPaletteMaxSearchTerms || len(action.Aliases) > commandPaletteMaxSearchTerms {
+		report.CoverageIncomplete = true
+	}
 	fields = append(fields, action.Shortcuts[:min(len(action.Shortcuts), commandPaletteMaxSearchTerms)]...)
 	fields = append(fields, action.Aliases[:min(len(action.Aliases), commandPaletteMaxSearchTerms)]...)
 	best, found := 0, false
 	for _, field := range fields {
-		if score, ok := subsequenceScore(needle, field); ok && (!found || score > best) {
+		normalized, clipped := normalizePaletteTextBounded(field)
+		if clipped {
+			report.CoverageIncomplete = true
+		}
+		if score, ok := subsequenceScoreNormalized(needleRunes, normalized); ok && (!found || score > best) {
 			best, found = score, true
 		}
 	}
@@ -188,8 +295,13 @@ func commandMatch(query string, action CommandAction) (bool, int) {
 }
 
 func subsequenceScore(query, value string) (int, bool) {
-	needle := []rune(normalizePaletteText(query))
-	haystack := []rune(normalizePaletteText(value))
+	needleText, _ := normalizePaletteTextBounded(query)
+	valueText, _ := normalizePaletteTextBounded(value)
+	return subsequenceScoreNormalized([]rune(needleText), valueText)
+}
+
+func subsequenceScoreNormalized(needle []rune, value string) (int, bool) {
+	haystack := []rune(value)
 	if len(needle) == 0 {
 		return 0, true
 	}
@@ -214,14 +326,19 @@ func subsequenceScore(query, value string) (int, bool) {
 		score -= max(0, found-previous-1)
 		position, previous = found+1, found
 	}
-	if strings.HasPrefix(normalizePaletteText(value), string(needle)) {
+	if strings.HasPrefix(value, string(needle)) {
 		score += 20
 	}
 	return score, true
 }
 
 func normalizePaletteText(value string) string {
-	value = limitPaletteRunes(value, commandPaletteMaxFieldRunes)
+	result, _ := normalizePaletteTextBounded(value)
+	return result
+}
+
+func normalizePaletteTextBounded(value string) (string, bool) {
+	value, clipped := boundedPaletteText(value, commandPaletteMaxFieldRunes)
 	decomposed := norm.NFKD.String(strings.ToLower(value))
 	var normalized strings.Builder
 	for _, character := range decomposed {
@@ -229,11 +346,7 @@ func normalizePaletteText(value string) string {
 			normalized.WriteRune(character)
 		}
 	}
-	return normalized.String()
-}
-
-func paletteDisplayText(value string) string {
-	return limitPaletteRunes(value, commandPaletteMaxFieldRunes)
+	return normalized.String(), clipped
 }
 
 func paletteQuery(query string) string {
@@ -282,73 +395,110 @@ func paletteTextExceedsRunes(value string, limit int) bool {
 	return false
 }
 
-func boundedPaletteAssets(assets []PaletteAsset) ([]PaletteAsset, bool) {
-	partial := len(assets) > commandPaletteMaxResults
-	assets = assets[:min(len(assets), commandPaletteMaxResults)]
-	bounded := make([]PaletteAsset, 0, len(assets))
-	for _, asset := range assets {
-		if !paletteFieldWithinLimit(asset.ID) || paletteTextExceedsRunes(asset.FileName, commandPaletteMaxFieldRunes) ||
-			paletteTextExceedsRunes(asset.FilePath, commandPaletteMaxFieldRunes) {
-			partial = true
-		}
-		_, tagsPartial := boundedPaletteTags(asset.Tags)
-		partial = partial || tagsPartial
-		if asset.ID == "" || !paletteFieldWithinLimit(asset.ID) {
-			continue
-		}
-		bounded = append(bounded, asset)
-	}
-	return bounded, partial
-}
-
-func limitPaletteRunes(value string, limit int) string {
-	if limit <= 0 {
-		return ""
+func boundedPaletteText(value string, limit int) (string, bool) {
+	if limit < 0 {
+		return "", value != ""
 	}
 	count := 0
 	for index := range value {
 		if count == limit {
-			return value[:index]
+			return strings.Clone(value[:index]), true
 		}
 		count++
 	}
-	return value
+	return value, false
 }
 
-func boundedPaletteTags(tags []string) (string, bool) {
+func boundedPaletteJoin(left, separator, right string, limit int) (string, bool) {
 	var joined strings.Builder
-	remaining, count := commandPaletteMaxFieldRunes, 0
-	partial := len(tags) > commandPaletteMaxTags
-	for _, tag := range tags[:min(len(tags), commandPaletteMaxTags)] {
-		if remaining == 0 {
-			partial = true
-			break
-		}
-		if count > 0 {
-			if remaining < len([]rune(" · ")) {
-				partial = true
-				break
-			}
-			joined.WriteString(" · ")
-			remaining -= len([]rune(" · "))
-		}
-		bounded := limitPaletteRunes(tag, remaining)
-		fieldClipped := paletteTextExceedsRunes(tag, remaining)
-		if fieldClipped {
-			partial = true
-		}
+	remaining := limit
+	clipped := false
+	appendPart := func(part string) bool {
+		bounded, partClipped := boundedPaletteText(part, remaining)
 		joined.WriteString(bounded)
-		remaining -= len([]rune(bounded))
-		count++
-		if fieldClipped {
-			break
-		}
+		remaining -= utf8.RuneCountInString(bounded)
+		return partClipped
 	}
-	return joined.String(), partial
+	if appendPart(left) {
+		return joined.String(), true
+	}
+	if appendPart(separator) {
+		return joined.String(), true
+	}
+	clipped = appendPart(right)
+	return joined.String(), clipped
 }
 
-func actionHasShortcut(action CommandAction) bool {
-	return action.Shortcut != "" || len(action.Shortcuts) > 0
+func boundedPaletteTags(tags []string, report *paletteRenderReport) string {
+	var joined strings.Builder
+	remaining := commandPaletteMaxFieldRunes
+	limit := min(len(tags), commandPaletteMaxTags)
+	for index := 0; index < limit; index++ {
+		if index > 0 {
+			separator, clipped := boundedPaletteText(" · ", remaining)
+			joined.WriteString(separator)
+			remaining -= utf8.RuneCountInString(separator)
+			if clipped {
+				report.DetailsTruncated = true
+				return joined.String()
+			}
+		}
+		bounded, clipped := boundedPaletteText(tags[index], remaining)
+		joined.WriteString(bounded)
+		remaining -= utf8.RuneCountInString(bounded)
+		if clipped {
+			report.DetailsTruncated = true
+			return joined.String()
+		}
+		if remaining == 0 && index+1 < len(tags) {
+			report.DetailsTruncated = true
+			return joined.String()
+		}
+	}
+	if len(tags) > limit {
+		report.DetailsTruncated = true
+	}
+	return joined.String()
+}
+
+func boundedPaletteAssets(assets []PaletteAsset, report *paletteRenderReport) []paletteAssetResult {
+	if len(assets) > commandPaletteMaxResults {
+		report.CoverageIncomplete = true
+	}
+	assets = assets[:min(len(assets), commandPaletteMaxResults)]
+	bounded := make([]paletteAssetResult, 0, len(assets))
+	for index, asset := range assets {
+		report.AssetCandidates++
+		if asset.ID == "" {
+			continue
+		}
+		if !paletteFieldWithinLimit(asset.ID) {
+			report.CoverageIncomplete = true
+			continue
+		}
+		name, nameClipped := boundedPaletteText(asset.FileName, commandPaletteMaxFieldRunes)
+		path, pathClipped := boundedPaletteText(asset.FilePath, commandPaletteMaxFieldRunes)
+		label, labelClipped := boundedPaletteJoin(asset.FileName, ", ", asset.FilePath, commandPaletteMaxFieldRunes)
+		report.DetailsTruncated = report.DetailsTruncated || nameClipped || pathClipped || labelClipped
+		tags := boundedPaletteTags(asset.Tags, report)
+		bounded = append(bounded, paletteAssetResult{index: index, id: strings.Clone(asset.ID), name: name, path: path, label: label, tags: tags})
+	}
+	return bounded
+}
+
+func actionHasShortcut(action CommandAction, report *paletteRenderReport) bool {
+	if action.Shortcut != "" {
+		return true
+	}
+	if len(action.Shortcuts) > commandPaletteMaxSearchTerms {
+		report.CoverageIncomplete = true
+	}
+	for _, shortcut := range action.Shortcuts[:min(len(action.Shortcuts), commandPaletteMaxSearchTerms)] {
+		if shortcut != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func commandOptionID(id string) string { return "command:" + id }

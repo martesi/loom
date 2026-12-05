@@ -6,7 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const palettePartialResultsNotice = "Partial results: candidates or fields were omitted or clipped by palette limits (128 candidates, 16 aliases/shortcuts, 16 tags, 1,024 runes per field)."
+const paletteCoverageNotice = "Some results or ordering may be incomplete due to palette search limits."
+const paletteDetailsNotice = "Some displayed or accessible details were truncated due to palette limits."
+const paletteDiagnosticNotice = "Error details were truncated."
 
 // CommandAction is the display and eligibility data for one palette command.
 // The palette does not discover commands or perform their work.
@@ -79,7 +81,77 @@ type CommandPaletteActions struct {
 	Dismiss     func()
 }
 
-// CommandPalette renders a searchable command or asset dialog from injected data.
+func preparePaletteSnapshot(state *CommandPaletteState, data CommandPaletteData) paletteSnapshot {
+	snapshot := paletteSnapshot{assetState: paletteAssetsLoading}
+	boundedQuery, queryTooLong := boundedPaletteInput(state.Query)
+	if queryTooLong {
+		snapshot.queryTooLong = true
+		return snapshot
+	}
+	snapshot.assetMode = strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
+	snapshot.query = paletteQuery(boundedQuery)
+	if !snapshot.assetMode {
+		if data.Error != "" {
+			snapshot.commandError, snapshot.report.DiagnosticTruncated = boundedPaletteText(data.Error, commandPaletteMaxFieldRunes)
+			return snapshot
+		}
+		snapshot.commands = paletteResultsWithBudget(data.Actions, data.RecentIDs, snapshot.query, data.ShortcutsOnly, &snapshot.report)
+		if data.ShortcutsOnly {
+			snapshot.commandGroups = groupPaletteResults(snapshot.commands, &snapshot.report)
+		}
+		snapshot.resultCount = len(snapshot.commands)
+		if snapshot.resultCount == 0 {
+			snapshot.noMatchText = "No matching commands"
+			if snapshot.report.CoverageIncomplete {
+				snapshot.noMatchText = "No matches among inspected candidates; results may be incomplete."
+			}
+		}
+		return snapshot
+	}
+	if data.AssetSearchUnavailable {
+		snapshot.assetState = paletteAssetsUnavailable
+		return snapshot
+	}
+	_, providerQueryTooLong := boundedPaletteInput(data.AssetQuery)
+	if !paletteFieldWithinLimit(state.AssetRepositoryID) ||
+		!paletteFieldWithinLimit(data.AssetRepositoryID) || !paletteFieldWithinLimit(state.AssetRequestID) ||
+		!paletteFieldWithinLimit(data.AssetRequestID) {
+		snapshot.assetState = paletteAssetsInvalidIdentity
+		return snapshot
+	}
+	if providerQueryTooLong {
+		snapshot.assetState = paletteAssetsInvalidQuery
+		return snapshot
+	}
+	if state.AssetRepositoryID == "" || data.AssetRepositoryID == "" || state.AssetRequestID == "" || data.AssetRequestID == "" {
+		snapshot.assetState = paletteAssetsLoading
+		return snapshot
+	}
+	if state.AssetRepositoryID != data.AssetRepositoryID || state.AssetRequestID != data.AssetRequestID || data.AssetQuery != snapshot.query {
+		snapshot.assetState = paletteAssetsStale
+		return snapshot
+	}
+	if data.AssetsLoading {
+		snapshot.assetState = paletteAssetsLoading
+		return snapshot
+	}
+	if data.AssetsError != "" {
+		snapshot.assetState = paletteAssetsFailed
+		snapshot.assetError, snapshot.report.DiagnosticTruncated = boundedPaletteText(data.AssetsError, commandPaletteMaxFieldRunes)
+		return snapshot
+	}
+	snapshot.assetState = paletteAssetsReady
+	snapshot.assets = boundedPaletteAssets(data.Assets, &snapshot.report)
+	snapshot.resultCount = len(snapshot.assets)
+	if snapshot.resultCount == 0 {
+		snapshot.noMatchText = "No matching assets"
+		if snapshot.report.CoverageIncomplete {
+			snapshot.noMatchText = "No matches among inspected candidates; results may be incomplete."
+		}
+	}
+	return snapshot
+}
+
 func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPaletteData, actions CommandPaletteActions) {
 	if state == nil {
 		return
@@ -90,60 +162,37 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		return
 	}
 
-	boundedQuery, queryTooLong := boundedPaletteInput(state.Query)
-	assetMode, query := false, ""
-	var commandResults []paletteResult
-	var assetResults []PaletteAsset
-	partialResults := false
-	if !queryTooLong {
-		assetMode = strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
-		query = paletteQuery(boundedQuery)
-		if assetMode {
-			assetResults, partialResults = boundedPaletteAssets(data.Assets)
-			_, resultQueryTooLong := boundedPaletteInput(data.AssetQuery)
-			partialResults = partialResults || resultQueryTooLong || !paletteFieldWithinLimit(state.AssetRepositoryID) ||
-				!paletteFieldWithinLimit(data.AssetRepositoryID) || !paletteFieldWithinLimit(state.AssetRequestID) ||
-				!paletteFieldWithinLimit(data.AssetRequestID)
-		} else {
-			commandResults, partialResults = paletteResultsWithBudget(data.Actions, data.RecentIDs, query, data.ShortcutsOnly)
-		}
+	snapshot := preparePaletteSnapshot(state, data)
+	resultCountLabel := paletteResultCount(snapshot.resultCount)
+	if snapshot.report.CoverageIncomplete {
+		resultCountLabel = strings.TrimSuffix(resultCountLabel, " result")
+		resultCountLabel = strings.TrimSuffix(resultCountLabel, " results") + " shown"
 	}
-	assetResultsCurrent := !assetMode
-	if assetMode {
-		_, resultQueryTooLong := boundedPaletteInput(data.AssetQuery)
-		assetResultsCurrent = !resultQueryTooLong && paletteFieldWithinLimit(state.AssetRepositoryID) &&
-			paletteFieldWithinLimit(data.AssetRepositoryID) && paletteFieldWithinLimit(state.AssetRequestID) &&
-			paletteFieldWithinLimit(data.AssetRequestID) && state.AssetRepositoryID != "" && data.AssetRepositoryID != "" &&
-			data.AssetRepositoryID == state.AssetRepositoryID && state.AssetRequestID != "" &&
-			data.AssetRequestID != "" && data.AssetQuery == query && data.AssetRequestID == state.AssetRequestID
-	}
-	shortcutGroups := groupPaletteResults(commandResults)
-	resultCount := len(commandResults)
-	if assetMode {
-		resultCount = len(assetResults)
-		if data.AssetSearchUnavailable || !assetResultsCurrent || data.AssetsLoading || data.AssetsError != "" {
-			resultCount = 0
-		}
-	} else if data.Error != "" {
-		resultCount = 0
-	}
-	if queryTooLong {
-		resultCount = 0
-	}
-	resultCountLabel := paletteResultCount(resultCount)
-	if !queryTooLong && assetMode && len(data.Assets) > commandPaletteMaxResults {
-		resultCountLabel = "First 128 asset candidates · " + resultCountLabel
-	} else if !queryTooLong && !assetMode && len(data.Actions) > commandPaletteMaxResults {
-		resultCountLabel = "First 128 command candidates · " + resultCountLabel
-	} else if !queryTooLong && !assetMode && len(data.RecentIDs) > commandPaletteMaxResults {
-		resultCountLabel = "Recent order uses first 128 IDs · " + resultCountLabel
-	}
-	layoutRows := max(1, resultCount)
-	if !assetMode && data.ShortcutsOnly {
-		layoutRows += len(shortcutGroups)
+	layoutRows := max(1, snapshot.resultCount)
+	if !snapshot.assetMode && data.ShortcutsOnly {
+		layoutRows += len(snapshot.commandGroups)
 	}
 	listHeight := min(float32(360), float32(min(layoutRows, 6))*56+8)
-	panelHeight := min(float32(520), listHeight+160)
+	statusRows := 0
+	if snapshot.queryTooLong || snapshot.assetMode && snapshot.assetState != paletteAssetsReady {
+		statusRows++
+	}
+	if snapshot.report.CoverageIncomplete {
+		statusRows++
+	}
+	if snapshot.report.DetailsTruncated {
+		statusRows++
+	}
+	if snapshot.commandError != "" || snapshot.assetError != "" {
+		statusRows++
+	}
+	if snapshot.report.DiagnosticTruncated {
+		statusRows++
+	}
+	if snapshot.noMatchText != "" {
+		statusRows++
+	}
+	panelHeight := min(float32(520), listHeight+160+float32(statusRows)*24)
 	var chosenID string
 	var hasChosen bool
 	var dismissOnEscape bool
@@ -152,21 +201,15 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		windowWidth, windowHeight := c.Size()
 		panelWidth := min(float32(640), max(float32(0), windowWidth-80))
 		panelHeight = min(panelHeight, max(float32(0), windowHeight-80))
-		listHeight = min(listHeight, max(float32(0), panelHeight-160))
-		title := "Command palette"
-		if assetMode {
-			title = "Repository assets"
-		} else if data.ShortcutsOnly {
-			title = "Keyboard shortcuts"
-		}
+		listHeight = min(listHeight, max(float32(0), panelHeight-160-float32(statusRows)*24))
+		title := titleForPalette(snapshot.assetMode, data.ShortcutsOnly)
 		description := "Search commands by name, description, category, or shortcut; type @ to check asset-search availability."
 		if !data.AssetSearchUnavailable {
 			description = "Search commands by name, description, category, or shortcut; type @ to search assets."
 		}
-		if assetMode {
-			if !data.AssetSearchUnavailable {
-				description = "Search repository assets by filename, tag, or path."
-			} else {
+		if snapshot.assetMode {
+			description = "Search repository assets by filename, tag, or path."
+			if snapshot.assetState == paletteAssetsUnavailable {
 				description = "Asset search is unavailable in this native window."
 			}
 		} else if data.ShortcutsOnly {
@@ -183,12 +226,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			if !data.AssetSearchUnavailable {
 				placeholder = "Commands · > commands · @ assets"
 			}
-			if assetMode {
+			if snapshot.assetMode {
 				label = "Search repository assets"
-				if !data.AssetSearchUnavailable {
-					placeholder = "Search assets by name, tag, or path"
-				} else {
+				if snapshot.assetState == paletteAssetsUnavailable {
 					placeholder = "Asset search unavailable"
+				} else {
+					placeholder = "Search assets by name, tag, or path"
 				}
 			} else if data.ShortcutsOnly {
 				label, placeholder = "Search keyboard shortcuts", "Search shortcuts"
@@ -206,75 +249,85 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				state.optionsOpened = true
 			}
 			state.inputFocused = inputFocused
+
+			if snapshot.queryTooLong {
+				paletteStatus(c, "Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.", theme)
+			} else if snapshot.assetMode {
+				switch snapshot.assetState {
+				case paletteAssetsUnavailable:
+					paletteStatus(c, "Asset search is unavailable in this native window.", theme)
+				case paletteAssetsInvalidIdentity:
+					paletteStatus(c, "Asset search results have an invalid or oversized request identity.", theme)
+				case paletteAssetsInvalidQuery:
+					paletteStatus(c, "Asset search results have an oversized provider query.", theme)
+				case paletteAssetsLoading, paletteAssetsStale:
+					paletteStatus(c, "Loading assets…", theme)
+				}
+			}
+			if snapshot.report.CoverageIncomplete {
+				paletteStatus(c, paletteCoverageNotice, theme)
+			}
+			if snapshot.report.DetailsTruncated {
+				paletteStatus(c, paletteDetailsNotice, theme)
+			}
+			if snapshot.noMatchText != "" {
+				paletteStatus(c, snapshot.noMatchText, theme)
+			}
+
 			combobox.Popup(func(list ui.Element) {
 				list.Width(max(float32(0), panelWidth-32)).Padding(0).Background(theme.Surface).Border(1, theme.Border)
 				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(4).Gap(2).
 					Label("Palette result viewport").Children(func() {
-					if partialResults {
-						ui.Text(c, palettePartialResultsNotice).Role(ui.RoleStatus).Padding(8, 10).TextColor(theme.TextMuted)
-					}
 					switch {
-					case queryTooLong:
-						ui.Text(c, "Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
-					case assetMode && data.AssetSearchUnavailable:
-						ui.Text(c, "Asset search is unavailable in this native window.").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
-					case assetMode && (!assetResultsCurrent || data.AssetsLoading):
-						ui.Text(c, "Loading assets…").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
-					case assetMode && data.AssetsError != "" && assetResultsCurrent:
-						ui.Text(c, "Asset search failed").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
-					case !assetMode && data.Error != "":
-						ui.Text(c, "Command search failed").Role(ui.RoleStatus).Padding(10).TextColor(theme.TextMuted)
-					case assetMode && len(assetResults) == 0:
-						ui.Text(c, "No matching assets").Padding(10).TextColor(theme.TextMuted)
-					case !assetMode && len(commandResults) == 0:
-						ui.Text(c, "No matching commands").Padding(10).TextColor(theme.TextMuted)
-					case assetMode:
-						for _, result := range assetResults {
+					case snapshot.queryTooLong, snapshot.commandError != "", snapshot.assetError != "":
+					case snapshot.assetMode && snapshot.assetState != paletteAssetsReady:
+					case snapshot.assetMode:
+						for _, result := range snapshot.assets {
 							result := result
-							item := combobox.Item(assetOptionID(result.ID)).FillWidth().Padding(9, 10).
-								Label(paletteDisplayText(paletteDisplayText(result.FileName) + ", " + paletteDisplayText(result.FilePath)))
+							item := combobox.Item(assetOptionID(result.id)).FillWidth().Padding(9, 10).Label(result.label)
 							if item.Highlighted() {
 								item.Background(theme.Selection)
 							}
 							item.Children(func() {
 								ui.Column(c).FillWidth().MinWidth(0).Gap(3).Children(func() {
-									ui.Text(c, paletteDisplayText(result.FileName)).FontSize(13).FontWeight(600).TextColor(theme.Text)
-									ui.Text(c, paletteDisplayText(result.FilePath)).FontSize(11).TextColor(theme.TextMuted)
-									if len(result.Tags) > 0 {
-										tags, _ := boundedPaletteTags(result.Tags)
-										ui.Text(c, tags).FontSize(10).TextColor(theme.TextMuted)
+									ui.Text(c, result.name).FontSize(13).FontWeight(600).TextColor(theme.Text)
+									ui.Text(c, result.path).FontSize(11).TextColor(theme.TextMuted)
+									if result.tags != "" {
+										ui.Text(c, result.tags).FontSize(10).TextColor(theme.TextMuted)
 									}
 								})
 							})
 						}
-					case data.ShortcutsOnly:
-						for _, group := range shortcutGroups {
-							ui.Text(c, group.Category).Role(ui.RoleHeading).Level(3).
-								Padding(8, 10, 4, 10).FontSize(10).FontWeight(650).TextColor(theme.TextMuted)
-							for _, result := range group.Results {
-								renderCommandOption(c, combobox, result)
-							}
-						}
 					default:
-						for _, result := range commandResults {
+						for _, result := range snapshot.commands {
 							renderCommandOption(c, combobox, result)
 						}
 					}
 				})
 			})
-			if assetMode && assetResultsCurrent && !data.AssetsLoading && data.AssetsError != "" {
-				ui.Text(c, paletteDisplayText(data.AssetsError)).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
-				if actions.RetryAssets != nil && ui.Button(c, "Retry assets").Clicked() {
-					state.restoreFocus = true
-					actions.RetryAssets()
+
+			if snapshot.commandError != "" {
+				ui.Text(c, snapshot.commandError).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
+				if snapshot.report.DiagnosticTruncated {
+					paletteStatus(c, paletteDiagnosticNotice, theme)
 				}
-			} else if !assetMode && data.Error != "" {
-				ui.Text(c, paletteDisplayText(data.Error)).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
 				if actions.Retry != nil && ui.Button(c, "Retry commands").Clicked() {
 					state.restoreFocus = true
 					actions.Retry()
 				}
+			} else if snapshot.assetError != "" {
+				ui.Text(c, snapshot.assetError).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
+				if snapshot.report.DiagnosticTruncated {
+					paletteStatus(c, paletteDiagnosticNotice, theme)
+				}
+				if actions.RetryAssets != nil && ui.Button(c, "Retry assets").Clicked() {
+					state.restoreFocus = true
+					actions.RetryAssets()
+				}
+			} else if snapshot.report.DiagnosticTruncated {
+				paletteStatus(c, paletteDiagnosticNotice, theme)
 			}
+
 			chosenID, hasChosen = combobox.Chosen()
 			dismissOnEscape = wasFocused && inputFocused && !combobox.Open() && !hasChosen
 			ui.Spacer(c).Grow(1)
@@ -286,7 +339,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			})
 		})
 	})
-	modal.Label(titleForPalette(assetMode, data.ShortcutsOnly))
+	modal.Label(titleForPalette(snapshot.assetMode, data.ShortcutsOnly))
 	if modal.Dismissed() {
 		state.Query = ""
 		state.optionsOpened = false
@@ -298,22 +351,19 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	if dismissOnEscape {
 		dismissCommandPalette(state, actions)
 	}
-	if !hasChosen {
+	if !hasChosen || snapshot.queryTooLong || snapshot.commandError != "" {
 		return
 	}
-	if queryTooLong {
-		return
-	}
-	if assetMode {
-		if queryTooLong || data.AssetSearchUnavailable || !assetResultsCurrent || data.AssetsLoading || data.AssetsError != "" {
+	if snapshot.assetMode {
+		if snapshot.assetState != paletteAssetsReady {
 			return
 		}
 		id := strings.TrimPrefix(chosenID, "asset:")
-		for _, asset := range assetResults {
-			if asset.ID == id {
+		for _, asset := range snapshot.assets {
+			if asset.id == id {
 				dismissCommandPalette(state, actions)
 				if actions.ChooseAsset != nil {
-					actions.ChooseAsset(asset)
+					actions.ChooseAsset(data.Assets[asset.index])
 				}
 				return
 			}
@@ -321,15 +371,19 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		return
 	}
 	id := strings.TrimPrefix(chosenID, "command:")
-	for _, action := range commandResults {
-		if action.ID == id && action.Enabled {
+	for _, action := range snapshot.commands {
+		if action.id == id && action.enabled {
 			dismissCommandPalette(state, actions)
 			if actions.Run != nil {
-				actions.Run(action.CommandAction)
+				actions.Run(data.Actions[action.actionIndex])
 			}
 			return
 		}
 	}
+}
+
+func paletteStatus(c *ui.Context, text string, theme *ui.Theme) {
+	ui.Text(c, text).Role(ui.RoleStatus).Padding(4, 0).TextColor(theme.TextMuted)
 }
 
 func titleForPalette(assetMode, shortcutsOnly bool) string {

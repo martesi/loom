@@ -64,21 +64,23 @@ func TestCommandPaletteSearchNormalizationAndRanking(t *testing.T) {
 		{ID: "spaced", Label: "O p e n", Enabled: true},
 		{ID: "accent", Label: "Café upload", Enabled: true},
 	}
-	results, partial := paletteResultsWithBudget(fixture, nil, "open", false)
-	if partial {
+	var report paletteRenderReport
+	results := paletteResultsWithBudget(fixture, nil, "open", false, &report)
+	if report.CoverageIncomplete {
 		t.Fatal("ordinary search data was reported as partial")
 	}
-	if len(results) != 2 || results[0].ID != "prefix" || results[1].ID != "spaced" {
+	if len(results) != 2 || results[0].id != "prefix" || results[1].id != "spaced" {
 		t.Fatalf("Wails-compatible prefix ranking = %#v", results)
 	}
 	if got, want := normalizePaletteText("Café"), "cafe"; got != want {
 		t.Fatalf("diacritic normalization = %q, want %q", got, want)
 	}
-	results, partial = paletteResultsWithBudget(fixture, nil, "cafe", false)
-	if partial {
+	report = paletteRenderReport{}
+	results = paletteResultsWithBudget(fixture, nil, "cafe", false, &report)
+	if report.CoverageIncomplete {
 		t.Fatal("ordinary diacritic search was reported as partial")
 	}
-	if len(results) != 1 || results[0].ID != "accent" {
+	if len(results) != 1 || results[0].id != "accent" {
 		t.Fatalf("diacritic-insensitive results = %#v", results)
 	}
 	for _, test := range []struct {
