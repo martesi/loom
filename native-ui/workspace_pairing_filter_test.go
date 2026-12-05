@@ -184,6 +184,15 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
+	// Click outside the popup in the detail pane, without unmounting Assets.
+	tester.ClickAt(800, 500)
+	tester.Frame()
+	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != assetsPage {
+		t.Fatalf("outside click did not dismiss the popup while Assets stayed mounted: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
+	}
+	if err := tester.Click("Asset pairing"); err != nil {
+		t.Fatal(err)
+	}
 	canvas, ok := tester.Access("Canvas")
 	if !ok {
 		t.Fatal("Canvas page control is missing")
