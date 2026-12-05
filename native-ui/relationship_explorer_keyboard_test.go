@@ -13,7 +13,7 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click(fmt.Sprintf("root.png · %d", rootID)); err != nil {
+	if err := tester.Click(assetListItemLabel(rootID, "root.png")); err != nil {
 		t.Fatalf("select placed root on Canvas: %v; texts=%q", err, tester.Texts())
 	}
 	if err := tester.Click("Assets"); err != nil {

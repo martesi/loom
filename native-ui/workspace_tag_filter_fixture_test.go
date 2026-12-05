@@ -280,11 +280,6 @@ func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ..
 		}
 		want[id] = true
 	}
-	assetList, listFound := tester.AccessByRole(ui.RoleRegion, "Asset list")
-	if !listFound || !validTagFilterTestRect(assetList.Bounds) ||
-		!rectContainedBy(assetList.Bounds, ui.Rect{W: workspaceTagFilterTestWidth, H: workspaceTagFilterTestHeight}) {
-		t.Fatalf("asset-list semantic owner is missing or has invalid bounds: owner=%#v found=%v", assetList, listFound)
-	}
 	knownIDs := make(map[int64]bool, len(desktop.workspace.Assets))
 	for _, row := range desktop.workspace.Assets {
 		knownIDs[row.ID] = true
@@ -297,21 +292,138 @@ func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ..
 	if !tester.HasText(fmt.Sprintf("%d shown of 4 active", len(want))) {
 		t.Fatalf("tag filter count incorrect: %q", tester.Texts())
 	}
-	access := tester.AccessAll()
-	for _, row := range desktop.workspace.Assets {
-		label := fmt.Sprintf("%s · %d", row.FileName, row.ID)
-		assetRowCount := 0
-		for _, node := range access {
-			if node.Role == ui.RoleButton && node.Name == label && node.Bounds.W > 0 && node.Bounds.H > 0 &&
-				node.Bounds.X >= assetList.Bounds.X && node.Bounds.X+node.Bounds.W <= assetList.Bounds.X+assetList.Bounds.W {
-				assetRowCount++
-			}
+	actual, err := collectAssetListItemIDs(tester.AccessAll(), knownIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compareAssetListItemIDs(actual, want); err != nil {
+		t.Fatalf("asset-list IDs=%v want=%v: %v", actual, wantIDs, err)
+	}
+	expectedOrder := make([]int64, 0, len(want))
+	for position := 0; position < len(desktop.workspace.Assets); position++ {
+		i := position
+		if len(desktop.assetOrder) == len(desktop.workspace.Assets) {
+			i = desktop.assetOrder[position]
 		}
-		if want[row.ID] && assetRowCount != 1 {
-			t.Fatalf("matching asset-list button %q is hidden: %q", label, tester.Texts())
-		}
-		if !want[row.ID] && assetRowCount != 0 {
-			t.Fatalf("non-matching asset-list button %q remains in the Asset list region: count=%d texts=%q", label, assetRowCount, tester.Texts())
+		row := desktop.workspace.Assets[i]
+		if desktop.pairingFilter.matches(row) && desktop.availabilityFilter.matches(row) &&
+			desktop.tagFilterCatalog.matches(row, desktop.tagFilterKey) {
+			expectedOrder = append(expectedOrder, row.ID)
 		}
 	}
+	if len(expectedOrder) != len(actual) {
+		t.Fatalf("filtered workspace row count = %d, accessibility row count = %d", len(expectedOrder), len(actual))
+	}
+	for i := range actual {
+		if actual[i] != expectedOrder[i] {
+			t.Fatalf("asset-list accessibility order = %v, want filtered workspace order %v", actual, expectedOrder)
+		}
+	}
+}
+
+func collectAssetListItemIDs(access []ui.AccessInfo, knownIDs map[int64]bool) ([]int64, error) {
+	actual := make([]int64, 0)
+	seen := make(map[int64]bool)
+	for _, node := range access {
+		if node.Role != ui.RoleButton || !strings.HasPrefix(node.Name, assetListItemLabelPrefix) {
+			continue
+		}
+		id, ok := parseAssetListItemID(node.Name)
+		if !ok {
+			return nil, fmt.Errorf("malformed asset-list item accessible name %q", node.Name)
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("duplicate asset-list item ID %d in accessibility tree", id)
+		}
+		if !knownIDs[id] {
+			return nil, fmt.Errorf("asset-list item has unknown asset ID %d", id)
+		}
+		seen[id] = true
+		actual = append(actual, id)
+	}
+	return actual, nil
+}
+
+func containsAssetID(ids []int64, want int64) bool {
+	for _, id := range ids {
+		if id == want {
+			return true
+		}
+	}
+	return false
+}
+
+func compareAssetListItemIDs(actual []int64, want map[int64]bool) error {
+	if len(actual) != len(want) {
+		return fmt.Errorf("row count %d, want %d", len(actual), len(want))
+	}
+	seen := make(map[int64]bool, len(actual))
+	for _, id := range actual {
+		if seen[id] {
+			return fmt.Errorf("duplicate asset ID %d", id)
+		}
+		seen[id] = true
+		if !want[id] {
+			return fmt.Errorf("unexpected asset ID %d", id)
+		}
+	}
+	for id := range want {
+		if !seen[id] {
+			return fmt.Errorf("missing asset ID %d", id)
+		}
+	}
+	return nil
+}
+
+func TestCollectAssetListItemIDsEnforcesExplicitOwnershipLabels(t *testing.T) {
+	known := map[int64]bool{1: true, 2: true}
+	button := func(name string) ui.AccessInfo { return ui.AccessInfo{Role: ui.RoleButton, Name: name} }
+	tests := []struct {
+		name string
+		rows []ui.AccessInfo
+		want []int64
+		bad  bool
+	}{
+		{name: "unrelated relationship button with same filename", rows: []ui.AccessInfo{button("portrait.png · 1")}, want: []int64{}},
+		{name: "valid canonical IDs", rows: []ui.AccessInfo{button(assetListItemLabel(1, "portrait.png")), button(assetListItemLabel(2, "portrait.png"))}, want: []int64{1, 2}},
+		{name: "malformed label", rows: []ui.AccessInfo{button("Asset list item 1 portrait.png")}, bad: true},
+		{name: "zero ID", rows: []ui.AccessInfo{button("Asset list item 0: portrait.png")}, bad: true},
+		{name: "negative ID", rows: []ui.AccessInfo{button("Asset list item -1: portrait.png")}, bad: true},
+		{name: "noncanonical ID", rows: []ui.AccessInfo{button("Asset list item 01: portrait.png")}, bad: true},
+		{name: "overflow ID", rows: []ui.AccessInfo{button("Asset list item 9223372036854775808: portrait.png")}, bad: true},
+		{name: "missing filename", rows: []ui.AccessInfo{button("Asset list item 1: ")}, bad: true},
+		{name: "duplicate ID", rows: []ui.AccessInfo{button(assetListItemLabel(1, "first.png")), button(assetListItemLabel(1, "second.png"))}, bad: true},
+		{name: "unknown ID", rows: []ui.AccessInfo{button(assetListItemLabel(3, "unknown.png"))}, bad: true},
+		{name: "non-button reserved label", rows: []ui.AccessInfo{{Role: ui.RoleText, Name: assetListItemLabel(3, "text.png")}}, want: []int64{}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := collectAssetListItemIDs(test.rows, known)
+			if (err != nil) != test.bad {
+				t.Fatalf("collect returned IDs=%v err=%v, bad=%v", got, err, test.bad)
+			}
+			if err == nil && !equalAssetIDs(got, test.want) {
+				t.Fatalf("collected IDs=%v, want %v", got, test.want)
+			}
+		})
+	}
+	got, err := collectAssetListItemIDs([]ui.AccessInfo{button(assetListItemLabel(1, "one.png"))}, known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compareAssetListItemIDs(got, map[int64]bool{1: true, 2: true}); err == nil || !strings.Contains(err.Error(), "missing asset ID 2") {
+		t.Fatalf("missing expected asset row was not rejected: IDs=%v err=%v", got, err)
+	}
+}
+
+func equalAssetIDs(a, b []int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

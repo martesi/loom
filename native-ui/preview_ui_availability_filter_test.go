@@ -142,7 +142,7 @@ func TestCanvasSelectionAvailabilityFilteredOnAssetsEntryCancelsLateRealPreview(
 		}
 		return result, err
 	}
-	assetLabel := fmt.Sprintf("%s · %d", pairedRow.FileName, pairedRow.ID)
+	assetLabel := assetListItemLabel(pairedRow.ID, pairedRow.FileName)
 	if err := tester.Click(assetLabel); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestCanvasSelectionAvailabilityFilteredOnAssetsEntryCancelsLateRealPreview(
 	case <-time.After(2 * time.Second):
 		t.Fatal("availability filtering did not cancel its active preview request")
 	}
-	pairedLabel := fmt.Sprintf("%s · %d", pairedRow.FileName, pairedRow.ID)
+	pairedLabel := assetListItemLabel(pairedRow.ID, pairedRow.FileName)
 	if err := tester.Click(pairedLabel); err != nil {
 		t.Fatalf("select non-missing row on Canvas: %v; text=%q", err, tester.Texts())
 	}

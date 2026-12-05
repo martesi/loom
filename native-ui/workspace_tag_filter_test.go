@@ -190,7 +190,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 			return lookup(ctx, session, request)
 		}
 	}
-	if err := tester.Click(fmt.Sprintf("tie-a.png · %d", images["tie-a.png"].ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")); err != nil {
 		t.Fatalf("select a tagged asset: %v", err)
 	}
 	if runtime.GOOS == "linux" {

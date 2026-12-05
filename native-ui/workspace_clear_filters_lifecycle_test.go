@@ -205,7 +205,7 @@ func prepareClearLifecycleSelection(
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	asset := images["tie-a.png"]
-	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
 		t.Fatal(err)
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)

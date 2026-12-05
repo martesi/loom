@@ -177,7 +177,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	}
 	assertAssetNamesInOrder(t, tester, "oldest.png", tieFirst, tieSecond, "newest.png", "undated.png")
 	selected := images["tie-a.png"]
-	if err := tester.Click(fmt.Sprintf("tie-a.png · %d", selected.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(selected.ID, "tie-a.png")); err != nil {
 		t.Fatalf("select asset before repeated sort: %v", err)
 	}
 	if runtime.GOOS == "linux" {

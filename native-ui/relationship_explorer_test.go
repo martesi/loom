@@ -152,7 +152,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		t.Fatalf("large-window Canvas scroll owner is outside the physical window: owner=%#v found=%v window=%#v",
 			canvasRegion, canvasRegionFound, ui.Rect{W: 1400, H: 900})
 	}
-	clickVisibleWorkspaceTarget(t, tester, fmt.Sprintf("placed.png · %d", placedID), windowBounds)
+	clickVisibleWorkspaceTarget(t, tester, assetListItemLabel(placedID, "placed.png"), windowBounds)
 	if !tester.HasText("Sources") || !tester.HasText("Derived") || !tester.HasText(fmt.Sprintf("archived.png · %d · archived", archivedID)) {
 		t.Fatalf("Canvas relationship directions or archived endpoint missing: %q", tester.Texts())
 	}
@@ -368,7 +368,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	clickVisibleWorkspaceTarget(t, tester, fmt.Sprintf("placed.png · %d", placedID), windowBounds)
+	clickVisibleWorkspaceTarget(t, tester, assetListItemLabel(placedID, "placed.png"), windowBounds)
 	clickRelationshipActionInScrollRegion(t, tester, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
 		"Canvas relationships", &desktop.canvasRelScroll, &desktop.assetDetailsScroll, window)
 	if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey == 0 ||
@@ -377,7 +377,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
 	}
 	desktop.filterNotice = "synthetic navigation notice before same-asset selection"
-	clickVisibleWorkspaceTarget(t, tester, fmt.Sprintf("derived.png · %d", derivedID), windowBounds)
+	clickVisibleWorkspaceTarget(t, tester, assetListItemLabel(derivedID, "derived.png"), windowBounds)
 	if desktop.filterNotice != "" {
 		t.Fatalf("ordinary selection did not reset the navigation notice: %q", desktop.filterNotice)
 	}
@@ -390,7 +390,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if desktop.pairingFilter != pairingUnpaired {
 		t.Fatalf("unpaired filter was not applied before selecting the fixture's unpaired asset: pairing=%v", desktop.pairingFilter)
 	}
-	clickVisibleWorkspaceTarget(t, tester, fmt.Sprintf("empty.png · %d", emptyID), windowBounds)
+	clickVisibleWorkspaceTarget(t, tester, assetListItemLabel(emptyID, "empty.png"), windowBounds)
 	if desktop.selectedID != emptyID {
 		t.Fatalf("unpaired asset selection = %d, want %d", desktop.selectedID, emptyID)
 	}

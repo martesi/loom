@@ -75,7 +75,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	}
 
 	tieA := images["tie-a.png"]
-	tieALabel := fmt.Sprintf("%s · %d", filepath.Base(tieA.FilePath), tieA.ID)
+	tieALabel := assetListItemLabel(tieA.ID, filepath.Base(tieA.FilePath))
 	if err := tester.Click(tieALabel); err != nil {
 		t.Fatalf("select asset with seeded cached preview: %v", err)
 	}

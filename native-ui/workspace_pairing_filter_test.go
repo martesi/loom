@@ -85,13 +85,13 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 		t.Fatalf("paired state/count = %v", desktop.pairingFilter)
 	}
 	for _, row := range desktop.workspace.Assets[:2] {
-		label := fmt.Sprintf("%s · %d", row.FileName, row.ID)
-		if !tester.HasText(label) {
+		label := assetListItemLabel(row.ID, row.FileName)
+		if _, found := tester.AccessByRole(ui.RoleButton, label); !found {
 			t.Fatalf("paired row %q is not visible", label)
 		}
 	}
 	third := desktop.workspace.Assets[2]
-	if tester.HasText(fmt.Sprintf("%s · %d", third.FileName, third.ID)) {
+	if _, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(third.ID, third.FileName)); found {
 		t.Fatal("unpaired row remains visible in Paired filter")
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
@@ -100,7 +100,7 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	tester.Key(0, ui.KeyEnd)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("1 shown of 3 active") || !tester.HasText(fmt.Sprintf("%s · %d", third.FileName, third.ID)) {
+	if _, rowFound := tester.AccessByRole(ui.RoleButton, assetListItemLabel(third.ID, third.FileName)); desktop.pairingFilter != pairingUnpaired || !tester.HasText("1 shown of 3 active") || !rowFound {
 		t.Fatalf("unpaired state/count/row incorrect; filter=%v", desktop.pairingFilter)
 	}
 

@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -66,6 +68,25 @@ func isWindowsDriveLetter(b byte) bool {
 	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
 }
 
+const assetListItemLabelPrefix = "Asset list item "
+
+func parseAssetListItemID(label string) (int64, bool) {
+	if !strings.HasPrefix(label, assetListItemLabelPrefix) {
+		return 0, false
+	}
+	rest := strings.TrimPrefix(label, assetListItemLabelPrefix)
+	separator := strings.Index(rest, ": ")
+	if separator <= 0 || separator+2 >= len(rest) {
+		return 0, false
+	}
+	idText := rest[:separator]
+	id, err := strconv.ParseInt(idText, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != idText {
+		return 0, false
+	}
+	return id, true
+}
+
 func TestReadOnlySQLiteFileURIEncodesPlatformPaths(t *testing.T) {
 	tests := []struct {
 		name string
@@ -103,7 +124,11 @@ func TestReadOnlySQLiteFileURIEncodesPlatformPaths(t *testing.T) {
 }
 
 func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "repo #100%", ".loom", "db.sqlite")
+	dirName := "repo #100%"
+	if runtime.GOOS != "windows" {
+		dirName += " ? literal\\backslash"
+	}
+	path := filepath.Join(t.TempDir(), dirName, ".loom", "db.sqlite")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +141,16 @@ func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *tes
 	if _, err := writer.Exec(`CREATE TABLE observer_check (value TEXT NOT NULL)`); err != nil {
 		t.Fatalf("create existing observer database: %v", err)
 	}
+	if _, err := writer.Exec(`INSERT INTO observer_check(value) VALUES ('existing sentinel')`); err != nil {
+		t.Fatalf("write existing database sentinel: %v", err)
+	}
 
 	observer := openReadOnlyDataVersion(t, path)
 	baseline := observer.dataVersion(t)
+	var sentinel string
+	if err := observer.conn.QueryRowContext(context.Background(), `SELECT value FROM observer_check`).Scan(&sentinel); err != nil || sentinel != "existing sentinel" {
+		t.Fatalf("read-only observer could not read existing database sentinel: value=%q err=%v", sentinel, err)
+	}
 	if _, err := observer.conn.ExecContext(context.Background(), `INSERT INTO observer_check(value) VALUES ('observer write')`); err == nil {
 		t.Fatal("read-only observer accepted a write")
 	}
@@ -131,6 +163,22 @@ func TestReadOnlyDataVersionUsesExistingDatabaseAndObservesExternalCommit(t *tes
 	var rows int
 	if err := writer.QueryRow(`SELECT count(*) FROM observer_check`).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("observer write changed the database: rows=%d err=%v, want only the writer's committed row", rows, err)
+	}
+}
+
+func TestReadOnlySQLiteObserverDoesNotCreateMissingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing #?%", ".loom", "db.sqlite")
+	db, err := sql.Open("sqlite", readOnlySQLiteFileURI(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version int64
+	if err := db.QueryRow(`PRAGMA data_version`).Scan(&version); err == nil {
+		t.Fatal("read-only observer opened a missing database")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("read-only observer created a missing database: stat err=%v", err)
 	}
 }
 

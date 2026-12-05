@@ -95,6 +95,10 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 	}
 }
 
+func assetListItemLabel(id int64, fileName string) string {
+	return fmt.Sprintf("Asset list item %d: %s", id, fileName)
+}
+
 type WorkspaceData struct {
 	Repository repoapp.Repository
 	Assets     []service.LibraryRow
@@ -316,7 +320,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					if asset.ID == selectedID {
 						selected = &data.Assets[i]
 					}
-					label := fmt.Sprintf("%s · %d", asset.FileName, asset.ID)
+					label := assetListItemLabel(asset.ID, asset.FileName)
 					row := ui.ButtonBase(c).FillWidth().MinWidth(0).Padding(10).Label(label).Children(func() {
 						ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
 							ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)

@@ -31,7 +31,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 		outcome := outcomes[min(index, len(outcomes)-1)]
 		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: outcome}, errors.New("synthetic preview diagnostic")
 	}
-	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
 		t.Fatal(err)
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewBusy)
@@ -75,7 +75,7 @@ func TestDesktopPreviewUnsupportedDoesNotOpenSession(t *testing.T) {
 		opened.Add(1)
 		return nil, errors.New("unexpected session open")
 	}
-	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
 		t.Fatal(err)
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
@@ -258,7 +258,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed, CleanupFailed: true}, closeCleanupErr
 		}
 	}
-	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(asset.FilePath), asset.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))); err != nil {
 		t.Fatal(err)
 	}
 	if got := awaitPreviewCall(t, started); got != 1 {
@@ -288,7 +288,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 		t.Fatalf("second workspace not loaded: %#v", desktop.workspace)
 	}
 	secondAsset := desktop.workspace.Assets[0]
-	if err := tester.Click(fmt.Sprintf("%s · %d", secondAsset.FileName, secondAsset.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(secondAsset.ID, secondAsset.FileName)); err != nil {
 		t.Fatal(err)
 	}
 	releaseOld()

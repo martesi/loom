@@ -68,7 +68,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	}
 
 	tieA := images["tie-a.png"]
-	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(tieA.FilePath), tieA.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(tieA.ID, filepath.Base(tieA.FilePath))); err != nil {
 		t.Fatal(err)
 	}
 	var cachedResult service.PreviewResult
@@ -109,7 +109,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	// publish over the next valid selection.
 	releaseFirstLookup()
 	newest := images["newest.png"]
-	if err := tester.Click(fmt.Sprintf("%s · %d", filepath.Base(newest.FilePath), newest.ID)); err != nil {
+	if err := tester.Click(assetListItemLabel(newest.ID, filepath.Base(newest.FilePath))); err != nil {
 		t.Fatalf("select the matching row after filtering: %v; text=%q", err, tester.Texts())
 	}
 	identity, _, requested, closed := desktop.preview.current()
