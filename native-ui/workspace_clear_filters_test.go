@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"

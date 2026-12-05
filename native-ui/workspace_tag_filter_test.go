@@ -3,7 +3,6 @@ package nativeui
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"

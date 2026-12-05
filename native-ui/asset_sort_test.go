@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"

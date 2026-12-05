@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	"os"

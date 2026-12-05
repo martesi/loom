@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"bytes"
-	"fmt"
 	"image"
 	"image/draw"
 	"math"
