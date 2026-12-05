@@ -250,12 +250,29 @@ func seedChronologicalAssets(t *testing.T) (string, map[string]store.Image) {
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for index, name := range []string{"oldest.png", "tie-a.png", "tie-b.png", "newest.png"} {
-		writePNG(t, filepath.Join(path, name), color.RGBA{R: uint8(40 + index*30), G: 90, B: 170, A: 255})
+	fixtures := []struct {
+		name      string
+		id        int64
+		createdAt string
+		color     color.RGBA
+	}{
+		{name: "newest.png", id: 1, createdAt: "2022-01-01T00:00:00.000Z", color: color.RGBA{R: 40, G: 90, B: 170, A: 255}},
+		{name: "oldest.png", id: 2, createdAt: "2020-01-01T00:00:00.000Z", color: color.RGBA{R: 70, G: 90, B: 170, A: 255}},
+		{name: "tie-a.png", id: 3, createdAt: "2021-01-01T00:00:00.000Z", color: color.RGBA{R: 100, G: 90, B: 170, A: 255}},
+		{name: "tie-b.png", id: 4, createdAt: "2021-01-01T00:00:00.000Z", color: color.RGBA{R: 130, G: 90, B: 170, A: 255}},
+	}
+	for _, fixture := range fixtures {
+		writePNG(t, filepath.Join(path, fixture.name), fixture.color)
 	}
 	repo, err := store.Bootstrap(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, fixture := range fixtures {
+		if _, err := repo.DB.Exec(`INSERT INTO images(id, file_path, created_at) VALUES (?, ?, ?)`, fixture.id, filepath.Join(path, fixture.name), fixture.createdAt); err != nil {
+			_ = repo.Close()
+			t.Fatal(err)
+		}
 	}
 	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
 		_ = repo.Close()
@@ -267,19 +284,8 @@ func seedChronologicalAssets(t *testing.T) (string, map[string]store.Image) {
 		t.Fatal(err)
 	}
 	byName := make(map[string]store.Image, len(stored))
-	timestamps := map[string]string{
-		"oldest.png": "2020-01-01T00:00:00.000Z",
-		"tie-a.png":  "2021-01-01T00:00:00.000Z",
-		"tie-b.png":  "2021-01-01T00:00:00.000Z",
-		"newest.png": "2022-01-01T00:00:00.000Z",
-	}
 	for _, item := range stored {
-		name := filepath.Base(item.FilePath)
-		byName[name] = item
-		if _, err := repo.DB.Exec(`UPDATE images SET created_at = ? WHERE id = ?`, timestamps[name], item.ID); err != nil {
-			_ = repo.Close()
-			t.Fatal(err)
-		}
+		byName[filepath.Base(item.FilePath)] = item
 	}
 	if _, err := repo.DB.Exec(`INSERT INTO relationships(source_image_id, derived_image_id) VALUES (?, ?)`, byName["oldest.png"].ID, byName["tie-a.png"].ID); err != nil {
 		_ = repo.Close()
