@@ -294,14 +294,14 @@ func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 	tester.Frame()
 	zoom, zoomOK := tester.AccessByRole(ui.RoleListItem, "Zoom in")
 	selectAll, selectOK := tester.AccessByRole(ui.RoleListItem, "Select all")
-	if !zoomOK || !zoom.Checked || !selectOK || selectAll.Checked {
+	if !zoomOK || !zoom.Selected || !selectOK || selectAll.Selected {
 		t.Fatalf("second Down did not cross into the Canvas group: zoom=%#v select=%#v", zoom, selectAll)
 	}
 	tester.Key(0, ui.KeyUp)
 	tester.Frame()
 	zoom, zoomOK = tester.AccessByRole(ui.RoleListItem, "Zoom in")
 	selectAll, selectOK = tester.AccessByRole(ui.RoleListItem, "Select all")
-	if !selectOK || !selectAll.Checked || !zoomOK || zoom.Checked {
+	if !selectOK || !selectAll.Selected || !zoomOK || zoom.Selected {
 		t.Fatalf("Up did not return across the group heading: zoom=%#v select=%#v", zoom, selectAll)
 	}
 	tester.Key(0, ui.KeyEnter)
@@ -310,23 +310,73 @@ func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 	}
 }
 
-func TestCommandPaletteInitialEnterPinsMyGoComboboxParityGap(t *testing.T) {
-	// Wails starts activeIndex at zero. MyGo ComboboxBase.SetOpen starts at
-	// highlight -1, and exposes no API to select the first item programmatically.
+func TestCommandPaletteInitialEnterRunsFirstEnabledResult(t *testing.T) {
+	// Wails starts activeIndex at zero. MyGo starts unhighlighted, so Enter
+	// must use the first ready result only when no actual option is highlighted.
 	state := &CommandPaletteState{Open: true}
 	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
 			Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
 		}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
-		}, 900, 700)
+	}, 900, 700)
 	if !tester.HasText("Open Canvas") || !tester.Focused("Search commands") {
 		t.Fatal("initial palette did not show the first result with search focused")
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
+	if ran != "open-canvas" || state.Open {
+		t.Fatalf("initial Enter ran=%q open=%t, want first result and closed palette", ran, state.Open)
+	}
+}
+
+func TestCommandPaletteComposingEnterDoesNotRunFirstResult(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	var ran string
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{
+			Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
+		}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
+	}, 900, 700)
+	tester.Compose("開", 1)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
 	if ran != "" || !state.Open {
-		t.Fatalf("unhighlighted initial Enter ran=%q open=%t, want no run and an open palette", ran, state.Open)
+		t.Fatalf("composing Enter ran=%q open=%t; composition must remain in the editor", ran, state.Open)
+	}
+}
+
+func TestCommandPaletteInitialEnterDoesNotRunDisabledFirstResult(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	var ran string
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{Actions: []CommandAction{
+			{ID: "disabled", Label: "A disabled", Enabled: false},
+			{ID: "enabled", Label: "B enabled", Enabled: true},
+		}}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
+	}, 900, 700)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if ran != "" || !state.Open {
+		t.Fatalf("initial Enter ran=%q open=%t; disabled first result must not activate", ran, state.Open)
+	}
+}
+
+func TestCommandPaletteEnterOnHighlightedDisabledResultDoesNotFallback(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	var ran string
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{Actions: []CommandAction{
+			{ID: "disabled", Label: "A disabled", Enabled: false},
+			{ID: "enabled", Label: "B enabled", Enabled: true},
+		}}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
+	}, 900, 700)
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if ran != "" || !state.Open {
+		t.Fatalf("disabled highlighted Enter fell back to %q or closed palette=%t", ran, !state.Open)
 	}
 }
 

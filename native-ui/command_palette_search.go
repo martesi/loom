@@ -87,10 +87,11 @@ type paletteSnapshot struct {
 	report              paletteRenderReport
 }
 
-func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult) {
+func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult, highlighted *bool) {
 	theme := c.Theme()
 	item := combobox.Item(commandOptionID(result.id)).FillWidth().Padding(9, 10).Label(result.display.Label)
 	if item.Highlighted() {
+		*highlighted = true
 		item.Background(theme.Selection)
 	}
 	item.Disabled(!result.enabled).Children(func() {

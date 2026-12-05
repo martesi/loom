@@ -200,6 +200,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	var chosenID string
 	var hasChosen bool
 	var dismissOnEscape bool
+	var inputSubmitted, inputComposing, optionHighlighted bool
 	modal := ui.Modal(c, &state.Open, func() {
 		theme := c.Theme()
 		windowWidth, windowHeight := c.Size()
@@ -247,6 +248,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				state.restoreFocus = false
 			}
 			inputFocused := combobox.Input.Focused()
+			inputSubmitted = combobox.Input.Submitted()
+			inputComposing = combobox.Input.Composing()
 			wasFocused := state.inputFocused
 			if !state.optionsOpened || (inputFocused && !wasFocused) {
 				combobox.SetOpen(true)
@@ -293,6 +296,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 							result := result
 							item := combobox.Item(assetOptionID(result.id)).FillWidth().Padding(9, 10).Label(result.label)
 							if item.Highlighted() {
+								optionHighlighted = true
 								item.Background(theme.Selection)
 							}
 							item.Children(func() {
@@ -310,12 +314,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 							ui.Text(c, group.Category).Role(ui.RoleHeading).Level(3).
 								Padding(8, 10, 4, 10).FontSize(10).FontWeight(650).TextColor(theme.TextMuted)
 							for _, result := range group.Results {
-								renderCommandOption(c, combobox, result)
+								renderCommandOption(c, combobox, result, &optionHighlighted)
 							}
 						}
 					default:
 						for _, result := range snapshot.commands {
-							renderCommandOption(c, combobox, result)
+							renderCommandOption(c, combobox, result, &optionHighlighted)
 						}
 					}
 				})
@@ -344,6 +348,14 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			}
 
 			chosenID, hasChosen = combobox.Chosen()
+			if !hasChosen && inputSubmitted && !inputComposing && inputFocused && !optionHighlighted &&
+				!snapshot.assetMode && !data.ShortcutsOnly && !snapshot.queryTooLong &&
+				snapshot.commandError == "" && len(snapshot.commands) > 0 && snapshot.commands[0].enabled {
+				// Wails starts its palette on the first result. MyGo's combobox
+				// starts unhighlighted and has no public initial-highlight setter.
+				// Match Enter's first-result behavior without overriding a real highlight.
+				chosenID, hasChosen = commandOptionID(snapshot.commands[0].id), true
+			}
 			dismissOnEscape = wasFocused && inputFocused && !combobox.Open() && !hasChosen
 			ui.Spacer(c).Grow(1)
 			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
