@@ -253,7 +253,46 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		}
 		writeScreenshot(t, "relationship-explorer-assets", tester.Image())
 	}
-	if err := tester.Click(relationshipActionName(fmt.Sprintf("placed.png · %d", placedID))); err != nil {
+	placedAction := relationshipActionName(fmt.Sprintf("placed.png · %d", placedID))
+	placedBounds, placedFound := tester.Find(fmt.Sprintf("placed.png · %d", placedID))
+	region, regionFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
+	if !placedFound || !regionFound || !rectContainedBy(region.Bounds, window) || desktop.assetDetailsScroll.MaxY <= 0 {
+		t.Fatalf("duplicate source traversal is missing its Assets scroll owner or target: owner=%#v found=%v target=%#v found=%v scroll=%#v",
+			region, regionFound, placedBounds, placedFound, desktop.assetDetailsScroll)
+	}
+	lastAssetsY := desktop.assetDetailsScroll.Y
+	otherCanvasY := desktop.canvasRelScroll.Y
+	for event := 0; event < 12 && !rectContainedBy(placedBounds, region.Bounds); event++ {
+		pointX, pointY := region.Bounds.X+region.Bounds.W/2, region.Bounds.Y+region.Bounds.H/2
+		deltaY := float32(180)
+		if placedBounds.Y < region.Bounds.Y {
+			deltaY = -deltaY
+		}
+		tester.Scroll(pointX, pointY, 0, deltaY)
+		tester.Frame()
+		region, regionFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
+		placedBounds, placedFound = tester.Find(fmt.Sprintf("placed.png · %d", placedID))
+		if !regionFound || !placedFound || !rectContainedBy(region.Bounds, window) {
+			t.Fatalf("duplicate source scroll event %d lost the Assets owner or target: point=(%.1f,%.1f) owner=%#v found=%v target=%#v found=%v scroll=%#v",
+				event+1, pointX, pointY, region, regionFound, placedBounds, placedFound, desktop.assetDetailsScroll)
+		}
+		if (placedBounds.W <= 0 || placedBounds.H <= 0) && !rectOutside(placedBounds, region.Bounds) {
+			t.Fatalf("duplicate source scroll event %d left a clipped target anchor inside its owner: target=%#v owner=%#v scroll=%#v",
+				event+1, placedBounds, region, desktop.assetDetailsScroll)
+		}
+		movedTowardTarget := (deltaY > 0 && desktop.assetDetailsScroll.Y > lastAssetsY) ||
+			(deltaY < 0 && desktop.assetDetailsScroll.Y < lastAssetsY)
+		if !movedTowardTarget || desktop.assetDetailsScroll.Y < 0 || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY || desktop.canvasRelScroll.Y != otherCanvasY {
+			t.Fatalf("duplicate source scroll event %d did not move only the Assets owner: beforeY=%.1f assets=%#v canvasY=%.1f target=%#v",
+				event+1, lastAssetsY, desktop.assetDetailsScroll, desktop.canvasRelScroll.Y, placedBounds)
+		}
+		lastAssetsY = desktop.assetDetailsScroll.Y
+	}
+	if !rectContainedBy(placedBounds, region.Bounds) {
+		t.Fatalf("bounded Assets scrolling did not reveal duplicate source action: owner=%#v target=%#v scroll=%#v",
+			region, placedBounds, desktop.assetDetailsScroll)
+	}
+	if err := tester.Click(placedAction); err != nil {
 		t.Fatalf("traverse a duplicate source endpoint: %v; texts=%q", err, tester.Texts())
 	}
 	if desktop.selectedID != placedID {
