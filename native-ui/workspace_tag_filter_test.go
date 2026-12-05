@@ -17,6 +17,11 @@ import (
 	"loom/internal/store"
 )
 
+const (
+	workspaceTagFilterTestWidth  = 1200
+	workspaceTagFilterTestHeight = 800
+)
+
 func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	path, images, names, tagIDs := seedTagFilterRepository(t)
 	wantPersistedTagOrder := []persistedTagExpectation{
@@ -69,7 +74,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open tagged SQLite repository from Recent: %v", err)
 	}
@@ -155,15 +160,16 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
 		t.Fatalf("tag listbox bounds = %#v, found=%v", popup, ok)
 	}
-	const outsideX, outsideY = float32(1100), float32(700)
-	if outsideX >= popup.Bounds.X && outsideX < popup.Bounds.X+popup.Bounds.W &&
-		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
-		t.Fatalf("outside click falls within tag listbox: %#v", popup.Bounds)
-	}
+	outsideX, outsideY := neutralOutsidePopupPoint(t, tester, popup.Bounds,
+		float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
+	keyBeforeOutsideClick := desktop.tagFilterKey
+	selectionBeforeOutsideClick := desktop.selectedID
 	tester.ClickAt(outsideX, outsideY)
 	tester.Frame()
-	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || desktop.tagFilterKey != 0 {
-		t.Fatalf("outside click changed tag filter or left popup open: %#v, found=%v key=%d", control, ok, desktop.tagFilterKey)
+	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || !control.Focused ||
+		desktop.tagFilterKey != keyBeforeOutsideClick || desktop.selectedID != selectionBeforeOutsideClick {
+		t.Fatalf("outside click changed selection/filter, left popup open, or lost focus: %#v, found=%v key=%d selected=%d click=(%g,%g)",
+			control, ok, desktop.tagFilterKey, desktop.selectedID, outsideX, outsideY)
 	}
 
 	// The DB stores case-distinct names and the filter compares the exact loaded
@@ -281,6 +287,50 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		!tester.HasText("No active assets match these filters.") {
 		t.Fatalf("empty tag/pairing state incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
 	}
+}
+
+// neutralOutsidePopupPoint chooses an in-viewport point outside the measured
+// listbox and every accessible interactive control. This keeps the dismissal
+// check independent of the Select's placement and prevents the click from
+// activating another control in the persisted UI journey.
+func neutralOutsidePopupPoint(t *testing.T, tester *ui.Tester, popup ui.Rect, width, height float32) (float32, float32) {
+	t.Helper()
+	interactive := func(role ui.Role) bool {
+		switch role {
+		case ui.RoleButton, ui.RoleLink, ui.RoleCheckBox, ui.RoleRadio, ui.RoleSwitch,
+			ui.RoleSlider, ui.RoleTextField, ui.RolePopUpButton, ui.RoleTab,
+			ui.RoleMenuButton, ui.RoleToggleButton, ui.RoleComboBox, ui.RoleDisclosure,
+			ui.RoleStepper, ui.RoleColorWell, ui.RoleOption, ui.RoleListItem, ui.RoleRow,
+			ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
+			return true
+		default:
+			return false
+		}
+	}
+	access := tester.AccessAll()
+	for y := float32(4); y < height-4; y += 8 {
+		for x := float32(4); x < width-4; x += 8 {
+			if pointInRect(x, y, popup) {
+				continue
+			}
+			hitsControl := false
+			for _, element := range access {
+				if (element.Focusable || interactive(element.Role)) && pointInRect(x, y, element.Bounds) {
+					hitsControl = true
+					break
+				}
+			}
+			if !hitsControl {
+				return x, y
+			}
+		}
+	}
+	t.Fatalf("no neutral in-viewport point outside tag listbox %#v; viewport=%gx%g", popup, width, height)
+	return 0, 0
+}
+
+func pointInRect(x, y float32, bounds ui.Rect) bool {
+	return x >= bounds.X && x < bounds.X+bounds.W && y >= bounds.Y && y < bounds.Y+bounds.H
 }
 
 func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[string]string, map[string]int64) {
