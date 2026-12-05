@@ -49,14 +49,15 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	if err := repository.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repoapp.New(nil).Open(path); err != nil {
+	recentRepository, err := repoapp.New(nil).Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	desktop := NewDesktop(nil)
 	t.Cleanup(desktop.Close)
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	tester.Frame()
-	recentLabel := fmt.Sprintf("Pairing filter, %s, 3 images, Opened just now", path)
+	recentLabel := fmt.Sprintf("Pairing filter, %s, 3 images, Opened just now", recentRepository.Path)
 	if err := tester.Click(recentLabel); err != nil {
 		t.Fatalf("open the seeded SQLite repository from Recent: %v; text=%v", err, tester.Texts())
 	}
