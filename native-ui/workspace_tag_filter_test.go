@@ -149,38 +149,38 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 
 	// The DB stores case-distinct names and the filter compares the exact loaded
 	// name, not a display label, case-folded string, SQL query, or tag ID.
-	chooseAssetTagWithKeyboard(t, tester, desktop.tagFilterCatalog, names["Case"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Case"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["case"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["case"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names[""])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names[""])
 	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["All tags"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["All tags"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["invalid"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["invalid"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["accent"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["accent"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["cjk"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["cjk"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["nul"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["nul"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["blobOne"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["blobOne"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["textFF"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["textFF"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["same"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["same"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["composed"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["composed"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["decomposed"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["decomposed"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["long"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["long"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
 
 	// No-op and a changed filter that keeps the selection both leave the current
 	// preview request alone. A later excluded selection is cleared normally.
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["Shared"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
 	var previewCalls atomic.Int64
 	if desktop.preview != nil {
 		lookup := desktop.preview.lookup
@@ -210,7 +210,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
 		t.Fatal("selecting the current tag requested another preview")
 	}
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names[""])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names[""])
 	if desktop.selectedID != selectedID {
 		t.Fatal("changing to another matching tag changed selection")
 	}
@@ -218,7 +218,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
 		t.Fatal("changing to another matching tag changed preview identity")
 	}
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["Case"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Case"])
 	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || previewCalls.Load() != calls {
 		t.Fatalf("excluded selection was not cleared: selected=%d preview=%+v", desktop.selectedID, desktop.previewStatus)
 	}
@@ -231,7 +231,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 
 	// Shared is attached to Oldest and tie-a. Pairing and chronological sorting
 	// remain independent intersections over the same loaded rows.
-	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["Shared"])
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
 	if !tester.HasText("2 shown of 4 active") {
 		t.Fatalf("Shared tag count incorrect: %q", tester.Texts())
 	}

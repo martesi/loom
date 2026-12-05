@@ -169,29 +169,35 @@ func assertServiceTagBytes(t *testing.T, rows []service.LibraryRow, assetID int6
 	t.Fatalf("LibraryService omitted synthetic asset %d", assetID)
 }
 
-func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, catalog assetTagFilterCatalog, name string) {
+func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, desktop *Desktop, catalog assetTagFilterCatalog, name string) {
 	t.Helper()
 	key := tagFilterKeyForName(t, catalog, name)
 	if err := tester.Click("Asset tags"); err != nil {
 		t.Fatal(err)
 	}
+	// Start from the first option, then use the Select's real keyboard input.
+	// Highlighting scrolls the option into view in pinned MyGo, so this works
+	// even when a label is below the headless viewport.
+	tester.Key(0, ui.KeyHome)
 	for range key {
 		tester.Key(0, ui.KeyDown)
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-}
-
-func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, catalog assetTagFilterCatalog, name string) {
-	t.Helper()
-	key := tagFilterKeyForName(t, catalog, name)
-	if err := tester.Click("Asset tags"); err != nil {
-		t.Fatal(err)
+	control, ok := tester.Access("Asset tags")
+	selectedKey := -1
+	if ok {
+		for _, option := range catalog.options {
+			if catalog.labelForKey(option.key) == control.Value {
+				selectedKey = option.key
+				break
+			}
+		}
 	}
-	if err := tester.Click(catalog.labelForKey(key)); err != nil {
-		t.Fatalf("choose tag option %q: %v", name, err)
+	if !ok || control.Expanded || selectedKey != key || desktop.tagFilterKey != key {
+		t.Fatalf("keyboard chose tag %q: control=%#v found=%v selectedKey=%d desktopKey=%d want=%d",
+			name, control, ok, selectedKey, desktop.tagFilterKey, key)
 	}
-	tester.Frame()
 }
 
 func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name string) int {
