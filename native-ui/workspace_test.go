@@ -150,17 +150,23 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if !tester.HasText("Asset search is unavailable in this native window.") || tester.HasText("Loading assets…") {
 		t.Fatalf("unsupported asset search state = %q", tester.Texts())
 	}
+	stateQuery := desktop.palette.Query
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if !desktop.palette.Open || desktop.palette.Query != stateQuery {
+		t.Fatalf("Mod+K changed header-opened palette: open=%t query=%q", desktop.palette.Open, desktop.palette.Query)
+	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
 	if desktop.palette.Open || !tester.Focused("Show commands") {
-		t.Fatalf("Escape did not dismiss and restore header focus: open=%t texts=%q", desktop.palette.Open, tester.Texts())
+		t.Fatalf("Escape after Mod+K did not dismiss and restore header focus: open=%t texts=%q", desktop.palette.Open, tester.Texts())
 	}
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
 	if !tester.HasText("Command palette") {
 		t.Fatal("Mod+K did not reopen the palette")
 	}
-	stateQuery := desktop.palette.Query
+	stateQuery = desktop.palette.Query
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
 	if !desktop.palette.Open || desktop.palette.Query != stateQuery {

@@ -101,7 +101,9 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 
 func (d *Desktop) View(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
-		d.paletteFromHeader = false
+		if !d.palette.Open {
+			d.paletteFromHeader = false
+		}
 		d.openCommandPalette()
 	})
 	errorText := d.displayErrorText()
