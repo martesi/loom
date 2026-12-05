@@ -208,12 +208,25 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 	}
 	label := catalog.labelForKey(key)
 	option, ok := tester.Access(label)
+	var listbox ui.AccessInfo
+	listboxCount := 0
+	for _, node := range tester.AccessAll() {
+		if node.Role == ui.RoleListBox {
+			listbox = node
+			listboxCount++
+		}
+	}
 	viewport := tester.Image().Bounds()
+	if listboxCount != 1 || !validTagFilterTestRect(listbox.Bounds) {
+		t.Fatalf("found %d listboxes; want exactly one with positive bounds: %#v", listboxCount, listbox)
+	}
 	if !ok || option.Role != ui.RoleOption || !validTagFilterTestRect(option.Bounds) ||
+		!tagFilterTestRectContains(listbox.Bounds, option.Bounds) ||
 		option.Bounds.X < float32(viewport.Min.X) || option.Bounds.Y < float32(viewport.Min.Y) ||
 		option.Bounds.X+option.Bounds.W > float32(viewport.Max.X) ||
 		option.Bounds.Y+option.Bounds.H > float32(viewport.Max.Y) {
-		t.Fatalf("option %q is not fully visible in measured viewport %v: %#v found=%v", label, viewport, option, ok)
+		t.Fatalf("option %q is not fully visible within listbox %#v and viewport %v: %#v found=%v",
+			label, listbox.Bounds, viewport, option, ok)
 	}
 	centerX, centerY := option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2
 	if tester.WebViewAt(centerX, centerY) != nil {
@@ -237,6 +250,11 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 		t.Fatalf("pointer chose tag %q: control=%#v found=%v selectedKey=%d desktopKey=%d want=%d",
 			name, control, found, selectedKey, desktop.tagFilterKey, key)
 	}
+}
+
+func tagFilterTestRectContains(container, child ui.Rect) bool {
+	return child.X >= container.X && child.Y >= container.Y &&
+		child.X+child.W <= container.X+container.W && child.Y+child.H <= container.Y+container.H
 }
 
 func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name string) int {
