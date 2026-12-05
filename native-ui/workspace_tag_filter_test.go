@@ -151,7 +151,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	// name, not a display label, case-folded string, SQL query, or tag ID.
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Case"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["case"])
+	chooseAssetTagWithClick(t, tester, desktop, desktop.tagFilterCatalog, names["case"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-b.png"].ID)
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names[""])
 	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)

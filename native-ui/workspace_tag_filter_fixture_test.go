@@ -200,6 +200,45 @@ func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, desktop *Deskto
 	}
 }
 
+func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, catalog assetTagFilterCatalog, name string) {
+	t.Helper()
+	key := tagFilterKeyForName(t, catalog, name)
+	if err := tester.Click("Asset tags"); err != nil {
+		t.Fatal(err)
+	}
+	label := catalog.labelForKey(key)
+	option, ok := tester.Access(label)
+	viewport := tester.Image().Bounds()
+	if !ok || option.Role != ui.RoleOption || !validTagFilterTestRect(option.Bounds) ||
+		option.Bounds.X < float32(viewport.Min.X) || option.Bounds.Y < float32(viewport.Min.Y) ||
+		option.Bounds.X+option.Bounds.W > float32(viewport.Max.X) ||
+		option.Bounds.Y+option.Bounds.H > float32(viewport.Max.Y) {
+		t.Fatalf("option %q is not fully visible in measured viewport %v: %#v found=%v", label, viewport, option, ok)
+	}
+	centerX, centerY := option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2
+	if tester.WebViewAt(centerX, centerY) != nil {
+		t.Fatalf("option %q center (%g,%g) is covered by a web view", label, centerX, centerY)
+	}
+	if err := tester.Click(label); err != nil {
+		t.Fatalf("click visible tag option %q: %v", label, err)
+	}
+	tester.Frame()
+	control, found := tester.Access("Asset tags")
+	selectedKey := -1
+	if found {
+		for _, candidate := range catalog.options {
+			if catalog.labelForKey(candidate.key) == control.Value {
+				selectedKey = candidate.key
+				break
+			}
+		}
+	}
+	if !found || control.Expanded || selectedKey != key || desktop.tagFilterKey != key {
+		t.Fatalf("pointer chose tag %q: control=%#v found=%v selectedKey=%d desktopKey=%d want=%d",
+			name, control, found, selectedKey, desktop.tagFilterKey, key)
+	}
+}
+
 func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name string) int {
 	t.Helper()
 	for _, option := range catalog.options {
