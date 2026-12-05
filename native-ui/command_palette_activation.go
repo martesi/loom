@@ -11,19 +11,20 @@ type paletteEmittedOption struct {
 }
 
 type paletteEmissionContext struct {
-	Query             string
-	QueryTooLong      bool
-	AssetMode         bool
-	ShortcutsOnly     bool
-	OwnerGeneration   uint64
-	AssetRepositoryID string
-	AssetRequestID    string
-	DataRepositoryID  string
-	DataRequestID     string
-	AssetQuery        string
-	AssetQueryTooLong bool
-	IdentityValid     bool
-	Ready             bool
+	Query                   string
+	QueryTooLong            bool
+	AssetMode               bool
+	ShortcutsOnly           bool
+	OwnerGeneration         uint64
+	OwnerGenerationRequired bool
+	AssetRepositoryID       string
+	AssetRequestID          string
+	DataRepositoryID        string
+	DataRequestID           string
+	AssetQuery              string
+	AssetQueryTooLong       bool
+	IdentityValid           bool
+	Ready                   bool
 }
 
 type paletteEmission struct {
@@ -66,15 +67,19 @@ func paletteActivationContext(state *CommandPaletteState, data CommandPaletteDat
 		dataRequestID, valid = boundedPaletteIdentity(data.AssetRequestID)
 		identityValid = identityValid && valid
 	}
+	ownerGeneration := data.OwnerGeneration
+	if !data.OwnerGenerationRequired {
+		ownerGeneration = 0
+	}
 	context := paletteEmissionContext{
 		Query: query, QueryTooLong: queryTooLong,
 		AssetMode: snapshot.assetMode, ShortcutsOnly: data.ShortcutsOnly,
-		OwnerGeneration:   data.OwnerGeneration,
+		OwnerGeneration: ownerGeneration, OwnerGenerationRequired: data.OwnerGenerationRequired,
 		AssetRepositoryID: assetRepositoryID, AssetRequestID: assetRequestID,
 		DataRepositoryID: dataRepositoryID, DataRequestID: dataRequestID,
 		AssetQuery: assetQuery, AssetQueryTooLong: assetQueryTooLong,
 		IdentityValid: identityValid,
-		Ready: !queryTooLong && data.OwnerGeneration != 0 && snapshot.commandError == "" &&
+		Ready: !queryTooLong && (!data.OwnerGenerationRequired || data.OwnerGeneration != 0) && snapshot.commandError == "" &&
 			(!snapshot.assetMode || snapshot.assetState == paletteAssetsReady && identityValid),
 	}
 	return context
@@ -92,7 +97,7 @@ func decidePaletteActivation(input paletteActivationInput) paletteActivation {
 	if !input.Open || !input.Focused || input.Composing || !input.Current.PopupEmitted ||
 		!input.Previous.PopupEmitted || context != input.Previous.Context ||
 		context != input.LiveContext ||
-		!context.Ready || context.OwnerGeneration == 0 ||
+		!context.Ready || context.OwnerGenerationRequired && context.OwnerGeneration == 0 ||
 		context.QueryTooLong || !context.IdentityValid ||
 		context.AssetMode && (context.AssetQueryTooLong || context.AssetRepositoryID == "" ||
 			context.AssetRequestID == "" || context.AssetRepositoryID != context.DataRepositoryID ||
@@ -108,7 +113,19 @@ func decidePaletteActivation(input paletteActivationInput) paletteActivation {
 		if !found || !option.Enabled {
 			return paletteActivation{}
 		}
-		return paletteActivation{ID: strings.TrimPrefix(input.ChosenID, "asset:"), Asset: strings.HasPrefix(input.ChosenID, "asset:"), Activate: true}
+		if strings.HasPrefix(input.ChosenID, "command:") && !context.AssetMode {
+			id := strings.TrimPrefix(input.ChosenID, "command:")
+			if id != "" {
+				return paletteActivation{ID: id, Activate: true}
+			}
+		}
+		if strings.HasPrefix(input.ChosenID, "asset:") && context.AssetMode {
+			id := strings.TrimPrefix(input.ChosenID, "asset:")
+			if id != "" {
+				return paletteActivation{ID: id, Asset: true, Activate: true}
+			}
+		}
+		return paletteActivation{}
 	}
 	if !input.Submitted || input.OptionHighlighted || input.Current.Context.AssetMode || input.Current.Context.ShortcutsOnly || len(input.Current.Options) == 0 {
 		return paletteActivation{}

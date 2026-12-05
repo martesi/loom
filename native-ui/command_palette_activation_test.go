@@ -4,7 +4,7 @@ import "testing"
 
 func testPaletteEmission(query string, options ...paletteEmittedOption) paletteEmission {
 	return paletteEmission{
-		Context: paletteEmissionContext{Query: query, OwnerGeneration: 7, Ready: true, IdentityValid: true},
+		Context: paletteEmissionContext{Query: query, OwnerGeneration: 7, OwnerGenerationRequired: true, Ready: true, IdentityValid: true},
 		Options: options, PopupEmitted: true,
 	}
 }
@@ -102,6 +102,11 @@ func TestDecidePaletteActivationValidatesAssetIdentityAndDisabledChoice(t *testi
 	if got := decidePaletteActivation(input); !got.Activate || !got.Asset || got.ID != "portrait" {
 		t.Fatalf("ready asset activation = %#v", got)
 	}
+	input.ChosenID = "command:portrait"
+	if got := decidePaletteActivation(input); got.Activate {
+		t.Fatalf("command identity activated in asset mode: %#v", got)
+	}
+	input.ChosenID = asset.ID
 	input.Current.Context.AssetRequestID = "request-b"
 	input.LiveContext.AssetRequestID = "request-b"
 	if got := decidePaletteActivation(input); got.Activate {
@@ -116,5 +121,13 @@ func TestDecidePaletteActivationValidatesAssetIdentityAndDisabledChoice(t *testi
 	}
 	if got := decidePaletteActivation(input); got.Activate {
 		t.Fatalf("disabled chosen result activated or fell back: %#v", got)
+	}
+	command := testPaletteEmission("", paletteEmittedOption{ID: "asset:portrait", Enabled: true})
+	input = paletteActivationInput{
+		Previous: command, Current: command, LiveContext: command.Context,
+		Open: true, Focused: true, HasChosen: true, ChosenID: "asset:portrait",
+	}
+	if got := decidePaletteActivation(input); got.Activate {
+		t.Fatalf("asset identity activated in command mode: %#v", got)
 	}
 }

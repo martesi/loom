@@ -67,30 +67,33 @@ type CommandPaletteState struct {
 // AssetSearchUnavailable is an explicit opt-out for hosts without a provider.
 // Its zero value preserves standalone callers that supply asset data.
 type CommandPaletteData struct {
-	// OwnerGeneration must be non-zero and change whenever the action owner,
+	// Set OwnerGenerationRequired when the host must validate OwnerGeneration.
+	// Standalone callers may omit it when action IDs keep stable callback owners.
+	// When enabled, OwnerGeneration must be non-zero and change whenever the action owner,
 	// session, catalog revision, callback target, or eligibility context changes.
 	// In particular, a caller must change it if an action ID now targets a
 	// different callback. Do not reuse a generation while old options may remain
-	// emitted. A zero value renders results read-only.
-	OwnerGeneration        uint64
-	Actions                []CommandAction
-	Assets                 []PaletteAsset
-	AssetRepositoryID      string
-	AssetQuery             string
-	AssetRequestID         string
-	RecentIDs              []string
-	Error                  string
-	AssetsLoading          bool
-	AssetsError            string
-	ShortcutsOnly          bool
-	AssetSearchUnavailable bool
+	// emitted. When validation is required, a missing generation renders results read-only.
+	OwnerGeneration         uint64
+	OwnerGenerationRequired bool
+	Actions                 []CommandAction
+	Assets                  []PaletteAsset
+	AssetRepositoryID       string
+	AssetQuery              string
+	AssetRequestID          string
+	RecentIDs               []string
+	Error                   string
+	AssetsLoading           bool
+	AssetsError             string
+	ShortcutsOnly           bool
+	AssetSearchUnavailable  bool
 }
 
 // CommandPaletteActions contains side effects selected by the caller.
 type CommandPaletteActions struct {
 	// CurrentOwnerGeneration returns the live owner revision on the UI thread.
-	// It is required for action and asset activation, and must agree with
-	// CommandPaletteData.OwnerGeneration.
+	// It is required when CommandPaletteData.OwnerGenerationRequired is true,
+	// and must agree with CommandPaletteData.OwnerGeneration.
 	CurrentOwnerGeneration func() uint64
 	Run                    func(CommandAction)
 	ChooseAsset            func(PaletteAsset)
@@ -183,7 +186,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 
 	queryAtRender := state.Query
 	snapshot := preparePaletteSnapshot(state, data)
-	ownerCurrentAtRender := paletteOwnerGenerationMatches(data.OwnerGeneration, actions.CurrentOwnerGeneration)
+	ownerCurrentAtRender := paletteOwnerCurrent(data, actions)
 	queryAtRenderBounded, queryTooLongAtRender := boundedPaletteInput(queryAtRender)
 	contextAtRender := paletteActivationContext(state, data, queryAtRenderBounded, queryTooLongAtRender, snapshot)
 	resultCountLabel := paletteResultCount(snapshot.resultCount)
@@ -296,7 +299,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				state.optionsOpened = true
 			}
 			state.inputFocused = inputFocused
-			ownerCurrent := paletteOwnerGenerationMatches(data.OwnerGeneration, actions.CurrentOwnerGeneration)
+			ownerCurrent := paletteOwnerCurrent(data, actions)
 			if !ownerCurrent {
 				paletteStatus(c, paletteOwnerNotice, theme)
 			}
@@ -381,7 +384,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				}
 				if actions.Retry != nil && ui.Button(c, "Retry commands").Clicked() {
 					state.restoreFocus = true
-					if paletteOwnerGenerationMatches(data.OwnerGeneration, actions.CurrentOwnerGeneration) {
+					if paletteOwnerCurrent(data, actions) {
 						actions.Retry()
 					}
 				}
@@ -392,7 +395,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				}
 				if actions.RetryAssets != nil && ui.Button(c, "Retry assets").Clicked() {
 					state.restoreFocus = true
-					if paletteOwnerGenerationMatches(data.OwnerGeneration, actions.CurrentOwnerGeneration) {
+					if paletteOwnerCurrent(data, actions) {
 						actions.RetryAssets()
 					}
 				}
@@ -407,10 +410,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			inputStillFocused = combobox.Input.Focused()
 			liveQuery, liveQueryTooLong := boundedPaletteInput(state.Query)
 			liveContext = paletteActivationContext(state, data, liveQuery, liveQueryTooLong, snapshot)
-			if actions.CurrentOwnerGeneration != nil {
+			liveContext.OwnerGeneration = 0
+			if data.OwnerGenerationRequired && actions.CurrentOwnerGeneration != nil {
 				liveContext.OwnerGeneration = actions.CurrentOwnerGeneration()
-			} else {
-				liveContext.OwnerGeneration = 0
 			}
 			chosenOption, chosenOptionFound := findPaletteOption(currentOptions, chosenID)
 			if hasChosen && inputStillFocused && state.Open &&
@@ -468,7 +470,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		for _, asset := range snapshot.assets {
 			if asset.id == decision.ID {
 				dismissCommandPalette(state, actions)
-				if !paletteOwnerGenerationMatches(data.OwnerGeneration, actions.CurrentOwnerGeneration) {
+				if !paletteOwnerCurrent(data, actions) {
 					return
 				}
 				if actions.ChooseAsset != nil {
@@ -482,7 +484,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	for _, action := range snapshot.commands {
 		if action.id == decision.ID && action.enabled {
 			dismissCommandPalette(state, actions)
-			if !paletteOwnerGenerationMatches(data.OwnerGeneration, actions.CurrentOwnerGeneration) {
+			if !paletteOwnerCurrent(data, actions) {
 				return
 			}
 			if actions.Run != nil {
@@ -497,8 +499,12 @@ func paletteStatus(c *ui.Context, text string, theme *ui.Theme) {
 	ui.Text(c, text).Role(ui.RoleStatus).Padding(4, 0).TextColor(theme.TextMuted)
 }
 
-func paletteOwnerGenerationMatches(generation uint64, current func() uint64) bool {
-	return generation != 0 && current != nil && current() == generation
+func paletteOwnerCurrent(data CommandPaletteData, actions CommandPaletteActions) bool {
+	if !data.OwnerGenerationRequired {
+		return true
+	}
+	return data.OwnerGeneration != 0 && actions.CurrentOwnerGeneration != nil &&
+		actions.CurrentOwnerGeneration() == data.OwnerGeneration
 }
 
 func titleForPalette(assetMode, shortcutsOnly bool) string {

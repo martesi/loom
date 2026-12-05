@@ -13,8 +13,8 @@ func TestCommandPaletteInitialEnterRunsFirstResult(t *testing.T) {
 	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
-			OwnerGeneration: 1,
-			Actions:         []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
+			OwnerGeneration: 1, OwnerGenerationRequired: true,
+			Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
 		}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
 	}, 900, 700)
 	if !tester.HasText("Open Canvas") || !tester.Focused("Search commands") {
@@ -32,11 +32,9 @@ func TestCommandPaletteClickRunsCurrentEmittedAction(t *testing.T) {
 	calls := 0
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
-			OwnerGeneration: 4,
-			Actions:         []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
+			Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
 		}, CommandPaletteActions{
-			CurrentOwnerGeneration: func() uint64 { return 4 },
-			Run:                    func(CommandAction) { calls++ },
+			Run: func(CommandAction) { calls++ },
 		})
 	}, 900, 700)
 	if err := tester.Click("Open Canvas"); err != nil {
@@ -55,7 +53,7 @@ func TestCommandPaletteQueryChangeRejectsPreviouslyEmittedResult(t *testing.T) {
 		{ID: "zulu", Label: "Zulu", Enabled: true},
 	}
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: actions}, CommandPaletteActions{
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return 1 },
 			Run:                    func(action CommandAction) { ran = action.ID },
 		})
@@ -83,7 +81,7 @@ func TestCommandPaletteEnterAfterResultsReorderUsesCurrentResult(t *testing.T) {
 	var ran string
 	ownerGeneration := uint64(1)
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: ownerGeneration, Actions: actions}, CommandPaletteActions{
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: ownerGeneration, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return ownerGeneration },
 			Run:                    func(action CommandAction) { ran = action.ID },
 		})
@@ -113,8 +111,9 @@ func TestCommandPaletteOwnerGenerationRejectsSameIDCallbackReplacement(t *testin
 	oldCalls, currentCalls := 0, 0
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
-			OwnerGeneration: generation,
-			Actions:         []CommandAction{{ID: "same", Label: "Same action", Enabled: true}},
+			OwnerGeneration:         generation,
+			OwnerGenerationRequired: true,
+			Actions:                 []CommandAction{{ID: "same", Label: "Same action", Enabled: true}},
 		}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return generation }, Run: func(CommandAction) {
 			if generation == 1 {
 				oldCalls++
@@ -144,8 +143,9 @@ func TestCommandPaletteRechecksOwnerAfterDismissCallback(t *testing.T) {
 	runs := 0
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
-			OwnerGeneration: generation,
-			Actions:         []CommandAction{{ID: "action", Label: "Action", Enabled: true}},
+			OwnerGeneration:         generation,
+			OwnerGenerationRequired: true,
+			Actions:                 []CommandAction{{ID: "action", Label: "Action", Enabled: true}},
 		}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return generation },
 			Run:                    func(CommandAction) { runs++ },
@@ -167,7 +167,7 @@ func TestCommandPaletteGroupsEmitItemsInFlattenedOrder(t *testing.T) {
 		{ID: "c", Label: "C", Category: "One", Shortcut: "C", Enabled: true},
 	}
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, ShortcutsOnly: true, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }})
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, ShortcutsOnly: true, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }})
 	}, 900, 700)
 	for index, want := range []string{"A", "C", "B"} {
 		tester.Key(0, ui.KeyDown)
@@ -196,8 +196,9 @@ func TestCommandPaletteZeroOwnerGenerationIsReadOnly(t *testing.T) {
 			calls := 0
 			tester := ui.NewTester(func(c *ui.Context) {
 				CommandPalette(c, state, CommandPaletteData{
-					OwnerGeneration: test.generation,
-					Actions:         []CommandAction{{ID: "action", Label: "Action", Enabled: true}},
+					OwnerGeneration:         test.generation,
+					OwnerGenerationRequired: true,
+					Actions:                 []CommandAction{{ID: "action", Label: "Action", Enabled: true}},
 				}, CommandPaletteActions{CurrentOwnerGeneration: test.current, Run: func(CommandAction) { calls++ }})
 			}, 900, 700)
 			if !tester.HasText(paletteOwnerNotice) {
@@ -221,7 +222,7 @@ func TestCommandPaletteInitialEnterDoesNotFallbackInGroupedOrAssetMode(t *testin
 		{
 			name:  "grouped shortcuts",
 			state: CommandPaletteState{Open: true},
-			data: CommandPaletteData{OwnerGeneration: 1, ShortcutsOnly: true, Actions: []CommandAction{{
+			data: CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, ShortcutsOnly: true, Actions: []CommandAction{{
 				ID: "shortcut", Label: "Shortcut", Category: "Canvas", Shortcut: "Mod+K", Enabled: true,
 			}}},
 		},
@@ -229,7 +230,7 @@ func TestCommandPaletteInitialEnterDoesNotFallbackInGroupedOrAssetMode(t *testin
 			name:  "assets",
 			state: CommandPaletteState{Open: true, Query: "@", AssetRepositoryID: "repo", AssetRequestID: "request"},
 			data: CommandPaletteData{
-				OwnerGeneration:   1,
+				OwnerGeneration: 1, OwnerGenerationRequired: true,
 				Assets:            []PaletteAsset{{ID: "asset", FileName: "asset.png", FilePath: "asset.png"}},
 				AssetRepositoryID: "repo", AssetRequestID: "request", AssetQuery: "",
 			},
@@ -259,8 +260,8 @@ func TestCommandPaletteComposingEnterDoesNotRunFirstResult(t *testing.T) {
 	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
-			OwnerGeneration: 1,
-			Actions:         []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
+			OwnerGeneration: 1, OwnerGenerationRequired: true,
+			Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
 		}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
 	}, 900, 700)
 	tester.Compose("開", 1)
@@ -275,7 +276,7 @@ func TestCommandPaletteInitialEnterDoesNotRunDisabledFirstResult(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
 	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: []CommandAction{
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: []CommandAction{
 			{ID: "disabled", Label: "A disabled", Enabled: false},
 			{ID: "enabled", Label: "B enabled", Enabled: true},
 		}}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
@@ -291,7 +292,7 @@ func TestCommandPaletteEnterOnHighlightedDisabledResultDoesNotFallback(t *testin
 	state := &CommandPaletteState{Open: true}
 	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: []CommandAction{
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: []CommandAction{
 			{ID: "enabled", Label: "A enabled", Enabled: true},
 			{ID: "disabled", Label: "B disabled", Enabled: false},
 		}}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
@@ -316,8 +317,8 @@ func TestCommandPaletteInitialEnterRepeatRunsOnlyOnce(t *testing.T) {
 	calls := 0
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
-			OwnerGeneration: 1,
-			Actions:         []CommandAction{{ID: "action", Label: "Action", Enabled: true}},
+			OwnerGeneration: 1, OwnerGenerationRequired: true,
+			Actions: []CommandAction{{ID: "action", Label: "Action", Enabled: true}},
 		}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(CommandAction) { calls++ }})
 	}, 900, 700)
 	tester.Key(0, ui.KeyEnter)

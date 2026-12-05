@@ -174,9 +174,10 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 		{ID: "recent-repositories", Label: "Recent repositories", Description: "Return to recent repositories", Category: "Workspace", Enabled: ready},
 	}
 	CommandPalette(c, &d.palette, CommandPaletteData{
-		OwnerGeneration:        d.generation,
-		Actions:                actions,
-		AssetSearchUnavailable: true,
+		OwnerGeneration:         d.generation,
+		OwnerGenerationRequired: true,
+		Actions:                 actions,
+		AssetSearchUnavailable:  true,
 	}, CommandPaletteActions{
 		CurrentOwnerGeneration: func() uint64 { return d.generation },
 		Dismiss: func() {

@@ -42,7 +42,7 @@ func TestCommandPalettePastePreservesOverLimitAndRecovers(t *testing.T) {
 	var ran string
 	actions := []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
 	}, 900, 700)
 	tester.SetClipboard(oversized)
 	tester.Command("paste")
@@ -70,7 +70,7 @@ func TestCommandPaletteCompositionDefersKeyboardActions(t *testing.T) {
 	var ran string
 	var dismissed int
 	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
+		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return 1 },
 			Run:                    func(action CommandAction) { ran = action.ID }, Dismiss: func() { dismissed++ },
 		})
@@ -121,7 +121,7 @@ func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T
 		Open: true, Query: "@portrait", AssetRepositoryID: "repo-a", AssetRequestID: "request-portrait",
 	}
 	data := CommandPaletteData{
-		OwnerGeneration:   1,
+		OwnerGeneration: 1, OwnerGenerationRequired: true,
 		Assets:            []PaletteAsset{{ID: "portrait", FileName: "portrait.png", FilePath: "images/portrait.png"}},
 		AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
 	}
