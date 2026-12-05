@@ -55,6 +55,13 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 		t.Fatalf("missing-only selection = %v", desktop.availabilityFilter)
 	}
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
+	sharedKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, names["Shared"])
+	sharedLabel := desktop.tagFilterCatalog.labelForKey(sharedKey)
+	resolvedSharedKey, foundSharedOption := desktop.tagFilterCatalog.keyForLabel(sharedLabel)
+	if !foundSharedOption || resolvedSharedKey != sharedKey {
+		t.Fatalf("persisted Shared tag option did not resolve to its catalog key: label=%q key=%d found=%v resolved=%d",
+			sharedLabel, sharedKey, foundSharedOption, resolvedSharedKey)
+	}
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	assertAssetNamesInOrder(t, tester, "tie-a.png", "oldest.png")
 	if err := tester.Click("Asset sort"); err != nil {
@@ -65,7 +72,7 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	}
 	tester.Frame()
 	if desktop.assetSort != assetsNameAscending || desktop.availabilityFilter != availabilityMissingActive ||
-		desktop.tagFilterKey != names["Shared"] || !tester.HasText("2 shown of 4 active") {
+		desktop.tagFilterKey != sharedKey || !tester.HasText("2 shown of 4 active") {
 		t.Fatalf("name sort lost availability/tag choices or count: sort=%v availability=%v tag=%d text=%q",
 			desktop.assetSort, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
 	}
@@ -101,7 +108,7 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	}
 	tester.Frame()
 	if desktop.assetSort != assetsNameDescending || desktop.pairingFilter != pairingPaired ||
-		desktop.availabilityFilter != availabilityMissingActive || desktop.tagFilterKey != names["Shared"] {
+		desktop.availabilityFilter != availabilityMissingActive || desktop.tagFilterKey != sharedKey {
 		t.Fatalf("descending name sort lost composed filters: sort=%v pairing=%v availability=%v tag=%d",
 			desktop.assetSort, desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey)
 	}
