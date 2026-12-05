@@ -195,9 +195,13 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	deepLabel := fmt.Sprintf("source-15.png · %d · missing file", deepSourceID)
 	deepAction := relationshipActionName(deepLabel)
 	beforeButton, beforeFound := tester.Find(deepLabel)
-	if !beforeFound || beforeButton.W <= 0 || beforeButton.H <= 0 || rectIntersects(beforeButton, region.Bounds) {
-		t.Fatalf("deep relationship action must start with positive bounds outside the Assets viewport: text=%#v found=%v region=%#v window=%#v",
+	if !beforeFound || rectIntersects(beforeButton, region.Bounds) {
+		t.Fatalf("deep relationship action must start outside the Assets viewport: clippedText=%#v found=%v region=%#v window=%#v",
 			beforeButton, beforeFound, region, window)
+	}
+	if err := tester.Click(deepAction); err == nil {
+		t.Fatalf("deep Assets action was hit-testable before scrolling: text=%#v region=%#v selection=%d",
+			beforeButton, region, desktop.selectedID)
 	}
 	pointX, pointY := region.Bounds.X+region.Bounds.W/2, region.Bounds.Y+region.Bounds.H/2
 	otherOwnerY := desktop.canvasRelScroll.Y

@@ -29,9 +29,13 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 			region, regionFound, desktop.assetDetailsScroll)
 	}
 	before, beforeFound := tester.Find(deepLabel)
-	if !beforeFound || before.W <= 0 || before.H <= 0 || rectIntersects(before, region.Bounds) {
-		t.Fatalf("deep relationship action must start with positive bounds outside the detail viewport: action=%#v found=%v region=%#v window=%#v",
+	if !beforeFound || rectIntersects(before, region.Bounds) {
+		t.Fatalf("deep relationship action must start outside the detail viewport: clippedText=%#v found=%v region=%#v window=%#v",
 			before, beforeFound, region, window)
+	}
+	if err := tester.Click(deepAction); err == nil {
+		t.Fatalf("deep relationship action was hit-testable before scrolling: text=%#v region=%#v selection=%d",
+			before, region, desktop.selectedID)
 	}
 	// Focus a child relationship action first. PageDown must then scroll its
 	// actual parent surface through the focus chain, not through pointer hover.
@@ -55,7 +59,7 @@ func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T)
 	for page := 0; page < 12; page++ {
 		if !tester.Focused(firstAction) {
 			t.Fatalf("focus left the first relationship action before PageDown %d: focused=%#v scroll=%#v",
-				focusedAccess(tester), desktop.assetDetailsScroll)
+				page+1, focusedAccess(tester), desktop.assetDetailsScroll)
 		}
 		tester.Key(0, ui.KeyPageDown)
 		tester.Frame()
