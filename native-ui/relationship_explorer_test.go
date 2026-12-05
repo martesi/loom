@@ -396,6 +396,12 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if desktop.filterNotice != "" {
 		t.Fatalf("ordinary mounted filter change did not reset the real navigation notice: %q", desktop.filterNotice)
 	}
+	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyHome)
+	chooseRelationshipFilter(t, tester, desktop, "Asset tags", ui.KeyHome)
+	if desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 {
+		t.Fatalf("mounted filter controls did not restore all active assets and tags: availability=%v tag=%d",
+			desktop.availabilityFilter, desktop.tagFilterKey)
+	}
 	chooseRelationshipFilter(t, tester, desktop, "Asset pairing", ui.KeyEnd)
 	if desktop.pairingFilter != pairingUnpaired {
 		t.Fatalf("unpaired filter was not applied before selecting the fixture's unpaired asset: pairing=%v", desktop.pairingFilter)
