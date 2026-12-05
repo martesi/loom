@@ -17,6 +17,53 @@ const (
 	canvasPage
 )
 
+type assetPairingFilter uint8
+
+const (
+	pairingAll assetPairingFilter = iota
+	pairingPaired
+	pairingUnpaired
+)
+
+func (filter assetPairingFilter) label() string {
+	switch filter {
+	case pairingPaired:
+		return "Paired"
+	case pairingUnpaired:
+		return "Unpaired"
+	default:
+		return "All"
+	}
+}
+
+func (filter assetPairingFilter) valid() bool {
+	return filter <= pairingUnpaired
+}
+
+func (filter assetPairingFilter) matches(asset service.LibraryRow) bool {
+	switch filter {
+	case pairingPaired:
+		return asset.Paired
+	case pairingUnpaired:
+		return !asset.Paired
+	default:
+		return true
+	}
+}
+
+func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
+	switch label {
+	case "All":
+		return pairingAll, true
+	case "Paired":
+		return pairingPaired, true
+	case "Unpaired":
+		return pairingUnpaired, true
+	default:
+		return pairingAll, false
+	}
+}
+
 type WorkspaceData struct {
 	Repository repoapp.Repository
 	Assets     []service.LibraryRow
@@ -113,6 +160,8 @@ type workspaceActions struct {
 	CommandPaletteFocus    *ui.Handle
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
+	PairingFilter          assetPairingFilter
+	SetPairingFilter       func(assetPairingFilter)
 	ChangeCamera           func(service.Viewport)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
@@ -121,14 +170,42 @@ type workspaceActions struct {
 
 func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
 	var selected *service.LibraryRow
+	visibleCount := 0
+	for i := range data.Assets {
+		if actions.PairingFilter.matches(data.Assets[i]) {
+			visibleCount++
+		}
+	}
 	ui.Row(c).Fill().Children(func() {
 		ui.Scroll(c).Width(280).FillHeight().Padding(8).Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				if len(data.Assets) == 0 {
+				if actions.SetPairingFilter != nil {
+					value := actions.PairingFilter.label()
+					control := ui.Select(c, &value, []string{"All", "Paired", "Unpaired"}).Label("Asset pairing")
+					if control.Changed() {
+						if filter, ok := parseAssetPairingFilter(value); ok {
+							actions.SetPairingFilter(filter)
+						}
+					}
+				}
+				ui.Textf(c, "%d shown of %d active", visibleCount, len(data.Assets)).
+					FontSize(11).TextColor(theme.TextMuted)
+				if visibleCount == 0 && len(data.Assets) == 0 {
 					ui.Text(c, "No image assets in this repository.").Padding(12).TextColor(theme.TextMuted)
+				} else if visibleCount == 0 {
+					message := "No assets match this pairing filter."
+					if actions.PairingFilter == pairingPaired {
+						message = "No paired assets in this repository."
+					} else if actions.PairingFilter == pairingUnpaired {
+						message = "No unpaired assets in this repository."
+					}
+					ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
 				}
 				for i := range data.Assets {
 					asset := data.Assets[i]
+					if !actions.PairingFilter.matches(asset) {
+						continue
+					}
 					if asset.ID == selectedID {
 						selected = &data.Assets[i]
 					}

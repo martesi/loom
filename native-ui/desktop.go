@@ -38,6 +38,7 @@ type Desktop struct {
 	recentWarning       string
 	workspace           *WorkspaceData
 	page                workspacePage
+	pairingFilter       assetPairingFilter
 	selectedID          int64
 	errorText           string
 	loading             bool
@@ -139,6 +140,7 @@ func (d *Desktop) View(c *ui.Context) {
 			}
 		}
 	}
+	setPairingFilter := d.pairingFilterAction()
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecent,
@@ -146,6 +148,8 @@ func (d *Desktop) View(c *ui.Context) {
 			CommandPaletteFocus:    &d.commandButtonFocus,
 			SetPage:                d.changePage,
 			SelectAsset:            d.selectAsset,
+			PairingFilter:          d.pairingFilter,
+			SetPairingFilter:       setPairingFilter,
 			ChangeCamera:           d.changeCamera,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
@@ -234,10 +238,43 @@ func (d *Desktop) selectAsset(id int64) {
 		return
 	}
 	d.selectedID = id
-	d.previewStatus = previewViewState{Kind: previewViewLoading}
+	kind := previewViewLoading
+	if id == 0 {
+		kind = previewViewIdle
+	}
+	d.previewStatus = previewViewState{Kind: kind}
 	d.clearPreviewBitmap()
 	if d.preview != nil {
 		d.preview.setSelection(id, d.selectedAssetIsVideo(), d.page == assetsPage)
+	}
+}
+
+func (d *Desktop) pairingFilterAction() func(assetPairingFilter) {
+	if d.closed || d.loading || d.workspace == nil {
+		return nil
+	}
+	generation := d.generation
+	repositoryPath := d.workspace.Repository.Path
+	return func(filter assetPairingFilter) {
+		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
+			d.workspace.Repository.Path != repositoryPath || !filter.valid() {
+			return
+		}
+		d.pairingFilter = filter
+		if d.selectedID == 0 {
+			return
+		}
+		for i := range d.workspace.Assets {
+			asset := d.workspace.Assets[i]
+			if asset.ID == d.selectedID {
+				if filter.matches(asset) {
+					return
+				}
+				d.selectAsset(0)
+				return
+			}
+		}
+		d.selectAsset(0)
 	}
 }
 
@@ -337,6 +374,7 @@ func (d *Desktop) backToRecent() {
 	d.clearPreviewBitmap()
 	d.workspace = nil
 	d.selectedID = 0
+	d.pairingFilter = pairingAll
 	d.page = assetsPage
 	d.errorText = ""
 	d.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
@@ -429,6 +467,7 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 	if workspace != nil {
 		if d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path {
 			d.selectedID = 0
+			d.pairingFilter = pairingAll
 			d.page = assetsPage
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
@@ -555,6 +594,7 @@ func (d *Desktop) Close() {
 		return
 	}
 	d.closed = true
+	d.pairingFilter = pairingAll
 	d.resetCommandPalette()
 	d.generation++
 	if d.cancel != nil {
