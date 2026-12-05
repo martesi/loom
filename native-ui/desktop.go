@@ -38,6 +38,7 @@ type Desktop struct {
 	assetOrder          []int
 	undatedAssetCount   bool
 	errorText           string
+	filterNotice        string
 	loading             bool
 	closed              bool
 	palette             CommandPaletteState
@@ -165,6 +166,8 @@ func (d *Desktop) View(c *ui.Context) {
 			AssetOrder:             d.assetOrder,
 			UndatedAssetCount:      d.undatedAssetCount,
 			SetAssetSort:           d.assetSortAction(),
+			NavigateAsset:          d.relationshipNavigationAction(),
+			FilterNotice:           d.filterNotice,
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
 	d.renderCommandPalette(c)
@@ -275,6 +278,46 @@ func (d *Desktop) selectAsset(id int64) {
 	d.clearPreviewBitmap()
 	if d.preview != nil {
 		d.preview.setSelection(id, d.selectedAssetIsVideo(), d.page == assetsPage)
+	}
+}
+
+func (d *Desktop) relationshipNavigationAction() func(int64) {
+	if d.closed || d.loading || d.workspace == nil || d.workspace.Canvas == nil {
+		return nil
+	}
+	generation := d.generation
+	workspace := d.workspace
+	repositoryPath := workspace.Repository.Path
+	selectedID := d.selectedID
+	if selectedID <= 0 {
+		return nil
+	}
+	if _, selected := workspace.relations.endpoints[selectedID]; !selected {
+		return nil
+	}
+	return func(id int64) {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace == nil ||
+			d.workspace != workspace || d.workspace.Repository.Path != repositoryPath ||
+			d.selectedID != selectedID || id <= 0 {
+			return
+		}
+		if _, active := d.workspace.relations.active[id]; !active {
+			return
+		}
+		cleared := d.pairingFilter != pairingAll || d.availabilityFilter != availabilityAllActive || d.tagFilterKey != 0
+		if cleared {
+			d.pairingFilter = pairingAll
+			d.availabilityFilter = availabilityAllActive
+			d.tagFilterKey = 0
+			d.filterNotice = "Asset filters were cleared to show the related asset."
+		} else {
+			d.filterNotice = ""
+		}
+		// Cancel any preview inherited from the previous Assets selection before
+		// switching the page. A late result must not briefly restore that image.
+		d.selectAsset(0)
+		d.changePage(assetsPage)
+		d.selectAsset(id)
 	}
 }
 
