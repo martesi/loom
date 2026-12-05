@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -38,6 +39,37 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	for _, asset := range desktop.workspace.Assets {
 		if !sort.StringsAreSorted(asset.Tags) {
 			t.Fatalf("LibraryService tags for asset %d are not name-sorted: %#v; catalog merge relies on TagsForImages ORDER BY t.name", asset.ID, asset.Tags)
+		}
+	}
+	wantCatalogNames := []string{"", "All tags", "Case", "Shared", "case", names["long"], "éclair", "界", names["invalid"]}
+	if desktop.tagFilterCatalog.totalUnique != len(wantCatalogNames) ||
+		desktop.tagFilterCatalog.totalBytes != tagNameBytes(wantCatalogNames) ||
+		desktop.tagFilterCatalog.omittedUnique != 0 || desktop.tagFilterCatalog.omittedBytes != 0 ||
+		len(desktop.tagFilterCatalog.options) != len(wantCatalogNames) {
+		t.Fatalf("merged catalog counts = unique %d, bytes %d, omitted %d/%d bytes, choices %d; want %d names, %d bytes, no omissions",
+			desktop.tagFilterCatalog.totalUnique, desktop.tagFilterCatalog.totalBytes,
+			desktop.tagFilterCatalog.omittedUnique, desktop.tagFilterCatalog.omittedBytes,
+			len(desktop.tagFilterCatalog.options), len(wantCatalogNames), tagNameBytes(wantCatalogNames))
+	}
+	for i, want := range wantCatalogNames {
+		if !bytes.Equal([]byte(desktop.tagFilterCatalog.options[i].name), []byte(want)) {
+			t.Fatalf("merged catalog option %d bytes = % x, want % x", i, []byte(desktop.tagFilterCatalog.options[i].name), []byte(want))
+		}
+	}
+	var sameAssetTags []string
+	for _, asset := range desktop.workspace.Assets {
+		if asset.ID == images["tie-b.png"].ID {
+			sameAssetTags = asset.Tags
+			break
+		}
+	}
+	wantSameAssetTags := []string{"Case", "case", "éclair", "界", names["invalid"]}
+	if len(sameAssetTags) != len(wantSameAssetTags) {
+		t.Fatalf("synthetic asset tag count = %d, want %d: %#v", len(sameAssetTags), len(wantSameAssetTags), sameAssetTags)
+	}
+	for i, want := range wantSameAssetTags {
+		if !bytes.Equal([]byte(sameAssetTags[i]), []byte(want)) {
+			t.Fatalf("synthetic asset tag %d bytes = % x, want % x", i, []byte(sameAssetTags[i]), []byte(want))
 		}
 	}
 	if desktop.tagFilterCatalog.omittedUnique != 0 || !tester.HasText("4 shown of 4 active") ||
@@ -80,14 +112,18 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	// The DB stores case-distinct names and the filter compares the exact loaded
 	// name, not a display label, case-folded string, SQL query, or tag ID.
 	chooseAssetTagWithKeyboard(t, tester, desktop.tagFilterCatalog, names["Case"])
-	assertTagRows(t, tester, desktop, images["newest.png"].ID)
+	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["case"])
-	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-b.png"].ID)
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names[""])
 	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["All tags"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID)
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["invalid"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["accent"])
+	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
+	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["cjk"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
 	chooseAssetTagWithClick(t, tester, desktop.tagFilterCatalog, names["long"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
@@ -136,7 +172,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || previewCalls.Load() != calls {
 		t.Fatalf("excluded selection was not cleared: selected=%d preview=%+v", desktop.selectedID, desktop.previewStatus)
 	}
-	if !tester.HasText("1 shown of 4 active") || !tester.HasText("newest.png") {
+	if !tester.HasText("2 shown of 4 active") || !tester.HasText("newest.png") || !tester.HasText("tie-b.png") {
 		t.Fatalf("Case filter count/row incorrect: %q", tester.Texts())
 	}
 	if desktop.previewPixels == nil || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
@@ -185,12 +221,14 @@ func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[
 	invalidName := string([]byte{0xff, 0x80, 'x'})
 	tags := map[string][]string{
 		"All tags":  {"newest.png"},
-		"Case":      {"newest.png"},
-		"case":      {"oldest.png"},
+		"Case":      {"newest.png", "tie-b.png"},
+		"case":      {"oldest.png", "tie-b.png"},
 		"":          {"tie-a.png"},
 		longName:    {"oldest.png"},
 		invalidName: {"tie-b.png"},
 		"Shared":    {"oldest.png", "tie-a.png"},
+		"éclair":    {"tie-b.png"},
+		"界":         {"tie-b.png"},
 	}
 	repo, err := store.Bootstrap(path)
 	if err != nil {
@@ -214,7 +252,7 @@ func seedTagFilterRepository(t *testing.T) (string, map[string]store.Image, map[
 	}
 	return path, images, map[string]string{
 		"All tags": "All tags", "Case": "Case", "case": "case", "": "", "long": longName,
-		"invalid": invalidName, "Shared": "Shared",
+		"invalid": invalidName, "Shared": "Shared", "accent": "éclair", "cjk": "界",
 	}
 }
 
@@ -254,17 +292,21 @@ func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name strin
 	return 0
 }
 
-func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantID int64) {
+func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ...int64) {
 	t.Helper()
-	if !tester.HasText("1 shown of 4 active") {
+	want := make(map[int64]bool, len(wantIDs))
+	for _, id := range wantIDs {
+		want[id] = true
+	}
+	if !tester.HasText(fmt.Sprintf("%d shown of 4 active", len(want))) {
 		t.Fatalf("tag filter count incorrect: %q", tester.Texts())
 	}
 	for _, row := range desktop.workspace.Assets {
 		label := fmt.Sprintf("%s · %d", row.FileName, row.ID)
-		if row.ID == wantID && !tester.HasText(label) {
+		if want[row.ID] && !tester.HasText(label) {
 			t.Fatalf("matching asset %q is hidden: %q", label, tester.Texts())
 		}
-		if row.ID != wantID && tester.HasText(label) {
+		if !want[row.ID] && tester.HasText(label) {
 			t.Fatalf("non-matching asset %q remains visible: %q", label, tester.Texts())
 		}
 	}
