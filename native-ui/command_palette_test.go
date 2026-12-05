@@ -292,11 +292,41 @@ func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 	tester.Frame()
 	tester.Key(0, ui.KeyDown)
 	tester.Frame()
+	zoom, zoomOK := tester.AccessByRole(ui.RoleListItem, "Zoom in")
+	selectAll, selectOK := tester.AccessByRole(ui.RoleListItem, "Select all")
+	if !zoomOK || !zoom.Checked || !selectOK || selectAll.Checked {
+		t.Fatalf("second Down did not cross into the Canvas group: zoom=%#v select=%#v", zoom, selectAll)
+	}
 	tester.Key(0, ui.KeyUp)
 	tester.Frame()
+	zoom, zoomOK = tester.AccessByRole(ui.RoleListItem, "Zoom in")
+	selectAll, selectOK = tester.AccessByRole(ui.RoleListItem, "Select all")
+	if !selectOK || !selectAll.Checked || !zoomOK || zoom.Checked {
+		t.Fatalf("Up did not return across the group heading: zoom=%#v select=%#v", zoom, selectAll)
+	}
 	tester.Key(0, ui.KeyEnter)
 	if ran != "select" || state.Open {
 		t.Fatalf("keyboard navigation across shortcut groups ran=%q open=%t, want select and closed", ran, state.Open)
+	}
+}
+
+func TestCommandPaletteInitialEnterPinsMyGoComboboxParityGap(t *testing.T) {
+	// Wails starts activeIndex at zero. MyGo ComboboxBase.SetOpen starts at
+	// highlight -1, and exposes no API to select the first item programmatically.
+	state := &CommandPaletteState{Open: true}
+	var ran string
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{
+			Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}},
+		}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
+		}, 900, 700)
+	if !tester.HasText("Open Canvas") || !tester.Focused("Search commands") {
+		t.Fatal("initial palette did not show the first result with search focused")
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if ran != "" || !state.Open {
+		t.Fatalf("unhighlighted initial Enter ran=%q open=%t, want no run and an open palette", ran, state.Open)
 	}
 }
 
