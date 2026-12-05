@@ -345,6 +345,7 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, desk
 	}
 	lastY := ownerScroll.Y
 	otherY := otherScroll.Y
+	var buttonFound bool
 	for event := 0; event < 12 && !rectContainedBy(button.Bounds, region.Bounds); event++ {
 		pointX := region.Bounds.X + region.Bounds.W/2
 		pointY := region.Bounds.Y + region.Bounds.H/2
