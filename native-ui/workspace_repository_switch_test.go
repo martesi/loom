@@ -196,6 +196,96 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	}
 }
 
+func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *testing.T) {
+	isolateConfigDir(t)
+	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Gate Source"))
+	second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Gate Destination"))
+	writePNG(t, filepath.Join(first.Path, "related.png"), color.RGBA{R: 60, G: 90, B: 180, A: 255})
+	relationshipRepo, err := store.Bootstrap(first.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := relationshipRepo.ScanAndRegisterImages(context.Background()); err != nil {
+		_ = relationshipRepo.Close()
+		t.Fatal(err)
+	}
+	if _, err := relationshipRepo.LinkSource(1, 2); err != nil {
+		_ = relationshipRepo.Close()
+		t.Fatal(err)
+	}
+	if err := relationshipRepo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseGate := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		releaseGate()
+		closeDesktopAndWait(t, desktop)
+	})
+	desktop.openRepository(first.Path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("portrait.png · 1"); err != nil {
+		t.Fatalf("select source asset through mounted Canvas: %v; texts=%q", err, tester.Texts())
+	}
+	if err := tester.Click(relationshipActionName("related.png · 2")); err != nil {
+		t.Fatalf("exercise mounted real relationship action before switching: %v; texts=%q", err, tester.Texts())
+	}
+	if desktop.selectedID != 2 {
+		t.Fatalf("mounted relationship navigation selected %d, want destination 2", desktop.selectedID)
+	}
+	staleNavigation := desktop.relationshipNavigationAction()
+	if staleNavigation == nil {
+		t.Fatal("loaded destination asset did not expose a relationship navigation callback")
+	}
+	realExecute := desktop.owner.execute
+	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+		status, err := realExecute(command)
+		if command.kind == navigateCommand && command.safeError {
+			close(entered)
+			<-release
+		}
+		return status, err
+	}
+	if err := tester.Click("Switch repository"); err != nil {
+		t.Fatalf("open mounted repository switcher: %v", err)
+	}
+	if err := tester.Click(second.Name); err != nil {
+		t.Fatalf("select mounted destination repository: %v; texts=%q", err, tester.Texts())
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("destination's real repository load did not reach the gate")
+	}
+	if !desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path {
+		t.Fatalf("gated switch state: loading=%v workspace=%#v", desktop.loading, desktop.workspace)
+	}
+	staleNavigation(1)
+	if desktop.selectedID != 2 {
+		t.Fatalf("old relationship action changed selection while destination load was gated: %d", desktop.selectedID)
+	}
+	tester.Frame()
+	if action, present := tester.AccessByRole(ui.RoleButton, relationshipActionName("portrait.png · 1")); present && !action.Disabled {
+		t.Fatalf("old mounted relationship action remained enabled during repository loading: %#v", action)
+	}
+	releaseGate()
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != second.Path || desktop.selectedID != 0 || desktop.page != assetsPage {
+		t.Fatalf("gated real repository switch did not publish clean destination state: workspace=%#v selection=%d page=%v",
+			desktop.workspace, desktop.selectedID, desktop.page)
+	}
+}
+
 func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t *testing.T) {
 	isolateConfigDir(t)
 	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Current Project"))

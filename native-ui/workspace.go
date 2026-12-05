@@ -356,7 +356,6 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
 				ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)
 				ui.Text(c, fmt.Sprintf("Tags: %s", joinTags(selected.Tags))).FontSize(12).TextColor(theme.TextMuted)
-				ui.Text(c, "Read-only relationships. This preview cannot edit links or placement.").FontSize(11).TextColor(theme.TextMuted)
 				if selected.PromptText != "" {
 					ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
 					ui.Text(c, selected.PromptText).FontSize(12).TextColor(theme.TextMuted).Wrap()

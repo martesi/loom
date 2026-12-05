@@ -1,0 +1,47 @@
+package nativeui
+
+import (
+	"context"
+	"database/sql"
+	"net/url"
+	"path/filepath"
+	"testing"
+)
+
+type readOnlyDataVersion struct {
+	conn *sql.Conn
+}
+
+func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
+	t.Helper()
+	// PRAGMA data_version on this dedicated observer connection detects commits
+	// made by other connections after its baseline. It does not detect filesystem
+	// changes or writes made before the observer was opened.
+	uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String() + "?mode=ro"
+	db, err := sql.Open("sqlite", uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = conn.Close()
+		_ = db.Close()
+	})
+	observer := readOnlyDataVersion{conn: conn}
+	observer.dataVersion(t)
+	return observer
+}
+
+func (observer readOnlyDataVersion) dataVersion(t *testing.T) int64 {
+	t.Helper()
+	var version int64
+	if err := observer.conn.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	return version
+}

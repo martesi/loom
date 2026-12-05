@@ -2,10 +2,8 @@ package nativeui
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"image/color"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,6 +49,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		ids[filepath.Base(image.FilePath)] = image.ID
 	}
 	placedID, derivedID := ids["placed.png"], ids["derived.png"]
+	deepSourceID := ids["source-15.png"]
 	missingID, otherID := ids["missing-source.png"], ids["other-source.png"]
 	archivedID, emptyID := ids["archived.png"], ids["empty.png"]
 	for name, id := range ids {
@@ -112,7 +111,8 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (&service.PromptService{}).CreateAndAttachPrompt(repoPath, derivedID, "Synthetic long prompt", strings.Repeat("Synthetic prompt paragraph for scroll coverage. ", 80), ""); err != nil {
+	longPrompt := strings.Repeat("Synthetic prompt paragraph for scroll coverage. ", 80)
+	if _, err := (&service.PromptService{}).CreateAndAttachPrompt(repoPath, derivedID, "Synthetic long prompt", longPrompt, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(repoPath, "missing-source.png")); err != nil {
@@ -170,15 +170,35 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if !tester.HasText("Synthetic long prompt") || !tester.HasText("Read-only relationships. This preview cannot edit links or placement.") {
 		t.Fatalf("Assets details omit the prompt or read-only disclosure: %q", tester.Texts())
 	}
-	// The detail panel is a real scroll view. Exercise pointer scrolling and
-	// keyboard scrolling over the same mounted content before traversing away.
-	tester.Scroll(1100, 790, 0, 520)
+	promptBounds, found := tester.Find(longPrompt)
+	if !found || promptBounds.Y < 0 || promptBounds.Y+promptBounds.H > 900 {
+		t.Fatalf("long prompt is not reachable in the initial Assets viewport: bounds=%#v found=%v", promptBounds, found)
+	}
+	// The bottom relationship action starts outside the viewport. Scroll the
+	// mounted Assets detail surface, verify its actual bounds move into view,
+	// then hit-test it through Tester.Click.
+	deepAction := relationshipActionName(fmt.Sprintf("source-15.png · %d", deepSourceID))
+	beforeScroll, found := tester.Find(deepAction)
+	if !found || beforeScroll.Y+beforeScroll.H <= 900 {
+		t.Fatalf("deep relationship button was not below the initial viewport: bounds=%#v found=%v", beforeScroll, found)
+	}
+	tester.Scroll(1100, 790, 0, 1800)
 	tester.Frame()
-	tester.Move(1100, 790)
-	tester.Key(0, ui.KeyPageDown)
-	tester.Frame()
-	if !tester.HasText("Showing 20 of 25 relationships; 5 not shown.") {
-		t.Fatalf("relationship coverage notice is unreachable after scrolling: %q", tester.Texts())
+	afterScroll, found := tester.Find(deepAction)
+	if !found || afterScroll.Y == beforeScroll.Y || afterScroll.Y < 0 || afterScroll.Y+afterScroll.H > 900 ||
+		afterScroll.X < 0 || afterScroll.X+afterScroll.W > 1400 {
+		t.Fatalf("pointer scrolling did not bring the deep relationship button into the viewport: before=%#v after=%#v found=%v",
+			beforeScroll, afterScroll, found)
+	}
+	coverageBounds, found := tester.Find("Showing 20 of 25 relationships; 5 not shown.")
+	if !found || coverageBounds.Y < 0 || coverageBounds.Y+coverageBounds.H > 900 {
+		t.Fatalf("relationship truncation notice is not reachable after scrolling: bounds=%#v found=%v", coverageBounds, found)
+	}
+	if err := tester.Click(deepAction); err != nil || desktop.selectedID != deepSourceID {
+		t.Fatalf("hit-tested deep relationship action: err=%v selected=%d want=%d", err, desktop.selectedID, deepSourceID)
+	}
+	if err := tester.Click(relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID))); err != nil || desktop.selectedID != derivedID {
+		t.Fatalf("return to derived asset after scrolling check: err=%v selected=%d", err, desktop.selectedID)
 	}
 	if runtime.GOOS == "linux" {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
@@ -273,13 +293,15 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		t.Fatalf("mixed compatibility was not applied per filter: pairing=%v availability=%v tag=%d texts=%q",
 			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
 	}
+	desktop.filterNotice = "synthetic navigation notice before same-asset selection"
 	if err := tester.Click(fmt.Sprintf("derived.png · %d", derivedID)); err != nil {
 		t.Fatalf("ordinary same-asset selection: %v", err)
 	}
 	if desktop.filterNotice != "" {
 		t.Fatalf("ordinary selection did not reset the navigation notice: %q", desktop.filterNotice)
 	}
-	chooseRelationshipFilter(t, tester, "Asset tags", ui.KeyEnd)
+	desktop.filterNotice = "synthetic navigation notice before filter change"
+	chooseRelationshipFilter(t, tester, "Asset tags", ui.KeyHome)
 	if desktop.filterNotice != "" {
 		t.Fatalf("ordinary filter change did not reset the navigation notice: %q", desktop.filterNotice)
 	}
@@ -320,32 +342,6 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	}
 }
 
-type readOnlyDataVersion struct {
-	conn *sql.Conn
-}
-
-func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
-	t.Helper()
-	uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String() + "?mode=ro"
-	db, err := sql.Open("sqlite", uri)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	conn, err := db.Conn(context.Background())
-	if err != nil {
-		_ = db.Close()
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = conn.Close()
-		_ = db.Close()
-	})
-	observer := readOnlyDataVersion{conn: conn}
-	observer.dataVersion(t)
-	return observer
-}
-
 func chooseRelationshipFilter(t *testing.T, tester *ui.Tester, label string, keys ...ui.Key) {
 	t.Helper()
 	if err := tester.Click(label); err != nil {
@@ -356,15 +352,6 @@ func chooseRelationshipFilter(t *testing.T, tester *ui.Tester, label string, key
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-}
-
-func (observer readOnlyDataVersion) dataVersion(t *testing.T) int64 {
-	t.Helper()
-	var version int64
-	if err := observer.conn.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	return version
 }
 
 func TestRelationshipIndexBoundsRowsAndHandlesMissingDuplicateEndpoints(t *testing.T) {
