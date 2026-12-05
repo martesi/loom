@@ -64,7 +64,7 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 3 || !desktop.workspace.Assets[0].Paired || !desktop.workspace.Assets[1].Paired || desktop.workspace.Assets[2].Paired {
 		t.Fatalf("loaded pairing rows = %#v", desktop.workspace)
 	}
-	if access, ok := tester.Access("Asset pairing"); !ok || access.Role != ui.RoleComboBox {
+	if access, ok := tester.Access("Asset pairing"); !ok || access.Role != ui.RolePopUpButton {
 		t.Fatalf("pairing filter accessibility = %#v, found=%v", access, ok)
 	}
 	if access, _ := tester.Access("Asset pairing"); !access.Focusable {
@@ -184,12 +184,14 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatalf("outside click on Canvas: %v", err)
+	canvas, ok := tester.Access("Canvas")
+	if !ok {
+		t.Fatal("Canvas page control is missing")
 	}
+	tester.ClickAt(canvas.Bounds.X+canvas.Bounds.W/2, canvas.Bounds.Y+canvas.Bounds.H/2)
 	tester.Frame()
-	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll {
-		t.Fatalf("outside click left filter popup open or changed value: open=%v filter=%v", open, desktop.pairingFilter)
+	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != canvasPage {
+		t.Fatalf("outside click left filter popup open or failed to activate Canvas: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
 	}
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatal(err)
