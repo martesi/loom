@@ -319,6 +319,11 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if desktop.selectedID != missingID || !tester.HasText("The source file is missing from disk.") {
 		t.Fatalf("missing active source selection = %d, texts=%q", desktop.selectedID, tester.Texts())
 	}
+	clickRelationshipActionInScrollRegion(t, tester, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
+		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
+	if desktop.selectedID != derivedID {
+		t.Fatalf("return from missing source to its actual derived endpoint: selected=%d want=%d", desktop.selectedID, derivedID)
+	}
 
 	// All filter changes below use their mounted selectors and real keyboard input.
 	chooseRelationshipFilter(t, tester, "Asset pairing", ui.KeyDown)

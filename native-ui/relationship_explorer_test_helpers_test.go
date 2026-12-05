@@ -118,10 +118,10 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, acti
 
 func clickVisibleWorkspaceTarget(t *testing.T, tester *ui.Tester, targetName string, window ui.Rect) {
 	t.Helper()
-	bounds, found := tester.Find(targetName)
-	if !found || !rectContainedBy(bounds, window) {
-		t.Fatalf("workspace target is not visible in the physical window: target=%q bounds=%#v found=%v window=%#v",
-			targetName, bounds, found, window)
+	button, found := tester.AccessByRole(ui.RoleButton, targetName)
+	if !found || !rectContainedBy(button.Bounds, window) {
+		t.Fatalf("workspace button is not visible in the physical window: target=%q button=%#v found=%v window=%#v",
+			targetName, button, found, window)
 	}
 	if err := tester.Click(targetName); err != nil {
 		t.Fatalf("hit-tested workspace target %q: %v", targetName, err)
