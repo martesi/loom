@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"bytes"
 	"sort"
 	"time"
 
@@ -77,16 +78,22 @@ func indexAssetsByCreatedAt(assets []service.LibraryRow, order assetSortOrder) (
 
 // indexAssetsByName sorts snapshot indexes with a fixed Unicode collation.
 // Unlike the browser's localeCompare, language.Und does not depend on the
-// machine's runtime locale. x/text also keeps collation data consistent across
-// operating systems. Numeric runs are compared by value (item2 before item10).
+// machine's runtime locale. It does not promise exact localeCompare parity.
+// Precomputed keys avoid collating names repeatedly during the synchronous
+// O(n log n) sort. Scratch space is proportional to the total key size; the
+// active snapshot has no count limit, so this does not bound worst-case latency.
 func indexAssetsByName(assets []service.LibraryRow, order assetSortOrder) ([]int, bool) {
 	indexes := make([]int, len(assets))
+	keys := make([][]byte, len(assets))
+	collator := collate.New(language.Und)
+	var buffer collate.Buffer
 	for index := range indexes {
 		indexes[index] = index
+		buffer.Reset()
+		keys[index] = append([]byte(nil), collator.KeyFromString(&buffer, assets[index].FileName)...)
 	}
-	collator := collate.New(language.Und, collate.Numeric(true))
 	sort.SliceStable(indexes, func(left, right int) bool {
-		comparison := collator.CompareString(assets[indexes[left]].FileName, assets[indexes[right]].FileName)
+		comparison := bytes.Compare(keys[indexes[left]], keys[indexes[right]])
 		if order == assetsNameDescending {
 			return comparison > 0
 		}
