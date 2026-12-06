@@ -33,6 +33,7 @@ func (d *Desktop) closeOnUI() {
 	d.shutdownReady = ready
 	d.noOwnerWorkDone = noOwnerWorkDone
 	d.stateMu.Unlock()
+	d.dismissPromptLibraryOnUI()
 	d.filterNotice = ""
 	d.pairingFilter = pairingAll
 	d.availabilityFilter = availabilityAllActive

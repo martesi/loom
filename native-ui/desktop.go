@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
+	"loom/internal/service"
 )
 
 type uiDispatcher interface {
@@ -25,6 +26,8 @@ type Desktop struct {
 	repositories       *repoapp.Application
 	dispatcher         uiDispatcher
 	owner              *repositoryCommandOwner
+	promptLibraryList  func(string) ([]service.PromptInfo, error)
+	promptLibrary      promptLibraryState
 	recent             []repoapp.Repository
 	recentWarning      string
 	workspace          *WorkspaceData
@@ -170,6 +173,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			}
 		}
 	}
+	var openPromptLibrary func()
+	if !d.closed && !d.loading && d.dispatcher != nil {
+		openPromptLibrary = d.openPromptLibraryOnUI
+	}
 	setPairingFilter := d.pairingFilterActionOnUI()
 	setAvailabilityFilter := d.availabilityFilterActionOnUI()
 	setTagFilter := d.tagFilterActionOnUI()
@@ -194,6 +201,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,
+			OpenPromptLibrary:      openPromptLibrary,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetDetailsScroll:     &d.assetDetailsScroll,
@@ -205,6 +213,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
 	d.renderCommandPalette(c)
+	d.renderPromptLibrary(c)
 }
 
 func (d *Desktop) openCommandPalette() {

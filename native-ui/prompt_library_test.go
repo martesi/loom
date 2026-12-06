@@ -58,6 +58,66 @@ func TestPromptLibraryBrowseSearchAndSelect(t *testing.T) {
 	}
 }
 
+func TestPromptLibrarySearchUsesTheActiveLocale(t *testing.T) {
+	data := PromptLibraryData{Items: []LibraryPrompt{
+		{ID: 31, Name: "Istanbul", Text: "old city"},
+		{ID: 32, Name: "Paris", Text: "river"},
+	}}
+	actions := PromptLibraryActions{Search: func(query string) { data.Query = query }}
+	tester := ui.NewTester(func(c *ui.Context) { PromptLibrary(data, actions)(c) }, 700, 500)
+	tester.SetLocale("tr-TR")
+	if err := tester.Click("Search prompts"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("ı")
+	tester.Frame()
+	assertFound(t, tester, "Istanbul")
+	if tester.HasText("Paris") || tester.HasText("No prompts match your search.") {
+		t.Fatalf("Turkish-locale search results = %q", tester.Texts())
+	}
+	if got := filterLibraryPromptsLocale(data.Items, "ı", "en-US"); len(got) != 0 {
+		t.Fatalf("English-locale search = %#v, want no match", got)
+	}
+}
+
+func TestPromptLibrarySelectionHidesAndReturnsWithSearch(t *testing.T) {
+	data := PromptLibraryData{Items: []LibraryPrompt{
+		{ID: 41, Name: "Mountain", Text: "misty peaks"},
+		{ID: 42, Name: "Portrait", Text: "studio light"},
+	}, SelectedID: 41}
+	actions := PromptLibraryActions{
+		Search: func(query string) { data.Query = query },
+		Select: func(id int64) { data.SelectedID = id },
+	}
+	tester := ui.NewTester(func(c *ui.Context) { PromptLibrary(data, actions)(c) }, 800, 560)
+	assertFound(t, tester, "misty peaks")
+	if err := tester.Click("Search prompts"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("Portrait")
+	tester.Frame()
+	assertFound(t, tester, "Select a prompt to inspect it.")
+	if tester.HasText("misty peaks") || data.SelectedID != 41 {
+		t.Fatalf("search should hide details without clearing selection: selected=%d texts=%q", data.SelectedID, tester.Texts())
+	}
+	actions.Search("")
+	tester.Frame()
+	assertFound(t, tester, "misty peaks")
+	if data.SelectedID != 41 {
+		t.Fatalf("clearing search lost selected prompt: %d", data.SelectedID)
+	}
+}
+
+func TestLibraryPromptNameUsesJavaScriptUTF16SliceLength(t *testing.T) {
+	if got, want := libraryPromptName(LibraryPrompt{Text: strings.Repeat("a", 79) + "😀tail"}), strings.Repeat("a", 79)+"�"; got != want {
+		t.Fatalf("truncated prompt name = %q, want JS UTF-16 slice result %q", got, want)
+	}
+	fortyEmoji := strings.Repeat("😀", 40)
+	if got := libraryPromptName(LibraryPrompt{Text: fortyEmoji + "tail"}); got != fortyEmoji {
+		t.Fatalf("80 UTF-16 units = %q, want 40 emoji", got)
+	}
+}
+
 func TestPromptLibraryControlledTypingAndKeyboardSelection(t *testing.T) {
 	data := PromptLibraryData{Items: []LibraryPrompt{
 		{ID: 21, Name: "Mountain", Text: "misty peaks"},

@@ -1,0 +1,154 @@
+package nativeui
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+	"loom/internal/store"
+)
+
+func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
+	isolateConfigDir(t)
+	path, imageCount := seedPromptLibraryRepository(t, "Prompt Library Journey", []promptLibraryFixtureSeed{
+		{name: "Café landscape", text: "Misty valley morning", negative: "watermark text", usage: 2},
+		{name: "Portrait", text: "Studio portrait lighting", negative: "extra blur", usage: 1},
+		{text: "", negative: "no title", usage: 0},
+	})
+	wantPrompts, err := (&service.PromptService{}).ListPrompts(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wantPrompts) != 3 || wantPrompts[0].UsageCount != 0 || wantPrompts[1].UsageCount != 1 || wantPrompts[2].UsageCount != 2 {
+		t.Fatalf("persisted prompt order/usage = %#v", wantPrompts)
+	}
+
+	desktop, dispatcher, tester := newPromptLibraryDesktop(t)
+	openPromptLibraryRepositoryFromRecent(t, desktop, dispatcher, tester, path, "Prompt Library Journey", imageCount)
+	if len(desktop.workspace.Assets) != imageCount {
+		t.Fatalf("fixture assets = %d, want %d", len(desktop.workspace.Assets), imageCount)
+	}
+	for _, image := range desktop.workspace.Canvas.Images {
+		if image.Placed {
+			t.Fatalf("fixture unexpectedly contains a placed image: %#v", image)
+		}
+	}
+
+	openPromptLibraryFromToolbar(t, tester)
+	if !desktop.promptLibrary.open {
+		t.Fatal("repository menu did not open the prompt library")
+	}
+	if !tester.Focused("Search prompts") {
+		t.Fatal("opening the prompt library did not focus its search field")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleDialog, "Prompt library"); !ok {
+		t.Fatalf("prompt library is not exposed as a dialog: %q", tester.Texts())
+	}
+	awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
+	if len(desktop.promptLibrary.items) != len(wantPrompts) || desktop.promptLibrary.query != "" || desktop.promptLibrary.selectedID != 0 {
+		t.Fatalf("initial prompt library state = %#v", desktop.promptLibrary)
+	}
+	for index, prompt := range wantPrompts {
+		label := fmt.Sprintf("%s, %d uses", libraryPromptName(LibraryPrompt{
+			Name: prompt.Name, Text: prompt.Text,
+		}), prompt.UsageCount)
+		row, found := tester.Find(label)
+		if !found {
+			t.Fatalf("ordered prompt row %q is missing: %q", label, tester.Texts())
+		}
+		if index > 0 {
+			previous := wantPrompts[index-1]
+			previousLabel := fmt.Sprintf("%s, %d uses", libraryPromptName(LibraryPrompt{
+				Name: previous.Name, Text: previous.Text,
+			}), previous.UsageCount)
+			previousRow, ok := tester.Find(previousLabel)
+			if !ok || row.Y <= previousRow.Y {
+				t.Fatalf("native prompt order differs from service order: %q at y=%v after %q at y=%v", label, row.Y, previousLabel, previousRow.Y)
+			}
+		}
+	}
+	if tester.HasText("Use prompt") || tester.HasText("Create and attach") {
+		t.Fatalf("browse-only prompt library exposed an attach/create action: %q", tester.Texts())
+	}
+
+	if err := tester.Click("Café landscape, 2 uses"); err != nil {
+		t.Fatalf("select saved prompt: %v; texts=%q", err, tester.Texts())
+	}
+	tester.Frame()
+	if desktop.promptLibrary.selectedID != wantPrompts[2].ID {
+		t.Fatalf("selected prompt id=%d, want newest-list Cafe id=%d", desktop.promptLibrary.selectedID, wantPrompts[2].ID)
+	}
+	for _, text := range []string{"Misty valley morning", "Negative prompt", "watermark text", "Used 2 times"} {
+		if !tester.HasText(text) {
+			t.Fatalf("selected prompt details omit %q: %q", text, tester.Texts())
+		}
+	}
+
+	for _, query := range []string{"Café", "Misty valley", "watermark"} {
+		replacePromptLibrarySearch(t, tester, query)
+		if !tester.HasText("Café landscape, 2 uses") {
+			t.Fatalf("search %q did not match the expected name/text/negative field: %q", query, tester.Texts())
+		}
+		if tester.HasText("Portrait, 1 uses") {
+			t.Fatalf("search %q unexpectedly matched a different prompt: %q", query, tester.Texts())
+		}
+	}
+	replacePromptLibrarySearch(t, tester, "Studio portrait")
+	if !tester.HasText("Portrait, 1 uses") || !tester.HasText("Select a prompt to inspect it.") || tester.HasText("Misty valley morning") {
+		t.Fatalf("search did not hide the selected prompt's details: %q", tester.Texts())
+	}
+	if desktop.promptLibrary.selectedID != wantPrompts[2].ID {
+		t.Fatalf("search cleared hidden selection: %d", desktop.promptLibrary.selectedID)
+	}
+	replacePromptLibrarySearch(t, tester, "")
+	if !tester.HasText("Misty valley morning") {
+		t.Fatalf("clearing search did not restore selected details: %q", tester.Texts())
+	}
+	replacePromptLibrarySearch(t, tester, "no title")
+	if !tester.HasText("(Unnamed), 0 uses") {
+		t.Fatalf("negative-field search did not find unnamed prompt: %q", tester.Texts())
+	}
+
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if desktop.promptLibrary.open {
+		t.Fatal("Escape did not dismiss the prompt library")
+	}
+	openPromptLibraryFromToolbar(t, tester)
+	awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
+	if desktop.promptLibrary.query != "" || desktop.promptLibrary.selectedID != 0 || !tester.HasText("Café landscape, 2 uses") {
+		t.Fatalf("reopened prompt library did not reset its session and reload: state=%#v texts=%q", desktop.promptLibrary, tester.Texts())
+	}
+	tester.ClickAt(5, 5)
+	tester.Frame()
+	if desktop.promptLibrary.open {
+		t.Fatal("outside click did not dismiss the prompt library")
+	}
+
+	repository, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	var afterImages, placedImages int
+	if err := repository.DB.QueryRow(`SELECT COUNT(*) FROM images`).Scan(&afterImages); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.DB.QueryRow(`SELECT COUNT(*) FROM images WHERE canvas_x IS NOT NULL OR canvas_y IS NOT NULL`).Scan(&placedImages); err != nil {
+		t.Fatal(err)
+	}
+	afterPrompts, err := (&service.PromptService{}).ListPrompts(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterImages != imageCount || placedImages != 0 || len(afterPrompts) != len(wantPrompts) {
+		t.Fatalf("browse changed fixture assets/prompts: images=%d placed=%d prompts=%d", afterImages, placedImages, len(afterPrompts))
+	}
+	for i := range wantPrompts {
+		if afterPrompts[i] != wantPrompts[i] {
+			t.Fatalf("browse changed persisted prompt %d: got=%#v want=%#v", i, afterPrompts[i], wantPrompts[i])
+		}
+	}
+}

@@ -174,6 +174,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			if ui.Button(c, "Canvas").Clicked() && actions.SetPage != nil {
 				actions.SetPage(canvasPage)
 			}
+			repositoryActions(c, WorkspaceToolbarActions{OpenPromptLibrary: actions.OpenPromptLibrary}, theme)
 			ui.Spacer(c).Grow(1)
 			if page == canvasPage {
 				cameraControls(c, data.Viewport, actions, theme)
@@ -217,6 +218,7 @@ type workspaceActions struct {
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
 	OpenRecentRepositories func()
+	OpenPromptLibrary      func()
 	AssetSort              assetSortOrder
 	AssetOrder             []int
 	AssetDetailsScroll     *ui.ScrollState

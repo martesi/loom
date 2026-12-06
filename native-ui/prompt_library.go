@@ -3,8 +3,11 @@ package nativeui
 import (
 	"fmt"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // LibraryPrompt is the display-only data required by the native prompt picker.
@@ -17,16 +20,18 @@ type LibraryPrompt struct {
 }
 
 // PromptLibraryData is supplied by the caller. Query and SelectedID are controlled
-// values: callers must pass updated data after Search or Select runs, and clear
-// SelectedID when a query makes that item stale. This view does not load, save,
-// or retain either value. Native controls use framework-neutral callbacks only;
-// the caller owns create-and-attach, saving, and stale-target policy.
+// values: callers must pass updated data after Search or Select runs, retain a
+// selection hidden by search, and clear it when the prompt is no longer present.
+// This view does not load, save, or retain either value. Native controls use
+// framework-neutral callbacks only; the caller owns create-and-attach, saving,
+// and stale-target policy.
 type PromptLibraryData struct {
-	Items      []LibraryPrompt
-	Query      string
-	SelectedID int64
-	Loading    bool
-	Error      string
+	Items           []LibraryPrompt
+	Query           string
+	SelectedID      int64
+	Loading         bool
+	Error           string
+	AutoFocusSearch bool
 }
 
 type PromptLibraryActions struct {
@@ -58,12 +63,15 @@ func PromptLibrary(data PromptLibraryData, actions PromptLibraryActions) func(*u
 					ui.Text(c, "Browse saved prompts for this repository.").FontSize(12).TextColor(theme.TextMuted)
 				})
 				input := ui.TextInput(c, &query).FillWidth().Label("Search prompts").Disabled(actions.Search == nil)
+				if data.AutoFocusSearch {
+					input.AutoFocus()
+				}
 				if input.Changed() && actions.Search != nil {
 					actions.Search(query)
 				}
 				if data.Error != "" {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, data.Error).TextColor(theme.Danger).Grow(1)
+						ui.Text(c, data.Error).Role(ui.RoleAlert).TextColor(theme.Danger).Grow(1)
 						if ui.Button(c, "Retry").Disabled(actions.Retry == nil).Clicked() && actions.Retry != nil {
 							actions.Retry()
 						}
@@ -74,7 +82,7 @@ func PromptLibrary(data PromptLibraryData, actions PromptLibraryActions) func(*u
 					ui.Text(c, "Loading prompts…").TextColor(theme.TextMuted)
 					return
 				}
-				visible := filterLibraryPrompts(data.Items, data.Query)
+				visible := filterLibraryPromptsLocale(data.Items, data.Query, c.Locale())
 				if len(visible) == 0 {
 					message := "No saved prompts yet."
 					if data.Query != "" {
@@ -175,15 +183,26 @@ func PromptLibrary(data PromptLibraryData, actions PromptLibraryActions) func(*u
 }
 
 func filterLibraryPrompts(items []LibraryPrompt, query string) []LibraryPrompt {
-	query = strings.ToLower(query)
+	return filterLibraryPromptsLocale(items, query, "")
+}
+
+func filterLibraryPromptsLocale(items []LibraryPrompt, query, locale string) []LibraryPrompt {
+	tag := language.Und
+	if locale != "" {
+		if parsed, err := language.Parse(locale); err == nil {
+			tag = parsed
+		}
+	}
+	lower := cases.Lower(tag)
+	query = lower.String(query)
 	if query == "" {
 		return items
 	}
 	filtered := make([]LibraryPrompt, 0, len(items))
 	for _, item := range items {
-		if strings.Contains(strings.ToLower(item.Name), query) ||
-			strings.Contains(strings.ToLower(item.Text), query) ||
-			strings.Contains(strings.ToLower(item.Negative), query) {
+		if strings.Contains(lower.String(item.Name), query) ||
+			strings.Contains(lower.String(item.Text), query) ||
+			strings.Contains(lower.String(item.Negative), query) {
 			filtered = append(filtered, item)
 		}
 	}
@@ -195,11 +214,11 @@ func libraryPromptName(prompt LibraryPrompt) string {
 		return prompt.Name
 	}
 	if prompt.Text != "" {
-		text := []rune(prompt.Text)
+		text := utf16.Encode([]rune(prompt.Text))
 		if len(text) > 80 {
 			text = text[:80]
 		}
-		return string(text)
+		return string(utf16.Decode(text))
 	}
 	return "(Unnamed)"
 }
