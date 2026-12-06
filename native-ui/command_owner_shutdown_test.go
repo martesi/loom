@@ -194,3 +194,105 @@ func TestRepositoryCommandOwnerSuccessfulCameraRecoveryClearsShutdownFailure(t *
 		t.Fatalf("successful camera recovery left shutdown failure count %d, representative %#v", count, sample)
 	}
 }
+
+func TestRepositoryCommandOwnerKeepsAcknowledgedCameraFailureForShutdown(t *testing.T) {
+	operationErr := errors.New("camera save failed before shutdown")
+	owner := newRepositoryCommandOwner(func(repositoryCommand) (commandStatus, error) {
+		return commandFailed, operationErr
+	}, nil, nil)
+	cameraID, accepted := owner.Accept(repositoryCommand{
+		kind: setCameraCommand, session: "repo#1", camera: service.Viewport{X: 4, Zoom: 1},
+	})
+	if !accepted {
+		t.Fatal("camera command was rejected")
+	}
+	awaitCommand(t, owner, cameraID)
+	owner.AcknowledgeCameraOutcome(cameraID)
+	if slot := owner.CurrentCameraOutcome(); slot.ID != 0 {
+		t.Fatalf("camera acknowledgement did not retire UI outcome: %#v", slot)
+	}
+	done := owner.Shutdown("repo#1")
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("owner did not finish shutdown")
+	}
+	if count, sample := owner.shutdownFailureSummary(); count != 1 || sample.ID != cameraID || !errors.Is(sample.Err, operationErr) {
+		t.Fatalf("acknowledged camera failure was not retained for shutdown: count=%d sample=%#v", count, sample)
+	}
+}
+
+func TestRepositoryCommandOwnerBoundsAcknowledgedCameraFailureSummary(t *testing.T) {
+	operationErr := errors.New("repeated camera save failure")
+	owner := newRepositoryCommandOwner(func(repositoryCommand) (commandStatus, error) {
+		return commandFailed, operationErr
+	}, nil, nil)
+	var latestID uint64
+	for index := 0; index < commandHistoryLimit+32; index++ {
+		id, accepted := owner.Accept(repositoryCommand{
+			kind: setCameraCommand, session: "repo#1", camera: service.Viewport{X: float64(index), Zoom: 1},
+		})
+		if !accepted {
+			t.Fatalf("camera failure %d was rejected", index)
+		}
+		awaitCommand(t, owner, id)
+		owner.AcknowledgeCameraOutcome(id)
+		latestID = id
+	}
+	done := owner.Shutdown("repo#1")
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("owner did not finish shutdown")
+	}
+	if count, sample := owner.shutdownFailureSummary(); count != commandHistoryLimit || sample.ID != latestID || !errors.Is(sample.Err, operationErr) {
+		t.Fatalf("camera failure summary was not bounded and representative: count=%d sample=%#v", count, sample)
+	}
+}
+
+func TestCameraRecoveryOnlyClearsFailureForSameRepository(t *testing.T) {
+	operationErr := errors.New("repository A camera failure")
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.targetPath == "/repo/A" && command.camera.X == 1 {
+			return commandFailed, operationErr
+		}
+		return commandSucceeded, nil
+	}, nil, nil)
+	failedA, accepted := owner.Accept(repositoryCommand{
+		kind: setCameraCommand, session: "/repo/A#1", targetPath: "/repo/A",
+		camera: service.Viewport{X: 1, Zoom: 1},
+	})
+	if !accepted {
+		t.Fatal("repository A camera save was rejected")
+	}
+	awaitCommand(t, owner, failedA)
+	owner.AcknowledgeCameraOutcome(failedA)
+	savedB, accepted := owner.Accept(repositoryCommand{
+		kind: setCameraCommand, session: "/repo/B#1", targetPath: "/repo/B",
+		camera: service.Viewport{X: 2, Zoom: 1},
+	})
+	if !accepted {
+		t.Fatal("repository B camera save was rejected")
+	}
+	awaitCommand(t, owner, savedB)
+	if count, sample := owner.shutdownFailureSummary(); count != 1 || sample.ID != failedA || !errors.Is(sample.Err, operationErr) {
+		t.Fatalf("repository B success cleared repository A failure: count=%d sample=%#v", count, sample)
+	}
+	recoveredA, accepted := owner.Accept(repositoryCommand{
+		kind: setCameraCommand, session: "/repo/A#2", targetPath: "/repo/A",
+		camera: service.Viewport{X: 3, Zoom: 1},
+	})
+	if !accepted {
+		t.Fatal("repository A recovery save was rejected")
+	}
+	awaitCommand(t, owner, recoveredA)
+	if count, sample := owner.shutdownFailureSummary(); count != 0 {
+		t.Fatalf("repository A success did not clear its failure: count=%d sample=%#v", count, sample)
+	}
+	done := owner.Shutdown("repo#2")
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("owner did not finish shutdown")
+	}
+}

@@ -17,15 +17,16 @@ var errRepositoryNavigationQueueUnavailable = errors.New("repository navigation 
 type desktopLoad func(context.Context) (*WorkspaceData, []repoapp.Repository, error)
 
 func (d *Desktop) openRepository(path string) {
-	d.openRepositoryWithErrorPolicy(path, false)
+	d.openRepositoryWithTransition(path, navigationReplace)
 }
 
 func (d *Desktop) openRepositoryForSwitch(path string) {
-	d.openRepositoryWithErrorPolicy(path, true)
+	d.openRepositoryWithTransition(path, navigationSwitch)
 }
 
-func (d *Desktop) openRepositoryWithErrorPolicy(path string, safeError bool) {
-	d.startLoadWithSafeError(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+func (d *Desktop) openRepositoryWithTransition(path string, kind navigationKind) {
+	transition := navigationTransition{kind: kind}
+	d.startNavigation(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -45,7 +46,7 @@ func (d *Desktop) openRepositoryWithErrorPolicy(path string, safeError bool) {
 		}
 		recent, err := d.repositories.ListRecent()
 		return workspace, recent, err
-	}, safeError)
+	}, transition)
 }
 
 func (d *Desktop) openFolder() {
@@ -148,80 +149,104 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 }
 
 func (d *Desktop) backToRecent() {
-	d.invalidateOperation()
-	d.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+	d.startNavigation(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		recent, err := d.repositories.ListRecent()
 		return nil, recent, err
-	})
+	}, navigationTransition{kind: navigationBackToRecent})
 }
 
 func (d *Desktop) startLoad(load desktopLoad) {
-	d.startLoadWithSafeError(load, false)
+	d.startNavigation(load, navigationTransition{kind: navigationReplace})
 }
 
-func (d *Desktop) startLoadWithSafeError(load desktopLoad, safeError bool) {
+func (d *Desktop) startNavigation(load desktopLoad, transition navigationTransition) {
 	if d.owner != nil && d.workspace != nil {
 		if strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
-			d.errorText = "Cannot navigate. The latest camera view was not saved. The current repository remains open."
 			return
 		}
+	}
+	if d.owner != nil {
+		d.startOwnedNavigation(load, transition)
+		return
 	}
 	d.filterNotice = ""
 	d.resetCommandPalette()
-	ctx, generation, previousID := d.beginOperation()
-	d.stateMu.Lock()
-	d.activeSafeErrorFlag = safeError
-	d.stateMu.Unlock()
-	if d.owner != nil && previousID != 0 {
-		d.owner.Cancel(previousID)
-	}
+	ctx, generation := d.beginOperation()
 	d.loading = true
 	d.errorText = ""
-	if d.owner != nil {
-		if d.dispatcher != nil {
-			d.dispatcher.Invalidate()
-		}
-		dependsOn := uint64(0)
-		if d.cameraCommandID != 0 && d.cameraStatus == "Saving camera…" {
-			dependsOn = d.cameraCommandID
-		}
-		id, accepted := d.owner.Accept(repositoryCommand{
-			kind:       navigateCommand,
-			generation: generation,
-			ctx:        ctx,
-			load:       load,
-			safeError:  safeError,
-			dependsOn:  dependsOn,
-		})
-		if !accepted {
-			d.endOperation(generation)
-			d.loading = false
-			d.restoreWorkspacePreview()
-			queueErr := errRepositoryNavigationQueueUnavailable
-			if safeError {
-				d.setRepositorySwitchError(queueErr)
-			} else {
-				d.setError(queueErr)
-			}
-			return
-		}
-		d.stateMu.Lock()
-		if !d.closed && d.generation == generation {
-			d.activeID = id
-		}
-		d.stateMu.Unlock()
-		return
-	}
 	if d.dispatcher == nil {
 		workspace, recent, err := d.runOperation(ctx, load)
-		d.finishLoadWithSafeError(generation, workspace, recent, err, safeError)
+		d.finishNavigation(&desktopNavigationResult{
+			transition: transition, generation: generation,
+			payload: desktopNavigationPayload{workspace: workspace, recent: recent, err: err},
+		})
 		return
 	}
 	d.dispatcher.Invalidate()
 	go func() {
 		workspace, recent, err := d.runOperation(ctx, load)
-		d.dispatch(generation, func() { d.finishLoadWithSafeError(generation, workspace, recent, err, safeError) })
+		d.dispatch(generation, func() {
+			d.finishNavigation(&desktopNavigationResult{
+				transition: transition, generation: generation,
+				payload: desktopNavigationPayload{workspace: workspace, recent: recent, err: err},
+			})
+		})
 	}()
+}
+
+func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTransition) {
+	d.stateMu.Lock()
+	if d.closed {
+		d.stateMu.Unlock()
+		return
+	}
+	generation := d.generation + 1
+	previousID, previousCancel := d.activeID, d.cancel
+	d.stateMu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	dependsOn := uint64(0)
+	if d.cameraCommandID != 0 && d.cameraStatus == "Saving camera…" {
+		dependsOn = d.cameraCommandID
+	}
+	id, accepted := d.owner.Accept(repositoryCommand{
+		kind: navigateCommand, generation: generation, session: fmt.Sprintf("native-navigation#%d", generation),
+		ctx: ctx, load: load,
+		navigation: transition, dependsOn: dependsOn,
+	})
+	if !accepted {
+		cancel()
+		queueErr := errRepositoryNavigationQueueUnavailable
+		if transition.kind == navigationSwitch {
+			d.setRepositorySwitchError(queueErr)
+		} else {
+			d.setError(queueErr)
+		}
+		return
+	}
+	d.stateMu.Lock()
+	if d.closed {
+		d.stateMu.Unlock()
+		cancel()
+		d.owner.Cancel(id)
+		return
+	}
+	d.generation = generation
+	d.activeID = id
+	d.cancel = cancel
+	d.stateMu.Unlock()
+	if previousCancel != nil {
+		previousCancel()
+	}
+	if previousID != 0 {
+		d.owner.Cancel(previousID)
+	}
+	d.filterNotice = ""
+	d.resetCommandPalette()
+	d.loading = true
+	d.errorText = ""
+	if d.dispatcher != nil {
+		d.dispatcher.Invalidate()
+	}
 }
 
 func (d *Desktop) runOperation(ctx context.Context, load desktopLoad) (*WorkspaceData, []repoapp.Repository, error) {
@@ -233,11 +258,17 @@ func (d *Desktop) runOperation(ctx context.Context, load desktopLoad) (*Workspac
 	return load(ctx)
 }
 
-func (d *Desktop) finishLoad(generation uint64, workspace *WorkspaceData, recent []repoapp.Repository, err error) {
-	d.finishLoadWithSafeError(generation, workspace, recent, err, false)
+func (d *Desktop) finishNavigation(result *desktopNavigationResult) {
+	if result == nil || !d.isCurrent(result.generation) {
+		return
+	}
+	d.finishNavigationResult(result)
 }
 
-func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *WorkspaceData, recent []repoapp.Repository, err error, safeError bool) {
+func (d *Desktop) finishNavigationResult(result *desktopNavigationResult) {
+	generation := result.generation
+	workspace, recent, err := result.payload.workspace, result.payload.recent, result.payload.err
+	safeError := result.transition.kind == navigationSwitch
 	if !d.isCurrent(generation) {
 		return
 	}
@@ -288,8 +319,10 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 	if recent != nil {
 		d.recent = recent
 		d.setRecentWarning(err)
-		err = nil
-		if workspace == nil {
+		if result.transition.kind != navigationBackToRecent || err == nil {
+			err = nil
+		}
+		if workspace == nil && result.transition.kind == navigationBackToRecent && err == nil {
 			d.clearWorkspaceForRecent()
 		}
 	}
@@ -348,35 +381,17 @@ func (d *Desktop) restoreWorkspacePreview() {
 	d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
 }
 
-func (d *Desktop) beginOperation() (context.Context, uint64, uint64) {
+func (d *Desktop) beginOperation() (context.Context, uint64) {
 	d.stateMu.Lock()
 	defer d.stateMu.Unlock()
-	previousID := d.activeID
 	d.activeID = 0
-	clear(d.commandState)
 	if d.cancel != nil {
 		d.cancel()
 	}
 	d.generation++
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
-	return ctx, d.generation, previousID
-}
-
-func (d *Desktop) invalidateOperation() {
-	d.stateMu.Lock()
-	previousID := d.activeID
-	d.activeID = 0
-	clear(d.commandState)
-	if d.cancel != nil {
-		d.cancel()
-		d.cancel = nil
-	}
-	d.generation++
-	d.stateMu.Unlock()
-	if d.owner != nil && previousID != 0 {
-		d.owner.Cancel(previousID)
-	}
+	return ctx, d.generation
 }
 
 func (d *Desktop) endOperation(generation uint64) {
@@ -437,10 +452,10 @@ func (d *Desktop) Close() {
 		d.cancel()
 		d.cancel = nil
 	}
-	activeID, cameraID := d.activeID, d.cameraCommandID
+	activeID := d.activeID
 	d.activeID = 0
 	if d.owner != nil {
-		d.shutdownDone = d.owner.Shutdown("native-window", activeID, cameraID)
+		d.shutdownDone = d.owner.Shutdown("native-window", activeID)
 	}
 	if d.preview != nil {
 		d.preview.close()

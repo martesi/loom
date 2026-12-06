@@ -61,3 +61,12 @@ func awaitShutdown(t *testing.T, owner *repositoryCommandOwner, session string) 
 		t.Fatal("shutdown did not drain accepted work")
 	}
 }
+
+func awaitCompletion(t *testing.T, done <-chan struct{}, description string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for %s", description)
+	}
+}

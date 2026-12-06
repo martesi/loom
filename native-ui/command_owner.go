@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -27,7 +26,7 @@ type repositoryCommand struct {
 	generation uint64
 	ctx        context.Context
 	load       desktopLoad
-	safeError  bool
+	navigation navigationTransition
 	kind       repositoryCommandKind
 	session    string
 	dependsOn  uint64
@@ -73,15 +72,19 @@ func (s commandStatus) String() string {
 }
 
 type commandOutcome struct {
-	ID     uint64
-	Status commandStatus
-	Err    error
+	ID         uint64
+	Status     commandStatus
+	Err        error
+	Navigation *desktopNavigationPayload
 }
 
 type currentCommandOutcome struct {
 	ID         uint64
 	Session    string
 	Generation uint64
+	TargetPath string
+	Camera     service.Viewport
+	Transition navigationTransition
 	Terminal   bool
 	Outcome    commandOutcome
 }
@@ -105,6 +108,13 @@ type ownedCommand struct {
 	done            chan struct{}
 	terminal        bool
 	shutdownWatched bool
+	navigation      *desktopNavigationPayload
+}
+
+type cameraFailureRecord struct {
+	count    int
+	outcome  commandOutcome
+	sequence uint64
 }
 
 // repositoryCommandOwner serializes accepted work for one repository. The
@@ -124,7 +134,8 @@ type repositoryCommandOwner struct {
 	shutdownRunningSet    map[uint64]struct{}
 	shutdownFailureCount  int
 	shutdownFailureSample commandOutcome
-	shutdownCameraID      uint64
+	cameraFailures        map[string]cameraFailureRecord
+	cameraFailureSequence uint64
 	currentCamera         currentCommandOutcome
 	currentNavigation     currentCommandOutcome
 	closed                bool
@@ -139,36 +150,13 @@ type repositoryCommandOwner struct {
 	notifyClosed          bool
 }
 
-func (o *repositoryCommandOwner) setExecutor(execute commandExecution) {
-	o.configMu.Lock()
-	o.execute = execute
-	o.configMu.Unlock()
-}
-
-func (o *repositoryCommandOwner) executor() commandExecution {
-	o.configMu.RLock()
-	defer o.configMu.RUnlock()
-	return o.execute
-}
-
-func (o *repositoryCommandOwner) setDispatcher(dispatch commandDispatch) {
-	o.configMu.Lock()
-	o.dispatch = dispatch
-	o.configMu.Unlock()
-}
-
-func (o *repositoryCommandOwner) dispatcher() commandDispatch {
-	o.configMu.RLock()
-	defer o.configMu.RUnlock()
-	return o.dispatch
-}
-
 func newRepositoryCommandOwner(execute commandExecution, dispatch commandDispatch, onOutcome func(commandOutcome)) *repositoryCommandOwner {
 	owner := &repositoryCommandOwner{
 		byID:               make(map[uint64]*ownedCommand),
 		outcomes:           make(map[uint64]commandOutcome),
 		dependents:         make(map[uint64]int),
 		shutdownRunningSet: make(map[uint64]struct{}),
+		cameraFailures:     make(map[string]cameraFailureRecord),
 		done:               make(chan struct{}),
 		wake:               make(chan struct{}, 1),
 		notifyWake:         make(chan struct{}, 1),
@@ -229,7 +217,11 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 	if superseded != nil {
 		o.enqueueNotificationLocked(commandOutcome{ID: superseded.id, Status: commandSuperseded}, false)
 	}
-	slot := currentCommandOutcome{ID: item.id, Session: command.session, Generation: command.generation}
+	slot := currentCommandOutcome{
+		ID: item.id, Session: command.session, Generation: command.generation,
+		TargetPath: command.targetPath, Camera: command.camera,
+		Transition: command.navigation,
+	}
 	switch command.kind {
 	case setCameraCommand:
 		o.currentCamera = slot
@@ -282,8 +274,6 @@ func (o *repositoryCommandOwner) Shutdown(session string, watchIDs ...uint64) <-
 				o.watchShutdownFailureLocked(id)
 			}
 		}
-		o.shutdownCameraID = o.currentCamera.ID
-		o.watchShutdownFailureLocked(o.shutdownCameraID)
 		sort.Slice(o.shutdownRunning, func(i, j int) bool { return o.shutdownRunning[i] < o.shutdownRunning[j] })
 		for _, id := range watchIDs {
 			if id != 0 {
@@ -304,94 +294,6 @@ func (o *repositoryCommandOwner) Shutdown(session string, watchIDs ...uint64) <-
 	return done
 }
 
-func (o *repositoryCommandOwner) shutdownOutcome() (commandOutcome, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.shutdownID == 0 {
-		return commandOutcome{}, false
-	}
-	outcome, ok := o.outcomes[o.shutdownID]
-	return outcome, ok
-}
-
-func (o *repositoryCommandOwner) shutdownFailureSummary() (int, commandOutcome) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.shutdownFailureCount, o.shutdownFailureSample
-}
-
-func (o *repositoryCommandOwner) watchShutdownFailureLocked(id uint64) {
-	if id == 0 {
-		return
-	}
-	item := o.byID[id]
-	if item == nil || item.shutdownWatched {
-		return
-	}
-	item.shutdownWatched = true
-	if outcome, ok := o.outcomes[id]; ok {
-		o.retainShutdownFailureLocked(outcome)
-	}
-}
-
-func (o *repositoryCommandOwner) retainShutdownFailureLocked(outcome commandOutcome) {
-	if outcome.Status != commandFailed && outcome.Status != commandUnknown {
-		return
-	}
-	if item := o.byID[outcome.ID]; item != nil && item.command.kind == setCameraCommand && outcome.ID != o.shutdownCameraID {
-		return
-	}
-	if errors.Is(outcome.Err, context.Canceled) {
-		if _, wasRunning := o.shutdownRunningSet[outcome.ID]; !wasRunning {
-			return
-		}
-	}
-	item := o.byID[outcome.ID]
-	if item != nil && item.shutdownWatched {
-		o.shutdownFailureCount++
-		if o.shutdownFailureCount == 1 {
-			o.shutdownFailureSample = outcome
-		}
-	}
-}
-
-func (o *repositoryCommandOwner) Outcome(id uint64) (commandOutcome, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	outcome, ok := o.outcomes[id]
-	return outcome, ok
-}
-
-func (o *repositoryCommandOwner) CurrentCameraOutcome() currentCommandOutcome {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.currentCamera
-}
-
-func (o *repositoryCommandOwner) CurrentNavigationOutcome() currentCommandOutcome {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.currentNavigation
-}
-
-func (o *repositoryCommandOwner) AcknowledgeCameraOutcome(id uint64) {
-	o.mu.Lock()
-	if o.currentCamera.ID == id {
-		o.currentCamera = currentCommandOutcome{}
-		o.pruneHistoryLocked()
-	}
-	o.mu.Unlock()
-}
-
-func (o *repositoryCommandOwner) AcknowledgeNavigationOutcome(id uint64) {
-	o.mu.Lock()
-	if o.currentNavigation.ID == id {
-		o.currentNavigation = currentCommandOutcome{}
-		o.pruneHistoryLocked()
-	}
-	o.mu.Unlock()
-}
-
 func (o *repositoryCommandOwner) completion(id uint64) <-chan struct{} {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -399,6 +301,14 @@ func (o *repositoryCommandOwner) completion(id uint64) <-chan struct{} {
 		return item.done
 	}
 	return nil
+}
+
+func (o *repositoryCommandOwner) setNavigationResult(id uint64, result *desktopNavigationPayload) {
+	o.mu.Lock()
+	if item := o.byID[id]; item != nil && item.command.kind == navigateCommand && item.status == commandRunning {
+		item.navigation = result
+	}
+	o.mu.Unlock()
 }
 
 func (o *repositoryCommandOwner) run() {
@@ -454,8 +364,16 @@ func (o *repositoryCommandOwner) run() {
 }
 
 func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status commandStatus, err error) {
-	outcome := commandOutcome{ID: item.id, Status: status, Err: err}
+	outcome := commandOutcome{ID: item.id, Status: status, Err: err, Navigation: item.navigation}
 	o.outcomes[item.id] = outcome
+	if item.command.kind == setCameraCommand {
+		switch status {
+		case commandSucceeded:
+			delete(o.cameraFailures, item.command.targetPath)
+		case commandFailed, commandUnknown:
+			o.recordCameraFailureLocked(item.command.targetPath, outcome)
+		}
+	}
 	o.retainShutdownFailureLocked(outcome)
 	if item.command.dependsOn != 0 {
 		o.dependents[item.command.dependsOn]--
@@ -468,7 +386,12 @@ func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status command
 		o.history = append(o.history, item.id)
 		close(item.done)
 	}
-	outcomeSlot := currentCommandOutcome{ID: item.id, Session: item.command.session, Generation: item.command.generation, Terminal: true, Outcome: outcome}
+	outcomeSlot := currentCommandOutcome{
+		ID: item.id, Session: item.command.session, Generation: item.command.generation,
+		TargetPath: item.command.targetPath, Camera: item.command.camera,
+		Transition: item.command.navigation,
+		Terminal:   true, Outcome: outcome,
+	}
 	if item.command.kind == setCameraCommand && o.currentCamera.ID == item.id {
 		o.currentCamera = outcomeSlot
 	}
@@ -476,66 +399,6 @@ func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status command
 		o.currentNavigation = outcomeSlot
 	}
 	o.pruneHistoryLocked()
-}
-
-// enqueueNotificationLocked marks that owner state changed. The wake carries no
-// result data, so multiple terminal events can share one pending notification.
-func (o *repositoryCommandOwner) enqueueNotificationLocked(_ commandOutcome, closeQueue bool) {
-	o.notifyMu.Lock()
-	o.notifyPending = true
-	if closeQueue {
-		o.notifyClosed = true
-	}
-	o.notifyMu.Unlock()
-}
-
-func (o *repositoryCommandOwner) signalNotifications() {
-	select {
-	case o.notifyWake <- struct{}{}:
-	default:
-	}
-}
-
-// dispatchOutcomes is the only caller of the dispatcher. A blocked or
-// reentrant UI dispatcher cannot block command acceptance, cancellation, or
-// service execution. Current outcomes remain available in bounded owner slots
-// independently of this coalesced wakeup.
-func (o *repositoryCommandOwner) dispatchOutcomes() {
-	for {
-		o.notifyMu.Lock()
-		if !o.notifyPending {
-			closed := o.notifyClosed
-			o.notifyMu.Unlock()
-			if closed {
-				return
-			}
-			<-o.notifyWake
-			continue
-		}
-		o.notifyPending = false
-		o.notifyMu.Unlock()
-
-		callback := func() {
-			defer func() { _ = recover() }()
-			o.configMu.RLock()
-			onOutcome := o.onOutcome
-			o.configMu.RUnlock()
-			if onOutcome != nil {
-				onOutcome(commandOutcome{})
-			}
-		}
-		func() {
-			defer func() { _ = recover() }()
-			o.configMu.RLock()
-			dispatch := o.dispatch
-			o.configMu.RUnlock()
-			if dispatch == nil {
-				callback()
-				return
-			}
-			dispatch(callback)
-		}()
-	}
 }
 
 func (o *repositoryCommandOwner) executeCommand(command repositoryCommand) (status commandStatus, err error) {
@@ -553,26 +416,6 @@ func (o *repositoryCommandOwner) executeCommand(command repositoryCommand) (stat
 		}
 	}()
 	return execute(command)
-}
-
-func (o *repositoryCommandOwner) pruneHistoryLocked() {
-	for len(o.history) > commandHistoryLimit {
-		oldest := -1
-		for index, id := range o.history {
-			isCurrentOutcome := id == o.currentCamera.ID || id == o.currentNavigation.ID
-			if o.dependents[id] == 0 && !isCurrentOutcome {
-				oldest = index
-				break
-			}
-		}
-		if oldest < 0 {
-			return
-		}
-		id := o.history[oldest]
-		o.history = append(o.history[:oldest], o.history[oldest+1:]...)
-		delete(o.outcomes, id)
-		delete(o.byID, id)
-	}
 }
 
 func (o *repositoryCommandOwner) signal() {

@@ -22,58 +22,72 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
-	repositories        *repoapp.Application
-	dispatcher          uiDispatcher
-	owner               *repositoryCommandOwner
-	recent              []repoapp.Repository
-	recentWarning       string
-	workspace           *WorkspaceData
-	page                workspacePage
-	pairingFilter       assetPairingFilter
-	availabilityFilter  assetAvailabilityFilter
-	tagFilterKey        int
-	tagFilterCatalog    assetTagFilterCatalog
-	selectedID          int64
-	assetSort           assetSortOrder
-	assetOrder          []int
-	assetDetailsScroll  ui.ScrollState
-	canvasRelScroll     ui.ScrollState
-	undatedAssetCount   bool
-	errorText           string
-	filterNotice        string
-	loading             bool
-	closed              bool
-	palette             CommandPaletteState
-	pageFocus           ui.Handle
-	commandButtonFocus  ui.Handle
-	paletteFromHeader   bool
-	focusLanding        bool
-	generation          uint64
-	cancel              context.CancelFunc
-	activeID            uint64
-	activeSafeErrorFlag bool
-	cameraCommandID     uint64
-	cameraCommandPath   string
-	cameraStatus        string
-	commandState        map[uint64]desktopCommandState
-	shutdownDone        <-chan struct{}
-	preview             *desktopPreview
-	previewBitmap       *ui.Bitmap
-	previewPixels       *image.RGBA
-	previewStatus       previewViewState
-	stateMu             sync.Mutex
-	operationMu         sync.Mutex
-	noticeMu            sync.Mutex
-	noticeQueued        bool
-	pendingNotice       func()
+	repositories       *repoapp.Application
+	dispatcher         uiDispatcher
+	owner              *repositoryCommandOwner
+	recent             []repoapp.Repository
+	recentWarning      string
+	workspace          *WorkspaceData
+	page               workspacePage
+	pairingFilter      assetPairingFilter
+	availabilityFilter assetAvailabilityFilter
+	tagFilterKey       int
+	tagFilterCatalog   assetTagFilterCatalog
+	selectedID         int64
+	assetSort          assetSortOrder
+	assetOrder         []int
+	assetDetailsScroll ui.ScrollState
+	canvasRelScroll    ui.ScrollState
+	undatedAssetCount  bool
+	errorText          string
+	filterNotice       string
+	loading            bool
+	closed             bool
+	palette            CommandPaletteState
+	pageFocus          ui.Handle
+	commandButtonFocus ui.Handle
+	paletteFromHeader  bool
+	focusLanding       bool
+	generation         uint64
+	cancel             context.CancelFunc
+	activeID           uint64
+	cameraCommandID    uint64
+	cameraCommandPath  string
+	cameraStatus       string
+	shutdownDone       <-chan struct{}
+	preview            *desktopPreview
+	previewBitmap      *ui.Bitmap
+	previewPixels      *image.RGBA
+	previewStatus      previewViewState
+	stateMu            sync.Mutex
+	operationMu        sync.Mutex
+	noticeMu           sync.Mutex
+	noticeQueued       bool
+	pendingNotice      func()
 }
 
-type desktopCommandState struct {
+type navigationKind uint8
+
+const (
+	navigationReplace navigationKind = iota
+	navigationSwitch
+	navigationBackToRecent
+)
+
+type navigationTransition struct {
+	kind navigationKind
+}
+
+type desktopNavigationResult struct {
+	transition navigationTransition
 	generation uint64
-	workspace  *WorkspaceData
-	recent     []repoapp.Repository
-	err        error
-	safeError  bool
+	payload    desktopNavigationPayload
+}
+
+type desktopNavigationPayload struct {
+	workspace *WorkspaceData
+	recent    []repoapp.Repository
+	err       error
 }
 
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
@@ -99,7 +113,6 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 		return
 	}
 	d.dispatcher = dispatcher
-	d.commandState = make(map[uint64]desktopCommandState)
 	d.preview = newDesktopPreview(d)
 	d.owner = newRepositoryCommandOwner(d.executeRepositoryCommand, d.dispatchCommandNotice, d.applyCommandOutcome)
 }

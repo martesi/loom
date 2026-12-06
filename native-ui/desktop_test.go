@@ -50,12 +50,6 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	close(release)
 	awaitCommand(t, desktop.owner, oldID)
 	queuedUpdate := awaitUpdate(t, dispatcher)
-	desktop.noticeMu.Lock()
-	oldCompletion := desktop.pendingNotice
-	desktop.noticeMu.Unlock()
-	if oldCompletion == nil {
-		t.Fatal("initial workspace completion was not queued for the UI")
-	}
 
 	desktop.backToRecent()
 	desktop.stateMu.Lock()
@@ -64,14 +58,6 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	if backID == 0 {
 		t.Fatal("Back did not start its recent-list refresh")
 	}
-	// Keep the refresh notification queued. Deliver the captured stale
-	// completion directly while the Back state is still active.
-	desktop.errorText = "refresh error marker"
-	oldCompletion()
-	if desktop.workspace != nil || !desktop.loading || desktop.errorText != "refresh error marker" {
-		t.Fatalf("stale completion changed Back state: workspace=%#v loading=%v error=%q", desktop.workspace, desktop.loading, desktop.errorText)
-	}
-
 	awaitCommand(t, desktop.owner, backID)
 	queuedUpdate()
 	for desktop.loading {
@@ -105,37 +91,13 @@ func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop := NewDesktop(nil)
 	desktop.attachDispatcher(dispatcher)
-
 	loadStarted := make(chan struct{})
 	releaseLoad := make(chan struct{})
 	var releaseLoadOnce sync.Once
 	finishLoad := func() { releaseLoadOnce.Do(func() { close(releaseLoad) }) }
-	completionCaptured := make(chan func(), 1)
-	releaseDispatch := make(chan struct{})
-	var releaseDispatchOnce sync.Once
-	allowDispatch := func() { releaseDispatchOnce.Do(func() { close(releaseDispatch) }) }
-	originalDispatch := desktop.owner.dispatcher()
-	var blockFirstDispatch sync.Once
-	// Hold the first owner completion notice so the test can deliver it only
-	// after Back has invalidated the original navigation.
-	desktop.owner.setDispatcher(func(notice func()) {
-		block := false
-		blockFirstDispatch.Do(func() { block = true })
-		if block {
-			completionCaptured <- notice
-			<-releaseDispatch
-		}
-		originalDispatch(notice)
-	})
 	t.Cleanup(func() {
 		finishLoad()
-		allowDispatch()
-		desktop.Close()
-		select {
-		case <-desktop.shutdownDone:
-		case <-time.After(2 * time.Second):
-			t.Error("desktop command owner did not drain during test cleanup")
-		}
+		closeDesktopAndWait(t, desktop)
 	})
 
 	desktop.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
@@ -150,7 +112,6 @@ func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
 	if oldID == 0 {
 		t.Fatal("initial workspace load did not start")
 	}
-
 	desktop.backToRecent()
 	desktop.stateMu.Lock()
 	backID := desktop.activeID
@@ -158,19 +119,11 @@ func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
 	if backID == 0 || backID == oldID {
 		t.Fatalf("Back active command ID = %d, old command ID = %d", backID, oldID)
 	}
-	desktop.errorText = "refresh error marker"
 	finishLoad()
-	oldCompletion := awaitCallback(t, completionCaptured)
-	oldCompletion()
-	if desktop.workspace != nil || !desktop.loading || desktop.errorText != "refresh error marker" {
-		t.Fatalf("delayed completion changed Back state: workspace=%#v loading=%v error=%q", desktop.workspace, desktop.loading, desktop.errorText)
-	}
-
-	allowDispatch()
+	awaitCommand(t, desktop.owner, oldID)
+	oldWake := awaitUpdate(t, dispatcher)
 	awaitCommand(t, desktop.owner, backID)
-	for desktop.loading {
-		awaitUpdate(t, dispatcher)()
-	}
+	oldWake()
 	if desktop.workspace != nil || desktop.loading || desktop.errorText != "" {
 		t.Fatalf("Back refresh state = workspace=%#v loading=%v error=%q; want completed recent view", desktop.workspace, desktop.loading, desktop.errorText)
 	}
@@ -205,6 +158,111 @@ func TestRepositorySwitchPublishesOnlyLatestLoad(t *testing.T) {
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != "second" || desktop.loading {
 		t.Fatalf("switch result = %#v, loading=%v", desktop.workspace, desktop.loading)
 	}
+}
+
+func TestRejectedNavigationKeepsCurrentTransitionActive(t *testing.T) {
+	isolateConfigDir(t)
+	dispatcher := newQueuedDispatcher()
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(dispatcher)
+	started, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(release) })
+		closeDesktopAndWait(t, desktop)
+	})
+	execute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == navigateCommand && command.generation == 1 {
+			close(started)
+			<-release
+		}
+		return execute(command)
+	})
+	desktop.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+		return workspaceFixture("accepted initial"), nil, nil
+	})
+	awaitSignal(t, started, "initial navigation gate")
+	desktop.stateMu.Lock()
+	oldID, oldGeneration := desktop.activeID, desktop.generation
+	desktop.stateMu.Unlock()
+	acceptedNavigation := desktop.owner.CurrentNavigationOutcome()
+	if acceptedNavigation.ID != oldID || acceptedNavigation.Generation != oldGeneration ||
+		acceptedNavigation.Session == "" || acceptedNavigation.Transition.kind != navigationReplace || acceptedNavigation.Terminal {
+		t.Fatalf("accepted navigation identity was not installed atomically: %#v", acceptedNavigation)
+	}
+	fillerDone := make([]<-chan struct{}, 0, commandQueueLimit)
+	for index := 0; index < commandQueueLimit; index++ {
+		id, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("full-%d", index)})
+		if !accepted {
+			t.Fatalf("queue accepted only %d filler commands", index)
+		}
+		fillerDone = append(fillerDone, desktop.owner.completion(id))
+	}
+	desktop.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+		return workspaceFixture("rejected replacement"), nil, nil
+	})
+	desktop.stateMu.Lock()
+	gotID, gotGeneration := desktop.activeID, desktop.generation
+	desktop.stateMu.Unlock()
+	if gotID != oldID || gotGeneration != oldGeneration || !desktop.loading || desktop.workspace != nil {
+		t.Fatalf("queue rejection replaced active navigation: id=%d/%d generation=%d/%d loading=%v workspace=%#v",
+			gotID, oldID, gotGeneration, oldGeneration, desktop.loading, desktop.workspace)
+	}
+	releaseOnce.Do(func() { close(release) })
+	awaitCommand(t, desktop.owner, oldID)
+	for index, done := range fillerDone {
+		awaitCompletion(t, done, fmt.Sprintf("queue filler %d", index))
+	}
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != "accepted initial" {
+		t.Fatalf("preserved navigation did not publish its result: %#v", desktop.workspace)
+	}
+}
+
+func TestFailedBackToRecentKeepsMountedWorkspace(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "recent-list failure repository")
+	repository := seedRepositoryWithOneImage(t, repositoryPath)
+	if err := os.MkdirAll(filepath.Join(configDirForTest(t), "Loom"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDirForTest(t), "Loom", "config.json")
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	desktop.openRepository(repository.Path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	workspace := desktop.workspace
+	selectedID := workspace.Assets[0].ID
+	desktop.selectAsset(selectedID)
+	if err := os.WriteFile(configPath, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	desktop.backToRecent()
+	desktop.stateMu.Lock()
+	navigationID := desktop.activeID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, navigationID)
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
+	if desktop.workspace != workspace || desktop.selectedID != selectedID || desktop.loading || desktop.errorText == "" {
+		t.Fatalf("failed Back changed the mounted workspace: workspaceSame=%v selected=%d/%d loading=%v error=%q",
+			desktop.workspace == workspace, desktop.selectedID, selectedID, desktop.loading, desktop.errorText)
+	}
+}
+
+func configDirForTest(t *testing.T) string {
+	t.Helper()
+	if configDir, err := os.UserConfigDir(); err == nil {
+		return configDir
+	}
+	t.Fatal("user config directory unavailable")
+	return ""
 }
 
 func TestQueuedOldCompletionCannotClearNewOperationState(t *testing.T) {

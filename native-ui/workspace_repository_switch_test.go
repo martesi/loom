@@ -261,7 +261,7 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	realExecute := desktop.owner.executor()
 	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		status, err := realExecute(command)
-		if command.kind == navigateCommand && command.safeError {
+		if command.kind == navigateCommand && command.navigation.kind == navigationSwitch {
 			close(entered)
 			<-release
 		}

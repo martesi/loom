@@ -23,9 +23,6 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		}
 		return commandSucceeded, nil
 	case closeCommand:
-		d.stateMu.Lock()
-		d.commandState = nil
-		d.stateMu.Unlock()
 		return commandSucceeded, nil
 	case navigateCommand:
 	default:
@@ -35,18 +32,12 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		return commandFailed, fmt.Errorf("repository navigation is missing its load operation")
 	}
 	workspace, recent, err := d.runOperation(command.ctx, command.load)
-	result := desktopCommandState{
-		generation: command.generation,
-		workspace:  workspace,
-		recent:     recent,
-		err:        err,
-		safeError:  command.safeError,
+	result := &desktopNavigationPayload{
+		workspace: workspace,
+		recent:    recent,
+		err:       err,
 	}
-	d.stateMu.Lock()
-	if !d.closed && d.generation == command.generation && d.commandState != nil {
-		d.commandState[command.id] = result
-	}
-	d.stateMu.Unlock()
+	d.owner.setNavigationResult(command.id, result)
 	if err != nil {
 		return commandFailed, err
 	}
@@ -109,7 +100,7 @@ func (d *Desktop) applyCommandOutcome(_ commandOutcome) {
 	}
 	navigationSlot := owner.CurrentNavigationOutcome()
 	if navigationSlot.ID == navigationID && navigationSlot.Terminal {
-		d.applyNavigationOutcome(navigationSlot.Outcome)
+		d.applyNavigationOutcome(navigationSlot)
 	}
 }
 
@@ -135,17 +126,11 @@ func (d *Desktop) applyCameraOutcome(outcome commandOutcome) {
 	}
 }
 
-func (d *Desktop) applyNavigationOutcome(outcome commandOutcome) {
+func (d *Desktop) applyNavigationOutcome(slot currentCommandOutcome) {
+	outcome := slot.Outcome
 	d.stateMu.Lock()
-	result, hasResult := d.commandState[outcome.ID]
-	if hasResult {
-		delete(d.commandState, outcome.ID)
-	}
+	result := outcome.Navigation
 	current := !d.closed && d.activeID == outcome.ID
-	generation := d.generation
-	if hasResult {
-		generation = result.generation
-	}
 	d.stateMu.Unlock()
 	if d.owner != nil {
 		d.owner.AcknowledgeNavigationOutcome(outcome.ID)
@@ -153,8 +138,12 @@ func (d *Desktop) applyNavigationOutcome(outcome commandOutcome) {
 	if !current {
 		return
 	}
-	if hasResult {
-		d.finishLoadWithSafeError(generation, result.workspace, result.recent, result.err, result.safeError)
+	if result != nil {
+		d.finishNavigation(&desktopNavigationResult{
+			transition: slot.Transition,
+			generation: slot.Generation,
+			payload:    *result,
+		})
 		return
 	}
 	if outcome.Status == commandCanceled || outcome.Status == commandSuperseded {
@@ -164,21 +153,19 @@ func (d *Desktop) applyNavigationOutcome(outcome commandOutcome) {
 	if err == nil {
 		err = errors.New("repository navigation did not complete")
 	}
-	d.finishLoadWithSafeError(generation, nil, nil, err, d.activeSafeError(generation))
+	d.finishNavigation(&desktopNavigationResult{
+		transition: slot.Transition,
+		generation: slot.Generation,
+		payload:    desktopNavigationPayload{err: err},
+	})
 }
 
 func cameraNotSavedMessage(outcome commandOutcome) string {
 	if outcome.Status == commandUnknown {
-		return "Camera not saved: save outcome is unknown. Reopen this repository to check the saved view."
+		return "Camera not saved: save outcome is unknown. Retry a camera save before navigating."
 	}
 	if outcome.Err == nil {
 		return fmt.Sprintf("Camera not saved: save ended with status %s.", outcome.Status)
 	}
 	return "Camera not saved: " + outcome.Err.Error()
-}
-
-func (d *Desktop) activeSafeError(generation uint64) bool {
-	d.stateMu.Lock()
-	defer d.stateMu.Unlock()
-	return d.generation == generation && d.activeSafeErrorFlag
 }

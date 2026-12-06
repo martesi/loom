@@ -91,6 +91,12 @@ func TestRepositoryCommandOwnerCoalescingPinsSharedDependencyAtFullHistory(t *te
 	if outcome, ok := owner.Outcome(cameraID); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("latest camera after dependency rollover = %#v, %v", outcome, ok)
 	}
+	owner.mu.Lock()
+	remainingDependents := owner.dependents[dependency]
+	owner.mu.Unlock()
+	if remainingDependents != 0 {
+		t.Fatalf("camera dependency retained %d completed dependents", remainingDependents)
+	}
 	awaitShutdown(t, owner, "repo")
 }
 

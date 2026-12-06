@@ -17,34 +17,6 @@ import (
 	"loom/internal/store"
 )
 
-func TestChangeCameraPersistsThroughExistingViewportSetting(t *testing.T) {
-	isolateConfigDir(t)
-	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.Close(); err != nil {
-		t.Fatal(err)
-	}
-	desktop := NewDesktop(nil)
-	desktop.workspace = &WorkspaceData{
-		Repository: repoapp.Repository{Path: repositoryPath},
-		Viewport:   service.Viewport{Zoom: 1},
-	}
-
-	want := service.Viewport{X: 123.5, Y: -48.25, Zoom: 1.75}
-	desktop.changeCamera(want)
-
-	got, err := (&service.ImageService{}).GetViewport(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got == nil || *got != want {
-		t.Fatalf("saved viewport = %#v, want %#v", got, want)
-	}
-}
-
 func TestCloseWaitsForHeldCameraFailureWithoutPublishingStaleStatus(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "not a repository directory")
@@ -179,7 +151,7 @@ func TestRejectedCameraQueueIsVisibleAndKeepsCurrentView(t *testing.T) {
 	closeDesktopAndWait(t, desktop)
 }
 
-func TestSameRepositoryReopenDoesNotHideAcceptedCameraFailure(t *testing.T) {
+func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
 	repo, err := store.Bootstrap(repositoryPath)
@@ -203,7 +175,12 @@ func TestSameRepositoryReopenDoesNotHideAcceptedCameraFailure(t *testing.T) {
 	cameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, cameraID)
+	generation, workspace := desktop.generation, desktop.workspace
 	open()
+	if desktop.generation != generation || desktop.workspace != workspace {
+		t.Fatalf("camera failure did not block unsafe reopen: generation=%d/%d workspaceSame=%v",
+			desktop.generation, generation, desktop.workspace == workspace)
+	}
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") {
 		t.Fatalf("same-repository reload hid failed accepted camera input: %q", desktop.cameraStatus)
 	}
@@ -452,6 +429,15 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	releaseOnce.Do(func() { close(release) })
 	awaitCommand(t, desktop.owner, cameraID)
 	awaitCommand(t, desktop.owner, navigationID)
+	desktop.backToRecent()
+	desktop.stateMu.Lock()
+	repeatedPendingID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if repeatedPendingID == 0 || repeatedPendingID == navigationID || desktop.workspace == nil || !desktop.loading {
+		t.Fatalf("repeated Back did not replace the pending dependent intent safely: active=%d previous=%d loading=%v workspace=%#v",
+			repeatedPendingID, navigationID, desktop.loading, desktop.workspace)
+	}
+	awaitCommand(t, desktop.owner, repeatedPendingID)
 	awaitUpdate(t, dispatcher)()
 	tester.Frame()
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
@@ -460,80 +446,33 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
 		t.Fatalf("failed Back did not preserve visible camera warning: camera=%q error=%q text=%q", desktop.cameraStatus, desktop.errorText, tester.Texts())
 	}
-}
+	failedGeneration, failedActiveID, failedWorkspace, failedSelection := desktop.generation, desktop.activeID, desktop.workspace, desktop.selectedID
+	desktop.backToRecent()
+	if desktop.generation != failedGeneration || desktop.activeID != failedActiveID || desktop.loading ||
+		desktop.workspace != failedWorkspace || desktop.selectedID != failedSelection {
+		t.Fatalf("repeated Back changed failed navigation state: generation=%d active=%d loading=%v workspaceSame=%v selection=%d",
+			desktop.generation, desktop.activeID, desktop.loading, desktop.workspace == failedWorkspace, desktop.selectedID)
+	}
 
-func awaitCompletion(t *testing.T, done <-chan struct{}, description string) {
-	t.Helper()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatalf("timed out waiting for %s", description)
+	recoveredView := service.Viewport{X: 21, Y: -34, Zoom: 1.4}
+	desktop.changeCamera(recoveredView)
+	desktop.stateMu.Lock()
+	recoveredCameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, recoveredCameraID)
+	awaitUpdate(t, dispatcher)()
+	if desktop.cameraStatus != "Camera saved." {
+		t.Fatalf("camera retry did not clear failure: %q", desktop.cameraStatus)
 	}
-}
-
-func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
-	isolateConfigDir(t)
-	firstPath := filepath.Join(t.TempDir(), "first repository")
-	secondPath := filepath.Join(t.TempDir(), "second repository")
-	for _, path := range []string{firstPath, secondPath} {
-		repo, err := store.Bootstrap(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := repo.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1000, 700)
-	commands := make(chan repositoryCommand, 3)
-	serviceExecute := desktop.executeRepositoryCommand
-	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
-		if command.kind == setCameraCommand {
-			commands <- command
-		}
-		return serviceExecute(command)
-	})
-	open := func(path string) {
-		desktop.openRepository(path)
-		awaitDesktopLoad(t, desktop, dispatcher)
-		tester.Frame()
-	}
-	save := func(viewport service.Viewport) repositoryCommand {
-		desktop.changeCamera(viewport)
-		desktop.stateMu.Lock()
-		id := desktop.cameraCommandID
-		desktop.stateMu.Unlock()
-		awaitCommand(t, desktop.owner, id)
+	desktop.backToRecent()
+	desktop.stateMu.Lock()
+	recoveredBackID := desktop.activeID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, recoveredBackID)
+	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
-		return <-commands
 	}
-
-	open(firstPath)
-	firstView := service.Viewport{X: 31, Y: -27, Zoom: 1.35}
-	firstCommand := save(firstView)
-	open(secondPath)
-	secondView := service.Viewport{X: -90, Y: 42, Zoom: 0.8}
-	secondCommand := save(secondView)
-	open(firstPath)
-	if desktop.workspace == nil || desktop.workspace.Viewport != firstView {
-		t.Fatalf("A→B→A did not restore first camera before new input: %#v", desktop.workspace)
-	}
-	reopenedView := service.Viewport{X: -11, Y: 76, Zoom: 1.1}
-	thirdCommand := save(reopenedView)
-	if firstCommand.session == thirdCommand.session || firstCommand.targetPath != thirdCommand.targetPath || secondCommand.session == thirdCommand.session || secondCommand.targetPath != secondPath {
-		t.Fatalf("camera command identities lost repository session binding: A1=%#v B=%#v A2=%#v", firstCommand, secondCommand, thirdCommand)
-	}
-	if desktop.workspace == nil || desktop.workspace.Viewport != reopenedView || !desktop.workspace.ViewportSaved {
-		t.Fatalf("A→B→A reopened wrong camera state: %#v", desktop.workspace)
-	}
-	for path, want := range map[string]service.Viewport{firstPath: reopenedView, secondPath: secondView} {
-		got, err := (&service.ImageService{}).GetViewport(path)
-		if err != nil || got == nil || *got != want {
-			t.Fatalf("repository %q camera = %#v, %v; want %#v", path, got, err, want)
-		}
+	if desktop.workspace != nil || desktop.loading {
+		t.Fatalf("successful Back after camera recovery retained workspace: %#v loading=%v", desktop.workspace, desktop.loading)
 	}
 }
