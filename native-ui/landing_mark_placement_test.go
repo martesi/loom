@@ -12,12 +12,12 @@ import (
 	"loom/internal/repoapp"
 )
 
-func landingRecentMarkOrigin(nameRect ui.Rect, viewportWidth int) image.Point {
-	rowGap, rowY := 14, pixelRound(nameRect.Y)-1
-	if viewportWidth < 560 {
-		rowGap, rowY = 12, pixelRound(nameRect.Y)+10
-	}
-	return image.Pt(pixelRound(nameRect.X)-landingRepoMarkSize-rowGap, rowY)
+func landingRecentMarkOrigin(rowBounds ui.Rect) image.Point {
+	// The button adds 12px padding and centers its fixed-size mark vertically.
+	return image.Pt(
+		pixelRound(rowBounds.X)+12,
+		pixelRound(rowBounds.Y+rowBounds.H/2-float32(landingRepoMarkSize)/2),
+	)
 }
 
 func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
@@ -91,22 +91,21 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 					tester.Frame()
 				}
 
+				row, found := tester.AccessByRole(ui.RoleButton, rowLabel)
+				if !found || !row.Focusable || row.Bounds.W <= 0 || row.Bounds.H <= 0 {
+					t.Fatalf("recent row accessibility target = %#v, found=%v", row, found)
+				}
 				brand := mustFind(t, tester, "Loom")
 				screen := tester.Image()
 				headerX := pixelRound(brand.X) - 26 - 12
 				headerY := pixelRound(brand.Y + brand.H/2 - 26.0/2)
 				assertMarkSpatialSignature(t, screen, geometry, image.Pt(headerX, headerY), 26, 1)
 
-				nameRect := mustFind(t, tester, repos[0].Name)
-				rowOrigin := landingRecentMarkOrigin(nameRect, viewport.width)
+				rowOrigin := landingRecentMarkOrigin(row.Bounds)
 				assertMarkSpatialSignature(t, screen, geometry, rowOrigin, 38, 1)
 				assertLandingMarkIsDecorative(t, tester)
 				assertLandingButtonFocusable(t, tester, "Open Folder")
 				assertLandingButtonFocusable(t, tester, "New Repo")
-				row, found := tester.AccessByRole(ui.RoleButton, rowLabel)
-				if !found || !row.Focusable || row.Bounds.W <= 0 || row.Bounds.H <= 0 {
-					t.Fatalf("recent row accessibility target = %#v, found=%v", row, found)
-				}
 				if row.Bounds.X < 0 || row.Bounds.Y < 0 || row.Bounds.X+row.Bounds.W > float32(viewport.width) || row.Bounds.Y+row.Bounds.H > float32(viewport.height) {
 					t.Fatalf("recent row target exceeds %dx%d: %#v", viewport.width, viewport.height, row.Bounds)
 				}
@@ -188,8 +187,7 @@ func TestLandingMarkPointerOpensSQLiteDesktopWorkspace(t *testing.T) {
 	}
 	assertLandingMarkIsDecorative(t, tester)
 
-	nameRect := mustFind(t, tester, repository.Name)
-	expectedMarkOrigin := landingRecentMarkOrigin(nameRect, 1200)
+	expectedMarkOrigin := landingRecentMarkOrigin(row.Bounds)
 	geometry := loadLandingMarkGeometry(t)
 	screen := tester.Image()
 	markOrigin := assertMarkSpatialSignature(t, screen, geometry, expectedMarkOrigin, landingRepoMarkSize, 1)
