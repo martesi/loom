@@ -52,6 +52,27 @@ jobs:
           go-version-file: native-ui/go.mod
       - run: go test ./...
         working-directory: native-ui
+      - name: Require Windows alias ACL denial test to pass
+        shell: pwsh
+        working-directory: native-ui
+        run: |
+          $testLogPath = Join-Path $env:RUNNER_TEMP 'windows-native-ui-alias-acl-test.log'
+          & go test ./... -run '^TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped$' -count=1 -v *> $testLogPath
+          $testExitCode = $LASTEXITCODE
+          Get-Content -LiteralPath $testLogPath
+          if ($testExitCode -ne 0) {
+            Write-Output "go test failed with exit code $testExitCode; full output: $testLogPath"
+            exit $testExitCode
+          }
+
+          $passPrefix = '--- PASS: TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped '
+          $passLine = Get-Content -LiteralPath $testLogPath |
+            Where-Object { $_.StartsWith($passPrefix, [StringComparison]::Ordinal) } |
+            Select-Object -First 1
+          if (-not $passLine) {
+            Write-Output "Expected PASS line was absent; the test may have skipped. Full output: $testLogPath"
+            exit 1
+          }
 
   frontend:
     runs-on: ubuntu-latest
