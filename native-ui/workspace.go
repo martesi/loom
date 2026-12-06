@@ -1,9 +1,7 @@
 package nativeui
 
 import (
-	"context"
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -99,82 +97,6 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 
 func assetListItemLabel(id int64, fileName string) string {
 	return fmt.Sprintf("Asset list item %d: %s", id, fileName)
-}
-
-type WorkspaceData struct {
-	Repository    repoapp.Repository
-	Assets        []service.LibraryRow
-	Canvas        *service.CanvasData
-	Viewport      service.Viewport
-	ViewportSaved bool
-	relations     relationshipIndex
-}
-
-// LoadWorkspace uses Loom's existing SQLite-backed repository services. It
-// discovers assets and reads canvas state without fabricating rows. Loading is
-// not database-read-only: LoadCanvas may register files, fill missing image
-// dimensions, and purge expired trash.
-func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
-	return LoadWorkspaceContext(context.Background(), repository)
-}
-
-// LoadWorkspaceContext loads canvas, Assets, and viewport state in the same
-// order as LoadWorkspace while stopping between non-context service stages.
-func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
-	return loadWorkspaceContext(ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport)
-}
-
-type workspaceAssetLister func(context.Context, string, service.LibraryQuery) ([]service.LibraryRow, error)
-
-type workspaceViewportGetter func(string) (*service.Viewport, error)
-
-func loadWorkspaceContext(
-	ctx context.Context,
-	repository repoapp.Repository,
-	listAssets workspaceAssetLister,
-	getViewport workspaceViewportGetter,
-) (*WorkspaceData, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	images := &service.ImageService{}
-	canvas, err := images.LoadCanvas(repository.Path)
-	if err != nil {
-		return nil, fmt.Errorf("load canvas: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	assets, err := listAssets(ctx, repository.Path, service.LibraryQuery{Status: "active"})
-	if err != nil {
-		return nil, fmt.Errorf("load assets: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	viewport, err := getViewport(repository.Path)
-	if err != nil {
-		return nil, fmt.Errorf("load canvas camera: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	viewportSaved := viewport != nil && validViewport(*viewport)
-	if !viewportSaved {
-		viewport = &service.Viewport{Zoom: 1}
-	}
-	data := &WorkspaceData{Repository: repository, Assets: assets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved}
-	data.relations = buildRelationshipIndex(canvas, assets)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return data, nil
-}
-
-func validViewport(viewport service.Viewport) bool {
-	return !math.IsNaN(viewport.X) && !math.IsInf(viewport.X, 0) &&
-		!math.IsNaN(viewport.Y) && !math.IsInf(viewport.Y, 0) &&
-		!math.IsNaN(viewport.Zoom) && !math.IsInf(viewport.Zoom, 0) && viewport.Zoom > 0
 }
 
 func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
