@@ -252,6 +252,19 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	}
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
+	reconciledCameraOutcomes := make(chan currentCommandOutcome, 16)
+	dispatcher.wrapUpdate = func(update func()) func() {
+		slot := desktop.owner.CurrentCameraOutcome()
+		return func() {
+			update()
+			if slot.Terminal {
+				select {
+				case reconciledCameraOutcomes <- slot:
+				default:
+				}
+			}
+		}
+	}
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() {
 		if !desktop.closed {
@@ -302,6 +315,9 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	}
 	releaseOnce.Do(func() { close(release) })
 	awaitCompletion(t, failedCameraDone, "older failed camera")
+	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedCameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
+		t.Fatalf("older camera failure did not reach its terminal outcome: %#v", slot)
+	}
 	for index, done := range commandDone {
 		awaitCompletion(t, done, fmt.Sprintf("queue filler %d", index))
 	}
@@ -315,7 +331,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedCameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
 		t.Fatalf("current camera slot was pruned by later commands: %#v", slot)
 	}
-	awaitUpdate(t, dispatcher)()
+	awaitCameraOutcomeReconciliation(t, dispatcher, reconciledCameraOutcomes, failedCameraID, commandFailed)
 	tester.Frame()
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
 		t.Fatalf("older failure overwrote newer queue rejection: %q", desktop.cameraStatus)
@@ -332,11 +348,37 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	recoveredID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, recoveredID)
-	awaitUpdate(t, dispatcher)()
+	awaitCameraOutcomeReconciliation(t, dispatcher, reconciledCameraOutcomes, recoveredID, commandSucceeded)
 	tester.Frame()
 	got, err := serviceAPI.GetViewport(repositoryPath)
 	if err != nil || got == nil || *got != latest || desktop.workspace.Viewport != latest || desktop.cameraStatus != "Camera saved." {
 		t.Fatalf("camera queue did not recover: saved=%#v err=%v workspace=%#v status=%q", got, err, desktop.workspace.Viewport, desktop.cameraStatus)
+	}
+}
+
+func awaitCameraOutcomeReconciliation(t *testing.T, dispatcher *queuedDispatcher, reconciled <-chan currentCommandOutcome, id uint64, status commandStatus) {
+	t.Helper()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+			checking := true
+			for checking {
+				select {
+				case slot := <-reconciled:
+					if slot.ID == id && slot.Terminal && slot.Outcome.Status == status {
+						return
+					}
+				default:
+					checking = false
+				}
+			}
+		case <-timer.C:
+			t.Fatalf("timed out waiting for camera outcome reconciliation: id=%d status=%s", id, status)
+			return
+		}
 	}
 }
 

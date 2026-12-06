@@ -17,15 +17,21 @@ import (
 )
 
 type queuedDispatcher struct {
-	updates chan func()
+	updates    chan func()
+	wrapUpdate func(func()) func()
 }
 
 func newQueuedDispatcher() *queuedDispatcher {
 	return &queuedDispatcher{updates: make(chan func(), 16)}
 }
 
-func (d *queuedDispatcher) Invalidate()            {}
-func (d *queuedDispatcher) Dispatch(update func()) { d.updates <- update }
+func (d *queuedDispatcher) Invalidate() {}
+func (d *queuedDispatcher) Dispatch(update func()) {
+	if d.wrapUpdate != nil {
+		update = d.wrapUpdate(update)
+	}
+	d.updates <- update
+}
 
 func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	isolateConfigDir(t)

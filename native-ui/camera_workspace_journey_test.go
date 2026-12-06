@@ -118,6 +118,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatal(err)
 	}
 	tester.Frame()
+	if want := (service.Viewport{Zoom: 1}); desktop.workspace.Viewport != want {
+		t.Fatalf("camera journey initial viewport = %#v, want %#v", desktop.workspace.Viewport, want)
+	}
 	realExecute := desktop.owner.executor()
 	cameraStarted := make(chan struct{})
 	releaseCamera := make(chan struct{})
@@ -141,7 +144,11 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	desktop.stateMu.Lock()
 	olderCameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
-	zoomedViewport := desktop.workspace.Viewport
+	wantZoomedViewport := service.Viewport{X: -120, Y: -80, Zoom: 1.2}
+	if desktop.workspace.Viewport != wantZoomedViewport {
+		t.Fatalf("zoom input did not produce the independent centered viewport: got=%#v want=%#v",
+			desktop.workspace.Viewport, wantZoomedViewport)
+	}
 	if err := tester.Click("←"); err != nil {
 		t.Fatalf("pan native canvas while older save is held: %v", err)
 	}
@@ -155,8 +162,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if cameraID == olderCameraID {
 		t.Fatal("new camera input did not accept a newer save")
 	}
-	wantViewport := zoomedViewport
-	wantViewport.X += 120
+	wantViewport := service.Viewport{X: 0, Y: -80, Zoom: 1.2}
 	if desktop.workspace.Viewport != wantViewport {
 		t.Fatalf("newest accepted camera input was not applied immediately: %#v", desktop.workspace.Viewport)
 	}
