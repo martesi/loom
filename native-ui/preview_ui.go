@@ -119,7 +119,9 @@ func (p *desktopPreview) setRepository(path string) func() {
 	p.completedID = 0
 	cancel := p.activeCancel
 	p.activeCancel = nil
+	var retired desktopPreviewSession
 	if p.session != nil {
+		retired = p.session
 		p.retired = append(p.retired, p.session)
 		p.session = nil
 	}
@@ -127,6 +129,9 @@ func (p *desktopPreview) setRepository(path string) func() {
 	return func() {
 		if cancel != nil {
 			cancel()
+		}
+		if retired != nil {
+			retired.Close()
 		}
 		p.signal()
 	}
@@ -194,7 +199,9 @@ func (p *desktopPreview) close() func() {
 	p.version++
 	cancel := p.activeCancel
 	p.activeCancel = nil
+	var retired desktopPreviewSession
 	if p.session != nil {
+		retired = p.session
 		p.retired = append(p.retired, p.session)
 		p.session = nil
 	}
@@ -203,6 +210,9 @@ func (p *desktopPreview) close() func() {
 	return func() {
 		if cancel != nil {
 			cancel()
+		}
+		if retired != nil {
+			retired.Close()
 		}
 		p.signal()
 	}

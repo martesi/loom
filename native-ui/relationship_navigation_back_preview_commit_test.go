@@ -1,8 +1,10 @@
 package nativeui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
 	"runtime"
 	"testing"
 	"time"
@@ -81,11 +83,26 @@ func TestCloseFencesQueuedPreviewCallbackBeforeCommit(t *testing.T) {
 	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
 	awaitReadyPreviewResult(t, lookupReady)
 	callback := awaitQueuedCallback(t, dispatcher, "preview result before Close")
+	if desktop.previewStatus.Kind == previewViewReady {
+		t.Fatal("preview result committed before the queued callback was released")
+	}
+	statusBeforeClose := desktop.previewStatus
+	var pixelsBeforeClose []byte
+	if desktop.previewPixels != nil {
+		pixelsBeforeClose = append([]byte(nil), desktop.previewPixels.Pix...)
+	}
 	desktop.Close()
 	callback()
-	if desktop.previewBitmap != nil || desktop.previewStatus.Kind == previewViewReady {
-		t.Fatalf("preview callback committed after Close: bitmap=%v status=%#v", desktop.previewBitmap != nil, desktop.previewStatus)
+	if desktop.previewStatus != statusBeforeClose || !bytes.Equal(pixelsBeforeClose, previewPixelBytes(desktop.previewPixels)) {
+		t.Fatalf("preview callback committed after Close: status=%#v want %#v", desktop.previewStatus, statusBeforeClose)
 	}
+}
+
+func previewPixelBytes(pixels *image.RGBA) []byte {
+	if pixels == nil {
+		return nil
+	}
+	return pixels.Pix
 }
 
 func TestCloseAfterPreviewCallbackCommitPreservesCommittedState(t *testing.T) {
