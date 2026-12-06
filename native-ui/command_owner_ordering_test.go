@@ -94,7 +94,7 @@ func TestRepositoryCommandOwnerCoalescingPinsSharedDependencyAtFullHistory(t *te
 	awaitShutdown(t, owner, "repo")
 }
 
-func TestRepositoryCommandOwnerOrdersNoticesAcrossBlockedDispatchAndShutdown(t *testing.T) {
+func TestRepositoryCommandOwnerCoalescesWakeupsAcrossBlockedDispatchAndShutdown(t *testing.T) {
 	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
 	dispatchStarted, releaseDispatch := make(chan struct{}), make(chan struct{})
 	callbacks := make(chan func(), 4)
@@ -148,14 +148,15 @@ func TestRepositoryCommandOwnerOrdersNoticesAcrossBlockedDispatchAndShutdown(t *
 	}
 	close(releaseDispatch)
 
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		awaitCallback(t, callbacks)()
 	}
-	got := []commandOutcome{awaitNotification(t, delivered), awaitNotification(t, delivered), awaitNotification(t, delivered)}
-	if got[0].ID != canceledID || got[0].Status != commandCanceled ||
-		got[1].ID != firstID || got[1].Status != commandSucceeded ||
-		got[2].ID != firstID+2 || got[2].Status != commandSucceeded {
-		t.Fatalf("notifications were lost or reordered across shutdown: %#v", got)
+	got := []commandOutcome{awaitNotification(t, delivered), awaitNotification(t, delivered)}
+	if got[0].ID != 0 || got[1].ID != 0 {
+		t.Fatalf("coalesced wakeups carried command results: %#v", got)
+	}
+	if slot := owner.CurrentNavigationOutcome(); slot.ID != 0 {
+		t.Fatalf("canceled navigation outcome slot was not released: %#v", slot)
 	}
 }
 

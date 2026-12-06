@@ -107,6 +107,7 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 	if d.owner != nil {
 		// A newer user input becomes the displayed intent even if the owner
 		// cannot accept it. A previous completion must not mark it saved.
+		previousCameraID := d.cameraCommandID
 		d.cameraCommandID = 0
 		d.cameraCommandPath = repositoryPath
 		d.stateMu.Lock()
@@ -117,6 +118,9 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 			kind: setCameraCommand, session: session, targetPath: repositoryPath, camera: snapshot,
 		})
 		if !accepted {
+			if previousCameraID != 0 {
+				d.owner.Cancel(previousCameraID)
+			}
 			d.cameraStatus = "Camera not saved: save queue is unavailable."
 			log.Printf("native camera failure operation=viewport_save category=queue_unavailable")
 			return
@@ -145,22 +149,6 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 
 func (d *Desktop) backToRecent() {
 	d.invalidateOperation()
-	d.filterNotice = ""
-	d.assetSort = assetsNewestFirst
-	if d.preview != nil {
-		d.preview.setRepository("")
-	}
-	d.previewStatus = previewViewState{Kind: previewViewIdle}
-	d.clearPreviewBitmap()
-	d.workspace = nil
-	d.rebuildAssetOrder()
-	d.selectedID = 0
-	d.pairingFilter = pairingAll
-	d.availabilityFilter = availabilityAllActive
-	d.tagFilterKey = 0
-	d.tagFilterCatalog = assetTagFilterCatalog{}
-	d.page = assetsPage
-	d.errorText = ""
 	d.startLoad(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		recent, err := d.repositories.ListRecent()
 		return nil, recent, err
@@ -172,13 +160,14 @@ func (d *Desktop) startLoad(load desktopLoad) {
 }
 
 func (d *Desktop) startLoadWithSafeError(load desktopLoad, safeError bool) {
+	if d.owner != nil && d.workspace != nil {
+		if strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
+			d.errorText = "Cannot navigate. The latest camera view was not saved. The current repository remains open."
+			return
+		}
+	}
 	d.filterNotice = ""
 	d.resetCommandPalette()
-	if d.preview != nil {
-		d.preview.setRepository("")
-	}
-	d.previewStatus = previewViewState{Kind: previewViewIdle}
-	d.clearPreviewBitmap()
 	ctx, generation, previousID := d.beginOperation()
 	d.stateMu.Lock()
 	d.activeSafeErrorFlag = safeError
@@ -192,12 +181,17 @@ func (d *Desktop) startLoadWithSafeError(load desktopLoad, safeError bool) {
 		if d.dispatcher != nil {
 			d.dispatcher.Invalidate()
 		}
+		dependsOn := uint64(0)
+		if d.cameraCommandID != 0 && d.cameraStatus == "Saving camera…" {
+			dependsOn = d.cameraCommandID
+		}
 		id, accepted := d.owner.Accept(repositoryCommand{
 			kind:       navigateCommand,
 			generation: generation,
 			ctx:        ctx,
 			load:       load,
 			safeError:  safeError,
+			dependsOn:  dependsOn,
 		})
 		if !accepted {
 			d.endOperation(generation)
@@ -295,6 +289,9 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 		d.recent = recent
 		d.setRecentWarning(err)
 		err = nil
+		if workspace == nil {
+			d.clearWorkspaceForRecent()
+		}
 	}
 	if err != nil {
 		d.restoreWorkspacePreview()
@@ -305,6 +302,28 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 		}
 		return
 	}
+	d.errorText = ""
+}
+
+func (d *Desktop) clearWorkspaceForRecent() {
+	d.filterNotice = ""
+	d.assetSort = assetsNewestFirst
+	if d.preview != nil {
+		d.preview.setRepository("")
+	}
+	d.previewStatus = previewViewState{Kind: previewViewIdle}
+	d.clearPreviewBitmap()
+	d.workspace = nil
+	d.cameraCommandID = 0
+	d.cameraCommandPath = ""
+	d.cameraStatus = ""
+	d.rebuildAssetOrder()
+	d.selectedID = 0
+	d.pairingFilter = pairingAll
+	d.availabilityFilter = availabilityAllActive
+	d.tagFilterKey = 0
+	d.tagFilterCatalog = assetTagFilterCatalog{}
+	d.page = assetsPage
 	d.errorText = ""
 }
 
@@ -418,10 +437,10 @@ func (d *Desktop) Close() {
 		d.cancel()
 		d.cancel = nil
 	}
-	activeID := d.activeID
+	activeID, cameraID := d.activeID, d.cameraCommandID
 	d.activeID = 0
 	if d.owner != nil {
-		d.shutdownDone = d.owner.Shutdown("native-window", activeID)
+		d.shutdownDone = d.owner.Shutdown("native-window", activeID, cameraID)
 	}
 	if d.preview != nil {
 		d.preview.close()
@@ -475,11 +494,11 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 			shutdownErrors = append(shutdownErrors, fmt.Errorf("native shutdown barrier ended with status %s", outcome.Status))
 		}
 	}
-	for _, operation := range owner.shutdownFailures() {
+	if count, operation := owner.shutdownFailureSummary(); count > 0 {
 		if operation.Err != nil {
-			shutdownErrors = append(shutdownErrors, fmt.Errorf("accepted repository command %d ended with status %s during shutdown: %w", operation.ID, operation.Status, operation.Err))
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("%d accepted repository command(s) failed during shutdown; representative command %d ended with status %s: %w", count, operation.ID, operation.Status, operation.Err))
 		} else {
-			shutdownErrors = append(shutdownErrors, fmt.Errorf("accepted repository command %d ended with status %s during shutdown", operation.ID, operation.Status))
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("%d accepted repository command(s) failed during shutdown; representative command %d ended with status %s", count, operation.ID, operation.Status))
 		}
 	}
 	return errors.Join(shutdownErrors...)

@@ -186,16 +186,19 @@ func TestRepositoryCommandOwnerKeepsOutcomeAcrossDelayedNavigationCallback(t *te
 	firstCallback := awaitCallback(t, callbacks)
 	navigate, _ := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo/session-1", targetPath: "/next"})
 	awaitCommand(t, owner, navigate)
-	secondCallback := awaitCallback(t, callbacks)
 	if outcome, ok := owner.Outcome(first); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("earlier terminal result lost during navigation: %#v, %v", outcome, ok)
 	}
 	firstCallback()
+	secondCallback := awaitCallback(t, callbacks)
 	secondCallback()
 	firstNotification := awaitNotification(t, delivered)
 	secondNotification := awaitNotification(t, delivered)
-	if firstNotification.ID != first || firstNotification.Status != commandSucceeded || secondNotification.ID != navigate || secondNotification.Status != commandSucceeded {
-		t.Fatalf("delayed notifications = %#v, %#v", firstNotification, secondNotification)
+	if firstNotification.ID != 0 || secondNotification.ID != 0 {
+		t.Fatalf("wake notifications carried stale command results: %#v, %#v", firstNotification, secondNotification)
+	}
+	if slot := owner.CurrentNavigationOutcome(); slot.ID != navigate || !slot.Terminal || slot.Outcome.Status != commandSucceeded {
+		t.Fatalf("navigation result was not retained independently of wakeups: %#v", slot)
 	}
 	if outcome, ok := owner.Outcome(first); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("delayed callback erased terminal result: %#v, %v", outcome, ok)

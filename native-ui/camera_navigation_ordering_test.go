@@ -54,16 +54,28 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 	started, release := make(chan struct{}), make(chan struct{})
 	var gateOnce, releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	secondStarted, releaseSecond := make(chan struct{}), make(chan struct{})
+	var secondGateOnce, releaseSecondOnce sync.Once
+	t.Cleanup(func() { releaseSecondOnce.Do(func() { close(releaseSecond) }) })
+	secondView := service.Viewport{X: 83, Y: 19, Zoom: 1.8}
 	realExecute := desktop.executeRepositoryCommand
-	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == setCameraCommand {
-			gateOnce.Do(func() {
-				close(started)
-				<-release
-			})
+			switch command.camera {
+			case service.Viewport{X: 61, Y: -35, Zoom: 1.45}:
+				gateOnce.Do(func() {
+					close(started)
+					<-release
+				})
+			case secondView:
+				secondGateOnce.Do(func() {
+					close(secondStarted)
+					<-releaseSecond
+				})
+			}
 		}
 		return realExecute(command)
-	}
+	})
 	firstView := service.Viewport{X: 61, Y: -35, Zoom: 1.45}
 	desktop.page = canvasPage
 	desktop.changeCamera(firstView)
@@ -88,34 +100,47 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 	releaseOnce.Do(func() { close(release) })
 	awaitCommand(t, desktop.owner, cameraID)
 	awaitCommand(t, desktop.owner, sameRepoLoadID)
-	enqueueOwnerOutcomeWakeups(t, desktop, cameraID, sameRepoLoadID)
-	awaitUpdate(t, dispatcher)()
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || desktop.workspace.Viewport != firstView || !desktop.workspace.ViewportSaved {
 		t.Fatalf("same-repository reload did not restore held camera: %#v", desktop.workspace)
 	}
 	tester.Frame()
 
-	secondLoadID := open(secondPath)
+	desktop.changeCamera(secondView)
+	desktop.stateMu.Lock()
+	secondCameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	awaitSignal(t, secondStarted, "held second camera save before repository switch")
+	desktop.openRepository(secondPath)
+	desktop.stateMu.Lock()
+	secondLoadID := desktop.activeID
+	desktop.stateMu.Unlock()
+	releaseSecondOnce.Do(func() { close(releaseSecond) })
+	awaitCommand(t, desktop.owner, secondCameraID)
+	awaitCommand(t, desktop.owner, secondLoadID)
 	desktop.backToRecent()
 	desktop.stateMu.Lock()
 	recentLoadID := desktop.activeID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, secondLoadID)
 	awaitCommand(t, desktop.owner, recentLoadID)
-	if desktop.workspace != nil {
-		t.Fatalf("Back did not clear workspace while callbacks were delayed: %#v", desktop.workspace)
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || !desktop.loading {
+		t.Fatalf("Back did not retain current workspace while callbacks were delayed: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
 	finalLoadID := open(firstPath)
 	awaitCommand(t, desktop.owner, finalLoadID)
-	enqueueOwnerOutcomeWakeups(t, desktop, secondLoadID, recentLoadID, finalLoadID)
 	// All pending outcomes share the delayed one-slot callback. It must reconcile
 	// only the current A load, not publish B or the intermediate recent state.
-	awaitUpdate(t, dispatcher)()
+	for desktop.loading {
+		awaitUpdate(t, dispatcher)()
+	}
 	tester.Frame()
-	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || desktop.workspace.Viewport != firstView {
+	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || desktop.workspace.Viewport != secondView {
 		t.Fatalf("delayed A→B→Back→A callbacks published stale state: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
-	if got, err := (&service.ImageService{}).GetViewport(firstPath); err != nil || got == nil || *got != firstView {
+	if got, err := (&service.ImageService{}).GetViewport(firstPath); err != nil || got == nil || *got != secondView {
 		t.Fatalf("delayed callbacks changed first repository camera: %#v, %v", got, err)
 	}
 	if got, err := (&service.ImageService{}).GetViewport(secondPath); err != nil || got != nil {

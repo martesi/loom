@@ -29,8 +29,8 @@ func TestWorkspaceSwitchBackAndCloseRejectLateRepositoryCompletion(t *testing.T)
 			var releaseOnce sync.Once
 			var switchOnce sync.Once
 			releaseWork := func() { releaseOnce.Do(func() { close(release) }) }
-			originalExecute := desktop.owner.execute
-			desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+			originalExecute := desktop.owner.executor()
+			desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 				if command.kind == navigateCommand {
 					switchOnce.Do(func() {
 						close(started)
@@ -38,7 +38,7 @@ func TestWorkspaceSwitchBackAndCloseRejectLateRepositoryCompletion(t *testing.T)
 					})
 				}
 				return originalExecute(command)
-			}
+			})
 
 			if err := tester.Click("Switch repository"); err != nil {
 				t.Fatalf("open switch menu: %v", err)

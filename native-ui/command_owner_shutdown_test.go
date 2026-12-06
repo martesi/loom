@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"loom/internal/service"
 )
 
 func TestRepositoryCommandOwnerPinsShutdownFailureAcrossFullQueueDrain(t *testing.T) {
@@ -34,7 +36,7 @@ func TestRepositoryCommandOwnerPinsShutdownFailureAcrossFullQueueDrain(t *testin
 	}
 	awaitSignal(t, started, "blocked operation start")
 	for index := 0; index < commandQueueLimit; index++ {
-		if _, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: fmt.Sprintf("queued-%03d", index)}); !accepted {
+		if _, accepted := owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("queued-%03d", index)}); !accepted {
 			t.Fatalf("queued command %d rejected before queue filled", index)
 		}
 	}
@@ -48,9 +50,43 @@ func TestRepositoryCommandOwnerPinsShutdownFailureAcrossFullQueueDrain(t *testin
 	if _, ok := owner.Outcome(failingID); ok {
 		t.Fatal("test setup did not prune the failing command from finite history")
 	}
-	failures := owner.shutdownFailures()
-	if len(failures) != 1 || failures[0].ID != failingID || !errors.Is(failures[0].Err, operationErr) {
-		t.Fatalf("pinned shutdown failures = %#v, want command %d with its error", failures, failingID)
+	count, sample := owner.shutdownFailureSummary()
+	if count != 1 || sample.ID != failingID || !errors.Is(sample.Err, operationErr) {
+		t.Fatalf("pinned shutdown failure summary = %d, %#v; want command %d with its error", count, sample, failingID)
+	}
+}
+
+func TestRepositoryCommandOwnerSuccessfulNewerCameraClearsRunningFailureOnShutdown(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.camera.X == 1 {
+			close(started)
+			<-release
+			return commandFailed, errors.New("older camera failed")
+		}
+		return commandSucceeded, nil
+	}, nil, nil)
+	first, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo#1", camera: service.Viewport{X: 1, Zoom: 1}})
+	if !accepted {
+		t.Fatal("older camera command was rejected")
+	}
+	awaitSignal(t, started, "older camera save start")
+	newer, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo#1", camera: service.Viewport{X: 2, Zoom: 1}})
+	if !accepted {
+		t.Fatal("newer camera command was rejected")
+	}
+	done := owner.Shutdown("repo#1", newer)
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("owner did not finish shutdown")
+	}
+	if outcome, ok := owner.Outcome(newer); !ok || outcome.Status != commandSucceeded {
+		t.Fatalf("newer camera did not recover: %#v, %v", outcome, ok)
+	}
+	if count, sample := owner.shutdownFailureSummary(); count != 0 {
+		t.Fatalf("superseded camera failure remained unresolved after recovery: count=%d sample=%#v first=%d", count, sample, first)
 	}
 }
 
@@ -125,8 +161,36 @@ func TestRepositoryCommandOwnerShutdownRetainsQueuedCameraFailure(t *testing.T) 
 	case <-time.After(2 * time.Second):
 		t.Fatal("shutdown did not drain queued camera save")
 	}
-	failures := owner.shutdownFailures()
-	if len(failures) != 1 || failures[0].ID != cameraID || !errors.Is(failures[0].Err, failure) {
-		t.Fatalf("shutdown failures = %#v, want queued camera %d with its error", failures, cameraID)
+	count, sample := owner.shutdownFailureSummary()
+	if count != 1 || sample.ID != cameraID || !errors.Is(sample.Err, failure) {
+		t.Fatalf("shutdown failure summary = %d, %#v; want queued camera %d with its error", count, sample, cameraID)
+	}
+}
+
+func TestRepositoryCommandOwnerSuccessfulCameraRecoveryClearsShutdownFailure(t *testing.T) {
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.camera.X == 1 {
+			return commandFailed, errors.New("recovered camera failure")
+		}
+		return commandSucceeded, nil
+	}, nil, nil)
+	failed, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo#1", camera: service.Viewport{X: 1, Zoom: 1}})
+	if !accepted {
+		t.Fatal("failed camera command was rejected")
+	}
+	awaitCommand(t, owner, failed)
+	recovered, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo#1", camera: service.Viewport{X: 2, Zoom: 1}})
+	if !accepted {
+		t.Fatal("recovery camera command was rejected")
+	}
+	awaitCommand(t, owner, recovered)
+	done := owner.Shutdown("repo#1", recovered)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("owner did not finish shutdown")
+	}
+	if count, sample := owner.shutdownFailureSummary(); count != 0 {
+		t.Fatalf("successful camera recovery left shutdown failure count %d, representative %#v", count, sample)
 	}
 }

@@ -252,8 +252,8 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	if err := tester.Click("Recent"); err != nil {
 		t.Fatal(err)
 	}
-	if desktop.workspace != nil {
-		t.Fatal("Back did not leave the workspace")
+	if desktop.workspace == nil || !desktop.loading {
+		t.Fatalf("Back did not retain the current workspace while navigation was pending: workspace=%#v loading=%t", desktop.workspace, desktop.loading)
 	}
 	desktop.stateMu.Lock()
 	commandID := desktop.activeID
@@ -261,6 +261,9 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	awaitCommand(t, desktop.owner, commandID)
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
+	}
+	if desktop.workspace != nil {
+		t.Fatalf("successful Back kept the workspace open: %#v", desktop.workspace)
 	}
 	tester.Frame()
 	secondLabel := secondRepo.Name

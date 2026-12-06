@@ -450,15 +450,23 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if err := tester.Click("Recent"); err != nil {
 		t.Fatalf("Back to Recent: %v", err)
 	}
-	if desktop.workspace != nil || desktop.selectedID != 0 {
-		t.Fatalf("Back retained workspace selection: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
+	if desktop.workspace == nil || desktop.selectedID != derivedID || !desktop.loading {
+		t.Fatalf("Back did not retain the current workspace while navigation was pending: workspace=%t selection=%d loading=%v", desktop.workspace != nil, desktop.selectedID, desktop.loading)
 	}
 	if desktop.filterNotice != "" {
 		t.Fatalf("Back retained a relationship navigation notice: %q", desktop.filterNotice)
 	}
 	staleAfterBack(derivedID)
+	if desktop.workspace == nil || desktop.selectedID != derivedID {
+		t.Fatalf("mounted relationship action changed state while Back was pending: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
+	}
+	awaitDesktopLoad(t, desktop, dispatcher)
 	if desktop.workspace != nil || desktop.selectedID != 0 {
-		t.Fatalf("mounted relationship action changed state after Back: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
+		t.Fatalf("successful Back retained workspace selection: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
+	}
+	staleAfterBack(derivedID)
+	if desktop.workspace != nil || desktop.selectedID != 0 {
+		t.Fatalf("mounted relationship action changed state after Back completed: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
 	}
 	if got := observer.dataVersion(t); got != baselineVersion {
 		t.Fatalf("Back wrote to SQLite after repository open: data_version %d -> %d", baselineVersion, got)

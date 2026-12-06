@@ -258,15 +258,15 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	if staleNavigation == nil {
 		t.Fatal("loaded destination asset did not expose a relationship navigation callback")
 	}
-	realExecute := desktop.owner.execute
-	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+	realExecute := desktop.owner.executor()
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		status, err := realExecute(command)
 		if command.kind == navigateCommand && command.safeError {
 			close(entered)
 			<-release
 		}
 		return status, err
-	}
+	})
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open mounted repository switcher: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t 
 	desktop.selectAsset(1)
 	desktop.page = canvasPage
 	tester := ui.NewTester(desktop.View, 1000, 700)
-	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == setCameraCommand {
 			select {
 			case <-started:
@@ -329,7 +329,7 @@ func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t 
 			}
 		}
 		return commandSucceeded, nil
-	}
+	})
 	if _, accepted := desktop.owner.Accept(repositoryCommand{kind: setCameraCommand}); !accepted {
 		t.Fatal("could not start queue saturation fixture")
 	}

@@ -31,16 +31,27 @@ func TestClearAssetFiltersRejectsStaleCallbacksByLifecycle(t *testing.T) {
 			switch transition {
 			case "Back":
 				generation := desktop.generation
+				sortBefore := desktop.assetSort
 				desktop.backToRecent()
-				if desktop.workspace != nil || desktop.generation <= generation || !desktop.loading ||
-					desktop.selectedID != 0 || desktop.pairingFilter != pairingAll ||
-					desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 ||
-					desktop.assetSort != assetsNewestFirst || desktop.previewStatus.Kind != previewViewIdle {
+				if desktop.workspace == nil || desktop.generation <= generation || !desktop.loading ||
+					desktop.selectedID != idA || desktop.pairingFilter != pairingPaired ||
+					desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != fixture.sharedTagA ||
+					desktop.assetSort != sortBefore || desktop.previewStatus.Kind != previewViewReady {
 					t.Fatalf("Back state: workspace=%q generation=%d loading=%v selected=%d pairing=%v availability=%v tag=%d sort=%v preview=%+v",
 						workspacePath(desktop.workspace), desktop.generation, desktop.loading, desktop.selectedID,
 						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.assetSort, desktop.previewStatus)
 				}
-				assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
+				assertClearLifecyclePreview(t, desktop, fixture.pathA, idA, previewViewReady, false)
+				for desktop.loading {
+					awaitUpdate(t, fixture.dispatcher)()
+				}
+				if desktop.workspace != nil || desktop.selectedID != 0 || desktop.pairingFilter != pairingAll ||
+					desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 ||
+					desktop.assetSort != assetsNewestFirst || desktop.previewStatus.Kind != previewViewIdle {
+					t.Fatalf("completed Back state: workspace=%q selected=%d pairing=%v availability=%v tag=%d sort=%v preview=%+v",
+						workspacePath(desktop.workspace), desktop.selectedID, desktop.pairingFilter,
+						desktop.availabilityFilter, desktop.tagFilterKey, desktop.assetSort, desktop.previewStatus)
+				}
 
 			case "SwitchLoading":
 				previousWorkspace := desktop.workspace
@@ -49,12 +60,12 @@ func TestClearAssetFiltersRejectsStaleCallbacksByLifecycle(t *testing.T) {
 				if !desktop.loading || desktop.generation <= generation || desktop.workspace != previousWorkspace ||
 					desktop.selectedID != idA || desktop.pairingFilter != pairingPaired ||
 					desktop.availabilityFilter != availabilityAllActive ||
-					desktop.tagFilterKey != fixture.sharedTagA || desktop.previewStatus.Kind != previewViewIdle {
+					desktop.tagFilterKey != fixture.sharedTagA || desktop.previewStatus.Kind != previewViewReady {
 					t.Fatalf("loading state: loading=%v generation=%d workspaceSame=%v selected=%d pairing=%v availability=%v tag=%d preview=%+v",
 						desktop.loading, desktop.generation, desktop.workspace == previousWorkspace, desktop.selectedID,
 						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.previewStatus)
 				}
-				assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
+				assertClearLifecyclePreview(t, desktop, fixture.pathA, idA, previewViewReady, false)
 				tester.Frame()
 				if _, ok := tester.Access("Clear asset filters"); ok {
 					t.Fatal("clear control remained available while repository was loading")
@@ -90,12 +101,12 @@ func TestClearAssetFiltersRejectsStaleCallbacksByLifecycle(t *testing.T) {
 				if !desktop.loading || desktop.generation <= generation || desktop.workspace != previousWorkspace ||
 					desktop.selectedID != idA || desktop.pairingFilter != pairingPaired ||
 					desktop.availabilityFilter != availabilityAllActive ||
-					desktop.tagFilterKey != fixture.sharedTagA || desktop.previewStatus.Kind != previewViewIdle {
+					desktop.tagFilterKey != fixture.sharedTagA || desktop.previewStatus.Kind != previewViewReady {
 					t.Fatalf("failed-switch loading state: loading=%v generation=%d workspaceSame=%v selected=%d pairing=%v availability=%v tag=%d preview=%+v",
 						desktop.loading, desktop.generation, desktop.workspace == previousWorkspace, desktop.selectedID,
 						desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.previewStatus)
 				}
-				assertClearLifecyclePreview(t, desktop, "", 0, previewViewIdle, false)
+				assertClearLifecyclePreview(t, desktop, fixture.pathA, idA, previewViewReady, false)
 				awaitDesktopWorkspace(t, desktop, fixture.dispatcher)
 				if desktop.workspace != previousWorkspace || workspacePath(desktop.workspace) != fixture.pathA ||
 					desktop.generation <= generation || desktop.loading || desktop.selectedID != idA ||

@@ -114,11 +114,11 @@ func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
 	releaseDispatch := make(chan struct{})
 	var releaseDispatchOnce sync.Once
 	allowDispatch := func() { releaseDispatchOnce.Do(func() { close(releaseDispatch) }) }
-	originalDispatch := desktop.owner.dispatch
+	originalDispatch := desktop.owner.dispatcher()
 	var blockFirstDispatch sync.Once
 	// Hold the first owner completion notice so the test can deliver it only
 	// after Back has invalidated the original navigation.
-	desktop.owner.dispatch = func(notice func()) {
+	desktop.owner.setDispatcher(func(notice func()) {
 		block := false
 		blockFirstDispatch.Do(func() { block = true })
 		if block {
@@ -126,7 +126,7 @@ func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
 			<-releaseDispatch
 		}
 		originalDispatch(notice)
-	}
+	})
 	t.Cleanup(func() {
 		finishLoad()
 		allowDispatch()
@@ -352,9 +352,9 @@ func TestWaitForShutdownReportsTerminalBarrierFailures(t *testing.T) {
 			desktop := NewDesktop(nil)
 			desktop.attachDispatcher(newQueuedDispatcher())
 			barrierErr := errors.New("barrier executor failed")
-			desktop.owner.execute = func(repositoryCommand) (commandStatus, error) {
+			desktop.owner.setExecutor(func(repositoryCommand) (commandStatus, error) {
 				return test.status, barrierErr
-			}
+			})
 			t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 
 			desktop.Close()
@@ -373,9 +373,9 @@ func TestWaitForShutdownJoinsPreviewAndCommandOwnerFailures(t *testing.T) {
 	desktop := NewDesktop(nil)
 	desktop.attachDispatcher(newQueuedDispatcher())
 	ownerErr := errors.New("command owner barrier failure")
-	desktop.owner.execute = func(repositoryCommand) (commandStatus, error) {
+	desktop.owner.setExecutor(func(repositoryCommand) (commandStatus, error) {
 		return commandFailed, ownerErr
-	}
+	})
 	previewErr := errors.New("private path must not appear")
 	desktop.preview.recordDiagnostic(previewDiagnosticSessionClose, previewErr, true)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })

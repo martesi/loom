@@ -115,13 +115,13 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	realExecute := desktop.owner.execute
+	realExecute := desktop.owner.executor()
 	cameraStarted := make(chan struct{})
 	releaseCamera := make(chan struct{})
 	var cameraGate sync.Once
 	var releaseGate sync.Once
 	t.Cleanup(func() { releaseGate.Do(func() { close(releaseCamera) }) })
-	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == setCameraCommand {
 			cameraGate.Do(func() {
 				close(cameraStarted)
@@ -129,7 +129,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 			})
 		}
 		return realExecute(command)
-	}
+	})
 	if err := tester.Click("+"); err != nil {
 		t.Fatalf("zoom native canvas: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	tester.Frame()
 	assertCameraDidNotChangePlacementOrRelationships(t, repoPath, placedID)
 	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
-	if err != nil || viewport == nil || *viewport != wantViewport || desktop.workspace != nil {
+	if err != nil || viewport == nil || *viewport != wantViewport || desktop.workspace == nil {
 		t.Fatalf("camera save before Back = %#v, %v; workspace=%#v, want saved view %#v", viewport, err, desktop.workspace, wantViewport)
 	}
 	if err := tester.Click(rowLabel); err != nil {
@@ -246,7 +246,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("Recent repositories"); err != nil {
 		t.Fatalf("activate Recent repositories: %v", err)
 	}
-	if desktop.workspace != nil || !desktop.loading {
+	if desktop.workspace == nil || !desktop.loading {
 		t.Fatalf("Recent repositories did not use desktop navigation: workspace=%#v loading=%t", desktop.workspace, desktop.loading)
 	}
 	recentCommandID := desktop.activeID

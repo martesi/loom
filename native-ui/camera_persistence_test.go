@@ -69,13 +69,13 @@ func TestCloseWaitsForHeldCameraFailureWithoutPublishingStaleStatus(t *testing.T
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	serviceExecute := desktop.executeRepositoryCommand
-	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == setCameraCommand {
 			close(started)
 			<-release
 		}
 		return serviceExecute(command)
-	}
+	})
 	desktop.changeCamera(service.Viewport{X: 9, Y: 11, Zoom: 1.1})
 	awaitSignal(t, started, "held real viewport service call")
 	desktop.Close()
@@ -247,7 +247,7 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 			var gateOnce, releaseOnce sync.Once
 			t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 			realExecute := desktop.executeRepositoryCommand
-			desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+			desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 				if command.kind == setCameraCommand {
 					gateOnce.Do(func() {
 						close(started)
@@ -255,7 +255,7 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 					})
 				}
 				return realExecute(command)
-			}
+			})
 			viewport := service.Viewport{X: 41, Y: -28, Zoom: 1.6}
 			if saveFailure {
 				viewport.Zoom = 0
@@ -272,7 +272,6 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 			releaseOnce.Do(func() { close(release) })
 			awaitCommand(t, desktop.owner, cameraID)
 			awaitCommand(t, desktop.owner, navigationID)
-			enqueueOwnerOutcomeWakeups(t, desktop, cameraID, navigationID)
 			awaitUpdate(t, dispatcher)()
 			tester.Frame()
 
@@ -300,18 +299,6 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 			}
 		})
 	}
-}
-
-func enqueueOwnerOutcomeWakeups(t *testing.T, desktop *Desktop, ids ...uint64) {
-	t.Helper()
-	for _, id := range ids {
-		if _, ok := desktop.owner.Outcome(id); !ok {
-			t.Fatalf("command %d has no retained terminal outcome", id)
-		}
-	}
-	// A coalesced notification is only a wakeup. Reconcile the latest retained
-	// camera and navigation outcomes once, as the production callback does.
-	desktop.applyCommandOutcome(commandOutcome{})
 }
 
 func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *testing.T) {
@@ -347,7 +334,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	var gateOnce, releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	realExecute := desktop.executeRepositoryCommand
-	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == setCameraCommand {
 			gateOnce.Do(func() {
 				close(started)
@@ -355,7 +342,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 			})
 		}
 		return realExecute(command)
-	}
+	})
 	desktop.changeCamera(service.Viewport{X: 200, Y: 300, Zoom: 0})
 	desktop.stateMu.Lock()
 	failedCameraID := desktop.cameraCommandID
@@ -363,13 +350,11 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	failedCameraDone := desktop.owner.completion(failedCameraID)
 	awaitSignal(t, started, "older camera save gate")
 	commandDone := make([]<-chan struct{}, 0, commandQueueLimit)
-	var lastFillerID uint64
 	for index := 0; index < commandQueueLimit; index++ {
 		id, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("queue-%d", index)})
 		if !accepted {
 			t.Fatalf("queue accepted only %d filler commands", index)
 		}
-		lastFillerID = id
 		commandDone = append(commandDone, desktop.owner.completion(id))
 	}
 	latest := service.Viewport{X: -80, Y: 61, Zoom: 1.7}
@@ -385,7 +370,17 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	for index, done := range commandDone {
 		awaitCompletion(t, done, fmt.Sprintf("queue filler %d", index))
 	}
-	desktop.applyCommandOutcome(commandOutcome{ID: lastFillerID})
+	for index := 0; index < 32; index++ {
+		id, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("overflow-%d", index)})
+		if !accepted {
+			t.Fatalf("overflow command %d was rejected", index)
+		}
+		awaitCommand(t, desktop.owner, id)
+	}
+	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedCameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
+		t.Fatalf("current camera slot was pruned by later commands: %#v", slot)
+	}
+	awaitUpdate(t, dispatcher)()
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
 		t.Fatalf("older failure overwrote newer queue rejection: %q", desktop.cameraStatus)
 	}
@@ -398,11 +393,72 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	recoveredID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, recoveredID)
-	desktop.applyCommandOutcome(commandOutcome{ID: recoveredID})
+	awaitUpdate(t, dispatcher)()
 	tester.Frame()
 	got, err := serviceAPI.GetViewport(repositoryPath)
 	if err != nil || got == nil || *got != latest || desktop.workspace.Viewport != latest || desktop.cameraStatus != "Camera saved." {
 		t.Fatalf("camera queue did not recover: saved=%#v err=%v workspace=%#v status=%q", got, err, desktop.workspace.Viewport, desktop.cameraStatus)
+	}
+}
+
+func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
+	repo, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() {
+		if !desktop.closed {
+			closeDesktopAndWait(t, desktop)
+		}
+	})
+	desktop.openRepository(repositoryPath)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	desktop.page = canvasPage
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester.Frame()
+	started, release := make(chan struct{}), make(chan struct{})
+	var once, releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	execute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			once.Do(func() {
+				close(started)
+				<-release
+			})
+		}
+		return execute(command)
+	})
+	desktop.changeCamera(service.Viewport{X: 8, Y: 13, Zoom: 0})
+	desktop.stateMu.Lock()
+	cameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	awaitSignal(t, started, "held invalid camera save")
+	desktop.backToRecent()
+	desktop.stateMu.Lock()
+	navigationID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if desktop.workspace == nil || !desktop.loading {
+		t.Fatalf("Back cleared the workspace before the camera result: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+	}
+	releaseOnce.Do(func() { close(release) })
+	awaitCommand(t, desktop.owner, cameraID)
+	awaitCommand(t, desktop.owner, navigationID)
+	awaitUpdate(t, dispatcher)()
+	tester.Frame()
+	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
+		t.Fatalf("failed Back lost the current workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+	}
+	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+		t.Fatalf("failed Back did not preserve visible camera warning: camera=%q error=%q text=%q", desktop.cameraStatus, desktop.errorText, tester.Texts())
 	}
 }
 
@@ -435,12 +491,12 @@ func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	commands := make(chan repositoryCommand, 3)
 	serviceExecute := desktop.executeRepositoryCommand
-	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == setCameraCommand {
 			commands <- command
 		}
 		return serviceExecute(command)
-	}
+	})
 	open := func(path string) {
 		desktop.openRepository(path)
 		awaitDesktopLoad(t, desktop, dispatcher)

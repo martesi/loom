@@ -3,6 +3,7 @@ package nativeui
 import (
 	"errors"
 	"fmt"
+	"log"
 
 	"loom/internal/service"
 )
@@ -98,15 +99,17 @@ func (d *Desktop) applyCommandOutcome(_ commandOutcome) {
 		return
 	}
 	if cameraID != 0 {
-		if cameraOutcome, ok := owner.Outcome(cameraID); ok {
-			d.applyCameraOutcome(cameraOutcome)
+		cameraSlot := owner.CurrentCameraOutcome()
+		if cameraSlot.ID == cameraID && cameraSlot.Terminal {
+			d.applyCameraOutcome(cameraSlot.Outcome)
 		}
 	}
 	if navigationID == 0 {
 		return
 	}
-	if navigationOutcome, ok := owner.Outcome(navigationID); ok {
-		d.applyNavigationOutcome(navigationOutcome)
+	navigationSlot := owner.CurrentNavigationOutcome()
+	if navigationSlot.ID == navigationID && navigationSlot.Terminal {
+		d.applyNavigationOutcome(navigationSlot.Outcome)
 	}
 }
 
@@ -124,6 +127,9 @@ func (d *Desktop) applyCameraOutcome(outcome commandOutcome) {
 	}
 	dispatcher := d.dispatcher
 	d.stateMu.Unlock()
+	if d.owner != nil {
+		d.owner.AcknowledgeCameraOutcome(outcome.ID)
+	}
 	if dispatcher != nil {
 		dispatcher.Invalidate()
 	}
@@ -141,6 +147,9 @@ func (d *Desktop) applyNavigationOutcome(outcome commandOutcome) {
 		generation = result.generation
 	}
 	d.stateMu.Unlock()
+	if d.owner != nil {
+		d.owner.AcknowledgeNavigationOutcome(outcome.ID)
+	}
 	if !current {
 		return
 	}
