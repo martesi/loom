@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,62 +28,42 @@ func TestAssetsCancellationDirectoryAliasReachesRealGatedLoad(t *testing.T) {
 	assertCanonicalRepositoryAliasReachesRealGatedLoad(t, canonicalPath, expiredPath, aliasPath)
 }
 
-func TestRepositoryPathAliasFailureClassification(t *testing.T) {
-	t.Run("unsupported symlink is unavailable", func(t *testing.T) {
-		aliasPath := filepath.Join(t.TempDir(), "alias")
-		err := classifyRepositoryPathAliasFailure(aliasPath, errors.ErrUnsupported, true, false)
-		if !errors.Is(err, errRepositoryPathAliasUnavailable) {
-			t.Fatalf("unsupported symlink error = %v, want explicit unavailable classification", err)
+func TestRepositoryPathAliasCreationErrorsPreserveOriginalCause(t *testing.T) {
+	t.Run("existing destination", func(t *testing.T) {
+		targetPath := filepath.Join(t.TempDir(), "target")
+		if err := os.WriteFile(targetPath, []byte("target"), 0o600); err != nil {
+			t.Fatal(err)
 		}
+		aliasPath := filepath.Join(t.TempDir(), "occupied alias")
+		if err := os.WriteFile(aliasPath, []byte("occupied"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := createRepositoryPathAlias(targetPath, aliasPath)
+		if errors.Is(err, errRepositoryPathAliasUnavailable) {
+			t.Skipf("directory symlink unsupported before checking the existing destination: %v", err)
+		}
+		assertNonSkippableAliasCreateError(t, err, os.ErrExist)
 	})
 
-	t.Run("policy denial after writable parent check is unavailable", func(t *testing.T) {
-		aliasPath := filepath.Join(t.TempDir(), "alias")
-		err := classifyRepositoryPathAliasFailure(aliasPath, os.ErrPermission, false, true)
-		if !errors.Is(err, errRepositoryPathAliasUnavailable) {
-			t.Fatalf("policy-restricted symlink error = %v, want explicit unavailable classification", err)
+	t.Run("missing parent", func(t *testing.T) {
+		targetPath := filepath.Join(t.TempDir(), "target")
+		if err := os.WriteFile(targetPath, []byte("target"), 0o600); err != nil {
+			t.Fatal(err)
 		}
-	})
-
-	t.Run("inaccessible fixture parent is not skipped", func(t *testing.T) {
 		aliasPath := filepath.Join(t.TempDir(), "missing parent", "alias")
-		err := classifyRepositoryPathAliasFailure(aliasPath, os.ErrPermission, false, true)
-		if err == nil || errors.Is(err, errRepositoryPathAliasUnavailable) || !errors.Is(err, os.ErrPermission) {
-			t.Fatalf("permission error with inaccessible parent = %v, want a non-skippable fixture error", err)
+		err := createRepositoryPathAlias(targetPath, aliasPath)
+		if errors.Is(err, errRepositoryPathAliasUnavailable) {
+			t.Skipf("directory symlink unsupported before checking the missing parent: %v", err)
 		}
-	})
-
-	t.Run("unexpected creation error is not skipped", func(t *testing.T) {
-		cause := errors.New("unexpected symlink failure")
-		err := classifyRepositoryPathAliasFailure(filepath.Join(t.TempDir(), "alias"), cause, false, false)
-		if errors.Is(err, errRepositoryPathAliasUnavailable) || !errors.Is(err, cause) {
-			t.Fatalf("unexpected symlink error = %v, want its cause without unavailable classification", err)
-		}
+		assertNonSkippableAliasCreateError(t, err, os.ErrNotExist)
 	})
 }
 
-func classifyRepositoryPathAliasFailure(aliasPath string, cause error, unsupported, policyRestricted bool) error {
-	if unsupported {
-		return fmt.Errorf("%w: symlink creation is unsupported: %w", errRepositoryPathAliasUnavailable, cause)
+func assertNonSkippableAliasCreateError(t *testing.T, err, cause error) {
+	t.Helper()
+	if err == nil || errors.Is(err, errRepositoryPathAliasUnavailable) || !errors.Is(err, cause) {
+		t.Fatalf("alias creation error = %v, want wrapped, non-skippable cause %v", err, cause)
 	}
-	if !policyRestricted {
-		return fmt.Errorf("create directory symlink: %w", cause)
-	}
-
-	probe, err := os.CreateTemp(filepath.Dir(aliasPath), ".loom-symlink-policy-probe-*")
-	if err != nil {
-		return fmt.Errorf("symlink creation was denied (%w), and the alias parent failed its write-access check: %w", cause, err)
-	}
-	probePath := probe.Name()
-	if err := probe.Close(); err != nil {
-		removeErr := os.Remove(probePath)
-		return fmt.Errorf("close symlink policy probe: %w (probe removal error: %v)", err, removeErr)
-	}
-	if err := os.Remove(probePath); err != nil {
-		return fmt.Errorf("remove symlink policy probe %q: %w", probePath, err)
-	}
-	return fmt.Errorf("%w: symlink creation was policy-restricted although the alias parent is writable: %w",
-		errRepositoryPathAliasUnavailable, cause)
 }
 
 func registerRepositoryPathAliasCleanup(t *testing.T, aliasPath string) {
