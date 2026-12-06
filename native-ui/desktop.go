@@ -56,6 +56,8 @@ type Desktop struct {
 	cameraStatus       string
 	shutdownDone       <-chan struct{}
 	shutdownReady      chan struct{}
+	noOwnerWork        sync.WaitGroup
+	noOwnerWorkDone    <-chan struct{}
 	preview            *desktopPreview
 	previewBitmap      *ui.Bitmap
 	previewPixels      *image.RGBA

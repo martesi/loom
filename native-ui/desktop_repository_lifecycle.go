@@ -102,6 +102,9 @@ func (d *Desktop) startNavigation(load desktopLoad, transition navigationTransit
 }
 
 func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTransition) {
+	if d.closed {
+		return
+	}
 	if d.owner != nil && d.workspace != nil {
 		cameraMatchesWorkspace := d.cameraCommandPath == d.workspace.Repository.Path
 		if cameraMatchesWorkspace && d.cameraCommandID != 0 {
@@ -131,6 +134,11 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	d.loading = true
 	d.errorText = ""
 	if d.dispatcher == nil {
+		workDone := d.trackNoOwnerWork()
+		if workDone == nil {
+			return
+		}
+		defer workDone()
 		var workspace *WorkspaceData
 		var recent []repoapp.Repository
 		var err error
@@ -143,8 +151,13 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 		})
 		return
 	}
+	workDone := d.trackNoOwnerWork()
+	if workDone == nil {
+		return
+	}
 	d.deferUIEffect(d.dispatcher.Invalidate)
 	go func() {
+		defer workDone()
 		workspace, recent, err := d.runOperation(ctx, load)
 		d.dispatch(generation, func() {
 			d.finishNavigationOnUI(&desktopNavigationResult{

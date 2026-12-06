@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"sync"
@@ -255,6 +256,53 @@ func TestNoOwnerBlockedPickerReleasesBoundary(t *testing.T) {
 	awaitCompletion(t, openDone, "no-owner folder picker completion")
 	if desktop.loading {
 		t.Fatal("synchronous picker cancellation left the desktop loading")
+	}
+}
+
+func TestNoOwnerShutdownWaitsForBlockedNavigation(t *testing.T) {
+	isolateConfigDir(t)
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(nil)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unlock := func() { releaseOnce.Do(func() { close(release) }) }
+	operationDone := make(chan struct{})
+	t.Cleanup(func() {
+		unlock()
+		waitForBoundaryTestGoroutine(t, operationDone, "blocked no-owner navigation")
+		closeNoOwnerDesktopAndWait(t, desktop)
+	})
+	go func() {
+		defer close(operationDone)
+		desktop.startNavigation(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+			close(started)
+			<-release // model a service that does not honor context cancellation
+			return nil, []repoapp.Repository{{Name: "late result"}}, nil
+		}, navigationTransition{kind: navigationReplace})
+	}()
+	awaitSignal(t, started, "blocked no-owner navigation")
+
+	desktop.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	waitErr := desktop.WaitForShutdown(ctx)
+	cancel()
+	if !errors.Is(waitErr, context.DeadlineExceeded) {
+		t.Fatalf("shutdown wait with blocked no-owner work = %v, want deadline", waitErr)
+	}
+
+	unlock()
+	awaitCompletion(t, operationDone, "blocked no-owner navigation after release")
+	ctx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := desktop.WaitForShutdown(ctx); err != nil {
+		t.Fatalf("shutdown did not join released no-owner work: %v", err)
+	}
+	if !desktop.closed {
+		t.Fatal("desktop was not closed")
+	}
+	if desktop.workspace != nil || len(desktop.recent) != 0 {
+		t.Fatalf("blocked navigation published after Close: workspace=%#v recent=%#v", desktop.workspace, desktop.recent)
 	}
 }
 

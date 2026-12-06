@@ -137,13 +137,25 @@ func TestPreviewBitmapIsReusedAndLetterboxed(t *testing.T) {
 
 func TestApplyPreviewNilImageReleasesCommitLocks(t *testing.T) {
 	const helperEnv = "LOOM_PREVIEW_NIL_IMAGE_LOCK_HELPER"
+	const repoEnv = "LOOM_PREVIEW_NIL_IMAGE_LOCK_REPO"
+	const configEnv = "LOOM_PREVIEW_NIL_IMAGE_LOCK_CONFIG"
 	if os.Getenv(helperEnv) == "1" {
-		testApplyPreviewNilImageReleasesCommitLocks(t)
+		configDir := os.Getenv(configEnv)
+		t.Setenv("XDG_CONFIG_HOME", configDir)
+		t.Setenv("APPDATA", configDir)
+		t.Setenv("HOME", configDir)
+		testApplyPreviewNilImageReleasesCommitLocks(t, os.Getenv(repoEnv))
 		return
 	}
 
+	parentTemp := t.TempDir()
+	repoPath := filepath.Join(parentTemp, "nil-image-repo")
+	configDir := filepath.Join(parentTemp, "config")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	command := exec.Command(os.Args[0], "-test.run=^TestApplyPreviewNilImageReleasesCommitLocks$")
-	command.Env = append(os.Environ(), helperEnv+"=1")
+	command.Env = append(os.Environ(), helperEnv+"=1", repoEnv+"="+repoPath, configEnv+"="+configDir)
 	command.Stdout = os.Stderr
 	command.Stderr = os.Stderr
 	if err := command.Start(); err != nil {
@@ -160,17 +172,13 @@ func TestApplyPreviewNilImageReleasesCommitLocks(t *testing.T) {
 		if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			t.Errorf("terminate hung nil-image lock helper: %v", err)
 		}
-		select {
-		case <-waited:
-		case <-time.After(2 * time.Second):
-			t.Error("nil-image lock helper did not exit after termination")
-		}
+		<-waited // reap before parent-owned temporary files are removed
 		t.Fatal("nil-image preview commit blocked; terminated the test-owned subprocess")
 	}
 }
 
-func testApplyPreviewNilImageReleasesCommitLocks(t *testing.T) {
-	repoPath, asset, _ := seedCachedPreviewRepository(t, "nil preview image")
+func testApplyPreviewNilImageReleasesCommitLocks(t *testing.T, repoPath string) {
+	_, asset, _ := seedCachedPreviewRepositoryAt(t, repoPath)
 	desktop, _, _ := newPreviewPaneHarness(t, repoPath, nil)
 	desktop.selectedID = asset.ID
 	desktop.preview.setSelection(asset.ID, false, true)()

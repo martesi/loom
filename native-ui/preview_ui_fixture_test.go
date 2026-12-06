@@ -23,7 +23,11 @@ const uiPreviewFixture = "UklGRnYAAABXRUJQVlA4WAoAAAAQAAAADwAABwAAQUxQSBIAAAABDz
 func seedCachedPreviewRepository(t *testing.T, name string) (string, store.Image, string) {
 	t.Helper()
 	isolateConfigDir(t)
-	repoPath := filepath.Join(t.TempDir(), name)
+	return seedCachedPreviewRepositoryAt(t, filepath.Join(t.TempDir(), name))
+}
+
+func seedCachedPreviewRepositoryAt(t *testing.T, repoPath string) (string, store.Image, string) {
+	t.Helper()
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
 		t.Fatal(err)
 	}

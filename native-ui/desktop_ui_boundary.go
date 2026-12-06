@@ -37,9 +37,28 @@ func runUIEffects(effects []func()) {
 // reacquires the boundary before returning so callers can fence their commit.
 // The caller must already own uiMu.
 func (d *Desktop) runOutsideUI(work func()) {
+	workDone := d.trackNoOwnerWork()
+	if workDone == nil {
+		return
+	}
 	effects := d.takeUIEffectsOnUI()
 	d.uiMu.Unlock()
-	defer d.uiMu.Lock()
+	defer func() {
+		d.uiMu.Lock()
+		workDone()
+	}()
 	runUIEffects(effects)
 	work()
+}
+
+// trackNoOwnerWork admits work only before Close. Close changes closed under
+// the same lock before starting Wait, so WaitGroup.Add cannot race Wait.
+func (d *Desktop) trackNoOwnerWork() func() {
+	d.stateMu.Lock()
+	defer d.stateMu.Unlock()
+	if d.closed {
+		return nil
+	}
+	d.noOwnerWork.Add(1)
+	return d.noOwnerWork.Done
 }

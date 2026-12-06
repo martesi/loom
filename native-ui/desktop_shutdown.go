@@ -29,7 +29,9 @@ func (d *Desktop) closeOnUI() {
 	owner := d.owner
 	preview := d.preview
 	ready := make(chan struct{})
+	noOwnerWorkDone := make(chan struct{})
 	d.shutdownReady = ready
+	d.noOwnerWorkDone = noOwnerWorkDone
 	d.stateMu.Unlock()
 	d.filterNotice = ""
 	d.pairingFilter = pairingAll
@@ -55,6 +57,10 @@ func (d *Desktop) closeOnUI() {
 		if previewEffect != nil {
 			previewEffect()
 		}
+		go func() {
+			d.noOwnerWork.Wait()
+			close(noOwnerWorkDone)
+		}()
 		d.stateMu.Lock()
 		d.shutdownDone = shutdownDone
 		close(ready)
@@ -70,7 +76,7 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 		return fmt.Errorf("native desktop shutdown wait requires a context")
 	}
 	d.stateMu.Lock()
-	owner, done, ready := d.owner, d.shutdownDone, d.shutdownReady
+	owner, done, ready, noOwnerWorkDone := d.owner, d.shutdownDone, d.shutdownReady, d.noOwnerWorkDone
 	d.stateMu.Unlock()
 	if ready != nil {
 		select {
@@ -83,6 +89,13 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 		d.stateMu.Unlock()
 	}
 	var shutdownErrors []error
+	if noOwnerWorkDone != nil {
+		select {
+		case <-noOwnerWorkDone:
+		case <-ctx.Done():
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native desktop work may still be running: %w", ctx.Err()))
+		}
+	}
 	if owner != nil {
 		if done == nil {
 			shutdownErrors = append(shutdownErrors, fmt.Errorf("native desktop shutdown was not requested"))
