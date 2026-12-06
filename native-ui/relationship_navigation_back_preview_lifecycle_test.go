@@ -194,6 +194,16 @@ func TestRelationshipBackQueueRejectionKeepsGatedPreviewActive(t *testing.T) {
 	}
 	cameraReleaseOnce.Do(func() { close(releaseCamera) })
 	awaitCommand(t, desktop.owner, cameraID)
+	drainQueuedUpdates(dispatcher)
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != repoPath || desktop.selectedID != derivedID {
+		t.Fatalf("queue-rejected Back did not preserve the mounted repository and selection after camera completion: workspace=%#v selection=%d",
+			desktop.workspace, desktop.selectedID)
+	}
+	select {
+	case <-lookupCanceled:
+		t.Fatal("queue-rejected Back canceled the gated preview after camera completion")
+	default:
+	}
 	releaseOnce.Do(func() { close(releaseLookup) })
 }
 
