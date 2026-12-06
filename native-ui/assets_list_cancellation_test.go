@@ -132,7 +132,7 @@ func TestNativeAssetsListCloseCancellationKeepsLedgerAndAllowsReopen(t *testing.
 			isolateConfigDir(t)
 			baseline := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "baseline"))
 			targetPath := disposableAssetRepository(t, "close target")
-			desktop, dispatcher, tester := newAssetCancellationDesktop(t, baseline)
+			desktop, _, tester := newAssetCancellationDesktop(t, baseline)
 			baseWorkspace := desktop.workspace
 			desktop.selectedID = baseWorkspace.Assets[0].ID
 			desktop.page = canvasPage
