@@ -209,7 +209,7 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 			awaitUpdate(t, dispatcher)()
 			tester.Frame()
 
-			if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
+			if desktop.loading || desktop.workspace == nil || !cameraTestPathsSameFile(repositoryPath, cameraWorkspacePath(desktop.workspace)) {
 				t.Fatalf("failed switch replaced or stranded the current workspace (%s): loading=%t workspace=%#v",
 					cameraTestPathDetails(repositoryPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 			}
@@ -318,7 +318,7 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 		t.Fatalf("failed Back outcome was not retained as blocked: %#v, retained=%v", outcome, ok)
 	}
 	tester.Frame()
-	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
+	if desktop.loading || desktop.workspace == nil || !cameraTestPathsSameFile(repositoryPath, cameraWorkspacePath(desktop.workspace)) {
 		t.Fatalf("failed Back lost the current workspace (%s): loading=%t workspace=%#v",
 			cameraTestPathDetails(repositoryPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 	}

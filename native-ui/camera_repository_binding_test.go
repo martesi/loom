@@ -88,7 +88,9 @@ func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
 	reopenedView := service.Viewport{X: -11, Y: 76, Zoom: 1.1}
 	thirdCommand := save(reopenedView)
 	if firstCommand.session == thirdCommand.session || secondCommand.session == thirdCommand.session ||
-		firstCommand.targetPath != firstPath || secondCommand.targetPath != secondPath || thirdCommand.targetPath != firstPath {
+		!cameraTestPathsSameFile(firstPath, firstCommand.targetPath) ||
+		!cameraTestPathsSameFile(secondPath, secondCommand.targetPath) ||
+		!cameraTestPathsSameFile(firstPath, thirdCommand.targetPath) || cameraTestPathsSameFile(firstPath, secondPath) {
 		t.Fatalf("camera command identities lost repository session binding: A1=%#v B=%#v A2=%#v; A1 %s; B %s; A2 %s",
 			firstCommand, secondCommand, thirdCommand,
 			cameraTestPathDetails(firstPath, firstCommand.targetPath),

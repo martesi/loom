@@ -167,9 +167,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatalf("newest accepted camera input was not applied immediately: %#v", desktop.workspace.Viewport)
 	}
 	latestCamera := desktop.owner.CurrentCameraOutcome()
-	if latestCamera.ID != cameraID || latestCamera.Camera != wantViewport || latestCamera.TargetPath != repoPath {
-		t.Fatalf("owner did not retain the newest accepted full camera input: got=%#v want id=%d camera=%#v path=%q",
-			latestCamera, cameraID, wantViewport, repoPath)
+	if latestCamera.ID != cameraID || latestCamera.Camera != wantViewport || !cameraTestPathsSameFile(repoPath, latestCamera.TargetPath) {
+		t.Fatalf("owner did not retain the newest accepted full camera input (%s): got=%#v want id=%d camera=%#v",
+			cameraTestPathDetails(repoPath, latestCamera.TargetPath), latestCamera, cameraID, wantViewport)
 	}
 	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
 		t.Fatalf("immediate mounted camera state missing: %q", tester.Texts())

@@ -77,7 +77,7 @@ func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 		t.Fatalf("reopen after recovery did not advance navigation generation once: generation=%d failed-generation=%d",
 			desktop.generation, generation)
 	}
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath ||
+	if desktop.workspace == nil || !cameraTestPathsSameFile(repositoryPath, cameraWorkspacePath(desktop.workspace)) ||
 		desktop.workspace.Viewport != recovered || !desktop.workspace.ViewportSaved {
 		t.Fatalf("reopen after recovery did not load the saved camera (%s): %#v",
 			cameraTestPathDetails(repositoryPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace)
@@ -118,7 +118,7 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.page = canvasPage
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != currentPath ||
+	if desktop.workspace == nil || !cameraTestPathsSameFile(currentPath, cameraWorkspacePath(desktop.workspace)) ||
 		desktop.workspace.Viewport != currentView || desktop.cameraStatus != "Camera saved." {
 		t.Fatalf("current repository did not open with its durable camera (%s): workspace=%#v status=%q",
 			cameraTestPathDetails(currentPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.cameraStatus)
@@ -191,7 +191,7 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	awaitCommand(t, desktop.owner, navigationID)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != targetPath ||
+	if desktop.loading || desktop.workspace == nil || !cameraTestPathsSameFile(targetPath, cameraWorkspacePath(desktop.workspace)) ||
 		desktop.workspace.Viewport != targetView || !desktop.workspace.ViewportSaved ||
 		desktop.cameraStatus != "Camera saved." || desktop.page != assetsPage {
 		t.Fatalf("switch with stale camera outcome did not publish the target workspace (%s): workspace=%#v loading=%v camera=%q texts=%q",
@@ -253,7 +253,7 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.page = canvasPage
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != currentPath {
+	if desktop.workspace == nil || !cameraTestPathsSameFile(currentPath, cameraWorkspacePath(desktop.workspace)) {
 		t.Fatalf("current repository did not open (%s): %#v",
 			cameraTestPathDetails(currentPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace)
 	}
@@ -322,7 +322,7 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	awaitCommand(t, desktop.owner, cameraID)
 	awaitCommand(t, desktop.owner, navigationID)
 	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera not saved: "+failureText)
-	if desktop.workspace != mountedWorkspace || desktop.workspace.Repository.Path != currentPath ||
+	if desktop.workspace != mountedWorkspace || !cameraTestPathsSameFile(currentPath, cameraWorkspacePath(desktop.workspace)) ||
 		desktop.loading || !tester.HasText("Camera not saved:") || !tester.HasText("current repository") {
 		t.Fatalf("failed pending camera dependency replaced or stranded the mounted workspace (%s): workspace=%#v loading=%v texts=%q",
 			cameraTestPathDetails(currentPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.loading, tester.Texts())

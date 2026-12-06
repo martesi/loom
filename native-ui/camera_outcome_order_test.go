@@ -179,8 +179,9 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, recoveredID)
 	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != recoveredID || !slot.Terminal ||
-		slot.Outcome.Status != commandSucceeded || slot.Camera != latest || slot.TargetPath != repositoryPath {
-		t.Fatalf("recovered owner command did not retain the accepted full viewport and repository: %#v", slot)
+		slot.Outcome.Status != commandSucceeded || slot.Camera != latest || !cameraTestPathsSameFile(repositoryPath, slot.TargetPath) {
+		t.Fatalf("recovered owner command did not retain the accepted full viewport and repository (%s): %#v",
+			cameraTestPathDetails(repositoryPath, slot.TargetPath), slot)
 	}
 	awaitCameraNotice(t, dispatcher, noticeObservations, recoveredID, commandSucceeded, true)
 	tester.Frame()

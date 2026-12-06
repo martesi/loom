@@ -166,7 +166,7 @@ func TestUnknownCameraOutcomeRequiresExplicitRetryBeforeNavigation(t *testing.T)
 	desktop.openRepository(secondPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != secondPath || desktop.loading {
+	if desktop.workspace == nil || !cameraTestPathsSameFile(secondPath, cameraWorkspacePath(desktop.workspace)) || desktop.loading {
 		t.Fatalf("navigation did not proceed after explicit same-repository recovery (%s): workspace=%#v loading=%v",
 			cameraTestPathDetails(secondPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.loading)
 	}

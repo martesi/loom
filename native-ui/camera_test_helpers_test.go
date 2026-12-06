@@ -29,6 +29,12 @@ func cameraTestPathDetails(expected, actual string) string {
 		cameraPathDetail(expected), expectedErr, cameraPathDetail(actual), actualErr, sameFile)
 }
 
+func cameraTestPathsSameFile(expected, actual string) bool {
+	expectedInfo, expectedErr := os.Stat(expected)
+	actualInfo, actualErr := os.Stat(actual)
+	return expectedErr == nil && actualErr == nil && os.SameFile(expectedInfo, actualInfo)
+}
+
 func cameraPathDetail(path string) string {
 	absolute, absoluteErr := filepath.Abs(path)
 	resolved, resolvedErr := filepath.EvalSymlinks(path)

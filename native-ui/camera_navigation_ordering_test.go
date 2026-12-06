@@ -100,7 +100,7 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
 	}
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || desktop.workspace.Viewport != firstView || !desktop.workspace.ViewportSaved {
+	if desktop.workspace == nil || !cameraTestPathsSameFile(firstPath, cameraWorkspacePath(desktop.workspace)) || desktop.workspace.Viewport != firstView || !desktop.workspace.ViewportSaved {
 		t.Fatalf("same-repository reload did not restore held camera (%s): %#v",
 			cameraTestPathDetails(firstPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace)
 	}
@@ -124,7 +124,7 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, secondLoadID)
 	awaitCommand(t, desktop.owner, recentLoadID)
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || !desktop.loading {
+	if desktop.workspace == nil || !cameraTestPathsSameFile(firstPath, cameraWorkspacePath(desktop.workspace)) || !desktop.loading {
 		t.Fatalf("Back did not retain current workspace while callbacks were delayed (%s): loading=%t workspace=%#v",
 			cameraTestPathDetails(firstPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 	}
@@ -136,7 +136,7 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 		awaitUpdate(t, dispatcher)()
 	}
 	tester.Frame()
-	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || desktop.workspace.Viewport != secondView {
+	if desktop.loading || desktop.workspace == nil || !cameraTestPathsSameFile(firstPath, cameraWorkspacePath(desktop.workspace)) || desktop.workspace.Viewport != secondView {
 		t.Fatalf("delayed A→B→Back→A callbacks published stale state (%s): loading=%t workspace=%#v",
 			cameraTestPathDetails(firstPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 	}
