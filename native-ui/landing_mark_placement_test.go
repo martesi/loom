@@ -93,7 +93,8 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 
 				brand := mustFind(t, tester, "Loom")
 				screen := tester.Image()
-				headerX, headerY := pixelRound(brand.X)-26-12, pixelRound(brand.Y)-5
+				headerX := pixelRound(brand.X) - 26 - 12
+				headerY := pixelRound(brand.Y + brand.H/2 - 26.0/2)
 				assertMarkSpatialSignature(t, screen, geometry, image.Pt(headerX, headerY), 26, 1)
 
 				nameRect := mustFind(t, tester, repos[0].Name)
