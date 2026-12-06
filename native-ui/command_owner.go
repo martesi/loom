@@ -117,9 +117,9 @@ type cameraFailureRecord struct {
 	sequence uint64
 }
 
-// repositoryCommandOwner serializes accepted work for one repository. The
-// executor receives no cancellation signal after a command starts: a caller
-// can cancel queued work, but cannot imply that an in-flight mutation stopped.
+// repositoryCommandOwner serializes accepted work for one repository.
+// Navigation loaders cooperatively observe their command context; cancellation
+// does not roll back effects from earlier non-context stages.
 type repositoryCommandOwner struct {
 	mu                    sync.Mutex
 	configMu              sync.RWMutex
@@ -351,7 +351,7 @@ func (o *repositoryCommandOwner) run() {
 		o.mu.Unlock()
 
 		status, err := o.executeCommand(item.command)
-		if status != commandSucceeded && status != commandFailed && status != commandUnknown {
+		if status != commandSucceeded && status != commandFailed && status != commandUnknown && status != commandCanceled {
 			status = commandUnknown
 		}
 		outcome := commandOutcome{ID: item.id, Status: status, Err: err}

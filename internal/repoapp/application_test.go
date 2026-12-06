@@ -131,6 +131,54 @@ func TestCanceledPickerCannotOpenRepositoryAfterDialogReturns(t *testing.T) {
 	}
 }
 
+func TestCanceledCreatePickerCannotOpenRepositoryAfterDialogReturns(t *testing.T) {
+	isolateConfig(t)
+	path := filepath.Join(t.TempDir(), "created-after-cancel")
+	started, release := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := New(&pickerResult{path: path, started: started, release: release}).CreateRepoContext(ctx)
+		result <- err
+	}()
+	<-started
+	cancel()
+	close(release)
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("CreateRepoContext() error = %v, want context canceled", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("canceled create dialog bootstrapped repository path: %v", err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Recent) != 0 {
+		t.Fatalf("canceled create dialog changed recent list: %#v", cfg.Recent)
+	}
+}
+
+func TestPreCanceledOpenContextDoesNotBootstrapOrPersistRepository(t *testing.T) {
+	isolateConfig(t)
+	path := filepath.Join(t.TempDir(), "pre-canceled-open")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := New(nil).OpenContext(ctx, path); !errors.Is(err, context.Canceled) {
+		t.Fatalf("OpenContext() error = %v, want context canceled", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pre-canceled open created repository path: %v", err)
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Recent) != 0 {
+		t.Fatalf("pre-canceled open changed recent list: %#v", cfg.Recent)
+	}
+}
+
 func TestOpenFailureDoesNotPersistAndRecentListSkipsMissingRepo(t *testing.T) {
 	isolateConfig(t)
 	badPath := filepath.Join(t.TempDir(), "not a directory")

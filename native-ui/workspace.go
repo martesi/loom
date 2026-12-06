@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strings"
@@ -114,18 +115,42 @@ type WorkspaceData struct {
 // not database-read-only: LoadCanvas may register files, fill missing image
 // dimensions, and purge expired trash.
 func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
+	return LoadWorkspaceContext(context.Background(), repository)
+}
+
+// LoadWorkspaceContext loads canvas, Assets, and viewport state in the same
+// order as LoadWorkspace while stopping between non-context service stages.
+func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
+	return loadWorkspaceContext(ctx, repository, service.ListImagesContext)
+}
+
+type workspaceAssetLister func(context.Context, string, service.LibraryQuery) ([]service.LibraryRow, error)
+
+func loadWorkspaceContext(ctx context.Context, repository repoapp.Repository, listAssets workspaceAssetLister) (*WorkspaceData, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	images := &service.ImageService{}
 	canvas, err := images.LoadCanvas(repository.Path)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas: %w", err)
 	}
-	assets, err := (&service.LibraryService{}).ListImages(repository.Path, service.LibraryQuery{Status: "active"})
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	assets, err := listAssets(ctx, repository.Path, service.LibraryQuery{Status: "active"})
 	if err != nil {
 		return nil, fmt.Errorf("load assets: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	viewport, err := images.GetViewport(repository.Path)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas camera: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	viewportSaved := viewport != nil && validViewport(*viewport)
 	if !viewportSaved {
@@ -133,6 +158,9 @@ func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 	}
 	data := &WorkspaceData{Repository: repository, Assets: assets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved}
 	data.relations = buildRelationshipIndex(canvas, assets)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return data, nil
 }
 

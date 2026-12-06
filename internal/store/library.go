@@ -1,6 +1,9 @@
 package store
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // LibraryQuery filters repository assets by metadata and placement.
 type LibraryQuery struct {
@@ -12,6 +15,19 @@ type LibraryQuery struct {
 
 // ListImagesFiltered backs the Assets view with metadata, placement, and status filters.
 func (r *Repo) ListImagesFiltered(q LibraryQuery) ([]Image, error) {
+	return r.ListImagesFilteredContext(context.Background(), q)
+}
+
+// ListImagesFilteredContext backs the Assets view with context-aware metadata,
+// placement, and status queries.
+func (r *Repo) ListImagesFilteredContext(ctx context.Context, q LibraryQuery) ([]Image, error) {
+	return r.listImagesFilteredContext(ctx, q, nil)
+}
+
+func (r *Repo) listImagesFilteredContext(ctx context.Context, q LibraryQuery, afterScan func()) ([]Image, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	conditions := []string{"import_undone = 0"}
 	var args []any
 
@@ -34,11 +50,17 @@ func (r *Repo) ListImagesFiltered(q LibraryQuery) ([]Image, error) {
 	}
 
 	if q.TagID > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		conditions = append(conditions, "EXISTS (SELECT 1 FROM image_tags it WHERE it.image_id = images.id AND it.tag_id = ?)")
 		args = append(args, q.TagID)
 	}
 
 	if q.Search != "" {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		like := "%" + q.Search + "%"
 		conditions = append(conditions, `(
 			file_path LIKE ? ESCAPE '\'
@@ -54,19 +76,43 @@ func (r *Repo) ListImagesFiltered(q LibraryQuery) ([]Image, error) {
 	}
 	query += " ORDER BY images.created_at DESC, images.id DESC"
 
-	rows, err := r.DB.Query(query, args...)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := r.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
 	var images []Image
-	for rows.Next() {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !rows.Next() {
+			break
+		}
 		img, err := scanImage(rows)
 		if err != nil {
 			return nil, err
 		}
+		if afterScan != nil {
+			afterScan()
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		images = append(images, img)
 	}
-	return images, rows.Err()
+	if err := rows.Err(); err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return images, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return images, nil
 }

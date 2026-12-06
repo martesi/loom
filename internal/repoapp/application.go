@@ -113,21 +113,42 @@ func inspectRecentRepo(path string) (bool, error) {
 
 // Open bootstraps path and records the canonical repository path as recent.
 func (a *Application) Open(path string) (*Repository, error) {
+	return a.OpenContext(context.Background(), path)
+}
+
+// OpenContext bootstraps path and records it as recent while honoring
+// cancellation at the boundaries of the existing non-context operations.
+func (a *Application) OpenContext(ctx context.Context, path string) (*Repository, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	repo, err := store.Bootstrap(path)
 	if err != nil {
 		return nil, fmt.Errorf("open repo at %s: %w", path, err)
 	}
 	defer repo.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
-	count, err := repo.ImageCount()
+	count, err := repo.ImageCountContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("count images in repo at %s: %w", repo.Path, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	cfg, err := repoconfig.Load()
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := cfg.TouchRecent(repo.Path); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return &Repository{
@@ -160,13 +181,16 @@ func (a *Application) pickAndOpen(ctx context.Context, title string) (*Repositor
 		return nil, fmt.Errorf("directory picker is not available")
 	}
 	path, err := a.picker.PickDirectory(ctx, title)
+	if err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err != nil || path == "" {
-		return nil, err
+	if path == "" {
+		return nil, nil
 	}
-	return a.Open(path)
+	return a.OpenContext(ctx, path)
 }
 
 func relativeTime(openedAt time.Time) string {

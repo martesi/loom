@@ -594,7 +594,20 @@ func (r *Repo) ListRelationships() ([]Relationship, error) {
 // ListStoredRelationships returns every persisted edge, including edges with
 // trashed endpoints. Library metadata uses these to preserve provenance.
 func (r *Repo) ListStoredRelationships() ([]Relationship, error) {
-	rows, err := r.DB.Query(`
+	return r.ListStoredRelationshipsContext(context.Background())
+}
+
+// ListStoredRelationshipsContext reads persisted provenance edges in their
+// stable pairing order and honors cancellation between scanned rows.
+func (r *Repo) ListStoredRelationshipsContext(ctx context.Context) ([]Relationship, error) {
+	return r.listStoredRelationshipsContext(ctx, nil)
+}
+
+func (r *Repo) listStoredRelationshipsContext(ctx context.Context, afterScan func()) ([]Relationship, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := r.DB.QueryContext(ctx, `
 		SELECT id, source_image_id, derived_image_id, pairing_order, created_at
 		FROM relationships ORDER BY pairing_order, id`)
 	if err != nil {
@@ -603,14 +616,35 @@ func (r *Repo) ListStoredRelationships() ([]Relationship, error) {
 	defer rows.Close()
 
 	var rels []Relationship
-	for rows.Next() {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !rows.Next() {
+			break
+		}
 		rel, err := scanRelationship(rows)
 		if err != nil {
 			return nil, err
 		}
+		if afterScan != nil {
+			afterScan()
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rels = append(rels, rel)
 	}
-	return rels, rows.Err()
+	if err := rows.Err(); err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return rels, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return rels, nil
 }
 
 func scanRelationship(scanner interface {

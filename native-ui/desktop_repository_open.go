@@ -6,6 +6,13 @@ import (
 	"loom/internal/repoapp"
 )
 
+func (d *Desktop) loadWorkspaceForNavigation(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
+	if d.workspaceLoader != nil {
+		return d.workspaceLoader(ctx, repository)
+	}
+	return LoadWorkspaceContext(ctx, repository)
+}
+
 func (d *Desktop) openRepository(path string) {
 	d.runOnUI(func() { d.openRepositoryOnUI(path) })
 }
@@ -32,14 +39,14 @@ func (d *Desktop) openRepositoryWithTransitionOnUI(path string, kind navigationK
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		repository, err := d.repositories.Open(path)
+		repository, err := d.repositories.OpenContext(ctx, path)
 		if err != nil {
 			return nil, nil, err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		workspace, err := LoadWorkspace(*repository)
+		workspace, err := d.loadWorkspaceForNavigation(ctx, *repository)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -47,6 +54,11 @@ func (d *Desktop) openRepositoryWithTransitionOnUI(path string, kind navigationK
 			return nil, nil, err
 		}
 		recent, err := d.repositories.ListRecent()
+		if err == nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, nil, ctxErr
+			}
+		}
 		return workspace, recent, err
 	}, transition)
 }
@@ -67,7 +79,7 @@ func (d *Desktop) openFolderOnUI() {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		workspace, err := LoadWorkspace(*repository)
+		workspace, err := d.loadWorkspaceForNavigation(ctx, *repository)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -75,6 +87,11 @@ func (d *Desktop) openFolderOnUI() {
 			return nil, nil, err
 		}
 		recent, err := d.repositories.ListRecent()
+		if err == nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, nil, ctxErr
+			}
+		}
 		return workspace, recent, err
 	})
 }
@@ -95,7 +112,7 @@ func (d *Desktop) createRepoOnUI() {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		workspace, err := LoadWorkspace(*repository)
+		workspace, err := d.loadWorkspaceForNavigation(ctx, *repository)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -103,6 +120,11 @@ func (d *Desktop) createRepoOnUI() {
 			return nil, nil, err
 		}
 		recent, err := d.repositories.ListRecent()
+		if err == nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, nil, ctxErr
+			}
+		}
 		return workspace, recent, err
 	})
 }

@@ -1,7 +1,13 @@
 package service
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
+	"time"
 )
 
 func TestLibraryPairedIncludesTrashedRelationships(t *testing.T) {
@@ -84,4 +90,178 @@ func TestLibraryPairedIncludesTrashedRelationships(t *testing.T) {
 			t.Errorf("restored active asset %d missing from active results", id)
 		}
 	}
+}
+
+func TestLibraryListImagesContextPreservesRowsAndOrdering(t *testing.T) {
+	path, repo, ids := graphFixture(t)
+	createdAt := []string{
+		"2020-01-01T00:00:00Z",
+		"2022-01-01T00:00:00Z",
+		"2025-01-01T00:00:00Z",
+		"2023-01-01T00:00:00Z",
+	}
+	for i, id := range ids {
+		if _, err := repo.DB.Exec(`UPDATE images SET created_at = ? WHERE id = ?`, createdAt[i], id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.DB.Exec(`UPDATE images SET archived = 1 WHERE id = ?`, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.Exec(`UPDATE images SET trashed = 1 WHERE id = ?`, ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(path, "3.png")); err != nil {
+		t.Fatal(err)
+	}
+	alpha, err := repo.FindOrCreateTag("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zeta, err := repo.FindOrCreateTag("zeta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tagID := range []int64{zeta, alpha} {
+		if _, err := repo.AddImageTag(ids[0], tagID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.DB.Exec(`
+		INSERT INTO relationships(source_image_id, derived_image_id, pairing_order) VALUES
+			(?, ?, 2), (?, ?, 1)`, ids[0], ids[1], ids[2], ids[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	service := &LibraryService{}
+	all, err := ListImagesContext(context.Background(), path, LibraryQuery{Status: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := libraryRowIDs(all), []int64{ids[2], ids[3], ids[1], ids[0]}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("all asset ordering = %v, want %v", got, want)
+	}
+	rowsByID := make(map[int64]LibraryRow, len(all))
+	for _, row := range all {
+		rowsByID[row.ID] = row
+	}
+	if !reflect.DeepEqual(rowsByID[ids[0]].Tags, []string{"alpha", "zeta"}) {
+		t.Fatalf("tag order = %v, want [alpha zeta]", rowsByID[ids[0]].Tags)
+	}
+	for _, id := range ids[:3] {
+		if !rowsByID[id].Paired {
+			t.Errorf("related image %d is not marked paired", id)
+		}
+	}
+	if rowsByID[ids[3]].Paired {
+		t.Errorf("unrelated missing image %d is marked paired", ids[3])
+	}
+	if !rowsByID[ids[3]].Missing || rowsByID[ids[0]].Missing || rowsByID[ids[1]].Missing || rowsByID[ids[2]].Missing {
+		t.Fatalf("missing-file flags = %v", map[int64]bool{
+			ids[0]: rowsByID[ids[0]].Missing, ids[1]: rowsByID[ids[1]].Missing,
+			ids[2]: rowsByID[ids[2]].Missing, ids[3]: rowsByID[ids[3]].Missing,
+		})
+	}
+	if !rowsByID[ids[1]].Archived || !rowsByID[ids[2]].Trashed {
+		t.Fatalf("archive/trash flags changed: archived=%v trashed=%v", rowsByID[ids[1]].Archived, rowsByID[ids[2]].Trashed)
+	}
+
+	for _, test := range []struct {
+		status string
+		want   []int64
+	}{
+		{status: "active", want: []int64{ids[3], ids[0]}},
+		{status: "archived", want: []int64{ids[1]}},
+		{status: "trashed", want: []int64{ids[2]}},
+	} {
+		rows, err := service.ListImages(path, LibraryQuery{Status: test.status})
+		if err != nil {
+			t.Fatalf("ListImages(%q): %v", test.status, err)
+		}
+		if got := libraryRowIDs(rows); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s asset IDs = %v, want %v", test.status, got, test.want)
+		}
+	}
+	filtered, err := ListImagesContext(context.Background(), path, LibraryQuery{Status: "active", TagID: alpha})
+	if err != nil || !reflect.DeepEqual(libraryRowIDs(filtered), []int64{ids[0]}) {
+		t.Fatalf("tag-filtered active IDs = %v, err=%v", libraryRowIDs(filtered), err)
+	}
+
+	wrapped, err := service.ListImages(path, LibraryQuery{Status: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(wrapped, all) {
+		t.Fatal("Wails-bound ListImages differs from the Background context helper")
+	}
+}
+
+func TestLibraryListImagesContextReturnsNoPartialRowsAfterCancellationAtStatGate(t *testing.T) {
+	path, _, _ := graphFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	called := 0
+	result := make(chan struct {
+		rows []LibraryRow
+		err  error
+	}, 1)
+	go func() {
+		rows, err := ListImagesContextWithBeforeStat(ctx, path, LibraryQuery{Status: "active"}, func(context.Context, string) {
+			called++
+			if called == 1 {
+				close(entered)
+				<-release
+			}
+		})
+		result <- struct {
+			rows []LibraryRow
+			err  error
+		}{rows: rows, err: err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Assets list did not reach the pre-stat gate")
+	}
+	cancel()
+	select {
+	case got := <-result:
+		t.Fatalf("list returned while its synchronous pre-stat gate was held: rows=%v err=%v", libraryRowIDs(got.rows), got.err)
+	default:
+	}
+	close(release)
+	select {
+	case got := <-result:
+		if !errors.Is(got.err, context.Canceled) || got.rows != nil {
+			t.Fatalf("canceled list = rows %v, err %v; want no partial rows and context.Canceled", libraryRowIDs(got.rows), got.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled Assets list did not finish after the stat gate opened")
+	}
+	if called != 1 {
+		t.Fatalf("pre-stat gate called %d times after cancellation, want one", called)
+	}
+}
+
+func TestLibraryListImagesContextRejectsPreCanceledRequestBeforeBootstrap(t *testing.T) {
+	path := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rows, err := ListImagesContext(ctx, path, LibraryQuery{Status: "all"})
+	if !errors.Is(err, context.Canceled) || rows != nil {
+		t.Fatalf("pre-canceled list = rows %v, err %v", libraryRowIDs(rows), err)
+	}
+	if _, err := os.Stat(filepath.Join(path, ".loom")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pre-canceled request bootstrapped repository metadata: %v", err)
+	}
+}
+
+func libraryRowIDs(rows []LibraryRow) []int64 {
+	ids := make([]int64, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	return ids
 }

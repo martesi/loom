@@ -23,9 +23,11 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
-	repositories       *repoapp.Application
-	dispatcher         uiDispatcher
-	owner              *repositoryCommandOwner
+	repositories *repoapp.Application
+	dispatcher   uiDispatcher
+	owner        *repositoryCommandOwner
+	// workspaceLoader overrides the normal context-aware loader in focused tests.
+	workspaceLoader    func(context.Context, repoapp.Repository) (*WorkspaceData, error)
 	promptLibraryList  func(string) ([]service.PromptInfo, error)
 	promptLibrary      promptLibraryState
 	recent             []repoapp.Repository

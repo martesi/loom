@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -39,9 +40,34 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 	}
 	d.owner.setNavigationResult(command.id, result)
 	if err != nil {
+		if command.ctx.Err() != nil && isOnlyContextCancellation(err) {
+			return commandCanceled, err
+		}
 		return commandFailed, err
 	}
 	return commandSucceeded, nil
+}
+
+func isOnlyContextCancellation(err error) bool {
+	if err == context.Canceled {
+		return true
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes := joined.Unwrap()
+		if len(causes) == 0 {
+			return false
+		}
+		for _, cause := range causes {
+			if !isOnlyContextCancellation(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		return isOnlyContextCancellation(wrapped.Unwrap())
+	}
+	return false
 }
 
 // dispatchCommandNotice keeps at most one MyGo main-loop callback queued.
