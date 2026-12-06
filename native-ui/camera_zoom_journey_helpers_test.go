@@ -22,10 +22,7 @@ type zoomJourneySnapshot struct {
 	relationships []service.RelationshipInfo
 }
 
-const (
-	zoomJourneyCardWidth  float32 = 220
-	zoomJourneyCardHeight float32 = 81
-)
+const zoomJourneyCardWidth float32 = 220
 
 type zoomJourneyPlacement struct {
 	placed bool
@@ -36,9 +33,12 @@ type zoomJourneyPlacement struct {
 }
 
 type zoomJourneyCanvas struct {
-	originX   float32
-	originY   float32
-	originSet bool
+	originX    float32
+	originY    float32
+	originSet  bool
+	cardWidth  float32
+	cardHeight float32
+	sizeSet    bool
 }
 
 func createZoomJourneyRepository(t *testing.T) (string, int64) {
@@ -161,10 +161,18 @@ func (canvas *zoomJourneyCanvas) assert(
 	if !found || card.Bounds.W <= 0 || card.Bounds.H <= 0 {
 		t.Fatalf("placed canvas card is not present in Tester accessibility bounds: card=%#v found=%t", card, found)
 	}
-	if math.Abs(float64(card.Bounds.W-zoomJourneyCardWidth)) > 0.01 ||
-		math.Abs(float64(card.Bounds.H-zoomJourneyCardHeight)) > 0.01 {
-		t.Fatalf("placed canvas card bounds size = %.2f×%.2f, want native 220×81: %#v",
-			card.Bounds.W, card.Bounds.H, card.Bounds)
+	if math.Abs(float64(card.Bounds.W-zoomJourneyCardWidth)) > 0.01 {
+		t.Fatalf("placed canvas card width = %.2f, want native fixed width 220: %#v", card.Bounds.W, card.Bounds)
+	}
+	if !canvas.sizeSet {
+		// Height follows intrinsic text metrics and can vary across platforms.
+		canvas.cardWidth = card.Bounds.W
+		canvas.cardHeight = card.Bounds.H
+		canvas.sizeSet = true
+	} else if math.Abs(float64(card.Bounds.W-canvas.cardWidth)) > 0.01 ||
+		math.Abs(float64(card.Bounds.H-canvas.cardHeight)) > 0.01 {
+		t.Fatalf("zoom changed placed canvas card bounds size: got=%.2f×%.2f initial=%.2f×%.2f",
+			card.Bounds.W, card.Bounds.H, canvas.cardWidth, canvas.cardHeight)
 	}
 	localX := float32(canvasX*want.Zoom + want.X)
 	localY := float32(canvasY*want.Zoom + want.Y)
