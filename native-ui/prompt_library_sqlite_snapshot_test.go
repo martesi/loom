@@ -123,6 +123,10 @@ func TestSQLiteRowEncodingPreservesTypesAndLengthBoundaries(t *testing.T) {
 		encode(logicalSQLiteCell{StorageClass: "blob", Value: []byte("x")}),
 		encode(logicalSQLiteCell{StorageClass: "text", Value: "ab"}, logicalSQLiteCell{StorageClass: "text", Value: "c"}),
 		encode(logicalSQLiteCell{StorageClass: "text", Value: "a"}, logicalSQLiteCell{StorageClass: "text", Value: "bc"}),
+		encode(logicalSQLiteCell{StorageClass: "real", Value: math.Copysign(0, -1)}),
+		encode(logicalSQLiteCell{StorageClass: "real", Value: float64(0)}),
+		encode(logicalSQLiteCell{StorageClass: "real", Value: math.Inf(1)}),
+		encode(logicalSQLiteCell{StorageClass: "real", Value: math.NaN()}),
 	}
 	for left := range encoded {
 		for right := left + 1; right < len(encoded); right++ {
@@ -239,12 +243,15 @@ func TestSQLiteLogicalSnapshotPreservesDeclaredDateStorage(t *testing.T) {
 	execSQLiteLogicalSnapshotFixture(t, dbPath,
 		`CREATE TABLE declared_dates (id INTEGER PRIMARY KEY, date_value DATE, datetime_value DATETIME, timestamp_value TIMESTAMP)`,
 		`INSERT INTO declared_dates VALUES (1, '2024-02-03', '2024-03-04 05:06:07', '2024-03-04 05:06:07')`,
-		`INSERT INTO declared_dates VALUES (2, 'not-a-date', 42, '2024-03-04T05:06:07Z')`,
-		`INSERT INTO declared_dates VALUES (3, NULL, NULL, NULL)`,
+		`INSERT INTO declared_dates VALUES (2, 'not-a-date', 'no-clock', 'no-stamp')`,
+		`INSERT INTO declared_dates VALUES (3, 42, 42, '2024-03-04T05:06:07Z')`,
+		`INSERT INTO declared_dates VALUES (4, 42, 42, 42)`,
+		`INSERT INTO declared_dates VALUES (5, NULL, NULL, NULL)`,
 	)
 
 	parsedFirst := readDeclaredSQLiteDateRow(t, dbPath, 1)
 	parsedSecond := readDeclaredSQLiteDateRow(t, dbPath, 2)
+	parsedEquivalent := readDeclaredSQLiteDateRow(t, dbPath, 3)
 	if _, ok := parsedFirst[0].(time.Time); !ok {
 		t.Fatalf("pinned driver DATE conversion = %T (%v), want time.Time", parsedFirst[0], parsedFirst[0])
 	}
@@ -252,17 +259,31 @@ func TestSQLiteLogicalSnapshotPreservesDeclaredDateStorage(t *testing.T) {
 		t.Fatalf("pinned driver DATETIME conversion = %T (%v), want time.Time", parsedFirst[1], parsedFirst[1])
 	}
 	firstTime, firstOK := parsedFirst[2].(time.Time)
-	secondTime, secondOK := parsedSecond[2].(time.Time)
-	if !firstOK || !secondOK || !firstTime.Equal(secondTime) {
-		t.Fatalf("pinned driver timestamp spellings = (%T %v, %T %v), want equal parsed instants", parsedFirst[2], parsedFirst[2], parsedSecond[2], parsedSecond[2])
+	equivalentTime, equivalentOK := parsedEquivalent[2].(time.Time)
+	if !firstOK || !equivalentOK || !firstTime.Equal(equivalentTime) {
+		t.Fatalf("pinned driver timestamp spellings = (%T %v, %T %v), want equal parsed instants", parsedFirst[2], parsedFirst[2], parsedEquivalent[2], parsedEquivalent[2])
 	}
 	if value, ok := parsedSecond[0].(string); !ok || value != "not-a-date" {
 		t.Fatalf("unparseable declared DATE = %T (%v), want original text", parsedSecond[0], parsedSecond[0])
 	}
-	if value, ok := parsedSecond[1].(int64); !ok || value != 42 {
-		t.Fatalf("non-text declared DATETIME = %T (%v), want integer 42", parsedSecond[1], parsedSecond[1])
+	if value, ok := parsedSecond[1].(string); !ok || value != "no-clock" {
+		t.Fatalf("unparseable declared DATETIME = %T (%v), want original text", parsedSecond[1], parsedSecond[1])
 	}
-	parsedNull := readDeclaredSQLiteDateRow(t, dbPath, 3)
+	if value, ok := parsedSecond[2].(string); !ok || value != "no-stamp" {
+		t.Fatalf("unparseable declared TIMESTAMP = %T (%v), want original text", parsedSecond[2], parsedSecond[2])
+	}
+	for index, value := range parsedEquivalent[:2] {
+		if stored, ok := value.(int64); !ok || stored != 42 {
+			t.Fatalf("non-text declared date value %d = %T (%v), want integer 42", index, value, value)
+		}
+	}
+	parsedNonText := readDeclaredSQLiteDateRow(t, dbPath, 4)
+	for index, value := range parsedNonText {
+		if stored, ok := value.(int64); !ok || stored != 42 {
+			t.Fatalf("non-text declared date value %d = %T (%v), want integer 42", index, value, value)
+		}
+	}
+	parsedNull := readDeclaredSQLiteDateRow(t, dbPath, 5)
 	if parsedNull[0] != nil || parsedNull[1] != nil || parsedNull[2] != nil {
 		t.Fatalf("declared-type NULL values = %#v, want NULLs", parsedNull)
 	}
@@ -274,7 +295,7 @@ func TestSQLiteLogicalSnapshotPreservesDeclaredDateStorage(t *testing.T) {
 	execSQLiteLogicalSnapshotFixture(t, dbPath, `UPDATE declared_dates SET timestamp_value = '2024-03-04T05:06:07Z' WHERE id = 1`)
 	parsedChanged := readDeclaredSQLiteDateRow(t, dbPath, 1)
 	changedTime, ok := parsedChanged[2].(time.Time)
-	if !ok || !changedTime.Equal(secondTime) {
+	if !ok || !changedTime.Equal(equivalentTime) {
 		t.Fatalf("changed timestamp spelling = %T (%v), want the same parsed instant", parsedChanged[2], parsedChanged[2])
 	}
 	after, err := snapshotSQLiteLogicalState(dbPath)
@@ -344,7 +365,10 @@ func TestSQLiteLogicalSnapshotHandlesRawStorageClassesAndFloatRoundTrips(t *test
 		if !ok || zero != 0 {
 			t.Fatalf("negative-zero SQLite REAL round trip = %T %v", zeroValue, zeroValue)
 		}
-		t.Logf("SQLite retained negative-zero sign: %v", math.Signbit(zero))
+		if !math.Signbit(zero) {
+			t.Fatal("pinned SQLite round trip did not retain the negative-zero sign")
+		}
+		t.Log("SQLite retained negative-zero sign")
 	default:
 		t.Fatalf("negative-zero SQLite round-trip class = %q (%T)", zeroClass, zeroValue)
 	}
@@ -376,12 +400,25 @@ func TestSQLiteLogicalSnapshotHandlesRawStorageClassesAndFloatRoundTrips(t *test
 	if !reflect.DeepEqual(before, again) {
 		t.Fatal("repeated read-only snapshots of raw storage classes differ")
 	}
+	execSQLiteLogicalSnapshotFixture(t, dbPath, `UPDATE raw_values SET value = 0.0 WHERE id = 8`)
+	positiveZeroClass, positiveZeroValue := readSQLiteStorageClass(t, dbPath, 8)
+	positiveZero, ok := positiveZeroValue.(float64)
+	if positiveZeroClass != "real" || !ok || positiveZero != 0 || math.Signbit(positiveZero) {
+		t.Fatalf("positive-zero SQLite round trip = %q (%T %v)", positiveZeroClass, positiveZeroValue, positiveZeroValue)
+	}
+	afterZero, err := snapshotSQLiteLogicalState(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(before, afterZero) {
+		t.Fatal("snapshot missed a negative-zero to positive-zero REAL bit change")
+	}
 	execSQLiteLogicalSnapshotFixture(t, dbPath, `UPDATE raw_values SET value = CAST(X'80FF01' AS TEXT) WHERE id = 5`)
 	after, err := snapshotSQLiteLogicalState(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reflect.DeepEqual(before, after) {
+	if reflect.DeepEqual(afterZero, after) {
 		t.Fatal("snapshot missed invalid-UTF8 text byte changes")
 	}
 }
