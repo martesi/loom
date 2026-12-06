@@ -390,6 +390,13 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 	firstCanceled := make(chan struct{}, 1)
 	releaseFirst := make(chan struct{})
 	releaseSecond := make(chan struct{})
+	var releaseFirstOnce, releaseSecondOnce sync.Once
+	releaseFirstGate := func() { releaseFirstOnce.Do(func() { close(releaseFirst) }) }
+	releaseSecondGate := func() { releaseSecondOnce.Do(func() { close(releaseSecond) }) }
+	t.Cleanup(func() {
+		releaseFirstGate()
+		releaseSecondGate()
+	})
 	var calls int
 	desktop.preview.lookup = func(ctx context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		calls++
@@ -439,7 +446,7 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 	desktop.switchRecentRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.selectAsset(1)
-	close(releaseFirst)
+	releaseFirstGate()
 	var secondRequest service.PreviewRequest
 	select {
 	case secondRequest = <-secondStarted:
@@ -454,7 +461,7 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 		t.Fatal("late preview from the earlier A session queued a UI update after switching back to the same numeric asset ID")
 	default:
 	}
-	close(releaseSecond)
+	releaseSecondGate()
 	waitForQueuedPreview(t, dispatcher)
 	awaitUpdate(t, dispatcher)()
 	tester.Frame()
