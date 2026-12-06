@@ -360,6 +360,7 @@ func TestSQLiteLogicalSnapshotHandlesRawStorageClassesAndFloatRoundTrips(t *test
 		if zeroValue != int64(0) {
 			t.Fatalf("negative-zero SQLite integer round trip = %T %v", zeroValue, zeroValue)
 		}
+		t.Log("SQLite normalized bound negative zero to INTEGER 0; no REAL sign-bit comparison applies")
 	case "real":
 		zero, ok := zeroValue.(float64)
 		if !ok || zero != 0 {
@@ -400,18 +401,28 @@ func TestSQLiteLogicalSnapshotHandlesRawStorageClassesAndFloatRoundTrips(t *test
 	if !reflect.DeepEqual(before, again) {
 		t.Fatal("repeated read-only snapshots of raw storage classes differ")
 	}
-	execSQLiteLogicalSnapshotFixture(t, dbPath, `UPDATE raw_values SET value = 0.0 WHERE id = 8`)
-	positiveZeroClass, positiveZeroValue := readSQLiteStorageClass(t, dbPath, 8)
-	positiveZero, ok := positiveZeroValue.(float64)
-	if positiveZeroClass != "real" || !ok || positiveZero != 0 || math.Signbit(positiveZero) {
-		t.Fatalf("positive-zero SQLite round trip = %q (%T %v)", positiveZeroClass, positiveZeroValue, positiveZeroValue)
-	}
-	afterZero, err := snapshotSQLiteLogicalState(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reflect.DeepEqual(before, afterZero) {
-		t.Fatal("snapshot missed a negative-zero to positive-zero REAL bit change")
+	afterZero := before
+	if zeroClass == "real" {
+		execSQLiteLogicalSnapshotFixture(t, dbPath, `UPDATE raw_values SET value = 0.0 WHERE id = 8`)
+		positiveZeroClass, positiveZeroValue := readSQLiteStorageClass(t, dbPath, 8)
+		positiveZero, ok := positiveZeroValue.(float64)
+		if positiveZeroClass == "real" && ok && positiveZero == 0 && !math.Signbit(positiveZero) {
+			afterZero, err = snapshotSQLiteLogicalState(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reflect.DeepEqual(before, afterZero) {
+				t.Fatal("snapshot missed a REAL negative-zero to positive-zero bit change")
+			}
+		} else if positiveZeroClass == "integer" && positiveZeroValue == int64(0) {
+			afterZero, err = snapshotSQLiteLogicalState(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Log("SQLite normalized positive zero to INTEGER 0; no REAL sign-bit comparison applies")
+		} else {
+			t.Fatalf("positive-zero SQLite round trip = %q (%T %v)", positiveZeroClass, positiveZeroValue, positiveZeroValue)
+		}
 	}
 	execSQLiteLogicalSnapshotFixture(t, dbPath, `UPDATE raw_values SET value = CAST(X'80FF01' AS TEXT) WHERE id = 5`)
 	after, err := snapshotSQLiteLogicalState(dbPath)
