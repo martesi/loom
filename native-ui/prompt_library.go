@@ -41,6 +41,8 @@ type PromptLibraryActions struct {
 	Select func(int64)
 	// Retry is enabled only when a retry callback is supplied.
 	Retry func()
+	// Close is shown as a keyboard-accessible button when supplied.
+	Close func()
 	// Use is optional and is shown only when the caller supports attach mode.
 	Use func(int64)
 }
@@ -129,7 +131,8 @@ func PromptLibrary(data PromptLibraryData, actions PromptLibraryActions) func(*u
 						}
 						content.Children(func() {
 							ui.Column(c).FillWidth().MinWidth(0).Padding(16).Gap(10).Children(func() {
-								ui.Text(c, libraryPromptName(selected)).FontSize(16).FontWeight(650).TextColor(theme.Text)
+								ui.Text(c, libraryPromptDetailName(selected)).Role(ui.RoleHeading).Level(3).
+									FontSize(16).FontWeight(650).TextColor(theme.Text)
 								ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
 								ui.Text(c, selected.Text).FillWidth().MaxWidth(detailTextWidth).FontSize(12).TextColor(theme.TextMuted)
 								ui.Text(c, "Negative prompt").FontWeight(600).TextColor(theme.Text)
@@ -174,10 +177,27 @@ func PromptLibrary(data PromptLibraryData, actions PromptLibraryActions) func(*u
 				}
 			})
 		}
+		closeButton := func() {
+			if actions.Close == nil {
+				return
+			}
+			ui.Row(c).FillWidth().Padding(8, 20).Children(func() {
+				ui.Spacer(c).Grow(1)
+				if ui.Button(c, "Close").Label("Close prompt library").Clicked() && actions.Close != nil {
+					actions.Close()
+				}
+			})
+		}
 		if shortNarrow {
-			ui.Scroll(c).Fill().Label("Prompt library viewport").Children(func() { renderContent(false) })
+			ui.Column(c).Fill().Children(func() {
+				ui.Scroll(c).Fill().Label("Prompt library viewport").Children(func() { renderContent(false) })
+				closeButton()
+			})
 		} else {
-			renderContent(true)
+			ui.Column(c).Fill().Children(func() {
+				renderContent(true)
+				closeButton()
+			})
 		}
 	}
 }
@@ -219,6 +239,13 @@ func libraryPromptName(prompt LibraryPrompt) string {
 			text = text[:80]
 		}
 		return string(utf16.Decode(text))
+	}
+	return "(Unnamed)"
+}
+
+func libraryPromptDetailName(prompt LibraryPrompt) string {
+	if prompt.Name != "" {
+		return prompt.Name
 	}
 	return "(Unnamed)"
 }

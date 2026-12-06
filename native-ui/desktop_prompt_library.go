@@ -194,7 +194,9 @@ func (d *Desktop) retryPromptLibraryOnUI() {
 }
 
 func (d *Desktop) dismissPromptLibraryOnUI() {
-	wasOpen := d.promptLibrary.open
+	if !d.promptLibrary.open {
+		return
+	}
 	d.promptLibrary.open = false
 	d.promptLibrary.repository = ""
 	d.promptLibrary.query = ""
@@ -205,7 +207,7 @@ func (d *Desktop) dismissPromptLibraryOnUI() {
 	d.promptLibrary.session++
 	d.promptLibrary.revision++
 	d.promptLibrary.pending = nil
-	if wasOpen && !d.closed && d.dispatcher != nil {
+	if !d.closed && d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
 }
@@ -229,6 +231,10 @@ func (d *Desktop) renderPromptLibrary(c *ui.Context) {
 				Search: func(query string) { d.promptLibrary.query = query },
 				Select: func(id int64) { d.promptLibrary.selectedID = id },
 				Retry:  d.retryPromptLibraryOnUI,
+				Close: func() {
+					open = false
+					d.dismissPromptLibraryOnUI()
+				},
 			})(c)
 		})
 	})

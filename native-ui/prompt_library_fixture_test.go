@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,67 @@ func seedPromptLibraryRepository(t *testing.T, name string, seeds []promptLibrar
 		t.Fatal(err)
 	}
 	return path, imageIndex
+}
+
+func snapshotPromptLibraryMutationRows(t *testing.T, path string) map[string][]string {
+	t.Helper()
+	repository, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+
+	snapshots := make(map[string][]string)
+	for _, table := range []string{
+		"images", "relationships", "image_tags", "groups", "tags", "boards", "board_images", "layout_revision", "schema_migrations",
+	} {
+		var exists bool
+		if err := repository.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)`, table).Scan(&exists); err != nil {
+			t.Fatalf("check snapshot table %s: %v", table, err)
+		}
+		if !exists {
+			snapshots[table] = []string{"<absent>"}
+			continue
+		}
+		rows, err := repository.DB.Query(`SELECT * FROM ` + table + ` ORDER BY rowid`)
+		if err != nil {
+			t.Fatalf("query snapshot table %s: %v", table, err)
+		}
+		columns, err := rows.Columns()
+		if err != nil {
+			_ = rows.Close()
+			t.Fatalf("read snapshot table %s columns: %v", table, err)
+		}
+		snapshots[table] = append(snapshots[table], strings.Join(columns, "\x00"))
+		for rows.Next() {
+			values := make([]any, len(columns))
+			scanTargets := make([]any, len(columns))
+			for index := range values {
+				scanTargets[index] = &values[index]
+			}
+			if err := rows.Scan(scanTargets...); err != nil {
+				_ = rows.Close()
+				t.Fatalf("scan snapshot table %s: %v", table, err)
+			}
+			fields := make([]string, len(values))
+			for index, value := range values {
+				if bytes, ok := value.([]byte); ok {
+					fields[index] = fmt.Sprintf("bytes:%x", bytes)
+				} else {
+					fields[index] = fmt.Sprintf("%T:%#v", value, value)
+				}
+			}
+			snapshots[table] = append(snapshots[table], strings.Join(fields, "\x00"))
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			t.Fatalf("read snapshot table %s: %v", table, err)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatalf("close snapshot table %s: %v", table, err)
+		}
+	}
+	return snapshots
 }
 
 func newPromptLibraryDesktop(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tester) {

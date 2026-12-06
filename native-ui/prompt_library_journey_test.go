@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -15,7 +16,7 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 	path, imageCount := seedPromptLibraryRepository(t, "Prompt Library Journey", []promptLibraryFixtureSeed{
 		{name: "Café landscape", text: "Misty valley morning", negative: "watermark text", usage: 2},
 		{name: "Portrait", text: "Studio portrait lighting", negative: "extra blur", usage: 1},
-		{text: "", negative: "no title", usage: 0},
+		{text: "Untitled prompt details stay unnamed", negative: "no title", usage: 0},
 	})
 	wantPrompts, err := (&service.PromptService{}).ListPrompts(path)
 	if err != nil {
@@ -35,6 +36,7 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 			t.Fatalf("fixture unexpectedly contains a placed image: %#v", image)
 		}
 	}
+	beforeRows := snapshotPromptLibraryMutationRows(t, path)
 
 	openPromptLibraryFromToolbar(t, tester)
 	if !desktop.promptLibrary.open {
@@ -49,6 +51,28 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 	awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
 	if len(desktop.promptLibrary.items) != len(wantPrompts) || desktop.promptLibrary.query != "" || desktop.promptLibrary.selectedID != 0 {
 		t.Fatalf("initial prompt library state = %#v", desktop.promptLibrary)
+	}
+	closeButton, found := tester.AccessByRole(ui.RoleButton, "Close prompt library")
+	if !found || !closeButton.Focusable {
+		t.Fatalf("prompt library has no keyboard-focusable Close action: %#v", closeButton)
+	}
+	writeScreenshot(t, "prompt-library-desktop-close", tester.Image())
+	for tab := 0; tab < 12 && !tester.Focused("Close prompt library"); tab++ {
+		tester.Key(0, ui.KeyTab)
+		tester.Frame()
+	}
+	if !tester.Focused("Close prompt library") {
+		t.Fatal("Tab navigation could not reach the prompt library Close action")
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.promptLibrary.open {
+		t.Fatal("keyboard-activating Close did not dismiss the prompt library")
+	}
+	openPromptLibraryFromToolbar(t, tester)
+	awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
+	if desktop.promptLibrary.query != "" || desktop.promptLibrary.selectedID != 0 {
+		t.Fatalf("reopened prompt library did not reset after Close: state=%#v", desktop.promptLibrary)
 	}
 	for index, prompt := range wantPrompts {
 		label := fmt.Sprintf("%s, %d uses", libraryPromptName(LibraryPrompt{
@@ -107,8 +131,15 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 		t.Fatalf("clearing search did not restore selected details: %q", tester.Texts())
 	}
 	replacePromptLibrarySearch(t, tester, "no title")
-	if !tester.HasText("(Unnamed), 0 uses") {
+	unnamedRow := "Untitled prompt details stay unnamed, 0 uses"
+	if !tester.HasText(unnamedRow) {
 		t.Fatalf("negative-field search did not find unnamed prompt: %q", tester.Texts())
+	}
+	if err := tester.Click(unnamedRow); err != nil {
+		t.Fatalf("select unnamed prompt: %v; texts=%q", err, tester.Texts())
+	}
+	if _, found := tester.AccessByRole(ui.RoleHeading, "(Unnamed)"); !found {
+		t.Fatalf("unnamed prompt details heading does not match Wails: %q", tester.Texts())
 	}
 
 	tester.Key(0, ui.KeyEscape)
@@ -143,8 +174,12 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	afterRows := snapshotPromptLibraryMutationRows(t, path)
 	if afterImages != imageCount || placedImages != 0 || len(afterPrompts) != len(wantPrompts) {
 		t.Fatalf("browse changed fixture assets/prompts: images=%d placed=%d prompts=%d", afterImages, placedImages, len(afterPrompts))
+	}
+	if !reflect.DeepEqual(afterRows, beforeRows) {
+		t.Fatalf("browse changed fixture image/association rows:\n before=%#v\n after=%#v", beforeRows, afterRows)
 	}
 	for i := range wantPrompts {
 		if afterPrompts[i] != wantPrompts[i] {
