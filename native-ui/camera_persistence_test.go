@@ -14,7 +14,6 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
-	"loom/internal/store"
 )
 
 func TestCloseWaitsForHeldCameraFailureWithoutPublishingStaleStatus(t *testing.T) {
@@ -79,10 +78,8 @@ func TestCloseWaitsForHeldCameraFailureWithoutPublishingStaleStatus(t *testing.T
 func TestRejectedCameraSaveStaysVisibleAsNotSaved(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := bootstrapCameraTestRepo(t, repositoryPath)
+	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +117,8 @@ func TestRejectedCameraSaveStaysVisibleAsNotSaved(t *testing.T) {
 func TestRejectedCameraQueueIsVisibleAndKeepsCurrentView(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := bootstrapCameraTestRepo(t, repositoryPath)
+	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -160,10 +155,7 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			isolateConfigDir(t)
 			repositoryPath := filepath.Join(t.TempDir(), "current repository")
-			repo, err := store.Bootstrap(repositoryPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			repo := bootstrapCameraTestRepo(t, repositoryPath)
 			repositoryPath = repo.Path
 			if err := repo.Close(); err != nil {
 				t.Fatal(err)
@@ -219,7 +211,8 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 			tester.Frame()
 
 			if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
-				t.Fatalf("failed switch replaced or stranded the current workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+				t.Fatalf("failed switch replaced or stranded the current workspace (%s): loading=%t workspace=%#v",
+					cameraTestPathDetails(repositoryPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 			}
 			if !strings.Contains(desktop.errorText, "Repository switch failed") || !tester.HasText("Repository switch failed") {
 				t.Fatalf("failed switch status missing: error=%q texts=%q", desktop.errorText, tester.Texts())
@@ -247,10 +240,7 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := bootstrapCameraTestRepo(t, repositoryPath)
 	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
@@ -326,8 +316,12 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 		t.Fatalf("current camera slot was pruned by later commands: %#v", slot)
 	}
 	awaitUpdate(t, dispatcher)()
+	tester.Frame()
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
 		t.Fatalf("older failure overwrote newer queue rejection: %q", desktop.cameraStatus)
+	}
+	if !tester.HasText("Camera not saved: save queue is unavailable.") {
+		t.Fatalf("older failure hid the newer queue rejection from the rendered Canvas: %q", tester.Texts())
 	}
 	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != previous {
 		t.Fatalf("failed and rejected camera inputs changed SQLite: %#v, %v", got, err)
@@ -349,10 +343,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := bootstrapCameraTestRepo(t, repositoryPath)
 	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
@@ -432,7 +423,8 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	}
 	tester.Frame()
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
-		t.Fatalf("failed Back lost the current workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+		t.Fatalf("failed Back lost the current workspace (%s): loading=%t workspace=%#v",
+			cameraTestPathDetails(repositoryPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 	}
 	if desktop.workspace != mountedWorkspace || desktop.page != canvasPage {
 		t.Fatalf("failed Back replaced the mounted view: workspaceSame=%v page=%v", desktop.workspace == mountedWorkspace, desktop.page)

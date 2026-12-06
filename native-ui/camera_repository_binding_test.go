@@ -8,16 +8,13 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
-	"loom/internal/store"
 )
 
 func TestChangeCameraPersistsThroughExistingViewportSetting(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := bootstrapCameraTestRepo(t, repositoryPath)
+	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +41,7 @@ func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
 	firstPath := filepath.Join(t.TempDir(), "first repository")
 	secondPath := filepath.Join(t.TempDir(), "second repository")
 	for _, path := range []*string{&firstPath, &secondPath} {
-		repo, err := store.Bootstrap(*path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		repo := bootstrapCameraTestRepo(t, *path)
 		*path = repo.Path
 		if err := repo.Close(); err != nil {
 			t.Fatal(err)
@@ -94,7 +88,10 @@ func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
 	reopenedView := service.Viewport{X: -11, Y: 76, Zoom: 1.1}
 	thirdCommand := save(reopenedView)
 	if firstCommand.session == thirdCommand.session || firstCommand.targetPath != thirdCommand.targetPath || secondCommand.session == thirdCommand.session || secondCommand.targetPath != secondPath {
-		t.Fatalf("camera command identities lost repository session binding: A1=%#v B=%#v A2=%#v", firstCommand, secondCommand, thirdCommand)
+		t.Fatalf("camera command identities lost repository session binding: A1=%#v B=%#v A2=%#v; A1/A2 %s; B %s",
+			firstCommand, secondCommand, thirdCommand,
+			cameraTestPathDetails(firstCommand.targetPath, thirdCommand.targetPath),
+			cameraTestPathDetails(secondPath, secondCommand.targetPath))
 	}
 	if desktop.workspace == nil || desktop.workspace.Viewport != reopenedView || !desktop.workspace.ViewportSaved {
 		t.Fatalf("A→B→A reopened wrong camera state: %#v", desktop.workspace)

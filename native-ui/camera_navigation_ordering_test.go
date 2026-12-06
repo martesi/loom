@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
-	"loom/internal/store"
 )
 
 func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing.T) {
@@ -16,10 +15,7 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 	firstPath := filepath.Join(t.TempDir(), "first repository")
 	secondPath := filepath.Join(t.TempDir(), "second repository")
 	for _, path := range []*string{&firstPath, &secondPath} {
-		repo, err := store.Bootstrap(*path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		repo := bootstrapCameraTestRepo(t, *path)
 		*path = repo.Path
 		if err := repo.Close(); err != nil {
 			t.Fatal(err)
@@ -105,7 +101,8 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 		awaitUpdate(t, dispatcher)()
 	}
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || desktop.workspace.Viewport != firstView || !desktop.workspace.ViewportSaved {
-		t.Fatalf("same-repository reload did not restore held camera: %#v", desktop.workspace)
+		t.Fatalf("same-repository reload did not restore held camera (%s): %#v",
+			cameraTestPathDetails(firstPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace)
 	}
 	tester.Frame()
 
@@ -128,7 +125,8 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 	awaitCommand(t, desktop.owner, secondLoadID)
 	awaitCommand(t, desktop.owner, recentLoadID)
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || !desktop.loading {
-		t.Fatalf("Back did not retain current workspace while callbacks were delayed: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+		t.Fatalf("Back did not retain current workspace while callbacks were delayed (%s): loading=%t workspace=%#v",
+			cameraTestPathDetails(firstPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 	}
 	finalLoadID := open(firstPath)
 	awaitCommand(t, desktop.owner, finalLoadID)
@@ -139,7 +137,8 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 	}
 	tester.Frame()
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != firstPath || desktop.workspace.Viewport != secondView {
-		t.Fatalf("delayed A→B→Back→A callbacks published stale state: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+		t.Fatalf("delayed A→B→Back→A callbacks published stale state (%s): loading=%t workspace=%#v",
+			cameraTestPathDetails(firstPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 	}
 	if got, err := (&service.ImageService{}).GetViewport(firstPath); err != nil || got == nil || *got != secondView {
 		t.Fatalf("delayed callbacks changed first repository camera: %#v, %v", got, err)

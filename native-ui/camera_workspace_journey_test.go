@@ -105,10 +105,12 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatal(err)
 	}
+	tester.Frame()
 	if got := imageIDLabel(t, desktop.workspace, "unplaced.png"); got != fmt.Sprint(unplacedID) {
 		t.Fatalf("unplaced fixture id = %s, want %d", got, unplacedID)
 	}
 	clickAssetListItem(t, tester, desktop, unplacedID, "unplaced.png")
+	tester.Frame()
 	if !tester.HasText("Placement is unavailable in this native preview.") {
 		t.Fatalf("missing placement limit: %q", tester.Texts())
 	}
@@ -139,6 +141,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	desktop.stateMu.Lock()
 	olderCameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
+	zoomedViewport := desktop.workspace.Viewport
 	if err := tester.Click("←"); err != nil {
 		t.Fatalf("pan native canvas while older save is held: %v", err)
 	}
@@ -152,9 +155,15 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if cameraID == olderCameraID {
 		t.Fatal("new camera input did not accept a newer save")
 	}
-	wantViewport := service.Viewport{X: 120, Y: 0, Zoom: 1.2}
+	wantViewport := zoomedViewport
+	wantViewport.X += 120
 	if desktop.workspace.Viewport != wantViewport {
 		t.Fatalf("newest accepted camera input was not applied immediately: %#v", desktop.workspace.Viewport)
+	}
+	latestCamera := desktop.owner.CurrentCameraOutcome()
+	if latestCamera.ID != cameraID || latestCamera.Camera != wantViewport || latestCamera.TargetPath != repoPath {
+		t.Fatalf("owner did not retain the newest accepted full camera input: got=%#v want id=%d camera=%#v path=%q",
+			latestCamera, cameraID, wantViewport, repoPath)
 	}
 	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
 		t.Fatalf("immediate mounted camera state missing: %q", tester.Texts())

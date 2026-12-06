@@ -10,16 +10,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
-	"loom/internal/store"
 )
 
 func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := bootstrapCameraTestRepo(t, repositoryPath)
 	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
@@ -83,7 +79,8 @@ func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	}
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath ||
 		desktop.workspace.Viewport != recovered || !desktop.workspace.ViewportSaved {
-		t.Fatalf("reopen after successful recovery did not load the saved camera: %#v", desktop.workspace)
+		t.Fatalf("reopen after recovery did not load the saved camera (%s): %#v",
+			cameraTestPathDetails(repositoryPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace)
 	}
 }
 
@@ -93,10 +90,7 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	currentPath := filepath.Join(t.TempDir(), "current repository")
 	targetPath := filepath.Join(t.TempDir(), "target repository")
 	for _, path := range []*string{&previousPath, &currentPath, &targetPath} {
-		repo, err := store.Bootstrap(*path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		repo := bootstrapCameraTestRepo(t, *path)
 		*path = repo.Path
 		if err := repo.Close(); err != nil {
 			t.Fatal(err)
@@ -126,8 +120,8 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	tester.Frame()
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != currentPath ||
 		desktop.workspace.Viewport != currentView || desktop.cameraStatus != "Camera saved." {
-		t.Fatalf("current repository did not open with its durable camera: workspace=%#v status=%q",
-			desktop.workspace, desktop.cameraStatus)
+		t.Fatalf("current repository did not open with its durable camera (%s): workspace=%#v status=%q",
+			cameraTestPathDetails(currentPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.cameraStatus)
 	}
 	initialGeneration, currentWorkspace := desktop.generation, desktop.workspace
 
@@ -200,8 +194,8 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != targetPath ||
 		desktop.workspace.Viewport != targetView || !desktop.workspace.ViewportSaved ||
 		desktop.cameraStatus != "Camera saved." || desktop.page != assetsPage {
-		t.Fatalf("switch with stale camera outcome did not publish the target workspace: workspace=%#v loading=%v camera=%q texts=%q",
-			desktop.workspace, desktop.loading, desktop.cameraStatus, tester.Texts())
+		t.Fatalf("switch with stale camera outcome did not publish the target workspace (%s): workspace=%#v loading=%v camera=%q texts=%q",
+			cameraTestPathDetails(targetPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.loading, desktop.cameraStatus, tester.Texts())
 	}
 	if tester.HasText("Camera not saved:") {
 		t.Fatalf("stale camera failure leaked into the target workspace: %q", tester.Texts())
@@ -235,10 +229,7 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	currentPath := filepath.Join(t.TempDir(), "current repository")
 	targetPath := filepath.Join(t.TempDir(), "target repository")
 	for _, path := range []*string{&currentPath, &targetPath} {
-		repo, err := store.Bootstrap(*path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		repo := bootstrapCameraTestRepo(t, *path)
 		*path = repo.Path
 		if err := repo.Close(); err != nil {
 			t.Fatal(err)
@@ -263,7 +254,8 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	desktop.page = canvasPage
 	tester.Frame()
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != currentPath {
-		t.Fatalf("current repository did not open: %#v", desktop.workspace)
+		t.Fatalf("current repository did not open (%s): %#v",
+			cameraTestPathDetails(currentPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace)
 	}
 	mountedWorkspace := desktop.workspace
 	initialGeneration := desktop.generation
@@ -332,8 +324,8 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera not saved: "+failureText)
 	if desktop.workspace != mountedWorkspace || desktop.workspace.Repository.Path != currentPath ||
 		desktop.loading || !tester.HasText("Camera not saved:") || !tester.HasText("current repository") {
-		t.Fatalf("failed pending camera dependency replaced or stranded the mounted workspace: workspace=%#v loading=%v texts=%q",
-			desktop.workspace, desktop.loading, tester.Texts())
+		t.Fatalf("failed pending camera dependency replaced or stranded the mounted workspace (%s): workspace=%#v loading=%v texts=%q",
+			cameraTestPathDetails(currentPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.loading, tester.Texts())
 	}
 	if outcome, ok := desktop.owner.Outcome(navigationID); !ok || outcome.Status != commandBlocked {
 		t.Fatalf("navigation dependency did not terminate as blocked: %#v, retained=%v", outcome, ok)
