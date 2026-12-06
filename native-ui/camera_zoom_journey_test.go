@@ -23,10 +23,17 @@ type zoomJourneySnapshot struct {
 	relationships []service.RelationshipInfo
 }
 
+const (
+	zoomJourneyCardWidth  float32 = 220
+	zoomJourneyCardHeight float32 = 81
+)
+
 type zoomJourneyPlacement struct {
 	placed bool
 	x      float64
 	y      float64
+	w      float64
+	h      float64
 }
 
 type zoomJourneyCanvas struct {
@@ -44,6 +51,9 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 		t.Fatal(err)
 	}
 	baseline := snapshotZoomJourney(t, repositoryPath)
+	if placed := baseline.placements[placedID]; placed.w != 252.25 || placed.h != 164.75 {
+		t.Fatalf("fixture stored placement size = %#v, want 252.25×164.75", placed)
+	}
 
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
@@ -89,7 +99,7 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	}
 	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
 
-	firstCameraID, intermediateCameraID, finalCameraID, releaseRapidSave :=
+	firstCameraID, intermediateCameraID, finalCameraID, finalSaveStarted, releaseRapidSave, releaseFinalSave :=
 		queueRapidZoomInputs(t, desktop, tester, canvas, placedID, want)
 	finalViewport := desktop.owner.CurrentCameraOutcome().Camera
 	if firstCameraID == finalCameraID {
@@ -101,16 +111,24 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	desktop.stateMu.Lock()
 	navigationID := desktop.activeID
 	desktop.stateMu.Unlock()
+	if navigationID == 0 {
+		t.Fatal("Back did not accept a navigation command while the final camera save was held")
+	}
 	if desktop.workspace == nil || !desktop.loading {
 		t.Fatalf("Back did not wait with the workspace mounted: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
 
-	// The save gate is released only after Back has accepted a dependency on the latest camera.
+	// Keep Back queued first behind the earlier save, then hold the distinct final save.
 	releaseRapidSave()
 	awaitCommand(t, desktop.owner, firstCameraID)
 	if intermediateCameraID != 0 && intermediateCameraID != finalCameraID {
 		awaitCommand(t, desktop.owner, intermediateCameraID)
 	}
+	awaitSignal(t, finalSaveStarted, "held final rapid camera save")
+	if outcome, found := desktop.owner.Outcome(navigationID); found {
+		t.Fatalf("Back completed before the final accepted viewport save: %#v", outcome)
+	}
+	releaseFinalSave()
 	awaitCommand(t, desktop.owner, finalCameraID)
 	awaitCommand(t, desktop.owner, navigationID)
 	awaitDesktopLoad(t, desktop, dispatcher)
@@ -218,6 +236,10 @@ func createZoomJourneyRepository(t *testing.T) (string, int64) {
 		_ = repo.Close()
 		t.Fatal(err)
 	}
+	if err := repo.SetCanvasSize(placedID, 252.25, 164.75); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
 	if _, err := repo.LinkSource(placedID, relatedID); err != nil {
 		_ = repo.Close()
 		t.Fatal(err)
@@ -296,6 +318,11 @@ func (canvas *zoomJourneyCanvas) assert(
 	if !found || card.Bounds.W <= 0 || card.Bounds.H <= 0 {
 		t.Fatalf("placed canvas card is not present in Tester accessibility bounds: card=%#v found=%t", card, found)
 	}
+	if math.Abs(float64(card.Bounds.W-zoomJourneyCardWidth)) > 0.01 ||
+		math.Abs(float64(card.Bounds.H-zoomJourneyCardHeight)) > 0.01 {
+		t.Fatalf("placed canvas card bounds size = %.2f×%.2f, want native 220×81: %#v",
+			card.Bounds.W, card.Bounds.H, card.Bounds)
+	}
 	localX := float32(canvasX*want.Zoom + want.X)
 	localY := float32(canvasY*want.Zoom + want.Y)
 	if !canvas.originSet {
@@ -311,32 +338,42 @@ func (canvas *zoomJourneyCanvas) assert(
 	}
 }
 
-func queueRapidZoomInputs(t *testing.T, desktop *Desktop, tester *ui.Tester, canvas *zoomJourneyCanvas, placedID int64, current service.Viewport) (uint64, uint64, uint64, func()) {
+func queueRapidZoomInputs(
+	t *testing.T,
+	desktop *Desktop,
+	tester *ui.Tester,
+	canvas *zoomJourneyCanvas,
+	placedID int64,
+	current service.Viewport,
+) (uint64, uint64, uint64, <-chan struct{}, func(), func()) {
 	t.Helper()
-	started, release := installHeldZoomSave(t, desktop)
+	firstWant := zoomJourneyNext(current, 1.2)
+	intermediateWant := zoomJourneyNext(firstWant, 1.2)
+	finalWant := zoomJourneyNext(intermediateWant, 1/1.2)
+	if firstWant == finalWant {
+		t.Fatalf("rapid sequence must distinguish its first and final viewports: first=%#v final=%#v", firstWant, finalWant)
+	}
+	started, releaseFirst, finalStarted, releaseFinal := installHeldZoomSaves(t, desktop, finalWant)
 	if err := tester.Click("+"); err != nil {
 		t.Fatalf("first rapid native zoom input: %v", err)
 	}
 	tester.Frame()
 	firstID := desktop.cameraCommandID
-	firstWant := zoomJourneyNext(current, 1.2)
 	canvas.assert(t, desktop, tester, placedID, 40, 35, firstWant)
 	awaitSignal(t, started, "held real rapid camera save")
 
-	if err := tester.Click("−"); err != nil {
+	if err := tester.Click("+"); err != nil {
 		t.Fatalf("intermediate rapid native zoom input: %v", err)
 	}
 	tester.Frame()
-	intermediateWant := zoomJourneyNext(firstWant, 1/1.2)
 	intermediateID := desktop.cameraCommandID
 	canvas.assert(t, desktop, tester, placedID, 40, 35, intermediateWant)
 
-	if err := tester.Click("+"); err != nil {
+	if err := tester.Click("−"); err != nil {
 		t.Fatalf("final rapid native zoom input: %v", err)
 	}
 	tester.Frame()
 	finalID := desktop.cameraCommandID
-	finalWant := zoomJourneyNext(intermediateWant, 1.2)
 	canvas.assert(t, desktop, tester, placedID, 40, 35, finalWant)
 	if firstID == 0 || intermediateID == 0 || finalID == 0 || firstID == intermediateID || intermediateID == finalID {
 		t.Fatalf("rapid zoom inputs did not each receive accepted command identities: first=%d intermediate=%d final=%d",
@@ -345,7 +382,40 @@ func queueRapidZoomInputs(t *testing.T, desktop *Desktop, tester *ui.Tester, can
 	if latest := desktop.owner.CurrentCameraOutcome(); latest.ID != finalID || latest.Camera != finalWant {
 		t.Fatalf("camera owner did not retain the final full rapid viewport: got=%#v want id=%d camera=%#v", latest, finalID, finalWant)
 	}
-	return firstID, intermediateID, finalID, release
+	return firstID, intermediateID, finalID, finalStarted, releaseFirst, releaseFinal
+}
+
+func installHeldZoomSaves(
+	t *testing.T,
+	desktop *Desktop,
+	finalViewport service.Viewport,
+) (<-chan struct{}, func(), <-chan struct{}, func()) {
+	t.Helper()
+	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
+	finalStarted, releaseFinal := make(chan struct{}), make(chan struct{})
+	var firstOnce, finalOnce sync.Once
+	var releaseFirstOnce, releaseFinalOnce sync.Once
+	releaseFirstGate := func() { releaseFirstOnce.Do(func() { close(releaseFirst) }) }
+	releaseFinalGate := func() { releaseFinalOnce.Do(func() { close(releaseFinal) }) }
+	t.Cleanup(releaseFirstGate)
+	t.Cleanup(releaseFinalGate)
+	realExecute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			firstOnce.Do(func() {
+				close(firstStarted)
+				<-releaseFirst
+			})
+			if command.camera == finalViewport {
+				finalOnce.Do(func() {
+					close(finalStarted)
+					<-releaseFinal
+				})
+			}
+		}
+		return realExecute(command)
+	})
+	return firstStarted, releaseFirstGate, finalStarted, releaseFinalGate
 }
 
 func installHeldZoomSave(t *testing.T, desktop *Desktop) (<-chan struct{}, func()) {
@@ -386,7 +456,10 @@ func snapshotZoomJourney(t *testing.T, repositoryPath string) zoomJourneySnapsho
 		relationships: append([]service.RelationshipInfo(nil), canvas.Relationships...),
 	}
 	for _, image := range canvas.Images {
-		snapshot.placements[image.ID] = zoomJourneyPlacement{placed: image.Placed, x: image.CanvasX, y: image.CanvasY}
+		snapshot.placements[image.ID] = zoomJourneyPlacement{
+			placed: image.Placed, x: image.CanvasX, y: image.CanvasY,
+			w: image.CanvasW, h: image.CanvasH,
+		}
 	}
 	return snapshot
 }
