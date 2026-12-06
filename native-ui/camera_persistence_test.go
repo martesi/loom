@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,6 +206,212 @@ func TestSameRepositoryReopenDoesNotHideAcceptedCameraFailure(t *testing.T) {
 	open()
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") {
 		t.Fatalf("same-repository reload hid failed accepted camera input: %q", desktop.cameraStatus)
+	}
+}
+
+func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
+	for _, saveFailure := range []bool{false, true} {
+		name := "save succeeds"
+		if saveFailure {
+			name = "save fails"
+		}
+		t.Run(name, func(t *testing.T) {
+			isolateConfigDir(t)
+			repositoryPath := filepath.Join(t.TempDir(), "current repository")
+			repo, err := store.Bootstrap(repositoryPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.Close(); err != nil {
+				t.Fatal(err)
+			}
+			invalidTarget := filepath.Join(t.TempDir(), "not a repository directory")
+			if err := os.WriteFile(invalidTarget, []byte("fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			desktop := NewDesktop(nil)
+			dispatcher := newQueuedDispatcher()
+			desktop.attachDispatcher(dispatcher)
+			t.Cleanup(func() {
+				if !desktop.closed {
+					closeDesktopAndWait(t, desktop)
+				}
+			})
+			desktop.openRepository(repositoryPath)
+			awaitDesktopLoad(t, desktop, dispatcher)
+			desktop.page = canvasPage
+			tester := ui.NewTester(desktop.View, 1000, 700)
+			tester.Frame()
+
+			started, release := make(chan struct{}), make(chan struct{})
+			var gateOnce, releaseOnce sync.Once
+			t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+			realExecute := desktop.executeRepositoryCommand
+			desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+				if command.kind == setCameraCommand {
+					gateOnce.Do(func() {
+						close(started)
+						<-release
+					})
+				}
+				return realExecute(command)
+			}
+			viewport := service.Viewport{X: 41, Y: -28, Zoom: 1.6}
+			if saveFailure {
+				viewport.Zoom = 0
+			}
+			desktop.changeCamera(viewport)
+			desktop.stateMu.Lock()
+			cameraID := desktop.cameraCommandID
+			desktop.stateMu.Unlock()
+			awaitSignal(t, started, "held camera command")
+			desktop.openRepositoryForSwitch(invalidTarget)
+			desktop.stateMu.Lock()
+			navigationID := desktop.activeID
+			desktop.stateMu.Unlock()
+			releaseOnce.Do(func() { close(release) })
+			awaitCommand(t, desktop.owner, cameraID)
+			awaitCommand(t, desktop.owner, navigationID)
+			enqueueOwnerOutcomeWakeups(t, desktop, cameraID, navigationID)
+			awaitUpdate(t, dispatcher)()
+			tester.Frame()
+
+			if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
+				t.Fatalf("failed switch replaced or stranded the current workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+			}
+			if !strings.Contains(desktop.errorText, "Repository switch failed") || !tester.HasText("Repository switch failed") {
+				t.Fatalf("failed switch status missing: error=%q texts=%q", desktop.errorText, tester.Texts())
+			}
+			if saveFailure {
+				if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+					t.Fatalf("coalesced camera failure was lost: status=%q texts=%q", desktop.cameraStatus, tester.Texts())
+				}
+				if got, err := (&service.ImageService{}).GetViewport(repositoryPath); err != nil || got != nil {
+					t.Fatalf("failed camera save changed SQLite: %#v, %v", got, err)
+				}
+				return
+			}
+			if desktop.cameraStatus != "Camera saved." || desktop.workspace.Viewport != viewport {
+				t.Fatalf("coalesced camera success was lost: status=%q viewport=%#v", desktop.cameraStatus, desktop.workspace.Viewport)
+			}
+			got, err := (&service.ImageService{}).GetViewport(repositoryPath)
+			if err != nil || got == nil || *got != viewport {
+				t.Fatalf("held real service save = %#v, %v; want %#v", got, err, viewport)
+			}
+		})
+	}
+}
+
+func enqueueOwnerOutcomeWakeups(t *testing.T, desktop *Desktop, ids ...uint64) {
+	t.Helper()
+	for _, id := range ids {
+		if _, ok := desktop.owner.Outcome(id); !ok {
+			t.Fatalf("command %d has no retained terminal outcome", id)
+		}
+	}
+	// A coalesced notification is only a wakeup. Reconcile the latest retained
+	// camera and navigation outcomes once, as the production callback does.
+	desktop.applyCommandOutcome(commandOutcome{})
+}
+
+func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
+	repo, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	serviceAPI := &service.ImageService{}
+	previous := service.Viewport{X: 2, Y: 3, Zoom: 1.1}
+	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() {
+		if !desktop.closed {
+			closeDesktopAndWait(t, desktop)
+		}
+	})
+	desktop.openRepository(repositoryPath)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	desktop.page = canvasPage
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester.Frame()
+
+	started, release := make(chan struct{}), make(chan struct{})
+	var gateOnce, releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	realExecute := desktop.executeRepositoryCommand
+	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			gateOnce.Do(func() {
+				close(started)
+				<-release
+			})
+		}
+		return realExecute(command)
+	}
+	desktop.changeCamera(service.Viewport{X: 200, Y: 300, Zoom: 0})
+	desktop.stateMu.Lock()
+	failedCameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	failedCameraDone := desktop.owner.completion(failedCameraID)
+	awaitSignal(t, started, "older camera save gate")
+	commandDone := make([]<-chan struct{}, 0, commandQueueLimit)
+	var lastFillerID uint64
+	for index := 0; index < commandQueueLimit; index++ {
+		id, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("queue-%d", index)})
+		if !accepted {
+			t.Fatalf("queue accepted only %d filler commands", index)
+		}
+		lastFillerID = id
+		commandDone = append(commandDone, desktop.owner.completion(id))
+	}
+	latest := service.Viewport{X: -80, Y: 61, Zoom: 1.7}
+	desktop.changeCamera(latest)
+	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
+		t.Fatalf("queue rejection status = %q", desktop.cameraStatus)
+	}
+	if !tester.HasText("Camera not saved:") {
+		t.Fatalf("queue rejection was not visible: %q", tester.Texts())
+	}
+	releaseOnce.Do(func() { close(release) })
+	awaitCompletion(t, failedCameraDone, "older failed camera")
+	for index, done := range commandDone {
+		awaitCompletion(t, done, fmt.Sprintf("queue filler %d", index))
+	}
+	desktop.applyCommandOutcome(commandOutcome{ID: lastFillerID})
+	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
+		t.Fatalf("older failure overwrote newer queue rejection: %q", desktop.cameraStatus)
+	}
+	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != previous {
+		t.Fatalf("failed and rejected camera inputs changed SQLite: %#v, %v", got, err)
+	}
+
+	desktop.changeCamera(latest)
+	desktop.stateMu.Lock()
+	recoveredID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, recoveredID)
+	desktop.applyCommandOutcome(commandOutcome{ID: recoveredID})
+	tester.Frame()
+	got, err := serviceAPI.GetViewport(repositoryPath)
+	if err != nil || got == nil || *got != latest || desktop.workspace.Viewport != latest || desktop.cameraStatus != "Camera saved." {
+		t.Fatalf("camera queue did not recover: saved=%#v err=%v workspace=%#v status=%q", got, err, desktop.workspace.Viewport, desktop.cameraStatus)
+	}
+}
+
+func awaitCompletion(t *testing.T, done <-chan struct{}, description string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for %s", description)
 	}
 }
 

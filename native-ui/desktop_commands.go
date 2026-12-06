@@ -13,11 +13,12 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		if command.targetPath == "" {
 			return commandFailed, fmt.Errorf("camera save is missing its repository identity")
 		}
-		if !validViewport(command.camera) {
-			return commandFailed, fmt.Errorf("invalid viewport")
-		}
 		if err := (&service.ImageService{}).SetViewport(command.targetPath, command.camera); err != nil {
-			return commandUnknown, fmt.Errorf("save canvas camera outcome is unknown: %w", err)
+			status := commandUnknown
+			if !validViewport(command.camera) {
+				status = commandFailed
+			}
+			return status, fmt.Errorf("save canvas camera: %w", err)
 		}
 		return commandSucceeded, nil
 	case closeCommand:
@@ -82,32 +83,58 @@ func (d *Desktop) dispatchCommandNotice(notice func()) {
 	})
 }
 
-func (d *Desktop) applyCommandOutcome(outcome commandOutcome) {
-	if outcome.Status == commandSuperseded {
-		return
-	}
+// applyCommandOutcome treats bounded notifications as wakeups. The latest
+// camera and navigation commands are reconciled from the owner's retained
+// terminal outcomes, so a coalesced notice cannot hide either result.
+func (d *Desktop) applyCommandOutcome(_ commandOutcome) {
 	d.stateMu.Lock()
 	if d.closed {
 		d.stateMu.Unlock()
 		return
 	}
-	if outcome.ID == d.cameraCommandID {
-		if outcome.Status == commandSucceeded {
-			d.cameraStatus = "Camera saved."
-		} else {
-			d.cameraStatus = cameraNotSavedMessage(outcome)
-			log.Printf("native camera failure operation=viewport_save status=%s cause_type=%T", outcome.Status, outcome.Err)
+	owner, cameraID, navigationID := d.owner, d.cameraCommandID, d.activeID
+	d.stateMu.Unlock()
+	if owner == nil {
+		return
+	}
+	if cameraID != 0 {
+		if cameraOutcome, ok := owner.Outcome(cameraID); ok {
+			d.applyCameraOutcome(cameraOutcome)
 		}
-		if d.dispatcher != nil {
-			d.dispatcher.Invalidate()
-		}
+	}
+	if navigationID == 0 {
+		return
+	}
+	if navigationOutcome, ok := owner.Outcome(navigationID); ok {
+		d.applyNavigationOutcome(navigationOutcome)
+	}
+}
+
+func (d *Desktop) applyCameraOutcome(outcome commandOutcome) {
+	d.stateMu.Lock()
+	if d.closed || outcome.ID != d.cameraCommandID {
 		d.stateMu.Unlock()
 		return
 	}
+	if outcome.Status == commandSucceeded {
+		d.cameraStatus = "Camera saved."
+	} else {
+		d.cameraStatus = cameraNotSavedMessage(outcome)
+		log.Printf("native camera failure operation=viewport_save status=%s cause_type=%T", outcome.Status, outcome.Err)
+	}
+	dispatcher := d.dispatcher
 	d.stateMu.Unlock()
+	if dispatcher != nil {
+		dispatcher.Invalidate()
+	}
+}
+
+func (d *Desktop) applyNavigationOutcome(outcome commandOutcome) {
 	d.stateMu.Lock()
 	result, hasResult := d.commandState[outcome.ID]
-	delete(d.commandState, outcome.ID)
+	if hasResult {
+		delete(d.commandState, outcome.ID)
+	}
 	current := !d.closed && d.activeID == outcome.ID
 	generation := d.generation
 	if hasResult {
