@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image/color"
 	"math"
@@ -42,6 +43,18 @@ type zoomJourneyCanvas struct {
 	originSet bool
 }
 
+type signaledShutdownContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+// Done signals that WaitForShutdown has reached a context-aware wait.
+func (c *signaledShutdownContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}
+
 func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath, placedID := createZoomJourneyRepository(t)
@@ -58,11 +71,7 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() {
-		if !desktop.closed {
-			closeDesktopAndWait(t, desktop)
-		}
-	})
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(repositoryPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester := ui.NewTester(desktop.View, 1200, 800)
@@ -88,6 +97,11 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	if want.Zoom != 0.05 || want.X != initial.X || want.Y != initial.Y {
 		t.Fatalf("zoom-out clamp did not match Wails bounds or preserve translation: %#v", want)
 	}
+	lowerClamp := want
+	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
+	if want != lowerClamp {
+		t.Fatalf("repeated zoom-out at the lower clamp changed the full viewport: got=%#v want=%#v", want, lowerClamp)
+	}
 
 	upper := service.Viewport{X: -42.5, Y: 150.75, Zoom: 3.9}
 	desktop.changeCamera(upper)
@@ -96,6 +110,20 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom in", "+", 1.2, 40, 35)
 	if want.Zoom != 4 || want.X != upper.X || want.Y != upper.Y {
 		t.Fatalf("zoom-in clamp did not match Wails bounds or preserve translation: %#v", want)
+	}
+	upperClamp := want
+	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom in", "+", 1.2, 40, 35)
+	if want != upperClamp {
+		t.Fatalf("repeated zoom-in at the upper clamp changed the full viewport: got=%#v want=%#v", want, upperClamp)
+	}
+
+	positiveOutOfRange := service.Viewport{X: upper.X, Y: upper.Y, Zoom: 4.8}
+	desktop.changeCamera(positiveOutOfRange)
+	awaitCurrentCamera(t, desktop, dispatcher, tester, serviceAPI, positiveOutOfRange)
+	canvas.assert(t, desktop, tester, placedID, 40, 35, positiveOutOfRange)
+	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
+	if want.Zoom != 4 || want.X != positiveOutOfRange.X || want.Y != positiveOutOfRange.Y {
+		t.Fatalf("zoom-out from saved positive out-of-range viewport did not clamp to 4: %#v", want)
 	}
 	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
 
@@ -177,20 +205,26 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 
 	desktop.Close()
 	shutdown := make(chan error, 1)
-	go func() { shutdown <- desktop.WaitForShutdown(context.Background()) }()
+	shutdownWaiting := make(chan struct{})
+	shutdownDeadline, cancelShutdownDeadline := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelShutdownDeadline()
+	waitCtx := &signaledShutdownContext{Context: shutdownDeadline, waiting: shutdownWaiting}
+	go func() { shutdown <- desktop.WaitForShutdown(waitCtx) }()
+	awaitSignal(t, shutdownWaiting, "WaitForShutdown to enter its bounded wait while the camera save is held")
 	select {
 	case err := <-shutdown:
-		t.Fatalf("shutdown drained before the held camera save was released: %v", err)
-	default:
-	}
-	releaseCloseSave()
-	select {
-	case err := <-shutdown:
-		if err != nil {
-			t.Fatalf("drain accepted camera saves on close: %v", err)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("bounded shutdown wait while camera save was held = %v, want deadline exceeded", err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("shutdown did not drain held camera saves")
+	case <-time.After(2 * time.Second):
+		t.Fatal("WaitForShutdown did not observe its deadline while the camera save was held")
+	}
+	cancelShutdownDeadline()
+	releaseCloseSave()
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelDrain()
+	if err := desktop.WaitForShutdown(drainCtx); err != nil {
+		t.Fatalf("drain accepted camera saves on close: %v", err)
 	}
 	if got := getStoredZoomViewport(t, serviceAPI, repositoryPath); got != closeFinal {
 		t.Fatalf("final close-drained SQLite viewport = %#v, want %#v", got, closeFinal)
@@ -325,6 +359,8 @@ func (canvas *zoomJourneyCanvas) assert(
 	}
 	localX := float32(canvasX*want.Zoom + want.X)
 	localY := float32(canvasY*want.Zoom + want.Y)
+	// MyGo exposes the card bounds but not the canvas-host bounds. Measure the
+	// initial origin and verify relative card movement, not absolute host position.
 	if !canvas.originSet {
 		canvas.originX = card.Bounds.X - localX
 		canvas.originY = card.Bounds.Y - localY
