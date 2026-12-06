@@ -272,16 +272,19 @@ func TestSupersededBackDoesNotCancelPreviewBeforeReplacementCommit(t *testing.T)
 	}
 	releaseSecondOnce.Do(func() { close(releaseSecond) })
 	awaitCommand(t, desktop.owner, secondID)
-	for {
+	cancelDeadline := time.NewTimer(5 * time.Second)
+	defer cancelDeadline.Stop()
+	canceled := false
+	for !canceled {
 		select {
 		case <-lookupCanceled:
-			goto replacementCanceled
+			canceled = true
 		case update := <-dispatcher.updates:
 			update()
+		case <-cancelDeadline.C:
+			t.Fatal("replacement Back did not cancel the stale preview before the deadline")
 		}
 	}
-
-replacementCanceled:
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
 	}

@@ -123,8 +123,22 @@ func TestSuccessfulBackRunsPreviewCancellationOutsideUIBoundary(t *testing.T) {
 	if err := tester.Click("Recent"); err != nil {
 		t.Fatalf("Back with a reentrant cancellation callback: %v", err)
 	}
-	awaitSignal(t, reentered, "cancellation callback re-entry through the shared UI boundary")
-	awaitDesktopLoad(t, desktop, dispatcher)
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	reenteredSeen := false
+	for !reenteredSeen || desktop.loading {
+		select {
+		case <-reentered:
+			reenteredSeen = true
+		case update := <-dispatcher.updates:
+			update()
+		case <-deadline.C:
+			t.Fatalf("timed out pumping UI callbacks (reentered=%v loading=%v)", reenteredSeen, desktop.loading)
+		}
+	}
+	if !reenteredSeen {
+		t.Fatal("preview cancellation did not re-enter the shared UI boundary")
+	}
 	if desktop.workspace != nil || desktop.selectedID != 0 {
 		t.Fatalf("successful Back did not commit Recent: workspace=%#v selection=%d", desktop.workspace, desktop.selectedID)
 	}
@@ -172,5 +186,62 @@ func TestNoOwnerSynchronousNavigationReleasesBoundaryAndNilDispatcherCreatesNoWo
 	awaitCompletion(t, loadDone, "synchronous no-owner navigation completion")
 	if desktop.loading {
 		t.Fatal("synchronous no-owner navigation left the desktop loading")
+	}
+}
+
+func TestNoOwnerBlockedPickerReleasesBoundary(t *testing.T) {
+	isolateConfigDir(t)
+	releasePicker := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releasePicker) }) }
+	t.Cleanup(release)
+	picker := &gatedDirectoryPicker{started: make(chan struct{}), release: releasePicker}
+	desktop := NewDesktop(picker)
+	desktop.attachDispatcher(nil)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 800, 500)
+	tester.Frame()
+
+	openDone := make(chan struct{})
+	t.Cleanup(func() {
+		release()
+		awaitCompletion(t, openDone, "no-owner folder picker cleanup")
+	})
+	go func() {
+		desktop.openFolder()
+		close(openDone)
+	}()
+	awaitSignal(t, picker.started, "blocked no-owner folder picker")
+
+	frameDone := make(chan struct{})
+	go func() {
+		tester.Frame()
+		close(frameDone)
+	}()
+	select {
+	case <-frameDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("View could not enter the UI boundary while folder picker was blocked")
+	}
+
+	release()
+	awaitCompletion(t, openDone, "no-owner folder picker completion")
+	if desktop.loading {
+		t.Fatal("synchronous picker cancellation left the desktop loading")
+	}
+}
+
+type gatedDirectoryPicker struct {
+	started chan struct{}
+	release <-chan struct{}
+}
+
+func (p *gatedDirectoryPicker) PickDirectory(ctx context.Context, _ string) (string, error) {
+	close(p.started)
+	select {
+	case <-p.release:
+		return "", nil
+	case <-ctx.Done():
+		return "", ctx.Err()
 	}
 }
