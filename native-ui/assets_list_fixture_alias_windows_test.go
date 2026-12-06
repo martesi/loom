@@ -110,12 +110,28 @@ func TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped(t *testing.T) 
 		}
 		t.Skip("the symlink API succeeded despite the fixture's verified file-create denial")
 	}
+	// Access denial is the behavior under test, so it must never enter a skip
+	// path even if the helper also marks the error unavailable.
+	if errors.Is(aliasErr, windows.ERROR_ACCESS_DENIED) {
+		if errors.Is(aliasErr, errRepositoryPathAliasUnavailable) {
+			t.Fatalf("actual Windows ACCESS_DENIED was incorrectly classified as symlink unavailable: %v", aliasErr)
+		}
+		return
+	}
 	if errors.Is(aliasErr, errRepositoryPathAliasUnavailable) {
-		t.Skipf("Windows reports symlink creation unavailable independently of the fixture ACL: %v", aliasErr)
+		for _, cause := range []error{
+			errors.ErrUnsupported,
+			windows.ERROR_NOT_SUPPORTED,
+			windows.ERROR_INVALID_FUNCTION,
+			windows.ERROR_PRIVILEGE_NOT_HELD,
+		} {
+			if errors.Is(aliasErr, cause) {
+				t.Skipf("Windows reports definitive symlink unavailability (%v): %v", cause, aliasErr)
+			}
+		}
+		t.Fatalf("symlink helper marked error unavailable without a preserved definitive unsupported/privilege cause: %v", aliasErr)
 	}
-	if !errors.Is(aliasErr, windows.ERROR_ACCESS_DENIED) {
-		t.Fatalf("symlink helper error under the verified fixture deny ACL = %v, want non-skippable Windows ACCESS_DENIED", aliasErr)
-	}
+	t.Fatalf("symlink helper error under the verified fixture deny ACL = %v, want non-skippable Windows ACCESS_DENIED", aliasErr)
 }
 
 func installFixtureDenySymlinkParentACL(t *testing.T, path string) (func() error, error) {
@@ -170,6 +186,9 @@ func installFixtureDenySymlinkParentACL(t *testing.T, path string) (func() error
 		}
 		if current.String() != originalSDDL {
 			return errors.Join(setErr, fmt.Errorf("temporary fixture DACL differs after restore: got %q, want %q", current.String(), originalSDDL))
+		}
+		if setErr != nil {
+			return fmt.Errorf("set original temporary fixture DACL: %w", setErr)
 		}
 		restored = true
 		return nil
