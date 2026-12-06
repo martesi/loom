@@ -300,6 +300,20 @@ func clickAssetListItem(t *testing.T, tester *ui.Tester, desktop *Desktop, id in
 	}
 }
 
+func clickVisibleAssetListItem(t *testing.T, tester *ui.Tester, desktop *Desktop, id int64, fileName string, window ui.Rect) {
+	t.Helper()
+	name := assetListItemLabel(id, fileName)
+	button := requirePageButton(t, tester, desktop, assetsPage, name)
+	region, found := tester.AccessByRole(ui.RoleRegion, "Asset list")
+	if !found || !rectContainedBy(region.Bounds, window) || !rectContainedBy(button.Bounds, region.Bounds) {
+		t.Fatalf("Assets row is not visible inside its mounted list: row=%q button=%#v list=%#v found=%v window=%#v",
+			name, button, region, found, window)
+	}
+	if err := tester.Click(name); err != nil {
+		t.Fatalf("hit-tested visible Assets row %q: %v", name, err)
+	}
+}
+
 func canvasAssetLabel(id int64, fileName string) string {
 	return fmt.Sprintf("%s · %d", fileName, id)
 }

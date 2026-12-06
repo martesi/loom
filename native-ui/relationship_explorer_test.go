@@ -421,7 +421,12 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 		t.Fatalf("unpaired asset relationship sections are not both empty: None sections=%d texts=%q", noneSections, texts)
 	}
 	chooseRelationshipFilter(t, tester, desktop, "Asset pairing", ui.KeyHome)
-	clickAssetListItem(t, tester, desktop, derivedID, "derived.png")
+	relatedTagKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, "related")
+	chooseRelationshipFilter(t, tester, desktop, "Asset tags", ui.KeyDown, ui.KeyDown)
+	if desktop.tagFilterKey != relatedTagKey {
+		t.Fatalf("mounted Asset tags control selected key %d, want related tag key %d", desktop.tagFilterKey, relatedTagKey)
+	}
+	clickVisibleAssetListItem(t, tester, desktop, derivedID, "derived.png", windowBounds)
 	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("missing-source.png · %d · missing file", missingID)),
 		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
 	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyEnd)
