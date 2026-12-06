@@ -184,8 +184,12 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	tester.Frame()
 	assertCameraDidNotChangePlacementOrRelationships(t, repoPath, placedID)
 	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
-	if err != nil || viewport == nil || *viewport != wantViewport || desktop.workspace == nil {
+	if err != nil || viewport == nil || *viewport != wantViewport {
 		t.Fatalf("camera save before Back = %#v, %v; workspace=%#v, want saved view %#v", viewport, err, desktop.workspace, wantViewport)
+	}
+	if desktop.loading || desktop.workspace != nil || !tester.HasText(rowLabel) {
+		t.Fatalf("Back did not finish on the recent-repositories page: loading=%t workspace=%#v texts=%q",
+			desktop.loading, desktop.workspace, tester.Texts())
 	}
 	if err := tester.Click(rowLabel); err != nil {
 		t.Fatalf("reopen saved workspace: %v", err)
