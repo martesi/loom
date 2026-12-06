@@ -315,6 +315,10 @@ func TestRepositoryCommandOwnerDispatcherCannotBlockOwnerAndCanReenter(t *testin
 	dispatchStarted, releaseDispatch := make(chan struct{}), make(chan struct{})
 	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
 	secondStarted, releaseSecond := make(chan struct{}), make(chan struct{})
+	var dispatchReleaseOnce, firstReleaseOnce, secondReleaseOnce sync.Once
+	releaseDispatcher := func() { dispatchReleaseOnce.Do(func() { close(releaseDispatch) }) }
+	releaseFirstCommand := func() { firstReleaseOnce.Do(func() { close(releaseFirst) }) }
+	releaseSecondCommand := func() { secondReleaseOnce.Do(func() { close(releaseSecond) }) }
 	var firstID atomic.Uint64
 	var owner *repositoryCommandOwner
 	var calls int
@@ -360,13 +364,19 @@ func TestRepositoryCommandOwnerDispatcherCannotBlockOwnerAndCanReenter(t *testin
 			})
 		}
 	})
+	defer awaitShutdown(t, owner, "repo")
+	defer func() {
+		releaseFirstCommand()
+		releaseDispatcher()
+		releaseSecondCommand()
+	}()
 	firstCommandID, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "first"})
 	if !accepted {
 		t.Fatal("first command was rejected")
 	}
 	firstID.Store(firstCommandID)
 	awaitSignal(t, firstStarted, "first command start")
-	close(releaseFirst)
+	releaseFirstCommand()
 	awaitSignal(t, dispatchStarted, "first UI dispatch")
 	secondID, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "second"})
 	if !accepted {
@@ -377,15 +387,14 @@ func TestRepositoryCommandOwnerDispatcherCannotBlockOwnerAndCanReenter(t *testin
 	if !accepted || !owner.Cancel(canceledID) {
 		t.Fatal("cancel blocked or failed while dispatcher was blocked")
 	}
-	close(releaseDispatch)
+	releaseDispatcher()
 	select {
 	case <-reentrantID:
 	case <-time.After(2 * time.Second):
 		t.Fatal("reentrant dispatcher callback deadlocked")
 	}
-	close(releaseSecond)
+	releaseSecondCommand()
 	awaitCommand(t, owner, secondID)
-	awaitShutdown(t, owner, "repo")
 }
 
 func TestRepositoryCommandOwnerRejectsDependencyOnFailedCamera(t *testing.T) {

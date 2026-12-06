@@ -106,7 +106,8 @@ func (d *Desktop) applyCommandOutcome(_ commandOutcome) {
 
 func (d *Desktop) applyCameraOutcome(outcome commandOutcome) {
 	d.stateMu.Lock()
-	if d.closed || outcome.ID != d.cameraCommandID {
+	if d.closed || outcome.ID != d.cameraCommandID || d.workspace == nil ||
+		d.cameraCommandPath == "" || d.cameraCommandPath != d.workspace.Repository.Path {
 		d.stateMu.Unlock()
 		return
 	}

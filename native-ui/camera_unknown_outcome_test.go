@@ -108,8 +108,8 @@ func TestUnknownCameraOutcomeRequiresExplicitRetryBeforeNavigation(t *testing.T)
 	releaseOnce.Do(func() { close(release) })
 	awaitCommand(t, desktop.owner, unknownID)
 	awaitCommand(t, desktop.owner, navigationID)
-	awaitUpdate(t, dispatcher)()
-	tester.Frame()
+	awaitCameraStatus(t, desktop, dispatcher, tester,
+		"Camera not saved: save outcome is unknown. Retry a camera save before navigating.")
 	if !strings.Contains(desktop.cameraStatus, "outcome is unknown") || !tester.HasText("outcome is unknown") {
 		t.Fatalf("unknown camera result was not shown: status=%q texts=%q", desktop.cameraStatus, tester.Texts())
 	}
@@ -153,11 +153,7 @@ func TestUnknownCameraOutcomeRequiresExplicitRetryBeforeNavigation(t *testing.T)
 	retryID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, retryID)
-	awaitUpdate(t, dispatcher)()
-	tester.Frame()
-	if desktop.cameraStatus != "Camera saved." || !tester.HasText("Camera saved.") {
-		t.Fatalf("explicit same-repository retry did not report success: status=%q texts=%q", desktop.cameraStatus, tester.Texts())
-	}
+	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera saved.")
 	callsMu.Lock()
 	callCount = calls
 	navigations = navigationCalls

@@ -3,6 +3,8 @@ package nativeui
 import (
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func awaitCommand(t *testing.T, owner *repositoryCommandOwner, id uint64) {
@@ -60,6 +62,23 @@ func awaitShutdown(t *testing.T, owner *repositoryCommandOwner, session string) 
 	case <-time.After(2 * time.Second):
 		t.Fatal("shutdown did not drain accepted work")
 	}
+}
+
+func awaitCameraStatus(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, want string) {
+	t.Helper()
+	tester.Frame()
+	if desktop.cameraStatus == want && tester.HasText(want) {
+		return
+	}
+	for wake := 0; wake < 8; wake++ {
+		awaitUpdate(t, dispatcher)()
+		tester.Frame()
+		if desktop.cameraStatus == want && tester.HasText(want) {
+			return
+		}
+	}
+	t.Fatalf("camera status %q was not rendered after coalesced UI wakes: status=%q texts=%q",
+		want, desktop.cameraStatus, tester.Texts())
 }
 
 func awaitCompletion(t *testing.T, done <-chan struct{}, description string) {

@@ -160,13 +160,14 @@ func (d *Desktop) startLoad(load desktopLoad) {
 
 func (d *Desktop) startNavigation(load desktopLoad, transition navigationTransition) {
 	if d.owner != nil && d.workspace != nil {
-		if d.cameraCommandID != 0 {
+		cameraMatchesWorkspace := d.cameraCommandPath == d.workspace.Repository.Path
+		if cameraMatchesWorkspace && d.cameraCommandID != 0 {
 			cameraSlot := d.owner.CurrentCameraOutcome()
 			if cameraSlot.ID == d.cameraCommandID && cameraSlot.Terminal {
 				d.applyCameraOutcome(cameraSlot.Outcome)
 			}
 		}
-		if strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
+		if cameraMatchesWorkspace && strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
 			return
 		}
 	}
@@ -210,7 +211,8 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 	d.stateMu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	dependsOn := uint64(0)
-	if d.cameraCommandID != 0 && d.cameraStatus == "Saving camera…" {
+	if d.workspace != nil && d.cameraCommandPath == d.workspace.Repository.Path &&
+		d.cameraCommandID != 0 && d.cameraStatus == "Saving camera…" {
 		dependsOn = d.cameraCommandID
 	}
 	id, accepted := d.owner.Accept(repositoryCommand{

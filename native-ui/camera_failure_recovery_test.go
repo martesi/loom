@@ -3,6 +3,7 @@ package nativeui
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -67,11 +68,7 @@ func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	retryID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, retryID)
-	awaitUpdate(t, dispatcher)()
-	tester.Frame()
-	if desktop.cameraStatus != "Camera saved." || !tester.HasText("Camera saved.") {
-		t.Fatalf("explicit camera retry did not recover the UI: status=%q texts=%q", desktop.cameraStatus, tester.Texts())
-	}
+	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera saved.")
 	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != recovered {
 		t.Fatalf("explicit camera retry did not recover SQLite: %#v, %v; want %#v", got, err, recovered)
 	}
@@ -83,5 +80,100 @@ func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath ||
 		desktop.workspace.Viewport != recovered || !desktop.workspace.ViewportSaved {
 		t.Fatalf("reopen after successful recovery did not load the saved camera: %#v", desktop.workspace)
+	}
+}
+
+func TestPreviousRepositoryCameraFailureDoesNotAffectCurrentWorkspace(t *testing.T) {
+	isolateConfigDir(t)
+	previousPath := filepath.Join(t.TempDir(), "previous repository")
+	currentPath := filepath.Join(t.TempDir(), "current repository")
+	for _, path := range []string{previousPath, currentPath} {
+		repo, err := store.Bootstrap(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serviceAPI := &service.ImageService{}
+	currentView := service.Viewport{X: 30, Y: -17, Zoom: 1.35}
+	if err := serviceAPI.SetViewport(currentPath, currentView); err != nil {
+		t.Fatal(err)
+	}
+
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 900, 640)
+	desktop.openRepository(currentPath)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != currentPath ||
+		desktop.workspace.Viewport != currentView || desktop.cameraStatus != "Camera saved." {
+		t.Fatalf("current repository did not open with its durable camera: workspace=%#v status=%q",
+			desktop.workspace, desktop.cameraStatus)
+	}
+	initialGeneration, currentWorkspace := desktop.generation, desktop.workspace
+
+	failedID, accepted := desktop.owner.Accept(repositoryCommand{
+		kind: setCameraCommand, session: previousPath + "#7", targetPath: previousPath,
+		camera: service.Viewport{X: 8, Y: 9, Zoom: 0},
+	})
+	if !accepted {
+		t.Fatal("previous repository camera failure fixture was rejected")
+	}
+	desktop.cameraCommandID = failedID
+	desktop.cameraCommandPath = previousPath
+	awaitCommand(t, desktop.owner, failedID)
+
+	navigationStarted, releaseNavigation := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseNavigation) }) }
+	t.Cleanup(release)
+	realExecute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == navigateCommand && command.generation == initialGeneration+1 {
+			close(navigationStarted)
+			<-releaseNavigation
+		}
+		return realExecute(command)
+	})
+
+	desktop.openRepository(currentPath)
+	desktop.stateMu.Lock()
+	navigationID := desktop.activeID
+	desktop.stateMu.Unlock()
+	awaitSignal(t, navigationStarted, "current repository reload")
+	if navigationID == 0 || desktop.generation != initialGeneration+1 || !desktop.loading {
+		t.Fatalf("current repository reload was gated by the previous repository camera: id=%d generation=%d loading=%v",
+			navigationID, desktop.generation, desktop.loading)
+	}
+	awaitUpdate(t, dispatcher)()
+	tester.Frame()
+	if desktop.workspace != currentWorkspace || desktop.workspace.Repository.Path != currentPath ||
+		desktop.cameraStatus != "Camera saved." || !tester.HasText("Camera saved.") {
+		t.Fatalf("previous repository camera outcome leaked into the current workspace: workspace=%#v status=%q texts=%q",
+			desktop.workspace, desktop.cameraStatus, tester.Texts())
+	}
+
+	release()
+	awaitCommand(t, desktop.owner, navigationID)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != currentPath ||
+		desktop.cameraStatus != "Camera saved." || !tester.HasText("Camera saved.") {
+		t.Fatalf("current repository reload lost its own camera state: workspace=%#v status=%q texts=%q",
+			desktop.workspace, desktop.cameraStatus, tester.Texts())
+	}
+	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedID || !slot.Terminal || slot.Outcome.Status != commandFailed {
+		t.Fatalf("current repository navigation consumed the other session's failure: %#v", slot)
+	}
+	if got, err := serviceAPI.GetViewport(previousPath); err != nil || got != nil {
+		t.Fatalf("failed previous-repository camera changed SQLite: %#v, %v", got, err)
+	}
+	if got, err := serviceAPI.GetViewport(currentPath); err != nil || got == nil || *got != currentView {
+		t.Fatalf("previous-repository failure changed current SQLite: %#v, %v; want %#v", got, err, currentView)
 	}
 }
