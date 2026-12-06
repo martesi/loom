@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -117,6 +118,9 @@ func TestPreviousRepositoryCameraFailureDoesNotAffectCurrentWorkspace(t *testing
 	}
 	initialGeneration, currentWorkspace := desktop.generation, desktop.workspace
 
+	// Inject a retained failure from another repository session to verify that
+	// reconciliation stays path-scoped. The following test exercises the real
+	// serialized pending-camera-to-navigation lifecycle.
 	failedID, accepted := desktop.owner.Accept(repositoryCommand{
 		kind: setCameraCommand, session: previousPath + "#7", targetPath: previousPath,
 		camera: service.Viewport{X: 8, Y: 9, Zoom: 0},
@@ -175,5 +179,92 @@ func TestPreviousRepositoryCameraFailureDoesNotAffectCurrentWorkspace(t *testing
 	}
 	if got, err := serviceAPI.GetViewport(currentPath); err != nil || got == nil || *got != currentView {
 		t.Fatalf("previous-repository failure changed current SQLite: %#v, %v; want %#v", got, err, currentView)
+	}
+}
+
+func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
+	isolateConfigDir(t)
+	currentPath := filepath.Join(t.TempDir(), "current repository")
+	targetPath := filepath.Join(t.TempDir(), "target repository")
+	for _, path := range []string{currentPath, targetPath} {
+		repo, err := store.Bootstrap(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serviceAPI := &service.ImageService{}
+	previous := service.Viewport{X: -13, Y: 24, Zoom: 1.15}
+	if err := serviceAPI.SetViewport(currentPath, previous); err != nil {
+		t.Fatal(err)
+	}
+
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 900, 640)
+	desktop.openRepository(currentPath)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != currentPath {
+		t.Fatalf("current repository did not open: %#v", desktop.workspace)
+	}
+	mountedWorkspace := desktop.workspace
+	initialGeneration := desktop.generation
+
+	saveStarted, releaseSave := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseSave) }) }
+	t.Cleanup(release)
+	const failureText = "fixture camera save failure while switching repositories"
+	realExecute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			close(saveStarted)
+			<-releaseSave
+			return commandFailed, errors.New(failureText)
+		}
+		return realExecute(command)
+	})
+
+	desktop.changeCamera(service.Viewport{X: 47, Y: -28, Zoom: 1.6})
+	desktop.stateMu.Lock()
+	cameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	awaitSignal(t, saveStarted, "camera save before repository switch")
+	desktop.openRepository(targetPath)
+	desktop.stateMu.Lock()
+	navigationID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if cameraID == 0 || navigationID == 0 || desktop.generation != initialGeneration+1 ||
+		!desktop.loading || desktop.workspace != mountedWorkspace {
+		t.Fatalf("repository switch was not held behind the real pending camera save: camera=%d navigation=%d generation=%d initial=%d loading=%v workspaceSame=%v",
+			cameraID, navigationID, desktop.generation, initialGeneration, desktop.loading, desktop.workspace == mountedWorkspace)
+	}
+	if slot := desktop.owner.CurrentNavigationOutcome(); slot.ID != navigationID || slot.Terminal {
+		t.Fatalf("navigation was not retained as pending on the real camera dependency: %#v", slot)
+	}
+
+	release()
+	awaitCommand(t, desktop.owner, cameraID)
+	awaitCommand(t, desktop.owner, navigationID)
+	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera not saved: "+failureText)
+	if desktop.workspace != mountedWorkspace || desktop.workspace.Repository.Path != currentPath ||
+		desktop.loading || !tester.HasText("Camera not saved:") {
+		t.Fatalf("failed pending camera dependency replaced or stranded the mounted workspace: workspace=%#v loading=%v texts=%q",
+			desktop.workspace, desktop.loading, tester.Texts())
+	}
+	if slot := desktop.owner.CurrentNavigationOutcome(); slot.ID != navigationID ||
+		!slot.Terminal || slot.Outcome.Status != commandBlocked {
+		t.Fatalf("navigation dependency did not terminate as blocked: %#v", slot)
+	}
+	if got, err := serviceAPI.GetViewport(currentPath); err != nil || got == nil || *got != previous {
+		t.Fatalf("failed pending camera dependency changed SQLite: %#v, %v; want %#v", got, err, previous)
+	}
+	if got, err := serviceAPI.GetViewport(targetPath); err != nil || got != nil {
+		t.Fatalf("blocked navigation touched target repository camera: %#v, %v", got, err)
 	}
 }
