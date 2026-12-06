@@ -90,7 +90,8 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	isolateConfigDir(t)
 	previousPath := filepath.Join(t.TempDir(), "previous repository")
 	currentPath := filepath.Join(t.TempDir(), "current repository")
-	for _, path := range []string{previousPath, currentPath} {
+	targetPath := filepath.Join(t.TempDir(), "target repository")
+	for _, path := range []string{previousPath, currentPath, targetPath} {
 		repo, err := store.Bootstrap(path)
 		if err != nil {
 			t.Fatal(err)
@@ -104,12 +105,19 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	if err := serviceAPI.SetViewport(currentPath, currentView); err != nil {
 		t.Fatal(err)
 	}
+	targetView := service.Viewport{X: -21, Y: 16, Zoom: 1.45}
+	if err := serviceAPI.SetViewport(targetPath, targetView); err != nil {
+		t.Fatal(err)
+	}
 
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 900, 640)
+	desktop.openRepository(targetPath)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
 	desktop.openRepository(currentPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.page = canvasPage
@@ -121,9 +129,11 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	}
 	initialGeneration, currentWorkspace := desktop.generation, desktop.workspace
 
-	// Inject a retained failure from another repository session to verify that
-	// reconciliation stays path-scoped. The following test exercises the real
-	// serialized pending-camera-to-navigation lifecycle.
+	// Inject a terminal failure tagged with another repository while the
+	// current workspace is mounted. Normal owner sequencing cannot produce this
+	// state: a real pending camera dependency blocks navigation on failure. This
+	// defensive fixture verifies that a stale outcome cannot block a current
+	// workspace switch; the following test covers the reachable pending path.
 	failedID, accepted := desktop.owner.Accept(repositoryCommand{
 		kind: setCameraCommand, session: previousPath + "#7", targetPath: previousPath,
 		camera: service.Viewport{X: 8, Y: 9, Zoom: 0},
@@ -138,21 +148,72 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	if slot.ID != failedID || !slot.Terminal || slot.Outcome.Status != commandFailed {
 		t.Fatalf("stale repository failure was not retained before reconciliation: %#v", slot)
 	}
-	desktop.applyCameraOutcome(slot.Outcome)
-	tester.Frame()
-	if desktop.generation != initialGeneration || desktop.workspace != currentWorkspace || desktop.workspace.Repository.Path != currentPath ||
-		desktop.cameraStatus != "Camera saved." || !tester.HasText("Camera saved.") {
-		t.Fatalf("stale repository camera outcome leaked into the current workspace: generation=%d/%d workspace=%#v status=%q texts=%q",
-			desktop.generation, initialGeneration, desktop.workspace, desktop.cameraStatus, tester.Texts())
+	started, releaseNavigation := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseNavigation) }) }
+	t.Cleanup(release)
+	realExecute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == navigateCommand && command.navigation.kind == navigationSwitch {
+			close(started)
+			<-releaseNavigation
+		}
+		return realExecute(command)
+	})
+	if err := tester.Click("Switch repository"); err != nil {
+		t.Fatalf("open workspace repository selector: %v; texts=%q", err, tester.Texts())
+	}
+	var targetChoice string
+	for _, access := range tester.AccessAll() {
+		if access.Role == ui.RoleMenuItem && strings.Contains(access.Name, "target repository") &&
+			!strings.Contains(access.Name, "Current") {
+			targetChoice = access.Name
+			break
+		}
+	}
+	if targetChoice == "" {
+		t.Fatalf("workspace repository selector has no target choice: accessibility=%#v", tester.AccessAll())
+	}
+	if err := tester.Click(targetChoice); err != nil {
+		t.Fatalf("select target repository %q: %v", targetChoice, err)
+	}
+	desktop.stateMu.Lock()
+	navigationID := desktop.activeID
+	desktop.stateMu.Unlock()
+	awaitSignal(t, started, "current-workspace switch with stale camera outcome")
+	if navigationID == 0 || desktop.generation != initialGeneration+1 || !desktop.loading || desktop.workspace != currentWorkspace {
+		t.Fatalf("stale other-repository failure blocked or replaced the current workspace switch: id=%d generation=%d/%d loading=%v workspaceSame=%v",
+			navigationID, desktop.generation, initialGeneration, desktop.loading, desktop.workspace == currentWorkspace)
+	}
+	if nav := desktop.owner.CurrentNavigationOutcome(); nav.ID != navigationID || nav.Transition.kind != navigationSwitch {
+		t.Fatalf("selector did not accept a repository-switch navigation: %#v", nav)
 	}
 	if retained := desktop.owner.CurrentCameraOutcome(); retained.ID != failedID || !retained.Terminal || retained.Outcome.Status != commandFailed {
-		t.Fatalf("stale camera outcome was acknowledged by a different workspace: %#v", retained)
+		t.Fatalf("switch consumed or replaced the stale camera outcome: %#v", retained)
+	}
+	release()
+	awaitCommand(t, desktop.owner, navigationID)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != targetPath ||
+		desktop.cameraStatus != "Camera saved." || !tester.HasText("Camera saved.") {
+		t.Fatalf("switch with stale camera outcome did not publish the target workspace: workspace=%#v loading=%v camera=%q texts=%q",
+			desktop.workspace, desktop.loading, desktop.cameraStatus, tester.Texts())
+	}
+	if outcome, ok := desktop.owner.Outcome(navigationID); !ok || outcome.Status != commandSucceeded {
+		t.Fatalf("current workspace switch outcome = %#v, retained=%v", outcome, ok)
+	}
+	if retained := desktop.owner.CurrentCameraOutcome(); retained.ID != failedID || !retained.Terminal || retained.Outcome.Status != commandFailed {
+		t.Fatalf("switch incorrectly acknowledged the stale other-repository camera: %#v", retained)
 	}
 	if got, err := serviceAPI.GetViewport(previousPath); err != nil || got != nil {
 		t.Fatalf("failed previous-repository camera changed SQLite: %#v, %v", got, err)
 	}
 	if got, err := serviceAPI.GetViewport(currentPath); err != nil || got == nil || *got != currentView {
-		t.Fatalf("previous-repository failure changed current SQLite: %#v, %v; want %#v", got, err, currentView)
+		t.Fatalf("stale failure changed the source repository camera: %#v, %v; want %#v", got, err, currentView)
+	}
+	if got, err := serviceAPI.GetViewport(targetPath); err != nil || got == nil || *got != targetView {
+		t.Fatalf("stale failure changed the target repository camera: %#v, %v; want %#v", got, err, targetView)
 	}
 }
 

@@ -353,6 +353,11 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	serviceAPI := &service.ImageService{}
+	previous := service.Viewport{X: -9, Y: 18, Zoom: 1.3}
+	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {
+		t.Fatal(err)
+	}
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
@@ -364,6 +369,10 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	desktop.openRepository(repositoryPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.page = canvasPage
+	mountedWorkspace := desktop.workspace
+	if mountedWorkspace == nil || mountedWorkspace.Viewport != previous || !mountedWorkspace.ViewportSaved {
+		t.Fatalf("Back fixture did not load its durable camera: %#v", mountedWorkspace)
+	}
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	tester.Frame()
 	started, release := make(chan struct{}), make(chan struct{})
@@ -384,17 +393,29 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	cameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitSignal(t, started, "held invalid camera save")
-	desktop.backToRecent()
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("click Recent while camera save is pending: %v; texts=%q", err, tester.Texts())
+	}
 	desktop.stateMu.Lock()
 	navigationID := desktop.activeID
 	desktop.stateMu.Unlock()
 	if desktop.workspace == nil || !desktop.loading {
 		t.Fatalf("Back cleared the workspace before the camera result: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
+	if slot := desktop.owner.CurrentNavigationOutcome(); slot.ID != navigationID || slot.Terminal ||
+		slot.Transition.kind != navigationBackToRecent {
+		t.Fatalf("Recent did not queue the expected pending navigation: %#v", slot)
+	}
 	releaseOnce.Do(func() { close(release) })
 	awaitCommand(t, desktop.owner, cameraID)
 	awaitCommand(t, desktop.owner, navigationID)
-	desktop.backToRecent()
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleButton, "Recent"); !ok {
+		t.Fatalf("Recent is not hit-testable while the failed navigation is awaiting its UI wake: %q", tester.Texts())
+	}
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("click Recent to reconcile the terminal failed intent: %v", err)
+	}
 	desktop.stateMu.Lock()
 	reconciledActiveID := desktop.activeID
 	desktop.stateMu.Unlock()
@@ -409,11 +430,19 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
 		t.Fatalf("failed Back lost the current workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
+	if desktop.workspace != mountedWorkspace || desktop.page != canvasPage {
+		t.Fatalf("failed Back replaced the mounted view: workspaceSame=%v page=%v", desktop.workspace == mountedWorkspace, desktop.page)
+	}
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
 		t.Fatalf("failed Back did not preserve visible camera warning: camera=%q error=%q text=%q", desktop.cameraStatus, desktop.errorText, tester.Texts())
 	}
+	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != previous {
+		t.Fatalf("failed Back camera save changed SQLite: %#v, %v; want %#v", got, err, previous)
+	}
 	failedGeneration, failedActiveID, failedWorkspace, failedSelection := desktop.generation, desktop.activeID, desktop.workspace, desktop.selectedID
-	desktop.backToRecent()
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("click Recent again after the failed save: %v", err)
+	}
 	if desktop.generation != failedGeneration || desktop.activeID != failedActiveID || desktop.loading ||
 		desktop.workspace != failedWorkspace || desktop.selectedID != failedSelection {
 		t.Fatalf("repeated Back changed failed navigation state: generation=%d active=%d loading=%v workspaceSame=%v selection=%d",
@@ -427,7 +456,12 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, recoveredCameraID)
 	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera saved.")
-	desktop.backToRecent()
+	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != recoveredView {
+		t.Fatalf("camera recovery did not persist before Back: %#v, %v; want %#v", got, err, recoveredView)
+	}
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("click Recent after camera recovery: %v", err)
+	}
 	desktop.stateMu.Lock()
 	recoveredBackID := desktop.activeID
 	desktop.stateMu.Unlock()
