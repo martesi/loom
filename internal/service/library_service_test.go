@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 )
@@ -198,8 +199,22 @@ func TestLibraryListImagesContextPreservesRowsAndOrdering(t *testing.T) {
 
 func TestLibraryListImagesContextReturnsNoPartialRowsAfterGatedRealStat(t *testing.T) {
 	path, _, _ := graphFixture(t)
+	eligibleRows, err := ListImagesContext(context.Background(), path, LibraryQuery{Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eligibleRows) < 3 {
+		t.Fatalf("independent active Assets query returned %d rows, want at least three", len(eligibleRows))
+	}
+	expectedPaths := make([]string, len(eligibleRows))
+	for i, row := range eligibleRows {
+		expectedPaths[i] = row.FilePath
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	openGate := func() { releaseOnce.Do(func() { close(release) }) }
 	type statResult struct {
 		ctx  context.Context
 		path string
@@ -207,17 +222,32 @@ func TestLibraryListImagesContextReturnsNoPartialRowsAfterGatedRealStat(t *testi
 		err  error
 	}
 	entered := make(chan statResult, 1)
-	release := make(chan struct{})
-	called := 0
+	var statsMu sync.Mutex
+	var stats []statResult
+	done := make(chan struct{})
 	result := make(chan struct {
 		rows []LibraryRow
 		err  error
 	}, 1)
+	t.Cleanup(func() {
+		cancel()
+		openGate()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Error("Assets list goroutine did not join after releasing the real-stat gate")
+		}
+	})
 	go func() {
+		defer close(done)
 		rows, err := ListImagesContextWithAfterStat(ctx, path, LibraryQuery{Status: "active"}, func(ctx context.Context, path string, info os.FileInfo, statErr error) {
-			called++
-			if called == 2 {
-				entered <- statResult{ctx: ctx, path: path, info: info, err: statErr}
+			current := statResult{ctx: ctx, path: path, info: info, err: statErr}
+			statsMu.Lock()
+			stats = append(stats, current)
+			call := len(stats)
+			statsMu.Unlock()
+			if call == 2 {
+				entered <- current
 				<-release
 			}
 		})
@@ -235,13 +265,16 @@ func TestLibraryListImagesContextReturnsNoPartialRowsAfterGatedRealStat(t *testi
 	if gatedStat.ctx != ctx || gatedStat.info == nil || gatedStat.err != nil {
 		t.Fatalf("second real stat result = path %q info %v err %v, context match=%v", gatedStat.path, gatedStat.info, gatedStat.err, gatedStat.ctx == ctx)
 	}
+	if gatedStat.path != expectedPaths[1] {
+		t.Fatalf("second real os.Stat path = %q, independent active Assets order has %q second", gatedStat.path, expectedPaths[1])
+	}
 	cancel()
 	select {
 	case got := <-result:
 		t.Fatalf("list returned while its synchronous post-stat gate was held: rows=%v err=%v", libraryRowIDs(got.rows), got.err)
 	default:
 	}
-	close(release)
+	openGate()
 	select {
 	case got := <-result:
 		if !errors.Is(got.err, context.Canceled) || got.rows != nil {
@@ -250,8 +283,21 @@ func TestLibraryListImagesContextReturnsNoPartialRowsAfterGatedRealStat(t *testi
 	case <-time.After(2 * time.Second):
 		t.Fatal("canceled Assets list did not finish after the stat return was released")
 	}
-	if called != 2 {
-		t.Fatalf("real stat called %d times after cancellation, want two and no later row", called)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Assets list goroutine did not finish after returning its result")
+	}
+	statsMu.Lock()
+	gotStats := append([]statResult(nil), stats...)
+	statsMu.Unlock()
+	if len(gotStats) != 2 {
+		t.Fatalf("canceled Assets list completed %d real os.Stat calls, want exactly two and no later row", len(gotStats))
+	}
+	for i, stat := range gotStats {
+		if stat.path != expectedPaths[i] || stat.info == nil || stat.err != nil {
+			t.Errorf("real os.Stat result %d = path %q info %v err %v, want eligible path %q", i+1, stat.path, stat.info, stat.err, expectedPaths[i])
+		}
 	}
 }
 

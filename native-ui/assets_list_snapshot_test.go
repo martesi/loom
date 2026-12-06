@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,9 +17,10 @@ import (
 )
 
 type repositoryReadSnapshot struct {
-	tables map[string][]string
-	images []repositoryImageSnapshot
-	config repoconfig.Config
+	tables      map[string][]string
+	images      []repositoryImageSnapshot
+	activePaths []string
+	config      repoconfig.Config
 }
 
 type repositoryImageSnapshot struct {
@@ -33,11 +33,9 @@ type repositoryImageSnapshot struct {
 
 func snapshotRepositoryState(t *testing.T, repoPath string) repositoryReadSnapshot {
 	t.Helper()
-	fileURL := (&url.URL{
-		Scheme: "file",
-		Path:   filepath.ToSlash(filepath.Join(repoPath, ".loom", "db.sqlite")),
-	}).String()
-	db, err := sql.Open("sqlite", fileURL+"?mode=ro")
+	databasePath := filepath.Join(repoPath, ".loom", "db.sqlite")
+	dsn := readOnlySQLiteFileURI(databasePath)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +46,17 @@ func snapshotRepositoryState(t *testing.T, repoPath string) repositoryReadSnapsh
 	}()
 	db.SetMaxOpenConns(1)
 	ctx := context.Background()
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("open read-only SQLite snapshot connection for %s: %v", repoPath, err)
+	}
+	defer func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("close read-only SQLite snapshot connection: %v", err)
+		}
+	}()
+	assertSQLiteMainDatabase(t, conn, databasePath, dsn)
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		t.Fatalf("begin read-only snapshot for %s: %v", repoPath, err)
 	}
@@ -136,6 +144,28 @@ func snapshotRepositoryState(t *testing.T, repoPath string) repositoryReadSnapsh
 	if err := images.Close(); err != nil {
 		t.Fatalf("close image snapshot rows: %v", err)
 	}
+	activeRows, err := tx.QueryContext(ctx, `
+		SELECT file_path FROM images
+		WHERE import_undone = 0 AND trashed = 0 AND archived = 0
+		ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		t.Fatalf("read active Assets paths in snapshot: %v", err)
+	}
+	for activeRows.Next() {
+		var path string
+		if err := activeRows.Scan(&path); err != nil {
+			_ = activeRows.Close()
+			t.Fatalf("scan active Assets path in snapshot: %v", err)
+		}
+		snapshot.activePaths = append(snapshot.activePaths, path)
+	}
+	if err := activeRows.Err(); err != nil {
+		_ = activeRows.Close()
+		t.Fatalf("read active Assets paths in snapshot: %v", err)
+	}
+	if err := activeRows.Close(); err != nil {
+		t.Fatalf("close active Assets snapshot rows: %v", err)
+	}
 	if err := tx.Commit(); err != nil {
 		t.Fatalf("finish read-only repository snapshot: %v", err)
 	}
@@ -153,10 +183,10 @@ func snapshotRepositoryState(t *testing.T, repoPath string) repositoryReadSnapsh
 
 func assertLoadSideEffects(t *testing.T, repoPath, expiredPath string, snapshot repositoryReadSnapshot) {
 	t.Helper()
-	if len(snapshot.images) != 2 {
-		t.Fatalf("images after LoadCanvas registration/purge = %#v, want two active fixtures", snapshot.images)
+	if len(snapshot.images) != 3 {
+		t.Fatalf("images after LoadCanvas registration/purge = %#v, want three active fixtures", snapshot.images)
 	}
-	for _, name := range []string{"first.png", "second.png"} {
+	for _, name := range []string{"first.png", "second.png", "third.png"} {
 		path := filepath.Join(repoPath, name)
 		var found bool
 		for _, image := range snapshot.images {
@@ -169,6 +199,14 @@ func assertLoadSideEffects(t *testing.T, repoPath, expiredPath string, snapshot 
 		}
 		if !found {
 			t.Errorf("LoadCanvas did not register %q in SQLite", name)
+		}
+	}
+	if len(snapshot.activePaths) != 3 {
+		t.Fatalf("independent active Assets query found %d eligible paths: %v", len(snapshot.activePaths), snapshot.activePaths)
+	}
+	for _, path := range snapshot.activePaths {
+		if filepath.Dir(path) != repoPath || filepath.Ext(path) != ".png" {
+			t.Errorf("unexpected independently eligible asset path %q", path)
 		}
 	}
 	for _, image := range snapshot.images {

@@ -121,12 +121,19 @@ func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 // LoadWorkspaceContext loads canvas, Assets, and viewport state in the same
 // order as LoadWorkspace while stopping between non-context service stages.
 func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
-	return loadWorkspaceContext(ctx, repository, service.ListImagesContext)
+	return loadWorkspaceContext(ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport)
 }
 
 type workspaceAssetLister func(context.Context, string, service.LibraryQuery) ([]service.LibraryRow, error)
 
-func loadWorkspaceContext(ctx context.Context, repository repoapp.Repository, listAssets workspaceAssetLister) (*WorkspaceData, error) {
+type workspaceViewportGetter func(string) (*service.Viewport, error)
+
+func loadWorkspaceContext(
+	ctx context.Context,
+	repository repoapp.Repository,
+	listAssets workspaceAssetLister,
+	getViewport workspaceViewportGetter,
+) (*WorkspaceData, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -145,7 +152,7 @@ func loadWorkspaceContext(ctx context.Context, repository repoapp.Repository, li
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	viewport, err := images.GetViewport(repository.Path)
+	viewport, err := getViewport(repository.Path)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas camera: %w", err)
 	}
