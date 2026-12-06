@@ -63,10 +63,11 @@ func seedPromptLibraryRepository(t *testing.T, name string, seeds []promptLibrar
 	if err := repository.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repoapp.New(nil).Open(path); err != nil {
+	opened, err := repoapp.New(nil).Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path, imageIndex
+	return opened.Path, imageIndex
 }
 
 func seedPromptLibraryBrowseAssociations(t *testing.T, path string) {
@@ -203,12 +204,25 @@ func newPromptLibraryDesktop(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tes
 
 func openPromptLibraryRepositoryFromRecent(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, path, name string, imageCount int) {
 	t.Helper()
-	row := fmt.Sprintf("%s, %s, %d images, Opened just now", name, path, imageCount)
-	if imageCount == 1 {
-		row = fmt.Sprintf("%s, %s, 1 image, Opened just now", name, path)
+	var recent *repoapp.Repository
+	for index := range desktop.recent {
+		if desktop.recent[index].ID == path {
+			recent = &desktop.recent[index]
+			break
+		}
+	}
+	if recent == nil {
+		t.Fatalf("canonical repository %q is missing from Recent: %#v", path, desktop.recent)
+	}
+	if recent.Name != name || recent.Path != path || recent.ImageCount != imageCount {
+		t.Fatalf("Recent record for %q = %#v, want name %q, canonical path %q, and %d images", path, *recent, name, path, imageCount)
+	}
+	row := fmt.Sprintf("%s, %s, %d images, %s", recent.Name, recent.Path, recent.ImageCount, recent.OpenedAt)
+	if recent.ImageCount == 1 {
+		row = fmt.Sprintf("%s, %s, 1 image, %s", recent.Name, recent.Path, recent.OpenedAt)
 	}
 	if err := tester.Click(row); err != nil {
-		t.Fatalf("open repository from Recent: %v; rows=%q", err, tester.Texts())
+		t.Fatalf("open exact Recent row %q: %v; rows=%q", row, err, tester.Texts())
 	}
 	desktop.stateMu.Lock()
 	commandID := desktop.activeID
