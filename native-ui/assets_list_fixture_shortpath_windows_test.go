@@ -14,7 +14,7 @@ import (
 
 func TestAssetsCancellationWindowsShortLongPathAliasReachesRealGatedLoad(t *testing.T) {
 	isolateConfigDir(t)
-	canonicalPath, expiredPath := disposableCancellationRepository(t, "cancellation repository")
+	canonicalPath, expiredPath := disposableCancellationRepository(t, "cancellation %TEMP% repository")
 	shortPath, available, reason, err := windowsShortRepositoryPath(canonicalPath)
 	if err != nil {
 		t.Fatalf("get Windows short path for fixture %q: %v", canonicalPath, err)
