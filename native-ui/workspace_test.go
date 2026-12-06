@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing.T) {
+func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.T) {
 	isolateConfigDir(t)
 	repoPath := filepath.Join(t.TempDir(), "Synthetic Native Workspace")
 	if err := os.MkdirAll(repoPath, 0o755); err != nil {
@@ -119,21 +120,71 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
+	realExecute := desktop.owner.execute
+	cameraStarted := make(chan struct{})
+	releaseCamera := make(chan struct{})
+	var cameraGate sync.Once
+	var releaseGate sync.Once
+	t.Cleanup(func() { releaseGate.Do(func() { close(releaseCamera) }) })
+	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			cameraGate.Do(func() {
+				close(cameraStarted)
+				<-releaseCamera
+			})
+		}
+		return realExecute(command)
+	}
 	if err := tester.Click("+"); err != nil {
 		t.Fatalf("zoom native canvas: %v", err)
+	}
+	awaitSignal(t, cameraStarted, "real camera service gate")
+	desktop.stateMu.Lock()
+	olderCameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	if err := tester.Click("←"); err != nil {
+		t.Fatalf("pan native canvas while older save is held: %v", err)
 	}
 	if desktop.workspace.Viewport.Zoom <= 1 {
 		t.Fatalf("in-memory camera did not zoom: %#v", desktop.workspace.Viewport)
 	}
-	if placedCount(desktop.workspace.Canvas) != 1 {
-		t.Fatalf("non-editable native preview changed placement state: %d assets placed", placedCount(desktop.workspace.Canvas))
+	desktop.stateMu.Lock()
+	cameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	if cameraID == olderCameraID {
+		t.Fatal("new camera input did not accept a newer save")
 	}
+	wantViewport := service.Viewport{X: 120, Y: 0, Zoom: 1.2}
+	if desktop.workspace.Viewport != wantViewport {
+		t.Fatalf("newest accepted camera input was not applied immediately: %#v", desktop.workspace.Viewport)
+	}
+	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
+		t.Fatalf("immediate mounted camera state missing: %q", tester.Texts())
+	}
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("queue Back while camera save is held: %v", err)
+	}
+	releaseGate.Do(func() { close(releaseCamera) })
+	desktop.owner.execute = realExecute
+	awaitCommand(t, desktop.owner, olderCameraID)
+	awaitCommand(t, desktop.owner, cameraID)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	assertCameraDidNotChangePlacementOrRelationships(t, repoPath, placedID)
 	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
-	if err != nil || viewport != nil {
-		t.Fatalf("temporary camera change persisted unexpectedly: %#v, %v", viewport, err)
+	if err != nil || viewport == nil || *viewport != wantViewport || desktop.workspace != nil {
+		t.Fatalf("camera save before Back = %#v, %v; workspace=%#v, want saved view %#v", viewport, err, desktop.workspace, wantViewport)
 	}
-	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Temporary view · not saved") {
-		t.Fatalf("zoomed canvas state missing: %q", tester.Texts())
+	if err := tester.Click(rowLabel); err != nil {
+		t.Fatalf("reopen saved workspace: %v", err)
+	}
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport || !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") {
+		t.Fatalf("reopened camera does not match persisted view: workspace=%#v texts=%q", desktop.workspace, tester.Texts())
+	}
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tester.Click("Show commands"); err != nil {
 		t.Fatalf("open command palette from workspace header: %v", err)
@@ -213,6 +264,36 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndTemporaryCamera(t *testing
 	if desktop.workspace != nil || !tester.HasText("RECENT") || !tester.Focused("Recent repositories") {
 		t.Fatalf("Recent repositories route did not return focus to landing: workspace=%#v focused=%t text=%q", desktop.workspace, tester.Focused("Recent repositories"), tester.Texts())
 	}
+}
+
+func assertCameraDidNotChangePlacementOrRelationships(t *testing.T, repositoryPath string, imageID int64) {
+	t.Helper()
+	repo, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := repo.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	images, err := repo.ListImages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, image := range images {
+		if image.ID == imageID && image.HasCanvasPos && image.CanvasX == 96 && image.CanvasY == 72 {
+			relationships, err := (&service.ImageService{}).RelationshipsForImage(repositoryPath, imageID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(relationships) != 0 {
+				t.Fatalf("camera operation changed relationship rows: %#v", relationships)
+			}
+			return
+		}
+	}
+	t.Fatalf("camera operation changed image placement for %d: %#v", imageID, images)
 }
 
 func TestLoadWorkspaceRunsRepositoryMaintenanceWithoutPlacingAssets(t *testing.T) {

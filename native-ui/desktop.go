@@ -52,6 +52,9 @@ type Desktop struct {
 	cancel              context.CancelFunc
 	activeID            uint64
 	activeSafeErrorFlag bool
+	cameraCommandID     uint64
+	cameraCommandPath   string
+	cameraStatus        string
 	commandState        map[uint64]desktopCommandState
 	shutdownDone        <-chan struct{}
 	preview             *desktopPreview
@@ -161,6 +164,7 @@ func (d *Desktop) View(c *ui.Context) {
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
 			ChangeCamera:           d.changeCamera,
+			CameraStatus:           d.cameraStatus,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,

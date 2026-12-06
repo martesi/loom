@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -100,11 +101,12 @@ func assetListItemLabel(id int64, fileName string) string {
 }
 
 type WorkspaceData struct {
-	Repository repoapp.Repository
-	Assets     []service.LibraryRow
-	Canvas     *service.CanvasData
-	Viewport   service.Viewport
-	relations  relationshipIndex
+	Repository    repoapp.Repository
+	Assets        []service.LibraryRow
+	Canvas        *service.CanvasData
+	Viewport      service.Viewport
+	ViewportSaved bool
+	relations     relationshipIndex
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
@@ -125,10 +127,11 @@ func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load canvas camera: %w", err)
 	}
-	if viewport == nil || !validViewport(*viewport) {
+	viewportSaved := viewport != nil && validViewport(*viewport)
+	if !viewportSaved {
 		viewport = &service.Viewport{Zoom: 1}
 	}
-	data := &WorkspaceData{Repository: repository, Assets: assets, Canvas: canvas, Viewport: *viewport}
+	data := &WorkspaceData{Repository: repository, Assets: assets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	return data, nil
 }
@@ -179,6 +182,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		if errorText != "" {
 			ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
 		}
+		if page != canvasPage && strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
+			ui.Text(c, actions.CameraStatus).Padding(10, 16).TextColor(theme.Danger)
+		}
 		ui.Text(c, "Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
 			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
 		if loading {
@@ -207,6 +213,7 @@ type workspaceActions struct {
 	SetTagFilter           func(int)
 	ClearAssetFilters      func()
 	ChangeCamera           func(service.Viewport)
+	CameraStatus           string
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
 	OpenRecentRepositories func()
@@ -444,55 +451,6 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			})
 		})
 	})
-}
-
-func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceActions, theme *ui.Theme) {
-	controls := []struct {
-		label string
-		shift float64
-	}{
-		{label: "←", shift: 120}, {label: "→", shift: -120}, {label: "↑", shift: 0}, {label: "↓", shift: 0},
-	}
-	for i, control := range controls {
-		if ui.Button(c, control.label).Clicked() && actions.ChangeCamera != nil {
-			next := viewport
-			switch i {
-			case 0:
-				next.X += control.shift
-			case 1:
-				next.X += control.shift
-			case 2:
-				next.Y += 120
-			case 3:
-				next.Y -= 120
-			}
-			actions.ChangeCamera(next)
-		}
-	}
-	for _, control := range []struct {
-		label  string
-		factor float64
-	}{{"−", 1 / 1.2}, {"+", 1.2}} {
-		if ui.Button(c, control.label).Clicked() && actions.ChangeCamera != nil {
-			width, height := c.Size()
-			next := zoomViewport(viewport, control.factor, width, height)
-			actions.ChangeCamera(next)
-		}
-	}
-	if ui.Button(c, "Reset camera").Clicked() && actions.ChangeCamera != nil {
-		actions.ChangeCamera(service.Viewport{Zoom: 1})
-	}
-	ui.Textf(c, "%.0f%%", viewport.Zoom*100).FontSize(11).TextColor(theme.TextMuted)
-	ui.Text(c, "Temporary view · not saved").FontSize(11).TextColor(theme.TextMuted)
-}
-
-func zoomViewport(viewport service.Viewport, factor float64, width, height float32) service.Viewport {
-	zoom := max(0.1, min(4.0, viewport.Zoom*factor))
-	cx, cy := float64(width)/2, float64(height)/2
-	viewport.X = cx - (cx-viewport.X)*zoom/viewport.Zoom
-	viewport.Y = cy - (cy-viewport.Y)*zoom/viewport.Zoom
-	viewport.Zoom = zoom
-	return viewport
 }
 
 func joinTags(tags []string) string {

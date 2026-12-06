@@ -1,0 +1,276 @@
+package nativeui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/repoapp"
+	"loom/internal/service"
+	"loom/internal/store"
+)
+
+func TestChangeCameraPersistsThroughExistingViewportSetting(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
+	repo, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	desktop.workspace = &WorkspaceData{
+		Repository: repoapp.Repository{Path: repositoryPath},
+		Viewport:   service.Viewport{Zoom: 1},
+	}
+
+	want := service.Viewport{X: 123.5, Y: -48.25, Zoom: 1.75}
+	desktop.changeCamera(want)
+
+	got, err := (&service.ImageService{}).GetViewport(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || *got != want {
+		t.Fatalf("saved viewport = %#v, want %#v", got, want)
+	}
+}
+
+func TestCloseWaitsForHeldCameraFailureWithoutPublishingStaleStatus(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "not a repository directory")
+	if err := os.WriteFile(repositoryPath, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() {
+		if !desktop.closed {
+			closeDesktopAndWait(t, desktop)
+		}
+	})
+	desktop.workspace = &WorkspaceData{
+		Repository: repoapp.Repository{Path: repositoryPath},
+		Canvas:     &service.CanvasData{},
+		Viewport:   service.Viewport{Zoom: 1},
+	}
+	desktop.page = canvasPage
+	started, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	serviceExecute := desktop.executeRepositoryCommand
+	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			close(started)
+			<-release
+		}
+		return serviceExecute(command)
+	}
+	desktop.changeCamera(service.Viewport{X: 9, Y: 11, Zoom: 1.1})
+	awaitSignal(t, started, "held real viewport service call")
+	desktop.Close()
+	finished := make(chan error, 1)
+	go func() { finished <- desktop.WaitForShutdown(context.Background()) }()
+	select {
+	case err := <-finished:
+		t.Fatalf("shutdown returned before held camera failure completed: %v", err)
+	default:
+	}
+	releaseOnce.Do(func() { close(release) })
+	var shutdownErr error
+	select {
+	case shutdownErr = <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown did not observe the camera failure")
+	}
+	if shutdownErr == nil || !strings.Contains(shutdownErr.Error(), "accepted repository command") {
+		t.Fatalf("shutdown error = %v, want accepted camera failure", shutdownErr)
+	}
+	if desktop.cameraStatus != "Saving camera…" {
+		t.Fatalf("closed desktop published stale camera status: %q", desktop.cameraStatus)
+	}
+	if contents, err := os.ReadFile(repositoryPath); err != nil || string(contents) != "fixture" {
+		t.Fatalf("failed camera operation changed its target: %q, %v", contents, err)
+	}
+}
+
+func TestRejectedCameraSaveStaysVisibleAsNotSaved(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
+	repo, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	serviceAPI := &service.ImageService{}
+	previous := service.Viewport{X: 4, Y: 5, Zoom: 1.25}
+	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	desktop.workspace = &WorkspaceData{
+		Repository: repoapp.Repository{Path: repositoryPath},
+		Canvas:     &service.CanvasData{},
+		Viewport:   previous,
+	}
+	desktop.page = canvasPage
+
+	rejected := service.Viewport{X: 17, Y: -9, Zoom: 0}
+	desktop.changeCamera(rejected)
+	tester := ui.NewTester(desktop.View, 900, 640)
+	tester.Frame()
+	if desktop.workspace.Viewport != rejected || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+		t.Fatalf("rejected save state = viewport:%#v status:%q texts:%q", desktop.workspace.Viewport, desktop.cameraStatus, tester.Texts())
+	}
+	desktop.page = assetsPage
+	tester.Frame()
+	if !tester.HasText("Camera not saved:") {
+		t.Fatalf("camera failure disappeared after leaving Canvas: %q", tester.Texts())
+	}
+	got, err := serviceAPI.GetViewport(repositoryPath)
+	if err != nil || got == nil || *got != previous {
+		t.Fatalf("rejected save changed existing durable view: %#v, %v; want %#v", got, err, previous)
+	}
+}
+
+func TestRejectedCameraQueueIsVisibleAndKeepsCurrentView(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
+	repo, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(newQueuedDispatcher())
+	t.Cleanup(func() {
+		if !desktop.closed {
+			closeDesktopAndWait(t, desktop)
+		}
+	})
+	desktop.owner.Shutdown("test")
+	desktop.workspace = &WorkspaceData{
+		Repository: repoapp.Repository{Path: repositoryPath},
+		Canvas:     &service.CanvasData{},
+		Viewport:   service.Viewport{Zoom: 1},
+	}
+	desktop.page = canvasPage
+	want := service.Viewport{X: -12, Y: 33, Zoom: 1.5}
+	desktop.changeCamera(want)
+	tester := ui.NewTester(desktop.View, 900, 640)
+	tester.Frame()
+	if desktop.workspace.Viewport != want || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+		t.Fatalf("rejected queue state = viewport:%#v status:%q texts:%q", desktop.workspace.Viewport, desktop.cameraStatus, tester.Texts())
+	}
+	closeDesktopAndWait(t, desktop)
+}
+
+func TestSameRepositoryReopenDoesNotHideAcceptedCameraFailure(t *testing.T) {
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
+	repo, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	open := func() {
+		desktop.openRepository(repositoryPath)
+		awaitDesktopLoad(t, desktop, dispatcher)
+	}
+	open()
+	desktop.changeCamera(service.Viewport{X: 17, Y: 3, Zoom: 0})
+	desktop.stateMu.Lock()
+	cameraID := desktop.cameraCommandID
+	desktop.stateMu.Unlock()
+	awaitCommand(t, desktop.owner, cameraID)
+	open()
+	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") {
+		t.Fatalf("same-repository reload hid failed accepted camera input: %q", desktop.cameraStatus)
+	}
+}
+
+func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
+	isolateConfigDir(t)
+	firstPath := filepath.Join(t.TempDir(), "first repository")
+	secondPath := filepath.Join(t.TempDir(), "second repository")
+	for _, path := range []string{firstPath, secondPath} {
+		repo, err := store.Bootstrap(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	commands := make(chan repositoryCommand, 3)
+	serviceExecute := desktop.executeRepositoryCommand
+	desktop.owner.execute = func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			commands <- command
+		}
+		return serviceExecute(command)
+	}
+	open := func(path string) {
+		desktop.openRepository(path)
+		awaitDesktopLoad(t, desktop, dispatcher)
+		tester.Frame()
+	}
+	save := func(viewport service.Viewport) repositoryCommand {
+		desktop.changeCamera(viewport)
+		desktop.stateMu.Lock()
+		id := desktop.cameraCommandID
+		desktop.stateMu.Unlock()
+		awaitCommand(t, desktop.owner, id)
+		awaitUpdate(t, dispatcher)()
+		return <-commands
+	}
+
+	open(firstPath)
+	firstView := service.Viewport{X: 31, Y: -27, Zoom: 1.35}
+	firstCommand := save(firstView)
+	open(secondPath)
+	secondView := service.Viewport{X: -90, Y: 42, Zoom: 0.8}
+	secondCommand := save(secondView)
+	open(firstPath)
+	if desktop.workspace == nil || desktop.workspace.Viewport != firstView {
+		t.Fatalf("A→B→A did not restore first camera before new input: %#v", desktop.workspace)
+	}
+	reopenedView := service.Viewport{X: -11, Y: 76, Zoom: 1.1}
+	thirdCommand := save(reopenedView)
+	if firstCommand.session == thirdCommand.session || firstCommand.targetPath != thirdCommand.targetPath || secondCommand.session == thirdCommand.session || secondCommand.targetPath != secondPath {
+		t.Fatalf("camera command identities lost repository session binding: A1=%#v B=%#v A2=%#v", firstCommand, secondCommand, thirdCommand)
+	}
+	if desktop.workspace == nil || desktop.workspace.Viewport != reopenedView || !desktop.workspace.ViewportSaved {
+		t.Fatalf("A→B→A reopened wrong camera state: %#v", desktop.workspace)
+	}
+	for path, want := range map[string]service.Viewport{firstPath: reopenedView, secondPath: secondView} {
+		got, err := (&service.ImageService{}).GetViewport(path)
+		if err != nil || got == nil || *got != want {
+			t.Fatalf("repository %q camera = %#v, %v; want %#v", path, got, err, want)
+		}
+	}
+}

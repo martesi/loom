@@ -23,7 +23,7 @@ for native UI tests.
 | Loom brand mark | Gap | The MyGo view does not yet render the existing Loom mark. No replacement icon was drawn. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
-| Workspace assets and canvas data | Non-editable native preview | The native Assets view shows repository filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Asset placement is unavailable. Camera controls change the current view in memory only and are not saved. Opening is not database-read-only: the existing services can register discovered images, fill missing dimensions, and purge expired trash. |
+| Workspace assets and canvas data | Non-editable native preview | The native Assets view shows repository filenames, dimensions, tags, prompt text and placement state. The Canvas view shows persisted positions and a relationship count; it does not draw relationship links. Asset placement is unavailable. Camera controls save the shared `{x, y, zoom}` repository setting through the existing service. Save failures and queue rejection remain visible as “Camera not saved” while the current view stays in place. Opening is not database-read-only: the existing services can register discovered images, fill missing dimensions, and purge expired trash. |
 | Cancel, failure, reopen, and recent persistence from native actions | Partial | UI tests exercise repository selection, open failure, and non-editable workspace state on disposable repositories. Repository opening can bootstrap metadata and update recents. Native OS dialog behavior and running the native app alongside Wails are not covered. |
 | Focus existing window / already-open repository | Existing Wails behavior only | The native view does not own the Wails window registry. `OpenedElsewhere` handling remains in the existing React route. |
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
@@ -67,8 +67,12 @@ which can register discovered image files and source metadata, fill missing
 image dimensions, and permanently delete trashed image files and rows past the
 30-day retention period. It also clears rendition metadata cache state. These
 are existing service behaviors, not native editing controls. Asset placement
-is disabled. Camera controls are temporary, in-memory view changes; they do not
-write saved camera settings. The workspace does not show image pixels, support
+is disabled. Camera controls save the current `{x, y, zoom}` through the existing
+`ImageService.SetViewport` API and restore it through `GetViewport` on reopen.
+The native command owner orders accepted camera saves with navigation and close
+inside this process. This does not establish cross-process latest-write
+authority. A failed or rejected save is reported as not saved; the visible view
+is retained. The workspace does not show image pixels, support
 pointer gestures, or implement the full Loom canvas editing workflow.
 Screen-reader behavior, OS dialogs, GPU presentation, DPI,
 and platform-specific window behavior need native smoke tests. The dialog call
@@ -82,12 +86,13 @@ context-aware; no rollback is claimed. This is an opt-in development surface,
 not a production entry point or a visual/native parity claim.
 
 The ordered repository command owner serializes the opt-in native `Desktop`
-navigation and close barrier. Desktop keeps the latest navigation payload in
-session-owned state until the UI applies it; bounded notifications only wake a
-coalescing UI handoff and are not the result store. Stale generations are
-discarded. The owner is not wired to native input, asset placement, or saved
-camera changes. Those commands remain unavailable in the native preview. The
-full parity matrix and production native workspace remain incomplete.
+camera saves, navigation, and close barrier. Adjacent queued camera saves may be
+coalesced only for the same repository session. Desktop keeps the latest
+navigation payload in session-owned state until the UI applies it; bounded
+notifications only wake a coalescing UI handoff and are not the result store.
+Stale generations are discarded. Asset placement remains unavailable in the
+native preview. The full parity matrix and production native workspace remain
+incomplete.
 
 The command owner retains up to 256 unreferenced terminal outcomes. Dependency-
 referenced outcomes stay available until their dependents finish; older

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"loom/internal/repoapp"
@@ -96,10 +97,50 @@ func (d *Desktop) createRepo() {
 }
 
 func (d *Desktop) changeCamera(viewport service.Viewport) {
-	if d.workspace == nil {
+	if d.workspace == nil || d.loading || d.closed {
 		return
 	}
+	repositoryPath := d.workspace.Repository.Path
+	snapshot := viewport
 	d.workspace.Viewport = viewport
+	d.cameraStatus = "Saving camera…"
+	if d.owner != nil {
+		// A newer user input becomes the displayed intent even if the owner
+		// cannot accept it. A previous completion must not mark it saved.
+		d.cameraCommandID = 0
+		d.cameraCommandPath = repositoryPath
+		d.stateMu.Lock()
+		generation := d.generation
+		d.stateMu.Unlock()
+		session := fmt.Sprintf("%s#%d", repositoryPath, generation)
+		id, accepted := d.owner.Accept(repositoryCommand{
+			kind: setCameraCommand, session: session, targetPath: repositoryPath, camera: snapshot,
+		})
+		if !accepted {
+			d.cameraStatus = "Camera not saved: save queue is unavailable."
+			log.Printf("native camera failure operation=viewport_save category=queue_unavailable")
+			return
+		}
+		d.cameraCommandID = id
+		d.cameraCommandPath = repositoryPath
+		if d.dispatcher != nil {
+			d.dispatcher.Invalidate()
+		}
+		return
+	}
+	d.operationMu.Lock()
+	err := (&service.ImageService{}).SetViewport(repositoryPath, snapshot)
+	d.operationMu.Unlock()
+	if err != nil {
+		if validViewport(snapshot) {
+			d.cameraStatus = cameraNotSavedMessage(commandOutcome{Status: commandUnknown, Err: err})
+		} else {
+			d.cameraStatus = "Camera not saved: invalid viewport."
+		}
+		log.Printf("native camera failure operation=viewport_save cause_type=%T", err)
+		return
+	}
+	d.cameraStatus = "Camera saved."
 }
 
 func (d *Desktop) backToRecent() {
@@ -210,6 +251,15 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 	d.loading = false
 	if workspace != nil {
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
+		cameraFailure := ""
+		if !repositoryChanged && strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
+			cameraFailure = d.cameraStatus
+		}
+		if !repositoryChanged && d.cameraCommandID != 0 && d.cameraCommandPath == workspace.Repository.Path && d.owner != nil {
+			if outcome, ok := d.owner.Outcome(d.cameraCommandID); ok && (outcome.Status == commandFailed || outcome.Status == commandUnknown) {
+				cameraFailure = cameraNotSavedMessage(outcome)
+			}
+		}
 		if repositoryChanged {
 			d.filterNotice = ""
 			d.selectedID = 0
@@ -221,6 +271,15 @@ func (d *Desktop) finishLoadWithSafeError(generation uint64, workspace *Workspac
 			d.clearPreviewBitmap()
 		}
 		d.workspace = workspace
+		d.cameraStatus = cameraFailure
+		if cameraFailure == "" {
+			d.cameraStatus = "Camera ready."
+			if workspace.ViewportSaved {
+				d.cameraStatus = "Camera saved."
+			}
+		}
+		d.cameraCommandID = 0
+		d.cameraCommandPath = ""
 		d.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
 		d.tagFilterKey = 0
 		d.rebuildAssetOrder()

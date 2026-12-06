@@ -28,7 +28,7 @@ func TestRepositoryCommandOwnerPinsShutdownFailureAcrossFullQueueDrain(t *testin
 		}
 		awaitCommand(t, owner, id)
 	}
-	failingID, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, generation: failingGeneration})
+	failingID, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "failing-camera", generation: failingGeneration})
 	if !accepted {
 		t.Fatal("blocked operation rejected")
 	}
@@ -95,5 +95,38 @@ func TestRepositoryCommandOwnerShutdownDoesNotBlockAndDrainsRunningWork(t *testi
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("shutdown did not finish after close barrier")
+	}
+}
+
+func TestRepositoryCommandOwnerShutdownRetainsQueuedCameraFailure(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	failure := errors.New("camera save failed")
+	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		if command.session == "blocker" {
+			close(started)
+			<-release
+			return commandSucceeded, nil
+		}
+		return commandFailed, failure
+	}, nil, nil)
+	_, accepted := owner.Accept(repositoryCommand{kind: placeCommand, session: "blocker"})
+	if !accepted {
+		t.Fatal("blocking command rejected")
+	}
+	awaitSignal(t, started, "blocking command start")
+	cameraID, accepted := owner.Accept(repositoryCommand{kind: setCameraCommand, session: "repo/session"})
+	if !accepted {
+		t.Fatal("queued camera save rejected")
+	}
+	done := owner.Shutdown("test")
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown did not drain queued camera save")
+	}
+	failures := owner.shutdownFailures()
+	if len(failures) != 1 || failures[0].ID != cameraID || !errors.Is(failures[0].Err, failure) {
+		t.Fatalf("shutdown failures = %#v, want queued camera %d with its error", failures, cameraID)
 	}
 }

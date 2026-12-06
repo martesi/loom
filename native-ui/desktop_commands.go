@@ -3,10 +3,23 @@ package nativeui
 import (
 	"errors"
 	"fmt"
+
+	"loom/internal/service"
 )
 
 func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandStatus, error) {
 	switch command.kind {
+	case setCameraCommand:
+		if command.targetPath == "" {
+			return commandFailed, fmt.Errorf("camera save is missing its repository identity")
+		}
+		if !validViewport(command.camera) {
+			return commandFailed, fmt.Errorf("invalid viewport")
+		}
+		if err := (&service.ImageService{}).SetViewport(command.targetPath, command.camera); err != nil {
+			return commandUnknown, fmt.Errorf("save canvas camera outcome is unknown: %w", err)
+		}
+		return commandSucceeded, nil
 	case closeCommand:
 		d.stateMu.Lock()
 		d.commandState = nil
@@ -70,6 +83,28 @@ func (d *Desktop) dispatchCommandNotice(notice func()) {
 }
 
 func (d *Desktop) applyCommandOutcome(outcome commandOutcome) {
+	if outcome.Status == commandSuperseded {
+		return
+	}
+	d.stateMu.Lock()
+	if d.closed {
+		d.stateMu.Unlock()
+		return
+	}
+	if outcome.ID == d.cameraCommandID {
+		if outcome.Status == commandSucceeded {
+			d.cameraStatus = "Camera saved."
+		} else {
+			d.cameraStatus = cameraNotSavedMessage(outcome)
+			log.Printf("native camera failure operation=viewport_save status=%s cause_type=%T", outcome.Status, outcome.Err)
+		}
+		if d.dispatcher != nil {
+			d.dispatcher.Invalidate()
+		}
+		d.stateMu.Unlock()
+		return
+	}
+	d.stateMu.Unlock()
 	d.stateMu.Lock()
 	result, hasResult := d.commandState[outcome.ID]
 	delete(d.commandState, outcome.ID)
@@ -94,6 +129,16 @@ func (d *Desktop) applyCommandOutcome(outcome commandOutcome) {
 		err = errors.New("repository navigation did not complete")
 	}
 	d.finishLoadWithSafeError(generation, nil, nil, err, d.activeSafeError(generation))
+}
+
+func cameraNotSavedMessage(outcome commandOutcome) string {
+	if outcome.Status == commandUnknown {
+		return "Camera not saved: save outcome is unknown. Reopen this repository to check the saved view."
+	}
+	if outcome.Err == nil {
+		return fmt.Sprintf("Camera not saved: save ended with status %s.", outcome.Status)
+	}
+	return "Camera not saved: " + outcome.Err.Error()
 }
 
 func (d *Desktop) activeSafeError(generation uint64) bool {

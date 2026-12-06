@@ -227,6 +227,9 @@ func (o *repositoryCommandOwner) Shutdown(session string, watchIDs ...uint64) <-
 				o.shutdownRunningSet[id] = struct{}{}
 				o.watchShutdownFailureLocked(id)
 			}
+			if item.command.kind == setCameraCommand {
+				o.watchShutdownFailureLocked(id)
+			}
 		}
 		sort.Slice(o.shutdownRunning, func(i, j int) bool { return o.shutdownRunning[i] < o.shutdownRunning[j] })
 		for _, id := range watchIDs {
