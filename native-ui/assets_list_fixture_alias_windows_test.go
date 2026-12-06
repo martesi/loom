@@ -3,12 +3,14 @@
 package nativeui
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -58,6 +60,118 @@ func TestWindowsRepositoryPathAliasClassifierSyntheticAccessDeniedRemainsFailure
 }
 
 var errWindowsFixtureACLUnavailable = errors.New("temporary fixture ACL unavailable")
+
+type windowsFixtureSecurityState struct {
+	owner          string
+	ownerPresent   bool
+	ownerDefaulted bool
+	group          string
+	groupPresent   bool
+	groupDefaulted bool
+	daclNil        bool
+	daclDefaulted  bool
+	aclRevision    byte
+	aces           [][]byte
+	control        windows.SECURITY_DESCRIPTOR_CONTROL
+}
+
+func snapshotWindowsFixtureSecurityState(sd *windows.SECURITY_DESCRIPTOR) (windowsFixtureSecurityState, error) {
+	var state windowsFixtureSecurityState
+	if sd == nil {
+		return state, errors.New("read nil temporary fixture security descriptor")
+	}
+
+	owner, ownerDefaulted, err := sd.Owner()
+	if err != nil {
+		return state, fmt.Errorf("read temporary fixture owner: %w", err)
+	}
+	group, groupDefaulted, err := sd.Group()
+	if err != nil {
+		return state, fmt.Errorf("read temporary fixture group: %w", err)
+	}
+	dacl, daclDefaulted, err := sd.DACL()
+	if err != nil {
+		return state, fmt.Errorf("read temporary fixture DACL: %w", err)
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return state, fmt.Errorf("read temporary fixture security control: %w", err)
+	}
+
+	state.owner, state.ownerPresent = windowsFixtureSID(owner)
+	state.ownerDefaulted = ownerDefaulted
+	state.group, state.groupPresent = windowsFixtureSID(group)
+	state.groupDefaulted = groupDefaulted
+	state.daclNil = dacl == nil
+	state.daclDefaulted = daclDefaulted
+	state.control = control
+	if dacl != nil {
+		state.aclRevision = *(*byte)(unsafe.Pointer(dacl))
+		state.aces = make([][]byte, dacl.AceCount)
+		for index := uint32(0); index < uint32(dacl.AceCount); index++ {
+			var ace *windows.ACCESS_ALLOWED_ACE
+			if err := windows.GetAce(dacl, index, &ace); err != nil {
+				return state, fmt.Errorf("read temporary fixture DACL ACE %d: %w", index, err)
+			}
+			aceSize := int(ace.Header.AceSize)
+			if aceSize < int(unsafe.Sizeof(windows.ACE_HEADER{})) {
+				return state, fmt.Errorf("temporary fixture DACL ACE %d has invalid size %d", index, aceSize)
+			}
+			state.aces[index] = append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(ace)), aceSize)...)
+		}
+	}
+	return state, nil
+}
+
+func windowsFixtureSID(sid *windows.SID) (string, bool) {
+	if sid == nil {
+		return "", false
+	}
+	return sid.String(), true
+}
+
+func (want windowsFixtureSecurityState) difference(got windowsFixtureSecurityState) error {
+	if want.owner != got.owner || want.ownerPresent != got.ownerPresent || want.ownerDefaulted != got.ownerDefaulted ||
+		want.group != got.group || want.groupPresent != got.groupPresent || want.groupDefaulted != got.groupDefaulted {
+		return errors.New("temporary fixture owner or group changed during ACL test")
+	}
+	if want.daclNil != got.daclNil || want.daclDefaulted != got.daclDefaulted {
+		return errors.New("temporary fixture DACL presence/defaulted state changed during ACL test")
+	}
+	if want.aclRevision != got.aclRevision {
+		return errors.New("temporary fixture DACL revision changed during ACL test")
+	}
+	const controlMask = windows.SE_OWNER_DEFAULTED | windows.SE_GROUP_DEFAULTED |
+		windows.SE_DACL_PRESENT | windows.SE_DACL_DEFAULTED |
+		windows.SE_DACL_AUTO_INHERIT_REQ | windows.SE_DACL_PROTECTED
+	if want.control&controlMask != got.control&controlMask {
+		return fmt.Errorf("temporary fixture DACL protection or inheritance controls changed: got %#x, want %#x",
+			got.control&controlMask, want.control&controlMask)
+	}
+	if want.control&windows.SE_DACL_AUTO_INHERITED != 0 && got.control&windows.SE_DACL_AUTO_INHERITED == 0 {
+		return errors.New("temporary fixture DACL lost its auto-inherited control state")
+	}
+	// Windows may set SE_DACL_AUTO_INHERITED when an unprotected DACL is
+	// reapplied. The marker can be added by that operation; exact ACE bytes,
+	// inherited ACE flags, and DACL protection/inheritance controls are checked.
+	if len(want.aces) != len(got.aces) {
+		return fmt.Errorf("temporary fixture DACL ACE count changed: got %d, want %d", len(got.aces), len(want.aces))
+	}
+	for index := range want.aces {
+		if !bytes.Equal(want.aces[index], got.aces[index]) {
+			return fmt.Errorf("temporary fixture DACL ACE %d changed or moved during ACL test", index)
+		}
+	}
+	return nil
+}
+
+func windowsFixtureDACLWriteInformation(control windows.SECURITY_DESCRIPTOR_CONTROL) windows.SECURITY_INFORMATION {
+	information := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION)
+	if control&windows.SE_DACL_PROTECTED != 0 {
+		return information | windows.PROTECTED_DACL_SECURITY_INFORMATION
+	}
+	return information | windows.UNPROTECTED_DACL_SECURITY_INFORMATION
+}
 
 func TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "restricted %TEMP% parent")
@@ -136,7 +250,9 @@ func TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped(t *testing.T) 
 
 func installFixtureDenySymlinkParentACL(t *testing.T, path string) (func() error, error) {
 	t.Helper()
-	original, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	securityInformation := windows.SECURITY_INFORMATION(
+		windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION)
+	original, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, securityInformation)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_PRIVILEGE_NOT_HELD) {
 			return nil, fmt.Errorf("%w: cannot read temporary fixture DACL: %w", errWindowsFixtureACLUnavailable, err)
@@ -150,9 +266,9 @@ func installFixtureDenySymlinkParentACL(t *testing.T, path string) (func() error
 	if err != nil {
 		return nil, fmt.Errorf("read temporary fixture DACL: %w", err)
 	}
-	originalSDDL := original.String()
-	if originalSDDL == "" {
-		return nil, errors.New("format original temporary fixture security descriptor")
+	originalState, err := snapshotWindowsFixtureSecurityState(original)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot original temporary fixture security state: %w", err)
 	}
 
 	tokenUser, err := windows.GetCurrentProcessToken().GetTokenUser()
@@ -178,17 +294,21 @@ func installFixtureDenySymlinkParentACL(t *testing.T, path string) (func() error
 
 	restored := false
 	restore := func() error {
-		setErr := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION,
+		setErr := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windowsFixtureDACLWriteInformation(originalState.control),
 			nil, nil, originalDACL, nil)
-		current, readErr := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		current, readErr := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, securityInformation)
 		if readErr != nil {
 			return errors.Join(setErr, fmt.Errorf("verify restored temporary fixture DACL: %w", readErr))
 		}
-		if current.String() != originalSDDL {
-			return errors.Join(setErr, fmt.Errorf("temporary fixture DACL differs after restore: got %q, want %q", current.String(), originalSDDL))
+		currentState, stateErr := snapshotWindowsFixtureSecurityState(current)
+		if stateErr != nil {
+			return errors.Join(setErr, fmt.Errorf("snapshot restored temporary fixture security state: %w", stateErr))
+		}
+		if difference := originalState.difference(currentState); difference != nil {
+			return errors.Join(setErr, difference)
 		}
 		if setErr != nil {
-			return fmt.Errorf("set original temporary fixture DACL: %w", setErr)
+			return fmt.Errorf("SetNamedSecurityInfo reported an error although the original temporary fixture security state matches: %w", setErr)
 		}
 		restored = true
 		return nil
@@ -202,7 +322,7 @@ func installFixtureDenySymlinkParentACL(t *testing.T, path string) (func() error
 		}
 	})
 
-	applyErr := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION,
+	applyErr := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windowsFixtureDACLWriteInformation(originalState.control),
 		nil, nil, denyACL, nil)
 	if applyErr == nil {
 		return restore, nil
