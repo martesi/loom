@@ -206,6 +206,9 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 900, 640)
+	desktop.openRepository(targetPath)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
 	desktop.openRepository(currentPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
@@ -214,6 +217,12 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	}
 	mountedWorkspace := desktop.workspace
 	initialGeneration := desktop.generation
+	if got, err := serviceAPI.GetViewport(currentPath); err != nil || got == nil || *got != previous {
+		t.Fatalf("current repository camera fixture = %#v, %v; want %#v", got, err, previous)
+	}
+	if got, err := serviceAPI.GetViewport(targetPath); err != nil || got != nil {
+		t.Fatalf("target repository unexpectedly has a camera fixture: %#v, %v", got, err)
+	}
 
 	saveStarted, releaseSave := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
@@ -235,7 +244,23 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	cameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitSignal(t, saveStarted, "camera save before repository switch")
-	desktop.openRepository(targetPath)
+	if err := tester.Click("Switch repository"); err != nil {
+		t.Fatalf("open workspace repository selector: %v; texts=%q", err, tester.Texts())
+	}
+	var targetChoice string
+	for _, access := range tester.AccessAll() {
+		if access.Role == ui.RoleMenuItem && strings.Contains(access.Name, "target repository") &&
+			!strings.Contains(access.Name, "Current") {
+			targetChoice = access.Name
+			break
+		}
+	}
+	if targetChoice == "" {
+		t.Fatalf("workspace repository selector has no target choice: accessibility=%#v", tester.AccessAll())
+	}
+	if err := tester.Click(targetChoice); err != nil {
+		t.Fatalf("select target repository %q: %v", targetChoice, err)
+	}
 	desktop.stateMu.Lock()
 	navigationID := desktop.activeID
 	desktop.stateMu.Unlock()
@@ -247,13 +272,16 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	if slot := desktop.owner.CurrentNavigationOutcome(); slot.ID != navigationID || slot.Terminal {
 		t.Fatalf("navigation was not retained as pending on the real camera dependency: %#v", slot)
 	}
+	if slot := desktop.owner.CurrentNavigationOutcome(); slot.Transition.kind != navigationSwitch {
+		t.Fatalf("repository selector accepted the wrong navigation transition: %#v", slot.Transition)
+	}
 
 	release()
 	awaitCommand(t, desktop.owner, cameraID)
 	awaitCommand(t, desktop.owner, navigationID)
 	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera not saved: "+failureText)
 	if desktop.workspace != mountedWorkspace || desktop.workspace.Repository.Path != currentPath ||
-		desktop.loading || !tester.HasText("Camera not saved:") {
+		desktop.loading || !tester.HasText("Camera not saved:") || !tester.HasText("current repository") {
 		t.Fatalf("failed pending camera dependency replaced or stranded the mounted workspace: workspace=%#v loading=%v texts=%q",
 			desktop.workspace, desktop.loading, tester.Texts())
 	}
