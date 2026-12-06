@@ -194,7 +194,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click(rowLabel); err != nil {
 		t.Fatalf("reopen saved workspace: %v", err)
 	}
+	tester.Frame()
 	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
