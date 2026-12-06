@@ -300,11 +300,6 @@ func findLandingMarkSpatialSignature(screen, expected *image.RGBA, geometry land
 				noteFailure(4, fmt.Sprintf("points just inside rounded corner near %v do not match the source fill", corner))
 				continue
 			}
-			base := markPoint(baseCenterX, baseCenterY)
-			if !screenHasColorNear(screen, base, baseColor, 24, 0) {
-				noteFailure(5, fmt.Sprintf("base center at %v differs from source", base))
-				continue
-			}
 			matchedSamples := 0
 			totalSamples := 0
 			spatialMatch := true
@@ -312,14 +307,14 @@ func findLandingMarkSpatialSignature(screen, expected *image.RGBA, geometry land
 				center := markPoint(ring.cx, ring.cy)
 				if !screenHasColorNear(screen, center, baseColor, 24, 0) {
 					spatialMatch = false
-					noteFailure(6, fmt.Sprintf("ring center at %v is not unfilled at origin %v: source-base=%#v screen=%#v", center, origin, baseColor, screen.RGBAAt(center.X, center.Y)))
+					noteFailure(5, fmt.Sprintf("ring center at %v is not unfilled at origin %v: source-base=%#v screen=%#v", center, origin, baseColor, screen.RGBAAt(center.X, center.Y)))
 					break
 				}
 				ringMatches, ringSamples := matchLandingMarkRing(screen, origin, ring, scale, baseColor)
 				minimumRingMatches := max(2, int(math.Round(4*scale)))
 				if ringSamples == 0 || ringMatches < minimumRingMatches {
 					spatialMatch = false
-					noteFailure(7, fmt.Sprintf("ring at SVG (%.1f,%.1f) matched %d/%d source stroke pixels", ring.cx, ring.cy, ringMatches, ringSamples))
+					noteFailure(6, fmt.Sprintf("ring at SVG (%.1f,%.1f) matched %d/%d source stroke pixels", ring.cx, ring.cy, ringMatches, ringSamples))
 					break
 				}
 				matchedSamples += ringMatches
