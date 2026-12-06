@@ -1,0 +1,142 @@
+package nativeui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+)
+
+// Close invalidates pending callbacks and cancels work when the native window
+// closes. Services that do not accept contexts may finish, but cannot publish.
+func (d *Desktop) Close() {
+	d.stateMu.Lock()
+	if d.closed {
+		d.stateMu.Unlock()
+		return
+	}
+	d.closed = true
+	d.filterNotice = ""
+	d.pairingFilter = pairingAll
+	d.availabilityFilter = availabilityAllActive
+	d.tagFilterKey = 0
+	d.tagFilterCatalog = assetTagFilterCatalog{}
+	d.assetSort = assetsNewestFirst
+	d.assetOrder = nil
+	d.undatedAssetCount = false
+	d.resetCommandPalette()
+	d.generation++
+	if d.cancel != nil {
+		d.cancel()
+		d.cancel = nil
+	}
+	activeID := d.activeID
+	d.activeID = 0
+	if d.owner != nil {
+		d.shutdownDone = d.owner.Shutdown("native-window", activeID)
+	}
+	if d.preview != nil {
+		d.preview.close()
+	}
+	d.stateMu.Unlock()
+}
+
+// WaitForShutdown waits for accepted repository operations and the close
+// barrier to reach terminal outcomes. It returns failures from active work
+// that could not be published after close. Call it after the app event loop.
+func (d *Desktop) WaitForShutdown(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("native desktop shutdown wait requires a context")
+	}
+	d.stateMu.Lock()
+	owner, done := d.owner, d.shutdownDone
+	d.stateMu.Unlock()
+	var shutdownErrors []error
+	if owner != nil {
+		if done == nil {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native desktop shutdown was not requested"))
+		} else {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				shutdownErrors = append(shutdownErrors, fmt.Errorf("accepted native repository work may still be running: %w", ctx.Err()))
+			}
+		}
+	}
+	if d.preview != nil {
+		if err := d.preview.wait(ctx); err != nil {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native preview shutdown failed: %w", err))
+		}
+	}
+	if owner == nil || done == nil {
+		return errors.Join(shutdownErrors...)
+	}
+	outcome, ok := owner.shutdownOutcome()
+	if !ok {
+		select {
+		case <-done:
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native command owner drained without a shutdown outcome"))
+		default:
+		}
+		return errors.Join(shutdownErrors...)
+	}
+	if outcome.Status != commandSucceeded {
+		if outcome.Err != nil {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native shutdown barrier ended with status %s: %w", outcome.Status, outcome.Err))
+		} else {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native shutdown barrier ended with status %s", outcome.Status))
+		}
+	}
+	if count, operation := owner.shutdownFailureSummary(); count > 0 {
+		if operation.Err != nil {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("%d accepted repository command(s) failed during shutdown; representative command %d ended with status %s: %w", count, operation.ID, operation.Status, operation.Err))
+		} else {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("%d accepted repository command(s) failed during shutdown; representative command %d ended with status %s", count, operation.ID, operation.Status))
+		}
+	}
+	return errors.Join(shutdownErrors...)
+}
+
+// RunApp runs the native event loop, then waits until all accepted repository
+// work reaches a terminal outcome. It deliberately has no shutdown deadline:
+// returning early could interrupt a filesystem/database mutation. The wait
+// starts only after the UI loop returns, so it does not block UI dispatch.
+func (d *Desktop) RunApp(run func() error) error {
+	if run == nil {
+		return fmt.Errorf("native desktop app runner is required")
+	}
+	return d.runApp(run, 0, nil)
+}
+
+func (d *Desktop) runApp(run func() error, waitLimit time.Duration, onWaitLimit func()) (err error) {
+	defer func() {
+		panicValue := recover()
+		d.Close()
+		ctx := context.Background()
+		cancel := func() {}
+		if waitLimit > 0 {
+			ctx, cancel = context.WithTimeout(ctx, waitLimit)
+		}
+		shutdownErr := d.WaitForShutdown(ctx)
+		cancel()
+		if errors.Is(shutdownErr, context.DeadlineExceeded) {
+			if onWaitLimit != nil {
+				onWaitLimit()
+			}
+			// A test deadline, or a future bounded status wait, is not permission
+			// to exit while accepted work can still be mutating repository state.
+			shutdownErr = d.WaitForShutdown(context.Background())
+		}
+		if panicValue != nil {
+			if shutdownErr != nil {
+				// The return value is lost while a panic is unwinding. Preserve the
+				// diagnostic on stderr before re-panicking with the original value.
+				log.Printf("native desktop shutdown failed while unwinding application panic: %v", shutdownErr)
+			}
+			panic(panicValue)
+		}
+		err = errors.Join(err, shutdownErr)
+	}()
+	return run()
+}

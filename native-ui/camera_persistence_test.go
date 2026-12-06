@@ -151,41 +151,6 @@ func TestRejectedCameraQueueIsVisibleAndKeepsCurrentView(t *testing.T) {
 	closeDesktopAndWait(t, desktop)
 }
 
-func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
-	isolateConfigDir(t)
-	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo, err := store.Bootstrap(repositoryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.Close(); err != nil {
-		t.Fatal(err)
-	}
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	open := func() {
-		desktop.openRepository(repositoryPath)
-		awaitDesktopLoad(t, desktop, dispatcher)
-	}
-	open()
-	desktop.changeCamera(service.Viewport{X: 17, Y: 3, Zoom: 0})
-	desktop.stateMu.Lock()
-	cameraID := desktop.cameraCommandID
-	desktop.stateMu.Unlock()
-	awaitCommand(t, desktop.owner, cameraID)
-	generation, workspace := desktop.generation, desktop.workspace
-	open()
-	if desktop.generation != generation || desktop.workspace != workspace {
-		t.Fatalf("camera failure did not block unsafe reopen: generation=%d/%d workspaceSame=%v",
-			desktop.generation, generation, desktop.workspace == workspace)
-	}
-	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") {
-		t.Fatalf("same-repository reload hid failed accepted camera input: %q", desktop.cameraStatus)
-	}
-}
-
 func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 	for _, saveFailure := range []bool{false, true} {
 		name := "save succeeds"

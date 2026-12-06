@@ -188,6 +188,14 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 			o.mu.Unlock()
 			return 0, false
 		}
+		if dependency != nil && dependency.terminal && dependency.status != commandSucceeded {
+			o.mu.Unlock()
+			return 0, false
+		}
+		if dependency == nil && o.currentCamera.Outcome.Status != commandSucceeded {
+			o.mu.Unlock()
+			return 0, false
+		}
 	}
 	o.nextID++
 	item := &ownedCommand{id: o.nextID, command: command, status: commandQueued, done: make(chan struct{})}

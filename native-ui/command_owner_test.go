@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -314,10 +315,11 @@ func TestRepositoryCommandOwnerDispatcherCannotBlockOwnerAndCanReenter(t *testin
 	dispatchStarted, releaseDispatch := make(chan struct{}), make(chan struct{})
 	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
 	secondStarted, releaseSecond := make(chan struct{}), make(chan struct{})
-	firstID := uint64(0)
+	var firstID atomic.Uint64
 	var owner *repositoryCommandOwner
 	var calls int
 	var callsMu sync.Mutex
+	var reenterOnce sync.Once
 	reentrantID := make(chan uint64, 1)
 	owner = newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
 		if command.targetPath == "first" {
@@ -341,16 +343,28 @@ func TestRepositoryCommandOwnerDispatcherCannotBlockOwnerAndCanReenter(t *testin
 		}
 		callback()
 	}, func(outcome commandOutcome) {
-		if outcome.ID == firstID {
-			id, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "reentrant"})
-			if !accepted {
-				t.Error("reentrant command was rejected")
-				return
-			}
-			reentrantID <- id
+		if outcome.ID != 0 {
+			t.Errorf("coalesced dispatcher wake carried outcome payload: %#v", outcome)
+			return
+		}
+		id := firstID.Load()
+		retained, ok := owner.Outcome(id)
+		if id != 0 && ok && retained.Status == commandSucceeded {
+			reenterOnce.Do(func() {
+				reentrantCommandID, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "reentrant"})
+				if !accepted {
+					t.Error("reentrant command was rejected")
+					return
+				}
+				reentrantID <- reentrantCommandID
+			})
 		}
 	})
-	firstID, _ = owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "first"})
+	firstCommandID, accepted := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo", targetPath: "first"})
+	if !accepted {
+		t.Fatal("first command was rejected")
+	}
+	firstID.Store(firstCommandID)
 	awaitSignal(t, firstStarted, "first command start")
 	close(releaseFirst)
 	awaitSignal(t, dispatchStarted, "first UI dispatch")
@@ -372,6 +386,31 @@ func TestRepositoryCommandOwnerDispatcherCannotBlockOwnerAndCanReenter(t *testin
 	close(releaseSecond)
 	awaitCommand(t, owner, secondID)
 	awaitShutdown(t, owner, "repo")
+}
+
+func TestRepositoryCommandOwnerRejectsDependencyOnFailedCamera(t *testing.T) {
+	failure := errors.New("camera save failed")
+	owner := newRepositoryCommandOwner(func(repositoryCommand) (commandStatus, error) {
+		return commandFailed, failure
+	}, nil, nil)
+	defer awaitShutdown(t, owner, "repo#1")
+	cameraID, accepted := owner.Accept(repositoryCommand{
+		kind: setCameraCommand, session: "repo#1", targetPath: "/repo",
+		camera: service.Viewport{X: 3, Y: -2, Zoom: 1.2},
+	})
+	if !accepted {
+		t.Fatal("camera command was rejected")
+	}
+	awaitCommand(t, owner, cameraID)
+
+	if _, accepted := owner.Accept(repositoryCommand{
+		kind: navigateCommand, session: "navigation#2", generation: 2, dependsOn: cameraID,
+	}); accepted {
+		t.Fatal("navigation was accepted with a dependency that had already failed")
+	}
+	if slot := owner.CurrentCameraOutcome(); slot.ID != cameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
+		t.Fatalf("failed camera outcome was not retained for navigation gating: %#v", slot)
+	}
 }
 
 func TestRepositoryCommandOwnerNilAndPanickingExecutorsAreTerminal(t *testing.T) {
