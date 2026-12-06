@@ -1,0 +1,174 @@
+package nativeui
+
+import (
+	"errors"
+	"fmt"
+	"log"
+
+	"loom/internal/service"
+)
+
+func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandStatus, error) {
+	switch command.kind {
+	case setCameraCommand:
+		if command.targetPath == "" {
+			return commandFailed, fmt.Errorf("camera save is missing its repository identity")
+		}
+		if err := (&service.ImageService{}).SetViewport(command.targetPath, command.camera); err != nil {
+			status := commandUnknown
+			if !validViewport(command.camera) {
+				status = commandFailed
+			}
+			return status, fmt.Errorf("save canvas camera: %w", err)
+		}
+		return commandSucceeded, nil
+	case closeCommand:
+		return commandSucceeded, nil
+	case navigateCommand:
+	default:
+		return commandFailed, fmt.Errorf("native preview does not execute this repository command")
+	}
+	if command.load == nil || command.ctx == nil {
+		return commandFailed, fmt.Errorf("repository navigation is missing its load operation")
+	}
+	workspace, recent, err := d.runOperation(command.ctx, command.load)
+	result := &desktopNavigationPayload{
+		workspace: workspace,
+		recent:    recent,
+		err:       err,
+	}
+	d.owner.setNavigationResult(command.id, result)
+	if err != nil {
+		return commandFailed, err
+	}
+	return commandSucceeded, nil
+}
+
+// dispatchCommandNotice keeps at most one MyGo main-loop callback queued.
+// Window.Update itself appends to an unbounded application queue, so sending
+// every best-effort owner notice directly would bypass the owner's bound.
+func (d *Desktop) dispatchCommandNotice(notice func()) {
+	d.stateMu.Lock()
+	closed := d.closed
+	d.stateMu.Unlock()
+	if closed {
+		return
+	}
+	d.noticeMu.Lock()
+	d.pendingNotice = notice
+	if d.noticeQueued {
+		d.noticeMu.Unlock()
+		return
+	}
+	d.noticeQueued = true
+	d.noticeMu.Unlock()
+
+	d.dispatcher.Dispatch(func() {
+		d.runOnUI(func() {
+			d.noticeMu.Lock()
+			pending := d.pendingNotice
+			d.pendingNotice = nil
+			d.noticeQueued = false
+			d.noticeMu.Unlock()
+			if pending != nil {
+				pending()
+			}
+		})
+	})
+}
+
+// applyCommandOutcome treats bounded notifications as wakeups. The latest
+// camera and navigation commands are reconciled from the owner's retained
+// terminal outcomes, so a coalesced notice cannot hide either result.
+func (d *Desktop) applyCommandOutcomeOnUI(_ commandOutcome) {
+	d.stateMu.Lock()
+	closed, navigationID := d.closed, d.activeID
+	d.stateMu.Unlock()
+	owner, cameraID := d.owner, d.cameraCommandID
+	if closed {
+		return
+	}
+	if owner == nil {
+		return
+	}
+	if cameraID != 0 {
+		cameraSlot := owner.CurrentCameraOutcome()
+		if cameraSlot.ID == cameraID && cameraSlot.Terminal {
+			d.applyCameraOutcomeOnUI(cameraSlot.Outcome)
+		}
+	}
+	if navigationID == 0 {
+		return
+	}
+	navigationSlot := owner.CurrentNavigationOutcome()
+	if navigationSlot.ID == navigationID && navigationSlot.Terminal {
+		d.applyNavigationOutcomeOnUI(navigationSlot)
+	}
+}
+
+func (d *Desktop) applyCameraOutcomeOnUI(outcome commandOutcome) {
+	d.stateMu.Lock()
+	closed := d.closed
+	d.stateMu.Unlock()
+	if closed || outcome.ID != d.cameraCommandID || d.workspace == nil ||
+		d.cameraCommandPath == "" || d.cameraCommandPath != d.workspace.Repository.Path {
+		return
+	}
+	if outcome.Status == commandSucceeded {
+		d.cameraStatus = "Camera saved."
+	} else {
+		d.cameraStatus = cameraNotSavedMessage(outcome)
+		log.Printf("native camera failure operation=viewport_save status=%s cause_type=%T", outcome.Status, outcome.Err)
+	}
+	if d.owner != nil {
+		d.owner.AcknowledgeCameraOutcome(outcome.ID)
+	}
+	if d.dispatcher != nil {
+		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}
+
+func (d *Desktop) applyNavigationOutcomeOnUI(slot currentCommandOutcome) {
+	outcome := slot.Outcome
+	result := outcome.Navigation
+	d.stateMu.Lock()
+	closed, activeID := d.closed, d.activeID
+	d.stateMu.Unlock()
+	current := !closed && activeID == outcome.ID
+	if d.owner != nil {
+		d.owner.AcknowledgeNavigationOutcome(outcome.ID)
+	}
+	if !current {
+		return
+	}
+	if result != nil {
+		d.finishNavigationOnUI(&desktopNavigationResult{
+			transition: slot.Transition,
+			generation: slot.Generation,
+			payload:    *result,
+		})
+		return
+	}
+	if outcome.Status == commandCanceled || outcome.Status == commandSuperseded {
+		return
+	}
+	err := outcome.Err
+	if err == nil {
+		err = errors.New("repository navigation did not complete")
+	}
+	d.finishNavigationOnUI(&desktopNavigationResult{
+		transition: slot.Transition,
+		generation: slot.Generation,
+		payload:    desktopNavigationPayload{err: err},
+	})
+}
+
+func cameraNotSavedMessage(outcome commandOutcome) string {
+	if outcome.Status == commandUnknown {
+		return "Camera not saved: save outcome is unknown. Retry a camera save before navigating."
+	}
+	if outcome.Err == nil {
+		return fmt.Sprintf("Camera not saved: save ended with status %s.", outcome.Status)
+	}
+	return "Camera not saved: " + outcome.Err.Error()
+}
