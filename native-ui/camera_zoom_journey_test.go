@@ -35,6 +35,8 @@ func (c *signaledShutdownContext) Done() <-chan struct{} {
 }
 
 func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
+	const fixtureRepositoryName = "Native Zoom Fixture"
+
 	isolateConfigDir(t)
 	repositoryPath, placedID := createZoomJourneyRepository(t)
 	serviceAPI := &service.ImageService{}
@@ -59,6 +61,9 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	expectedRepository := desktop.workspace.Repository
 	if expectedRepository.ID != repositoryPath || expectedRepository.Path != repositoryPath {
 		t.Fatalf("opened repository identity = %#v, want canonical bootstrapped path %q", expectedRepository, repositoryPath)
+	}
+	if expectedRepository.Name != fixtureRepositoryName {
+		t.Fatalf("opened repository name = %q, want fixture name %q", expectedRepository.Name, fixtureRepositoryName)
 	}
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
@@ -160,8 +165,10 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	}
 	recentRepository := desktop.recent[0]
 	if recentRepository.ID != expectedRepository.ID || recentRepository.Path != expectedRepository.Path ||
-		recentRepository.Name != expectedRepository.Name || recentRepository.ImageCount != 2 {
-		t.Fatalf("Recent repository identity = %#v, want the opened fixture %#v with 2 images", recentRepository, expectedRepository)
+		recentRepository.Name != fixtureRepositoryName || recentRepository.Name != expectedRepository.Name ||
+		recentRepository.ImageCount != 2 {
+		t.Fatalf("Recent repository identity = %#v, want fixture %q matching the opened repository %#v with 2 images",
+			recentRepository, fixtureRepositoryName, expectedRepository)
 	}
 	recentLabel := fmt.Sprintf("%s, %s, %d images, %s", recentRepository.Name, recentRepository.Path,
 		recentRepository.ImageCount, recentRepository.OpenedAt)
