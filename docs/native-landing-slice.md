@@ -30,7 +30,7 @@ declare a `merge_group` trigger.
 | Text rendering, DIP bounds, hover, and light/dark colors | Covered by headless tests | Tester screenshots use MyGo's rendered RGBA image; pixel assertions inspect text bounds, viewport checks contain controls at 360×640, hover changes after `Move` and `Advance`, and tests inspect both themes. |
 | Keyboard focus and activation | Covered by headless tests | A test tabs to Open Folder, checks focus, and activates it with Enter. Screen-reader output and native assistive-technology behavior remain unverified. |
 | Long repository names and paths | Constrained in the native layout | Single-line repository names ellipsize, paths truncate in the middle, and a long synthetic path is captured at 360×640. |
-| Loom brand mark | Gap | The MyGo view does not yet render the existing Loom mark. No replacement icon was drawn. |
+| Loom brand mark | Implemented in the native view | The native UI embeds an exact mirror of the Wails SVG and checks it byte-for-byte against `frontend/public/loom-mark.svg`. MyGo Tester pixel checks cover the 56px welcome mark, 26px Recent header mark, and 38px recent-row marks at 1200×800 and 360×640 in light and dark themes. The mark stays out of the accessibility tree; the real SQLite-backed recent-row fixture retains its button hit target and selection behavior. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
 | Workspace assets and canvas data | Partial native workspace with Edit/View transition parity | The native Assets view shows repository filenames, dimensions, tags, prompt text and placement state. In the Assets detail pane, a selected asset can display its existing cached preview on Linux; preview generation is not part of this view, and other platforms report cached previews as unavailable. Canvas View projects linked assets, including linked assets without saved placement. Edit shows linked assets and stages loose assets; relationship links and the relationship inspector are available. Nodes are metadata cards, not image thumbnails. Edit/View transitions apply the Wails layout rules, persist displayed geometry and `canvas_mode` through the existing SQLite-backed services, and center the target layout while holding zoom. Fit uses the current mode's displayed nodes. Camera changes, mode centering, and Fit share the existing `{x, y, zoom}` `canvas_viewport` setting. Asset placement and pointer drag/resize editing remain unavailable. Camera save failures and queue rejection remain visible while the current view stays in place. Opening is not database-read-only: the existing services can register discovered images, fill missing dimensions, and purge expired trash. |
@@ -68,8 +68,12 @@ The tests write local captures to `.cache/native-landing/`. They show the
 synthetic empty and dark states, keyboard focus, the button hover state, a
 recent-repository row, a real SQLite-backed asset and canvas, the native
 View/Edit mode transition, and a long path in a narrow viewport. They contain
-only synthetic fixture names and temporary paths; no private repository data
-is used. The captures are local test artifacts and are not tracked in Git.
+addition, the landing-mark tests capture empty and recent views at both supported
+test widths in light and dark themes, with pixel assertions for the rendered SVG
+placements. The recent-mark fixture uses a disposable SQLite-backed repository.
+The captures contain only synthetic fixture names and temporary paths; no
+private repository data is used. They are local test artifacts and are not
+tracked in Git.
 
 The opt-in development entry can be started with `task dev:native` from the
 repository's Nix development shell. It is not used by production build or
