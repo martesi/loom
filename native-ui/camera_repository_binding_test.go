@@ -43,17 +43,16 @@ func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
 	isolateConfigDir(t)
 	firstPath := filepath.Join(t.TempDir(), "first repository")
 	secondPath := filepath.Join(t.TempDir(), "second repository")
-	for _, path := range []string{firstPath, secondPath} {
-		repo, err := store.Bootstrap(path)
+	for _, path := range []*string{&firstPath, &secondPath} {
+		repo, err := store.Bootstrap(*path)
 		if err != nil {
 			t.Fatal(err)
 		}
+		*path = repo.Path
 		if err := repo.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	firstPath = canonicalCameraTestPath(t, firstPath)
-	secondPath = canonicalCameraTestPath(t, secondPath)
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)

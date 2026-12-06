@@ -20,10 +20,10 @@ func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	repositoryPath = canonicalCameraTestPath(t, repositoryPath)
 	serviceAPI := &service.ImageService{}
 	previous := service.Viewport{X: -5, Y: 14, Zoom: 1.25}
 	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {
@@ -92,18 +92,16 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	previousPath := filepath.Join(t.TempDir(), "previous repository")
 	currentPath := filepath.Join(t.TempDir(), "current repository")
 	targetPath := filepath.Join(t.TempDir(), "target repository")
-	for _, path := range []string{previousPath, currentPath, targetPath} {
-		repo, err := store.Bootstrap(path)
+	for _, path := range []*string{&previousPath, &currentPath, &targetPath} {
+		repo, err := store.Bootstrap(*path)
 		if err != nil {
 			t.Fatal(err)
 		}
+		*path = repo.Path
 		if err := repo.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	previousPath = canonicalCameraTestPath(t, previousPath)
-	currentPath = canonicalCameraTestPath(t, currentPath)
-	targetPath = canonicalCameraTestPath(t, targetPath)
 	serviceAPI := &service.ImageService{}
 	currentView := service.Viewport{X: 30, Y: -17, Zoom: 1.35}
 	if err := serviceAPI.SetViewport(currentPath, currentView); err != nil {
@@ -236,17 +234,16 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	isolateConfigDir(t)
 	currentPath := filepath.Join(t.TempDir(), "current repository")
 	targetPath := filepath.Join(t.TempDir(), "target repository")
-	for _, path := range []string{currentPath, targetPath} {
-		repo, err := store.Bootstrap(path)
+	for _, path := range []*string{&currentPath, &targetPath} {
+		repo, err := store.Bootstrap(*path)
 		if err != nil {
 			t.Fatal(err)
 		}
+		*path = repo.Path
 		if err := repo.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	currentPath = canonicalCameraTestPath(t, currentPath)
-	targetPath = canonicalCameraTestPath(t, targetPath)
 	serviceAPI := &service.ImageService{}
 	previous := service.Viewport{X: -13, Y: 24, Zoom: 1.15}
 	if err := serviceAPI.SetViewport(currentPath, previous); err != nil {
