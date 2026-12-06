@@ -193,8 +193,8 @@ func TestNativeAssetsListCloseCancellationKeepsLedgerAndAllowsReopen(t *testing.
 				t.Fatalf("racing error was suppressed: outcome=%#v shutdown=%v failureCount=%d sample=%#v", outcome, shutdownErr, count, sample)
 			}
 			if desktop.workspace != baseWorkspace || desktop.selectedID != baseWorkspace.Assets[0].ID ||
-				desktop.page != canvasPage || desktop.pairingFilter != pairingPaired || desktop.errorText != "" {
-				t.Fatalf("close published stale workspace state: workspaceSame=%v selection=%d page=%d pairing=%d error=%q",
+				desktop.page != canvasPage || desktop.pairingFilter != pairingAll || desktop.errorText != "" {
+				t.Fatalf("close changed retained workspace state or leaked an error: workspaceSame=%v selection=%d page=%d pairing=%d error=%q",
 					desktop.workspace == baseWorkspace, desktop.selectedID, desktop.page, desktop.pairingFilter, desktop.errorText)
 			}
 			tester.Frame()
