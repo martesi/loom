@@ -83,7 +83,7 @@ func TestRelationshipBackWaitsForSuccessfulCameraBeforeCancelingPreview(t *testi
 	awaitSignal(t, lookupCanceled, "preview cancellation after successful Back commit")
 }
 
-func TestSuccessfulBackRunsPreviewCancellationOutsideUIBoundary(t *testing.T) {
+func TestSuccessfulBackRunsPreviewCancellationAfterBoundaryUnlock(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the real cached preview session is verified on Linux")
 	}
@@ -113,10 +113,28 @@ func TestSuccessfulBackRunsPreviewCancellationOutsideUIBoundary(t *testing.T) {
 		desktop.preview.mu.Unlock()
 		t.Fatal("gated preview has no active cancellation")
 	}
-	reentered := make(chan struct{}, 1)
+	reentered := make(chan bool, 1)
 	desktop.preview.activeCancel = func() {
 		activeCancel()
-		desktop.runOnUI(func() { reentered <- struct{}{} })
+		// Probe without blocking if cancellation is ever moved back inside the
+		// boundary. A direct runOnUI call there would deadlock the test itself.
+		probeDeadline := time.NewTimer(3 * time.Second)
+		probeTicker := time.NewTicker(time.Millisecond)
+		defer probeDeadline.Stop()
+		defer probeTicker.Stop()
+		for {
+			if desktop.uiMu.TryLock() {
+				desktop.uiMu.Unlock()
+				reentered <- true
+				return
+			}
+			select {
+			case <-probeDeadline.C:
+				reentered <- false
+				return
+			case <-probeTicker.C:
+			}
+		}
 	}
 	desktop.preview.mu.Unlock()
 
@@ -128,8 +146,11 @@ func TestSuccessfulBackRunsPreviewCancellationOutsideUIBoundary(t *testing.T) {
 	reenteredSeen := false
 	for !reenteredSeen || desktop.loading {
 		select {
-		case <-reentered:
+		case boundaryWasReleased := <-reentered:
 			reenteredSeen = true
+			if !boundaryWasReleased {
+				t.Fatal("preview cancellation ran while the shared UI boundary was held")
+			}
 		case update := <-dispatcher.updates:
 			update()
 		case <-deadline.C:
@@ -137,7 +158,7 @@ func TestSuccessfulBackRunsPreviewCancellationOutsideUIBoundary(t *testing.T) {
 		}
 	}
 	if !reenteredSeen {
-		t.Fatal("preview cancellation did not re-enter the shared UI boundary")
+		t.Fatal("preview cancellation did not observe the shared UI boundary unlocked")
 	}
 	if desktop.workspace != nil || desktop.selectedID != 0 {
 		t.Fatalf("successful Back did not commit Recent: workspace=%#v selection=%d", desktop.workspace, desktop.selectedID)
@@ -151,7 +172,6 @@ func TestNoOwnerSynchronousNavigationReleasesBoundaryAndNilDispatcherCreatesNoWo
 	if desktop.owner != nil || desktop.preview != nil {
 		t.Fatalf("nil dispatcher created background UI workers: owner=%v preview=%v", desktop.owner != nil, desktop.preview != nil)
 	}
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 800, 500)
 	tester.Frame()
 
@@ -159,8 +179,14 @@ func TestNoOwnerSynchronousNavigationReleasesBoundaryAndNilDispatcherCreatesNoWo
 	releaseLoad := make(chan struct{})
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(releaseLoad) }) }
-	t.Cleanup(release)
 	loadDone := make(chan struct{})
+	var frameDone chan struct{}
+	t.Cleanup(func() {
+		release()
+		waitForBoundaryTestGoroutine(t, loadDone, "no-owner navigation")
+		waitForBoundaryTestGoroutine(t, frameDone, "no-owner navigation frame")
+		closeNoOwnerDesktopAndWait(t, desktop)
+	})
 	go func() {
 		desktop.startNavigation(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 			close(loadStarted)
@@ -171,7 +197,7 @@ func TestNoOwnerSynchronousNavigationReleasesBoundaryAndNilDispatcherCreatesNoWo
 	}()
 	awaitSignal(t, loadStarted, "synchronous no-owner load")
 
-	frameDone := make(chan struct{})
+	frameDone = make(chan struct{})
 	go func() {
 		tester.Frame()
 		close(frameDone)
@@ -194,18 +220,19 @@ func TestNoOwnerBlockedPickerReleasesBoundary(t *testing.T) {
 	releasePicker := make(chan struct{})
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(releasePicker) }) }
-	t.Cleanup(release)
 	picker := &gatedDirectoryPicker{started: make(chan struct{}), release: releasePicker}
 	desktop := NewDesktop(picker)
 	desktop.attachDispatcher(nil)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 800, 500)
 	tester.Frame()
 
 	openDone := make(chan struct{})
+	var frameDone chan struct{}
 	t.Cleanup(func() {
 		release()
-		awaitCompletion(t, openDone, "no-owner folder picker cleanup")
+		waitForBoundaryTestGoroutine(t, openDone, "no-owner folder picker")
+		waitForBoundaryTestGoroutine(t, frameDone, "no-owner picker frame")
+		closeNoOwnerDesktopAndWait(t, desktop)
 	})
 	go func() {
 		desktop.openFolder()
@@ -213,7 +240,7 @@ func TestNoOwnerBlockedPickerReleasesBoundary(t *testing.T) {
 	}()
 	awaitSignal(t, picker.started, "blocked no-owner folder picker")
 
-	frameDone := make(chan struct{})
+	frameDone = make(chan struct{})
 	go func() {
 		tester.Frame()
 		close(frameDone)
@@ -243,5 +270,37 @@ func (p *gatedDirectoryPicker) PickDirectory(ctx context.Context, _ string) (str
 		return "", nil
 	case <-ctx.Done():
 		return "", ctx.Err()
+	}
+}
+
+func waitForBoundaryTestGoroutine(t *testing.T, done <-chan struct{}, description string) {
+	t.Helper()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Errorf("timed out joining %s", description)
+	}
+}
+
+func closeNoOwnerDesktopAndWait(t *testing.T, desktop *Desktop) {
+	t.Helper()
+	closed := make(chan struct{})
+	go func() {
+		desktop.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Errorf("timed out closing no-owner desktop")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := desktop.WaitForShutdown(ctx); err != nil {
+		t.Errorf("no-owner desktop shutdown: %v", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -135,23 +136,48 @@ func TestPreviewBitmapIsReusedAndLetterboxed(t *testing.T) {
 }
 
 func TestApplyPreviewNilImageReleasesCommitLocks(t *testing.T) {
+	const helperEnv = "LOOM_PREVIEW_NIL_IMAGE_LOCK_HELPER"
+	if os.Getenv(helperEnv) == "1" {
+		testApplyPreviewNilImageReleasesCommitLocks(t)
+		return
+	}
+
+	command := exec.Command(os.Args[0], "-test.run=^TestApplyPreviewNilImageReleasesCommitLocks$")
+	command.Env = append(os.Environ(), helperEnv+"=1")
+	command.Stdout = os.Stderr
+	command.Stderr = os.Stderr
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- command.Wait() }()
+	select {
+	case err := <-waited:
+		if err != nil {
+			t.Fatalf("nil-image lock helper failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("terminate hung nil-image lock helper: %v", err)
+		}
+		select {
+		case <-waited:
+		case <-time.After(2 * time.Second):
+			t.Error("nil-image lock helper did not exit after termination")
+		}
+		t.Fatal("nil-image preview commit blocked; terminated the test-owned subprocess")
+	}
+}
+
+func testApplyPreviewNilImageReleasesCommitLocks(t *testing.T) {
 	repoPath, asset, _ := seedCachedPreviewRepository(t, "nil preview image")
 	desktop, _, _ := newPreviewPaneHarness(t, repoPath, nil)
 	desktop.selectedID = asset.ID
 	desktop.preview.setSelection(asset.ID, false, true)()
 	identity, _, _, _ := desktop.preview.current()
 
-	finished := make(chan struct{})
-	go func() {
-		desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewReady)
-		desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewMiss)
-		close(finished)
-	}()
-	select {
-	case <-finished:
-	case <-time.After(5 * time.Second):
-		t.Fatal("nil preview image left a UI commit lock held")
-	}
+	desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewReady)
+	desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewMiss)
 	if desktop.previewStatus.Kind != previewViewMiss {
 		t.Fatalf("second preview application did not commit after nil image: %#v", desktop.previewStatus)
 	}
