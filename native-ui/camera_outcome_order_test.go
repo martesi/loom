@@ -20,6 +20,39 @@ type cameraNoticeObservation struct {
 	afterID    uint64
 }
 
+type cameraNoticeObservations struct {
+	mu       sync.Mutex
+	items    []cameraNoticeObservation
+	wake     chan struct{}
+	overflow bool
+}
+
+func newCameraNoticeObservations() *cameraNoticeObservations {
+	return &cameraNoticeObservations{wake: make(chan struct{}, 1)}
+}
+
+func (o *cameraNoticeObservations) record(observation cameraNoticeObservation) {
+	o.mu.Lock()
+	if len(o.items) == 32 {
+		o.overflow = true
+	} else {
+		o.items = append(o.items, observation)
+	}
+	o.mu.Unlock()
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (o *cameraNoticeObservations) take() ([]cameraNoticeObservation, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	items := o.items
+	o.items = nil
+	return items, o.overflow
+}
+
 func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
@@ -49,7 +82,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 
 	// Wrap only owner notifications, then pass those wrapped callbacks through
 	// Desktop's real coalescing mailbox and the queued UI dispatcher.
-	noticeObservations := make(chan cameraNoticeObservation, 8)
+	noticeObservations := newCameraNoticeObservations()
 	dispatchOwnerNotice := desktop.owner.dispatcher()
 	desktop.owner.setDispatcher(func(notice func()) {
 		dispatchOwnerNotice(func() {
@@ -63,7 +96,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 			afterID := desktop.cameraCommandID
 			desktop.stateMu.Unlock()
 			if beforeSlot.Terminal && (beforeID == 0 || beforeSlot.ID == beforeID) {
-				noticeObservations <- cameraNoticeObservation{beforeSlot, afterSlot, beforeID, afterID}
+				noticeObservations.record(cameraNoticeObservation{beforeSlot, afterSlot, beforeID, afterID})
 			}
 		})
 	})
@@ -157,7 +190,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	}
 }
 
-func awaitCameraNotice(t *testing.T, dispatcher *queuedDispatcher, observations <-chan cameraNoticeObservation, id uint64, status commandStatus, acknowledged bool) {
+func awaitCameraNotice(t *testing.T, dispatcher *queuedDispatcher, observations *cameraNoticeObservations, id uint64, status commandStatus, acknowledged bool) {
 	t.Helper()
 	timer := time.NewTimer(2 * time.Second)
 	defer timer.Stop()
@@ -165,16 +198,22 @@ func awaitCameraNotice(t *testing.T, dispatcher *queuedDispatcher, observations 
 		select {
 		case update := <-dispatcher.updates:
 			update()
-		case observation := <-observations:
-			beforeMatches := observation.beforeSlot.ID == id && observation.beforeSlot.Terminal && observation.beforeSlot.Outcome.Status == status
-			afterMatches := observation.afterSlot.ID == id && observation.afterSlot.Terminal && observation.afterSlot.Outcome.Status == status
-			if beforeMatches && ((!acknowledged && observation.beforeID == 0 && observation.afterID == 0 && afterMatches) ||
-				(acknowledged && observation.beforeID == id && observation.afterID == 0 && observation.afterSlot.ID == 0)) {
-				return
-			}
+		case <-observations.wake:
 		case <-timer.C:
 			t.Fatalf("timed out waiting for camera owner notice: id=%d status=%s acknowledged=%t", id, status, acknowledged)
 			return
+		}
+		items, overflow := observations.take()
+		if overflow {
+			t.Fatal("camera owner notice observation buffer overflowed")
+		}
+		for _, observation := range items {
+			beforeMatches := observation.beforeSlot.ID == id && observation.beforeSlot.Terminal && observation.beforeSlot.Outcome.Status == status
+			afterMatches := observation.afterSlot.ID == id && observation.afterSlot.Terminal && observation.afterSlot.Outcome.Status == status
+			if beforeMatches && ((!acknowledged && observation.beforeID == 0 && observation.afterID == 0 && afterMatches) ||
+				(acknowledged && observation.beforeID == id && observation.afterID == id && observation.afterSlot.ID == 0)) {
+				return
+			}
 		}
 	}
 }
