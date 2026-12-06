@@ -87,11 +87,13 @@ func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
 	}
 	reopenedView := service.Viewport{X: -11, Y: 76, Zoom: 1.1}
 	thirdCommand := save(reopenedView)
-	if firstCommand.session == thirdCommand.session || firstCommand.targetPath != thirdCommand.targetPath || secondCommand.session == thirdCommand.session || secondCommand.targetPath != secondPath {
-		t.Fatalf("camera command identities lost repository session binding: A1=%#v B=%#v A2=%#v; A1/A2 %s; B %s",
+	if firstCommand.session == thirdCommand.session || secondCommand.session == thirdCommand.session ||
+		firstCommand.targetPath != firstPath || secondCommand.targetPath != secondPath || thirdCommand.targetPath != firstPath {
+		t.Fatalf("camera command identities lost repository session binding: A1=%#v B=%#v A2=%#v; A1 %s; B %s; A2 %s",
 			firstCommand, secondCommand, thirdCommand,
-			cameraTestPathDetails(firstCommand.targetPath, thirdCommand.targetPath),
-			cameraTestPathDetails(secondPath, secondCommand.targetPath))
+			cameraTestPathDetails(firstPath, firstCommand.targetPath),
+			cameraTestPathDetails(secondPath, secondCommand.targetPath),
+			cameraTestPathDetails(firstPath, thirdCommand.targetPath))
 	}
 	if desktop.workspace == nil || desktop.workspace.Viewport != reopenedView || !desktop.workspace.ViewportSaved {
 		t.Fatalf("A→B→A reopened wrong camera state: %#v", desktop.workspace)

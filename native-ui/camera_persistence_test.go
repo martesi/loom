@@ -16,6 +16,13 @@ import (
 	"loom/internal/service"
 )
 
+type cameraNoticeObservation struct {
+	beforeSlot currentCommandOutcome
+	afterSlot  currentCommandOutcome
+	beforeID   uint64
+	afterID    uint64
+}
+
 func TestCloseWaitsForHeldCameraFailureWithoutPublishingStaleStatus(t *testing.T) {
 	isolateConfigDir(t)
 	repositoryPath := filepath.Join(t.TempDir(), "not a repository directory")
@@ -252,16 +259,20 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	}
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
-	reconciledCameraOutcomes := make(chan currentCommandOutcome, 16)
+	noticeObservations := make(chan cameraNoticeObservation, 16)
 	dispatcher.wrapUpdate = func(update func()) func() {
-		slot := desktop.owner.CurrentCameraOutcome()
 		return func() {
+			beforeSlot := desktop.owner.CurrentCameraOutcome()
+			desktop.stateMu.Lock()
+			beforeID := desktop.cameraCommandID
+			desktop.stateMu.Unlock()
 			update()
-			if slot.Terminal {
-				select {
-				case reconciledCameraOutcomes <- slot:
-				default:
-				}
+			afterSlot := desktop.owner.CurrentCameraOutcome()
+			desktop.stateMu.Lock()
+			afterID := desktop.cameraCommandID
+			desktop.stateMu.Unlock()
+			if beforeSlot.Terminal && (beforeID == 0 || beforeSlot.ID == beforeID) {
+				noticeObservations <- cameraNoticeObservation{beforeSlot, afterSlot, beforeID, afterID}
 			}
 		}
 	}
@@ -313,6 +324,9 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	if !tester.HasText("Camera not saved:") {
 		t.Fatalf("queue rejection was not visible: %q", tester.Texts())
 	}
+	if desktop.workspace == nil || desktop.workspace.Viewport != latest {
+		t.Fatalf("queue-rejected latest camera input was not retained in the mounted view: %#v", desktop.workspace)
+	}
 	releaseOnce.Do(func() { close(release) })
 	awaitCompletion(t, failedCameraDone, "older failed camera")
 	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedCameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
@@ -321,7 +335,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	for index, done := range commandDone {
 		awaitCompletion(t, done, fmt.Sprintf("queue filler %d", index))
 	}
-	for index := 0; index < 32; index++ {
+	for index := 0; index < commandHistoryLimit+32; index++ {
 		id, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("overflow-%d", index)})
 		if !accepted {
 			t.Fatalf("overflow command %d was rejected", index)
@@ -331,13 +345,16 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedCameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
 		t.Fatalf("current camera slot was pruned by later commands: %#v", slot)
 	}
-	awaitCameraOutcomeReconciliation(t, dispatcher, reconciledCameraOutcomes, failedCameraID, commandFailed)
+	awaitCameraNotice(t, dispatcher, noticeObservations, failedCameraID, commandFailed, false)
 	tester.Frame()
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
 		t.Fatalf("older failure overwrote newer queue rejection: %q", desktop.cameraStatus)
 	}
 	if !tester.HasText("Camera not saved: save queue is unavailable.") {
 		t.Fatalf("older failure hid the newer queue rejection from the rendered Canvas: %q", tester.Texts())
+	}
+	if desktop.workspace == nil || desktop.workspace.Viewport != latest {
+		t.Fatalf("owner notice changed the latest rejected input view: %#v", desktop.workspace)
 	}
 	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != previous {
 		t.Fatalf("failed and rejected camera inputs changed SQLite: %#v, %v", got, err)
@@ -348,7 +365,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	recoveredID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, recoveredID)
-	awaitCameraOutcomeReconciliation(t, dispatcher, reconciledCameraOutcomes, recoveredID, commandSucceeded)
+	awaitCameraNotice(t, dispatcher, noticeObservations, recoveredID, commandSucceeded, true)
 	tester.Frame()
 	got, err := serviceAPI.GetViewport(repositoryPath)
 	if err != nil || got == nil || *got != latest || desktop.workspace.Viewport != latest || desktop.cameraStatus != "Camera saved." {
@@ -356,7 +373,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	}
 }
 
-func awaitCameraOutcomeReconciliation(t *testing.T, dispatcher *queuedDispatcher, reconciled <-chan currentCommandOutcome, id uint64, status commandStatus) {
+func awaitCameraNotice(t *testing.T, dispatcher *queuedDispatcher, observations <-chan cameraNoticeObservation, id uint64, status commandStatus, acknowledged bool) {
 	t.Helper()
 	timer := time.NewTimer(2 * time.Second)
 	defer timer.Stop()
@@ -364,19 +381,15 @@ func awaitCameraOutcomeReconciliation(t *testing.T, dispatcher *queuedDispatcher
 		select {
 		case update := <-dispatcher.updates:
 			update()
-			checking := true
-			for checking {
-				select {
-				case slot := <-reconciled:
-					if slot.ID == id && slot.Terminal && slot.Outcome.Status == status {
-						return
-					}
-				default:
-					checking = false
-				}
+		case observation := <-observations:
+			beforeMatches := observation.beforeSlot.ID == id && observation.beforeSlot.Terminal && observation.beforeSlot.Outcome.Status == status
+			afterMatches := observation.afterSlot.ID == id && observation.afterSlot.Terminal && observation.afterSlot.Outcome.Status == status
+			if beforeMatches && ((!acknowledged && observation.beforeID == 0 && observation.afterID == 0 && afterMatches) ||
+				(acknowledged && observation.beforeID == id && observation.afterID == 0 && observation.afterSlot.ID == 0)) {
+				return
 			}
 		case <-timer.C:
-			t.Fatalf("timed out waiting for camera outcome reconciliation: id=%d status=%s", id, status)
+			t.Fatalf("timed out waiting for camera owner notice: id=%d status=%s acknowledged=%t", id, status, acknowledged)
 			return
 		}
 	}
