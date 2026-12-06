@@ -117,8 +117,23 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 		t.Fatalf("missing filter did not clear excluded selection normally: filter=%v selected=%d preview=%+v pixel=%v",
 			desktop.availabilityFilter, desktop.selectedID, desktop.previewStatus, desktop.previewPixels.RGBAAt(0, 0))
 	}
-	if !tester.HasText("2 shown of 4 active") || !tester.HasText("newest.png · 1") || !tester.HasText("oldest.png · 2") {
-		t.Fatalf("missing-only count/row incorrect: %q", tester.Texts())
+	if !tester.HasText("2 shown of 4 active") {
+		t.Fatalf("missing-only count incorrect: %q", tester.Texts())
+	}
+	for _, missing := range missingRows {
+		label := assetListItemLabel(missing.ID, filepath.Base(missing.FilePath))
+		if _, found := tester.AccessByRole(ui.RoleButton, label); !found {
+			t.Fatalf("missing-only Assets list omitted exact row %q: accessibility=%#v", label, tester.AccessAll())
+		}
+	}
+	for name, image := range images {
+		if image.ID == images["oldest.png"].ID || image.ID == images["newest.png"].ID {
+			continue
+		}
+		label := assetListItemLabel(image.ID, name)
+		if _, found := tester.AccessByRole(ui.RoleButton, label); found {
+			t.Fatalf("missing-only Assets list unexpectedly included non-missing row %q", label)
+		}
 	}
 	assertAssetNamesInOrder(t, tester, "newest.png", "oldest.png")
 	for _, row := range desktop.workspace.Assets {
