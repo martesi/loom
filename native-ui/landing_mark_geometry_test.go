@@ -232,8 +232,8 @@ func makeLandingMarkProbePlan(geometry landingMarkGeometry, size int) (landingMa
 			image.Pt(0, centerY), image.Pt(size-1, centerY),
 		},
 		surfacePoints: []image.Point{
-			image.Pt(-2, -2), image.Pt(centerX, -2), image.Pt(-2, centerY),
-			image.Pt(size+1, centerY), image.Pt(centerX, size+1),
+			image.Pt(-2, -2), image.Pt(-3, -2), image.Pt(-2, -3),
+			image.Pt(-3, -3), image.Pt(-1, -2), image.Pt(-2, -1),
 		},
 		featureOnlyRings: size == 26,
 	}
