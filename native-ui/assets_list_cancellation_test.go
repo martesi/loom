@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"image/color"
 	"os"
@@ -19,21 +20,39 @@ import (
 )
 
 type assetListStatGate struct {
-	entered     chan context.Context
+	entered     chan assetListStatResult
 	release     chan struct{}
 	releaseOnce sync.Once
-	firstCall   sync.Once
+	mu          sync.Mutex
+	calls       int
+}
+
+type assetListStatResult struct {
+	ctx  context.Context
+	path string
+	info os.FileInfo
+	err  error
 }
 
 func newAssetListStatGate() *assetListStatGate {
-	return &assetListStatGate{entered: make(chan context.Context, 1), release: make(chan struct{})}
+	return &assetListStatGate{entered: make(chan assetListStatResult, 1), release: make(chan struct{})}
 }
 
-func (g *assetListStatGate) beforeStat(ctx context.Context, _ string) {
-	g.firstCall.Do(func() {
-		g.entered <- ctx
+func (g *assetListStatGate) afterStat(ctx context.Context, path string, info os.FileInfo, err error) {
+	g.mu.Lock()
+	g.calls++
+	call := g.calls
+	g.mu.Unlock()
+	if call == 2 {
+		g.entered <- assetListStatResult{ctx: ctx, path: path, info: info, err: err}
 		<-g.release
-	})
+	}
+}
+
+func (g *assetListStatGate) statCalls() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.calls
 }
 
 func (g *assetListStatGate) open() {
@@ -43,7 +62,7 @@ func (g *assetListStatGate) open() {
 func TestNativeAssetsListSupersessionCancelsOnlyObsoleteLoad(t *testing.T) {
 	isolateConfigDir(t)
 	baseline := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "baseline"))
-	targetPath := disposableAssetRepository(t, "superseded target")
+	targetPath, expiredPath := disposableCancellationRepository(t, "superseded target")
 	latestPath := disposableAssetRepository(t, "latest target")
 	desktop, dispatcher, tester := newAssetCancellationDesktop(t, baseline)
 	baseWorkspace := desktop.workspace
@@ -67,8 +86,10 @@ func TestNativeAssetsListSupersessionCancelsOnlyObsoleteLoad(t *testing.T) {
 
 	desktop.openRepository(targetPath)
 	obsoleteID := activeNavigationID(t, desktop)
-	loadContext := awaitAssetListGate(t, gate)
-	assertLoadSideEffects(t, targetPath)
+	gatedStat := awaitAssetListGate(t, gate)
+	loadContext := gatedStat.ctx
+	gateSnapshot := snapshotRepositoryState(t, targetPath)
+	assertLoadSideEffects(t, targetPath, expiredPath, gateSnapshot)
 	if loadContext.Err() != nil {
 		t.Fatalf("new Assets-list context was already canceled: %v", loadContext.Err())
 	}
@@ -84,7 +105,7 @@ func TestNativeAssetsListSupersessionCancelsOnlyObsoleteLoad(t *testing.T) {
 	}
 	select {
 	case <-desktop.owner.completion(obsoleteID):
-		t.Fatal("obsolete navigation completed while the real pre-stat gate was held")
+		t.Fatal("obsolete navigation completed while the second real-stat return was held")
 	default:
 	}
 	select {
@@ -106,6 +127,12 @@ func TestNativeAssetsListSupersessionCancelsOnlyObsoleteLoad(t *testing.T) {
 	awaitSignal(t, latestStarted, "replacement workspace load")
 	awaitDesktopLoad(t, desktop, dispatcher)
 	awaitCommand(t, desktop.owner, obsoleteID)
+	if got := gate.statCalls(); got != 2 {
+		t.Fatalf("obsolete Assets list made %d real stat calls, want two and no later row", got)
+	}
+	afterSupersession := snapshotRepositoryState(t, targetPath)
+	assertRepositoryDatabaseUnchanged(t, gateSnapshot, afterSupersession)
+	assertRecentOpenApplied(t, gateSnapshot.config, afterSupersession.config, latestPath)
 	obsolete, ok := desktop.owner.Outcome(obsoleteID)
 	if !ok || obsolete.Status != commandCanceled || !errors.Is(obsolete.Err, context.Canceled) {
 		t.Fatalf("obsolete navigation outcome = %#v found=%v, want expected cancellation", obsolete, ok)
@@ -119,102 +146,184 @@ func TestNativeAssetsListSupersessionCancelsOnlyObsoleteLoad(t *testing.T) {
 	}
 }
 
-func TestNativeAssetsListCloseCancellationKeepsLedgerAndAllowsReopen(t *testing.T) {
-	queryErr := errors.New("asset query failed")
-	for _, test := range []struct {
-		name    string
-		wantErr error
-	}{
-		{name: "expected cancellation"},
-		{name: "real error racing cancellation", wantErr: queryErr},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			isolateConfigDir(t)
-			baseline := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "baseline"))
-			targetPath := disposableAssetRepository(t, "close target")
-			desktop, _, tester := newAssetCancellationDesktop(t, baseline)
-			baseWorkspace := desktop.workspace
-			desktop.selectedID = baseWorkspace.Assets[0].ID
-			desktop.page = canvasPage
-			desktop.pairingFilter = pairingPaired
-			tester.Frame()
+func TestNativeAssetsListCloseCancellationKeepsStateAndAllowsReopen(t *testing.T) {
+	isolateConfigDir(t)
+	baseline := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "baseline"))
+	targetPath, expiredPath := disposableCancellationRepository(t, "close target")
+	desktop, _, tester := newAssetCancellationDesktop(t, baseline)
+	baseWorkspace := desktop.workspace
+	desktop.selectedID = baseWorkspace.Assets[0].ID
+	desktop.page = canvasPage
+	desktop.pairingFilter = pairingPaired
+	tester.Frame()
 
-			gate := newAssetListStatGate()
-			desktop.workspaceLoader = func(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
-				workspace, err := gatedWorkspaceLoad(ctx, repository, targetPath, gate)
-				// Preserve an independent operation failure beside cancellation for the owner ledger.
-				if test.wantErr != nil && errors.Is(err, context.Canceled) {
-					return nil, errors.Join(err, test.wantErr)
-				}
-				return workspace, err
-			}
-			t.Cleanup(func() {
-				gate.open()
-				closeDesktopAndWait(t, desktop)
-			})
-
-			desktop.openRepository(targetPath)
-			navigationID := activeNavigationID(t, desktop)
-			loadContext := awaitAssetListGate(t, gate)
-			assertLoadSideEffects(t, targetPath)
-
-			desktop.Close()
-			awaitSignal(t, loadContext.Done(), "closing Assets-list context cancellation")
-			if !errors.Is(loadContext.Err(), context.Canceled) {
-				t.Fatalf("closing list context error = %v", loadContext.Err())
-			}
-			select {
-			case <-desktop.owner.completion(navigationID):
-				t.Fatal("closing navigation completed while the real pre-stat gate was held")
-			default:
-			}
-			short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-			waitErr := desktop.WaitForShutdown(short)
-			cancel()
-			if !errors.Is(waitErr, context.DeadlineExceeded) || !strings.Contains(waitErr.Error(), "may still be running") {
-				t.Fatalf("shutdown while the stat gate was held = %v, want incomplete-work timeout", waitErr)
-			}
-
-			gate.open()
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			shutdownErr := desktop.WaitForShutdown(ctx)
-			cancel()
-			outcome, ok := desktop.owner.Outcome(navigationID)
-			count, sample := desktop.owner.shutdownFailureSummary()
-			if !ok {
-				t.Fatal("closed navigation outcome was not retained")
-			}
-			if test.wantErr == nil {
-				if shutdownErr != nil || outcome.Status != commandCanceled || !errors.Is(outcome.Err, context.Canceled) || count != 0 {
-					t.Fatalf("expected cancellation outcome=%#v shutdown=%v failureCount=%d", outcome, shutdownErr, count)
-				}
-			} else if !errors.Is(shutdownErr, test.wantErr) || outcome.Status != commandFailed ||
-				!errors.Is(outcome.Err, test.wantErr) || !errors.Is(outcome.Err, context.Canceled) || count != 1 || !errors.Is(sample.Err, test.wantErr) {
-				t.Fatalf("racing error was suppressed: outcome=%#v shutdown=%v failureCount=%d sample=%#v", outcome, shutdownErr, count, sample)
-			}
-			if desktop.workspace != baseWorkspace || desktop.selectedID != baseWorkspace.Assets[0].ID ||
-				desktop.page != canvasPage || desktop.pairingFilter != pairingAll || desktop.errorText != "" {
-				t.Fatalf("close changed retained workspace state or leaked an error: workspaceSame=%v selection=%d page=%d pairing=%d error=%q",
-					desktop.workspace == baseWorkspace, desktop.selectedID, desktop.page, desktop.pairingFilter, desktop.errorText)
-			}
-			tester.Frame()
-			if tester.HasText("Could not load assets.") || tester.HasText("asset query failed") {
-				t.Fatalf("closed navigation changed visible baseline: %q", tester.Texts())
-			}
-			closeDesktopAndWait(t, desktop)
-
-			reopened := NewDesktop(nil)
-			reopenedDispatcher := newQueuedDispatcher()
-			reopened.attachDispatcher(reopenedDispatcher)
-			t.Cleanup(func() { closeDesktopAndWait(t, reopened) })
-			reopened.openRepository(targetPath)
-			awaitDesktopLoad(t, reopened, reopenedDispatcher)
-			if reopened.workspace == nil || reopened.workspace.Repository.Path != targetPath || len(reopened.workspace.Assets) != 1 ||
-				reopened.workspace.Assets[0].Width != 32 || reopened.workspace.Assets[0].Height != 24 {
-				t.Fatalf("reopened repository after %s = %#v", test.name, reopened.workspace)
-			}
-		})
+	gate := newAssetListStatGate()
+	desktop.workspaceLoader = func(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
+		return gatedWorkspaceLoad(ctx, repository, targetPath, gate)
 	}
+	t.Cleanup(func() {
+		gate.open()
+		closeDesktopAndWait(t, desktop)
+	})
+
+	desktop.openRepository(targetPath)
+	navigationID := activeNavigationID(t, desktop)
+	gatedStat := awaitAssetListGate(t, gate)
+	loadContext := gatedStat.ctx
+	gateSnapshot := snapshotRepositoryState(t, targetPath)
+	assertLoadSideEffects(t, targetPath, expiredPath, gateSnapshot)
+
+	desktop.Close()
+	awaitSignal(t, loadContext.Done(), "closing Assets-list context cancellation")
+	if !errors.Is(loadContext.Err(), context.Canceled) {
+		t.Fatalf("closing list context error = %v", loadContext.Err())
+	}
+	select {
+	case <-desktop.owner.completion(navigationID):
+		t.Fatal("closing navigation completed while the real second-stat return was held")
+	default:
+	}
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	waitErr := desktop.WaitForShutdown(short)
+	cancel()
+	if !errors.Is(waitErr, context.DeadlineExceeded) || !strings.Contains(waitErr.Error(), "may still be running") {
+		t.Fatalf("shutdown while the stat return was held = %v, want incomplete-work timeout", waitErr)
+	}
+
+	gate.open()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	shutdownErr := desktop.WaitForShutdown(ctx)
+	cancel()
+	outcome, ok := desktop.owner.Outcome(navigationID)
+	count, _ := desktop.owner.shutdownFailureSummary()
+	if !ok || shutdownErr != nil || outcome.Status != commandCanceled || !errors.Is(outcome.Err, context.Canceled) || count != 0 {
+		t.Fatalf("expected close cancellation outcome=%#v found=%v shutdown=%v failureCount=%d", outcome, ok, shutdownErr, count)
+	}
+	if gate.statCalls() != 2 {
+		t.Fatalf("canceled Assets list made %d real stat calls, want two and no later row", gate.statCalls())
+	}
+	if desktop.workspace != baseWorkspace || desktop.selectedID != baseWorkspace.Assets[0].ID ||
+		desktop.page != canvasPage || desktop.pairingFilter != pairingAll || desktop.errorText != "" {
+		t.Fatalf("close changed retained workspace state or leaked an error: workspaceSame=%v selection=%d page=%d pairing=%d error=%q",
+			desktop.workspace == baseWorkspace, desktop.selectedID, desktop.page, desktop.pairingFilter, desktop.errorText)
+	}
+	tester.Frame()
+	if tester.HasText("Could not load assets.") || tester.HasText("context canceled") {
+		t.Fatalf("closed navigation changed visible baseline: %q", tester.Texts())
+	}
+	assertRepositoryStateUnchanged(t, targetPath, gateSnapshot)
+	closeDesktopAndWait(t, desktop)
+
+	reopened := NewDesktop(nil)
+	reopenedDispatcher := newQueuedDispatcher()
+	reopened.attachDispatcher(reopenedDispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, reopened) })
+	reopened.openRepository(targetPath)
+	awaitDesktopLoad(t, reopened, reopenedDispatcher)
+	if reopened.workspace == nil || reopened.workspace.Repository.Path != targetPath || len(reopened.workspace.Assets) != 2 {
+		t.Fatalf("reopened repository workspace = %#v", reopened.workspace)
+	}
+	for _, asset := range reopened.workspace.Assets {
+		if asset.Width != 32 || asset.Height != 24 {
+			t.Errorf("reopened asset %q dimensions = %d×%d, want 32×24", asset.FileName, asset.Width, asset.Height)
+		}
+	}
+	afterReopen := snapshotRepositoryState(t, targetPath)
+	assertRepositoryDatabaseUnchanged(t, gateSnapshot, afterReopen)
+	assertRecentOpenApplied(t, gateSnapshot.config, afterReopen.config, targetPath)
+}
+
+func TestNativeAssetsListRealViewportFailureRacingCloseReachesLedger(t *testing.T) {
+	isolateConfigDir(t)
+	baseline := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "baseline"))
+	targetPath, expiredPath := disposableCancellationRepository(t, "viewport error target")
+	repo, err := store.Bootstrap(targetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetSetting("canvas_viewport", "{"); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// The malformed persisted viewport makes the real GetViewport stage return
+	// a JSON syntax error after LoadCanvas and the Assets list have completed.
+	desktop, _, _ := newAssetCancellationDesktop(t, baseline)
+	loadFailed := make(chan struct {
+		ctx context.Context
+		err error
+	}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	openGate := func() { releaseOnce.Do(func() { close(release) }) }
+	desktop.workspaceLoader = func(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
+		workspace, err := LoadWorkspaceContext(ctx, repository)
+		if err != nil {
+			loadFailed <- struct {
+				ctx context.Context
+				err error
+			}{ctx: ctx, err: err}
+			<-release
+		}
+		return workspace, err
+	}
+	t.Cleanup(func() {
+		openGate()
+		closeDesktopAndWait(t, desktop)
+	})
+
+	desktop.openRepository(targetPath)
+	navigationID := activeNavigationID(t, desktop)
+	var failedLoad struct {
+		ctx context.Context
+		err error
+	}
+	select {
+	case failedLoad = <-loadFailed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("real LoadWorkspace viewport operation did not fail")
+	}
+	if failedLoad.err == nil || failedLoad.ctx.Err() != nil || !strings.Contains(failedLoad.err.Error(), "load canvas camera") {
+		t.Fatalf("genuine viewport failure before cancellation = %v, context error=%v", failedLoad.err, failedLoad.ctx.Err())
+	}
+	var syntaxErr *json.SyntaxError
+	if !errors.As(failedLoad.err, &syntaxErr) {
+		t.Fatalf("viewport failure cause = %T (%v), want a real JSON syntax error", failedLoad.err, failedLoad.err)
+	}
+	gateSnapshot := snapshotRepositoryState(t, targetPath)
+	assertLoadSideEffects(t, targetPath, expiredPath, gateSnapshot)
+
+	desktop.Close()
+	awaitSignal(t, failedLoad.ctx.Done(), "closing viewport-failed navigation context")
+	select {
+	case <-desktop.owner.completion(navigationID):
+		t.Fatal("failed navigation completed while its real operation error was held")
+	default:
+	}
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	waitErr := desktop.WaitForShutdown(short)
+	cancel()
+	if !errors.Is(waitErr, context.DeadlineExceeded) {
+		t.Fatalf("shutdown while the real viewport error was held = %v, want incomplete-work timeout", waitErr)
+	}
+
+	openGate()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	shutdownErr := desktop.WaitForShutdown(ctx)
+	cancel()
+	outcome, ok := desktop.owner.Outcome(navigationID)
+	count, sample := desktop.owner.shutdownFailureSummary()
+	if !ok || outcome.Status != commandFailed || outcome.Err != failedLoad.err ||
+		!errors.Is(shutdownErr, failedLoad.err) || count != 1 || sample.Err != failedLoad.err {
+		t.Fatalf("real viewport error did not reach owner/shutdown intact: outcome=%#v found=%v shutdown=%v count=%d sample=%#v want=%v",
+			outcome, ok, shutdownErr, count, sample, failedLoad.err)
+	}
+	if errors.Is(outcome.Err, context.Canceled) {
+		t.Fatalf("real viewport failure was misclassified as cancellation: %v", outcome.Err)
+	}
+	assertRepositoryStateUnchanged(t, targetPath, gateSnapshot)
 }
 
 func newAssetCancellationDesktop(t *testing.T, baseline repoapp.Repository) (*Desktop, *queuedDispatcher, *ui.Tester) {
@@ -243,12 +352,38 @@ func disposableAssetRepository(t *testing.T, name string) string {
 	return path
 }
 
+func disposableCancellationRepository(t *testing.T, name string) (string, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"first.png", "second.png"} {
+		writePNG(t, filepath.Join(path, name), color.RGBA{R: 90, G: 140, B: 200, A: 255})
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiredPath := filepath.Join(path, ".loom", "trash", "expired.png")
+	writePNG(t, expiredPath, color.RGBA{R: 200, G: 100, B: 70, A: 255})
+	if _, err := repo.DB.Exec(`INSERT INTO images(file_path, trashed, trashed_at) VALUES (?, 1, ?)`,
+		expiredPath, time.Now().Add(-31*24*time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path, expiredPath
+}
+
 func gatedWorkspaceLoad(ctx context.Context, repository repoapp.Repository, targetPath string, gate *assetListStatGate) (*WorkspaceData, error) {
 	if repository.Path != targetPath {
 		return LoadWorkspaceContext(ctx, repository)
 	}
 	return loadWorkspaceContext(ctx, repository, func(ctx context.Context, path string, query service.LibraryQuery) ([]service.LibraryRow, error) {
-		return service.ListImagesContextWithBeforeStat(ctx, path, query, gate.beforeStat)
+		return service.ListImagesContextWithAfterStat(ctx, path, query, gate.afterStat)
 	})
 }
 
@@ -262,36 +397,16 @@ func activeNavigationID(t *testing.T, desktop *Desktop) uint64 {
 	return desktop.activeID
 }
 
-func awaitAssetListGate(t *testing.T, gate *assetListStatGate) context.Context {
+func awaitAssetListGate(t *testing.T, gate *assetListStatGate) assetListStatResult {
 	t.Helper()
 	select {
-	case ctx := <-gate.entered:
-		return ctx
-	case <-time.After(2 * time.Second):
-		t.Fatal("real SQLite Assets list did not reach the pre-stat gate")
-		return nil
-	}
-}
-
-func assertLoadSideEffects(t *testing.T, path string) {
-	t.Helper()
-	repo, err := store.Bootstrap(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	images, err := repo.ListImages()
-	closeErr := repo.Close()
-	if err != nil || closeErr != nil || len(images) != 1 || images[0].Width != 32 || images[0].Height != 24 {
-		t.Fatalf("LoadCanvas registration/dimension side effects = %#v, query error=%v close error=%v", images, err, closeErr)
-	}
-	recent, err := repoapp.New(nil).ListRecent()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range recent {
-		if item.Path == path {
-			return
+	case result := <-gate.entered:
+		if result.info == nil || result.err != nil {
+			t.Fatalf("gated real os.Stat result for %q = info %v err %v", result.path, result.info, result.err)
 		}
+		return result
+	case <-time.After(2 * time.Second):
+		t.Fatal("real SQLite Assets list did not reach the second real-stat return gate")
+		return assetListStatResult{}
 	}
-	t.Fatalf("repository open did not preserve its recent-list side effect: %q not in %#v", path, recent)
 }

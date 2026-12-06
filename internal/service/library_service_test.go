@@ -196,11 +196,17 @@ func TestLibraryListImagesContextPreservesRowsAndOrdering(t *testing.T) {
 	}
 }
 
-func TestLibraryListImagesContextReturnsNoPartialRowsAfterCancellationAtStatGate(t *testing.T) {
+func TestLibraryListImagesContextReturnsNoPartialRowsAfterGatedRealStat(t *testing.T) {
 	path, _, _ := graphFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	entered := make(chan struct{})
+	type statResult struct {
+		ctx  context.Context
+		path string
+		info os.FileInfo
+		err  error
+	}
+	entered := make(chan statResult, 1)
 	release := make(chan struct{})
 	called := 0
 	result := make(chan struct {
@@ -208,10 +214,10 @@ func TestLibraryListImagesContextReturnsNoPartialRowsAfterCancellationAtStatGate
 		err  error
 	}, 1)
 	go func() {
-		rows, err := ListImagesContextWithBeforeStat(ctx, path, LibraryQuery{Status: "active"}, func(context.Context, string) {
+		rows, err := ListImagesContextWithAfterStat(ctx, path, LibraryQuery{Status: "active"}, func(ctx context.Context, path string, info os.FileInfo, statErr error) {
 			called++
-			if called == 1 {
-				close(entered)
+			if called == 2 {
+				entered <- statResult{ctx: ctx, path: path, info: info, err: statErr}
 				<-release
 			}
 		})
@@ -220,28 +226,32 @@ func TestLibraryListImagesContextReturnsNoPartialRowsAfterCancellationAtStatGate
 			err  error
 		}{rows: rows, err: err}
 	}()
+	var gatedStat statResult
 	select {
-	case <-entered:
+	case gatedStat = <-entered:
 	case <-time.After(2 * time.Second):
-		t.Fatal("Assets list did not reach the pre-stat gate")
+		t.Fatal("Assets list did not reach the second real stat gate")
+	}
+	if gatedStat.ctx != ctx || gatedStat.info == nil || gatedStat.err != nil {
+		t.Fatalf("second real stat result = path %q info %v err %v, context match=%v", gatedStat.path, gatedStat.info, gatedStat.err, gatedStat.ctx == ctx)
 	}
 	cancel()
 	select {
 	case got := <-result:
-		t.Fatalf("list returned while its synchronous pre-stat gate was held: rows=%v err=%v", libraryRowIDs(got.rows), got.err)
+		t.Fatalf("list returned while its synchronous post-stat gate was held: rows=%v err=%v", libraryRowIDs(got.rows), got.err)
 	default:
 	}
 	close(release)
 	select {
 	case got := <-result:
 		if !errors.Is(got.err, context.Canceled) || got.rows != nil {
-			t.Fatalf("canceled list = rows %v, err %v; want no partial rows and context.Canceled", libraryRowIDs(got.rows), got.err)
+			t.Fatalf("canceled list = rows %v, err %v; want nil partial results and context.Canceled", libraryRowIDs(got.rows), got.err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("canceled Assets list did not finish after the stat gate opened")
+		t.Fatal("canceled Assets list did not finish after the stat return was released")
 	}
-	if called != 1 {
-		t.Fatalf("pre-stat gate called %d times after cancellation, want one", called)
+	if called != 2 {
+		t.Fatalf("real stat called %d times after cancellation, want two and no later row", called)
 	}
 }
 

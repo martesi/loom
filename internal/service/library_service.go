@@ -47,22 +47,22 @@ func ListImagesContext(ctx context.Context, repoPath string, query LibraryQuery)
 	return listImagesContext(ctx, repoPath, query, nil)
 }
 
-// ListImagesContextWithBeforeStat is a per-call test seam. The hook runs just
-// before the real os.Stat call; cancellation is checked again before os.Stat.
-func ListImagesContextWithBeforeStat(
+// ListImagesContextWithAfterStat is a per-call test seam. It observes the
+// result of the real os.Stat call before cancellation is checked again.
+func ListImagesContextWithAfterStat(
 	ctx context.Context,
 	repoPath string,
 	query LibraryQuery,
-	beforeStat func(context.Context, string),
+	afterStat func(context.Context, string, os.FileInfo, error),
 ) ([]LibraryRow, error) {
-	return listImagesContext(ctx, repoPath, query, beforeStat)
+	return listImagesContext(ctx, repoPath, query, afterStat)
 }
 
 func listImagesContext(
 	ctx context.Context,
 	repoPath string,
 	query LibraryQuery,
-	beforeStat func(context.Context, string),
+	afterStat func(context.Context, string, os.FileInfo, error),
 ) ([]LibraryRow, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -121,13 +121,13 @@ func listImagesContext(
 			tagNames = append(tagNames, t.Name)
 		}
 
-		if beforeStat != nil {
-			beforeStat(ctx, img.FilePath)
-		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		_, statErr := os.Stat(img.FilePath)
+		info, statErr := os.Stat(img.FilePath)
+		if afterStat != nil {
+			afterStat(ctx, img.FilePath, info, statErr)
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
