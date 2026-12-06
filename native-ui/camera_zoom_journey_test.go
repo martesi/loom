@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,13 +46,19 @@ type zoomJourneyCanvas struct {
 
 type signaledShutdownContext struct {
 	context.Context
-	waiting chan struct{}
-	once    sync.Once
+	waiting   chan struct{}
+	mu        sync.Mutex
+	doneCalls int
 }
 
-// Done signals that WaitForShutdown has reached a context-aware wait.
+// Done signals when WaitForShutdown reaches its command-owner wait.
 func (c *signaledShutdownContext) Done() <-chan struct{} {
-	c.once.Do(func() { close(c.waiting) })
+	c.mu.Lock()
+	c.doneCalls++
+	if c.doneCalls == 3 {
+		close(c.waiting)
+	}
+	c.mu.Unlock()
 	return c.Context.Done()
 }
 
@@ -117,12 +124,12 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 		t.Fatalf("repeated zoom-in at the upper clamp changed the full viewport: got=%#v want=%#v", want, upperClamp)
 	}
 
-	positiveOutOfRange := service.Viewport{X: upper.X, Y: upper.Y, Zoom: 4.8}
+	positiveOutOfRange := service.Viewport{X: upper.X, Y: upper.Y, Zoom: 6}
 	desktop.changeCamera(positiveOutOfRange)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, serviceAPI, positiveOutOfRange)
 	canvas.assert(t, desktop, tester, placedID, 40, 35, positiveOutOfRange)
 	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
-	if want.Zoom != 4 || want.X != positiveOutOfRange.X || want.Y != positiveOutOfRange.Y {
+	if want.Zoom != 4 || want.X == 0 || want.Y == 0 || want.X != positiveOutOfRange.X || want.Y != positiveOutOfRange.Y {
 		t.Fatalf("zoom-out from saved positive out-of-range viewport did not clamp to 4: %#v", want)
 	}
 	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
@@ -204,22 +211,43 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	}
 
 	desktop.Close()
+	desktop.stateMu.Lock()
+	shutdownReady := desktop.shutdownReady
+	noOwnerWorkDone := desktop.noOwnerWorkDone
+	desktop.stateMu.Unlock()
+	if shutdownReady == nil || noOwnerWorkDone == nil {
+		t.Fatalf("Close did not publish shutdown readiness channels: ready=%v no-owner=%v", shutdownReady != nil, noOwnerWorkDone != nil)
+	}
+	awaitSignal(t, shutdownReady, "desktop shutdown readiness")
+	awaitSignal(t, noOwnerWorkDone, "desktop non-owner work drain")
+	desktop.stateMu.Lock()
+	shutdownDone := desktop.shutdownDone
+	desktop.stateMu.Unlock()
+	if shutdownDone == nil {
+		t.Fatal("Close did not publish the command-owner shutdown channel")
+	}
+	select {
+	case <-shutdownDone:
+		t.Fatal("command owner drained while the real camera save remained held")
+	default:
+	}
+
 	shutdown := make(chan error, 1)
 	shutdownWaiting := make(chan struct{})
-	shutdownDeadline, cancelShutdownDeadline := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancelShutdownDeadline()
-	waitCtx := &signaledShutdownContext{Context: shutdownDeadline, waiting: shutdownWaiting}
+	shutdownContext, cancelShutdown := context.WithCancel(context.Background())
+	t.Cleanup(cancelShutdown)
+	waitCtx := &signaledShutdownContext{Context: shutdownContext, waiting: shutdownWaiting}
 	go func() { shutdown <- desktop.WaitForShutdown(waitCtx) }()
-	awaitSignal(t, shutdownWaiting, "WaitForShutdown to enter its bounded wait while the camera save is held")
+	awaitSignal(t, shutdownWaiting, "WaitForShutdown to enter its command-owner wait")
+	cancelShutdown()
 	select {
 	case err := <-shutdown:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("bounded shutdown wait while camera save was held = %v, want deadline exceeded", err)
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "accepted native repository work may still be running") {
+			t.Fatalf("shutdown wait at the held command-owner stage = %v, want canceled owner-wait diagnostic", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("WaitForShutdown did not observe its deadline while the camera save was held")
+		t.Fatal("WaitForShutdown did not observe cancellation while the camera save was held")
 	}
-	cancelShutdownDeadline()
 	releaseCloseSave()
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancelDrain()
