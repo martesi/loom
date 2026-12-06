@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -70,65 +69,126 @@ func seedPromptLibraryRepository(t *testing.T, name string, seeds []promptLibrar
 	return path, imageIndex
 }
 
-func snapshotPromptLibraryMutationRows(t *testing.T, path string) map[string][]string {
+func seedPromptLibraryBrowseAssociations(t *testing.T, path string) {
 	t.Helper()
 	repository, err := store.Bootstrap(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer repository.Close()
+	defer func() {
+		if err := repository.Close(); err != nil {
+			t.Errorf("close prompt-library fixture repository: %v", err)
+		}
+	}()
 
-	snapshots := make(map[string][]string)
-	for _, table := range []string{
-		"images", "relationships", "image_tags", "groups", "tags", "boards", "board_images", "layout_revision", "schema_migrations",
-	} {
-		var exists bool
-		if err := repository.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)`, table).Scan(&exists); err != nil {
-			t.Fatalf("check snapshot table %s: %v", table, err)
-		}
-		if !exists {
-			snapshots[table] = []string{"<absent>"}
-			continue
-		}
-		rows, err := repository.DB.Query(`SELECT * FROM ` + table + ` ORDER BY rowid`)
-		if err != nil {
-			t.Fatalf("query snapshot table %s: %v", table, err)
-		}
-		columns, err := rows.Columns()
-		if err != nil {
-			_ = rows.Close()
-			t.Fatalf("read snapshot table %s columns: %v", table, err)
-		}
-		snapshots[table] = append(snapshots[table], strings.Join(columns, "\x00"))
-		for rows.Next() {
-			values := make([]any, len(columns))
-			scanTargets := make([]any, len(columns))
-			for index := range values {
-				scanTargets[index] = &values[index]
-			}
-			if err := rows.Scan(scanTargets...); err != nil {
-				_ = rows.Close()
-				t.Fatalf("scan snapshot table %s: %v", table, err)
-			}
-			fields := make([]string, len(values))
-			for index, value := range values {
-				if bytes, ok := value.([]byte); ok {
-					fields[index] = fmt.Sprintf("bytes:%x", bytes)
-				} else {
-					fields[index] = fmt.Sprintf("%T:%#v", value, value)
-				}
-			}
-			snapshots[table] = append(snapshots[table], strings.Join(fields, "\x00"))
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			t.Fatalf("read snapshot table %s: %v", table, err)
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatalf("close snapshot table %s: %v", table, err)
+	images := []struct {
+		id       int64
+		promptID int64
+		width    int
+		height   int
+		fileSize int64
+		content  string
+		canvasX  float64
+		canvasY  float64
+		canvasW  float64
+		canvasH  float64
+	}{
+		{id: 1, promptID: 1, width: 512, height: 384, fileSize: 101, content: "fixture-image-hash-1", canvasX: 12.5, canvasY: -34.25, canvasW: 256, canvasH: 192},
+		{id: 2, promptID: 1, width: 640, height: 480, fileSize: 202, content: "fixture-image-hash-2", canvasX: 410, canvasY: 220, canvasW: 144, canvasH: 192},
+		{id: 3, promptID: 2, width: 300, height: 400, fileSize: 303, content: "fixture-image-hash-3", canvasX: -80, canvasY: 55.5, canvasW: 300, canvasH: 210},
+	}
+	tx, err := repository.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, image := range images {
+		if _, err := tx.Exec(`UPDATE images SET width = ?, height = ?, file_size = ?, content_hash = ?, canvas_x = ?, canvas_y = ?, canvas_w = ?, canvas_h = ? WHERE id = ? AND prompt_id = ?`,
+			image.width, image.height, image.fileSize, image.content, image.canvasX, image.canvasY, image.canvasW, image.canvasH, image.id, image.promptID); err != nil {
+			_ = tx.Rollback()
+			t.Fatalf("seed image metadata and geometry for image %d: %v", image.id, err)
 		}
 	}
-	return snapshots
+	if _, err := tx.Exec(`INSERT INTO relationships(source_image_id, derived_image_id) VALUES (1, 3)`); err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("seed prompt-library relationship: %v", err)
+	}
+	tagResult, err := tx.Exec(`INSERT INTO tags(name) VALUES ('prompt-library-fixture-tag')`)
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("seed prompt-library tag: %v", err)
+	}
+	tagID, err := tagResult.LastInsertId()
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("read prompt-library tag id: %v", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO image_tags(image_id, tag_id) VALUES (1, ?)`, tagID); err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("seed prompt-library image-tag association: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	var promptCount, distinctTimestamps, unnamedPrompts int
+	if err := repository.DB.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT created_at), SUM(name IS NULL) FROM prompts`).Scan(&promptCount, &distinctTimestamps, &unnamedPrompts); err != nil {
+		t.Fatalf("assert prompt-library prompt seed: %v", err)
+	}
+	if promptCount != 3 || distinctTimestamps != 3 || unnamedPrompts != 1 {
+		t.Fatalf("seeded prompts = (%d total, %d timestamps, %d unnamed), want (3, 3, 1)", promptCount, distinctTimestamps, unnamedPrompts)
+	}
+	rows, err := repository.DB.Query(`SELECT id, prompt_id, width, height, file_size, content_hash, canvas_x, canvas_y, canvas_w, canvas_h FROM images ORDER BY id`)
+	if err != nil {
+		t.Fatalf("query prompt-library image seed: %v", err)
+	}
+	for _, want := range images {
+		var got struct {
+			id       int64
+			promptID int64
+			width    int
+			height   int
+			fileSize int64
+			content  string
+			x, y, w  float64
+			h        float64
+		}
+		if !rows.Next() {
+			_ = rows.Close()
+			t.Fatalf("image seed ended before image %d: %v", want.id, rows.Err())
+		}
+		if err := rows.Scan(&got.id, &got.promptID, &got.width, &got.height, &got.fileSize, &got.content, &got.x, &got.y, &got.w, &got.h); err != nil {
+			_ = rows.Close()
+			t.Fatalf("scan prompt-library image seed: %v", err)
+		}
+		if got.id != want.id || got.promptID != want.promptID || got.width != want.width || got.height != want.height || got.fileSize != want.fileSize || got.content != want.content || got.x != want.canvasX || got.y != want.canvasY || got.w != want.canvasW || got.h != want.canvasH {
+			_ = rows.Close()
+			t.Fatalf("seeded image = %#v, want fixture row %#v", got, want)
+		}
+	}
+	if rows.Next() {
+		_ = rows.Close()
+		t.Fatal("prompt-library fixture contains more than three image rows")
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		t.Fatalf("read prompt-library image seed: %v", err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatalf("close prompt-library image seed: %v", err)
+	}
+	var relationships, associations, boardTables int
+	if err := repository.DB.QueryRow(`SELECT COUNT(*) FROM relationships WHERE source_image_id = 1 AND derived_image_id = 3`).Scan(&relationships); err != nil {
+		t.Fatalf("assert prompt-library relationship seed: %v", err)
+	}
+	if err := repository.DB.QueryRow(`SELECT COUNT(*) FROM image_tags it JOIN tags t ON t.id = it.tag_id WHERE it.image_id = 1 AND t.name = 'prompt-library-fixture-tag'`).Scan(&associations); err != nil {
+		t.Fatalf("assert prompt-library image-tag seed: %v", err)
+	}
+	if err := repository.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('boards', 'board_images')`).Scan(&boardTables); err != nil {
+		t.Fatalf("assert retired board tables are absent: %v", err)
+	}
+	if relationships != 1 || associations != 1 || boardTables != 0 {
+		t.Fatalf("seeded associations = (relationship %d, image-tag %d, retired board tables %d), want (1, 1, 0)", relationships, associations, boardTables)
+	}
 }
 
 func newPromptLibraryDesktop(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tester) {

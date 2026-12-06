@@ -2,13 +2,13 @@ package nativeui
 
 import (
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
-	"loom/internal/store"
 )
 
 func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
@@ -18,6 +18,7 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 		{name: "Portrait", text: "Studio portrait lighting", negative: "extra blur", usage: 1},
 		{text: "Untitled prompt details stay unnamed", negative: "no title", usage: 0},
 	})
+	seedPromptLibraryBrowseAssociations(t, path)
 	wantPrompts, err := (&service.PromptService{}).ListPrompts(path)
 	if err != nil {
 		t.Fatal(err)
@@ -31,12 +32,27 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 	if len(desktop.workspace.Assets) != imageCount {
 		t.Fatalf("fixture assets = %d, want %d", len(desktop.workspace.Assets), imageCount)
 	}
+	wantGeometry := map[int64]struct {
+		width, height int
+		x, y, w, h    float64
+	}{
+		1: {width: 512, height: 384, x: 12.5, y: -34.25, w: 256, h: 192},
+		2: {width: 640, height: 480, x: 410, y: 220, w: 144, h: 192},
+		3: {width: 300, height: 400, x: -80, y: 55.5, w: 300, h: 210},
+	}
+	if len(desktop.workspace.Canvas.Images) != len(wantGeometry) {
+		t.Fatalf("loaded canvas images = %d, want %d", len(desktop.workspace.Canvas.Images), len(wantGeometry))
+	}
 	for _, image := range desktop.workspace.Canvas.Images {
-		if image.Placed {
-			t.Fatalf("fixture unexpectedly contains a placed image: %#v", image)
+		want, found := wantGeometry[image.ID]
+		if !found || !image.Placed || image.Width != want.width || image.Height != want.height || image.CanvasX != want.x || image.CanvasY != want.y || image.CanvasW != want.w || image.CanvasH != want.h {
+			t.Fatalf("loaded canvas image did not preserve seeded metadata and geometry: %#v, want %#v", image, want)
 		}
 	}
-	beforeRows := snapshotPromptLibraryMutationRows(t, path)
+	beforeSQLiteState, err := snapshotSQLiteLogicalState(filepath.Join(path, ".loom", "db.sqlite"))
+	if err != nil {
+		t.Fatalf("snapshot SQLite state after workspace load: %v", err)
+	}
 
 	openPromptLibraryFromToolbar(t, tester)
 	if !desktop.promptLibrary.open {
@@ -157,33 +173,14 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 	if desktop.promptLibrary.open {
 		t.Fatal("outside click did not dismiss the prompt library")
 	}
-
-	repository, err := store.Bootstrap(path)
+	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != path || desktop.promptLibrary.active != nil {
+		t.Fatalf("browse journey has not completed its real loads at the comparison boundary: loading=%v workspace=%#v promptLibrary=%#v", desktop.loading, desktop.workspace, desktop.promptLibrary)
+	}
+	afterSQLiteState, err := snapshotSQLiteLogicalState(filepath.Join(path, ".loom", "db.sqlite"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("snapshot SQLite state after prompt browsing: %v", err)
 	}
-	defer repository.Close()
-	var afterImages, placedImages int
-	if err := repository.DB.QueryRow(`SELECT COUNT(*) FROM images`).Scan(&afterImages); err != nil {
-		t.Fatal(err)
-	}
-	if err := repository.DB.QueryRow(`SELECT COUNT(*) FROM images WHERE canvas_x IS NOT NULL OR canvas_y IS NOT NULL`).Scan(&placedImages); err != nil {
-		t.Fatal(err)
-	}
-	afterPrompts, err := (&service.PromptService{}).ListPrompts(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	afterRows := snapshotPromptLibraryMutationRows(t, path)
-	if afterImages != imageCount || placedImages != 0 || len(afterPrompts) != len(wantPrompts) {
-		t.Fatalf("browse changed fixture assets/prompts: images=%d placed=%d prompts=%d", afterImages, placedImages, len(afterPrompts))
-	}
-	if !reflect.DeepEqual(afterRows, beforeRows) {
-		t.Fatalf("browse changed fixture image/association rows:\n before=%#v\n after=%#v", beforeRows, afterRows)
-	}
-	for i := range wantPrompts {
-		if afterPrompts[i] != wantPrompts[i] {
-			t.Fatalf("browse changed persisted prompt %d: got=%#v want=%#v", i, afterPrompts[i], wantPrompts[i])
-		}
+	if !reflect.DeepEqual(afterSQLiteState, beforeSQLiteState) {
+		t.Fatalf("browse changed logical SQLite state at the comparison boundaries:\n before=%#v\n after=%#v", beforeSQLiteState, afterSQLiteState)
 	}
 }
