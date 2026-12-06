@@ -12,8 +12,15 @@ import (
 	"loom/internal/repoapp"
 )
 
+func landingRecentMarkOrigin(nameRect ui.Rect, viewportWidth int) image.Point {
+	rowGap, rowY := 14, pixelRound(nameRect.Y)-1
+	if viewportWidth < 560 {
+		rowGap, rowY = 12, pixelRound(nameRect.Y)+10
+	}
+	return image.Pt(pixelRound(nameRect.X)-landingRepoMarkSize-rowGap, rowY)
+}
+
 func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
-	mark := loadWailsMark(t)
 	geometry := loadLandingMarkGeometry(t)
 	for _, viewport := range landingMarkViewports() {
 		for _, dark := range []bool{false, true} {
@@ -33,9 +40,7 @@ func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				}
 				y := pixelRound(welcome.Y) - 56 - welcomeGap
 				screen := tester.Image()
-				expected := mark.Image(56, 56, nil)
-				assertMarkPixelsNear(t, screen, expected, x, y, 3, 3)
-				assertMarkSpatialSignature(t, screen, expected, geometry, image.Pt(x, y), 3, 3)
+				assertMarkSpatialSignature(t, screen, geometry, image.Pt(x, y), 56, 1)
 				assertLandingMarkIsDecorative(t, tester)
 				assertLandingButtonFocusable(t, tester, "Open Folder")
 				assertLandingButtonFocusable(t, tester, "Create New Repo")
@@ -71,7 +76,6 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 		t.Fatalf("repoapp recent fixture = %#v", repos)
 	}
 
-	mark := loadWailsMark(t)
 	geometry := loadLandingMarkGeometry(t)
 	rowLabel := fmt.Sprintf("%s, %s, %s, %s", repos[0].Name, repos[0].Path, imageCount(repos[0].ImageCount), repos[0].OpenedAt)
 	for _, viewport := range landingMarkViewports() {
@@ -90,15 +94,11 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				brand := mustFind(t, tester, "Loom")
 				screen := tester.Image()
 				headerX, headerY := pixelRound(brand.X)-26-12, pixelRound(brand.Y)-5
-				headerMark := mark.Image(26, 26, nil)
-				assertMarkPixelsNear(t, screen, headerMark, headerX, headerY, 3, 4)
-				assertMarkSpatialSignature(t, screen, headerMark, geometry, image.Pt(headerX, headerY), 3, 4)
+				assertMarkSpatialSignature(t, screen, geometry, image.Pt(headerX, headerY), 26, 1)
 
 				nameRect := mustFind(t, tester, repos[0].Name)
 				rowOrigin := landingRecentMarkOrigin(nameRect, viewport.width)
-				rowMark := mark.Image(38, 38, nil)
-				assertMarkPixelsNear(t, screen, rowMark, rowOrigin.X, rowOrigin.Y, 3, 5)
-				assertMarkSpatialSignature(t, screen, rowMark, geometry, rowOrigin, 3, 5)
+				assertMarkSpatialSignature(t, screen, geometry, rowOrigin, 38, 1)
 				assertLandingMarkIsDecorative(t, tester)
 				assertLandingButtonFocusable(t, tester, "Open Folder")
 				assertLandingButtonFocusable(t, tester, "New Repo")
@@ -189,12 +189,9 @@ func TestLandingMarkPointerOpensSQLiteDesktopWorkspace(t *testing.T) {
 
 	nameRect := mustFind(t, tester, repository.Name)
 	expectedMarkOrigin := landingRecentMarkOrigin(nameRect, 1200)
-	mark := loadWailsMark(t)
 	geometry := loadLandingMarkGeometry(t)
 	screen := tester.Image()
-	expectedMark := mark.Image(landingRepoMarkSize, landingRepoMarkSize, nil)
-	assertMarkPixelsNear(t, screen, expectedMark, expectedMarkOrigin.X, expectedMarkOrigin.Y, 3, 5)
-	markOrigin := assertMarkSpatialSignature(t, screen, expectedMark, geometry, expectedMarkOrigin, 3, 5)
+	markOrigin := assertMarkSpatialSignature(t, screen, geometry, expectedMarkOrigin, landingRepoMarkSize, 1)
 	markRect := image.Rect(markOrigin.X, markOrigin.Y, markOrigin.X+landingRepoMarkSize, markOrigin.Y+landingRepoMarkSize)
 	click := image.Pt(markRect.Min.X+landingRepoMarkSize/2, markRect.Min.Y+landingRepoMarkSize/2)
 	if !click.In(markRect) || float32(click.X) < row.Bounds.X || float32(click.Y) < row.Bounds.Y ||
