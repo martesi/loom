@@ -168,6 +168,13 @@ func (d *Desktop) startNavigation(load desktopLoad, transition navigationTransit
 			}
 		}
 		if cameraMatchesWorkspace && strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
+			navigationSlot := d.owner.CurrentNavigationOutcome()
+			d.stateMu.Lock()
+			activeID := d.activeID
+			d.stateMu.Unlock()
+			if navigationSlot.ID == activeID && navigationSlot.ID != 0 && navigationSlot.Terminal {
+				d.applyNavigationOutcome(navigationSlot)
+			}
 			return
 		}
 	}

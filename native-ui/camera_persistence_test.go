@@ -396,14 +396,15 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	awaitCommand(t, desktop.owner, navigationID)
 	desktop.backToRecent()
 	desktop.stateMu.Lock()
-	repeatedPendingID := desktop.activeID
+	reconciledActiveID := desktop.activeID
 	desktop.stateMu.Unlock()
-	if repeatedPendingID == 0 || repeatedPendingID == navigationID || desktop.workspace == nil || !desktop.loading {
-		t.Fatalf("repeated Back did not replace the pending dependent intent safely: active=%d previous=%d loading=%v workspace=%#v",
-			repeatedPendingID, navigationID, desktop.loading, desktop.workspace)
+	if reconciledActiveID != 0 || desktop.workspace == nil || desktop.loading {
+		t.Fatalf("repeated Back did not reconcile the failed dependent intent: active=%d previous=%d loading=%v workspace=%#v",
+			reconciledActiveID, navigationID, desktop.loading, desktop.workspace)
 	}
-	awaitCommand(t, desktop.owner, repeatedPendingID)
-	awaitUpdate(t, dispatcher)()
+	if outcome, ok := desktop.owner.Outcome(navigationID); !ok || outcome.Status != commandBlocked {
+		t.Fatalf("failed Back outcome was not retained as blocked: %#v, retained=%v", outcome, ok)
+	}
 	tester.Frame()
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
 		t.Fatalf("failed Back lost the current workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
@@ -425,10 +426,7 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	recoveredCameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitCommand(t, desktop.owner, recoveredCameraID)
-	awaitUpdate(t, dispatcher)()
-	if desktop.cameraStatus != "Camera saved." {
-		t.Fatalf("camera retry did not clear failure: %q", desktop.cameraStatus)
-	}
+	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera saved.")
 	desktop.backToRecent()
 	desktop.stateMu.Lock()
 	recoveredBackID := desktop.activeID
