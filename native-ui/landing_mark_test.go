@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"os"
 	"path/filepath"
@@ -198,11 +199,19 @@ func parseLandingMarkColor(t *testing.T, name, value string) color.RGBA {
 
 func assertMarkSpatialSignature(t *testing.T, screen, expected *image.RGBA, geometry landingMarkGeometry, expectedOrigin image.Point, toleranceX, toleranceY int) image.Point {
 	t.Helper()
+	origin, found, reason := findLandingMarkSpatialSignature(screen, expected, geometry, expectedOrigin, toleranceX, toleranceY)
+	if !found {
+		t.Fatalf("rendered mark at size %dx%d has no source-derived spatial signature near %v within (%d,%d) pixels: %s", expected.Bounds().Dx(), expected.Bounds().Dy(), expectedOrigin, toleranceX, toleranceY, reason)
+	}
+	return origin
+}
+
+func findLandingMarkSpatialSignature(screen, expected *image.RGBA, geometry landingMarkGeometry, expectedOrigin image.Point, toleranceX, toleranceY int) (image.Point, bool, string) {
 	scale := float64(expected.Bounds().Dx()) / geometry.viewBoxWidth
 	baseCenterX, baseCenterY := geometry.rectX+geometry.rectWidth/2, geometry.rectY+geometry.rectHeight/2
 	for _, ring := range geometry.rings {
 		if math.Hypot(baseCenterX-ring.cx, baseCenterY-ring.cy) <= ring.radius+ring.strokeWidth/2 {
-			t.Fatalf("landing mark base-center diagnostic overlaps a ring: %#v", ring)
+			return image.Point{}, false, fmt.Sprintf("base-center diagnostic overlaps ring %#v", ring)
 		}
 	}
 	cornerOffset := math.Min(1, geometry.cornerRadius*0.25)
@@ -217,6 +226,9 @@ func assertMarkSpatialSignature(t *testing.T, screen, expected *image.RGBA, geom
 			lastFailure = reason
 		}
 	}
+	sourcePixel := func(origin image.Point, x, y float64) image.Point {
+		return image.Pt(origin.X+int(math.Floor(x*scale)), origin.Y+int(math.Floor(y*scale)))
+	}
 	for yOffset := -toleranceY; yOffset <= toleranceY; yOffset++ {
 		for xOffset := -toleranceX; xOffset <= toleranceX; xOffset++ {
 			origin := image.Pt(expectedOrigin.X+xOffset, expectedOrigin.Y+yOffset)
@@ -228,18 +240,69 @@ func assertMarkSpatialSignature(t *testing.T, screen, expected *image.RGBA, geom
 				return image.Pt(origin.X+int(math.Round(x*scale)), origin.Y+int(math.Round(y*scale)))
 			}
 
-			// Compare the rounded corner with its adjacent rendered surface so
-			// the signature does not assume a light or dark theme.
-			corner := markPoint(geometry.rectX+cornerOffset, geometry.rectY+cornerOffset)
-			if corner.X <= 0 || corner.Y <= 0 || !colorsWithin(screen.RGBAAt(corner.X, corner.Y), screen.RGBAAt(corner.X-1, corner.Y-1), 8) {
-				if corner.X > 0 && corner.Y > 0 {
-					noteFailure(1, fmt.Sprintf("rounded corner at %v differs from adjacent surface: inside=%#v outside=%#v", corner, screen.RGBAAt(corner.X, corner.Y), screen.RGBAAt(corner.X-1, corner.Y-1)))
+			// Anchor the candidate to all four source-derived outer edges before
+			// checking corners. A shifted candidate inside a square mark must not
+			// reinterpret blue interior pixels as the rounded outer corner.
+			top := sourcePixel(origin, baseCenterX, geometry.rectY)
+			bottom := sourcePixel(origin, baseCenterX, geometry.rectY+geometry.rectHeight-1)
+			left := sourcePixel(origin, geometry.rectX, baseCenterY)
+			right := sourcePixel(origin, geometry.rectX+geometry.rectWidth-1, baseCenterY)
+			anchored := true
+			for _, edge := range []image.Point{top, bottom, left, right} {
+				if !edge.In(screen.Bounds()) || !screenHasColorNear(screen, edge, baseColor, 24, 0) {
+					anchored = false
+					break
 				}
+			}
+			if !anchored {
+				noteFailure(1, fmt.Sprintf("candidate origin %v does not match the four source-derived outer edges", origin))
+				continue
+			}
+			exterior := []image.Point{
+				{X: top.X, Y: top.Y - 1},
+				{X: bottom.X, Y: bottom.Y + 1},
+				{X: left.X - 1, Y: left.Y},
+				{X: right.X + 1, Y: right.Y},
+			}
+			for _, point := range exterior {
+				if !point.In(screen.Bounds()) || colorDifference(screen.RGBAAt(point.X, point.Y), baseColor) <= 24 {
+					anchored = false
+					break
+				}
+			}
+			if !anchored {
+				noteFailure(2, fmt.Sprintf("candidate origin %v does not separate the mark edges from the exterior surface", origin))
+				continue
+			}
+
+			// The outer rounded corner must match its adjacent exterior surface,
+			// and remain distinct from the source blue fill.
+			corner := markPoint(geometry.rectX+cornerOffset, geometry.rectY+cornerOffset)
+			exteriorCorner := image.Pt(corner.X-1, corner.Y-1)
+			if !corner.In(screen.Bounds()) || !exteriorCorner.In(screen.Bounds()) ||
+				colorDifference(screen.RGBAAt(corner.X, corner.Y), baseColor) <= 24 ||
+				!colorsWithin(screen.RGBAAt(corner.X, corner.Y), screen.RGBAAt(exteriorCorner.X, exteriorCorner.Y), 8) {
+				noteFailure(3, fmt.Sprintf("rounded corner at %v must be non-blue and match exterior %v", corner, exteriorCorner))
+				continue
+			}
+			insideNearCorner := []image.Point{
+				markPoint(geometry.rectX+geometry.cornerRadius+2, geometry.rectY+1),
+				markPoint(geometry.rectX+1, geometry.rectY+geometry.cornerRadius+2),
+			}
+			interiorMatches := true
+			for _, point := range insideNearCorner {
+				if !screenHasColorNear(screen, point, baseColor, 24, 0) {
+					interiorMatches = false
+					break
+				}
+			}
+			if !interiorMatches {
+				noteFailure(4, fmt.Sprintf("points just inside rounded corner near %v do not match the source fill", corner))
 				continue
 			}
 			base := markPoint(baseCenterX, baseCenterY)
 			if !screenHasColorNear(screen, base, baseColor, 24, 0) {
-				noteFailure(2, fmt.Sprintf("base center at %v differs from source", base))
+				noteFailure(5, fmt.Sprintf("base center at %v differs from source", base))
 				continue
 			}
 			matchedSamples := 0
@@ -249,14 +312,14 @@ func assertMarkSpatialSignature(t *testing.T, screen, expected *image.RGBA, geom
 				center := markPoint(ring.cx, ring.cy)
 				if !screenHasColorNear(screen, center, baseColor, 24, 0) {
 					spatialMatch = false
-					noteFailure(3, fmt.Sprintf("ring center at %v is not unfilled at origin %v: source-base=%#v screen=%#v", center, origin, baseColor, screen.RGBAAt(center.X, center.Y)))
+					noteFailure(6, fmt.Sprintf("ring center at %v is not unfilled at origin %v: source-base=%#v screen=%#v", center, origin, baseColor, screen.RGBAAt(center.X, center.Y)))
 					break
 				}
 				ringMatches, ringSamples := matchLandingMarkRing(screen, origin, ring, scale, baseColor)
 				minimumRingMatches := max(2, int(math.Round(4*scale)))
 				if ringSamples == 0 || ringMatches < minimumRingMatches {
 					spatialMatch = false
-					noteFailure(4, fmt.Sprintf("ring at SVG (%.1f,%.1f) matched %d/%d source stroke pixels", ring.cx, ring.cy, ringMatches, ringSamples))
+					noteFailure(7, fmt.Sprintf("ring at SVG (%.1f,%.1f) matched %d/%d source stroke pixels", ring.cx, ring.cy, ringMatches, ringSamples))
 					break
 				}
 				matchedSamples += ringMatches
@@ -269,10 +332,28 @@ func assertMarkSpatialSignature(t *testing.T, screen, expected *image.RGBA, geom
 		}
 	}
 	if bestScore >= 0 {
-		return bestOrigin
+		return bestOrigin, true, ""
 	}
-	t.Fatalf("rendered mark at size %dx%d has no source-derived spatial signature near %v within (%d,%d) pixels: %s", expected.Bounds().Dx(), expected.Bounds().Dy(), expectedOrigin, toleranceX, toleranceY, lastFailure)
-	return image.Point{}
+	return image.Point{}, false, lastFailure
+}
+
+func TestLandingMarkSpatialSignatureRejectsSquareCorner(t *testing.T) {
+	mark := loadWailsMark(t)
+	expected := mark.Image(56, 56, nil)
+	geometry := loadLandingMarkGeometry(t)
+	background := color.RGBA{R: 35, G: 42, B: 55, A: 255}
+	screen := image.NewRGBA(image.Rect(0, 0, 80, 80))
+	draw.Draw(screen, screen.Bounds(), &image.Uniform{C: background}, image.Point{}, draw.Src)
+	origin := image.Pt(12, 12)
+	markBounds := image.Rectangle{Min: origin, Max: origin.Add(image.Pt(56, 56))}
+	draw.Draw(screen, markBounds, &image.Uniform{C: geometry.fill}, image.Point{}, draw.Src)
+	draw.Draw(screen, markBounds, expected, expected.Bounds().Min, draw.Over)
+
+	if _, found, reason := findLandingMarkSpatialSignature(screen, expected, geometry, origin, 3, 3); found {
+		t.Fatalf("square-corner mark passed rounded silhouette signature at %v", origin)
+	} else if !strings.Contains(reason, "rounded corner") {
+		t.Fatalf("square-corner mark was rejected for an unexpected reason: %s", reason)
+	}
 }
 
 func matchLandingMarkRing(screen *image.RGBA, origin image.Point, ring landingMarkRing, scale float64, base color.RGBA) (matched, total int) {
