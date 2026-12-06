@@ -64,35 +64,37 @@ func (d *Desktop) dispatchCommandNotice(notice func()) {
 	d.noticeMu.Unlock()
 
 	d.dispatcher.Dispatch(func() {
-		d.noticeMu.Lock()
-		pending := d.pendingNotice
-		d.pendingNotice = nil
-		d.noticeQueued = false
-		d.noticeMu.Unlock()
-		if pending != nil {
-			pending()
-		}
+		d.runOnUI(func() {
+			d.noticeMu.Lock()
+			pending := d.pendingNotice
+			d.pendingNotice = nil
+			d.noticeQueued = false
+			d.noticeMu.Unlock()
+			if pending != nil {
+				pending()
+			}
+		})
 	})
 }
 
 // applyCommandOutcome treats bounded notifications as wakeups. The latest
 // camera and navigation commands are reconciled from the owner's retained
 // terminal outcomes, so a coalesced notice cannot hide either result.
-func (d *Desktop) applyCommandOutcome(_ commandOutcome) {
+func (d *Desktop) applyCommandOutcomeOnUI(_ commandOutcome) {
 	d.stateMu.Lock()
-	if d.closed {
-		d.stateMu.Unlock()
+	closed, navigationID := d.closed, d.activeID
+	d.stateMu.Unlock()
+	owner, cameraID := d.owner, d.cameraCommandID
+	if closed {
 		return
 	}
-	owner, cameraID, navigationID := d.owner, d.cameraCommandID, d.activeID
-	d.stateMu.Unlock()
 	if owner == nil {
 		return
 	}
 	if cameraID != 0 {
 		cameraSlot := owner.CurrentCameraOutcome()
 		if cameraSlot.ID == cameraID && cameraSlot.Terminal {
-			d.applyCameraOutcome(cameraSlot.Outcome)
+			d.applyCameraOutcomeOnUI(cameraSlot.Outcome)
 		}
 	}
 	if navigationID == 0 {
@@ -100,15 +102,16 @@ func (d *Desktop) applyCommandOutcome(_ commandOutcome) {
 	}
 	navigationSlot := owner.CurrentNavigationOutcome()
 	if navigationSlot.ID == navigationID && navigationSlot.Terminal {
-		d.applyNavigationOutcome(navigationSlot)
+		d.applyNavigationOutcomeOnUI(navigationSlot)
 	}
 }
 
-func (d *Desktop) applyCameraOutcome(outcome commandOutcome) {
+func (d *Desktop) applyCameraOutcomeOnUI(outcome commandOutcome) {
 	d.stateMu.Lock()
-	if d.closed || outcome.ID != d.cameraCommandID || d.workspace == nil ||
+	closed := d.closed
+	d.stateMu.Unlock()
+	if closed || outcome.ID != d.cameraCommandID || d.workspace == nil ||
 		d.cameraCommandPath == "" || d.cameraCommandPath != d.workspace.Repository.Path {
-		d.stateMu.Unlock()
 		return
 	}
 	if outcome.Status == commandSucceeded {
@@ -117,22 +120,21 @@ func (d *Desktop) applyCameraOutcome(outcome commandOutcome) {
 		d.cameraStatus = cameraNotSavedMessage(outcome)
 		log.Printf("native camera failure operation=viewport_save status=%s cause_type=%T", outcome.Status, outcome.Err)
 	}
-	dispatcher := d.dispatcher
-	d.stateMu.Unlock()
 	if d.owner != nil {
 		d.owner.AcknowledgeCameraOutcome(outcome.ID)
 	}
-	if dispatcher != nil {
-		dispatcher.Invalidate()
+	if d.dispatcher != nil {
+		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
 }
 
-func (d *Desktop) applyNavigationOutcome(slot currentCommandOutcome) {
+func (d *Desktop) applyNavigationOutcomeOnUI(slot currentCommandOutcome) {
 	outcome := slot.Outcome
-	d.stateMu.Lock()
 	result := outcome.Navigation
-	current := !d.closed && d.activeID == outcome.ID
+	d.stateMu.Lock()
+	closed, activeID := d.closed, d.activeID
 	d.stateMu.Unlock()
+	current := !closed && activeID == outcome.ID
 	if d.owner != nil {
 		d.owner.AcknowledgeNavigationOutcome(outcome.ID)
 	}
@@ -140,7 +142,7 @@ func (d *Desktop) applyNavigationOutcome(slot currentCommandOutcome) {
 		return
 	}
 	if result != nil {
-		d.finishNavigation(&desktopNavigationResult{
+		d.finishNavigationOnUI(&desktopNavigationResult{
 			transition: slot.Transition,
 			generation: slot.Generation,
 			payload:    *result,
@@ -154,7 +156,7 @@ func (d *Desktop) applyNavigationOutcome(slot currentCommandOutcome) {
 	if err == nil {
 		err = errors.New("repository navigation did not complete")
 	}
-	d.finishNavigation(&desktopNavigationResult{
+	d.finishNavigationOnUI(&desktopNavigationResult{
 		transition: slot.Transition,
 		generation: slot.Generation,
 		payload:    desktopNavigationPayload{err: err},

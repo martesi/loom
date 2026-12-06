@@ -105,15 +105,15 @@ func newDesktopPreview(desktop *Desktop) *desktopPreview {
 	return p
 }
 
-func (p *desktopPreview) setRepository(path string) {
+func (p *desktopPreview) setRepository(path string) func() {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return
+		return nil
 	}
 	if p.repository == path {
 		p.mu.Unlock()
-		return
+		return nil
 	}
 	p.repository = path
 	p.repoGen++
@@ -122,28 +122,30 @@ func (p *desktopPreview) setRepository(path string) {
 	p.requestID++
 	p.version++
 	p.completedID = 0
-	if p.activeCancel != nil {
-		p.activeCancel()
-		p.activeCancel = nil
-	}
+	cancel := p.activeCancel
+	p.activeCancel = nil
 	if p.session != nil {
 		p.retired = append(p.retired, p.session)
-		p.session.Close()
 		p.session = nil
 	}
 	p.mu.Unlock()
-	p.signal()
+	return func() {
+		if cancel != nil {
+			cancel()
+		}
+		p.signal()
+	}
 }
 
-func (p *desktopPreview) setSelection(id int64, isVideo, visible bool) {
+func (p *desktopPreview) setSelection(id int64, isVideo, visible bool) func() {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return
+		return nil
 	}
 	if p.selectedID == id && p.isVideo == isVideo && p.visible == visible {
 		p.mu.Unlock()
-		return
+		return nil
 	}
 	p.selectedID = id
 	p.isVideo = isVideo
@@ -151,36 +153,64 @@ func (p *desktopPreview) setSelection(id int64, isVideo, visible bool) {
 	p.requestID++
 	p.version++
 	p.completedID = 0
-	if p.activeCancel != nil {
-		p.activeCancel()
+	cancel := p.activeCancel
+	p.activeCancel = nil
+	p.mu.Unlock()
+	return func() {
+		if cancel != nil {
+			cancel()
+		}
+		p.signal()
+	}
+}
+
+// cancelSelection invalidates pending preview identities and detaches the active
+// lookup. Its returned effect must run after releasing the Desktop UI boundary.
+func (p *desktopPreview) cancelSelection() func() {
+	p.mu.Lock()
+	var cancel context.CancelFunc
+	if !p.closed {
+		p.selectedID = 0
+		p.visible = false
+		p.requestID++
+		p.version++
+		p.completedID = 0
+		cancel = p.activeCancel
 		p.activeCancel = nil
 	}
 	p.mu.Unlock()
-	p.signal()
+	return func() {
+		if cancel != nil {
+			cancel()
+		}
+		p.signal()
+	}
 }
 
-func (p *desktopPreview) close() {
+func (p *desktopPreview) close() func() {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return
+		return nil
 	}
 	p.closed = true
 	p.repoGen++
 	p.requestID++
 	p.version++
-	if p.activeCancel != nil {
-		p.activeCancel()
-		p.activeCancel = nil
-	}
+	cancel := p.activeCancel
+	p.activeCancel = nil
 	if p.session != nil {
 		p.retired = append(p.retired, p.session)
-		p.session.Close()
 		p.session = nil
 	}
 	close(p.stop)
 	p.mu.Unlock()
-	p.signal()
+	return func() {
+		if cancel != nil {
+			cancel()
+		}
+		p.signal()
+	}
 }
 
 func (p *desktopPreview) wait(ctx context.Context) error {
@@ -211,6 +241,12 @@ func (p *desktopPreview) current() (previewIdentity, desktopPreviewSession, bool
 func (p *desktopPreview) matches(identity previewIdentity) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.matchesLocked(identity)
+}
+
+// matchesLocked is called with p.mu held. The Desktop UI boundary fences this
+// identity check against navigation results and Close.
+func (p *desktopPreview) matchesLocked(identity previewIdentity) bool {
 	return !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen && p.selectedID == identity.imageID && p.isVideo == identity.isVideo && p.visible && identity.tier == previewTierForMedia(identity.isVideo) && p.requestID == identity.requestID && p.version == identity.version
 }
 
@@ -223,6 +259,7 @@ func (p *desktopPreview) run() {
 			return
 		}
 		if !requested {
+			p.drainRetiredSessions()
 			<-p.wake
 			continue
 		}
@@ -242,9 +279,10 @@ func (p *desktopPreview) run() {
 			}
 			p.mu.Lock()
 			if p.closed || p.repoGen != identity.repoGen || p.repository != identity.repository {
-				p.retired = append(p.retired, opened)
-				opened.Close()
 				p.mu.Unlock()
+				if err := p.closeSession(opened); err != nil {
+					p.recordDiagnostic(previewDiagnosticSessionClose, err, true)
+				}
 				continue
 			}
 			p.session = opened
@@ -293,10 +331,10 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 	ack := make(chan struct{})
 	update := func() {
 		defer close(ack)
-		if !p.matches(identity) || result.ImageID != 0 && (result.ImageID != identity.imageID || result.Tier != identity.tier || result.IsVideo != identity.isVideo || result.RequestID != identity.requestID || result.Version != identity.version) {
+		if result.ImageID != 0 && (result.ImageID != identity.imageID || result.Tier != identity.tier || result.IsVideo != identity.isVideo || result.RequestID != identity.requestID || result.Version != identity.version) {
 			return
 		}
-		p.desktop.applyPreview(identity, result, err, state)
+		p.desktop.applyPreviewOnUI(identity, result, err, state)
 	}
 	p.desktop.stateMu.Lock()
 	closed, dispatcher := p.desktop.closed, p.desktop.dispatcher
@@ -305,10 +343,9 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 		return
 	}
 	if dispatcher == nil {
-		update()
 		return
 	}
-	dispatcher.Dispatch(update)
+	dispatcher.Dispatch(func() { p.desktop.runOnUI(update) })
 	select {
 	case <-ack:
 	case <-p.stop:
@@ -402,11 +439,25 @@ func (d *Desktop) clearPreviewBitmap() {
 }
 
 func (d *Desktop) applyPreview(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
+	d.runOnUI(func() { d.applyPreviewOnUI(identity, result, err, state) })
+}
+
+func (d *Desktop) applyPreviewOnUI(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
 	d.stateMu.Lock()
 	closed := d.closed
 	d.stateMu.Unlock()
+	if closed {
+		return
+	}
 	isVideo := d.selectedAssetIsVideo()
-	if closed || d.workspace == nil || d.workspace.Repository.Path != identity.repository || d.page != assetsPage || d.selectedID != identity.imageID || identity.isVideo != isVideo || identity.tier != previewTierForMedia(isVideo) {
+	if d.preview != nil {
+		d.preview.mu.Lock()
+	}
+	current := d.preview != nil && d.preview.matchesLocked(identity)
+	if d.preview != nil {
+		d.preview.mu.Unlock()
+	}
+	if !current || d.workspace == nil || d.workspace.Repository.Path != identity.repository || d.page != assetsPage || d.selectedID != identity.imageID || identity.isVideo != isVideo || identity.tier != previewTierForMedia(isVideo) {
 		return
 	}
 	d.ensurePreviewBitmap()
@@ -415,7 +466,7 @@ func (d *Desktop) applyPreview(identity previewIdentity, result service.PreviewR
 	case previewViewReady:
 		if result.Image == nil || d.previewBitmap == nil || d.previewPixels == nil {
 			d.previewStatus = previewViewState{Kind: previewViewFailed}
-			return
+			break
 		}
 		copyIntoPreview(d.previewPixels, result.Image)
 		d.previewBitmap.Update(d.previewPixels)

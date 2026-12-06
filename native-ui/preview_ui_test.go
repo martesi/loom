@@ -54,7 +54,8 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	if kind, supported := previewPlatformState("windows"); supported || kind != previewViewUnsupported {
 		t.Fatalf("unsupported platform state = %d, %t", kind, supported)
 	}
-	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID, tier: previewTier}, service.PreviewResult{}, nil, previewViewUnsupported)
+	identity, _, _, _ := desktop.preview.current()
+	desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewUnsupported)
 	tester.Frame()
 	if !tester.HasText("Cached previews are unavailable on this platform.") {
 		t.Fatalf("unsupported-platform message missing: %q", tester.Texts())
@@ -83,6 +84,8 @@ func TestPreviewBitmapIsReusedAndLetterboxed(t *testing.T) {
 	repoPath, asset, _ := seedCachedPreviewRepository(t, "fixed preview bitmap")
 	desktop, _, _ := newPreviewPaneHarness(t, repoPath, nil)
 	desktop.selectedID = asset.ID
+	desktop.preview.setSelection(asset.ID, false, true)()
+	identity, _, _, _ := desktop.preview.current()
 	desktop.ensurePreviewBitmap()
 	bitmap, buffer := desktop.previewBitmap, desktop.previewPixels
 	first := image.NewRGBA(image.Rect(0, 0, 20, 10))
@@ -96,7 +99,7 @@ func TestPreviewBitmapIsReusedAndLetterboxed(t *testing.T) {
 			first.SetRGBA(x, y, color.RGBA{})
 		}
 	}
-	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID, tier: previewTier}, service.PreviewResult{Image: first}, nil, previewViewReady)
+	desktop.applyPreview(identity, service.PreviewResult{Image: first}, nil, previewViewReady)
 	if got := buffer.RGBAAt(10, 10); got.A != 0 {
 		t.Fatalf("wide image did not keep top letterbox clear: %v", got)
 	}
@@ -113,7 +116,7 @@ func TestPreviewBitmapIsReusedAndLetterboxed(t *testing.T) {
 	for i := 0; i < len(second.Pix); i += 4 {
 		second.Pix[i], second.Pix[i+1], second.Pix[i+2], second.Pix[i+3] = 20, 190, 55, 255
 	}
-	desktop.applyPreview(previewIdentity{repository: repoPath, imageID: asset.ID, tier: previewTier}, service.PreviewResult{Image: second}, nil, previewViewReady)
+	desktop.applyPreview(identity, service.PreviewResult{Image: second}, nil, previewViewReady)
 	if desktop.previewBitmap != bitmap || desktop.previewPixels != buffer {
 		t.Fatal("preview replaced its per-window bitmap or RGBA buffer")
 	}
@@ -128,6 +131,29 @@ func TestPreviewBitmapIsReusedAndLetterboxed(t *testing.T) {
 	}
 	if got := buffer.RGBAAt(previewBitmapSide/2, previewBitmapSide-1); got.G < 160 || got.R > 60 || got.B > 80 || got.A != 255 {
 		t.Fatalf("tall image center pixel = %v", got)
+	}
+}
+
+func TestApplyPreviewNilImageReleasesCommitLocks(t *testing.T) {
+	repoPath, asset, _ := seedCachedPreviewRepository(t, "nil preview image")
+	desktop, _, _ := newPreviewPaneHarness(t, repoPath, nil)
+	desktop.selectedID = asset.ID
+	desktop.preview.setSelection(asset.ID, false, true)()
+	identity, _, _, _ := desktop.preview.current()
+
+	finished := make(chan struct{})
+	go func() {
+		desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewReady)
+		desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewMiss)
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nil preview image left a UI commit lock held")
+	}
+	if desktop.previewStatus.Kind != previewViewMiss {
+		t.Fatalf("second preview application did not commit after nil image: %#v", desktop.previewStatus)
 	}
 }
 
@@ -321,7 +347,7 @@ func newPreviewPaneHarness(t *testing.T, repoPath string, assets []service.Libra
 	desktop.attachDispatcher(dispatcher)
 	desktop.preview.platformState = func() (previewViewKind, bool) { return previewViewLoading, true }
 	desktop.preview.openSession = func(string) (desktopPreviewSession, error) { return newFakePreviewSession(nil), nil }
-	desktop.preview.setRepository(repoPath)
+	desktop.preview.setRepository(repoPath)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()

@@ -11,12 +11,26 @@ import (
 // Close invalidates pending callbacks and cancels work when the native window
 // closes. Services that do not accept contexts may finish, but cannot publish.
 func (d *Desktop) Close() {
+	d.runOnUI(d.closeOnUI)
+}
+
+func (d *Desktop) closeOnUI() {
 	d.stateMu.Lock()
 	if d.closed {
 		d.stateMu.Unlock()
 		return
 	}
 	d.closed = true
+	d.generation++
+	cancel := d.cancel
+	d.cancel = nil
+	activeID := d.activeID
+	d.activeID = 0
+	owner := d.owner
+	preview := d.preview
+	ready := make(chan struct{})
+	d.shutdownReady = ready
+	d.stateMu.Unlock()
 	d.filterNotice = ""
 	d.pairingFilter = pairingAll
 	d.availabilityFilter = availabilityAllActive
@@ -26,20 +40,26 @@ func (d *Desktop) Close() {
 	d.assetOrder = nil
 	d.undatedAssetCount = false
 	d.resetCommandPalette()
-	d.generation++
-	if d.cancel != nil {
-		d.cancel()
-		d.cancel = nil
+	var previewEffect func()
+	if preview != nil {
+		previewEffect = preview.close()
 	}
-	activeID := d.activeID
-	d.activeID = 0
-	if d.owner != nil {
-		d.shutdownDone = d.owner.Shutdown("native-window", activeID)
-	}
-	if d.preview != nil {
-		d.preview.close()
-	}
-	d.stateMu.Unlock()
+	d.deferUIEffect(func() {
+		if cancel != nil {
+			cancel()
+		}
+		var shutdownDone <-chan struct{}
+		if owner != nil {
+			shutdownDone = owner.Shutdown("native-window", activeID)
+		}
+		if previewEffect != nil {
+			previewEffect()
+		}
+		d.stateMu.Lock()
+		d.shutdownDone = shutdownDone
+		close(ready)
+		d.stateMu.Unlock()
+	})
 }
 
 // WaitForShutdown waits for accepted repository operations and the close
@@ -50,8 +70,18 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 		return fmt.Errorf("native desktop shutdown wait requires a context")
 	}
 	d.stateMu.Lock()
-	owner, done := d.owner, d.shutdownDone
+	owner, done, ready := d.owner, d.shutdownDone, d.shutdownReady
 	d.stateMu.Unlock()
+	if ready != nil {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		d.stateMu.Lock()
+		done = d.shutdownDone
+		d.stateMu.Unlock()
+	}
 	var shutdownErrors []error
 	if owner != nil {
 		if done == nil {

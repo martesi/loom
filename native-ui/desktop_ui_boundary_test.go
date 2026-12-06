@@ -1,0 +1,176 @@
+package nativeui
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/repoapp"
+	"loom/internal/service"
+)
+
+func TestRelationshipBackWaitsForSuccessfulCameraBeforeCancelingPreview(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the real cached preview session is verified on Linux")
+	}
+	desktop, dispatcher, tester, _, _, derivedID := newRelationshipPreviewJourney(t)
+	lookupReady := make(chan service.PreviewResult, 1)
+	lookupCanceled := make(chan struct{}, 1)
+	releaseLookup := make(chan struct{})
+	var lookupReleaseOnce sync.Once
+	t.Cleanup(func() { lookupReleaseOnce.Do(func() { close(releaseLookup) }) })
+	realLookup := desktop.preview.lookup
+	desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		result, err := realLookup(ctx, session, request)
+		if request.ImageID == derivedID {
+			lookupReady <- result
+			select {
+			case <-ctx.Done():
+				lookupCanceled <- struct{}{}
+			case <-releaseLookup:
+			}
+		}
+		return result, err
+	}
+	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	awaitReadyPreviewResult(t, lookupReady)
+
+	cameraStarted, releaseCamera := make(chan struct{}), make(chan struct{})
+	var cameraStartOnce, cameraReleaseOnce sync.Once
+	t.Cleanup(func() { cameraReleaseOnce.Do(func() { close(releaseCamera) }) })
+	execute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			cameraStartOnce.Do(func() { close(cameraStarted) })
+			<-releaseCamera
+		}
+		return execute(command)
+	})
+	desktop.changeCamera(service.Viewport{Zoom: 1.25})
+	cameraID := desktop.cameraCommandID
+	awaitSignal(t, cameraStarted, "held successful camera save")
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("Back while camera save is pending: %v; texts=%q", err, tester.Texts())
+	}
+	navigationID := desktop.activeID
+	if slot := desktop.owner.CurrentNavigationOutcome(); slot.ID != navigationID || slot.Terminal || slot.Transition.kind != navigationBackToRecent {
+		t.Fatalf("Back did not wait on the camera command: %#v", slot)
+	}
+	if desktop.workspace == nil || desktop.selectedID != derivedID {
+		t.Fatalf("pending Back changed the mounted preview selection: workspace=%#v selection=%d", desktop.workspace, desktop.selectedID)
+	}
+	select {
+	case <-lookupCanceled:
+		t.Fatal("Back canceled the preview before the successful camera save completed")
+	default:
+	}
+
+	cameraReleaseOnce.Do(func() { close(releaseCamera) })
+	awaitCommand(t, desktop.owner, cameraID)
+	awaitCommand(t, desktop.owner, navigationID)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	if outcome, ok := desktop.owner.Outcome(cameraID); !ok || outcome.Status != commandSucceeded {
+		t.Fatalf("camera save outcome = %#v, retained=%v", outcome, ok)
+	}
+	if desktop.workspace != nil || desktop.selectedID != 0 {
+		t.Fatalf("successful Back did not commit Recent after camera save: workspace=%#v selection=%d", desktop.workspace, desktop.selectedID)
+	}
+	awaitSignal(t, lookupCanceled, "preview cancellation after successful Back commit")
+}
+
+func TestSuccessfulBackRunsPreviewCancellationOutsideUIBoundary(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the real cached preview session is verified on Linux")
+	}
+	desktop, dispatcher, tester, _, _, derivedID := newRelationshipPreviewJourney(t)
+	lookupReady := make(chan service.PreviewResult, 1)
+	releaseLookup := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseLookup) }) })
+	realLookup := desktop.preview.lookup
+	desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		result, err := realLookup(ctx, session, request)
+		if request.ImageID == derivedID {
+			lookupReady <- result
+			select {
+			case <-ctx.Done():
+			case <-releaseLookup:
+			}
+		}
+		return result, err
+	}
+	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	awaitReadyPreviewResult(t, lookupReady)
+
+	desktop.preview.mu.Lock()
+	activeCancel := desktop.preview.activeCancel
+	if activeCancel == nil {
+		desktop.preview.mu.Unlock()
+		t.Fatal("gated preview has no active cancellation")
+	}
+	reentered := make(chan struct{}, 1)
+	desktop.preview.activeCancel = func() {
+		activeCancel()
+		desktop.runOnUI(func() { reentered <- struct{}{} })
+	}
+	desktop.preview.mu.Unlock()
+
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("Back with a reentrant cancellation callback: %v", err)
+	}
+	awaitSignal(t, reentered, "cancellation callback re-entry through the shared UI boundary")
+	awaitDesktopLoad(t, desktop, dispatcher)
+	if desktop.workspace != nil || desktop.selectedID != 0 {
+		t.Fatalf("successful Back did not commit Recent: workspace=%#v selection=%d", desktop.workspace, desktop.selectedID)
+	}
+}
+
+func TestNoOwnerSynchronousNavigationReleasesBoundaryAndNilDispatcherCreatesNoWorker(t *testing.T) {
+	isolateConfigDir(t)
+	desktop := NewDesktop(nil)
+	desktop.attachDispatcher(nil)
+	if desktop.owner != nil || desktop.preview != nil {
+		t.Fatalf("nil dispatcher created background UI workers: owner=%v preview=%v", desktop.owner != nil, desktop.preview != nil)
+	}
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 800, 500)
+	tester.Frame()
+
+	loadStarted := make(chan struct{})
+	releaseLoad := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseLoad) }) }
+	t.Cleanup(release)
+	loadDone := make(chan struct{})
+	go func() {
+		desktop.startNavigation(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+			close(loadStarted)
+			<-releaseLoad
+			return nil, nil, nil
+		}, navigationTransition{kind: navigationReplace})
+		close(loadDone)
+	}()
+	awaitSignal(t, loadStarted, "synchronous no-owner load")
+
+	frameDone := make(chan struct{})
+	go func() {
+		tester.Frame()
+		close(frameDone)
+	}()
+	select {
+	case <-frameDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("View could not enter the UI boundary while no-owner load was blocked")
+	}
+
+	release()
+	awaitCompletion(t, loadDone, "synchronous no-owner navigation completion")
+	if desktop.loading {
+		t.Fatal("synchronous no-owner navigation left the desktop loading")
+	}
+}

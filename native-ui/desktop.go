@@ -55,11 +55,14 @@ type Desktop struct {
 	cameraCommandPath  string
 	cameraStatus       string
 	shutdownDone       <-chan struct{}
+	shutdownReady      chan struct{}
 	preview            *desktopPreview
 	previewBitmap      *ui.Bitmap
 	previewPixels      *image.RGBA
 	previewStatus      previewViewState
 	stateMu            sync.Mutex
+	uiMu               sync.Mutex
+	uiEffects          []func()
 	operationMu        sync.Mutex
 	noticeMu           sync.Mutex
 	noticeQueued       bool
@@ -102,34 +105,42 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 }
 
 // AttachWindow enables background database and native-dialog work to publish
-// state on MyGo's UI thread. Tests leave it nil for synchronous UI actions.
+// state on MyGo's UI thread. Preview work requires a dispatcher.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
 	d.attachDispatcher(windowDispatcher{window: window})
 	window.OnClosed(d.Close)
 }
 
 func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
-	if d.owner != nil {
+	if d.owner != nil || dispatcher == nil {
 		return
 	}
 	d.dispatcher = dispatcher
 	d.preview = newDesktopPreview(d)
-	d.owner = newRepositoryCommandOwner(d.executeRepositoryCommand, d.dispatchCommandNotice, d.applyCommandOutcome)
+	d.owner = newRepositoryCommandOwner(d.executeRepositoryCommand, d.dispatchCommandNotice, d.applyCommandOutcomeOnUI)
 }
 
 func (d *Desktop) View(c *ui.Context) {
+	d.runOnUI(func() { d.viewOnUI(c) })
+}
+
+// viewOnUI and every inline Clicked callback it invokes share the outer UI
+// boundary. Nested callbacks use direct methods and do not reacquire uiMu.
+func (d *Desktop) viewOnUI(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
-		if !d.palette.Open {
-			d.paletteFromHeader = false
-		}
-		d.openCommandPalette()
+		d.runOnUI(func() {
+			if !d.palette.Open {
+				d.paletteFromHeader = false
+			}
+			d.openCommandPaletteOnUI()
+		})
 	})
 	errorText := d.displayErrorText()
 	if d.workspace == nil {
 		actions := LandingActions{
-			OpenFolder: d.openFolder,
-			CreateRepo: d.createRepo,
-			SelectRepo: d.openRepository,
+			OpenFolder: d.openFolderOnUI,
+			CreateRepo: d.createRepoOnUI,
+			SelectRepo: d.openRepositoryOnUI,
 		}
 		ui.Box(c).Fill().Focusable().Label("Recent repositories").Bind(&d.pageFocus).Children(func() {
 			landingState(d.recent, actions, errorText, d.loading)(c)
@@ -146,28 +157,28 @@ func (d *Desktop) View(c *ui.Context) {
 	var openRecentRepositories func()
 	var openCommandPalette func()
 	if !d.closed && !d.loading && d.owner != nil && d.dispatcher != nil {
-		selectRepository = d.switchRecentRepository
+		selectRepository = d.switchRecentRepositoryOnUI
 		openCommandPalette = func() {
 			d.paletteFromHeader = true
-			d.openCommandPalette()
+			d.openCommandPaletteOnUI()
 		}
 		openRecentRepositories = func() {
 			if !d.closed && !d.loading {
-				d.backToRecent()
+				d.backToRecentOnUI()
 			}
 		}
 	}
-	setPairingFilter := d.pairingFilterAction()
-	setAvailabilityFilter := d.availabilityFilterAction()
-	setTagFilter := d.tagFilterAction()
-	clearAssetFilters := d.clearAssetFiltersAction()
+	setPairingFilter := d.pairingFilterActionOnUI()
+	setAvailabilityFilter := d.availabilityFilterActionOnUI()
+	setTagFilter := d.tagFilterActionOnUI()
+	clearAssetFilters := d.clearAssetFiltersActionOnUI()
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
-			Back:                   d.backToRecent,
+			Back:                   d.backToRecentOnUI,
 			OpenCommandPalette:     openCommandPalette,
 			CommandPaletteFocus:    &d.commandButtonFocus,
-			SetPage:                d.changePage,
-			SelectAsset:            d.selectAsset,
+			SetPage:                d.changePageOnUI,
+			SelectAsset:            d.selectAssetOnUI,
 			PairingFilter:          d.pairingFilter,
 			SetPairingFilter:       setPairingFilter,
 			AvailabilityFilter:     d.availabilityFilter,
@@ -176,7 +187,7 @@ func (d *Desktop) View(c *ui.Context) {
 			TagFilterCatalog:       d.tagFilterCatalog,
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
-			ChangeCamera:           d.changeCamera,
+			ChangeCamera:           d.changeCameraOnUI,
 			CameraStatus:           d.cameraStatus,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
@@ -186,8 +197,8 @@ func (d *Desktop) View(c *ui.Context) {
 			AssetDetailsScroll:     &d.assetDetailsScroll,
 			CanvasRelScroll:        &d.canvasRelScroll,
 			UndatedAssetCount:      d.undatedAssetCount,
-			SetAssetSort:           d.assetSortAction(),
-			NavigateAsset:          d.relationshipNavigationAction(),
+			SetAssetSort:           d.assetSortActionOnUI(),
+			NavigateAsset:          d.relationshipNavigationActionOnUI(),
 			FilterNotice:           d.filterNotice,
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
@@ -195,6 +206,10 @@ func (d *Desktop) View(c *ui.Context) {
 }
 
 func (d *Desktop) openCommandPalette() {
+	d.runOnUI(d.openCommandPaletteOnUI)
+}
+
+func (d *Desktop) openCommandPaletteOnUI() {
 	if d.closed || d.loading || d.workspace == nil || d.palette.Open {
 		return
 	}
@@ -233,14 +248,14 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 			}
 			switch action.ID {
 			case "open-assets":
-				d.changePage(assetsPage)
+				d.changePageOnUI(assetsPage)
 				d.pageFocus.Focus(c)
 			case "open-canvas":
-				d.changePage(canvasPage)
+				d.changePageOnUI(canvasPage)
 				d.pageFocus.Focus(c)
 			case "recent-repositories":
 				d.focusLanding = true
-				d.backToRecent()
+				d.backToRecentOnUI()
 			}
 		},
 	})
@@ -252,23 +267,31 @@ func (d *Desktop) resetCommandPalette() {
 }
 
 func (d *Desktop) switchRecentRepository(path string) {
+	d.runOnUI(func() { d.switchRecentRepositoryOnUI(path) })
+}
+
+func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 	if d.closed || d.loading || d.owner == nil || d.dispatcher == nil || d.workspace == nil || path == "" || path == d.workspace.Repository.Path {
 		return
 	}
-	d.openRepositoryForSwitch(path)
+	d.openRepositoryForSwitchOnUI(path)
 }
 
 func (d *Desktop) changePage(page workspacePage) {
+	d.runOnUI(func() { d.changePageOnUI(page) })
+}
+
+func (d *Desktop) changePageOnUI(page workspacePage) {
 	d.page = page
 	if page == assetsPage && d.selectedID > 0 {
 		if !d.selectedAssetMatchesFilters() {
-			d.selectAsset(0)
+			d.selectAssetOnUI(0)
 		} else {
 			d.previewStatus = previewViewState{Kind: previewViewLoading}
 		}
 	}
 	if d.preview != nil {
-		d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), page == assetsPage)
+		d.deferUIEffect(d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), page == assetsPage))
 	}
 }
 
@@ -287,6 +310,10 @@ func (d *Desktop) selectedAssetMatchesFilters() bool {
 }
 
 func (d *Desktop) selectAsset(id int64) {
+	d.runOnUI(func() { d.selectAssetOnUI(id) })
+}
+
+func (d *Desktop) selectAssetOnUI(id int64) {
 	d.filterNotice = ""
 	if d.selectedID == id {
 		return
@@ -299,11 +326,19 @@ func (d *Desktop) selectAsset(id int64) {
 	d.previewStatus = previewViewState{Kind: kind}
 	d.clearPreviewBitmap()
 	if d.preview != nil {
-		d.preview.setSelection(id, d.selectedAssetIsVideo(), d.page == assetsPage)
+		d.deferUIEffect(d.preview.setSelection(id, d.selectedAssetIsVideo(), d.page == assetsPage))
 	}
 }
 
 func (d *Desktop) pairingFilterAction() func(assetPairingFilter) {
+	action := d.pairingFilterActionOnUI()
+	if action == nil {
+		return nil
+	}
+	return func(filter assetPairingFilter) { d.runOnUI(func() { action(filter) }) }
+}
+
+func (d *Desktop) pairingFilterActionOnUI() func(assetPairingFilter) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
@@ -328,15 +363,23 @@ func (d *Desktop) pairingFilterAction() func(assetPairingFilter) {
 					d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
 					return
 				}
-				d.selectAsset(0)
+				d.selectAssetOnUI(0)
 				return
 			}
 		}
-		d.selectAsset(0)
+		d.selectAssetOnUI(0)
 	}
 }
 
 func (d *Desktop) availabilityFilterAction() func(assetAvailabilityFilter) {
+	action := d.availabilityFilterActionOnUI()
+	if action == nil {
+		return nil
+	}
+	return func(filter assetAvailabilityFilter) { d.runOnUI(func() { action(filter) }) }
+}
+
+func (d *Desktop) availabilityFilterActionOnUI() func(assetAvailabilityFilter) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
@@ -361,15 +404,23 @@ func (d *Desktop) availabilityFilterAction() func(assetAvailabilityFilter) {
 					d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
 					return
 				}
-				d.selectAsset(0)
+				d.selectAssetOnUI(0)
 				return
 			}
 		}
-		d.selectAsset(0)
+		d.selectAssetOnUI(0)
 	}
 }
 
 func (d *Desktop) tagFilterAction() func(int) {
+	action := d.tagFilterActionOnUI()
+	if action == nil {
+		return nil
+	}
+	return func(key int) { d.runOnUI(func() { action(key) }) }
+}
+
+func (d *Desktop) tagFilterActionOnUI() func(int) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
@@ -392,15 +443,23 @@ func (d *Desktop) tagFilterAction() func(int) {
 					d.tagFilterCatalog.matches(asset, key) {
 					return
 				}
-				d.selectAsset(0)
+				d.selectAssetOnUI(0)
 				return
 			}
 		}
-		d.selectAsset(0)
+		d.selectAssetOnUI(0)
 	}
 }
 
 func (d *Desktop) clearAssetFiltersAction() func() {
+	action := d.clearAssetFiltersActionOnUI()
+	if action == nil {
+		return nil
+	}
+	return func() { d.runOnUI(action) }
+}
+
+func (d *Desktop) clearAssetFiltersActionOnUI() func() {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
@@ -422,6 +481,14 @@ func (d *Desktop) clearAssetFiltersAction() func() {
 }
 
 func (d *Desktop) assetSortAction() func(assetSortOrder) {
+	action := d.assetSortActionOnUI()
+	if action == nil {
+		return nil
+	}
+	return func(order assetSortOrder) { d.runOnUI(func() { action(order) }) }
+}
+
+func (d *Desktop) assetSortActionOnUI() func(assetSortOrder) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}

@@ -16,16 +16,28 @@ var errRepositoryNavigationQueueUnavailable = errors.New("repository navigation 
 type desktopLoad func(context.Context) (*WorkspaceData, []repoapp.Repository, error)
 
 func (d *Desktop) openRepository(path string) {
-	d.openRepositoryWithTransition(path, navigationReplace)
+	d.runOnUI(func() { d.openRepositoryOnUI(path) })
+}
+
+func (d *Desktop) openRepositoryOnUI(path string) {
+	d.openRepositoryWithTransitionOnUI(path, navigationReplace)
 }
 
 func (d *Desktop) openRepositoryForSwitch(path string) {
-	d.openRepositoryWithTransition(path, navigationSwitch)
+	d.runOnUI(func() { d.openRepositoryForSwitchOnUI(path) })
+}
+
+func (d *Desktop) openRepositoryForSwitchOnUI(path string) {
+	d.openRepositoryWithTransitionOnUI(path, navigationSwitch)
 }
 
 func (d *Desktop) openRepositoryWithTransition(path string, kind navigationKind) {
+	d.runOnUI(func() { d.openRepositoryWithTransitionOnUI(path, kind) })
+}
+
+func (d *Desktop) openRepositoryWithTransitionOnUI(path string, kind navigationKind) {
 	transition := navigationTransition{kind: kind}
-	d.startNavigation(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+	d.startNavigationOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -49,7 +61,11 @@ func (d *Desktop) openRepositoryWithTransition(path string, kind navigationKind)
 }
 
 func (d *Desktop) openFolder() {
-	d.startLoad(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+	d.runOnUI(d.openFolderOnUI)
+}
+
+func (d *Desktop) openFolderOnUI() {
+	d.startLoadOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -73,7 +89,11 @@ func (d *Desktop) openFolder() {
 }
 
 func (d *Desktop) createRepo() {
-	d.startLoad(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+	d.runOnUI(d.createRepoOnUI)
+}
+
+func (d *Desktop) createRepoOnUI() {
+	d.startLoadOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -97,6 +117,10 @@ func (d *Desktop) createRepo() {
 }
 
 func (d *Desktop) changeCamera(viewport service.Viewport) {
+	d.runOnUI(func() { d.changeCameraOnUI(viewport) })
+}
+
+func (d *Desktop) changeCameraOnUI(viewport service.Viewport) {
 	if d.workspace == nil || d.loading || d.closed {
 		return
 	}
@@ -119,22 +143,30 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 		})
 		if !accepted {
 			if previousCameraID != 0 {
-				d.owner.Cancel(previousCameraID)
+				d.deferUIEffect(func() { d.owner.Cancel(previousCameraID) })
 			}
 			d.cameraStatus = "Camera not saved: save queue is unavailable."
 			log.Printf("native camera failure operation=viewport_save category=queue_unavailable")
+			d.deferUIEffect(d.dispatcher.Invalidate)
 			return
 		}
 		d.cameraCommandID = id
 		d.cameraCommandPath = repositoryPath
-		if d.dispatcher != nil {
-			d.dispatcher.Invalidate()
-		}
+		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
-	d.operationMu.Lock()
-	err := (&service.ImageService{}).SetViewport(repositoryPath, snapshot)
-	d.operationMu.Unlock()
+	d.stateMu.Lock()
+	generation := d.generation
+	d.stateMu.Unlock()
+	var err error
+	d.runOutsideUI(func() {
+		d.operationMu.Lock()
+		defer d.operationMu.Unlock()
+		err = (&service.ImageService{}).SetViewport(repositoryPath, snapshot)
+	})
+	if !d.isCurrent(generation) || d.workspace == nil || d.workspace.Repository.Path != repositoryPath || d.workspace.Viewport != snapshot {
+		return
+	}
 	if err != nil {
 		if validViewport(snapshot) {
 			d.cameraStatus = cameraNotSavedMessage(commandOutcome{Status: commandUnknown, Err: err})
@@ -148,23 +180,35 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 }
 
 func (d *Desktop) backToRecent() {
-	d.startNavigation(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+	d.runOnUI(d.backToRecentOnUI)
+}
+
+func (d *Desktop) backToRecentOnUI() {
+	d.startNavigationOnUI(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		recent, err := d.repositories.ListRecent()
 		return nil, recent, err
 	}, navigationTransition{kind: navigationBackToRecent})
 }
 
 func (d *Desktop) startLoad(load desktopLoad) {
-	d.startNavigation(load, navigationTransition{kind: navigationReplace})
+	d.runOnUI(func() { d.startLoadOnUI(load) })
+}
+
+func (d *Desktop) startLoadOnUI(load desktopLoad) {
+	d.startNavigationOnUI(load, navigationTransition{kind: navigationReplace})
 }
 
 func (d *Desktop) startNavigation(load desktopLoad, transition navigationTransition) {
+	d.runOnUI(func() { d.startNavigationOnUI(load, transition) })
+}
+
+func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTransition) {
 	if d.owner != nil && d.workspace != nil {
 		cameraMatchesWorkspace := d.cameraCommandPath == d.workspace.Repository.Path
 		if cameraMatchesWorkspace && d.cameraCommandID != 0 {
 			cameraSlot := d.owner.CurrentCameraOutcome()
 			if cameraSlot.ID == d.cameraCommandID && cameraSlot.Terminal {
-				d.applyCameraOutcome(cameraSlot.Outcome)
+				d.applyCameraOutcomeOnUI(cameraSlot.Outcome)
 			}
 		}
 		if cameraMatchesWorkspace && strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
@@ -173,7 +217,7 @@ func (d *Desktop) startNavigation(load desktopLoad, transition navigationTransit
 			activeID := d.activeID
 			d.stateMu.Unlock()
 			if navigationSlot.ID == activeID && navigationSlot.ID != 0 && navigationSlot.Terminal {
-				d.applyNavigationOutcome(navigationSlot)
+				d.applyNavigationOutcomeOnUI(navigationSlot)
 			}
 			return
 		}
@@ -188,18 +232,23 @@ func (d *Desktop) startNavigation(load desktopLoad, transition navigationTransit
 	d.loading = true
 	d.errorText = ""
 	if d.dispatcher == nil {
-		workspace, recent, err := d.runOperation(ctx, load)
-		d.finishNavigation(&desktopNavigationResult{
+		var workspace *WorkspaceData
+		var recent []repoapp.Repository
+		var err error
+		d.runOutsideUI(func() {
+			workspace, recent, err = d.runOperation(ctx, load)
+		})
+		d.finishNavigationOnUI(&desktopNavigationResult{
 			transition: transition, generation: generation,
 			payload: desktopNavigationPayload{workspace: workspace, recent: recent, err: err},
 		})
 		return
 	}
-	d.dispatcher.Invalidate()
+	d.deferUIEffect(d.dispatcher.Invalidate)
 	go func() {
 		workspace, recent, err := d.runOperation(ctx, load)
 		d.dispatch(generation, func() {
-			d.finishNavigation(&desktopNavigationResult{
+			d.finishNavigationOnUI(&desktopNavigationResult{
 				transition: transition, generation: generation,
 				payload: desktopNavigationPayload{workspace: workspace, recent: recent, err: err},
 			})
@@ -228,11 +277,11 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 		navigation: transition, dependsOn: dependsOn,
 	})
 	if !accepted {
-		cancel()
+		d.deferUIEffect(cancel)
 		if dependsOn != 0 {
 			cameraSlot := d.owner.CurrentCameraOutcome()
 			if cameraSlot.ID == dependsOn && cameraSlot.Terminal && cameraSlot.Outcome.Status != commandSucceeded {
-				d.applyCameraOutcome(cameraSlot.Outcome)
+				d.applyCameraOutcomeOnUI(cameraSlot.Outcome)
 				return
 			}
 		}
@@ -247,8 +296,8 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 	d.stateMu.Lock()
 	if d.closed {
 		d.stateMu.Unlock()
-		cancel()
-		d.owner.Cancel(id)
+		d.deferUIEffect(cancel)
+		d.deferUIEffect(func() { d.owner.Cancel(id) })
 		return
 	}
 	d.generation = generation
@@ -256,17 +305,17 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 	d.cancel = cancel
 	d.stateMu.Unlock()
 	if previousCancel != nil {
-		previousCancel()
+		d.deferUIEffect(previousCancel)
 	}
 	if previousID != 0 {
-		d.owner.Cancel(previousID)
+		d.deferUIEffect(func() { d.owner.Cancel(previousID) })
 	}
 	d.filterNotice = ""
 	d.resetCommandPalette()
 	d.loading = true
 	d.errorText = ""
 	if d.dispatcher != nil {
-		d.dispatcher.Invalidate()
+		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
 }
 
@@ -280,20 +329,27 @@ func (d *Desktop) runOperation(ctx context.Context, load desktopLoad) (*Workspac
 }
 
 func (d *Desktop) finishNavigation(result *desktopNavigationResult) {
-	if result == nil || !d.isCurrent(result.generation) {
-		return
-	}
-	d.finishNavigationResult(result)
+	d.runOnUI(func() { d.finishNavigationOnUI(result) })
 }
 
-func (d *Desktop) finishNavigationResult(result *desktopNavigationResult) {
+func (d *Desktop) finishNavigationOnUI(result *desktopNavigationResult) {
+	if result == nil {
+		return
+	}
+	if !d.isCurrent(result.generation) {
+		return
+	}
+	d.deferUIEffect(d.finishNavigationResultOnUI(result))
+}
+
+func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) context.CancelFunc {
 	generation := result.generation
 	workspace, recent, err := result.payload.workspace, result.payload.recent, result.payload.err
 	safeError := result.transition.kind == navigationSwitch
 	if !d.isCurrent(generation) {
-		return
+		return nil
 	}
-	d.endOperation(generation)
+	operationCancel := d.endOperation(generation)
 	d.loading = false
 	if workspace != nil {
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
@@ -330,8 +386,8 @@ func (d *Desktop) finishNavigationResult(result *desktopNavigationResult) {
 		d.tagFilterKey = 0
 		d.rebuildAssetOrder()
 		if d.preview != nil {
-			d.preview.setRepository(workspace.Repository.Path)
-			d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
+			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
+			d.deferUIEffect(d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage))
 			if d.selectedID > 0 && d.page == assetsPage {
 				d.previewStatus = previewViewState{Kind: previewViewLoading}
 			}
@@ -354,16 +410,17 @@ func (d *Desktop) finishNavigationResult(result *desktopNavigationResult) {
 		} else {
 			d.setError(err)
 		}
-		return
+		return operationCancel
 	}
 	d.errorText = ""
+	return operationCancel
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
 	d.filterNotice = ""
 	d.assetSort = assetsNewestFirst
 	if d.preview != nil {
-		d.preview.setRepository("")
+		d.deferUIEffect(d.preview.setRepository(""))
 	}
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
 	d.clearPreviewBitmap()
@@ -398,33 +455,35 @@ func (d *Desktop) restoreWorkspacePreview() {
 	if d.workspace == nil || d.preview == nil {
 		return
 	}
-	d.preview.setRepository(d.workspace.Repository.Path)
-	d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage)
+	d.deferUIEffect(d.preview.setRepository(d.workspace.Repository.Path))
+	d.deferUIEffect(d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage))
 }
 
 func (d *Desktop) beginOperation() (context.Context, uint64) {
 	d.stateMu.Lock()
-	defer d.stateMu.Unlock()
+	previousCancel := d.cancel
 	d.activeID = 0
-	if d.cancel != nil {
-		d.cancel()
-	}
 	d.generation++
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
-	return ctx, d.generation
+	generation := d.generation
+	d.stateMu.Unlock()
+	if previousCancel != nil {
+		d.deferUIEffect(previousCancel)
+	}
+	return ctx, generation
 }
 
-func (d *Desktop) endOperation(generation uint64) {
+func (d *Desktop) endOperation(generation uint64) context.CancelFunc {
 	d.stateMu.Lock()
+	var cancel context.CancelFunc
 	if d.generation == generation {
 		d.activeID = 0
-		if d.cancel != nil {
-			d.cancel()
-			d.cancel = nil
-		}
+		cancel = d.cancel
+		d.cancel = nil
 	}
 	d.stateMu.Unlock()
+	return cancel
 }
 
 func (d *Desktop) isCurrent(generation uint64) bool {
@@ -444,8 +503,10 @@ func (d *Desktop) dispatch(generation uint64, update func()) {
 		return
 	}
 	dispatcher.Dispatch(func() {
-		if d.isCurrent(generation) {
-			update()
-		}
+		d.runOnUI(func() {
+			if d.isCurrent(generation) {
+				update()
+			}
+		})
 	})
 }

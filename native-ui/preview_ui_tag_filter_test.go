@@ -33,7 +33,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	desktop.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	desktop.preview.setRepository(path)
+	desktop.preview.setRepository(path)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()

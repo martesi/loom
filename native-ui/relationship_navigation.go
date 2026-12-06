@@ -6,6 +6,14 @@ import (
 )
 
 func (d *Desktop) relationshipNavigationAction() func(int64) {
+	action := d.relationshipNavigationActionOnUI()
+	if action == nil {
+		return nil
+	}
+	return func(id int64) { d.runOnUI(func() { action(id) }) }
+}
+
+func (d *Desktop) relationshipNavigationActionOnUI() func(int64) {
 	if d.closed || d.loading || d.workspace == nil || d.workspace.Canvas == nil {
 		return nil
 	}
@@ -44,9 +52,9 @@ func (d *Desktop) relationshipNavigationAction() func(int64) {
 		}
 		// Cancel any preview inherited from the previous Assets selection before
 		// switching the page. A late result must not briefly restore that image.
-		d.selectAsset(0)
-		d.changePage(assetsPage)
-		d.selectAsset(id)
+		d.selectAssetOnUI(0)
+		d.changePageOnUI(assetsPage)
+		d.selectAssetOnUI(id)
 		d.filterNotice = relationshipFilterNotice(clearedFilters)
 	}
 }

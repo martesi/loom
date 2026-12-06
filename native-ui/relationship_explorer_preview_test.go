@@ -52,12 +52,12 @@ func TestRelationshipNavigationBackRejectsGatedRealPreviewResult(t *testing.T) {
 	if err := tester.Click("Recent"); err != nil {
 		t.Fatalf("Back while real preview result is gated: %v", err)
 	}
+	awaitDesktopLoad(t, desktop, dispatcher)
 	select {
 	case <-lookupCanceled:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Back did not cancel the gated real preview request")
 	}
-	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 	if desktop.workspace != nil || desktop.selectedID != 0 || desktop.previewStatus.Kind == previewViewReady {
 		t.Fatalf("Back did not leave Recent before releasing the real preview: workspace=%#v selection=%d preview=%#v",
