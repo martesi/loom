@@ -53,6 +53,13 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(repositoryPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
+	if desktop.workspace == nil {
+		t.Fatal("opened native workspace is missing")
+	}
+	expectedRepository := desktop.workspace.Repository
+	if expectedRepository.ID != repositoryPath || expectedRepository.Path != repositoryPath {
+		t.Fatalf("opened repository identity = %#v, want canonical bootstrapped path %q", expectedRepository, repositoryPath)
+	}
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
 	if err := tester.Click("Canvas"); err != nil {
@@ -148,12 +155,25 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	}
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
 
-	recentLabel := fmt.Sprintf("Native Zoom Fixture, %s, 2 images, Opened just now", repositoryPath)
+	if len(desktop.recent) != 1 {
+		t.Fatalf("Recent repositories after Back = %#v, want only the zoom fixture", desktop.recent)
+	}
+	recentRepository := desktop.recent[0]
+	if recentRepository.ID != expectedRepository.ID || recentRepository.Path != expectedRepository.Path ||
+		recentRepository.Name != expectedRepository.Name || recentRepository.ImageCount != 2 {
+		t.Fatalf("Recent repository identity = %#v, want the opened fixture %#v with 2 images", recentRepository, expectedRepository)
+	}
+	recentLabel := fmt.Sprintf("%s, %s, %d images, %s", recentRepository.Name, recentRepository.Path,
+		recentRepository.ImageCount, recentRepository.OpenedAt)
 	if err := tester.Click(recentLabel); err != nil {
 		t.Fatalf("reopen repository after Back: %v; texts=%q", err, tester.Texts())
 	}
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Repository.ID != expectedRepository.ID ||
+		desktop.workspace.Repository.Path != expectedRepository.Path {
+		t.Fatalf("reopened repository identity = %#v, want same repository %#v", desktop.workspace, expectedRepository)
+	}
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatalf("reopen Canvas page: %v", err)
 	}

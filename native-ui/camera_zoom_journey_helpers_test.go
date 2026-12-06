@@ -87,10 +87,11 @@ func createZoomJourneyRepository(t *testing.T) (string, int64) {
 		_ = repo.Close()
 		t.Fatal(err)
 	}
+	canonicalPath := repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return repositoryPath, placedID
+	return canonicalPath, placedID
 }
 
 func clickAndAwaitZoom(
