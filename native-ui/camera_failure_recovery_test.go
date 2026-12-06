@@ -23,6 +23,7 @@ func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	repositoryPath = canonicalCameraTestPath(t, repositoryPath)
 	serviceAPI := &service.ImageService{}
 	previous := service.Viewport{X: -5, Y: 14, Zoom: 1.25}
 	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {
@@ -100,6 +101,9 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 			t.Fatal(err)
 		}
 	}
+	previousPath = canonicalCameraTestPath(t, previousPath)
+	currentPath = canonicalCameraTestPath(t, currentPath)
+	targetPath = canonicalCameraTestPath(t, targetPath)
 	serviceAPI := &service.ImageService{}
 	currentView := service.Viewport{X: 30, Y: -17, Zoom: 1.35}
 	if err := serviceAPI.SetViewport(currentPath, currentView); err != nil {
@@ -241,6 +245,8 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	currentPath = canonicalCameraTestPath(t, currentPath)
+	targetPath = canonicalCameraTestPath(t, targetPath)
 	serviceAPI := &service.ImageService{}
 	previous := service.Viewport{X: -13, Y: 24, Zoom: 1.15}
 	if err := serviceAPI.SetViewport(currentPath, previous); err != nil {

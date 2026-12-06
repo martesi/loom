@@ -115,6 +115,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
+	tester.Frame()
 	realExecute := desktop.owner.executor()
 	cameraStarted := make(chan struct{})
 	releaseCamera := make(chan struct{})
@@ -133,6 +134,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("+"); err != nil {
 		t.Fatalf("zoom native canvas: %v", err)
 	}
+	tester.Frame()
 	awaitSignal(t, cameraStarted, "real camera service gate")
 	desktop.stateMu.Lock()
 	olderCameraID := desktop.cameraCommandID
@@ -140,6 +142,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("←"); err != nil {
 		t.Fatalf("pan native canvas while older save is held: %v", err)
 	}
+	tester.Frame()
 	if desktop.workspace.Viewport.Zoom <= 1 {
 		t.Fatalf("in-memory camera did not zoom: %#v", desktop.workspace.Viewport)
 	}

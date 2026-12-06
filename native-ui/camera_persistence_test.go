@@ -167,6 +167,7 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 			if err := repo.Close(); err != nil {
 				t.Fatal(err)
 			}
+			repositoryPath = canonicalCameraTestPath(t, repositoryPath)
 			invalidTarget := filepath.Join(t.TempDir(), "not a repository directory")
 			if err := os.WriteFile(invalidTarget, []byte("fixture"), 0o600); err != nil {
 				t.Fatal(err)
@@ -253,6 +254,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	repositoryPath = canonicalCameraTestPath(t, repositoryPath)
 	serviceAPI := &service.ImageService{}
 	previous := service.Viewport{X: 2, Y: 3, Zoom: 1.1}
 	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {
@@ -301,6 +303,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	}
 	latest := service.Viewport{X: -80, Y: 61, Zoom: 1.7}
 	desktop.changeCamera(latest)
+	tester.Frame()
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
 		t.Fatalf("queue rejection status = %q", desktop.cameraStatus)
 	}
@@ -353,6 +356,7 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	repositoryPath = canonicalCameraTestPath(t, repositoryPath)
 	serviceAPI := &service.ImageService{}
 	previous := service.Viewport{X: -9, Y: 18, Zoom: 1.3}
 	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {

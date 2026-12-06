@@ -31,6 +31,8 @@ func TestUnknownCameraOutcomeRequiresExplicitRetryBeforeNavigation(t *testing.T)
 	if err := secondRepo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	firstPath = canonicalCameraTestPath(t, firstPath)
+	secondPath = canonicalCameraTestPath(t, secondPath)
 	serviceAPI := &service.ImageService{}
 	previous := service.Viewport{X: 4, Y: -8, Zoom: 1.2}
 	if err := serviceAPI.SetViewport(firstPath, previous); err != nil {

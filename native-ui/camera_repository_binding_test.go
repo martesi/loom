@@ -52,6 +52,8 @@ func TestCameraSavesStayBoundToRepositoryAcrossAtoBtoA(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	firstPath = canonicalCameraTestPath(t, firstPath)
+	secondPath = canonicalCameraTestPath(t, secondPath)
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
