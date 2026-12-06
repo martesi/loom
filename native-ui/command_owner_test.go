@@ -157,22 +157,42 @@ func TestRepositoryCommandOwnerRejectsDependencyOnSupersededCamera(t *testing.T)
 
 func TestRepositoryCommandOwnerFailureBlocksDependentNavigation(t *testing.T) {
 	failure := errors.New("fixture service failure")
+	// Keep the prerequisite running until the dependent command is accepted.
+	// Once it is terminally failed, Accept correctly rejects that dependency.
+	started, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
 	owner := newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == placeCommand {
+			close(started)
+			<-release
 			return commandFailed, failure
 		}
 		return commandSucceeded, nil
 	}, nil, nil)
-	place, _ := owner.Accept(repositoryCommand{kind: placeCommand, session: "repo/session-1"})
-	navigate, _ := owner.Accept(repositoryCommand{kind: navigateCommand, session: "repo/session-1", targetPath: "/other", dependsOn: place})
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(release) })
+		awaitShutdown(t, owner, "repo/session-1")
+	})
+	place, accepted := owner.Accept(repositoryCommand{kind: placeCommand, session: "repo/session-1"})
+	if !accepted {
+		t.Fatal("failed prerequisite command was rejected")
+	}
+	awaitSignal(t, started, "prerequisite command start")
+	navigate, accepted := owner.Accept(repositoryCommand{
+		kind: navigateCommand, session: "repo/session-1", targetPath: "/other", dependsOn: place,
+	})
+	if !accepted {
+		t.Fatal("dependent navigation was rejected while its prerequisite was running")
+	}
+	releaseOnce.Do(func() { close(release) })
+	awaitCommand(t, owner, place)
 	awaitCommand(t, owner, navigate)
-	if outcome, _ := owner.Outcome(place); outcome.Status != commandFailed || !errors.Is(outcome.Err, failure) {
+	if outcome, ok := owner.Outcome(place); !ok || outcome.Status != commandFailed || !errors.Is(outcome.Err, failure) {
 		t.Fatalf("failed service outcome = %#v", outcome)
 	}
-	if outcome, _ := owner.Outcome(navigate); outcome.Status != commandBlocked {
+	if outcome, ok := owner.Outcome(navigate); !ok || outcome.Status != commandBlocked {
 		t.Fatalf("dependent navigation outcome = %#v, want blocked", outcome)
 	}
-	awaitShutdown(t, owner, "repo/session-1")
 }
 
 func TestRepositoryCommandOwnerKeepsOutcomeAcrossDelayedNavigationCallback(t *testing.T) {
