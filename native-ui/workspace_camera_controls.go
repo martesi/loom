@@ -36,11 +36,12 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 		factor float64
 	}{{"−", 1 / 1.2}, {"+", 1.2}} {
 		if ui.Button(c, control.label).Clicked() && actions.ChangeCamera != nil {
-			width, height := c.Size()
-			actions.ChangeCamera(zoomViewport(viewport, control.factor, width, height))
+			actions.ChangeCamera(zoomViewport(viewport, control.factor))
 		}
 	}
 	if ui.Button(c, "Reset camera").Clicked() && actions.ChangeCamera != nil {
+		// Keep reset's origin behavior until this toolbar can read committed
+		// canvas-host bounds and prove the Wails reset center across resizes.
 		actions.ChangeCamera(service.Viewport{Zoom: 1})
 	}
 	ui.Textf(c, "%.0f%%", viewport.Zoom*100).FontSize(11).TextColor(theme.TextMuted)
@@ -55,11 +56,7 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 	ui.Text(c, status).FontSize(11).TextColor(statusColor)
 }
 
-func zoomViewport(viewport service.Viewport, factor float64, width, height float32) service.Viewport {
-	zoom := max(0.1, min(4.0, viewport.Zoom*factor))
-	cx, cy := float64(width)/2, float64(height)/2
-	viewport.X = cx - (cx-viewport.X)*zoom/viewport.Zoom
-	viewport.Y = cy - (cy-viewport.Y)*zoom/viewport.Zoom
-	viewport.Zoom = zoom
+func zoomViewport(viewport service.Viewport, factor float64) service.Viewport {
+	viewport.Zoom = max(0.05, min(4.0, viewport.Zoom*factor))
 	return viewport
 }

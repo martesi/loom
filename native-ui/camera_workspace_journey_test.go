@@ -144,9 +144,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	desktop.stateMu.Lock()
 	olderCameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
-	wantZoomedViewport := service.Viewport{X: -120, Y: -80, Zoom: 1.2}
+	wantZoomedViewport := service.Viewport{X: 0, Y: 0, Zoom: 1.2}
 	if desktop.workspace.Viewport != wantZoomedViewport {
-		t.Fatalf("zoom input did not produce the independent centered viewport: got=%#v want=%#v",
+		t.Fatalf("zoom input did not preserve the stored translation: got=%#v want=%#v",
 			desktop.workspace.Viewport, wantZoomedViewport)
 	}
 	if err := tester.Click("←"); err != nil {
@@ -162,7 +162,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if cameraID == olderCameraID {
 		t.Fatal("new camera input did not accept a newer save")
 	}
-	wantViewport := service.Viewport{X: 0, Y: -80, Zoom: 1.2}
+	wantViewport := service.Viewport{X: 120, Y: 0, Zoom: 1.2}
 	if desktop.workspace.Viewport != wantViewport {
 		t.Fatalf("newest accepted camera input was not applied immediately: %#v", desktop.workspace.Viewport)
 	}
