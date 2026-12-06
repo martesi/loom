@@ -54,7 +54,7 @@ func emptyLanding(c *ui.Context, actions LandingActions) {
 		ui.Column(c).Width(cardWidth).Padding(padding).Gap(gap).AlignItems(ui.Center).
 			Background(theme.Surface).Border(1, theme.Border).
 			Children(func() {
-				ui.Text(c, "Loom").FontSize(24).FontWeight(650).TextColor(theme.Text)
+				ui.Image(c, landingMark).Size(landingWelcomeMarkSize, landingWelcomeMarkSize)
 				ui.Text(c, "Welcome to Loom").FontSize(20).FontWeight(600).TextColor(theme.Text)
 				ui.Text(c, "Open an image folder as a local Loom repository. Assets stay on disk, and only the images you place appear on the Canvas.").
 					FontSize(13).TextColor(theme.TextMuted).MaxWidth(340)
@@ -89,6 +89,7 @@ func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingAct
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).FillWidth().Padding(20, headerPadding).Gap(12).AlignItems(ui.Center).
 			Background(theme.Background).Border(0, theme.Border).Children(func() {
+			ui.Image(c, landingMark).Size(landingHeaderMarkSize, landingHeaderMarkSize)
 			ui.Text(c, "Loom").FontSize(16).FontWeight(650).TextColor(theme.Text).Grow(1).MinWidth(0).SingleLine()
 			if ui.Button(c, "Open Folder").Clicked() && actions.OpenFolder != nil {
 				actions.OpenFolder()
@@ -116,6 +117,7 @@ func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingAct
 							return
 						}
 						ui.Row(c).FillWidth().MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
+							ui.Image(c, landingMark).Size(landingRepoMarkSize, landingRepoMarkSize)
 							repoText(c, repo, theme)
 							ui.Text(c, imageCount(repo.ImageCount)).FontSize(12).TextColor(theme.TextMuted)
 							ui.Text(c, repo.OpenedAt).Width(130).SingleLine().FontSize(12).TextColor(theme.TextMuted)
@@ -131,12 +133,15 @@ func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingAct
 }
 
 func narrowRepoRow(c *ui.Context, repo repoapp.Repository, theme *ui.Theme) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-		repoText(c, repo, theme)
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, imageCount(repo.ImageCount)).FontSize(12).TextColor(theme.TextMuted)
-			ui.Spacer(c).Grow(1)
-			ui.Text(c, repo.OpenedAt).MaxWidth(130).SingleLine().FontSize(12).TextColor(theme.TextMuted)
+	ui.Row(c).FillWidth().MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Image(c, landingMark).Size(landingRepoMarkSize, landingRepoMarkSize)
+		ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
+			repoText(c, repo, theme)
+			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, imageCount(repo.ImageCount)).FontSize(12).TextColor(theme.TextMuted)
+				ui.Spacer(c).Grow(1)
+				ui.Text(c, repo.OpenedAt).MaxWidth(130).SingleLine().FontSize(12).TextColor(theme.TextMuted)
+			})
 		})
 	})
 }
