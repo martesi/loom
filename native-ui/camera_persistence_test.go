@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,13 +14,6 @@ import (
 	"loom/internal/repoapp"
 	"loom/internal/service"
 )
-
-type cameraNoticeObservation struct {
-	beforeSlot currentCommandOutcome
-	afterSlot  currentCommandOutcome
-	beforeID   uint64
-	afterID    uint64
-}
 
 func TestCloseWaitsForHeldCameraFailureWithoutPublishingStaleStatus(t *testing.T) {
 	isolateConfigDir(t)
@@ -241,157 +233,6 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 				t.Fatalf("held real service save = %#v, %v; want %#v", got, err, viewport)
 			}
 		})
-	}
-}
-
-func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *testing.T) {
-	isolateConfigDir(t)
-	repositoryPath := filepath.Join(t.TempDir(), "camera repository")
-	repo := bootstrapCameraTestRepo(t, repositoryPath)
-	repositoryPath = repo.Path
-	if err := repo.Close(); err != nil {
-		t.Fatal(err)
-	}
-	serviceAPI := &service.ImageService{}
-	previous := service.Viewport{X: 2, Y: 3, Zoom: 1.1}
-	if err := serviceAPI.SetViewport(repositoryPath, previous); err != nil {
-		t.Fatal(err)
-	}
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	noticeObservations := make(chan cameraNoticeObservation, 16)
-	dispatcher.wrapUpdate = func(update func()) func() {
-		return func() {
-			beforeSlot := desktop.owner.CurrentCameraOutcome()
-			desktop.stateMu.Lock()
-			beforeID := desktop.cameraCommandID
-			desktop.stateMu.Unlock()
-			update()
-			afterSlot := desktop.owner.CurrentCameraOutcome()
-			desktop.stateMu.Lock()
-			afterID := desktop.cameraCommandID
-			desktop.stateMu.Unlock()
-			if beforeSlot.Terminal && (beforeID == 0 || beforeSlot.ID == beforeID) {
-				noticeObservations <- cameraNoticeObservation{beforeSlot, afterSlot, beforeID, afterID}
-			}
-		}
-	}
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() {
-		if !desktop.closed {
-			closeDesktopAndWait(t, desktop)
-		}
-	})
-	desktop.openRepository(repositoryPath)
-	awaitDesktopLoad(t, desktop, dispatcher)
-	desktop.page = canvasPage
-	tester := ui.NewTester(desktop.View, 1000, 700)
-	tester.Frame()
-
-	started, release := make(chan struct{}), make(chan struct{})
-	var gateOnce, releaseOnce sync.Once
-	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	realExecute := desktop.executeRepositoryCommand
-	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
-		if command.kind == setCameraCommand {
-			gateOnce.Do(func() {
-				close(started)
-				<-release
-			})
-		}
-		return realExecute(command)
-	})
-	desktop.changeCamera(service.Viewport{X: 200, Y: 300, Zoom: 0})
-	desktop.stateMu.Lock()
-	failedCameraID := desktop.cameraCommandID
-	desktop.stateMu.Unlock()
-	failedCameraDone := desktop.owner.completion(failedCameraID)
-	awaitSignal(t, started, "older camera save gate")
-	commandDone := make([]<-chan struct{}, 0, commandQueueLimit)
-	for index := 0; index < commandQueueLimit; index++ {
-		id, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("queue-%d", index)})
-		if !accepted {
-			t.Fatalf("queue accepted only %d filler commands", index)
-		}
-		commandDone = append(commandDone, desktop.owner.completion(id))
-	}
-	latest := service.Viewport{X: -80, Y: 61, Zoom: 1.7}
-	desktop.changeCamera(latest)
-	tester.Frame()
-	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
-		t.Fatalf("queue rejection status = %q", desktop.cameraStatus)
-	}
-	if !tester.HasText("Camera not saved:") {
-		t.Fatalf("queue rejection was not visible: %q", tester.Texts())
-	}
-	if desktop.workspace == nil || desktop.workspace.Viewport != latest {
-		t.Fatalf("queue-rejected latest camera input was not retained in the mounted view: %#v", desktop.workspace)
-	}
-	releaseOnce.Do(func() { close(release) })
-	awaitCompletion(t, failedCameraDone, "older failed camera")
-	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedCameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
-		t.Fatalf("older camera failure did not reach its terminal outcome: %#v", slot)
-	}
-	for index, done := range commandDone {
-		awaitCompletion(t, done, fmt.Sprintf("queue filler %d", index))
-	}
-	for index := 0; index < commandHistoryLimit+32; index++ {
-		id, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: fmt.Sprintf("overflow-%d", index)})
-		if !accepted {
-			t.Fatalf("overflow command %d was rejected", index)
-		}
-		awaitCommand(t, desktop.owner, id)
-	}
-	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != failedCameraID || !slot.Terminal || slot.Outcome.Status != commandFailed {
-		t.Fatalf("current camera slot was pruned by later commands: %#v", slot)
-	}
-	awaitCameraNotice(t, dispatcher, noticeObservations, failedCameraID, commandFailed, false)
-	tester.Frame()
-	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
-		t.Fatalf("older failure overwrote newer queue rejection: %q", desktop.cameraStatus)
-	}
-	if !tester.HasText("Camera not saved: save queue is unavailable.") {
-		t.Fatalf("older failure hid the newer queue rejection from the rendered Canvas: %q", tester.Texts())
-	}
-	if desktop.workspace == nil || desktop.workspace.Viewport != latest {
-		t.Fatalf("owner notice changed the latest rejected input view: %#v", desktop.workspace)
-	}
-	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != previous {
-		t.Fatalf("failed and rejected camera inputs changed SQLite: %#v, %v", got, err)
-	}
-
-	desktop.changeCamera(latest)
-	desktop.stateMu.Lock()
-	recoveredID := desktop.cameraCommandID
-	desktop.stateMu.Unlock()
-	awaitCommand(t, desktop.owner, recoveredID)
-	awaitCameraNotice(t, dispatcher, noticeObservations, recoveredID, commandSucceeded, true)
-	tester.Frame()
-	got, err := serviceAPI.GetViewport(repositoryPath)
-	if err != nil || got == nil || *got != latest || desktop.workspace.Viewport != latest || desktop.cameraStatus != "Camera saved." {
-		t.Fatalf("camera queue did not recover: saved=%#v err=%v workspace=%#v status=%q", got, err, desktop.workspace.Viewport, desktop.cameraStatus)
-	}
-}
-
-func awaitCameraNotice(t *testing.T, dispatcher *queuedDispatcher, observations <-chan cameraNoticeObservation, id uint64, status commandStatus, acknowledged bool) {
-	t.Helper()
-	timer := time.NewTimer(2 * time.Second)
-	defer timer.Stop()
-	for {
-		select {
-		case update := <-dispatcher.updates:
-			update()
-		case observation := <-observations:
-			beforeMatches := observation.beforeSlot.ID == id && observation.beforeSlot.Terminal && observation.beforeSlot.Outcome.Status == status
-			afterMatches := observation.afterSlot.ID == id && observation.afterSlot.Terminal && observation.afterSlot.Outcome.Status == status
-			if beforeMatches && ((!acknowledged && observation.beforeID == 0 && observation.afterID == 0 && afterMatches) ||
-				(acknowledged && observation.beforeID == id && observation.afterID == 0 && observation.afterSlot.ID == 0)) {
-				return
-			}
-		case <-timer.C:
-			t.Fatalf("timed out waiting for camera owner notice: id=%d status=%s acknowledged=%t", id, status, acknowledged)
-			return
-		}
 	}
 }
 

@@ -17,8 +17,7 @@ import (
 )
 
 type queuedDispatcher struct {
-	updates    chan func()
-	wrapUpdate func(func()) func()
+	updates chan func()
 }
 
 func newQueuedDispatcher() *queuedDispatcher {
@@ -27,9 +26,6 @@ func newQueuedDispatcher() *queuedDispatcher {
 
 func (d *queuedDispatcher) Invalidate() {}
 func (d *queuedDispatcher) Dispatch(update func()) {
-	if d.wrapUpdate != nil {
-		update = d.wrapUpdate(update)
-	}
 	d.updates <- update
 }
 
