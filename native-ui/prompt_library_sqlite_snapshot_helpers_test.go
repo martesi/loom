@@ -33,6 +33,8 @@ type logicalSQLiteCell struct {
 	Value        any
 }
 
+const maxLogicalSQLiteSnapshotColumns = 1000
+
 // snapshotSQLiteLogicalState reads the populated test repository without
 // invoking Bootstrap. One read-only transaction keeps the schema and every
 // table at the same SQLite snapshot boundary.
@@ -162,34 +164,45 @@ func readLogicalSQLiteTableNames(ctx context.Context, tx *sql.Tx) (tables []stri
 
 func readLogicalSQLiteTable(ctx context.Context, tx *sql.Tx, name string) (table logicalSQLiteTable, retErr error) {
 	quotedName := quoteSQLiteIdentifier(name)
-	rows, err := tx.QueryContext(ctx, `SELECT * FROM `+quotedName+` LIMIT 0`)
+	columns, err := logicalSQLiteColumnNames(ctx, tx, name)
 	if err != nil {
-		return logicalSQLiteTable{}, fmt.Errorf("inspect SQLite table %q columns: %w", name, err)
-	}
-	columns, columnsErr := rows.Columns()
-	closeErr := rows.Close()
-	if columnsErr != nil || closeErr != nil {
-		var queryErrs []error
-		if columnsErr != nil {
-			queryErrs = append(queryErrs, fmt.Errorf("read SQLite table %q columns: %w", name, columnsErr))
-		}
-		if closeErr != nil {
-			queryErrs = append(queryErrs, fmt.Errorf("close SQLite table %q column query: %w", name, closeErr))
-		}
-		return logicalSQLiteTable{}, errors.Join(queryErrs...)
+		return logicalSQLiteTable{}, err
 	}
 	if len(columns) == 0 {
 		return logicalSQLiteTable{}, fmt.Errorf("SQLite table %q has no readable columns", name)
 	}
+	if len(columns) > maxLogicalSQLiteSnapshotColumns {
+		return logicalSQLiteTable{}, fmt.Errorf("SQLite table %q has %d columns; snapshot limit is %d", name, len(columns), maxLogicalSQLiteSnapshotColumns)
+	}
 	table.Columns = append([]string(nil), columns...)
 
-	rows, err = tx.QueryContext(ctx, `SELECT * FROM `+quotedName)
+	selectExpressions := make([]string, 0, len(columns)*2)
+	for _, column := range columns {
+		qualifiedColumn := `main.` + quotedName + `.` + quoteSQLiteIdentifier(column)
+		storageClass := `typeof(` + qualifiedColumn + `)`
+		value := `CASE ` + storageClass +
+			` WHEN 'integer' THEN CAST(` + qualifiedColumn + ` AS INTEGER)` +
+			` WHEN 'real' THEN CAST(` + qualifiedColumn + ` AS REAL)` +
+			` WHEN 'text' THEN CAST(` + qualifiedColumn + ` AS BLOB)` +
+			` WHEN 'blob' THEN CAST(` + qualifiedColumn + ` AS BLOB)` +
+			` ELSE NULL END`
+		selectExpressions = append(selectExpressions, storageClass, value)
+	}
+	query := `SELECT ` + strings.Join(selectExpressions, ", ") + ` FROM main.` + quotedName
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return logicalSQLiteTable{}, fmt.Errorf("query SQLite table %q: %w", name, err)
 	}
 	defer closeLogicalSQLiteRows(rows, "SQLite table "+name, &retErr)
+	resultColumns, err := rows.Columns()
+	if err != nil {
+		return logicalSQLiteTable{}, fmt.Errorf("read SQLite table %q result columns: %w", name, err)
+	}
+	if len(resultColumns) != len(columns)*2 {
+		return logicalSQLiteTable{}, fmt.Errorf("SQLite table %q returned %d value columns for %d named columns", name, len(resultColumns), len(columns))
+	}
 	for rows.Next() {
-		values := make([]any, len(columns))
+		values := make([]any, len(columns)*2)
 		scanTargets := make([]any, len(values))
 		for index := range values {
 			scanTargets[index] = &values[index]
@@ -197,9 +210,9 @@ func readLogicalSQLiteTable(ctx context.Context, tx *sql.Tx, name string) (table
 		if err := rows.Scan(scanTargets...); err != nil {
 			return logicalSQLiteTable{}, fmt.Errorf("scan SQLite table %q row: %w", name, err)
 		}
-		cells := make([]logicalSQLiteCell, len(values))
-		for index, value := range values {
-			cell, err := logicalSQLiteCellFromValue(value)
+		cells := make([]logicalSQLiteCell, len(columns))
+		for index := range columns {
+			cell, err := logicalSQLiteCellFromTypedValue(values[index*2], values[index*2+1])
 			if err != nil {
 				return logicalSQLiteTable{}, fmt.Errorf("encode SQLite table %q column %q: %w", name, columns[index], err)
 			}
@@ -218,21 +231,61 @@ func readLogicalSQLiteTable(ctx context.Context, tx *sql.Tx, name string) (table
 	return table, nil
 }
 
-func logicalSQLiteCellFromValue(value any) (logicalSQLiteCell, error) {
-	switch value := value.(type) {
-	case nil:
-		return logicalSQLiteCell{StorageClass: "null"}, nil
-	case int64:
-		return logicalSQLiteCell{StorageClass: "integer", Value: value}, nil
-	case float64:
-		return logicalSQLiteCell{StorageClass: "real", Value: value}, nil
-	case string:
-		return logicalSQLiteCell{StorageClass: "text", Value: value}, nil
-	case []byte:
-		return logicalSQLiteCell{StorageClass: "blob", Value: value}, nil
-	default:
-		return logicalSQLiteCell{}, fmt.Errorf("unsupported SQLite driver value type %T", value)
+func logicalSQLiteColumnNames(ctx context.Context, tx *sql.Tx, tableName string) (columns []string, retErr error) {
+	rows, err := tx.QueryContext(ctx, `PRAGMA main.table_xinfo(`+quoteSQLiteIdentifier(tableName)+`)`)
+	if err != nil {
+		return nil, fmt.Errorf("inspect SQLite table %q columns: %w", tableName, err)
 	}
+	defer closeLogicalSQLiteRows(rows, "SQLite columns for "+tableName, &retErr)
+	for rows.Next() {
+		var cid, notNull, primaryKey, hidden int
+		var name, declaredType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &declaredType, &notNull, &defaultValue, &primaryKey, &hidden); err != nil {
+			return nil, fmt.Errorf("scan SQLite table %q column metadata: %w", tableName, err)
+		}
+		if hidden != 0 {
+			return nil, fmt.Errorf("unsupported generated or hidden column %q in SQLite table %q", name, tableName)
+		}
+		columns = append(columns, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read SQLite table %q column metadata: %w", tableName, err)
+	}
+	return columns, nil
+}
+
+func logicalSQLiteCellFromTypedValue(storageClassValue, value any) (logicalSQLiteCell, error) {
+	storageClass, ok := storageClassValue.(string)
+	if !ok {
+		return logicalSQLiteCell{}, fmt.Errorf("SQLite typeof() returned %T, want text", storageClassValue)
+	}
+	cell := logicalSQLiteCell{StorageClass: storageClass}
+	switch storageClass {
+	case "null":
+		if value != nil {
+			return logicalSQLiteCell{}, fmt.Errorf("SQLite NULL value returned %T", value)
+		}
+	case "integer":
+		if _, ok := value.(int64); !ok {
+			return logicalSQLiteCell{}, fmt.Errorf("SQLite INTEGER value returned %T", value)
+		}
+		cell.Value = value
+	case "real":
+		if _, ok := value.(float64); !ok {
+			return logicalSQLiteCell{}, fmt.Errorf("SQLite REAL value returned %T", value)
+		}
+		cell.Value = value
+	case "text", "blob":
+		bytes, ok := value.([]byte)
+		if !ok {
+			return logicalSQLiteCell{}, fmt.Errorf("SQLite %s value returned %T, want bytes", strings.ToUpper(storageClass), value)
+		}
+		cell.Value = append([]byte(nil), bytes...)
+	default:
+		return logicalSQLiteCell{}, fmt.Errorf("unsupported SQLite storage class %q", storageClass)
+	}
+	return cell, nil
 }
 
 func encodeLogicalSQLiteRow(cells []logicalSQLiteCell) (string, error) {
