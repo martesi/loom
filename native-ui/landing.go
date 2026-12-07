@@ -28,8 +28,6 @@ func landingState(repos []repoapp.Repository, actions LandingActions, errorText 
 					if errorText != "" {
 						ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
 					}
-					ui.Text(c, "Non-editable preview. Opening a repository updates its recent entry and may bootstrap metadata, register discovered images, repair dimensions, and permanently purge trash older than 30 days.").
-						Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
 					if loading {
 						ui.Text(c, "Opening repository…").Padding(10, 16).TextColor(theme.TextMuted)
 					}
@@ -48,8 +46,12 @@ func emptyLanding(c *ui.Context, actions LandingActions) {
 	theme := c.Theme()
 	width, _ := c.Size()
 	cardWidth := min(float32(420), max(float32(240), width-32))
+	horizontalPadding := float32(40)
+	if cardWidth < 420 {
+		horizontalPadding = 20
+	}
 	ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Width(cardWidth).Padding(40).Gap(20).AlignItems(ui.Center).
+		ui.Column(c).Width(cardWidth).Padding(40, horizontalPadding).Gap(20).AlignItems(ui.Center).
 			Background(theme.Surface).Radius(8).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).
 			Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).

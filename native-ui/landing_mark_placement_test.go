@@ -266,6 +266,11 @@ func assertLandingRecentWailsGeometry(t *testing.T, tester *ui.Tester, repo repo
 		t.Fatalf("Wails header items are not vertically centered at %dx%d: brand=%#v open=%#v new=%#v markY=%d",
 			width, height, brand, openFolder.Bounds, newRepo.Bounds, headerMarkY)
 	}
+	headerTop := pixelRound(openFolder.Bounds.Y) - 20 // Wails header uses 20px top padding.
+	if headerTop != 0 {
+		t.Fatalf("Wails Recent header starts at y=%d at %dx%d, want y=0 (Open Folder bounds=%#v)",
+			headerTop, width, height, openFolder.Bounds)
+	}
 	listGap := row.Bounds.Y - recent.Y - recent.H
 	if listGap < 6 || listGap > 14 {
 		t.Fatalf("Wails Recent-to-list spacing at %dx%d = %v, want about 8px", width, height, listGap)

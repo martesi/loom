@@ -26,7 +26,9 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	}
 	tester := ui.NewTester(Landing(nil, actions), 1200, 800)
 	assertFound(t, tester, "Welcome to Loom")
-	assertFound(t, tester, "Non-editable preview. Opening a repository updates its recent entry and may bootstrap metadata, register discovered images, repair dimensions, and permanently purge trash older than 30 days.")
+	if tester.HasText("Non-editable preview") {
+		t.Fatal("Landing shows the workspace preview banner")
+	}
 	assertFound(t, tester, "Assets browse every file, including unplaced images.")
 	assertFound(t, tester, "Canvas organizes selected images and source → derived links.")
 	assertFound(t, tester, "Inspector edits metadata for the current selection.")
@@ -77,9 +79,6 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	}
 	assertContained(t, keyboardTester, "Welcome to Loom", 360, 640)
 	assertContained(t, keyboardTester, "Create New Repo", 360, 640)
-	warning := "Non-editable preview. Opening a repository updates its recent entry and may bootstrap metadata, register discovered images, repair dimensions, and permanently purge trash older than 30 days."
-	assertContained(t, keyboardTester, warning, 360, 640)
-	assertRenderedText(t, keyboardTester.Image(), mustFind(t, keyboardTester, warning))
 	writeScreenshot(t, "empty-narrow", keyboardTester.Image())
 }
 
@@ -340,6 +339,10 @@ func landingTextInkBounds(t *testing.T, tester *ui.Tester, text string, foregrou
 func assertEmptyLandingCardGeometry(t *testing.T, tester *ui.Tester, width, height int, theme *ui.Theme) {
 	t.Helper()
 	cardWidth := min(420, max(240, width-32))
+	horizontalPadding := 40
+	if cardWidth < 420 {
+		horizontalPadding = 20
+	}
 	cardLeft := (width - cardWidth) / 2
 	image := tester.Image()
 	welcome := mustFind(t, tester, "Welcome to Loom")
@@ -375,16 +378,21 @@ func assertEmptyLandingCardGeometry(t *testing.T, tester *ui.Tester, width, heig
 	if top == -1 || absInt(markTop-top-40) > 1 {
 		t.Fatalf("welcome card top padding at %dx%d: surface top=%d mark top=%d; want 40px", width, height, top, markTop)
 	}
+	if absInt(top+bottom-(height-1)) > 1 {
+		t.Fatalf("welcome card surface is not vertically centered at %dx%d: surface top=%d bottom=%d; want viewport center",
+			width, height, top, bottom)
+	}
 	featureLine := mustFind(t, tester, "Assets browse every file, including unplaced images.")
-	if absInt(pixelRound(featureLine.X)-(cardLeft+54)) > 1 ||
-		absInt(pixelRound(featureLine.X+featureLine.W)-(cardLeft+cardWidth-54)) > 1 {
-		t.Fatalf("welcome feature panel content at %dx%d = %#v, want 40px card and 12px panel insets", width, height, featureLine)
+	featureInset := horizontalPadding + 14 // Card padding, then the panel's 12px padding and border.
+	if absInt(pixelRound(featureLine.X)-(cardLeft+featureInset)) > 1 ||
+		absInt(pixelRound(featureLine.X+featureLine.W)-(cardLeft+cardWidth-featureInset)) > 1 {
+		t.Fatalf("welcome feature panel content at %dx%d = %#v, want %dpx card and 12px panel insets", width, height, featureLine, horizontalPadding)
 	}
 
 	var buttonBottom float32
 	for _, label := range []string{"Open Folder", "Create New Repo"} {
 		button, found := tester.AccessByRole(ui.RoleButton, label)
-		if !found || button.Bounds.X < float32(cardLeft) || button.Bounds.X+button.Bounds.W > float32(cardLeft+cardWidth) {
+		if !found || button.Bounds.X <= float32(cardLeft) || button.Bounds.X+button.Bounds.W >= float32(cardLeft+cardWidth) {
 			t.Fatalf("welcome card button %q bounds %#v exceed card x=%d width=%d", label, button.Bounds, cardLeft, cardWidth)
 		}
 		buttonBottom = max(buttonBottom, button.Bounds.Y+button.Bounds.H)
