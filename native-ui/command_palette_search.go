@@ -73,18 +73,19 @@ const (
 )
 
 type paletteSnapshot struct {
-	query         string
-	assetMode     bool
-	queryTooLong  bool
-	assetState    paletteAssetState
-	commands      []paletteResult
-	commandGroups []paletteGroup
-	assets        []paletteAssetResult
-	commandError  string
-	assetError    string
-	noMatchText   string
-	resultCount   int
-	report        paletteRenderReport
+	query            string
+	assetMode        bool
+	activeAssetsOnly bool
+	queryTooLong     bool
+	assetState       paletteAssetState
+	commands         []paletteResult
+	commandGroups    []paletteGroup
+	assets           []paletteAssetResult
+	commandError     string
+	assetError       string
+	noMatchText      string
+	resultCount      int
+	report           paletteRenderReport
 }
 
 func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult, highlighted *bool, ownerCurrent bool, emitted *[]paletteEmittedOption) {

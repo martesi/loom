@@ -213,45 +213,22 @@ func TestCommandPaletteZeroOwnerGenerationIsReadOnly(t *testing.T) {
 	}
 }
 
-func TestCommandPaletteInitialEnterDoesNotFallbackInGroupedOrAssetMode(t *testing.T) {
-	tests := []struct {
-		name  string
-		state CommandPaletteState
-		data  CommandPaletteData
-	}{
-		{
-			name:  "grouped shortcuts",
-			state: CommandPaletteState{Open: true},
-			data: CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, ShortcutsOnly: true, Actions: []CommandAction{{
-				ID: "shortcut", Label: "Shortcut", Category: "Canvas", Shortcut: "Mod+K", Enabled: true,
-			}}},
-		},
-		{
-			name:  "assets",
-			state: CommandPaletteState{Open: true, Query: "@", AssetRepositoryID: "repo", AssetRequestID: "request"},
-			data: CommandPaletteData{
-				OwnerGeneration: 1, OwnerGenerationRequired: true,
-				Assets:            []PaletteAsset{{ID: "asset", FileName: "asset.png", FilePath: "asset.png"}},
-				AssetRepositoryID: "repo", AssetRequestID: "request", AssetQuery: "",
-			},
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			state := test.state
-			runs, assets := 0, 0
-			tester := ui.NewTester(func(c *ui.Context) {
-				CommandPalette(c, &state, test.data, CommandPaletteActions{
-					CurrentOwnerGeneration: func() uint64 { return test.data.OwnerGeneration },
-					Run:                    func(CommandAction) { runs++ }, ChooseAsset: func(PaletteAsset) { assets++ },
-				})
-			}, 900, 700)
-			tester.Key(0, ui.KeyEnter)
-			tester.Frame()
-			if runs != 0 || assets != 0 || !state.Open {
-				t.Fatalf("initial Enter dispatched runs=%d assets=%d open=%t", runs, assets, state.Open)
-			}
+func TestCommandPaletteInitialEnterDoesNotFallbackForGroupedShortcuts(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	calls := 0
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{
+			OwnerGeneration: 1, OwnerGenerationRequired: true, ShortcutsOnly: true,
+			Actions: []CommandAction{{ID: "shortcut", Label: "Shortcut", Category: "Canvas", Shortcut: "Mod+K", Enabled: true}},
+		}, CommandPaletteActions{
+			CurrentOwnerGeneration: func() uint64 { return 1 },
+			Run:                    func(CommandAction) { calls++ },
 		})
+	}, 900, 700)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if calls != 0 || !state.Open {
+		t.Fatalf("initial Enter dispatched %d times or closed grouped shortcuts: open=%t", calls, state.Open)
 	}
 }
 
@@ -269,6 +246,27 @@ func TestCommandPaletteComposingEnterDoesNotRunFirstResult(t *testing.T) {
 	tester.Frame()
 	if ran != "" || !state.Open {
 		t.Fatalf("composing Enter ran=%q open=%t; composition must remain in the editor", ran, state.Open)
+	}
+}
+
+func TestCommandPaletteComposingEnterDoesNotChooseFirstAsset(t *testing.T) {
+	state := &CommandPaletteState{Open: true, Query: "@", AssetRepositoryID: "repo", AssetRequestID: "request"}
+	var selected string
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{
+			OwnerGeneration: 1, OwnerGenerationRequired: true,
+			Assets:            []PaletteAsset{{ID: "asset", FileName: "asset.png", FilePath: "asset.png"}},
+			AssetRepositoryID: "repo", AssetQuery: paletteQuery(state.Query), AssetRequestID: "request",
+		}, CommandPaletteActions{
+			CurrentOwnerGeneration: func() uint64 { return 1 },
+			ChooseAsset:            func(asset PaletteAsset) { selected = asset.ID },
+		})
+	}, 900, 700)
+	tester.Compose("x", 1)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if selected != "" || !state.Open {
+		t.Fatalf("composing Enter selected=%q open=%t; composition must remain in the editor", selected, state.Open)
 	}
 }
 

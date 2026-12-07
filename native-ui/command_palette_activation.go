@@ -127,11 +127,20 @@ func decidePaletteActivation(input paletteActivationInput) paletteActivation {
 		}
 		return paletteActivation{}
 	}
-	if !input.Submitted || input.OptionHighlighted || input.Current.Context.AssetMode || input.Current.Context.ShortcutsOnly || len(input.Current.Options) == 0 {
+	if !input.Submitted || input.OptionHighlighted || len(input.Current.Options) == 0 {
 		return paletteActivation{}
 	}
 	first := input.Current.Options[0]
-	if !first.Enabled || !strings.HasPrefix(first.ID, "command:") {
+	if !first.Enabled {
+		return paletteActivation{}
+	}
+	if context.AssetMode {
+		if strings.HasPrefix(first.ID, "asset:") {
+			return paletteActivation{ID: strings.TrimPrefix(first.ID, "asset:"), Asset: true, Activate: true}
+		}
+		return paletteActivation{}
+	}
+	if context.ShortcutsOnly || !strings.HasPrefix(first.ID, "command:") {
 		return paletteActivation{}
 	}
 	return paletteActivation{ID: strings.TrimPrefix(first.ID, "command:"), Activate: true}

@@ -60,10 +60,10 @@ type CommandPaletteState struct {
 // can still arrive. The component rejects missing or mismatched IDs, query,
 // and repository, but cannot detect reuse of an opaque ID by its owner.
 // Provider integration and ID-generation behavior need host-level tests.
-// MyGo has no public initial-highlight setter. Plain command Enter activates
-// the first result without claiming it is highlighted; initial ArrowDown and
-// active-descendant parity remain gaps. Initial Enter fallback is also absent
-// for grouped shortcuts and assets, unlike Wails.
+// MyGo has no public initial-highlight setter. Plain command and asset Enter
+// activate the first result without claiming it is highlighted; initial
+// ArrowDown and active-descendant parity remain gaps. Grouped shortcut Enter
+// fallback remains absent, unlike Wails.
 // AssetSearchUnavailable is an explicit opt-out for hosts without a provider.
 // Its zero value preserves standalone callers that supply asset data.
 type CommandPaletteData struct {
@@ -86,7 +86,10 @@ type CommandPaletteData struct {
 	AssetsLoading           bool
 	AssetsError             string
 	ShortcutsOnly           bool
-	AssetSearchUnavailable  bool
+	// ActiveAssetsOnly labels a browse list from the already-loaded active
+	// workspace snapshot. It does not enable text search or all-status coverage.
+	ActiveAssetsOnly       bool
+	AssetSearchUnavailable bool
 }
 
 // CommandPaletteActions contains side effects selected by the caller.
@@ -129,7 +132,8 @@ func preparePaletteSnapshot(state *CommandPaletteState, data CommandPaletteData)
 		}
 		return snapshot
 	}
-	if data.AssetSearchUnavailable {
+	snapshot.activeAssetsOnly = data.ActiveAssetsOnly && snapshot.query == ""
+	if data.AssetSearchUnavailable || data.ActiveAssetsOnly && snapshot.query != "" {
 		snapshot.assetState = paletteAssetsUnavailable
 		return snapshot
 	}
@@ -166,6 +170,9 @@ func preparePaletteSnapshot(state *CommandPaletteState, data CommandPaletteData)
 	snapshot.resultCount = len(snapshot.assets)
 	if snapshot.resultCount == 0 {
 		snapshot.noMatchText = "No matching assets"
+		if snapshot.activeAssetsOnly {
+			snapshot.noMatchText = "No active assets are available under the current filters."
+		}
 		if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
 			snapshot.noMatchText = "No matches among inspected candidates; results may be incomplete."
 		}
@@ -201,6 +208,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	listHeight := min(float32(360), float32(min(layoutRows, 6))*56+8)
 	statusRows := 0
 	if snapshot.queryTooLong || snapshot.assetMode && snapshot.assetState != paletteAssetsReady {
+		statusRows++
+	}
+	if snapshot.assetMode && snapshot.activeAssetsOnly {
 		statusRows++
 	}
 	if snapshot.report.CoverageIncomplete {
@@ -246,6 +256,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		}
 		if snapshot.assetMode {
 			description = "Search repository assets by filename, tag, or path."
+			if snapshot.activeAssetsOnly {
+				description = "Browse active assets already loaded for this workspace. Text search is unavailable."
+			}
 			if snapshot.assetState == paletteAssetsUnavailable {
 				description = "Asset search is unavailable in this native window."
 			}
@@ -267,6 +280,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				label = "Search repository assets"
 				if snapshot.assetState == paletteAssetsUnavailable {
 					placeholder = "Asset search unavailable"
+				} else if snapshot.activeAssetsOnly {
+					label = "Browse active assets"
+					placeholder = "Choose an active asset"
 				} else {
 					placeholder = "Search assets by name, tag, or path"
 				}
@@ -316,6 +332,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 					paletteStatus(c, "Asset search results have an oversized provider query.", theme)
 				case paletteAssetsLoading, paletteAssetsStale:
 					paletteStatus(c, "Loading assets…", theme)
+				}
+				if snapshot.activeAssetsOnly {
+					paletteStatus(c, "Showing active assets from the current workspace. Text search is unavailable.", theme)
 				}
 			}
 			if snapshot.report.CoverageIncomplete {

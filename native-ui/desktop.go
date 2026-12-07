@@ -3,6 +3,8 @@ package nativeui
 import (
 	"context"
 	"image"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -242,11 +244,33 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 		{ID: "open-canvas", Label: "Open Canvas", Description: "Show placed assets", Category: "Workspace", Enabled: ready},
 		{ID: "recent-repositories", Label: "Recent repositories", Description: "Return to recent repositories", Category: "Workspace", Enabled: ready},
 	}
+	boundedQuery, queryTooLong := boundedPaletteInput(d.palette.Query)
+	assetMode := !queryTooLong && strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
+	assetQuery := paletteQuery(boundedQuery)
+	assetRepositoryID, assetRequestID := "", ""
+	if d.workspace != nil {
+		assetRepositoryID = d.workspace.Repository.Path
+		assetRequestID = "workspace-active-" + strconv.FormatUint(d.generation, 10)
+	}
+	d.palette.AssetRepositoryID = assetRepositoryID
+	d.palette.AssetRequestID = assetRequestID
+	activeAssetsOnly := assetMode && assetQuery == "" && ready
+	var assets []PaletteAsset
+	var assetIDs map[string]int64
+	if activeAssetsOnly {
+		assets, assetIDs = d.activePaletteAssets()
+	}
+	generation := d.generation
 	CommandPalette(c, &d.palette, CommandPaletteData{
 		OwnerGeneration:         d.generation,
 		OwnerGenerationRequired: true,
 		Actions:                 actions,
-		AssetSearchUnavailable:  true,
+		Assets:                  assets,
+		AssetRepositoryID:       assetRepositoryID,
+		AssetQuery:              assetQuery,
+		AssetRequestID:          assetRequestID,
+		ActiveAssetsOnly:        activeAssetsOnly,
+		AssetSearchUnavailable:  !activeAssetsOnly,
 	}, CommandPaletteActions{
 		CurrentOwnerGeneration: func() uint64 { return d.generation },
 		Dismiss: func() {
@@ -271,7 +295,43 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 				d.backToRecentOnUI()
 			}
 		},
+		ChooseAsset: func(asset PaletteAsset) {
+			id, found := assetIDs[asset.ID]
+			if !found || !d.isCurrent(generation) || d.loading || d.workspace == nil ||
+				d.workspace.Repository.Path != assetRepositoryID {
+				return
+			}
+			d.changePageOnUI(assetsPage)
+			d.selectAssetOnUI(id)
+			d.pageFocus.Focus(c)
+		},
 	})
+}
+
+func (d *Desktop) activePaletteAssets() ([]PaletteAsset, map[string]int64) {
+	if d.workspace == nil {
+		return nil, nil
+	}
+	// Reuse the loaded Status=active snapshot; never start an all-status catalog
+	// query from the native palette.
+	assets := make([]PaletteAsset, 0, len(d.workspace.Assets))
+	assetIDs := make(map[string]int64, len(d.workspace.Assets))
+	for _, row := range d.workspace.Assets {
+		if row.ID <= 0 || row.Archived || row.Trashed || !d.pairingFilter.matches(row) ||
+			!d.availabilityFilter.matches(row) || !d.tagFilterCatalog.matches(row, d.tagFilterKey) {
+			continue
+		}
+		id := strconv.FormatInt(row.ID, 10)
+		assets = append(assets, PaletteAsset{
+			ID: id, FileName: row.FileName, FilePath: row.FilePath,
+			Tags: append([]string(nil), row.Tags...),
+		})
+		assetIDs[id] = row.ID
+		if len(assets) > commandPaletteMaxResults {
+			break
+		}
+	}
+	return assets, assetIDs
 }
 
 func (d *Desktop) resetCommandPalette() {
