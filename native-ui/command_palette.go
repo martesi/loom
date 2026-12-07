@@ -235,7 +235,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 					if event.Key != ui.KeyDown && event.Key != ui.KeyUp && event.Key != ui.KeyEnter {
 						return false
 					}
-					if combobox.Input.Composing() || !paletteOwnerCurrent(data, actions) {
+					if !paletteOwnerCurrent(data, actions) {
 						return true
 					}
 					switch event.Key {
