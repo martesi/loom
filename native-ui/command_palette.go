@@ -120,7 +120,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 
 	queryAtRender := state.Query
 	snapshot := preparePaletteSnapshot(state, data)
-	assetSelectionChanged := syncPaletteAssetNavigation(state, data, snapshot)
+	syncPaletteAssetNavigation(state, data, snapshot)
+	assetSelectionChanged := snapshot.activeAssetsOnly && (!state.assetNavigation.hasRenderedIndex ||
+		state.assetNavigation.lastRenderedIndex != state.assetNavigation.activeIndex)
 	ownerCurrentAtRender := paletteOwnerCurrent(data, actions)
 	queryAtRenderBounded, queryTooLongAtRender := boundedPaletteInput(queryAtRender)
 	contextAtRender := paletteActivationContext(state, data, queryAtRenderBounded, queryTooLongAtRender, snapshot)
@@ -223,25 +225,33 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				combobox.Input.Focus()
 				state.restoreFocus = false
 			}
-			assetArrowDown, assetArrowUp, assetEnter := false, false, false
 			if snapshot.activeAssetsOnly {
-				// Claim these before ComboboxBase applies its own -1-based
-				// highlight movement. The browse owns a Wails-style index starting at 0.
-				assetArrowDown = combobox.Input.Shortcut(0, ui.KeyDown)
-				assetArrowUp = combobox.Input.Shortcut(0, ui.KeyUp)
-				assetEnter = combobox.Input.Shortcut(0, ui.KeyEnter)
+				// HandleInput takes the keys before ComboboxBase applies its
+				// separate -1-based highlight movement.
+				combobox.Input.HandleInput(func(event ui.InputEvent) bool {
+					if event.Kind != ui.InputKeyDown || event.Mods != 0 {
+						return false
+					}
+					if event.Key != ui.KeyDown && event.Key != ui.KeyUp && event.Key != ui.KeyEnter {
+						return false
+					}
+					if combobox.Input.Composing() || !paletteOwnerCurrent(data, actions) {
+						return true
+					}
+					switch event.Key {
+					case ui.KeyDown:
+						movePaletteAssetNavigation(state, len(snapshot.assets), 1)
+					case ui.KeyUp:
+						movePaletteAssetNavigation(state, len(snapshot.assets), -1)
+					case ui.KeyEnter:
+						state.assetNavigation.pendingEnter = true
+					}
+					return true
+				})
 			}
 			inputFocused := combobox.Input.Focused()
 			inputSubmitted = combobox.Input.Submitted()
 			inputComposing = combobox.Input.Composing()
-			if snapshot.activeAssetsOnly && inputFocused && !inputComposing {
-				if assetArrowDown {
-					assetSelectionChanged = movePaletteAssetNavigation(state, len(snapshot.assets), 1) || assetSelectionChanged
-				}
-				if assetArrowUp {
-					assetSelectionChanged = movePaletteAssetNavigation(state, len(snapshot.assets), -1) || assetSelectionChanged
-				}
-			}
 			var keyboardChosenID string
 			var keyboardHasChosen bool
 			if inputFocused && !combobox.Open() {
@@ -354,6 +364,10 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			if snapshot.activeAssetsOnly && hasActiveAssetOption {
 				combobox.Input.ActiveDescendant(activeAssetOption)
 			}
+			if snapshot.activeAssetsOnly {
+				state.assetNavigation.lastRenderedIndex = state.assetNavigation.activeIndex
+				state.assetNavigation.hasRenderedIndex = true
+			}
 
 			if snapshot.commandError != "" {
 				ui.Text(c, snapshot.commandError).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
@@ -386,6 +400,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				chosenID, hasChosen = keyboardChosenID, true
 			}
 			inputStillFocused = combobox.Input.Focused()
+			assetEnter := state.assetNavigation.pendingEnter
+			state.assetNavigation.pendingEnter = false
 			if snapshot.activeAssetsOnly && (assetEnter || inputSubmitted) && inputStillFocused && !inputComposing {
 				index := state.assetNavigation.activeIndex
 				if index >= 0 && index < len(snapshot.assets) {

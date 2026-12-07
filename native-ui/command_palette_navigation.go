@@ -10,12 +10,15 @@ type paletteAssetNavigation struct {
 	ownerGenerationRequired bool
 	assetIDs                []string
 	activeIndex             int
+	lastRenderedIndex       int
+	hasRenderedIndex        bool
+	pendingEnter            bool
 }
 
-func syncPaletteAssetNavigation(state *CommandPaletteState, data CommandPaletteData, snapshot paletteSnapshot) bool {
+func syncPaletteAssetNavigation(state *CommandPaletteState, data CommandPaletteData, snapshot paletteSnapshot) {
 	if !snapshot.assetMode || !snapshot.activeAssetsOnly {
 		state.assetNavigation = paletteAssetNavigation{}
-		return false
+		return
 	}
 
 	assetIDs := make([]string, len(snapshot.assets))
@@ -32,21 +35,14 @@ func syncPaletteAssetNavigation(state *CommandPaletteState, data CommandPaletteD
 			ownerGenerationRequired: data.OwnerGenerationRequired,
 			assetIDs:                slices.Clone(assetIDs),
 		}
-		return true
+		return
 	}
 	if len(assetIDs) == 0 {
-		if navigation.activeIndex != 0 {
-			navigation.activeIndex = 0
-			return true
-		}
-		return false
+		navigation.activeIndex = 0
+		return
 	}
 	boundedIndex := min(navigation.activeIndex, len(assetIDs)-1)
-	if boundedIndex != navigation.activeIndex {
-		navigation.activeIndex = boundedIndex
-		return true
-	}
-	return false
+	navigation.activeIndex = boundedIndex
 }
 
 func movePaletteAssetNavigation(state *CommandPaletteState, count, delta int) bool {
