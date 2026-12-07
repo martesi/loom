@@ -39,19 +39,7 @@ func RenderedBezierCrossings(boxes []Box, edges []Edge, tolerance float64) (int,
 		if !hasFrom || !hasTo {
 			continue
 		}
-		start := curvePoint{x: from.X + from.Width, y: from.Y + from.Height/2}
-		end := curvePoint{x: to.X, y: to.Y + to.Height/2}
-		sourceOffset := renderedControlOffset(end.x - start.x)
-		targetOffset := renderedControlOffset(start.x - end.x)
-		curves = append(curves, renderedBezierCurve{
-			source: edge.Source, target: edge.Target, start: start, end: end,
-			curve: cubicBezier{
-				start,
-				{x: start.x + sourceOffset, y: start.y},
-				{x: end.x - targetOffset, y: end.y},
-				end,
-			},
-		})
+		curves = append(curves, renderedBezierCurveFor(edge, from, to))
 	}
 	crossings := 0
 	for first := 0; first < len(curves); first++ {
@@ -68,6 +56,21 @@ func RenderedBezierCrossings(boxes []Box, edges []Edge, tolerance float64) (int,
 		}
 	}
 	return crossings, nil
+}
+
+func renderedBezierCurveFor(edge Edge, from, to Box) renderedBezierCurve {
+	start := curvePoint{x: from.X + from.Width, y: from.Y + from.Height/2}
+	end := curvePoint{x: to.X, y: to.Y + to.Height/2}
+	offset := renderedControlOffset(end.x - start.x)
+	return renderedBezierCurve{
+		source: edge.Source, target: edge.Target, start: start, end: end,
+		curve: cubicBezier{
+			start,
+			{x: start.x + offset, y: start.y},
+			{x: end.x - offset, y: end.y},
+			end,
+		},
+	}
 }
 
 func renderedControlOffset(distance float64) float64 {

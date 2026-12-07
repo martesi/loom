@@ -145,6 +145,38 @@ func TestRenderedBezierOracleCountsInteriorCrossingFromSharedSource(t *testing.T
 	}
 }
 
+func TestRenderedBezierOracleMatchesReactFlowBackwardControlOffset(t *testing.T) {
+	boxes := []Box{
+		{ID: "a", X: 82, Y: 40, Width: 40, Height: 20},
+		{ID: "d", X: 134, Y: 40, Width: 40, Height: 20},
+		{ID: "b", X: 216, Y: -10, Width: 40, Height: 20},
+		{ID: "c", X: 0, Y: 90, Width: 40, Height: 20},
+	}
+	edges := []Edge{
+		{ID: "forward", Source: "a", Target: "d"},
+		{ID: "backward", Source: "b", Target: "c"},
+	}
+	byID := make(map[string]Box, len(boxes))
+	for _, box := range boxes {
+		byID[box.ID] = box
+	}
+	// Golden control points from getBezierPath(source=right, target=left).
+	want := map[string]cubicBezier{
+		"forward":  {{x: 122, y: 50}, {x: 128, y: 50}, {x: 128, y: 50}, {x: 134, y: 50}},
+		"backward": {{x: 256, y: 0}, {x: 356, y: 0}, {x: -100, y: 100}, {x: 0, y: 100}},
+	}
+	for _, edge := range edges {
+		curve := renderedBezierCurveFor(edge, byID[edge.Source], byID[edge.Target])
+		if curve.curve != want[edge.ID] {
+			t.Errorf("%s oracle cubic = %#v, want Wails getBezierPath golden %#v", edge.ID, curve.curve, want[edge.ID])
+		}
+	}
+	crossings, err := RenderedBezierCrossings(boxes, edges, 0)
+	if err != nil || crossings != 1 {
+		t.Fatalf("oracle found %d backward-edge crossings, err=%v; want the single painter crossing", crossings, err)
+	}
+}
+
 func TestRenderedBezierOracleIsStableForNearMissesAndTolerances(t *testing.T) {
 	edges := []Edge{{ID: "ab", Source: "a", Target: "b"}, {ID: "cd", Source: "c", Target: "d"}}
 	for _, offset := range []float64{0, 0.001} {
