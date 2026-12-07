@@ -120,6 +120,9 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 
 	tester.Key(0, ui.KeyDown)
 	tester.Frame()
+	if got := desktop.palette.assetNavigation.activeIndex; got != 1 {
+		t.Fatalf("ArrowDown moved active asset index to %d; want 1", got)
+	}
 	assertSelectedPaletteAsset(t, tester, assets[1])
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
