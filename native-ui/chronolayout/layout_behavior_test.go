@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -107,6 +108,36 @@ func TestLayoutValidationRejectsInvalidInputs(t *testing.T) {
 			testCase.edit(&input)
 			if _, err := LayoutChronologicalGraph(input); err == nil {
 				t.Fatal("expected invalid input error")
+			}
+		})
+	}
+}
+
+func TestLayoutValidationRejectsInvalidUTF8IDs(t *testing.T) {
+	invalidID := string([]byte{0xff})
+	base := Input{
+		Nodes: []Node{{ID: "a", Width: 40, Height: 20}, {ID: "b", Width: 40, Height: 20}},
+		Edges: []Edge{{ID: "ab", Source: "a", Target: "b", PairingOrder: 0}},
+	}
+	cases := []struct {
+		name string
+		edit func(*Input)
+		want string
+	}{
+		{"node ID", func(input *Input) { input.Nodes[0].ID = invalidID }, "node ID is not valid UTF-8"},
+		{"edge ID", func(input *Input) { input.Edges[0].ID = invalidID }, "edge ID is not valid UTF-8"},
+		{"source endpoint ID", func(input *Input) { input.Edges[0].Source = invalidID }, "endpoint ID for edge"},
+		{"target endpoint ID", func(input *Input) { input.Edges[0].Target = invalidID }, "endpoint ID for edge"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			input := base
+			input.Nodes = append([]Node(nil), base.Nodes...)
+			input.Edges = append([]Edge(nil), base.Edges...)
+			testCase.edit(&input)
+			_, err := LayoutChronologicalGraph(input)
+			if err == nil || !strings.Contains(err.Error(), testCase.want) {
+				t.Fatalf("got error %v, want one containing %q", err, testCase.want)
 			}
 		})
 	}

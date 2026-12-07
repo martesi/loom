@@ -1,13 +1,16 @@
 package chronolayout
 
-// Node is a graph node with its rendered box dimensions.
+// Node is a graph node with its rendered box dimensions. ID must be valid UTF-8;
+// unpaired UTF-16 surrogates are unsupported.
 type Node struct {
 	ID     string  `json:"id"`
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
 }
 
-// Edge is a directed chronological relationship.
+// Edge is a directed chronological relationship. ID, Source, and Target must be
+// valid UTF-8 strings, and both endpoints must reference valid Node IDs.
+// Unpaired UTF-16 surrogates are unsupported.
 type Edge struct {
 	ID           string  `json:"id"`
 	Source       string  `json:"source"`

@@ -4,12 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"unicode/utf8"
 )
 
 func validateInput(input Input) (map[string]Node, error) {
 	nodes := make(map[string]Node, len(input.Nodes))
 	budget := 0.0
 	for _, node := range input.Nodes {
+		if !utf8.ValidString(node.ID) {
+			return nil, errors.New("node ID is not valid UTF-8")
+		}
 		if _, exists := nodes[node.ID]; exists {
 			return nil, fmt.Errorf("duplicate node id: %s", node.ID)
 		}
@@ -39,6 +43,12 @@ func validateInput(input Input) (map[string]Node, error) {
 		indegree[id] = 0
 	}
 	for _, edge := range input.Edges {
+		if !utf8.ValidString(edge.ID) {
+			return nil, errors.New("edge ID is not valid UTF-8")
+		}
+		if !utf8.ValidString(edge.Source) || !utf8.ValidString(edge.Target) {
+			return nil, fmt.Errorf("endpoint ID for edge %q is not valid UTF-8", edge.ID)
+		}
 		if _, exists := edgeIDs[edge.ID]; exists {
 			return nil, fmt.Errorf("duplicate edge id: %s", edge.ID)
 		}

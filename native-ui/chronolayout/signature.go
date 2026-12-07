@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// componentSignature serializes the same arrays as JSON.stringify in the Wails
-// layout. The returned string is an opaque cache key, so byte-level parity is
-// required for cached projections to survive a Go/JavaScript round trip.
+// componentSignature matches JSON.stringify byte-for-byte for valid UTF-8 IDs
+// and finite numbers. Unpaired UTF-16 surrogates are unsupported at Go's UTF-8
+// boundary. The returned string is an opaque cache key for Go/JavaScript cache
+// round trips.
 func componentSignature(group componentInput) string {
 	var encoded strings.Builder
 	encoded.WriteString("[[")
