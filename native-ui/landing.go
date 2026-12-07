@@ -48,13 +48,8 @@ func emptyLanding(c *ui.Context, actions LandingActions) {
 	theme := c.Theme()
 	width, _ := c.Size()
 	cardWidth := min(float32(420), max(float32(240), width-32))
-	narrow := width < 480
-	padding, gap := float32(40), float32(20)
-	if narrow {
-		padding, gap = 24, 16
-	}
 	ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Width(cardWidth).Padding(padding).Gap(gap).AlignItems(ui.Center).
+		ui.Column(c).Width(cardWidth).Padding(40).Gap(20).AlignItems(ui.Center).
 			Background(theme.Surface).Radius(8).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).
 			Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
@@ -93,14 +88,8 @@ func landingFeatureLine(c *ui.Context, theme *ui.Theme, label, description strin
 
 func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingActions) {
 	theme := c.Theme()
-	width, _ := c.Size()
-	narrow := width < 560
-	headerPadding := float32(28)
-	if narrow {
-		headerPadding = 16
-	}
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Padding(20, headerPadding).Justify(ui.SpaceBetween).AlignItems(ui.Center).
+		ui.Row(c).FillWidth().Padding(20, 28).Justify(ui.SpaceBetween).AlignItems(ui.Center).
 			Background(theme.Background).BorderWidth(0, 0, 1, 0).BorderColor(ui.RGBA(0, 0, 0, 0.06)).Children(func() {
 			ui.Row(c).Gap(landingHeaderBrandGap).AlignItems(ui.Center).Children(func() {
 				ui.Image(c, landingMark).Size(landingHeaderMarkSize, landingHeaderMarkSize)
@@ -120,11 +109,7 @@ func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingAct
 			})
 		})
 		ui.Text(c, "RECENT").Padding(20, 28, 0, 28).FontSize(12).FontWeight(600).LetterSpacing(0.3).TextColor(landingSubtleText())
-		listInset := float32(20)
-		if narrow {
-			listInset = 8
-		}
-		ui.Scroll(c).Fill().Padding(8, listInset).Children(func() {
+		ui.Scroll(c).Fill().Padding(8, 20).Children(func() {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				for _, repo := range repos {
 					repo := repo
@@ -137,15 +122,11 @@ func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingAct
 						row.Background(ui.RGBA(0, 0, 0, 0.03))
 					}
 					row.Children(func() {
-						if narrow {
-							narrowRepoRow(c, repo, theme)
-							return
-						}
 						ui.Row(c).FillWidth().MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
 							ui.Image(c, landingMark).Size(landingRepoMarkSize, landingRepoMarkSize).Radius(landingRecentMarkRadius)
 							repoText(c, repo, theme)
-							ui.Text(c, imageCount(repo.ImageCount)).FontSize(11.5).TextColor(landingSubtleText())
-							ui.Text(c, repo.OpenedAt).Width(130).SingleLine().FontSize(11.5).TextAlign(ui.End).TextColor(landingSubtleText())
+							ui.Text(c, imageCount(repo.ImageCount)).Shrink(0).FontSize(11.5).TextColor(landingSubtleText())
+							ui.Text(c, repo.OpenedAt).Width(130).Shrink(0).SingleLine().FontSize(11.5).TextAlign(ui.End).TextColor(landingSubtleText())
 						})
 					})
 					if row.Clicked() && actions.SelectRepo != nil {
@@ -157,24 +138,10 @@ func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingAct
 	})
 }
 
-func narrowRepoRow(c *ui.Context, repo repoapp.Repository, theme *ui.Theme) {
-	ui.Row(c).FillWidth().MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
-		ui.Image(c, landingMark).Size(landingRepoMarkSize, landingRepoMarkSize).Radius(landingRecentMarkRadius)
-		ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
-			repoText(c, repo, theme)
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, imageCount(repo.ImageCount)).FontSize(11.5).TextColor(landingSubtleText())
-				ui.Spacer(c).Grow(1)
-				ui.Text(c, repo.OpenedAt).MaxWidth(130).SingleLine().FontSize(11.5).TextColor(landingSubtleText())
-			})
-		})
-	})
-}
-
 func repoText(c *ui.Context, repo repoapp.Repository, theme *ui.Theme) {
 	ui.Column(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Start).Children(func() {
 		ui.Text(c, repo.Name).FillWidth().SingleLine().Ellipsis("…").FontSize(13.5).FontWeight(600).TextColor(theme.Text)
-		ui.Text(c, repo.Path).FillWidth().SingleLine().TruncateMiddle().FontSize(11.5).TextColor(landingSubtleText())
+		ui.Text(c, repo.Path).FillWidth().SingleLine().Ellipsis("…").FontSize(11.5).TextColor(landingSubtleText())
 	})
 }
 

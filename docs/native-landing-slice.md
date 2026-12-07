@@ -27,9 +27,9 @@ declare a `merge_group` trigger.
 | Empty-recent welcome state and open/create actions | Implemented in the native view | `ui.NewTester` finds both labeled buttons, exercises pointer callbacks, and captures rendered output. |
 | Recent repositories, path, image count, and opened time | Implemented in the native view | A disposable `.loom` repository is bootstrapped in a temporary directory; `repoapp.Application` supplies the row. Missing paths are omitted; inspection failures produce a warning while healthy recent rows remain visible. |
 | Recent row selection | Opens through the framework-neutral `repoapp.Application` | `ui.NewTester` selects a disposable repo, then loads actual asset and canvas rows through the existing services. SQLite state and recent-list persistence use temporary fixtures. |
-| Text rendering, DIP bounds, hover, and light/dark colors | Covered by headless tests | Tester screenshots use MyGo's rendered RGBA image; pixel assertions inspect text bounds, viewport checks contain controls at 360×640, hover changes after `Move` and `Advance`, and tests inspect both themes. |
+| Text rendering, DIP bounds, hover, and light/dark colors | Covered by headless tests | Captures cover 1200×800 and 360×640 in light and dark themes. Geometry checks match Wails' 28px header inset, 20px Recent list inset, 66px inline repository row, 14px metadata gaps, and fixed 130px opened-at column. The empty card keeps 40px padding and the 20px mark-to-heading gap while adapting its width to preserve viewport gutters. The narrow row keeps positive text widths, visible inline metadata, and no horizontal overflow. Hover changes after `Move` and `Advance`. |
 | Keyboard focus and activation | Covered by headless tests | A test tabs to Open Folder, checks focus, and activates it with Enter. Screen-reader output and native assistive-technology behavior remain unverified. |
-| Long repository names and paths | Constrained in the native layout | Single-line repository names ellipsize, paths truncate in the middle, and a long synthetic path is captured at 360×640. |
+| Long repository names and paths | Wails inline row retained at 360×640 | Name and path share the flexible `min-width: 0` column and ellipsize at the end, as in `landing.tsx`. Image count and opened-at metadata stay inline to the right. A long synthetic name and path are captured at 360×640; tests check that both text boxes remain positive-width and within the row. |
 | Loom brand mark | Implemented in the native view | The native UI embeds an exact mirror of the Wails SVG and checks it byte-for-byte against `frontend/public/loom-mark.svg`. MyGo Tester pixel checks cover the 56px welcome mark, 26px Recent header mark, and 38px recent-row marks at 1200×800 and 360×640 in light and dark themes. The mark stays out of the accessibility tree; the real SQLite-backed recent-row fixture retains its button hit target and selection behavior. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
@@ -66,8 +66,9 @@ nix develop --command bash -lc 'cd native-ui && go vet ./...'
 
 The tests write local captures to `.cache/native-landing/`. They show the
 synthetic empty and dark states, keyboard focus, the button hover state, a
-recent-repository row, a real SQLite-backed asset and canvas, the native
-View/Edit mode transition, and a long path in a narrow viewport. The
+recent-repository row with inline count and opened-at metadata, a real
+SQLite-backed asset and canvas, the native View/Edit mode transition, and long
+repository text truncating in a narrow viewport. The
 landing-mark tests also capture empty and recent views at both supported test
 widths in light and dark themes, with pixel assertions for the rendered SVG
 placements. The recent-mark fixture uses a disposable SQLite-backed repository.

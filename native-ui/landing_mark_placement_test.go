@@ -39,13 +39,10 @@ func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				assertCenteredLandingSubtitle(t, tester, viewport.width/2, theme)
 				welcome := mustFind(t, tester, "Welcome to Loom")
 				x := viewport.width/2 - 56/2
-				welcomeGap := 20
-				if viewport.width < 480 {
-					welcomeGap = 16
-				}
-				y := pixelRound(welcome.Y) - 56 - welcomeGap
+				y := pixelRound(welcome.Y) - 56 - 20
 				screen := tester.Image()
 				assertMarkSpatialSignature(t, screen, geometry, image.Pt(x, y), 56, 1)
+				assertEmptyLandingCardGeometry(t, tester, viewport.width, viewport.height, theme)
 				assertLandingMarkIsDecorative(t, tester)
 				assertLandingButtonFocusable(t, tester, "Open Folder")
 				assertLandingButtonFocusable(t, tester, "Create New Repo")
@@ -110,6 +107,7 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				if !found || !row.Focusable || row.Bounds.W <= 0 || row.Bounds.H <= 0 {
 					t.Fatalf("recent row accessibility target = %#v, found=%v", row, found)
 				}
+				assertLandingRecentWailsGeometry(t, tester, repos[0], viewport.width, viewport.height)
 				brand := mustFind(t, tester, "Loom")
 				screen := tester.Image()
 				headerX := pixelRound(brand.X) - landingHeaderMarkSize - landingHeaderBrandGap
@@ -225,5 +223,89 @@ func TestLandingMarkPointerOpensSQLiteDesktopWorkspace(t *testing.T) {
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != repository.Path || len(desktop.workspace.Assets) != 1 ||
 		filepath.Base(desktop.workspace.Assets[0].FilePath) != "portrait.png" {
 		t.Fatalf("clicking the recent mark did not open its SQLite workspace: %#v", desktop.workspace)
+	}
+}
+
+// These bounds mirror landing.tsx's base classes, which stay unchanged at narrow widths.
+func assertLandingRecentWailsGeometry(t *testing.T, tester *ui.Tester, repo repoapp.Repository, width, height int) {
+	t.Helper()
+	rowLabel := fmt.Sprintf("%s, %s, %s, %s", repo.Name, repo.Path, imageCount(repo.ImageCount), repo.OpenedAt)
+	row, found := tester.AccessByRole(ui.RoleButton, rowLabel)
+	if !found {
+		t.Fatalf("Wails recent row %q is missing", rowLabel)
+	}
+	assertLandingRectInside(t, "recent row", row.Bounds, width, height)
+	if absInt(pixelRound(row.Bounds.X)-20) > 1 || absInt(pixelRound(row.Bounds.W)-(width-40)) > 1 ||
+		absInt(pixelRound(row.Bounds.H)-66) > 1 {
+		t.Fatalf("Wails recent row bounds at %dx%d = %#v, want x=20 width=%d height=66", width, height, row.Bounds, width-40)
+	}
+
+	brand := mustFind(t, tester, "Loom")
+	headerMarkX := pixelRound(brand.X) - landingHeaderMarkSize - landingHeaderBrandGap
+	headerMarkY := pixelRound(brand.Y + brand.H/2 - float32(landingHeaderMarkSize)/2)
+	recent := mustFind(t, tester, "RECENT")
+	recentInk := landingTextInkBounds(t, tester, "RECENT", landingSubtleText())
+	if headerMarkX != 28 || absInt(recentInk.Min.X-28) > 1 {
+		t.Fatalf("Wails header/list left inset at %dx%d: mark x=%d Recent ink=%v; want 28px", width, height, headerMarkX, recentInk)
+	}
+	openFolder, openFound := tester.AccessByRole(ui.RoleButton, "Open Folder")
+	newRepo, newFound := tester.AccessByRole(ui.RoleButton, "New Repo")
+	if !openFound || !newFound {
+		t.Fatalf("Wails header buttons missing: Open Folder=%t New Repo=%t", openFound, newFound)
+	}
+	assertLandingRectInside(t, "header Open Folder", openFolder.Bounds, width, height)
+	assertLandingRectInside(t, "header New Repo", newRepo.Bounds, width, height)
+	if absInt(pixelRound(newRepo.Bounds.X+newRepo.Bounds.W)-(width-28)) > 1 ||
+		absInt(pixelRound(openFolder.Bounds.X+openFolder.Bounds.W+8)-pixelRound(newRepo.Bounds.X)) > 1 {
+		t.Fatalf("Wails header action geometry at %dx%d: open=%#v new=%#v; want 28px edge inset and 8px gap", width, height, openFolder.Bounds, newRepo.Bounds)
+	}
+	brandCenterY := brand.Y + brand.H/2
+	if absInt(pixelRound(float32(headerMarkY)+float32(landingHeaderMarkSize)/2-brandCenterY)) > 1 ||
+		absInt(pixelRound(openFolder.Bounds.Y+openFolder.Bounds.H/2-brandCenterY)) > 1 ||
+		absInt(pixelRound(newRepo.Bounds.Y+newRepo.Bounds.H/2-brandCenterY)) > 1 {
+		t.Fatalf("Wails header items are not vertically centered at %dx%d: brand=%#v open=%#v new=%#v markY=%d",
+			width, height, brand, openFolder.Bounds, newRepo.Bounds, headerMarkY)
+	}
+	listGap := row.Bounds.Y - recent.Y - recent.H
+	if listGap < 6 || listGap > 14 {
+		t.Fatalf("Wails Recent-to-list spacing at %dx%d = %v, want about 8px", width, height, listGap)
+	}
+
+	mark := landingRecentMarkOrigin(row.Bounds)
+	name := mustFind(t, tester, repo.Name)
+	path := mustFind(t, tester, repo.Path)
+	count := mustFind(t, tester, imageCount(repo.ImageCount))
+	openedAt := mustFind(t, tester, repo.OpenedAt)
+	nameRight, pathRight := name.X+name.W, path.X+path.W
+	availableTextRight := count.X - 14
+	if mark.X != pixelRound(row.Bounds.X)+12 || absInt(pixelRound(name.X)-mark.X-landingRepoMarkSize-14) > 1 ||
+		absInt(pixelRound(path.X)-pixelRound(name.X)) > 1 || name.Y >= path.Y ||
+		name.W <= 0 || path.W <= 0 || nameRight > availableTextRight+1 || pathRight > availableTextRight+1 {
+		t.Fatalf("Wails name/path flex column at %dx%d: mark=%v name=%#v path=%#v count=%#v; text must truncate inside the metadata column",
+			width, height, mark, name, path, count)
+	}
+	if absInt(pixelRound(count.X+count.W+14)-pixelRound(openedAt.X)) > 1 ||
+		absInt(pixelRound(openedAt.W)-130) > 1 ||
+		absInt(pixelRound(openedAt.X+openedAt.W)-(pixelRound(row.Bounds.X+row.Bounds.W)-12)) > 1 {
+		t.Fatalf("Wails inline metadata at %dx%d: count=%#v opened=%#v row=%#v; want 14px gap and a 130px right-aligned timestamp",
+			width, height, count, openedAt, row.Bounds)
+	}
+	rowCenter := row.Bounds.Y + row.Bounds.H/2
+	if absInt(pixelRound(count.Y+count.H/2)-pixelRound(rowCenter)) > 1 ||
+		absInt(pixelRound(openedAt.Y+openedAt.H/2)-pixelRound(rowCenter)) > 1 {
+		t.Fatalf("Wails inline metadata is not vertically centered in row at %dx%d: count=%#v opened=%#v row=%#v",
+			width, height, count, openedAt, row.Bounds)
+	}
+	assertLandingRectInside(t, "repository name", name, width, height)
+	assertLandingRectInside(t, "repository path", path, width, height)
+	assertLandingRectInside(t, "image count", count, width, height)
+	assertLandingRectInside(t, "opened-at metadata", openedAt, width, height)
+}
+
+func assertLandingRectInside(t *testing.T, label string, rect ui.Rect, width, height int) {
+	t.Helper()
+	if rect.W <= 0 || rect.H <= 0 || rect.X < 0 || rect.Y < 0 ||
+		rect.X+rect.W > float32(width) || rect.Y+rect.H > float32(height) {
+		t.Fatalf("%s bounds %#v exceed %dx%d viewport", label, rect, width, height)
 	}
 }
