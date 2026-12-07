@@ -21,7 +21,7 @@ func TestCameraCloseReopenDrainsAcceptedSavesIntoFreshDesktop(t *testing.T) {
 	}
 	baseline := snapshotZoomJourney(t, repositoryPath)
 
-	desktop, tester := openCameraCloseReopenCanvas(t, repositoryPath)
+	desktop, _, tester := openCameraCloseReopenCanvas(t, repositoryPath)
 	openedRepository := desktop.workspace.Repository
 	if openedRepository.ID != repositoryPath || openedRepository.Path != repositoryPath ||
 		openedRepository.Name != "Native Zoom Fixture" {
@@ -72,7 +72,7 @@ func TestCameraCloseReopenDrainsAcceptedSavesIntoFreshDesktop(t *testing.T) {
 	}
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
 
-	fresh, freshTester := openCameraCloseReopenCanvas(t, repositoryPath)
+	fresh, _, freshTester := openCameraCloseReopenCanvas(t, repositoryPath)
 	if got := fresh.workspace.Repository; got.ID != openedRepository.ID || got.Path != openedRepository.Path || got.Name != openedRepository.Name {
 		t.Fatalf("fresh Desktop repository identity = %#v, want ID/Path/Name from first Desktop %#v", got, openedRepository)
 	}
@@ -99,13 +99,35 @@ func TestCameraCloseReopenFailedSaveKeepsLastDurableViewport(t *testing.T) {
 	}
 	baseline := snapshotZoomJourney(t, repositoryPath)
 
-	desktop, tester := openCameraCloseReopenCanvas(t, repositoryPath)
+	desktop, dispatcher, tester := openCameraCloseReopenCanvas(t, repositoryPath)
 	if opened := desktop.workspace.Repository; opened.ID != repositoryPath || opened.Path != repositoryPath || opened.Name != "Native Zoom Fixture" {
 		t.Fatalf("opened repository identity = %#v, want ID and Path %q, Name %q", opened, repositoryPath, "Native Zoom Fixture")
 	}
 	canvas := &zoomJourneyCanvas{}
 	tester.Frame()
 	canvas.assert(t, desktop, tester, placedID, 40, 35, durable)
+	drainCameraDispatcher(t, dispatcher)
+	if queued := len(dispatcher.updates); queued != 0 {
+		t.Fatalf("dispatcher had %d stale callbacks before the camera save", queued)
+	}
+	armed := service.Viewport{X: 18.5, Y: 26.25, Zoom: 1.15}
+	desktop.changeCamera(armed)
+	armedID := desktop.cameraCommandID
+	if armedID == 0 {
+		t.Fatal("could not arm a real camera-completion notice before Close")
+	}
+	awaitCommand(t, desktop.owner, armedID)
+	if outcome, found := desktop.owner.Outcome(armedID); !found || outcome.Status != commandSucceeded {
+		t.Fatalf("arming camera command outcome = %#v found=%t, want succeeded", outcome, found)
+	}
+	// Leave a real owner completion notice queued across Close. Its wake reads
+	// the latest camera outcome when drained, after the held failure completes.
+	awaitQueuedCameraCompletionNotice(t, dispatcher)
+	if got := getStoredZoomViewport(t, serviceAPI, repositoryPath); got != armed {
+		t.Fatalf("arming camera save = %#v, want durable viewport %#v", got, armed)
+	}
+	durable = armed
+
 	started, release := installHeldZoomSave(t, desktop)
 	failed := service.Viewport{X: -19.75, Y: 54.25, Zoom: 0}
 	desktop.changeCamera(failed)
@@ -119,6 +141,9 @@ func TestCameraCloseReopenFailedSaveKeepsLastDurableViewport(t *testing.T) {
 	defer cancel()
 	awaitSignal(t, waiting, "WaitForShutdown to reach accepted-work wait")
 	assertCameraShutdownBlocked(t, waitResult, "held failing SetViewport")
+	if queued := len(dispatcher.updates); queued == 0 {
+		t.Fatal("no owner completion callback remained queued across Close")
+	}
 	release()
 	shutdownErr := awaitCameraShutdown(t, waitResult)
 	if shutdownErr == nil || !strings.Contains(shutdownErr.Error(), "accepted repository command") ||
@@ -128,6 +153,12 @@ func TestCameraCloseReopenFailedSaveKeepsLastDurableViewport(t *testing.T) {
 	outcome, found := desktop.owner.Outcome(commandID)
 	if !found || outcome.Status != commandFailed || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), "invalid viewport") {
 		t.Fatalf("failed camera command outcome = %#v found=%t, want accepted invalid-viewport failure", outcome, found)
+	}
+	if drained := drainCameraDispatcher(t, dispatcher); drained == 0 {
+		t.Fatal("did not drain the queued owner completion callback after shutdown")
+	}
+	if queued := len(dispatcher.updates); queued != 0 {
+		t.Fatalf("%d callbacks remained after draining the closed Desktop dispatcher", queued)
 	}
 	if desktop.cameraStatus != "Saving camera…" {
 		t.Fatalf("closed Desktop published stale camera status: %q", desktop.cameraStatus)
@@ -139,7 +170,7 @@ func TestCameraCloseReopenFailedSaveKeepsLastDurableViewport(t *testing.T) {
 	}
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
 
-	fresh, freshTester := openCameraCloseReopenCanvas(t, repositoryPath)
+	fresh, _, freshTester := openCameraCloseReopenCanvas(t, repositoryPath)
 	if fresh.workspace.Repository.ID != desktop.workspace.Repository.ID ||
 		fresh.workspace.Repository.Path != desktop.workspace.Repository.Path ||
 		fresh.workspace.Repository.Name != desktop.workspace.Repository.Name {
@@ -159,7 +190,7 @@ func TestCameraCloseReopenFailedSaveKeepsLastDurableViewport(t *testing.T) {
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
 }
 
-func openCameraCloseReopenCanvas(t *testing.T, repositoryPath string) (*Desktop, *ui.Tester) {
+func openCameraCloseReopenCanvas(t *testing.T, repositoryPath string) (*Desktop, *queuedDispatcher, *ui.Tester) {
 	t.Helper()
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
@@ -176,7 +207,36 @@ func openCameraCloseReopenCanvas(t *testing.T, repositoryPath string) (*Desktop,
 		t.Fatalf("switch to Canvas through MyGo Tester: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
-	return desktop, tester
+	return desktop, dispatcher, tester
+}
+
+func awaitQueuedCameraCompletionNotice(t *testing.T, dispatcher *queuedDispatcher) {
+	t.Helper()
+	timer := time.NewTimer(3 * time.Second)
+	ticker := time.NewTicker(time.Millisecond)
+	defer timer.Stop()
+	defer ticker.Stop()
+	for len(dispatcher.updates) == 0 {
+		select {
+		case <-timer.C:
+			t.Fatal("owner did not queue the completed camera notice")
+		case <-ticker.C:
+		}
+	}
+}
+
+func drainCameraDispatcher(t *testing.T, dispatcher *queuedDispatcher) int {
+	t.Helper()
+	drained := 0
+	for {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+			drained++
+		default:
+			return drained
+		}
+	}
 }
 
 func beginCameraCloseReopenShutdown(desktop *Desktop) (<-chan error, <-chan struct{}, context.CancelFunc) {
