@@ -59,6 +59,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := (&service.ImageService{}).LinkSource(repoPath, placedID, unplacedID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := (&service.PromptService{}).CreateAndAttachPrompt(repoPath, placedID, "Fixture prompt", "synthetic prompt", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +101,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.00×") || !tester.HasText("x 96 · y 72") {
+	if !tester.HasText("Canvas · 1 placed · 1 relationships · camera 1.00×") || !tester.HasText("x 96 · y 72") {
 		t.Fatalf("persisted canvas state missing: %q", tester.Texts())
 	}
 	writeScreenshot(t, "workspace-canvas", tester.Image())
@@ -171,7 +174,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatalf("owner did not retain the newest accepted full camera input (%s): got=%#v want id=%d camera=%#v",
 			cameraTestPathDetails(repoPath, latestCamera.TargetPath), latestCamera, cameraID, wantViewport)
 	}
-	if !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
+	if !tester.HasText("Canvas · 1 placed · 1 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
 		t.Fatalf("immediate mounted camera state missing: %q", tester.Texts())
 	}
 	if err := tester.Click("Recent"); err != nil {
@@ -182,7 +185,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	awaitCommand(t, desktop.owner, cameraID)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	assertCameraDidNotChangePlacementOrRelationships(t, repoPath, placedID)
+	assertCameraDidNotChangePlacementOrRelationships(t, repoPath, placedID, unplacedID)
 	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
 	if err != nil || viewport == nil || *viewport != wantViewport {
 		t.Fatalf("camera save before Back = %#v, %v; workspace=%#v, want saved view %#v", viewport, err, desktop.workspace, wantViewport)
@@ -201,7 +204,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport || !tester.HasText("Canvas · 1 placed · 0 relationships · camera 1.20×") {
+	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport || !tester.HasText("Canvas · 1 placed · 1 relationships · camera 1.20×") {
 		t.Fatalf("reopened camera does not match persisted view: workspace=%#v texts=%q", desktop.workspace, tester.Texts())
 	}
 	if err := tester.Click("Show commands"); err != nil {
@@ -284,7 +287,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	}
 }
 
-func assertCameraDidNotChangePlacementOrRelationships(t *testing.T, repositoryPath string, imageID int64) {
+func assertCameraDidNotChangePlacementOrRelationships(t *testing.T, repositoryPath string, imageID, relatedID int64) {
 	t.Helper()
 	repo, err := store.Bootstrap(repositoryPath)
 	if err != nil {
@@ -305,7 +308,7 @@ func assertCameraDidNotChangePlacementOrRelationships(t *testing.T, repositoryPa
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(relationships) != 0 {
+			if len(relationships) != 1 || relationships[0].SourceImageID != imageID || relationships[0].DerivedImageID != relatedID {
 				t.Fatalf("camera operation changed relationship rows: %#v", relationships)
 			}
 			return

@@ -40,6 +40,10 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 			actions.ChangeCamera(zoomViewport(viewport, control.factor))
 		}
 	}
+	fit := ui.Button(c, "Fit").Disabled(actions.Fit == nil)
+	if fit.Clicked() && actions.Fit != nil {
+		actions.Fit()
+	}
 	reset := ui.Button(c, "Reset camera").Disabled(!validViewport(viewport))
 	if reset.Clicked() && actions.ChangeCamera != nil && actions.CanvasHost != nil {
 		if next, ok := resetCameraViewport(viewport, actions.CanvasHost.Bounds(c)); ok {

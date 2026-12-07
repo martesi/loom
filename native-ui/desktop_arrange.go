@@ -29,7 +29,7 @@ type arrangeInputCalculator func(
 
 func (d *Desktop) canArrangeOnUI(c *ui.Context) bool {
 	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage ||
-		d.owner == nil || d.dispatcher == nil || d.arrangeCommandID != 0 {
+		d.owner == nil || d.dispatcher == nil || d.arrangeCommandID != 0 || d.modeCommandID != 0 {
 		return false
 	}
 	if d.workspace.Canvas == nil || d.canvasHost.Bounds(c) == (ui.Rect{}) {

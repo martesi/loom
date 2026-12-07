@@ -15,6 +15,7 @@ const (
 	setCameraCommand repositoryCommandKind = iota
 	placeCommand
 	arrangeCommand
+	canvasModeCommand
 	navigateCommand
 	closeCommand
 )
@@ -23,18 +24,27 @@ const (
 // never changes its payload. A queued camera may be replaced only by a newer
 // adjacent camera for the same session.
 type repositoryCommand struct {
-	id          uint64
-	generation  uint64
-	ctx         context.Context
-	load        desktopLoad
-	navigation  navigationTransition
-	kind        repositoryCommandKind
-	session     string
-	dependsOn   uint64
-	camera      service.Viewport
-	imageID     int64
-	targetPath  string
-	layoutWidth float64
+	id           uint64
+	generation   uint64
+	ctx          context.Context
+	load         desktopLoad
+	navigation   navigationTransition
+	kind         repositoryCommandKind
+	session      string
+	dependsOn    uint64
+	camera       service.Viewport
+	cameraIntent uint64
+	fitMode      string
+	fitWidth     float64
+	fitHeight    float64
+	mode         string
+	modeViewport service.Viewport
+	modeIntent   uint64
+	modeWidth    float64
+	modeHeight   float64
+	imageID      int64
+	targetPath   string
+	layoutWidth  float64
 }
 
 type commandStatus uint8
@@ -77,8 +87,10 @@ type commandOutcome struct {
 	ID         uint64
 	Status     commandStatus
 	Err        error
+	Camera     service.Viewport
 	Navigation *desktopNavigationPayload
 	Arrange    *desktopArrangePayload
+	Mode       *desktopModePayload
 }
 
 type currentCommandOutcome struct {
@@ -113,6 +125,8 @@ type ownedCommand struct {
 	shutdownWatched bool
 	navigation      *desktopNavigationPayload
 	arrange         *desktopArrangePayload
+	mode            *desktopModePayload
+	cameraResult    *service.Viewport
 }
 
 type cameraFailureRecord struct {
@@ -143,6 +157,7 @@ type repositoryCommandOwner struct {
 	currentCamera         currentCommandOutcome
 	currentNavigation     currentCommandOutcome
 	currentArrange        currentCommandOutcome
+	currentMode           currentCommandOutcome
 	closed                bool
 	done                  chan struct{}
 	wake                  chan struct{}
@@ -242,6 +257,8 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 		o.currentNavigation = slot
 	case arrangeCommand:
 		o.currentArrange = slot
+	case canvasModeCommand:
+		o.currentMode = slot
 	}
 	o.mu.Unlock()
 	o.signal()
@@ -269,6 +286,9 @@ func (o *repositoryCommandOwner) Cancel(id uint64) bool {
 	}
 	if o.currentArrange.ID == id {
 		o.currentArrange = currentCommandOutcome{}
+	}
+	if o.currentMode.ID == id {
+		o.currentMode = currentCommandOutcome{}
 	}
 	o.pruneHistoryLocked()
 	o.enqueueNotificationLocked(commandOutcome{ID: id, Status: commandCanceled}, false)
@@ -301,6 +321,7 @@ func (o *repositoryCommandOwner) Shutdown(session string, watchIDs ...uint64) <-
 		o.currentCamera = currentCommandOutcome{}
 		o.currentNavigation = currentCommandOutcome{}
 		o.currentArrange = currentCommandOutcome{}
+		o.currentMode = currentCommandOutcome{}
 		o.nextID++
 		item := &ownedCommand{id: o.nextID, command: repositoryCommand{kind: closeCommand, session: session}, status: commandQueued, done: make(chan struct{})}
 		o.shutdownID = item.id
@@ -320,22 +341,6 @@ func (o *repositoryCommandOwner) completion(id uint64) <-chan struct{} {
 		return item.done
 	}
 	return nil
-}
-
-func (o *repositoryCommandOwner) setNavigationResult(id uint64, result *desktopNavigationPayload) {
-	o.mu.Lock()
-	if item := o.byID[id]; item != nil && item.command.kind == navigateCommand && item.status == commandRunning {
-		item.navigation = result
-	}
-	o.mu.Unlock()
-}
-
-func (o *repositoryCommandOwner) setArrangeResult(id uint64, result *desktopArrangePayload) {
-	o.mu.Lock()
-	if item := o.byID[id]; item != nil && item.command.kind == arrangeCommand && item.status == commandRunning {
-		item.arrange = result
-	}
-	o.mu.Unlock()
 }
 
 func (o *repositoryCommandOwner) run() {
@@ -393,7 +398,12 @@ func (o *repositoryCommandOwner) run() {
 func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status commandStatus, err error) {
 	outcome := commandOutcome{
 		ID: item.id, Status: status, Err: err,
-		Navigation: item.navigation, Arrange: item.arrange,
+		Navigation: item.navigation, Arrange: item.arrange, Mode: item.mode,
+	}
+	if item.cameraResult != nil {
+		outcome.Camera = *item.cameraResult
+	} else {
+		outcome.Camera = item.command.camera
 	}
 	o.outcomes[item.id] = outcome
 	if item.command.kind == setCameraCommand {
@@ -422,6 +432,9 @@ func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status command
 		Transition: item.command.navigation,
 		Terminal:   true, Outcome: outcome,
 	}
+	if item.cameraResult != nil {
+		outcomeSlot.Camera = *item.cameraResult
+	}
 	if item.command.kind == setCameraCommand && o.currentCamera.ID == item.id {
 		o.currentCamera = outcomeSlot
 	}
@@ -430,6 +443,9 @@ func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status command
 	}
 	if item.command.kind == arrangeCommand && o.currentArrange.ID == item.id {
 		o.currentArrange = outcomeSlot
+	}
+	if item.command.kind == canvasModeCommand && o.currentMode.ID == item.id {
+		o.currentMode = outcomeSlot
 	}
 	o.pruneHistoryLocked()
 }

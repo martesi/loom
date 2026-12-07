@@ -117,6 +117,12 @@ func (o *repositoryCommandOwner) CurrentArrangeOutcome() currentCommandOutcome {
 	return o.currentArrange
 }
 
+func (o *repositoryCommandOwner) CurrentModeOutcome() currentCommandOutcome {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.currentMode
+}
+
 func (o *repositoryCommandOwner) AcknowledgeCameraOutcome(id uint64) {
 	o.mu.Lock()
 	if o.currentCamera.ID == id {
@@ -144,11 +150,21 @@ func (o *repositoryCommandOwner) AcknowledgeArrangeOutcome(id uint64) {
 	o.mu.Unlock()
 }
 
+func (o *repositoryCommandOwner) AcknowledgeModeOutcome(id uint64) {
+	o.mu.Lock()
+	if o.currentMode.ID == id {
+		o.currentMode = currentCommandOutcome{}
+		o.pruneHistoryLocked()
+	}
+	o.mu.Unlock()
+}
+
 func (o *repositoryCommandOwner) pruneHistoryLocked() {
 	for len(o.history) > commandHistoryLimit {
 		oldest := -1
 		for index, id := range o.history {
-			isCurrentOutcome := id == o.currentCamera.ID || id == o.currentNavigation.ID || id == o.currentArrange.ID
+			isCurrentOutcome := id == o.currentCamera.ID || id == o.currentNavigation.ID ||
+				id == o.currentArrange.ID || id == o.currentMode.ID
 			if o.dependents[id] == 0 && !isCurrentOutcome {
 				oldest = index
 				break

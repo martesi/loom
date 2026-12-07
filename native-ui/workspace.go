@@ -146,6 +146,16 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			repositoryActions(c, WorkspaceToolbarActions{OpenPromptLibrary: actions.OpenPromptLibrary}, theme)
 			ui.Spacer(c).Grow(1)
 			if page == canvasPage {
+				modeControls(c, WorkspaceToolbarData{
+					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
+				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
+				if actions.ModeStatus != "" {
+					color := theme.TextMuted
+					if strings.HasPrefix(actions.ModeStatus, "Mode change failed:") {
+						color = theme.Danger
+					}
+					ui.Text(c, actions.ModeStatus).FontSize(11).TextColor(color)
+				}
 				cameraControls(c, data.Viewport, actions, theme)
 				arrangeControl(c, actions, theme)
 			}
@@ -186,6 +196,10 @@ type workspaceActions struct {
 	SetTagFilter           func(int)
 	ClearAssetFilters      func()
 	ChangeCamera           func(service.Viewport)
+	ModeReady              bool
+	ChangeMode             func(string)
+	ModeStatus             string
+	Fit                    func()
 	CanvasHost             *ui.Handle
 	CameraStatus           string
 	Arrange                func()

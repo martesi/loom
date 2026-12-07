@@ -16,6 +16,7 @@ type WorkspaceData struct {
 	Canvas         *service.CanvasData
 	Viewport       service.Viewport
 	ViewportSaved  bool
+	Mode           string
 	relations      relationshipIndex
 }
 
@@ -30,7 +31,10 @@ func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 // LoadWorkspaceContext loads canvas, active and archived Assets, and viewport
 // state while stopping between non-context service stages.
 func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
-	return loadWorkspaceContext(ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport)
+	return loadWorkspaceContextWithSettings(
+		ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport,
+		(&service.SettingsService{}).Get,
+	)
 }
 
 func (data *WorkspaceData) assetSnapshot(status assetStatusMode) []service.LibraryRow {
@@ -52,6 +56,18 @@ func loadWorkspaceContext(
 	repository repoapp.Repository,
 	listAssets workspaceAssetLister,
 	getViewport workspaceViewportGetter,
+) (*WorkspaceData, error) {
+	return loadWorkspaceContextWithSettings(ctx, repository, listAssets, getViewport, (&service.SettingsService{}).Get)
+}
+
+type workspaceSettingGetter func(string, string) (string, error)
+
+func loadWorkspaceContextWithSettings(
+	ctx context.Context,
+	repository repoapp.Repository,
+	listAssets workspaceAssetLister,
+	getViewport workspaceViewportGetter,
+	getSetting workspaceSettingGetter,
 ) (*WorkspaceData, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -89,15 +105,30 @@ func loadWorkspaceContext(
 	if !viewportSaved {
 		viewport = &service.Viewport{Zoom: 1}
 	}
+	modeValue, err := getSetting(repository.Path, canvasModeSetting)
+	if err != nil {
+		return nil, fmt.Errorf("load canvas mode: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	data := &WorkspaceData{
 		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
 		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
+		Mode: normalizeCanvasMode(modeValue),
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return data, nil
+}
+
+func normalizeCanvasMode(value string) string {
+	if value == string(workspaceToolbarEdit) {
+		return string(workspaceToolbarEdit)
+	}
+	return string(workspaceToolbarView)
 }
 
 func validViewport(viewport service.Viewport) bool {

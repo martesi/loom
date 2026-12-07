@@ -3,7 +3,6 @@ package nativeui
 import (
 	"fmt"
 	"math"
-	"strconv"
 
 	"github.com/egoist/mygo/ui"
 
@@ -27,7 +26,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	if canvas == nil {
 		canvas = &service.CanvasData{}
 	}
-	displayed := displayedCanvasBoxes(canvas.Images, data.Viewport)
+	displayed := displayedCanvasBoxesForMode(canvas.Images, canvas.Relationships, data.Mode, data.Viewport)
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
 		ui.Textf(c, "Canvas · %d placed · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), data.Viewport.Zoom).
 			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
@@ -46,8 +45,14 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				width, height := c.Size()
 				if len(displayed) == 0 {
 					ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "The canvas has no placed assets.").FontSize(16).TextColor(theme.TextMuted)
-						ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
+						loose := placedLooseCanvasCount(canvas.Images, canvas.Relationships)
+						if normalizeCanvasMode(data.Mode) == string(workspaceToolbarView) && loose > 0 {
+							ui.Textf(c, "View hides %d placed loose assets.", loose).FontSize(16).TextColor(theme.TextMuted)
+							ui.Text(c, "Switch to Edit to view loose assets.").FontSize(12).TextColor(theme.TextMuted)
+						} else {
+							ui.Text(c, "The canvas has no placed linked assets.").FontSize(16).TextColor(theme.TextMuted)
+							ui.Text(c, "Switch to Edit to view or stage loose assets.").FontSize(12).TextColor(theme.TextMuted)
+						}
 					})
 					return
 				}
@@ -92,36 +97,6 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			})
 		})
 	})
-}
-
-func displayedCanvasBoxes(images []service.ImageInfo, viewport service.Viewport) []displayedCanvasBox {
-	if !validViewport(viewport) {
-		return nil
-	}
-	boxes := make([]displayedCanvasBox, 0, len(images))
-	for _, item := range images {
-		if !item.Placed {
-			continue
-		}
-		width, height := displayedCanvasSize(item)
-		box := chronolayout.Box{
-			ID: strconv.FormatInt(item.ID, 10), Width: width, Height: height,
-			X: item.CanvasX, Y: item.CanvasY,
-		}
-		x := box.X*viewport.Zoom + viewport.X
-		y := box.Y*viewport.Zoom + viewport.Y
-		w, h := box.Width*viewport.Zoom, box.Height*viewport.Zoom
-		if !finiteCanvasValue(x) || !finiteCanvasValue(y) || !finiteCanvasValue(w) || !finiteCanvasValue(h) {
-			continue
-		}
-		bounds := ui.Rect{X: float32(x), Y: float32(y), W: float32(w), H: float32(h)}
-		if !finiteCanvasBound(bounds.X) || !finiteCanvasBound(bounds.Y) ||
-			!finiteCanvasBound(bounds.W) || !finiteCanvasBound(bounds.H) {
-			continue
-		}
-		boxes = append(boxes, displayedCanvasBox{item: item, layoutBox: box, bounds: bounds})
-	}
-	return boxes
 }
 
 func displayedCanvasSize(item service.ImageInfo) (float64, float64) {

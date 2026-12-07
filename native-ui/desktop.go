@@ -66,6 +66,16 @@ type Desktop struct {
 	arrangeStatus         string
 	arrangeCommit         arrangeGeometryCommit
 	arrangeCalculate      arrangeInputCalculator
+	modeCommandID         uint64
+	modeCommandPath       string
+	modeCommandGen        uint64
+	modeTarget            string
+	modeStatus            string
+	modeCommit            arrangeGeometryCommit
+	modeSettingsSet       func(string, string, string) error
+	modeReload            func(string) (*service.CanvasData, string, service.Viewport, error)
+	cameraIntentSequence  uint64
+	modeLayoutCalculate   modeLayoutCalculator
 	commandButtonFocus    ui.Handle
 	paletteFromHeader     bool
 	focusLanding          bool
@@ -209,6 +219,15 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if arrangeEnabled {
 		arrange = func() { d.arrangeCanvasOnUI(c) }
 	}
+	modeReady := d.canChangeCanvasModeOnUI(c)
+	var changeMode func(string)
+	if modeReady {
+		changeMode = func(target string) { d.changeCanvasModeOnUI(target, c) }
+	}
+	var fitCamera func()
+	if d.canFitCanvasOnUI(c) {
+		fitCamera = func() { d.fitCanvasOnUI(c) }
+	}
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecentOnUI,
@@ -227,6 +246,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
 			ChangeCamera:           d.changeCameraOnUI,
+			ModeReady:              modeReady,
+			ChangeMode:             changeMode,
+			ModeStatus:             d.modeStatus,
+			Fit:                    fitCamera,
 			CanvasHost:             &d.canvasHost,
 			CameraStatus:           d.cameraStatus,
 			Arrange:                arrange,

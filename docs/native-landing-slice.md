@@ -33,19 +33,19 @@ declare a `merge_group` trigger.
 | Loom brand mark | Gap | The MyGo view does not yet render the existing Loom mark. No replacement icon was drawn. |
 | Native desktop startup and Wails handoff | Dev-only native entry; no Wails handoff | `task dev:native` starts a MyGo window. The landing and workspace run in the same MyGo process. Wails and server entry paths and their RPC behavior are unchanged. This does not open or control a Wails window. |
 | Open Folder / Create Repo OS dialogs | MyGo host adapter with injected picker | The MyGo entry supplies a directory-picker implementation to `repoapp.Application`. Picker cancellation and errors are covered at the framework-neutral boundary; per-platform OS dialog behavior still needs smoke testing. |
-| Workspace assets and canvas data | Non-editable native preview | The native Assets view shows repository filenames, dimensions, tags, prompt text and placement state. In the Assets detail pane, a selected asset can display its existing cached preview on Linux; preview generation is not part of this view, and other platforms report cached previews as unavailable. The Canvas view shows persisted positions and a relationship count; its nodes are metadata cards, not image thumbnails, and it does not draw relationship links. Asset placement is unavailable. Camera controls save the shared `{x, y, zoom}` repository setting through the existing service. Save failures and queue rejection remain visible as “Camera not saved” while the current view stays in place. Opening is not database-read-only: the existing services can register discovered images, fill missing dimensions, and purge expired trash. |
-| Cancel, failure, reopen, and recent persistence from native actions | Partial | UI tests exercise repository selection, open failure, and non-editable workspace state on disposable repositories. Repository opening can bootstrap metadata and update recents. Native OS dialog behavior and running the native app alongside Wails are not covered. |
+| Workspace assets and canvas data | Partial native workspace with Edit/View transition parity | The native Assets view shows repository filenames, dimensions, tags, prompt text and placement state. In the Assets detail pane, a selected asset can display its existing cached preview on Linux; preview generation is not part of this view, and other platforms report cached previews as unavailable. Canvas View shows placed linked assets. Edit shows linked assets and stages loose assets; relationship links and the relationship inspector are available. Nodes are metadata cards, not image thumbnails. Edit/View transitions apply the Wails layout rules, persist displayed geometry and `canvas_mode` through the existing SQLite-backed services, and center the target layout while holding zoom. Fit uses the current mode's displayed nodes. Camera changes, mode centering, and Fit share the existing `{x, y, zoom}` `canvas_viewport` setting. Asset placement and pointer drag/resize editing remain unavailable. Camera save failures and queue rejection remain visible while the current view stays in place. Opening is not database-read-only: the existing services can register discovered images, fill missing dimensions, and purge expired trash. |
+| Cancel, failure, reopen, and recent persistence from native actions | Partial | UI tests exercise repository selection, open failure, saved mode, and failure/reopen paths on disposable repositories. Repository opening can bootstrap metadata and update recents. Native OS dialog behavior and running the native app alongside Wails are not covered. |
 | Focus existing window / already-open repository | Existing Wails behavior only | The native view does not own the Wails window registry. `OpenedElsewhere` handling remains in the existing React route. |
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
 | Keyboard/accessibility and platform behavior | Partial / gate | Headless tests cover keyboard focus and Enter activation. Native focus rings, screen-reader behavior, IME, DPI scaling, GPU presentation, OS dialog behavior, and window-close behavior need per-platform smoke tests. |
-| Native workspace parity | Not claimed | This is a functional metadata workspace slice, not a replacement for the React canvas. It can show one selected asset's cached preview in Assets on Linux, but it does not provide an image-thumbnail Canvas/gallery or implement the full edit, arrange, relationship, inspector, or pointer-camera workflows. |
+| Native workspace parity | Partial; mode transitions and camera layout behavior covered | A SQLite-backed `ui.Tester` journey verifies saved-mode restoration, Edit/View geometry writes, linked-only vs all-node visibility, loose-node staging, held-zoom centering, Fit-intent ordering, selection clearing, Recent reopen, and use of the single persisted camera. Lifecycle tests cover stale revisions, partial settings failures, reload failures, retry, navigation fencing, and shutdown drain. This is not a replacement for the React canvas: Canvas cards have no image thumbnails, and native pointer drag/resize, asset placement, and the full editing workflow remain unimplemented. Native-window, accessibility, and platform behavior remain separate smoke-test gates. |
 
 ## Coverage boundaries
 
 | Test type | What it establishes | What it does not establish |
 | --- | --- | --- |
-| MyGo `ui.Tester` plus disposable repositories | Automated pointer/keyboard interaction and rendered output; selected repository rows can call `repoapp` and the existing SQLite-backed services. | A real OS window, native dialogs, GPU presentation, IME, DPI, accessibility APIs, or platform behavior. |
-| Standalone unit tests with injected callbacks, fake dispatchers, and controlled service outcomes | State transitions, failure handling, ordering, and callback contracts at those boundaries. | Integration with the real MyGo event loop, desktop window manager, or operating-system services. |
+| MyGo `ui.Tester` plus disposable repositories | Automated pointer/keyboard interaction and rendered output; the Edit/View journey calls the existing SQLite-backed services to persist mode, geometry, and the shared camera, then reopens the repository through Recent. | A real OS window, native dialogs, GPU presentation, IME, DPI, accessibility APIs, or platform behavior. |
+| Standalone tests with injected callbacks, fake dispatchers, and controlled service outcomes | Stale-revision recovery, partial-commit handling, retry, camera-intent ordering, navigation fencing, and shutdown draining. | Integration with the real MyGo event loop, desktop window manager, or operating-system services. |
 | Browser/Wails Playwright suites | Existing browser application flows when run explicitly or on ordinary CI events. | Native MyGo window behavior or native/browser visual parity. |
 
 MyGo Tester results are service-backed where stated, not a browser comparison
@@ -55,18 +55,21 @@ matching behavior; this migration does not implement that work.
 
 ## Evidence
 
-Run the focused native UI and service-backed fixture tests from the repository root:
+Run the focused native canvas regressions and full native module checks from the
+repository root:
 
 ```sh
-nix develop --offline --command bash -lc 'cd native-ui && GOPROXY=off GOSUMDB=off go test ./... -count=1'
+nix develop --command bash -lc 'cd native-ui && go test -v -race -count=1 -run "TestNative(Mode|EditView|Arrange|CanvasArrange|ResetZoom|ZoomButtons)" .'
+nix develop --command bash -lc 'cd native-ui && go test -race -count=1 ./...'
+nix develop --command bash -lc 'cd native-ui && go vet ./...'
 ```
 
-The test writes local captures to `.cache/native-landing/`. They show the
+The tests write local captures to `.cache/native-landing/`. They show the
 synthetic empty and dark states, keyboard focus, the button hover state, a
-recent-repository row, a real SQLite-backed asset and canvas, and a long path in
-a narrow viewport. They contain only synthetic fixture names and temporary
-paths; no private repository data is used. The captures are local test artifacts
-and are not tracked in Git.
+recent-repository row, a real SQLite-backed asset and canvas, the native
+View/Edit mode transition, and a long path in a narrow viewport. They contain
+only synthetic fixture names and temporary paths; no private repository data
+is used. The captures are local test artifacts and are not tracked in Git.
 
 The opt-in development entry can be started with `task dev:native` from the
 repository's Nix development shell. It is not used by production build or
@@ -85,23 +88,29 @@ safe. No cross-process config, database, or window-ownership guarantee is
 claimed. The MyGo entry never starts Wails and does not route through Wails'
 window registry.
 
-The native workspace is non-editable, but opening a repository is not free of
-side effects. `repoapp.Open` can bootstrap `.loom` metadata and update the
-recent-repository config. `LoadWorkspace` calls `ImageService.LoadCanvas`,
+The native workspace does not implement pointer-based node editing or asset
+placement, but opening a repository is not free of side effects. `repoapp.Open`
+can bootstrap `.loom` metadata and update the recent-repository config.
+`LoadWorkspace` calls `ImageService.LoadCanvas`,
 which can register discovered image files and source metadata, fill missing
 image dimensions, and permanently delete trashed image files and rows past the
 30-day retention period. It also clears rendition metadata cache state. These
 are existing service behaviors, not native editing controls. Asset placement
-is disabled. Camera controls save the current `{x, y, zoom}` through the existing
-`ImageService.SetViewport` API and restore it through `GetViewport` on reopen.
-The native command owner orders accepted camera saves with navigation and close
-inside this process. This does not establish cross-process latest-write
-authority. A failed or rejected save is reported as not saved; the visible view
-is retained. On Linux, the Assets detail pane can show the selected asset's
-existing cached preview; the view does not generate previews. The Canvas
-remains a metadata-card surface without image thumbnails or relationship
-links. The workspace does not support pointer gestures or implement the full
-Loom canvas editing workflow.
+and pointer drag/resize are unavailable. Edit/View transitions persist the
+mode and displayed geometry through the existing services. View lays out linked
+components; Edit stages loose assets at the origin and moves linked components
+clear of the stage. Mode changes center the target layout without changing
+zoom. Fit uses the active mode's displayed nodes. These transitions and all
+camera controls use the same `{x, y, zoom}` `canvas_viewport` setting. Recent
+reopen restores the saved mode and viewport without unsolicited layout writes.
+The native command owner orders mode transitions, camera saves, navigation,
+Arrange, and the close barrier inside this process. This does not establish
+cross-process latest-write authority. A failed or rejected camera save is
+reported as not saved; the visible view is retained. On Linux, the Assets
+detail pane can show the selected asset's existing cached preview; the view does
+not generate previews. Canvas cards still have no image thumbnails; relationship
+links and the relationship inspector are available. The workspace does not
+implement the full Loom canvas editing workflow.
 Screen-reader behavior, OS dialogs, GPU presentation, DPI,
 and platform-specific window behavior need native smoke tests. The dialog call
 is made through MyGo's dialog API and its result is dispatched back through the
@@ -114,13 +123,16 @@ context-aware; no rollback is claimed. This is an opt-in development surface,
 not a production entry point or a visual/native parity claim.
 
 The ordered repository command owner serializes the opt-in native `Desktop`
-camera saves, navigation, and close barrier. Adjacent queued camera saves may be
-coalesced only for the same repository session. Desktop keeps the latest
+mode transitions, camera saves, navigation, Arrange, and close barrier.
+Adjacent queued camera saves may be coalesced only for the same repository
+session. Desktop keeps the latest
 navigation payload in session-owned state until the UI applies it; bounded
 notifications only wake a coalescing UI handoff and are not the result store.
-Stale generations are discarded. Asset placement remains unavailable in the
-native preview. The full parity matrix and production native workspace remain
-incomplete.
+Stale generations are discarded. Mode transitions commit one fresh geometry
+history operation when displayed geometry changes; retries that find geometry
+already committed do not add a duplicate history entry. Asset placement and
+pointer drag/resize remain unavailable in the native preview. The full parity
+matrix and production native workspace remain incomplete.
 
 The command owner retains up to 256 unreferenced terminal outcomes. Dependency-
 referenced outcomes stay available until their dependents finish; older
@@ -131,9 +143,9 @@ and return without waiting for it to run. A blocked dispatcher can delay
 notification delivery; when the notice queue is full, the oldest queued notice
 is dropped. The navigation payload remains in Desktop state until a current
 generation applies it; no unique mutation command is connected to this preview.
-The command owner drains accepted navigation and the close barrier to terminal
-outcomes, not UI callbacks. The native dev launcher waits after the MyGo event
-loop exits and does not force an exit deadline. A failed or unknown barrier is
+The command owner drains accepted mode, Arrange, navigation, camera, and close
+work to terminal outcomes, not UI callbacks. The native dev launcher waits
+after the MyGo event loop exits and does not force an exit deadline. A failed or unknown barrier is
 reported only after accepted work reaches a terminal outcome. Failures from
 active operations are returned even if UI notification was not delivered. The
 same drain runs during panic unwinding; drain failures are logged before the

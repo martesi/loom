@@ -161,6 +161,7 @@ func TestCanvasSelectionAvailabilityFilteredOnAssetsEntryCancelsLateRealPreview(
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
+	clickNativeCanvasMode(t, desktop, dispatcher, tester, "edit")
 	select {
 	case <-requestCanceled:
 	case <-time.After(2 * time.Second):

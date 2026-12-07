@@ -19,65 +19,6 @@ func (d *Desktop) changeCamera(viewport service.Viewport) {
 	d.runOnUI(func() { d.changeCameraOnUI(viewport) })
 }
 
-func (d *Desktop) changeCameraOnUI(viewport service.Viewport) {
-	if d.workspace == nil || d.loading || d.closed {
-		return
-	}
-	repositoryPath := d.workspace.Repository.Path
-	snapshot := viewport
-	d.workspace.Viewport = viewport
-	d.cameraStatus = "Saving camera…"
-	if d.owner != nil {
-		// A newer user input becomes the displayed intent even if the owner
-		// cannot accept it. A previous completion must not mark it saved.
-		previousCameraID := d.cameraCommandID
-		d.cameraCommandID = 0
-		d.cameraCommandPath = repositoryPath
-		d.stateMu.Lock()
-		generation := d.generation
-		d.stateMu.Unlock()
-		session := fmt.Sprintf("%s#%d", repositoryPath, generation)
-		id, accepted := d.owner.Accept(repositoryCommand{
-			kind: setCameraCommand, session: session, targetPath: repositoryPath, camera: snapshot,
-		})
-		if !accepted {
-			if previousCameraID != 0 {
-				d.deferUIEffect(func() { d.owner.Cancel(previousCameraID) })
-			}
-			d.cameraStatus = "Camera not saved: save queue is unavailable."
-			log.Printf("native camera failure operation=viewport_save category=queue_unavailable")
-			d.deferUIEffect(d.dispatcher.Invalidate)
-			return
-		}
-		d.cameraCommandID = id
-		d.cameraCommandPath = repositoryPath
-		d.deferUIEffect(d.dispatcher.Invalidate)
-		return
-	}
-	d.stateMu.Lock()
-	generation := d.generation
-	d.stateMu.Unlock()
-	var err error
-	d.runOutsideUI(func() {
-		d.operationMu.Lock()
-		defer d.operationMu.Unlock()
-		err = (&service.ImageService{}).SetViewport(repositoryPath, snapshot)
-	})
-	if !d.isCurrent(generation) || d.workspace == nil || d.workspace.Repository.Path != repositoryPath || d.workspace.Viewport != snapshot {
-		return
-	}
-	if err != nil {
-		if validViewport(snapshot) {
-			d.cameraStatus = cameraNotSavedMessage(commandOutcome{Status: commandUnknown, Err: err})
-		} else {
-			d.cameraStatus = "Camera not saved: invalid viewport."
-		}
-		log.Printf("native camera failure operation=viewport_save cause_type=%T", err)
-		return
-	}
-	d.cameraStatus = "Camera saved."
-}
-
 func (d *Desktop) backToRecent() {
 	d.runOnUI(d.backToRecentOnUI)
 }
@@ -280,6 +221,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		if repositoryChanged {
 			d.filterNotice = ""
 			d.arrangeStatus = ""
+			d.modeStatus = ""
 			d.selectedID = 0
 			d.assetStatus = assetStatusActive
 			d.assetTagFilterKey = 0
@@ -353,14 +295,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 	case assetsPage:
 		selected = d.selectedAssetMatchesFilters()
 	case canvasPage:
-		if workspace.Canvas != nil {
-			for _, asset := range workspace.Canvas.Images {
-				if asset.ID == d.selectedID {
-					selected = true
-					break
-				}
-			}
-		}
+		selected = modeCanvasContains(workspace.Canvas, workspace.Mode, d.selectedID)
 	default:
 		return
 	}

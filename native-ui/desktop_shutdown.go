@@ -27,6 +27,7 @@ func (d *Desktop) closeOnUI() {
 	activeID := d.activeID
 	d.activeID = 0
 	arrangeID := d.arrangeCommandID
+	modeID := d.modeCommandID
 	owner := d.owner
 	preview := d.preview
 	ready := make(chan struct{})
@@ -37,6 +38,7 @@ func (d *Desktop) closeOnUI() {
 	d.dismissPromptLibraryOnUI()
 	d.filterNotice = ""
 	d.arrangeStatus = ""
+	d.modeStatus = ""
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetTagFilterKey = 0
@@ -60,7 +62,7 @@ func (d *Desktop) closeOnUI() {
 		}
 		var shutdownDone <-chan struct{}
 		if owner != nil {
-			shutdownDone = owner.Shutdown("native-window", activeID, arrangeID)
+			shutdownDone = owner.Shutdown("native-window", activeID, arrangeID, modeID)
 		}
 		if previewEffect != nil {
 			previewEffect()

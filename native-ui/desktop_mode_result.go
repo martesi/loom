@@ -1,0 +1,57 @@
+package nativeui
+
+import (
+	"fmt"
+	"log"
+	"strings"
+)
+
+func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
+	if slot.ID == 0 || slot.ID != d.modeCommandID {
+		return
+	}
+	path, generation, target := d.modeCommandPath, d.modeCommandGen, d.modeTarget
+	d.modeCommandID = 0
+	d.modeCommandPath = ""
+	d.modeCommandGen = 0
+	d.modeTarget = ""
+	if d.owner != nil {
+		d.owner.AcknowledgeModeOutcome(slot.ID)
+	}
+	if d.closed || d.workspace == nil || d.workspace.Repository.Path != path ||
+		slot.TargetPath != path || slot.Generation != generation {
+		return
+	}
+	payload := slot.Outcome.Mode
+	if payload != nil {
+		if payload.Path != path || payload.Generation != generation {
+			return
+		}
+		if payload.Canvas != nil {
+			d.workspace.Canvas = payload.Canvas
+			d.workspace.relations = buildRelationshipIndex(payload.Canvas, d.workspace.Assets)
+			d.workspace.Mode = normalizeCanvasMode(payload.Mode)
+			if d.selectedID > 0 && !modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID) {
+				d.selectedID = 0
+				d.previewStatus = previewViewState{Kind: previewViewIdle}
+				d.clearPreviewBitmap()
+			}
+		}
+	}
+	if slot.Outcome.Status == commandSucceeded && payload != nil && payload.Mode == target {
+		d.modeStatus = fmt.Sprintf("%s mode ready.", strings.ToUpper(target[:1])+target[1:])
+		if payload.CenterIntent == d.cameraIntentSequence {
+			d.changeCameraAtIntentOnUI(payload.Center, payload.CenterIntent, 0)
+		}
+	} else {
+		message := "operation did not complete"
+		if slot.Outcome.Err != nil {
+			message = slot.Outcome.Err.Error()
+		}
+		d.modeStatus = "Mode change failed: " + message
+		log.Printf("native canvas failure operation=canvas_mode_transition status=%s cause_type=%T", slot.Outcome.Status, slot.Outcome.Err)
+	}
+	if d.dispatcher != nil {
+		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}

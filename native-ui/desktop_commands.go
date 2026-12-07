@@ -15,16 +15,29 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		if command.targetPath == "" {
 			return commandFailed, fmt.Errorf("camera save is missing its repository identity")
 		}
-		if err := (&service.ImageService{}).SetViewport(command.targetPath, command.camera); err != nil {
+		viewport := command.camera
+		if command.fitMode != "" {
+			var err error
+			viewport, err = d.fitCameraForCommand(command)
+			if err != nil {
+				return commandFailed, fmt.Errorf("fit canvas camera: %w", err)
+			}
+		}
+		if err := (&service.ImageService{}).SetViewport(command.targetPath, viewport); err != nil {
 			status := commandUnknown
-			if !validViewport(command.camera) {
+			if !validViewport(viewport) {
 				status = commandFailed
 			}
 			return status, fmt.Errorf("save canvas camera: %w", err)
 		}
+		if command.fitMode != "" && d.owner != nil {
+			d.owner.setCameraResult(command.id, viewport)
+		}
 		return commandSucceeded, nil
 	case arrangeCommand:
 		return d.executeArrangeCommand(command)
+	case canvasModeCommand:
+		return d.executeCanvasModeCommand(command)
 	case closeCommand:
 		return commandSucceeded, nil
 	case navigateCommand:
@@ -125,6 +138,13 @@ func (d *Desktop) applyCommandOutcomeOnUI(_ commandOutcome) {
 			d.applyCameraOutcomeOnUI(cameraSlot.Outcome)
 		}
 	}
+	modeID := d.modeCommandID
+	if modeID != 0 {
+		modeSlot := owner.CurrentModeOutcome()
+		if modeSlot.ID == modeID && modeSlot.Terminal {
+			d.applyModeOutcomeOnUI(modeSlot)
+		}
+	}
 	if navigationID == 0 {
 		arrangeID := d.arrangeCommandID
 		if arrangeID != 0 {
@@ -157,6 +177,10 @@ func (d *Desktop) applyCameraOutcomeOnUI(outcome commandOutcome) {
 		return
 	}
 	if outcome.Status == commandSucceeded {
+		if validViewport(outcome.Camera) {
+			d.workspace.Viewport = outcome.Camera
+			d.workspace.ViewportSaved = true
+		}
 		d.cameraStatus = "Camera saved."
 	} else {
 		d.cameraStatus = cameraNotSavedMessage(outcome)
