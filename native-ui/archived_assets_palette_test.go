@@ -6,9 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestNativeArchivedModeCommandPaletteShowsAndActivatesOnlyActiveAssets(t *testing.T) {
+func TestNativeArchivedModeCommandPaletteSearchesAllNonTrashedAssets(t *testing.T) {
 	fixture := seedArchivedAssetsFixture(t, "archived palette UI")
-	desktop, _, tester := openArchivedAssetBrowser(t, fixture.path)
+	desktop, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
 	chooseAssetStatusWithKeyboard(t, tester, assetStatusArchived)
 	if desktop.assetStatus != assetStatusArchived {
 		t.Fatal("fixture did not enter Archived mode")
@@ -22,39 +22,37 @@ func TestNativeArchivedModeCommandPaletteShowsAndActivatesOnlyActiveAssets(t *te
 	}
 	tester.Type("@")
 	tester.Frame()
-	if !tester.Focused("Browse active assets") {
-		t.Fatalf("@ mode did not focus active asset browsing: %q", tester.Texts())
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
+	if !tester.Focused("Search repository assets") {
+		t.Fatalf("@ mode did not focus repository asset search: %q", tester.Texts())
 	}
 
-	assets, _ := desktop.activePaletteAssets()
-	if len(assets) != 3 {
-		t.Fatalf("palette active asset count = %d, want 3: %#v", len(assets), assets)
+	if desktop.paletteAssetSearch.total != 6 {
+		t.Fatalf("palette repository asset count = %d, want 6 non-trashed rows", desktop.paletteAssetSearch.total)
 	}
-	chosen := assets[0]
-	chosenLabel := chosen.FileName + ", " + chosen.FilePath
-	if _, found := tester.AccessByRole(ui.RoleListItem, chosenLabel); !found {
-		t.Fatalf("active palette option %q is missing: %q", chosenLabel, tester.Texts())
-	}
-	archived := rowForName(desktop.workspace.ArchivedAssets, "archived-plain.png")
-	archivedLabel := archived.FileName + ", " + archived.FilePath
-	if _, found := tester.AccessByRole(ui.RoleListItem, archivedLabel); found {
-		t.Fatalf("Archived asset appeared as a command-palette option: %q", tester.Texts())
-	}
-	for _, result := range assets {
-		if rowForName(desktop.workspace.ArchivedAssets, result.FileName).ID != 0 {
-			t.Fatalf("active palette returned archived asset %q", result.FileName)
+	for _, filename := range []string{"active-paired.png", "active-plain.png", "active-missing.png", "archived-paired.png", "archived-plain.png", "archived-missing.png"} {
+		row := rowForName(desktop.workspace.Assets, filename)
+		if row.ID == 0 {
+			row = rowForName(desktop.workspace.ArchivedAssets, filename)
 		}
+		assertPaletteAssetListItem(t, tester, PaletteAsset{FileName: row.FileName, FilePath: row.FilePath}, true)
 	}
+	trashed := fixture.images["archived-trashed.png"]
+	assertPaletteAssetListItem(t, tester, PaletteAsset{FileName: "archived-trashed.png", FilePath: trashed.FilePath}, false)
 
-	clickPaletteAsset(t, tester, chosen)
+	chosen := rowForName(desktop.workspace.ArchivedAssets, "archived-plain.png")
+	desktop.palette.Query = "@archived-plain.png"
 	tester.Frame()
-	row := rowForName(desktop.workspace.Assets, chosen.FileName)
-	if desktop.palette.Open || desktop.assetStatus != assetStatusActive || desktop.page != assetsPage || desktop.selectedID != row.ID {
-		t.Fatalf("active palette activation left palette=%t status=%v page=%v selected=%d; want active Assets row %q (%d)",
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
+	clickPaletteAsset(t, tester, PaletteAsset{FileName: chosen.FileName, FilePath: chosen.FilePath})
+	tester.Frame()
+	row := rowForName(desktop.workspace.ArchivedAssets, chosen.FileName)
+	if desktop.palette.Open || desktop.assetStatus != assetStatusArchived || desktop.page != assetsPage || desktop.selectedID != row.ID {
+		t.Fatalf("archived palette activation left palette=%t status=%v page=%v selected=%d; want archived Assets row %q (%d)",
 			desktop.palette.Open, desktop.assetStatus, desktop.page, desktop.selectedID, chosen.FileName, row.ID)
 	}
 	if _, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(row.ID, row.FileName)); !found {
-		t.Fatalf("chosen active asset is not visible after palette activation: %q", tester.Texts())
+		t.Fatalf("chosen archived asset is not visible after palette activation: %q", tester.Texts())
 	}
 	identity, _, _, _ := desktop.preview.current()
 	if identity.imageID != row.ID {

@@ -42,8 +42,6 @@ type paletteResult struct {
 	display     paletteActionDisplay
 	recent      bool
 	score       int
-	sortKey     string
-	sortClipped bool
 }
 
 type paletteGroup struct {
@@ -133,6 +131,8 @@ func dismissCommandPalette(state *CommandPaletteState, actions CommandPaletteAct
 	state.inputFocused = false
 	state.emission = paletteEmission{}
 	state.resultViewport.reset()
+	state.rejectedChoiceID = ""
+	state.rejectedChoiceContext = paletteEmissionContext{}
 	if actions.Dismiss != nil {
 		actions.Dismiss()
 	}
@@ -220,11 +220,9 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 			_, recent = recentOrder[action.ID]
 		}
 		display := buildPaletteActionDisplay(action, recent, shortcutsOnly, report)
-		sortKey, sortClipped := normalizePaletteTextBounded(action.Label)
 		results = append(results, paletteResult{
 			actionIndex: actionIndex, id: strings.Clone(action.ID), enabled: action.Enabled,
 			display: display, recent: recent, score: score,
-			sortKey: sortKey, sortClipped: sortClipped,
 		})
 	}
 	slices.SortStableFunc(results, func(left, right paletteResult) int {
@@ -240,12 +238,22 @@ func paletteResultsWithBudget(actions []CommandAction, recentIDs []string, query
 		if left.score != right.score {
 			return right.score - left.score
 		}
-		if left.sortClipped || right.sortClipped {
-			report.CoverageIncomplete = true
+		if left.enabled != right.enabled {
+			return boolSort(left.enabled, right.enabled)
 		}
-		return strings.Compare(left.sortKey, right.sortKey)
+		return strings.Compare(left.id, right.id)
 	})
 	return results
+}
+
+func boolSort(left, right bool) int {
+	if left {
+		return -1
+	}
+	if right {
+		return 1
+	}
+	return 0
 }
 
 func buildPaletteActionDisplay(action CommandAction, recent, shortcutsOnly bool, report *paletteRenderReport) paletteActionDisplay {

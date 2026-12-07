@@ -20,7 +20,7 @@ type paletteAssetNavigation struct {
 }
 
 func syncPaletteAssetNavigation(state *CommandPaletteState, data CommandPaletteData, snapshot paletteSnapshot) {
-	if !snapshot.assetMode || !snapshot.activeAssetsOnly {
+	if !snapshot.assetMode || snapshot.assetState != paletteAssetsReady {
 		state.assetNavigation = paletteAssetNavigation{}
 		return
 	}

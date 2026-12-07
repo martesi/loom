@@ -3,8 +3,6 @@ package nativeui
 import (
 	"context"
 	"image"
-	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -29,81 +27,105 @@ type Desktop struct {
 	dispatcher   uiDispatcher
 	owner        *repositoryCommandOwner
 	// workspaceLoader overrides the normal context-aware loader in focused tests.
-	workspaceLoader            func(context.Context, repoapp.Repository) (*WorkspaceData, error)
-	promptLibraryList          func(string) ([]service.PromptInfo, error)
-	promptLibrary              promptLibraryState
-	recent                     []repoapp.Repository
-	recentWarning              string
-	workspace                  *WorkspaceData
-	page                       workspacePage
-	assetStatus                assetStatusMode
-	assetStatusVersion         uint64
-	pairingFilter              assetPairingFilter
-	availabilityFilter         assetAvailabilityFilter
-	tagFilterKey               int
-	tagFilterCatalog           assetTagFilterCatalog
-	assetTagFilterKey          int
-	assetTagFilterCatalog      assetTagFilterCatalog
-	selectedID                 int64
-	assetSort                  assetSortOrder
-	assetOrder                 []int
-	assetOrderStatus           assetStatusMode
-	assetDetailsScroll         ui.ScrollState
-	canvasRelScroll            ui.ScrollState
-	undatedAssetCount          bool
-	errorText                  string
-	filterNotice               string
-	loading                    bool
-	closed                     bool
-	palette                    CommandPaletteState
-	pageFocus                  ui.Handle
-	canvasHost                 ui.Handle
-	canvasDrawnMu              sync.RWMutex
-	canvasDrawnCurves          []canvasDrawnCurve
-	arrangeCommandID           uint64
-	arrangeCommandPath         string
-	arrangeCommandGen          uint64
-	arrangeStatus              string
-	arrangeCommit              arrangeGeometryCommit
-	arrangeCalculate           arrangeInputCalculator
-	viewLayoutWidthSet         func(string, float64) error
-	modeCommandID              uint64
-	modeCommandPath            string
-	modeCommandGen             uint64
-	modeTarget                 string
-	modeCommandRetry           bool
-	modeRetry                  modeGeometryRetryState
-	modeStatus                 string
-	modeReconciliationRequired bool
-	modeCommit                 arrangeGeometryCommit
-	modeSettingsSet            func(string, string, string) error
-	modeReload                 func(string) (*service.CanvasData, string, service.Viewport, bool, error)
-	cameraIntentSequence       uint64
-	modeLayoutCalculate        modeLayoutCalculator
-	commandButtonFocus         ui.Handle
-	paletteFromHeader          bool
-	focusLanding               bool
-	generation                 uint64
-	cancel                     context.CancelFunc
-	activeID                   uint64
-	cameraCommandID            uint64
-	cameraCommandPath          string
-	cameraStatus               string
-	shutdownDone               <-chan struct{}
-	shutdownReady              chan struct{}
-	noOwnerWork                sync.WaitGroup
-	noOwnerWorkDone            <-chan struct{}
-	preview                    *desktopPreview
-	previewBitmap              *ui.Bitmap
-	previewPixels              *image.RGBA
-	previewStatus              previewViewState
-	stateMu                    sync.Mutex
-	uiMu                       sync.Mutex
-	uiEffects                  []func()
-	operationMu                sync.Mutex
-	noticeMu                   sync.Mutex
-	noticeQueued               bool
-	pendingNotice              func()
+	workspaceLoader              func(context.Context, repoapp.Repository) (*WorkspaceData, error)
+	promptLibraryList            func(string) ([]service.PromptInfo, error)
+	promptLibrary                promptLibraryState
+	recent                       []repoapp.Repository
+	recentWarning                string
+	workspace                    *WorkspaceData
+	page                         workspacePage
+	assetStatus                  assetStatusMode
+	assetStatusVersion           uint64
+	pairingFilter                assetPairingFilter
+	availabilityFilter           assetAvailabilityFilter
+	tagFilterKey                 int
+	tagFilterCatalog             assetTagFilterCatalog
+	assetTagFilterKey            int
+	assetTagFilterCatalog        assetTagFilterCatalog
+	selectedID                   int64
+	assetSort                    assetSortOrder
+	assetOrder                   []int
+	assetOrderStatus             assetStatusMode
+	assetDetailsScroll           ui.ScrollState
+	canvasRelScroll              ui.ScrollState
+	undatedAssetCount            bool
+	errorText                    string
+	filterNotice                 string
+	loading                      bool
+	closed                       bool
+	palette                      CommandPaletteState
+	paletteContextRevision       uint64
+	paletteRecentIDs             []string
+	palettePendingCamera         map[uint64]string
+	palettePendingArrange        map[uint64]string
+	paletteAssetSearch           paletteAssetSearchState
+	paletteAssetSearchLoad       paletteAssetSearchLoader
+	paletteRescanPending         bool
+	paletteRescanError           string
+	paletteRescanRequest         uint64
+	paletteRescanCancel          context.CancelFunc
+	paletteRescan                paletteRescanOperation
+	palettePendingPromptRecent   bool
+	palettePendingSwitchRecent   string
+	paletteDismissedFromHeader   bool
+	promptLibraryReturnToCommand bool
+	settingsOpen                 bool
+	settingsState                SettingsViewState
+	settingsSnapshot             SettingsSnapshot
+	settingsLoadID               uint64
+	settingsSaving               map[SettingKey]uint64
+	settingsSet                  func(string, string, string) error
+	settingsGet                  func(string, string) (string, error)
+	settingsReturnToCommand      bool
+	settingsPaletteRecentID      string
+	pageFocus                    ui.Handle
+	canvasHost                   ui.Handle
+	canvasDrawnMu                sync.RWMutex
+	canvasDrawnCurves            []canvasDrawnCurve
+	arrangeCommandID             uint64
+	arrangeCommandPath           string
+	arrangeCommandGen            uint64
+	arrangeStatus                string
+	arrangeCommit                arrangeGeometryCommit
+	arrangeCalculate             arrangeInputCalculator
+	viewLayoutWidthSet           func(string, float64) error
+	modeCommandID                uint64
+	modeCommandPath              string
+	modeCommandGen               uint64
+	modeTarget                   string
+	modeCommandRetry             bool
+	modeRetry                    modeGeometryRetryState
+	modeStatus                   string
+	modeReconciliationRequired   bool
+	modeCommit                   arrangeGeometryCommit
+	modeSettingsSet              func(string, string, string) error
+	modeReload                   func(string) (*service.CanvasData, string, service.Viewport, bool, error)
+	cameraIntentSequence         uint64
+	modeLayoutCalculate          modeLayoutCalculator
+	commandButtonFocus           ui.Handle
+	paletteFromHeader            bool
+	focusLanding                 bool
+	generation                   uint64
+	cancel                       context.CancelFunc
+	activeID                     uint64
+	cameraCommandID              uint64
+	cameraCommandPath            string
+	cameraStatus                 string
+	shutdownDone                 <-chan struct{}
+	shutdownReady                chan struct{}
+	noOwnerWork                  sync.WaitGroup
+	noOwnerWorkDone              <-chan struct{}
+	preview                      *desktopPreview
+	previewBitmap                *ui.Bitmap
+	previewPixels                *image.RGBA
+	previewStatus                previewViewState
+	stateMu                      sync.Mutex
+	uiMu                         sync.Mutex
+	uiEffects                    []func()
+	operationMu                  sync.Mutex
+	noticeMu                     sync.Mutex
+	noticeQueued                 bool
+	pendingNotice                func()
 }
 
 type navigationKind uint8
@@ -132,9 +154,10 @@ type desktopNavigationPayload struct {
 
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	desktop := &Desktop{
-		repositories:          repoapp.New(picker),
-		tagFilterCatalog:      buildAssetTagFilterCatalog(nil),
-		assetTagFilterCatalog: buildAssetTagFilterCatalog(nil),
+		repositories:           repoapp.New(picker),
+		tagFilterCatalog:       buildAssetTagFilterCatalog(nil),
+		assetTagFilterCatalog:  buildAssetTagFilterCatalog(nil),
+		paletteContextRevision: 1,
 	}
 	recent, err := desktop.repositories.ListRecent()
 	desktop.recent = recent
@@ -188,6 +211,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.focusLanding = false
 		}
 		d.renderCommandPalette(c)
+		d.renderSettingsModal(c)
 		return
 	}
 	d.ensurePreviewBitmap()
@@ -288,128 +312,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	})
 	d.renderCommandPalette(c)
 	d.renderPromptLibrary(c)
-}
-
-func (d *Desktop) openCommandPalette() {
-	d.runOnUI(d.openCommandPaletteOnUI)
-}
-
-func (d *Desktop) openCommandPaletteOnUI() {
-	if d.closed || d.loading || d.workspace == nil || d.palette.Open {
-		return
-	}
-	d.palette.Open = true
-	d.palette.Query = ""
-	d.palette.AssetRepositoryID = ""
-	d.palette.AssetRequestID = ""
-}
-
-func (d *Desktop) renderCommandPalette(c *ui.Context) {
-	if !d.palette.Open {
-		return
-	}
-	ready := !d.closed && !d.loading && d.workspace != nil
-	actions := []CommandAction{
-		{ID: "open-assets", Label: "Open Assets", Description: "Show repository assets", Category: "Workspace", Enabled: ready},
-		{ID: "open-canvas", Label: "Open Canvas", Description: "Show placed assets", Category: "Workspace", Enabled: ready},
-		{ID: "recent-repositories", Label: "Recent repositories", Description: "Return to recent repositories", Category: "Workspace", Enabled: ready},
-	}
-	boundedQuery, queryTooLong := boundedPaletteInput(d.palette.Query)
-	assetMode := !queryTooLong && strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
-	assetQuery := paletteQuery(boundedQuery)
-	assetRepositoryID, assetRequestID := "", ""
-	if d.workspace != nil {
-		assetRepositoryID = d.workspace.Repository.Path
-		assetRequestID = "workspace-active-" + strconv.FormatUint(d.generation, 10)
-	}
-	d.palette.AssetRepositoryID = assetRepositoryID
-	d.palette.AssetRequestID = assetRequestID
-	activeAssetsOnly := assetMode && assetQuery == "" && ready
-	var assets []PaletteAsset
-	var assetIDs map[string]int64
-	if activeAssetsOnly {
-		assets, assetIDs = d.activePaletteAssets()
-	}
-	generation := d.generation
-	CommandPalette(c, &d.palette, CommandPaletteData{
-		OwnerGeneration:         d.generation,
-		OwnerGenerationRequired: true,
-		Actions:                 actions,
-		Assets:                  assets,
-		AssetRepositoryID:       assetRepositoryID,
-		AssetQuery:              assetQuery,
-		AssetRequestID:          assetRequestID,
-		ActiveAssetsOnly:        activeAssetsOnly,
-		AssetSearchUnavailable:  !activeAssetsOnly,
-	}, CommandPaletteActions{
-		CurrentOwnerGeneration: func() uint64 { return d.generation },
-		Dismiss: func() {
-			if d.paletteFromHeader {
-				d.commandButtonFocus.Focus(c)
-				d.paletteFromHeader = false
-			}
-		},
-		Run: func(action CommandAction) {
-			if d.closed || d.loading || d.workspace == nil {
-				return
-			}
-			switch action.ID {
-			case "open-assets":
-				d.changePageOnUI(assetsPage)
-				d.pageFocus.Focus(c)
-			case "open-canvas":
-				d.changePageOnUI(canvasPage)
-				d.pageFocus.Focus(c)
-			case "recent-repositories":
-				d.focusLanding = true
-				d.backToRecentOnUI()
-			}
-		},
-		ChooseAsset: func(asset PaletteAsset) {
-			id, found := assetIDs[asset.ID]
-			if !found || !d.isCurrent(generation) || d.loading || d.workspace == nil ||
-				d.workspace.Repository.Path != assetRepositoryID {
-				return
-			}
-			if d.assetStatus != assetStatusActive {
-				d.setAssetStatusOnUI(assetStatusActive)
-			}
-			d.changePageOnUI(assetsPage)
-			d.selectAssetOnUI(id)
-			d.pageFocus.Focus(c)
-		},
-	})
-}
-
-func (d *Desktop) activePaletteAssets() ([]PaletteAsset, map[string]int64) {
-	if d.workspace == nil {
-		return nil, nil
-	}
-	// Reuse the loaded Status=active snapshot; never start an all-status catalog
-	// query from the native palette.
-	assets := make([]PaletteAsset, 0, len(d.workspace.Assets))
-	assetIDs := make(map[string]int64, len(d.workspace.Assets))
-	for _, row := range d.workspace.Assets {
-		if row.ID <= 0 || row.Archived || row.Trashed || !d.pairingFilter.matches(row) ||
-			!d.availabilityFilter.matches(row) || !d.tagFilterCatalog.matches(row, d.tagFilterKey) {
-			continue
-		}
-		id := strconv.FormatInt(row.ID, 10)
-		assets = append(assets, PaletteAsset{
-			ID: id, FileName: row.FileName, FilePath: row.FilePath,
-			Tags: append([]string(nil), row.Tags...),
-		})
-		assetIDs[id] = row.ID
-		if len(assets) > commandPaletteMaxResults {
-			break
-		}
-	}
-	return assets, assetIDs
-}
-
-func (d *Desktop) resetCommandPalette() {
-	d.palette = CommandPaletteState{}
-	d.paletteFromHeader = false
+	d.renderSettingsModal(c)
 }
 
 func (d *Desktop) switchRecentRepository(path string) {
@@ -428,6 +331,9 @@ func (d *Desktop) changePage(page workspacePage) {
 }
 
 func (d *Desktop) changePageOnUI(page workspacePage) {
+	if d.page != page {
+		d.bumpPaletteContextOnUI()
+	}
 	d.page = page
 	if page == assetsPage && d.selectedID > 0 {
 		if !d.selectedAssetMatchesFilters() {

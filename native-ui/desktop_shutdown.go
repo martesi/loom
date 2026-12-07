@@ -35,6 +35,7 @@ func (d *Desktop) closeOnUI() {
 	d.shutdownReady = ready
 	d.noOwnerWorkDone = noOwnerWorkDone
 	d.stateMu.Unlock()
+	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
 	d.filterNotice = ""
 	d.arrangeStatus = ""

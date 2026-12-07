@@ -39,19 +39,20 @@ declare a `merge_group` trigger.
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
 | Keyboard/accessibility and platform behavior | Partial / gate | Headless tests cover keyboard focus and Enter activation. Native focus rings, screen-reader behavior, IME, DPI scaling, GPU presentation, OS dialog behavior, and window-close behavior need per-platform smoke tests. |
 | Native workspace parity | Partial; mode transitions and camera layout behavior covered | A SQLite-backed `ui.Tester` journey verifies saved-mode restoration, Edit/View geometry writes, linked-only vs all-node visibility, loose-node staging, held-zoom centering, Fit-intent ordering, selection clearing, Recent reopen, and use of the single persisted camera. Lifecycle tests cover stale revisions, partial settings failures, reload failures, retry, navigation fencing, and shutdown drain. This is not a replacement for the React canvas: Canvas cards have no image thumbnails, and native pointer drag/resize, asset placement, and the full editing workflow remain unimplemented. Native-window, accessibility, and platform behavior remain separate smoke-test gates. |
+| Command palette, repository asset search, and Settings | Implemented for the native preview | The native catalog ports the React action IDs and display metadata. Dispatch rechecks current selection, Canvas mode, and action eligibility; unsupported actions stay visible with a reason. Successful actions feed six session-local recents. `@` searches query all non-trashed SQLite assets, including archived and missing files, rank before the 50-result cap, and reject stale repository responses. Settings loads and saves repository-backed values, preserves its selected tab, lists shortcut metadata, restores focus, and disables unwired controls. MyGo journeys cover catalog and mode policy, recents, search matching/retry/stale fencing/capping, SQLite Settings persistence and focus, and rescan failure and reload. |
 
 ## Coverage boundaries
 
 | Test type | What it establishes | What it does not establish |
 | --- | --- | --- |
-| MyGo `ui.Tester` plus disposable repositories | Automated pointer/keyboard interaction and rendered output; the Edit/View journey calls the existing SQLite-backed services to persist mode, geometry, and the shared camera, then reopens the repository through Recent. | A real OS window, native dialogs, GPU presentation, IME, DPI, accessibility APIs, or platform behavior. |
+| MyGo `ui.Tester` plus disposable repositories | Automated pointer/keyboard interaction and rendered output; the Edit/View journey calls the existing SQLite-backed services to persist mode, geometry, and the shared camera, then reopens the repository through Recent. Palette and Settings journeys use SQLite-backed fixtures for catalog policy, asynchronous `@` search, runtime settings, recents, and rescan/reload. | A real OS window, native dialogs, GPU presentation, IME, DPI, accessibility APIs, or platform behavior. |
 | Standalone tests with injected callbacks, fake dispatchers, and controlled service outcomes | Stale-revision recovery, partial-commit handling, retry, camera-intent ordering, navigation fencing, and shutdown draining. | Integration with the real MyGo event loop, desktop window manager, or operating-system services. |
 | Browser/Wails Playwright suites | Existing browser application flows when run explicitly or on ordinary CI events. | Native MyGo window behavior or native/browser visual parity. |
 
 MyGo Tester results are service-backed where stated, not a browser comparison
-and not a native-window smoke test. The next independent gap to assess is
-command-palette search coverage against its complete action catalog and
-matching behavior; this migration does not implement that work.
+and not a native-window smoke test. The native command palette now covers the
+React action catalog and native `@` repository search. The remaining native
+workspace gaps are listed in the parity checklist above.
 
 ## Evidence
 

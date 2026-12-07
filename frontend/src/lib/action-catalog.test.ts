@@ -104,6 +104,24 @@ describe('action catalog helpers', () => {
     )
   })
 
+  it('uses stable action IDs to break equal-match ties', () => {
+    const actions: CanvasAction[] = ['zeta', 'alpha'].map((id) => ({
+      id,
+      label: 'Same label',
+      description: '',
+      category: 'Canvas',
+      aliases: [],
+      context: 'Canvas',
+      enabled: true,
+      execute: () => {},
+    }))
+
+    expect(searchActions(actions, 'same label').map(({ action }) => action.id)).toEqual([
+      'alpha',
+      'zeta',
+    ])
+  })
+
   it('filters unavailable palette actions, including recent items', () => {
     const actions: CanvasAction[] = [
       {

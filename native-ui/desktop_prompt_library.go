@@ -40,6 +40,7 @@ func (d *Desktop) openPromptLibraryOnUI() {
 		return
 	}
 	d.promptLibrary.session++
+	d.bumpPaletteContextOnUI()
 	d.promptLibrary.open = true
 	d.promptLibrary.repository = d.workspace.Repository.Path
 	d.promptLibrary.query = ""
@@ -161,6 +162,10 @@ func (d *Desktop) finishPromptLibraryLoadOnUI(request *promptLibraryRequest, pro
 		}
 		d.promptLibrary.items = items
 		d.promptLibrary.errorText = ""
+		if d.palettePendingPromptRecent {
+			d.recordPaletteRecentOnUI("open-prompt-library")
+			d.palettePendingPromptRecent = false
+		}
 		if _, selected := findLibraryPrompt(items, d.promptLibrary.selectedID); !selected {
 			d.promptLibrary.selectedID = 0
 		}
@@ -198,6 +203,8 @@ func (d *Desktop) dismissPromptLibraryOnUI() {
 		return
 	}
 	d.promptLibrary.open = false
+	d.bumpPaletteContextOnUI()
+	d.palettePendingPromptRecent = false
 	d.promptLibrary.repository = ""
 	d.promptLibrary.query = ""
 	d.promptLibrary.items = nil
@@ -234,6 +241,7 @@ func (d *Desktop) renderPromptLibrary(c *ui.Context) {
 				Close: func() {
 					open = false
 					d.dismissPromptLibraryOnUI()
+					d.restorePromptLibraryFocusOnUI(c)
 				},
 			})(c)
 		})
@@ -241,5 +249,15 @@ func (d *Desktop) renderPromptLibrary(c *ui.Context) {
 	modal.Label("Prompt library")
 	if modal.Dismissed() {
 		d.dismissPromptLibraryOnUI()
+		d.restorePromptLibraryFocusOnUI(c)
 	}
+}
+
+func (d *Desktop) restorePromptLibraryFocusOnUI(c *ui.Context) {
+	if d.promptLibraryReturnToCommand {
+		d.commandButtonFocus.Focus(c)
+	} else {
+		d.pageFocus.Focus(c)
+	}
+	d.promptLibraryReturnToCommand = false
 }

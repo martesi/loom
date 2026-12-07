@@ -12,17 +12,19 @@ func TestDesktopThreeTaggedPaletteAssetsFitViewport(t *testing.T) {
 		{name: "second.png", tags: []string{"tag-two"}},
 		{name: "third.png", tags: []string{"tag-three"}},
 	})
-	assets := paletteAssetsForWorkspace(workspace)
-	if len(assets) != 3 {
-		t.Fatalf("active palette assets = %d; want 3", len(assets))
-	}
 	desktop := &Desktop{
 		workspace: workspace, page: canvasPage, generation: 1,
 		palette:          CommandPaletteState{Open: true},
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	tester.Type("@")
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
+	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
+	if len(assets) != 3 {
+		t.Fatalf("palette search assets = %d; want 3", len(assets))
+	}
 	assertPaletteAssetsInsideViewport(t, tester, assets)
 }
 
@@ -32,14 +34,16 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 		{name: "fourth.png"}, {name: "fifth.png"}, {name: "sixth.png"},
 		{name: "seventh.png"}, {name: "eighth.png"},
 	})
-	assets := paletteAssetsForWorkspace(workspace)
 	desktop := &Desktop{
 		workspace: workspace, page: canvasPage, generation: 1,
 		palette:          CommandPaletteState{Open: true},
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	tester.Type("@")
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
+	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
 	assertPaletteAssetsInsideViewport(t, tester, assets[:3])
 
 	for range len(assets) - 1 {
@@ -51,10 +55,15 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 	}
 	desktop.palette.Query = "@active"
 	tester.Frame()
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	desktop.palette.Query = ">"
 	tester.Frame()
 	desktop.palette.Query = "@"
 	tester.Frame()
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
+	if len(desktop.paletteAssetSearch.assets) != len(assets) {
+		t.Fatalf("returning to @ search lost cached rows: state query=%q loaded=%t rows=%d assets=%d total=%d", desktop.paletteAssetSearch.query, desktop.paletteAssetSearch.loaded, len(desktop.paletteAssetSearch.rows), len(desktop.paletteAssetSearch.assets), desktop.paletteAssetSearch.total)
+	}
 	assertPaletteAssetsInsideViewport(t, tester, assets[:3])
 
 	for range len(assets) - 1 {
@@ -78,6 +87,7 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 	desktop.palette.Open = true
 	desktop.palette.Query = "@"
 	tester.Frame()
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if scroll := desktop.palette.resultViewport.scroll; scroll.X != 0 || scroll.Y != 0 {
 		t.Fatalf("reopened result viewport offset = (%v, %v); want (0, 0)", scroll.X, scroll.Y)
 	}

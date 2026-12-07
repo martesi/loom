@@ -1,0 +1,241 @@
+package nativeui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func (d *Desktop) currentCanvasMode() string {
+	if d.workspace == nil {
+		return string(workspaceToolbarView)
+	}
+	return normalizeCanvasMode(d.workspace.Mode)
+}
+
+func paletteModeDisabledReason(id string) string {
+	switch paletteCapabilityForAction(id) {
+	case paletteCapabilityRelationship:
+		return "Relationship changes are disabled in View mode."
+	case paletteCapabilityGeometry:
+		return "Canvas geometry changes are disabled in View mode."
+	case paletteCapabilityCanvasDrop:
+		return "Canvas drops are disabled in View mode."
+	default:
+		return "This command is disabled in View mode."
+	}
+}
+
+type paletteCapability uint8
+
+const (
+	paletteCapabilityNone paletteCapability = iota
+	paletteCapabilityRelationship
+	paletteCapabilityGeometry
+	paletteCapabilityCanvasDrop
+)
+
+var paletteActionCapabilities = map[string]paletteCapability{
+	// Native-only navigation actions are explicitly allowed in both modes.
+	"open-canvas":                   paletteCapabilityNone,
+	"recent-repositories":           paletteCapabilityNone,
+	"auto-arrange-active":           paletteCapabilityGeometry,
+	"auto-arrange-selection":        paletteCapabilityGeometry,
+	"align-horizontal":              paletteCapabilityGeometry,
+	"align-vertical":                paletteCapabilityGeometry,
+	"fit-selection":                 paletteCapabilityGeometry,
+	"remove-selected-relationships": paletteCapabilityRelationship,
+	"reverse-relationship":          paletteCapabilityRelationship,
+	"remove-relationship":           paletteCapabilityRelationship,
+	"paste-media":                   paletteCapabilityCanvasDrop,
+	"place-media":                   paletteCapabilityCanvasDrop,
+	"create-relationship":           paletteCapabilityRelationship,
+	"unlink-relationship":           paletteCapabilityRelationship,
+}
+
+func paletteCapabilityForAction(id string) paletteCapability {
+	return paletteActionCapabilities[id]
+}
+
+func paletteActionAllowedInMode(id, mode string) bool {
+	if mode != string(workspaceToolbarView) || id == "auto-arrange-active" {
+		return true
+	}
+	return paletteCapabilityForAction(id) == paletteCapabilityNone
+}
+
+func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string) {
+	ready := !d.closed && !d.loading && d.workspace != nil
+	if !ready {
+		return false, "Open a repository first."
+	}
+	canvasOpen := d.page == canvasPage
+	canvasHostReady := canvasOpen && c != nil && d.canFitCanvasOnUI(c)
+	canvasHasItems := d.currentCanvasItemCount() > 0
+	selectedCanvas := canvasOpen && d.workspace.Canvas != nil && d.selectedID > 0 &&
+		modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
+
+	switch id {
+	case "open-assets", "open-canvas", "recent-repositories", "switch-repository", "show-commands", "search-assets":
+		return true, ""
+	case "open-settings", "open-appearance-settings":
+		if d.dispatcher == nil {
+			return false, "Settings are unavailable in this window."
+		}
+		return true, ""
+	case "open-prompt-library":
+		if d.dispatcher == nil {
+			return false, "Prompt Library is unavailable in this window."
+		}
+		return true, ""
+	case "show-shortcuts":
+		return true, ""
+	case "fit-all":
+		return canvasHostReady, canvasUnavailableReason(canvasOpen, canvasHasItems)
+	case "reset-zoom", "zoom-in", "zoom-out":
+		return canvasHostReady, canvasUnavailableReason(canvasOpen, canvasHasItems)
+	case "auto-arrange-active":
+		if !canvasHasItems {
+			return false, "There are no placed items."
+		}
+		if !canvasOpen {
+			return false, "Open Canvas first."
+		}
+		if !d.canArrangeOnUI(c) {
+			return false, "Canvas is not ready for arrangement."
+		}
+		return true, ""
+	case "clear-selection":
+		if !selectedCanvas {
+			return false, "Select one Canvas item."
+		}
+		return true, ""
+	case "find-in-assets", "locate-selection":
+		if !selectedCanvas {
+			return false, "Select one Canvas item."
+		}
+		if _, exists := d.paletteFindAsset(d.selectedID); !exists {
+			return false, "The selected Canvas item is not available in Assets."
+		}
+		return true, ""
+	case "go-to-source", "go-to-derived":
+		if !selectedCanvas {
+			return false, "Select one Canvas item."
+		}
+		_, reason := d.paletteRelationshipTarget(id, d.selectedID)
+		return reason == "", reason
+	case "rescan-repository":
+		if d.paletteRescanPending {
+			return false, "Rescan already in progress."
+		}
+		if d.dispatcher == nil {
+			return false, "Repository rescan is unavailable in this window."
+		}
+		return true, ""
+	case "toggle-assets", "close-assets", "pin-assets", "unpin-assets":
+		return false, "The native preview has an Assets page, not an Assets drawer."
+	case "open-inspector", "toggle-inspector", "close-inspector", "pin-inspector", "unpin-inspector":
+		return false, "The native preview does not have an Inspector drawer."
+	case "toggle-focus-canvas":
+		return false, "Focus Canvas chrome is not available in the native preview."
+	case "import-media":
+		return false, "Media import is not available in the native preview."
+	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search":
+		return false, "The native Assets page does not have this navigator control."
+	case "select-all", "select-all-canvas":
+		return false, "Multi-selection is not available in the native preview."
+	case "fit-selection":
+		return false, "Selection framing is not available in the native preview."
+	case "auto-arrange-selection", "align-horizontal", "align-vertical":
+		return false, "Multi-selection geometry is not available in the native preview."
+	case "preview-selection":
+		return false, "Selection preview is not available in the native preview."
+	case "move-rename-file", "add-tag", "save-prompt":
+		return false, "Asset metadata editing is not available in the native preview."
+	case "compress-selection":
+		return false, "Asset compression is not available in the native preview."
+	case "archive-selection", "unarchive-selection", "trash-selection", "restore-from-trash", "purge-selection":
+		return false, "Asset lifecycle actions are not available in the native preview."
+	case "remove-selected-relationships", "reverse-relationship", "remove-relationship":
+		return false, "Relationship editing is not available in the native preview."
+	case "show-in-folders":
+		return false, "Opening a physical folder is not available in the native preview."
+	case "copy-original", "copy-converted", "paste-media":
+		return false, "Media clipboard actions are not available in the native preview."
+	case "undo", "redo":
+		return false, "Repository history actions are not available in the native preview."
+	default:
+		return false, "This command is not available in the native preview."
+	}
+}
+
+func canvasUnavailableReason(canvasOpen, canvasHasItems bool) string {
+	if !canvasOpen {
+		return "Open Canvas first."
+	}
+	if !canvasHasItems {
+		return "There are no placed items."
+	}
+	return "Canvas is not mounted or its bounds are invalid."
+}
+
+func (d *Desktop) currentCanvasItemCount() int {
+	if d.workspace == nil || d.workspace.Canvas == nil || !validViewport(d.workspace.Viewport) {
+		return 0
+	}
+	width := d.workspace.CanvasLayoutWidth
+	if width <= 0 {
+		width = 1200
+	}
+	return len(displayedCanvasBoxesForMode(
+		d.workspace.Canvas.Images, d.workspace.Canvas.Relationships, d.workspace.Mode,
+		d.workspace.Viewport, width, workspaceCanvasGroupSpacing(d.workspace),
+	))
+}
+
+func (d *Desktop) paletteFindAsset(id int64) (bool, bool) {
+	if d.workspace == nil || id <= 0 {
+		return false, false
+	}
+	for _, row := range d.workspace.Assets {
+		if row.ID == id {
+			return false, !row.Trashed
+		}
+	}
+	for _, row := range d.workspace.ArchivedAssets {
+		if row.ID == id {
+			return true, !row.Trashed
+		}
+	}
+	return false, false
+}
+
+func (d *Desktop) paletteRelationshipTarget(actionID string, selectedID int64) (int64, string) {
+	if d.workspace == nil || d.workspace.Canvas == nil {
+		return 0, "Open Canvas first."
+	}
+	var relationships []int64
+	switch actionID {
+	case "go-to-source":
+		for _, relationship := range d.workspace.relations.sources[selectedID] {
+			relationships = append(relationships, relationship.SourceImageID)
+		}
+	case "go-to-derived":
+		for _, relationship := range d.workspace.relations.derived[selectedID] {
+			relationships = append(relationships, relationship.DerivedImageID)
+		}
+	}
+	if len(relationships) == 0 {
+		return 0, fmt.Sprintf("The selected item has no %s asset.", strings.TrimPrefix(actionID, "go-to-"))
+	}
+	if len(relationships) != 1 {
+		return 0, "The selected item has more than one matching relationship."
+	}
+	target := relationships[0]
+	archived, available := d.paletteFindAsset(target)
+	if !available || archived {
+		return 0, "The related asset is archived, trashed, or unavailable."
+	}
+	return target, ""
+}

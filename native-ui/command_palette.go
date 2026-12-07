@@ -1,111 +1,12 @@
 package nativeui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
-
-const paletteCoverageNotice = "Some results or ordering may be incomplete due to palette search limits."
-const paletteDetailsNotice = "Some displayed or accessible details were truncated due to palette limits."
-const paletteDiagnosticNotice = "Error details were truncated."
-const paletteInvalidIdentityNotice = "A candidate with a missing or oversized ID was omitted; results may be incomplete."
-const paletteOwnerNotice = "Action owner identity is unavailable; results are read-only."
-
-// CommandAction is the display and eligibility data for one palette command.
-// The palette does not discover commands or perform their work.
-type CommandAction struct {
-	ID             string
-	Label          string
-	Description    string
-	Category       string
-	Aliases        []string
-	Shortcut       string
-	Shortcuts      []string
-	Context        string
-	Enabled        bool
-	DisabledReason string
-}
-
-// PaletteAsset is an asset row supplied by the caller for @ searches.
-type PaletteAsset struct {
-	ID       string
-	FileName string
-	FilePath string
-	Tags     []string
-}
-
-// CommandPaletteState is view state owned by the caller.
-type CommandPaletteState struct {
-	Open              bool
-	Query             string
-	AssetRepositoryID string
-	AssetRequestID    string
-
-	optionsOpened   bool
-	inputFocused    bool
-	restoreFocus    bool
-	emission        paletteEmission
-	assetNavigation paletteAssetNavigation
-	resultViewport  paletteResultViewportState
-}
-
-// CommandPaletteData is the command and asset data to show. RecentIDs are
-// ordered from most recent to least recent and are promoted only for commands.
-// Assets must already be query-matched and ordered by the caller's search
-// provider. The UI does not reproduce Wails MiniSearch or its panel/palette
-// ordering policy; the host integration must adapt that provider. The owner
-// must set non-empty repository and request IDs. Repository IDs must change
-// when the active repository changes. Request IDs must be unique for every
-// search or refresh request within a repository and must not be reused while old results
-// can still arrive. The component rejects missing or mismatched IDs, query,
-// and repository, but cannot detect reuse of an opaque ID by its owner.
-// Provider integration and ID-generation behavior need host-level tests.
-// MyGo has no public initial-highlight setter. Asset browse owns its initial
-// index, arrow movement, and active descendant. Plain command Enter activates
-// the first result without claiming it is highlighted; grouped shortcut Enter
-// fallback remains absent, unlike Wails.
-// AssetSearchUnavailable is an explicit opt-out for hosts without a provider.
-// Its zero value preserves standalone callers that supply asset data.
-type CommandPaletteData struct {
-	// Set OwnerGenerationRequired when the host must validate OwnerGeneration.
-	// Standalone callers may omit it when action IDs keep stable callback owners.
-	// When enabled, OwnerGeneration must be non-zero and change whenever the action owner,
-	// session, catalog revision, callback target, or eligibility context changes.
-	// In particular, a caller must change it if an action ID now targets a
-	// different callback. Do not reuse a generation while old options may remain
-	// emitted. When validation is required, a missing generation renders results read-only.
-	OwnerGeneration         uint64
-	OwnerGenerationRequired bool
-	Actions                 []CommandAction
-	Assets                  []PaletteAsset
-	AssetRepositoryID       string
-	AssetQuery              string
-	AssetRequestID          string
-	RecentIDs               []string
-	Error                   string
-	AssetsLoading           bool
-	AssetsError             string
-	ShortcutsOnly           bool
-	// ActiveAssetsOnly labels a browse list from the already-loaded active
-	// workspace snapshot. It does not enable text search or all-status coverage.
-	ActiveAssetsOnly       bool
-	AssetSearchUnavailable bool
-}
-
-// CommandPaletteActions contains side effects selected by the caller.
-type CommandPaletteActions struct {
-	// CurrentOwnerGeneration returns the live owner revision on the UI thread.
-	// It is required when CommandPaletteData.OwnerGenerationRequired is true,
-	// and must agree with CommandPaletteData.OwnerGeneration.
-	CurrentOwnerGeneration func() uint64
-	Run                    func(CommandAction)
-	ChooseAsset            func(PaletteAsset)
-	Retry                  func()
-	RetryAssets            func()
-	Dismiss                func()
-}
 
 func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPaletteData, actions CommandPaletteActions) {
 	if state == nil {
@@ -117,6 +18,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		state.emission = paletteEmission{}
 		state.assetNavigation = paletteAssetNavigation{}
 		state.resultViewport.reset()
+		state.rejectedChoiceID = ""
+		state.rejectedChoiceContext = paletteEmissionContext{}
 		return
 	}
 
@@ -124,7 +27,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	snapshot := preparePaletteSnapshot(state, data)
 	syncPaletteAssetNavigation(state, data, snapshot)
 	state.resultViewport.sync(queryAtRender, snapshot.assetMode)
-	assetSelectionChanged := snapshot.activeAssetsOnly && (!state.assetNavigation.hasRenderedIndex ||
+	assetSelectionChanged := snapshot.assetMode && snapshot.assetState == paletteAssetsReady && (!state.assetNavigation.hasRenderedIndex ||
 		state.assetNavigation.lastRenderedIndex != state.assetNavigation.activeIndex)
 	ownerCurrentAtRender := paletteOwnerCurrent(data, actions)
 	queryAtRenderBounded, queryTooLongAtRender := boundedPaletteInput(queryAtRender)
@@ -192,11 +95,17 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			}
 			combobox.Input.FillWidth().Label(label).Placeholder(placeholder).AutoComplete(ui.AutoCompleteList).
 				AutoFocus().Padding(10, 12).Background(theme.Background).Border(1, theme.Border)
+			combobox.Input.ObserveInput(func(event ui.InputEvent) {
+				if event.Kind == ui.InputKeyDown || event.Kind == ui.InputPointerDown {
+					state.rejectedChoiceID = ""
+					state.rejectedChoiceContext = paletteEmissionContext{}
+				}
+			})
 			if state.restoreFocus {
 				combobox.Input.Focus()
 				state.restoreFocus = false
 			}
-			if snapshot.activeAssetsOnly {
+			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady {
 				// Observe keys before ComboboxBase consumes them for its own
 				// separate -1-based highlight movement.
 				combobox.Input.ObserveInput(func(event ui.InputEvent) {
@@ -270,6 +179,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			if snapshot.report.InvalidIdentity {
 				paletteStatus(c, paletteInvalidIdentityNotice, theme)
 			}
+			if data.Notice != "" {
+				paletteStatus(c, data.Notice, theme)
+			}
+			if snapshot.assetMode && data.AssetResultTotal > len(snapshot.assets) {
+				paletteStatus(c, fmt.Sprintf("Showing top %d of %d results.", len(snapshot.assets), data.AssetResultTotal), theme)
+			}
 			if snapshot.noMatchText != "" {
 				paletteStatus(c, snapshot.noMatchText, theme)
 			}
@@ -292,7 +207,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 							currentOptions = append(currentOptions, paletteEmittedOption{ID: id, Enabled: ownerCurrent})
 							item.FillWidth().Padding(9, 10).Label(result.label)
 							item.Disabled(!ownerCurrent)
-							if snapshot.activeAssetsOnly {
+							if snapshot.assetState == paletteAssetsReady {
 								observePaletteAssetPointer(item, state, assetIndex, data, actions)
 								active := assetIndex == state.assetNavigation.activeIndex
 								item.Checked(active)
@@ -333,10 +248,10 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				})
 			})
 			popupEmitted = popup.Valid()
-			if snapshot.activeAssetsOnly && hasActiveAssetOption {
+			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady && hasActiveAssetOption {
 				combobox.Input.ActiveDescendant(activeAssetOption)
 			}
-			if snapshot.activeAssetsOnly {
+			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady {
 				state.assetNavigation.lastRenderedIndex = state.assetNavigation.activeIndex
 				state.assetNavigation.hasRenderedIndex = true
 			}
@@ -374,7 +289,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			inputStillFocused = combobox.Input.Focused()
 			assetEnter := state.assetNavigation.pendingEnter
 			state.assetNavigation.pendingEnter = false
-			if snapshot.activeAssetsOnly && (assetEnter || inputSubmitted) && inputStillFocused && !inputComposing {
+			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady && (assetEnter || inputSubmitted) && inputStillFocused && !inputComposing {
 				index := state.assetNavigation.activeIndex
 				if index >= 0 && index < len(snapshot.assets) {
 					chosenID, hasChosen = assetOptionID(snapshot.assets[index].id), true
@@ -386,12 +301,24 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			if data.OwnerGenerationRequired && actions.CurrentOwnerGeneration != nil {
 				liveContext.OwnerGeneration = actions.CurrentOwnerGeneration()
 			}
+			if state.rejectedChoiceID != "" && state.rejectedChoiceContext != contextAtRender {
+				state.rejectedChoiceID = ""
+				state.rejectedChoiceContext = paletteEmissionContext{}
+			}
+			if hasChosen && state.rejectedChoiceID != "" && chosenID == state.rejectedChoiceID {
+				hasChosen = false
+				optionHighlighted = true
+			}
 			chosenOption, chosenOptionFound := findPaletteOption(currentOptions, chosenID)
 			if hasChosen && inputStillFocused && state.Open &&
 				(!paletteEmissionsAgree(state.emission, paletteEmission{Context: contextAtRender, Options: currentOptions, PopupEmitted: popupEmitted}) ||
 					contextAtRender != liveContext || inputComposing || !ownerCurrent || !chosenOptionFound || !chosenOption.Enabled) {
 				// A stale chosen value closes MyGo's popup. Reopen it, but keep the
 				// raw choice marked so the transaction cannot turn it into fallback.
+				state.rejectedChoiceID = chosenID
+				state.rejectedChoiceContext = contextAtRender
+				hasChosen = false
+				optionHighlighted = true
 				combobox.SetOpen(true)
 			}
 			dismissOnEscape = wasFocused && inputFocused && !combobox.Open() && !hasChosen
@@ -410,6 +337,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		state.resultViewport.reset()
 		state.optionsOpened = false
 		state.inputFocused = false
+		state.rejectedChoiceID = ""
+		state.rejectedChoiceContext = paletteEmissionContext{}
 		if actions.Dismiss != nil {
 			actions.Dismiss()
 		}

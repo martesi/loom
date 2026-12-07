@@ -12,7 +12,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 		RepositoryOpen: true, ImportMode: "copy", ViewLayoutWidth: "", GroupSpacing: "120",
 		Shortcuts: []SettingsShortcut{{
 			ID: "open", Label: "Open settings", Context: "Global", Category: "Application",
-			Shortcut: "Ctrl+,", Customizable: true,
+			Shortcut: "Ctrl+,", Customizable: true, Rebindable: true,
 		}},
 	}
 	var changedTheme, changedShortcut string

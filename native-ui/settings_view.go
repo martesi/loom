@@ -10,19 +10,20 @@ import (
 // SettingsSnapshot is presentation data supplied by the caller. SettingsView
 // never reads or writes storage; every change is returned through Actions.
 type SettingsSnapshot struct {
-	Theme           string
-	Density         string
-	ShowTitle       bool
-	ShowResolution  bool
-	ImportMode      string
-	ViewLayoutWidth string
-	GroupSpacing    string
-	RepositoryOpen  bool
-	BusyOperation   string
-	Feedback        string
-	Shortcuts       []SettingsShortcut
-	Availability    map[SettingKey]SettingAvailability
-	StorageFailed   bool
+	Theme                string
+	Density              string
+	ShowTitle            bool
+	ShowResolution       bool
+	ImportMode           string
+	ViewLayoutWidth      string
+	GroupSpacing         string
+	RepositoryOpen       bool
+	BusyOperation        string
+	Feedback             string
+	Shortcuts            []SettingsShortcut
+	Availability         map[SettingKey]SettingAvailability
+	StorageFailed        bool
+	RebindingUnavailable bool
 }
 
 type SettingKey string
@@ -40,10 +41,16 @@ const (
 // SettingAvailability describes one setting's load/save state. In-flight and
 // failed operations disable the control so input cannot act on stale values.
 type SettingAvailability struct {
-	Loading    bool
-	Saving     bool
-	LoadFailed bool
-	SaveFailed bool
+	Loading     bool
+	Saving      bool
+	LoadFailed  bool
+	SaveFailed  bool
+	Unavailable bool
+}
+
+type SettingsViewState struct {
+	ActiveTab                int
+	ConfirmCacheInvalidation bool
 }
 
 type SettingsShortcut struct {
@@ -53,6 +60,7 @@ type SettingsShortcut struct {
 	Category     string
 	Shortcut     string
 	Customizable bool
+	Rebindable   bool
 }
 
 type SettingsActions struct {
@@ -71,41 +79,48 @@ type SettingsActions struct {
 // SettingsView renders the settings dialog's three Wails sections using only
 // injected data and actions. The returned view owns only transient tab state.
 func SettingsView(data *SettingsSnapshot, actions SettingsActions) func(*ui.Context) {
-	active := 0
-	confirmCacheInvalidation := false
+	return SettingsViewWithState(data, actions, &SettingsViewState{})
+}
+
+// SettingsViewWithState keeps tab and nested-confirmation state with its host.
+// The host can select an initial tab before opening the persistent view.
+func SettingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) func(*ui.Context) {
+	if state == nil {
+		state = &SettingsViewState{}
+	}
 	return func(c *ui.Context) {
 		theme := c.Theme()
 		ui.Column(c).Fill().Background(theme.Background).Padding(16).Gap(12).Children(func() {
 			ui.Text(c, "Settings").FontSize(20).FontWeight(650).TextColor(theme.Text)
-			tabs := ui.Tabs(c, &active, "Appearance", "Keyboard", "Repository")
+			tabs := ui.Tabs(c, &state.ActiveTab, "Appearance", "Keyboard", "Repository")
 			if tabs.Changed() {
-				active = max(0, min(active, 2))
+				state.ActiveTab = max(0, min(state.ActiveTab, 2))
 			}
 			if data.StorageFailed {
 				ui.Text(c, "Changes will not be saved on this device.").Role(ui.RoleStatus).TextColor(theme.Danger)
 			}
 			ui.Scroll(c).Fill().Children(func() {
-				switch active {
+				switch state.ActiveTab {
 				case 0:
 					appearanceSettings(c, data, actions)
 				case 1:
 					keyboardSettings(c, data, actions)
 				case 2:
-					repositorySettings(c, data, actions, &confirmCacheInvalidation)
+					repositorySettings(c, data, actions, &state.ConfirmCacheInvalidation)
 				}
 			})
-			ui.Modal(c, &confirmCacheInvalidation, func() {
+			ui.Modal(c, &state.ConfirmCacheInvalidation, func() {
 				ui.Column(c).Width(280).MaxWidth(280).Padding(16).Gap(12).Background(theme.Surface).Border(1, theme.Border).Children(func() {
 					ui.Text(c, "Invalidate generated renditions?").FontSize(16).FontWeight(650).TextColor(theme.Text)
 					ui.Text(c, "This removes generated renditions only. It does not delete or change source files.").FontSize(13).TextColor(theme.TextMuted).Wrap()
 					ui.Column(c).FillWidth().Gap(8).Children(func() {
 						cancel := ui.Button(c, "Cancel").FillWidth()
 						if cancel.Clicked() {
-							confirmCacheInvalidation = false
+							state.ConfirmCacheInvalidation = false
 						}
 						confirm := ui.Button(c, "Confirm invalidation").FillWidth().Disabled(data.BusyOperation != "" || !data.RepositoryOpen)
 						if confirm.Clicked() && data.BusyOperation == "" && data.RepositoryOpen {
-							confirmCacheInvalidation = false
+							state.ConfirmCacheInvalidation = false
 							if actions.OnInvalidateCache != nil {
 								actions.OnInvalidateCache()
 							}
@@ -174,8 +189,8 @@ func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsAct
 				ui.Text(c, shortcut.Shortcut).FontSize(12).TextColor(theme.TextMuted)
 				if shortcut.Customizable {
 					button := ui.Button(c, "Change")
-					button.Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label))
-					if button.Clicked() && actions.OnShortcutChange != nil {
+					button.Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).Disabled(data.RebindingUnavailable || !shortcut.Rebindable)
+					if button.Clicked() && !data.RebindingUnavailable && shortcut.Rebindable && actions.OnShortcutChange != nil {
 						actions.OnShortcutChange(shortcut.ID)
 					}
 				}
@@ -244,14 +259,14 @@ func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 		// Stack the repository actions so they remain full-size and reachable in
 		// narrow settings windows instead of overflowing a fixed horizontal row.
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			rescan := ui.Button(c, "Rescan repository").FillWidth().Disabled(data.BusyOperation != "")
+			rescan := ui.Button(c, "Rescan repository").FillWidth().Disabled(data.BusyOperation != "" || actions.OnRescan == nil)
 			if data.BusyOperation == "rescan" {
 				rescan.Label("Rescanning…")
 			}
 			if rescan.Clicked() && actions.OnRescan != nil {
 				actions.OnRescan()
 			}
-			invalidate := ui.Button(c, "Invalidate cache").FillWidth().Disabled(data.BusyOperation != "")
+			invalidate := ui.Button(c, "Invalidate cache").FillWidth().Disabled(data.BusyOperation != "" || actions.OnInvalidateCache == nil)
 			if invalidate.Clicked() && actions.OnInvalidateCache != nil {
 				*confirmCacheInvalidation = true
 			}
@@ -269,7 +284,7 @@ func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 
 func settingDisabled(data *SettingsSnapshot, key SettingKey) bool {
 	state := data.Availability[key]
-	return state.Loading || state.Saving || state.LoadFailed || state.SaveFailed
+	return state.Loading || state.Saving || state.LoadFailed || state.SaveFailed || state.Unavailable
 }
 
 func normalizeGroupSpacing(value string) string {
@@ -293,6 +308,8 @@ func settingStatus(c *ui.Context, data *SettingsSnapshot, key SettingKey, label 
 		message = "Could not load the " + label + " setting."
 	case state.SaveFailed:
 		message = "Could not save the " + label + " setting."
+	case state.Unavailable:
+		message = label + " is not available in the native preview."
 	}
 	if message != "" {
 		ui.Text(c, message).Role(ui.RoleStatus).FontSize(11).TextColor(c.Theme().Danger)

@@ -176,6 +176,7 @@ func (d *Desktop) applyCameraOutcomeOnUI(outcome commandOutcome) {
 		d.cameraCommandPath == "" || d.cameraCommandPath != d.workspace.Repository.Path {
 		return
 	}
+	d.completePaletteCommandOnUI(outcome.ID, outcome.Status)
 	if outcome.Status == commandSucceeded {
 		if validViewport(outcome.Camera) {
 			d.workspace.Viewport = outcome.Camera

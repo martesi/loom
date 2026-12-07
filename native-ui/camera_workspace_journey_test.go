@@ -216,8 +216,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	}
 	tester.Type("@portrait")
 	tester.Frame()
-	if !tester.HasText("Asset search is unavailable in this native window.") || tester.HasText("Loading assets…") {
-		t.Fatalf("unsupported asset search state = %q", tester.Texts())
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
+	if !tester.HasText("portrait.png") || tester.HasText("Asset search is unavailable in this native window.") {
+		t.Fatalf("repository asset search did not return the SQLite-backed portrait: %q", tester.Texts())
 	}
 	stateQuery := desktop.palette.Query
 	tester.Key(ui.Cmd, ui.KeyK)
@@ -242,7 +243,6 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatalf("repeated Mod+K changed an open palette: open=%t query=%q", desktop.palette.Open, desktop.palette.Query)
 	}
 	tester.Type("open canvas")
-	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if desktop.page != canvasPage || desktop.palette.Open || !tester.Focused("Workspace page") {
@@ -251,7 +251,6 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
 	tester.Type("open assets")
-	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if desktop.page != assetsPage || desktop.palette.Open || !tester.Focused("Workspace page") {

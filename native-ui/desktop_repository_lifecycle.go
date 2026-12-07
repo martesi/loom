@@ -46,6 +46,10 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	if d.closed {
 		return
 	}
+	if transition.kind != navigationBackToRecent {
+		d.palettePendingSwitchRecent = ""
+	}
+	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
 	d.filterNotice = ""
 	d.arrangeStatus = ""
@@ -207,6 +211,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	operationCancel := d.endOperation(generation)
 	d.loading = false
 	if workspace != nil {
+		d.cancelPaletteAssetSearchOnUI(true)
 		d.modeReconciliationRequired = false
 		d.modeRetry = modeGeometryRetryState{}
 		d.modeCommandRetry = false
@@ -237,6 +242,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		}
 		d.assetStatusVersion++
 		d.workspace = workspace
+		d.bumpPaletteContextOnUI()
 		d.cameraStatus = cameraFailure
 		if cameraFailure == "" {
 			d.cameraStatus = "Camera ready."
@@ -275,6 +281,12 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		if workspace == nil && result.transition.kind == navigationBackToRecent && err == nil {
 			d.clearWorkspaceForRecent()
 		}
+	}
+	if d.palettePendingSwitchRecent != "" && result.transition.kind == navigationBackToRecent {
+		if err == nil && recent != nil {
+			d.recordPaletteRecentOnUI(d.palettePendingSwitchRecent)
+		}
+		d.palettePendingSwitchRecent = ""
 	}
 	if err != nil {
 		d.rebindModeRetryAfterFailedNavigation(generation)

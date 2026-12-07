@@ -91,6 +91,7 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 		return
 	}
 	d.assetStatus = status
+	d.bumpPaletteContextOnUI()
 	d.assetStatusVersion++
 	d.filterNotice = ""
 	if status == assetStatusActive {
@@ -185,6 +186,7 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 		return
 	}
 	d.selectedID = id
+	d.bumpPaletteContextOnUI()
 	kind := previewViewLoading
 	if id == 0 {
 		kind = previewViewIdle
@@ -219,6 +221,7 @@ func (d *Desktop) pairingFilterActionOnUI() func(assetPairingFilter) {
 			d.filterNotice = ""
 		}
 		d.pairingFilter = filter
+		d.bumpPaletteContextOnUI()
 		if d.selectedID == 0 {
 			return
 		}
@@ -260,6 +263,7 @@ func (d *Desktop) availabilityFilterActionOnUI() func(assetAvailabilityFilter) {
 			d.filterNotice = ""
 		}
 		d.availabilityFilter = filter
+		d.bumpPaletteContextOnUI()
 		if d.selectedID == 0 {
 			return
 		}
@@ -301,6 +305,7 @@ func (d *Desktop) tagFilterActionOnUI() func(int) {
 		}
 		d.filterNotice = ""
 		d.assetTagFilterKey = key
+		d.bumpPaletteContextOnUI()
 		if status == assetStatusActive {
 			d.tagFilterKey = key
 		}
@@ -344,6 +349,7 @@ func (d *Desktop) clearAssetFiltersActionOnUI() func() {
 		d.pairingFilter = pairingAll
 		d.availabilityFilter = availabilityAllActive
 		d.assetTagFilterKey = 0
+		d.bumpPaletteContextOnUI()
 		if status == assetStatusActive {
 			d.tagFilterKey = 0
 		}
@@ -373,6 +379,7 @@ func (d *Desktop) assetSortActionOnUI() func(assetSortOrder) {
 			return
 		}
 		d.assetSort = order
+		d.bumpPaletteContextOnUI()
 		d.rebuildAssetOrder()
 	}
 }

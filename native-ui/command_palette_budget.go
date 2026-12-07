@@ -31,8 +31,9 @@ func paletteQuery(query string) string {
 		return ""
 	}
 	trimmed := strings.TrimSpace(query)
-	trimmed = strings.TrimPrefix(trimmed, "@")
-	trimmed = strings.TrimPrefix(trimmed, ">")
+	if strings.HasPrefix(trimmed, "@") || strings.HasPrefix(trimmed, ">") {
+		trimmed = trimmed[1:]
+	}
 	return strings.TrimSpace(trimmed)
 }
 

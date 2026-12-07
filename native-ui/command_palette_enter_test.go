@@ -100,8 +100,8 @@ func TestCommandPaletteEnterAfterResultsReorderUsesCurrentResult(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if ran != "second" || state.Open {
-		t.Fatalf("Enter after reordered options refreshed ran=%q open=%t; want current first result", ran, state.Open)
+	if ran != "first" || state.Open {
+		t.Fatalf("Enter after reordered labels refreshed ran=%q open=%t; stable action ID should keep first", ran, state.Open)
 	}
 }
 
@@ -309,7 +309,7 @@ func TestCommandPaletteComposingEnterDoesNotChooseFirstAsset(t *testing.T) {
 }
 
 func TestCommandPaletteInitialEnterDoesNotRunDisabledFirstResult(t *testing.T) {
-	state := &CommandPaletteState{Open: true}
+	state := &CommandPaletteState{Open: true, Query: "disabled"}
 	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: []CommandAction{

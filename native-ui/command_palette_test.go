@@ -95,6 +95,16 @@ func TestCommandPaletteSearchNormalizationAndRanking(t *testing.T) {
 	}
 }
 
+func TestCommandPaletteUsesStableActionIDsForEqualScoreTies(t *testing.T) {
+	results := paletteResultsWithBudget([]CommandAction{
+		{ID: "zeta", Label: "Same label", Enabled: true},
+		{ID: "alpha", Label: "Same label", Enabled: true},
+	}, nil, "same label", false, &paletteRenderReport{})
+	if len(results) != 2 || results[0].id != "alpha" || results[1].id != "zeta" {
+		t.Fatalf("equal-score action order = %#v; want stable ID order alpha, zeta", results)
+	}
+}
+
 func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	assets := []PaletteAsset{
 		{ID: "portrait", FileName: "Café portrait.png", FilePath: "images/portraits/cafe.png", Tags: []string{"People", "Portrait"}},
