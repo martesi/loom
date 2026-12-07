@@ -215,20 +215,58 @@ func TestCommandPaletteZeroOwnerGenerationIsReadOnly(t *testing.T) {
 
 func TestCommandPaletteInitialEnterDoesNotFallbackForGroupedShortcuts(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
-	calls := 0
+	runs, chosenAssets := 0, 0
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{
 			OwnerGeneration: 1, OwnerGenerationRequired: true, ShortcutsOnly: true,
 			Actions: []CommandAction{{ID: "shortcut", Label: "Shortcut", Category: "Canvas", Shortcut: "Mod+K", Enabled: true}},
 		}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return 1 },
-			Run:                    func(CommandAction) { calls++ },
+			Run:                    func(CommandAction) { runs++ },
+			ChooseAsset:            func(PaletteAsset) { chosenAssets++ },
 		})
 	}, 900, 700)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if calls != 0 || !state.Open {
-		t.Fatalf("initial Enter dispatched %d times or closed grouped shortcuts: open=%t", calls, state.Open)
+	if runs != 0 || chosenAssets != 0 || !state.Open {
+		t.Fatalf("initial Enter dispatched runs=%d assets=%d or closed grouped shortcuts: open=%t", runs, chosenAssets, state.Open)
+	}
+}
+
+func TestCommandPaletteEnterDoesNotChooseUnavailableOrStaleAssets(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		stateRepo   string
+		dataRepo    string
+		stateReq    string
+		dataReq     string
+		unavailable bool
+	}{
+		{name: "unavailable", stateRepo: "repo", dataRepo: "repo", stateReq: "request", dataReq: "request", unavailable: true},
+		{name: "stale request", stateRepo: "repo", dataRepo: "repo", stateReq: "new", dataReq: "old"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state := &CommandPaletteState{
+				Open: true, Query: "@", AssetRepositoryID: test.stateRepo, AssetRequestID: test.stateReq,
+			}
+			chosen := 0
+			tester := ui.NewTester(func(c *ui.Context) {
+				CommandPalette(c, state, CommandPaletteData{
+					OwnerGeneration: 1, OwnerGenerationRequired: true,
+					Assets:            []PaletteAsset{{ID: "asset", FileName: "asset.png", FilePath: "asset.png"}},
+					AssetRepositoryID: test.dataRepo, AssetQuery: "", AssetRequestID: test.dataReq,
+					AssetSearchUnavailable: test.unavailable,
+				}, CommandPaletteActions{
+					CurrentOwnerGeneration: func() uint64 { return 1 },
+					ChooseAsset:            func(PaletteAsset) { chosen++ },
+				})
+			}, 900, 700)
+			tester.Key(0, ui.KeyEnter)
+			tester.Frame()
+			if chosen != 0 || !state.Open {
+				t.Fatalf("Enter chose %d unavailable/stale assets or closed palette=%t", chosen, !state.Open)
+			}
+		})
 	}
 }
 

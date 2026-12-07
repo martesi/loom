@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -101,4 +102,290 @@ func TestDesktopCommandPaletteBrowsesLoadedActiveAssets(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleListItem, wantName); found {
 		t.Fatalf("non-empty unavailable search emitted an asset option: %q", tester.Texts())
 	}
+}
+
+func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Arrow navigation", []paletteWorkspaceAsset{
+		{name: "first.png"}, {name: "second.png"}, {name: "third.png"},
+	})
+	assets := paletteAssetsForWorkspace(workspace)
+	desktop := &Desktop{
+		workspace: workspace, page: canvasPage, generation: 1,
+		palette:          CommandPaletteState{Open: true},
+		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
+	}
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester.Type("@")
+	assertSelectedPaletteAsset(t, tester, assets[0])
+
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	assertSelectedPaletteAsset(t, tester, assets[1])
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != mustPaletteAssetID(t, workspace, assets[1].FileName) || desktop.page != assetsPage {
+		t.Fatalf("ArrowDown then Enter selected=%d page=%v; want second asset on Assets page", desktop.selectedID, desktop.page)
+	}
+
+	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	tester.Frame()
+	assertSelectedPaletteAsset(t, tester, assets[0])
+	tester.Key(0, ui.KeyUp)
+	tester.Frame()
+	assertSelectedPaletteAsset(t, tester, assets[0])
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != mustPaletteAssetID(t, workspace, assets[0].FileName) {
+		t.Fatalf("ArrowUp at the first asset selected %d; want first asset", desktop.selectedID)
+	}
+
+	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	tester.Frame()
+	for range len(assets) + 2 {
+		tester.Key(0, ui.KeyDown)
+		tester.Frame()
+	}
+	assertSelectedPaletteAsset(t, tester, assets[len(assets)-1])
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != mustPaletteAssetID(t, workspace, assets[len(assets)-1].FileName) {
+		t.Fatalf("ArrowDown past the last asset selected %d; want last asset", desktop.selectedID)
+	}
+
+	desktop.selectedID = 0
+	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	tester.Frame()
+	tester.Compose("候補", 2)
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != 0 || !desktop.palette.Open {
+		t.Fatalf("composing arrow/Enter selected=%d paletteOpen=%t; composition must remain in the editor", desktop.selectedID, desktop.palette.Open)
+	}
+}
+
+func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *testing.T) {
+	workspace, ids := loadPaletteWorkspace(t, "Filtered palette", []paletteWorkspaceAsset{
+		{name: "paired-first.png", tags: []string{"Other"}},
+		{name: "paired-target.png", pairedWith: "paired-first.png", tags: []string{"Target"}},
+		{name: "unpaired-other.png", tags: []string{"Other"}},
+		{name: "unpaired-missing.png", missing: true, tags: []string{"Target"}},
+		{name: "archived.png", archived: true, tags: []string{"Target"}},
+		{name: "trashed.png", trashed: true, tags: []string{"Target"}},
+	})
+	desktop := &Desktop{
+		workspace: workspace, page: canvasPage, generation: 1,
+		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
+	}
+	targetTag := tagFilterKeyForName(t, desktop.tagFilterCatalog, "Target")
+	assertActivePaletteAssetNames(t, desktop, "paired-first.png", "paired-target.png", "unpaired-missing.png", "unpaired-other.png")
+
+	desktop.pairingFilter = pairingPaired
+	assertActivePaletteAssetNames(t, desktop, "paired-first.png", "paired-target.png")
+	desktop.pairingFilter = pairingUnpaired
+	assertActivePaletteAssetNames(t, desktop, "unpaired-missing.png", "unpaired-other.png")
+	desktop.pairingFilter = pairingAll
+	desktop.availabilityFilter = availabilityMissingActive
+	assertActivePaletteAssetNames(t, desktop, "unpaired-missing.png")
+	desktop.availabilityFilter = availabilityAllActive
+	desktop.tagFilterKey = targetTag
+	assertActivePaletteAssetNames(t, desktop, "paired-target.png", "unpaired-missing.png")
+	desktop.pairingFilter = pairingPaired
+	assertActivePaletteAssetNames(t, desktop, "paired-target.png")
+	desktop.pairingFilter = pairingUnpaired
+	desktop.availabilityFilter = availabilityMissingActive
+	assertActivePaletteAssetNames(t, desktop, "unpaired-missing.png")
+
+	filteredAsset, _ := desktop.activePaletteAssets()
+	if len(filteredAsset) != 1 || ids[filteredAsset[0].FileName] == 0 {
+		t.Fatalf("combined pairing/availability/tag filter results = %#v", filteredAsset)
+	}
+	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	if !tester.HasText("unpaired-missing.png") || tester.HasText("paired-target.png") || tester.HasText("unpaired-other.png") {
+		t.Fatalf("combined filter palette results = %q", tester.Texts())
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != ids["unpaired-missing.png"] || desktop.page != assetsPage {
+		t.Fatalf("selection after combined filters = %d page=%v; want missing filtered asset %d", desktop.selectedID, desktop.page, ids["unpaired-missing.png"])
+	}
+
+	desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey = pairingPaired, availabilityAllActive, targetTag
+	desktop.selectedID = 0
+	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	tester.Frame()
+	if !tester.HasText("paired-target.png") || tester.HasText("unpaired-missing.png") {
+		t.Fatalf("palette results after changing filters = %q", tester.Texts())
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != ids["paired-target.png"] {
+		t.Fatalf("selection after filter change = %d; want paired target %d", desktop.selectedID, ids["paired-target.png"])
+	}
+
+	otherWorkspace, otherIDs := loadPaletteWorkspace(t, "Switched palette", []paletteWorkspaceAsset{
+		{name: "other-first.png"}, {name: "other-second.png"},
+	})
+	desktop.page = canvasPage
+	desktop.selectedID = 0
+	desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey = pairingAll, availabilityAllActive, 0
+	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	tester.Frame()
+	if !tester.HasText("paired-first.png") || tester.HasText("other-first.png") {
+		t.Fatalf("pre-switch palette results = %q", tester.Texts())
+	}
+	desktop.workspace = otherWorkspace
+	desktop.generation++
+	desktop.tagFilterCatalog = buildAssetTagFilterCatalog(otherWorkspace.Assets)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != 0 || !desktop.palette.Open || desktop.page != canvasPage {
+		t.Fatalf("Enter across workspace change selected=%d open=%t page=%v; stale results must not activate", desktop.selectedID, desktop.palette.Open, desktop.page)
+	}
+	if !tester.HasText("other-first.png") || tester.HasText("paired-target.png") {
+		t.Fatalf("workspace switch palette results = %q", tester.Texts())
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if desktop.selectedID != otherIDs["other-first.png"] || desktop.page != assetsPage {
+		t.Fatalf("selection after workspace change = %d page=%v; want new workspace asset %d", desktop.selectedID, desktop.page, otherIDs["other-first.png"])
+	}
+}
+
+type paletteWorkspaceAsset struct {
+	name       string
+	pairedWith string
+	tags       []string
+	archived   bool
+	trashed    bool
+	missing    bool
+}
+
+func loadPaletteWorkspace(t *testing.T, name string, fixtures []paletteWorkspaceAsset) (*WorkspaceData, map[string]int64) {
+	t.Helper()
+	isolateConfigDir(t)
+	repositoryPath := filepath.Join(t.TempDir(), name)
+	if err := os.MkdirAll(repositoryPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for index, fixture := range fixtures {
+		writePNG(t, filepath.Join(repositoryPath, fixture.name), color.RGBA{R: uint8(40 + index*25), A: 255})
+	}
+	repository, err := store.Bootstrap(repositoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.ScanAndRegisterImages(context.Background()); err != nil {
+		_ = repository.Close()
+		t.Fatal(err)
+	}
+	images, err := repository.ListImages()
+	if err != nil {
+		_ = repository.Close()
+		t.Fatal(err)
+	}
+	imageIDs := make(map[string]int64, len(images))
+	for _, image := range images {
+		imageIDs[filepath.Base(image.FilePath)] = image.ID
+	}
+	for _, fixture := range fixtures {
+		id := imageIDs[fixture.name]
+		if id == 0 {
+			_ = repository.Close()
+			t.Fatalf("fixture image %q was not registered", fixture.name)
+		}
+		if fixture.archived {
+			if err := repository.SetArchived(id, true); err != nil {
+				_ = repository.Close()
+				t.Fatal(err)
+			}
+		}
+		if fixture.trashed {
+			if err := repository.SetTrashed(id, true); err != nil {
+				_ = repository.Close()
+				t.Fatal(err)
+			}
+		}
+		for _, tagName := range fixture.tags {
+			tagID, err := repository.FindOrCreateTag(tagName)
+			if err != nil {
+				_ = repository.Close()
+				t.Fatalf("create fixture tag %q: %v", tagName, err)
+			}
+			if _, err := repository.AddImageTag(id, tagID); err != nil {
+				_ = repository.Close()
+				t.Fatalf("attach fixture tag %q to %q: %v", tagName, fixture.name, err)
+			}
+		}
+		if fixture.pairedWith != "" {
+			_, err := repository.DB.Exec(`INSERT INTO relationships (source_image_id, derived_image_id) VALUES (?, ?)`, imageIDs[fixture.pairedWith], id)
+			if err != nil {
+				_ = repository.Close()
+				t.Fatalf("pair fixture images %q and %q: %v", fixture.pairedWith, fixture.name, err)
+			}
+		}
+	}
+	canonicalPath := repository.Path
+	if err := repository.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range fixtures {
+		if fixture.missing {
+			if err := os.Remove(filepath.Join(canonicalPath, fixture.name)); err != nil {
+				t.Fatalf("remove missing fixture %q: %v", fixture.name, err)
+			}
+		}
+	}
+	workspace, err := LoadWorkspace(repoapp.Repository{Path: canonicalPath, Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return workspace, imageIDs
+}
+
+func assertActivePaletteAssetNames(t *testing.T, desktop *Desktop, want ...string) {
+	t.Helper()
+	assets, _ := desktop.activePaletteAssets()
+	got := make([]string, len(assets))
+	for index, asset := range assets {
+		got[index] = asset.FileName
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if len(got) != len(want) {
+		t.Fatalf("active palette assets = %v, want %v", got, want)
+	}
+	for index := range got {
+		if got[index] != want[index] {
+			t.Fatalf("active palette assets = %v, want %v", got, want)
+		}
+	}
+}
+
+func paletteAssetsForWorkspace(workspace *WorkspaceData) []PaletteAsset {
+	desktop := &Desktop{workspace: workspace, tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets)}
+	assets, _ := desktop.activePaletteAssets()
+	return assets
+}
+
+func assertSelectedPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAsset) {
+	t.Helper()
+	name := asset.FileName + ", " + asset.FilePath
+	option, ok := tester.AccessByRole(ui.RoleListItem, name)
+	if !ok || !option.Selected {
+		t.Fatalf("palette option %q selected=%t found=%t; accessibility tree=%q", name, option.Selected, ok, tester.Texts())
+	}
+}
+
+func mustPaletteAssetID(t *testing.T, workspace *WorkspaceData, fileName string) int64 {
+	t.Helper()
+	for _, asset := range workspace.Assets {
+		if asset.FileName == fileName {
+			return asset.ID
+		}
+	}
+	t.Fatalf("asset %q not found in workspace", fileName)
+	return 0
 }

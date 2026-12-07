@@ -43,10 +43,11 @@ type CommandPaletteState struct {
 	AssetRepositoryID string
 	AssetRequestID    string
 
-	optionsOpened bool
-	inputFocused  bool
-	restoreFocus  bool
-	emission      paletteEmission
+	optionsOpened   bool
+	inputFocused    bool
+	restoreFocus    bool
+	emission        paletteEmission
+	assetNavigation paletteAssetNavigation
 }
 
 // CommandPaletteData is the command and asset data to show. RecentIDs are
@@ -60,9 +61,9 @@ type CommandPaletteState struct {
 // can still arrive. The component rejects missing or mismatched IDs, query,
 // and repository, but cannot detect reuse of an opaque ID by its owner.
 // Provider integration and ID-generation behavior need host-level tests.
-// MyGo has no public initial-highlight setter. Plain command and asset Enter
-// activate the first result without claiming it is highlighted; initial
-// ArrowDown and active-descendant parity remain gaps. Grouped shortcut Enter
+// MyGo has no public initial-highlight setter. Asset browse owns its initial
+// index, arrow movement, and active descendant. Plain command Enter activates
+// the first result without claiming it is highlighted; grouped shortcut Enter
 // fallback remains absent, unlike Wails.
 // AssetSearchUnavailable is an explicit opt-out for hosts without a provider.
 // Its zero value preserves standalone callers that supply asset data.
@@ -105,81 +106,6 @@ type CommandPaletteActions struct {
 	Dismiss                func()
 }
 
-func preparePaletteSnapshot(state *CommandPaletteState, data CommandPaletteData) paletteSnapshot {
-	snapshot := paletteSnapshot{assetState: paletteAssetsLoading}
-	boundedQuery, queryTooLong := boundedPaletteInput(state.Query)
-	if queryTooLong {
-		snapshot.queryTooLong = true
-		return snapshot
-	}
-	snapshot.assetMode = strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
-	snapshot.query = paletteQuery(boundedQuery)
-	if !snapshot.assetMode {
-		if data.Error != "" {
-			snapshot.commandError, snapshot.report.DiagnosticTruncated = boundedPaletteText(data.Error, commandPaletteMaxFieldRunes)
-			return snapshot
-		}
-		snapshot.commands = paletteResultsWithBudget(data.Actions, data.RecentIDs, snapshot.query, data.ShortcutsOnly, &snapshot.report)
-		if data.ShortcutsOnly {
-			snapshot.commandGroups = groupPaletteResults(snapshot.commands, &snapshot.report)
-		}
-		snapshot.resultCount = len(snapshot.commands)
-		if snapshot.resultCount == 0 {
-			snapshot.noMatchText = "No matching commands"
-			if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
-				snapshot.noMatchText = "No matches among inspected candidates; results may be incomplete."
-			}
-		}
-		return snapshot
-	}
-	snapshot.activeAssetsOnly = data.ActiveAssetsOnly && snapshot.query == ""
-	if data.AssetSearchUnavailable || data.ActiveAssetsOnly && snapshot.query != "" {
-		snapshot.assetState = paletteAssetsUnavailable
-		return snapshot
-	}
-	_, providerQueryTooLong := boundedPaletteInput(data.AssetQuery)
-	if !paletteFieldWithinLimit(state.AssetRepositoryID) ||
-		!paletteFieldWithinLimit(data.AssetRepositoryID) || !paletteFieldWithinLimit(state.AssetRequestID) ||
-		!paletteFieldWithinLimit(data.AssetRequestID) {
-		snapshot.assetState = paletteAssetsInvalidIdentity
-		return snapshot
-	}
-	if providerQueryTooLong {
-		snapshot.assetState = paletteAssetsInvalidQuery
-		return snapshot
-	}
-	if state.AssetRepositoryID == "" || data.AssetRepositoryID == "" || state.AssetRequestID == "" || data.AssetRequestID == "" {
-		snapshot.assetState = paletteAssetsLoading
-		return snapshot
-	}
-	if state.AssetRepositoryID != data.AssetRepositoryID || state.AssetRequestID != data.AssetRequestID || data.AssetQuery != snapshot.query {
-		snapshot.assetState = paletteAssetsStale
-		return snapshot
-	}
-	if data.AssetsLoading {
-		snapshot.assetState = paletteAssetsLoading
-		return snapshot
-	}
-	if data.AssetsError != "" {
-		snapshot.assetState = paletteAssetsFailed
-		snapshot.assetError, snapshot.report.DiagnosticTruncated = boundedPaletteText(data.AssetsError, commandPaletteMaxFieldRunes)
-		return snapshot
-	}
-	snapshot.assetState = paletteAssetsReady
-	snapshot.assets = boundedPaletteAssets(data.Assets, &snapshot.report)
-	snapshot.resultCount = len(snapshot.assets)
-	if snapshot.resultCount == 0 {
-		snapshot.noMatchText = "No matching assets"
-		if snapshot.activeAssetsOnly {
-			snapshot.noMatchText = "No active assets are available under the current filters."
-		}
-		if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
-			snapshot.noMatchText = "No matches among inspected candidates; results may be incomplete."
-		}
-	}
-	return snapshot
-}
-
 func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPaletteData, actions CommandPaletteActions) {
 	if state == nil {
 		return
@@ -188,11 +114,13 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		state.optionsOpened = false
 		state.inputFocused = false
 		state.emission = paletteEmission{}
+		state.assetNavigation = paletteAssetNavigation{}
 		return
 	}
 
 	queryAtRender := state.Query
 	snapshot := preparePaletteSnapshot(state, data)
+	assetSelectionChanged := syncPaletteAssetNavigation(state, data, snapshot)
 	ownerCurrentAtRender := paletteOwnerCurrent(data, actions)
 	queryAtRenderBounded, queryTooLongAtRender := boundedPaletteInput(queryAtRender)
 	contextAtRender := paletteActivationContext(state, data, queryAtRenderBounded, queryTooLongAtRender, snapshot)
@@ -295,9 +223,25 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				combobox.Input.Focus()
 				state.restoreFocus = false
 			}
+			assetArrowDown, assetArrowUp, assetEnter := false, false, false
+			if snapshot.activeAssetsOnly {
+				// Claim these before ComboboxBase applies its own -1-based
+				// highlight movement. The browse owns a Wails-style index starting at 0.
+				assetArrowDown = combobox.Input.Shortcut(0, ui.KeyDown)
+				assetArrowUp = combobox.Input.Shortcut(0, ui.KeyUp)
+				assetEnter = combobox.Input.Shortcut(0, ui.KeyEnter)
+			}
 			inputFocused := combobox.Input.Focused()
 			inputSubmitted = combobox.Input.Submitted()
 			inputComposing = combobox.Input.Composing()
+			if snapshot.activeAssetsOnly && inputFocused && !inputComposing {
+				if assetArrowDown {
+					assetSelectionChanged = movePaletteAssetNavigation(state, len(snapshot.assets), 1) || assetSelectionChanged
+				}
+				if assetArrowUp {
+					assetSelectionChanged = movePaletteAssetNavigation(state, len(snapshot.assets), -1) || assetSelectionChanged
+				}
+			}
 			var keyboardChosenID string
 			var keyboardHasChosen bool
 			if inputFocused && !combobox.Open() {
@@ -350,6 +294,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				paletteStatus(c, snapshot.noMatchText, theme)
 			}
 
+			var activeAssetOption ui.Element
+			hasActiveAssetOption := false
 			popup := combobox.Popup(func(list ui.Element) {
 				list.Width(max(float32(0), panelWidth-32)).Padding(0).Background(theme.Surface).Border(1, theme.Border)
 				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(4).Gap(2).
@@ -358,14 +304,24 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 					case snapshot.queryTooLong, snapshot.commandError != "", snapshot.assetError != "":
 					case snapshot.assetMode && snapshot.assetState != paletteAssetsReady:
 					case snapshot.assetMode:
-						for _, result := range snapshot.assets {
+						for assetIndex, result := range snapshot.assets {
 							result := result
 							id := assetOptionID(result.id)
 							item := combobox.Item(id)
 							currentOptions = append(currentOptions, paletteEmittedOption{ID: id, Enabled: ownerCurrent})
 							item.FillWidth().Padding(9, 10).Label(result.label)
 							item.Disabled(!ownerCurrent)
-							if item.Highlighted() {
+							if snapshot.activeAssetsOnly {
+								active := assetIndex == state.assetNavigation.activeIndex
+								item.Checked(active)
+								if active {
+									activeAssetOption, hasActiveAssetOption = item, true
+									item.Background(theme.Selection)
+									if assetSelectionChanged {
+										item.ScrollIntoView()
+									}
+								}
+							} else if item.Highlighted() {
 								optionHighlighted = true
 								item.Background(theme.Selection)
 							}
@@ -395,6 +351,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				})
 			})
 			popupEmitted = popup.Valid()
+			if snapshot.activeAssetsOnly && hasActiveAssetOption {
+				combobox.Input.ActiveDescendant(activeAssetOption)
+			}
 
 			if snapshot.commandError != "" {
 				ui.Text(c, snapshot.commandError).Role(ui.RoleAlert).TextColor(c.Theme().Danger)
@@ -427,6 +386,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				chosenID, hasChosen = keyboardChosenID, true
 			}
 			inputStillFocused = combobox.Input.Focused()
+			if snapshot.activeAssetsOnly && (assetEnter || inputSubmitted) && inputStillFocused && !inputComposing {
+				index := state.assetNavigation.activeIndex
+				if index >= 0 && index < len(snapshot.assets) {
+					chosenID, hasChosen = assetOptionID(snapshot.assets[index].id), true
+				}
+			}
 			liveQuery, liveQueryTooLong := boundedPaletteInput(state.Query)
 			liveContext = paletteActivationContext(state, data, liveQuery, liveQueryTooLong, snapshot)
 			liveContext.OwnerGeneration = 0
@@ -512,26 +477,4 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			return
 		}
 	}
-}
-
-func paletteStatus(c *ui.Context, text string, theme *ui.Theme) {
-	ui.Text(c, text).Role(ui.RoleStatus).Padding(4, 0).TextColor(theme.TextMuted)
-}
-
-func paletteOwnerCurrent(data CommandPaletteData, actions CommandPaletteActions) bool {
-	if !data.OwnerGenerationRequired {
-		return true
-	}
-	return data.OwnerGeneration != 0 && actions.CurrentOwnerGeneration != nil &&
-		actions.CurrentOwnerGeneration() == data.OwnerGeneration
-}
-
-func titleForPalette(assetMode, shortcutsOnly bool) string {
-	if assetMode {
-		return "Repository assets"
-	}
-	if shortcutsOnly {
-		return "Keyboard shortcuts"
-	}
-	return "Command palette"
 }
