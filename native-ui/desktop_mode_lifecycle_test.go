@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,8 +93,8 @@ func TestNativeModePartialSettingFailureKeepsCommittedGeometryAndRetries(t *test
 func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *testing.T) {
 	fixture := seedNativeModeFixture(t, "Native Mode Reload Failure")
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
-	desktop.modeReload = func(string) (*service.CanvasData, string, service.Viewport, error) {
-		return nil, "", service.Viewport{}, errors.New("injected workspace reload failure")
+	desktop.modeReload = func(string) (*service.CanvasData, string, service.Viewport, bool, error) {
+		return nil, "", service.Viewport{}, false, errors.New("injected workspace reload failure")
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
 	id := clickNativeCanvasMode(t, desktop, dispatcher, tester, "edit")
@@ -101,8 +102,17 @@ func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *t
 	if !found || outcome.Status != commandFailed || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), "injected workspace reload failure") {
 		t.Fatalf("reload failure outcome = %#v found=%t", outcome, found)
 	}
-	if desktop.workspace.Mode != "view" || desktop.workspace.Canvas == nil || !strings.HasPrefix(desktop.modeStatus, "Mode change failed:") {
-		t.Fatalf("failed reload published an unverified mode: workspace=%#v status=%q", desktop.workspace, desktop.modeStatus)
+	if desktop.workspace.Mode != "view" || desktop.workspace.Canvas == nil || !desktop.modeReconciliationRequired || !strings.Contains(desktop.modeStatus, "Mutations are disabled") {
+		t.Fatalf("failed reload did not fence stale workspace state: workspace=%#v gate=%t status=%q", desktop.workspace, desktop.modeReconciliationRequired, desktop.modeStatus)
+	}
+	if toggle, ok := tester.AccessByRole(ui.RoleToggleButton, "Edit"); !ok || !toggle.Disabled {
+		t.Fatalf("mode mutation remained enabled during reconciliation: %#v found=%t", toggle, ok)
+	}
+	if card, ok := tester.AccessByRole(ui.RoleButton, "a.png · "+fmt.Sprint(fixture.ids["a.png"])); !ok || !card.Disabled {
+		t.Fatalf("stale canvas card remained interactive: %#v found=%t", card, ok)
+	}
+	if fit, ok := tester.Access("Fit"); !ok || !fit.Disabled {
+		t.Fatalf("Fit remained enabled during reconciliation: %#v found=%t", fit, ok)
 	}
 	if value, err := (&service.SettingsService{}).Get(fixture.path, canvasModeSetting); err != nil || value != "edit" {
 		t.Fatalf("committed canvas_mode = %q err=%v; want backend Edit despite reload failure", value, err)
@@ -110,22 +120,24 @@ func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *t
 	if countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatal("reload failure rolled back or duplicated committed geometry")
 	}
+	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandFailed || !desktop.modeReconciliationRequired {
+		t.Fatalf("failed authoritative reload cleared the mutation gate: result=%#v gate=%t", result, desktop.modeReconciliationRequired)
+	}
 	desktop.modeReload = nil
-	retry := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, "edit")
-	if result, ok := desktop.owner.Outcome(retry); !ok || result.Status != commandSucceeded || desktop.workspace.Mode != "edit" {
-		t.Fatalf("mode retry after reload recovery = %#v found=%t mode=%q", result, ok, desktop.workspace.Mode)
+	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded || desktop.modeReconciliationRequired || desktop.workspace.Mode != "edit" {
+		t.Fatalf("authoritative reload did not restore an interactive Edit workspace: result=%#v gate=%t mode=%q", result, desktop.modeReconciliationRequired, desktop.workspace.Mode)
 	}
 	if countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatal("retry added geometry history for an already committed layout")
 	}
 
 	viewHistory := countNativeArrangeHistory(t, fixture.path)
-	desktop.modeReload = func(string) (*service.CanvasData, string, service.Viewport, error) {
-		return nil, "", service.Viewport{}, errors.New("injected View reload failure")
+	desktop.modeReload = func(string) (*service.CanvasData, string, service.Viewport, bool, error) {
+		return nil, "", service.Viewport{}, false, errors.New("injected View reload failure")
 	}
 	failedView := clickNativeCanvasMode(t, desktop, dispatcher, tester, "view")
-	if result, ok := desktop.owner.Outcome(failedView); !ok || result.Status != commandFailed || desktop.workspace.Mode != "edit" {
-		t.Fatalf("unreloaded View target was published: result=%#v found=%t mode=%q", result, ok, desktop.workspace.Mode)
+	if result, ok := desktop.owner.Outcome(failedView); !ok || result.Status != commandFailed || desktop.workspace.Mode != "edit" || !desktop.modeReconciliationRequired {
+		t.Fatalf("unreloaded View target was published or left interactive: result=%#v found=%t mode=%q gate=%t", result, ok, desktop.workspace.Mode, desktop.modeReconciliationRequired)
 	}
 	if value, err := (&service.SettingsService{}).Get(fixture.path, canvasModeSetting); err != nil || value != "view" {
 		t.Fatalf("backend canvas_mode after committed View/reload failure = %q err=%v", value, err)
@@ -134,9 +146,8 @@ func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *t
 		t.Fatal("failed View reload rolled back or duplicated committed geometry")
 	}
 	desktop.modeReload = nil
-	retryView := clickNativeCanvasMode(t, desktop, dispatcher, tester, "view")
-	if result, ok := desktop.owner.Outcome(retryView); !ok || result.Status != commandSucceeded || desktop.workspace.Mode != "view" {
-		t.Fatalf("View retry after reload recovery = %#v found=%t mode=%q", result, ok, desktop.workspace.Mode)
+	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded || desktop.modeReconciliationRequired || desktop.workspace.Mode != "view" {
+		t.Fatalf("authoritative View reload failed to restore the workspace: result=%#v gate=%t mode=%q", result, desktop.modeReconciliationRequired, desktop.workspace.Mode)
 	}
 	if countNativeArrangeHistory(t, fixture.path) != viewHistory+1 {
 		t.Fatal("View retry added geometry history for an already committed layout")
@@ -233,11 +244,12 @@ func TestNativeModeFitIntentOrderingPreservesLatestRequest(t *testing.T) {
 			t.Fatalf("mode before Fit = %#v mode=%q", modeOutcome, desktop.workspace.Mode)
 		}
 		snapshot := nativeGeometrySnapshot(t, fixture.path)
-		boxes, err := displayedModeBoxes(snapshot, "edit")
+		host := committedCanvasBounds(t, tester)
+		layoutWidth := workspaceCanvasLayoutWidth(desktop.workspace, float64(host.W)/desktop.workspace.Viewport.Zoom)
+		boxes, err := displayedModeBoxes(snapshot, "edit", layoutWidth, workspaceCanvasGroupSpacing(desktop.workspace))
 		if err != nil {
 			t.Fatal(err)
 		}
-		host := committedCanvasBounds(t, tester)
 		want, err := fitViewportForBoxes(boxes, float64(host.W), float64(host.H))
 		if err != nil {
 			t.Fatal(err)

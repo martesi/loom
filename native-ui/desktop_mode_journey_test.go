@@ -210,6 +210,38 @@ func waitForNativeCanvasMode(t *testing.T, desktop *Desktop, dispatcher *queuedD
 	return id
 }
 
+func clickNativeCanvasReload(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester) commandOutcome {
+	t.Helper()
+	desktop.owner.mu.Lock()
+	beforeID := desktop.owner.nextID
+	desktop.owner.mu.Unlock()
+	if err := tester.Click("Reload canvas"); err != nil {
+		t.Fatalf("activate authoritative canvas reload: %v", err)
+	}
+	tester.Frame()
+	id := desktop.modeCommandID
+	if id == 0 {
+		id, _ = latestAcceptedModeCommand(desktop.owner, beforeID)
+	}
+	if id == 0 {
+		t.Fatal("authoritative canvas reload did not enqueue an owned command")
+	}
+	awaitCommand(t, desktop.owner, id)
+	for attempts := 0; attempts < 8 && desktop.modeCommandID == id; attempts++ {
+		awaitUpdate(t, dispatcher)()
+		tester.Frame()
+	}
+	if desktop.modeCommandID == id {
+		t.Fatalf("authoritative canvas reload %d did not reconcile: %q", id, desktop.modeStatus)
+	}
+	tester.Frame()
+	result, found := desktop.owner.Outcome(id)
+	if !found {
+		t.Fatalf("authoritative canvas reload %d has no retained outcome", id)
+	}
+	return result
+}
+
 func startNativeCanvasMode(t *testing.T, desktop *Desktop, tester *ui.Tester, target string) uint64 {
 	return startNativeCanvasModeWithInput(t, desktop, tester, target, false)
 }

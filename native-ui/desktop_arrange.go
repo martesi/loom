@@ -28,7 +28,7 @@ type arrangeInputCalculator func(
 ) (chronolayout.Input, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate, error)
 
 func (d *Desktop) canArrangeOnUI(c *ui.Context) bool {
-	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage ||
+	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.page != canvasPage ||
 		d.owner == nil || d.dispatcher == nil || d.arrangeCommandID != 0 || d.modeCommandID != 0 {
 		return false
 	}

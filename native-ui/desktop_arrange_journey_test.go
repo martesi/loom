@@ -95,7 +95,7 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			assertNativeArrangePositions(t, fixture, fixture.input, firstOutcome.Arrange.LayoutWidth, firstOutcome.Arrange.GroupSpacing, firstOutcome.Arrange.Canvas)
 			assertNativeRenderedCurves(t, desktop, tester, fixture)
 			firstCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
-			assertNativeArrangeMovedLiveCards(t, initialCardBounds, firstCardBounds)
+			assertNativeCardBoundsEqual(t, initialCardBounds, firstCardBounds)
 			firstCurves := desktop.canvasDrawnCurveSnapshot()
 			if runtime.GOOS == "linux" {
 				writeScreenshot(t, "native-arrange-"+fixtureScreenshotName(testCase.golden), tester.Image())

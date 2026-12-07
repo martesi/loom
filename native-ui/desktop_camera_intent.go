@@ -3,21 +3,26 @@ package nativeui
 import (
 	"fmt"
 	"log"
-	"strconv"
 
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
-	"loom/native-ui/chronolayout"
 )
 
 func (d *Desktop) changeCameraOnUI(viewport service.Viewport) {
+	if d.modeReconciliationRequired {
+		d.cameraStatus = "Camera not saved: reload the canvas before changing the camera."
+		if d.dispatcher != nil {
+			d.deferUIEffect(d.dispatcher.Invalidate)
+		}
+		return
+	}
 	d.cameraIntentSequence++
 	d.changeCameraAtIntentOnUI(viewport, d.cameraIntentSequence, 0)
 }
 
 func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, dependsOn uint64) {
-	if d.workspace == nil || d.loading || d.closed {
+	if d.workspace == nil || d.loading || d.closed || d.modeReconciliationRequired {
 		return
 	}
 	path := d.workspace.Repository.Path
@@ -77,16 +82,20 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 }
 
 func (d *Desktop) canFitCanvasOnUI(c *ui.Context) bool {
-	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage ||
+	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.page != canvasPage ||
 		d.owner == nil || d.dispatcher == nil || d.workspace.Canvas == nil || !validViewport(d.workspace.Viewport) ||
 		!validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds(c)) {
 		return false
 	}
+	mode := normalizeCanvasMode(d.workspace.Mode)
 	if d.modeCommandID != 0 {
-		return d.workspace.Canvas != nil && len(d.workspace.Canvas.Images) > 0
+		mode = d.modeTarget
 	}
+	bounds := d.canvasHost.Bounds(c)
+	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, float64(bounds.W)/d.workspace.Viewport.Zoom)
 	return len(displayedCanvasBoxesForMode(
-		d.workspace.Canvas.Images, d.workspace.Canvas.Relationships, d.workspace.Mode, d.workspace.Viewport,
+		d.workspace.Canvas.Images, d.workspace.Canvas.Relationships, mode, d.workspace.Viewport,
+		layoutWidth, workspaceCanvasGroupSpacing(d.workspace),
 	)) > 0
 }
 
@@ -109,10 +118,14 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 	d.cameraCommandID = 0
 	d.cameraCommandPath = path
 	d.cameraStatus = "Fitting canvas…"
+	fallbackWidth := float64(bounds.W) / d.workspace.Viewport.Zoom
+	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, fallbackWidth)
+	groupSpacing := workspaceCanvasGroupSpacing(d.workspace)
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: setCameraCommand, generation: generation,
 		session: fmt.Sprintf("%s#%d", path, generation), targetPath: path,
 		fitMode: mode, fitWidth: float64(bounds.W), fitHeight: float64(bounds.H),
+		fitLayoutWidth: layoutWidth, fitGroupSpacing: groupSpacing,
 		cameraIntent: intent, dependsOn: dependsOn,
 	})
 	if !accepted {
@@ -139,62 +152,9 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 	if err != nil {
 		return service.Viewport{}, fmt.Errorf("read displayed layout: %w", err)
 	}
-	boxes, err := displayedModeBoxes(snapshot, command.fitMode)
+	boxes, err := displayedModeBoxes(snapshot, command.fitMode, command.fitLayoutWidth, command.fitGroupSpacing)
 	if err != nil {
 		return service.Viewport{}, err
 	}
 	return fitViewportForBoxes(boxes, command.fitWidth, command.fitHeight)
-}
-
-func displayedModeBoxes(snapshot *service.LayoutSnapshot, mode string) ([]chronolayout.Box, error) {
-	if snapshot == nil {
-		return nil, fmt.Errorf("layout snapshot is empty")
-	}
-	linked := make(map[int64]bool)
-	for _, relationship := range snapshot.Relationships {
-		linked[relationship.SourceImageID] = true
-		linked[relationship.DerivedImageID] = true
-	}
-	loose := make([]chronolayout.Node, 0)
-	positions := make(map[int64]chronolayout.Box, len(snapshot.Images))
-	for _, image := range snapshot.Images {
-		width := layoutGeometryDimension(image.Geometry.W, canvasDefaultNodeWidth)
-		height := layoutGeometryDimension(image.Geometry.H, canvasDefaultNodeHeight)
-		placed := image.Geometry.X != nil && image.Geometry.Y != nil
-		if mode == string(workspaceToolbarView) {
-			if !linked[image.ID] || !placed {
-				continue
-			}
-		} else if mode != string(workspaceToolbarEdit) {
-			return nil, fmt.Errorf("invalid Fit mode %q", mode)
-		}
-		box := chronolayout.Box{ID: strconv.FormatInt(image.ID, 10), Width: width, Height: height}
-		if placed {
-			box.X, box.Y = *image.Geometry.X, *image.Geometry.Y
-		} else {
-			loose = append(loose, chronolayout.Node{ID: box.ID, Width: width, Height: height})
-		}
-		positions[image.ID] = box
-	}
-	if mode == string(workspaceToolbarEdit) && len(loose) > 0 {
-		origin := chronolayout.Point{}
-		projection, err := chronolayout.LayoutChronologicalGraph(chronolayout.Input{Nodes: loose, StagingCenter: &origin})
-		if err != nil {
-			return nil, fmt.Errorf("stage loose nodes for Fit: %w", err)
-		}
-		for _, box := range projection.Staged {
-			id, err := strconv.ParseInt(box.ID, 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("invalid staged image ID %q", box.ID)
-			}
-			positions[id] = box
-		}
-	}
-	boxes := make([]chronolayout.Box, 0, len(positions))
-	for _, image := range snapshot.Images {
-		if box, ok := positions[image.ID]; ok {
-			boxes = append(boxes, box)
-		}
-	}
-	return boxes, nil
 }

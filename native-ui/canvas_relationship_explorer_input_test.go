@@ -9,11 +9,12 @@ import (
 
 func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testing.T) {
 	const windowWidth, windowHeight = 1000, 500
-	desktop, _, tester, _, rootID, deepID := newDeepRelationshipJourney(t, 1000, 500)
+	desktop, dispatcher, tester, _, rootID, deepID := newDeepRelationshipJourney(t, 1000, 500)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
 	requireDesktopPage(t, desktop, canvasPage)
+	fitProjectedCanvas(t, desktop, dispatcher, tester)
 	clickCanvasAsset(t, tester, desktop, rootID, "root.png")
 	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
 	deepAction := relationshipActionName(deepLabel)
@@ -73,11 +74,12 @@ func TestCanvasRelationshipExplorerPointerScrollAndActivateDeepEndpoint(t *testi
 
 func TestCanvasRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T) {
 	const windowWidth, windowHeight = 1000, 500
-	desktop, _, tester, ids, rootID, deepID := newDeepRelationshipJourney(t, 1000, 500)
+	desktop, dispatcher, tester, ids, rootID, deepID := newDeepRelationshipJourney(t, 1000, 500)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
 	requireDesktopPage(t, desktop, canvasPage)
+	fitProjectedCanvas(t, desktop, dispatcher, tester)
 	clickCanvasAsset(t, tester, desktop, rootID, "root.png")
 	deepLabel := fmt.Sprintf("target-19.png · %d · missing file", deepID)
 	deepAction := relationshipActionName(deepLabel)

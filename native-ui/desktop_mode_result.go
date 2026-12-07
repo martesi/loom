@@ -38,7 +38,21 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 			}
 		}
 	}
-	if slot.Outcome.Status == commandSucceeded && payload != nil && payload.Mode == target {
+	if payload != nil && payload.ReconciliationRequired {
+		d.modeReconciliationRequired = true
+		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
+		log.Printf("native canvas failure operation=canvas_mode_transition status=%s cause_type=%T", slot.Outcome.Status, slot.Outcome.Err)
+	} else if slot.Outcome.Status == commandSucceeded && payload != nil && payload.ReloadOnly && payload.Canvas != nil {
+		d.workspace.Viewport = payload.Viewport
+		d.workspace.ViewportSaved = payload.ViewportSaved
+		d.modeReconciliationRequired = false
+		d.cameraStatus = "Camera ready."
+		if payload.ViewportSaved {
+			d.cameraStatus = "Camera saved."
+		}
+		d.modeStatus = "Canvas reloaded. Mutations are available."
+	} else if slot.Outcome.Status == commandSucceeded && payload != nil && payload.Mode == target {
+		d.modeReconciliationRequired = false
 		d.modeStatus = fmt.Sprintf("%s mode ready.", strings.ToUpper(target[:1])+target[1:])
 		if payload.CenterIntent == d.cameraIntentSequence {
 			d.changeCameraAtIntentOnUI(payload.Center, payload.CenterIntent, 0)
@@ -48,7 +62,12 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		if slot.Outcome.Err != nil {
 			message = slot.Outcome.Err.Error()
 		}
-		d.modeStatus = "Mode change failed: " + message
+		if payload != nil && payload.ReloadOnly {
+			d.modeReconciliationRequired = true
+			d.modeStatus = "Canvas reload failed: " + message + ". Mutations remain disabled; try Reload canvas again."
+		} else {
+			d.modeStatus = "Mode change failed: " + message
+		}
 		log.Printf("native canvas failure operation=canvas_mode_transition status=%s cause_type=%T", slot.Outcome.Status, slot.Outcome.Err)
 	}
 	if d.dispatcher != nil {

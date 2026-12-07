@@ -17,7 +17,8 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 		{label: "←", shift: 120}, {label: "→", shift: -120}, {label: "↑", shift: 0}, {label: "↓", shift: 0},
 	}
 	for i, control := range controls {
-		if ui.Button(c, control.label).Clicked() && actions.ChangeCamera != nil {
+		button := ui.Button(c, control.label).Disabled(actions.ChangeCamera == nil)
+		if button.Clicked() && actions.ChangeCamera != nil {
 			next := viewport
 			switch i {
 			case 0:
@@ -36,7 +37,8 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 		label  string
 		factor float64
 	}{{"−", 1 / 1.2}, {"+", 1.2}} {
-		if ui.Button(c, control.label).Clicked() && actions.ChangeCamera != nil {
+		button := ui.Button(c, control.label).Disabled(actions.ChangeCamera == nil)
+		if button.Clicked() && actions.ChangeCamera != nil {
 			actions.ChangeCamera(zoomViewport(viewport, control.factor))
 		}
 	}
@@ -44,7 +46,7 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 	if fit.Clicked() && actions.Fit != nil {
 		actions.Fit()
 	}
-	reset := ui.Button(c, "Reset camera").Disabled(!validViewport(viewport))
+	reset := ui.Button(c, "Reset camera").Disabled(actions.ChangeCamera == nil || !validViewport(viewport))
 	if reset.Clicked() && actions.ChangeCamera != nil && actions.CanvasHost != nil {
 		if next, ok := resetCameraViewport(viewport, actions.CanvasHost.Bounds(c)); ok {
 			actions.ChangeCamera(next)

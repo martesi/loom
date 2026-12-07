@@ -208,6 +208,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	operationCancel := d.endOperation(generation)
 	d.loading = false
 	if workspace != nil {
+		d.modeReconciliationRequired = false
+		d.modeStatus = ""
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
 		cameraFailure := ""
 		if !repositoryChanged && strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
@@ -310,6 +312,8 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 func (d *Desktop) clearWorkspaceForRecent() {
 	d.filterNotice = ""
 	d.arrangeStatus = ""
+	d.modeStatus = ""
+	d.modeReconciliationRequired = false
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetSort = assetsNewestFirst

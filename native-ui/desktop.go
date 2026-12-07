@@ -29,77 +29,78 @@ type Desktop struct {
 	dispatcher   uiDispatcher
 	owner        *repositoryCommandOwner
 	// workspaceLoader overrides the normal context-aware loader in focused tests.
-	workspaceLoader       func(context.Context, repoapp.Repository) (*WorkspaceData, error)
-	promptLibraryList     func(string) ([]service.PromptInfo, error)
-	promptLibrary         promptLibraryState
-	recent                []repoapp.Repository
-	recentWarning         string
-	workspace             *WorkspaceData
-	page                  workspacePage
-	assetStatus           assetStatusMode
-	assetStatusVersion    uint64
-	pairingFilter         assetPairingFilter
-	availabilityFilter    assetAvailabilityFilter
-	tagFilterKey          int
-	tagFilterCatalog      assetTagFilterCatalog
-	assetTagFilterKey     int
-	assetTagFilterCatalog assetTagFilterCatalog
-	selectedID            int64
-	assetSort             assetSortOrder
-	assetOrder            []int
-	assetOrderStatus      assetStatusMode
-	assetDetailsScroll    ui.ScrollState
-	canvasRelScroll       ui.ScrollState
-	undatedAssetCount     bool
-	errorText             string
-	filterNotice          string
-	loading               bool
-	closed                bool
-	palette               CommandPaletteState
-	pageFocus             ui.Handle
-	canvasHost            ui.Handle
-	canvasDrawnMu         sync.RWMutex
-	canvasDrawnCurves     []canvasDrawnCurve
-	arrangeCommandID      uint64
-	arrangeCommandPath    string
-	arrangeCommandGen     uint64
-	arrangeStatus         string
-	arrangeCommit         arrangeGeometryCommit
-	arrangeCalculate      arrangeInputCalculator
-	modeCommandID         uint64
-	modeCommandPath       string
-	modeCommandGen        uint64
-	modeTarget            string
-	modeStatus            string
-	modeCommit            arrangeGeometryCommit
-	modeSettingsSet       func(string, string, string) error
-	modeReload            func(string) (*service.CanvasData, string, service.Viewport, error)
-	cameraIntentSequence  uint64
-	modeLayoutCalculate   modeLayoutCalculator
-	commandButtonFocus    ui.Handle
-	paletteFromHeader     bool
-	focusLanding          bool
-	generation            uint64
-	cancel                context.CancelFunc
-	activeID              uint64
-	cameraCommandID       uint64
-	cameraCommandPath     string
-	cameraStatus          string
-	shutdownDone          <-chan struct{}
-	shutdownReady         chan struct{}
-	noOwnerWork           sync.WaitGroup
-	noOwnerWorkDone       <-chan struct{}
-	preview               *desktopPreview
-	previewBitmap         *ui.Bitmap
-	previewPixels         *image.RGBA
-	previewStatus         previewViewState
-	stateMu               sync.Mutex
-	uiMu                  sync.Mutex
-	uiEffects             []func()
-	operationMu           sync.Mutex
-	noticeMu              sync.Mutex
-	noticeQueued          bool
-	pendingNotice         func()
+	workspaceLoader            func(context.Context, repoapp.Repository) (*WorkspaceData, error)
+	promptLibraryList          func(string) ([]service.PromptInfo, error)
+	promptLibrary              promptLibraryState
+	recent                     []repoapp.Repository
+	recentWarning              string
+	workspace                  *WorkspaceData
+	page                       workspacePage
+	assetStatus                assetStatusMode
+	assetStatusVersion         uint64
+	pairingFilter              assetPairingFilter
+	availabilityFilter         assetAvailabilityFilter
+	tagFilterKey               int
+	tagFilterCatalog           assetTagFilterCatalog
+	assetTagFilterKey          int
+	assetTagFilterCatalog      assetTagFilterCatalog
+	selectedID                 int64
+	assetSort                  assetSortOrder
+	assetOrder                 []int
+	assetOrderStatus           assetStatusMode
+	assetDetailsScroll         ui.ScrollState
+	canvasRelScroll            ui.ScrollState
+	undatedAssetCount          bool
+	errorText                  string
+	filterNotice               string
+	loading                    bool
+	closed                     bool
+	palette                    CommandPaletteState
+	pageFocus                  ui.Handle
+	canvasHost                 ui.Handle
+	canvasDrawnMu              sync.RWMutex
+	canvasDrawnCurves          []canvasDrawnCurve
+	arrangeCommandID           uint64
+	arrangeCommandPath         string
+	arrangeCommandGen          uint64
+	arrangeStatus              string
+	arrangeCommit              arrangeGeometryCommit
+	arrangeCalculate           arrangeInputCalculator
+	modeCommandID              uint64
+	modeCommandPath            string
+	modeCommandGen             uint64
+	modeTarget                 string
+	modeStatus                 string
+	modeReconciliationRequired bool
+	modeCommit                 arrangeGeometryCommit
+	modeSettingsSet            func(string, string, string) error
+	modeReload                 func(string) (*service.CanvasData, string, service.Viewport, bool, error)
+	cameraIntentSequence       uint64
+	modeLayoutCalculate        modeLayoutCalculator
+	commandButtonFocus         ui.Handle
+	paletteFromHeader          bool
+	focusLanding               bool
+	generation                 uint64
+	cancel                     context.CancelFunc
+	activeID                   uint64
+	cameraCommandID            uint64
+	cameraCommandPath          string
+	cameraStatus               string
+	shutdownDone               <-chan struct{}
+	shutdownReady              chan struct{}
+	noOwnerWork                sync.WaitGroup
+	noOwnerWorkDone            <-chan struct{}
+	preview                    *desktopPreview
+	previewBitmap              *ui.Bitmap
+	previewPixels              *image.RGBA
+	previewStatus              previewViewState
+	stateMu                    sync.Mutex
+	uiMu                       sync.Mutex
+	uiEffects                  []func()
+	operationMu                sync.Mutex
+	noticeMu                   sync.Mutex
+	noticeQueued               bool
+	pendingNotice              func()
 }
 
 type navigationKind uint8
@@ -228,6 +229,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if d.canFitCanvasOnUI(c) {
 		fitCamera = func() { d.fitCanvasOnUI(c) }
 	}
+	var changeCamera func(service.Viewport)
+	if !d.modeReconciliationRequired {
+		changeCamera = d.changeCameraOnUI
+	}
+	var reloadCanvas func()
+	if d.canReloadCanvasModeOnUI() {
+		reloadCanvas = d.reloadCanvasModeOnUI
+	}
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecentOnUI,
@@ -245,11 +254,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			TagFilterCatalog:       assetTagCatalog,
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
-			ChangeCamera:           d.changeCameraOnUI,
+			ChangeCamera:           changeCamera,
 			ModeReady:              modeReady,
 			ChangeMode:             changeMode,
 			ModeStatus:             d.modeStatus,
+			ReconciliationRequired: d.modeReconciliationRequired,
+			ReloadCanvas:           reloadCanvas,
 			Fit:                    fitCamera,
+			CanvasInteractive:      !d.modeReconciliationRequired,
 			CanvasHost:             &d.canvasHost,
 			CameraStatus:           d.cameraStatus,
 			Arrange:                arrange,

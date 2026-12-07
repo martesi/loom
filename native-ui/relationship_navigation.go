@@ -14,7 +14,7 @@ func (d *Desktop) relationshipNavigationAction() func(int64) {
 }
 
 func (d *Desktop) relationshipNavigationActionOnUI() func(int64) {
-	if d.closed || d.loading || d.workspace == nil || d.workspace.Canvas == nil {
+	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.workspace.Canvas == nil {
 		return nil
 	}
 	generation := d.generation

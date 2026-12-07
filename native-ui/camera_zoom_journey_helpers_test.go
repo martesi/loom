@@ -82,11 +82,11 @@ func createZoomJourneyRepository(t *testing.T) (string, int64) {
 		_ = repo.Close()
 		t.Fatal(err)
 	}
-	canonicalPath := repo.Path
+	repositoryPath = repo.Path
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return canonicalPath, placedID
+	return repositoryPath, placedID
 }
 
 func clickAndAwaitZoom(
@@ -149,7 +149,11 @@ func (canvas *zoomJourneyCanvas) assert(
 	if desktop.workspace == nil || desktop.workspace.Viewport != want {
 		t.Fatalf("native workspace viewport = %#v, want full viewport %#v", desktop.workspace, want)
 	}
-	if !tester.HasText(fmt.Sprintf("Canvas · 1 placed · 1 relationships · camera %.2f×", want.Zoom)) {
+	stored := findCanvasImage(t, desktop.workspace.Canvas, placedID)
+	if !stored.Placed || stored.CanvasX != canvasX || stored.CanvasY != canvasY {
+		t.Fatalf("camera movement changed stored placement = %#v, want (%g, %g)", stored, canvasX, canvasY)
+	}
+	if !tester.HasText(fmt.Sprintf("Canvas · 2 visible · 1 relationships · camera %.2f×", want.Zoom)) {
 		t.Fatalf("native camera zoom label does not match %.2f: %q", want.Zoom, tester.Texts())
 	}
 	label := fmt.Sprintf("placed.png · %d", placedID)
@@ -162,8 +166,24 @@ func (canvas *zoomJourneyCanvas) assert(
 		t.Fatalf("placed canvas card bounds size = %.2f×%.2f, want stored size × zoom %.2f×%.2f at %.2f×: %#v",
 			card.Bounds.W, card.Bounds.H, wantWidth, wantHeight, want.Zoom, card.Bounds)
 	}
-	localX := float32(canvasX*want.Zoom + want.X)
-	localY := float32(canvasY*want.Zoom + want.Y)
+	host := committedCanvasBounds(t, tester)
+	layoutWidth := workspaceCanvasLayoutWidth(desktop.workspace, float64(host.W)/want.Zoom)
+	displayed := displayedCanvasBoxesForMode(
+		desktop.workspace.Canvas.Images, desktop.workspace.Canvas.Relationships,
+		desktop.workspace.Mode, want, layoutWidth, workspaceCanvasGroupSpacing(desktop.workspace),
+	)
+	var projected *displayedCanvasBox
+	for index := range displayed {
+		if displayed[index].item.ID == placedID {
+			projected = &displayed[index]
+			break
+		}
+	}
+	if projected == nil {
+		t.Fatalf("placed image %d is missing from the displayed View projection: %#v", placedID, displayed)
+	}
+	localX := projected.bounds.X
+	localY := projected.bounds.Y
 	// MyGo exposes the card bounds but not the canvas-host bounds. Measure the
 	// initial origin and verify relative card movement, not absolute host position.
 	if !canvas.originSet {

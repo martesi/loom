@@ -320,11 +320,35 @@ func canvasAssetLabel(id int64, fileName string) string {
 
 func clickCanvasAsset(t *testing.T, tester *ui.Tester, desktop *Desktop, id int64, fileName string) {
 	t.Helper()
+	// Canvas projection samples the host width after the first layout pass binds
+	// its handle. Advance a frame before looking for projected View cards.
+	tester.Frame()
 	name := canvasAssetLabel(id, fileName)
 	requirePageButton(t, tester, desktop, canvasPage, name)
 	if err := tester.Click(name); err != nil {
 		t.Fatalf("click Canvas asset %q: %v", name, err)
 	}
+}
+
+func fitProjectedCanvas(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester) {
+	t.Helper()
+	for range 2 {
+		tester.Frame()
+	}
+	button, found := tester.Access("Fit")
+	if !found || button.Disabled {
+		t.Fatalf("Fit is unavailable for the projected canvas: %#v found=%t", button, found)
+	}
+	if err := tester.Click("Fit"); err != nil {
+		t.Fatalf("fit projected canvas before selecting an offscreen node: %v", err)
+	}
+	tester.Frame()
+	id := desktop.cameraCommandID
+	if id == 0 {
+		t.Fatal("Fit did not enqueue a camera command")
+	}
+	awaitCommand(t, desktop.owner, id)
+	finishNativeCameraUI(t, desktop, dispatcher, tester, id)
 }
 
 func clickRelationshipAction(t *testing.T, tester *ui.Tester, desktop *Desktop, page workspacePage, endpoint string) {
@@ -397,6 +421,9 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, desk
 
 func clickVisibleWorkspaceTarget(t *testing.T, tester *ui.Tester, desktop *Desktop, page workspacePage, targetName string, window ui.Rect) {
 	t.Helper()
+	if page == canvasPage {
+		tester.Frame()
+	}
 	button := requirePageButton(t, tester, desktop, page, targetName)
 	if !rectContainedBy(button.Bounds, window) {
 		t.Fatalf("workspace button is not visible in the physical window: target=%q button=%#v found=%v window=%#v",

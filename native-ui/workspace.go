@@ -149,9 +149,16 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				modeControls(c, WorkspaceToolbarData{
 					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
 				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
+				if actions.ReconciliationRequired {
+					reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil)
+					if reload.Clicked() && actions.ReloadCanvas != nil {
+						actions.ReloadCanvas()
+					}
+				}
 				if actions.ModeStatus != "" {
 					color := theme.TextMuted
-					if strings.HasPrefix(actions.ModeStatus, "Mode change failed:") {
+					if actions.ReconciliationRequired || strings.HasPrefix(actions.ModeStatus, "Mode change failed:") ||
+						strings.HasPrefix(actions.ModeStatus, "Canvas reload failed:") {
 						color = theme.Danger
 					}
 					ui.Text(c, actions.ModeStatus).FontSize(11).TextColor(color)
@@ -199,7 +206,10 @@ type workspaceActions struct {
 	ModeReady              bool
 	ChangeMode             func(string)
 	ModeStatus             string
+	ReconciliationRequired bool
+	ReloadCanvas           func()
 	Fit                    func()
+	CanvasInteractive      bool
 	CanvasHost             *ui.Handle
 	CameraStatus           string
 	Arrange                func()

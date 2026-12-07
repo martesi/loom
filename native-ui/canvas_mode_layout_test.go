@@ -51,19 +51,21 @@ func TestSpreadEditLayoutMatchesWailsLooseAndClusterGolden(t *testing.T) {
 	if err := assertModeClusterPreserved(byID, linked.Components); err != nil {
 		t.Fatal(err)
 	}
-	for _, component := range linked.Components {
+	movedClusters := make([]modeRect, len(linked.Components))
+	for componentIndex, component := range linked.Components {
 		moved := make([]chronolayout.Box, 0, len(component.Boxes))
 		for _, box := range component.Boxes {
 			moved = append(moved, byID[box.ID])
 		}
 		cluster := modeBounds(moved)
+		movedClusters[componentIndex] = cluster
 		if rectangleClearance(central, cluster) < 120-1e-7 {
 			t.Errorf("linked component %q clears loose bounds by %.9g, want at least 120", component.Signature, rectangleClearance(central, cluster))
 		}
 	}
 	for left := range linked.Components {
 		for right := left + 1; right < len(linked.Components); right++ {
-			a, b := modeBounds(linked.Components[left].Boxes), modeBounds(linked.Components[right].Boxes)
+			a, b := movedClusters[left], movedClusters[right]
 			if rectangleClearance(a, b) < gap-1e-7 {
 				t.Errorf("radial components %d/%d clear by %.9g, want configured %g", left, right, rectangleClearance(a, b), gap)
 			}

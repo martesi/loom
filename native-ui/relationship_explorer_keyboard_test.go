@@ -9,11 +9,12 @@ import (
 
 func TestRelationshipExplorerKeyboardScrollAndActivateDeepEndpoint(t *testing.T) {
 	const windowWidth, windowHeight = 1000, 500
-	desktop, _, tester, ids, rootID, deepID := newDeepRelationshipJourney(t, windowWidth, windowHeight)
+	desktop, dispatcher, tester, ids, rootID, deepID := newDeepRelationshipJourney(t, windowWidth, windowHeight)
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
 	requireDesktopPage(t, desktop, canvasPage)
+	fitProjectedCanvas(t, desktop, dispatcher, tester)
 	clickCanvasAsset(t, tester, desktop, rootID, "root.png")
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatalf("open Assets details: %v; texts=%q", err, tester.Texts())

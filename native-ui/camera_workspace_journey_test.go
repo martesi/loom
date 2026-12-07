@@ -32,6 +32,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	repoPath = repo.Path
 	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText("Canvas · 1 placed · 1 relationships · camera 1.00×") || !tester.HasText("x 96 · y 72") {
+	if !tester.HasText("Canvas · 2 visible · 1 relationships · camera 1.00×") {
 		t.Fatalf("persisted canvas state missing: %q", tester.Texts())
 	}
 	writeScreenshot(t, "workspace-canvas", tester.Image())
@@ -174,7 +175,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatalf("owner did not retain the newest accepted full camera input (%s): got=%#v want id=%d camera=%#v",
 			cameraTestPathDetails(repoPath, latestCamera.TargetPath), latestCamera, cameraID, wantViewport)
 	}
-	if !tester.HasText("Canvas · 1 placed · 1 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
+	if !tester.HasText("Canvas · 2 visible · 1 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
 		t.Fatalf("immediate mounted camera state missing: %q", tester.Texts())
 	}
 	if err := tester.Click("Recent"); err != nil {
@@ -204,7 +205,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport || !tester.HasText("Canvas · 1 placed · 1 relationships · camera 1.20×") {
+	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport || !tester.HasText("Canvas · 2 visible · 1 relationships · camera 1.20×") {
 		t.Fatalf("reopened camera does not match persisted view: workspace=%#v texts=%q", desktop.workspace, tester.Texts())
 	}
 	if err := tester.Click("Show commands"); err != nil {
@@ -293,6 +294,7 @@ func assertCameraDidNotChangePlacementOrRelationships(t *testing.T, repositoryPa
 	if err != nil {
 		t.Fatal(err)
 	}
+	repositoryPath = repo.Path
 	defer func() {
 		if err := repo.Close(); err != nil {
 			t.Error(err)

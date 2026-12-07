@@ -73,7 +73,7 @@ func (d *Desktop) assetStatusAction() func(assetStatusMode) {
 }
 
 func (d *Desktop) assetStatusActionOnUI() func(assetStatusMode) {
-	if d.closed || d.loading || d.workspace == nil {
+	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil {
 		return nil
 	}
 	generation, workspace, statusVersion := d.generation, d.workspace, d.assetStatusVersion
@@ -114,7 +114,7 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 }
 
 func (d *Desktop) selectAssetActionOnUI() func(int64) {
-	if d.closed || d.loading || d.workspace == nil {
+	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil {
 		return nil
 	}
 	generation, workspace, page := d.generation, d.workspace, d.page
@@ -160,6 +160,9 @@ func (d *Desktop) selectCanvasAssetOnUI(id int64) {
 }
 
 func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
+	if d.modeReconciliationRequired && id > 0 {
+		return
+	}
 	if switchToActive && id > 0 && d.workspace != nil {
 		inSnapshot := false
 		for _, asset := range d.workspace.assetSnapshot(d.assetStatus) {

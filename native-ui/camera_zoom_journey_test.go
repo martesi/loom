@@ -70,6 +70,8 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatalf("open Canvas page: %v; texts=%q", err, tester.Texts())
 	}
+	tester.Frame()
+	tester.Frame()
 	canvas := &zoomJourneyCanvas{}
 	canvas.assert(t, desktop, tester, placedID, 40, 35, initial)
 	writeScreenshot(t, "native-camera-zoom", tester.Image())

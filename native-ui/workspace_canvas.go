@@ -26,9 +26,17 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	if canvas == nil {
 		canvas = &service.CanvasData{}
 	}
-	displayed := displayedCanvasBoxesForMode(canvas.Images, canvas.Relationships, data.Mode, data.Viewport)
+	fallbackWidth := 0.0
+	if actions.CanvasHost != nil && validViewport(data.Viewport) {
+		fallbackWidth = float64(actions.CanvasHost.Bounds(c).W) / data.Viewport.Zoom
+	}
+	layoutWidth := workspaceCanvasLayoutWidth(data, fallbackWidth)
+	groupSpacing := workspaceCanvasGroupSpacing(data)
+	displayed := displayedCanvasBoxesForMode(
+		canvas.Images, canvas.Relationships, data.Mode, data.Viewport, layoutWidth, groupSpacing,
+	)
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		ui.Textf(c, "Canvas · %d placed · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), data.Viewport.Zoom).
+		ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), data.Viewport.Zoom).
 			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
 		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			host := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
@@ -49,9 +57,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						if normalizeCanvasMode(data.Mode) == string(workspaceToolbarView) && loose > 0 {
 							ui.Textf(c, "View hides %d placed loose assets.", loose).FontSize(16).TextColor(theme.TextMuted)
 							ui.Text(c, "Switch to Edit to view loose assets.").FontSize(12).TextColor(theme.TextMuted)
+						} else if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) {
+							ui.Text(c, "The Edit canvas has no assets to display.").FontSize(16).TextColor(theme.TextMuted)
+							ui.Text(c, "Linked assets and staged loose assets appear here.").FontSize(12).TextColor(theme.TextMuted)
 						} else {
-							ui.Text(c, "The canvas has no placed linked assets.").FontSize(16).TextColor(theme.TextMuted)
-							ui.Text(c, "Switch to Edit to view or stage loose assets.").FontSize(12).TextColor(theme.TextMuted)
+							ui.Text(c, "The View canvas has no linked assets.").FontSize(16).TextColor(theme.TextMuted)
+							ui.Text(c, "Linked assets appear here when relationships exist.").FontSize(12).TextColor(theme.TextMuted)
 						}
 					})
 					return
@@ -65,6 +76,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					item := box.item
 					label := fmt.Sprintf("%s · %d", item.FileName, item.ID)
 					node := ui.ButtonBase(c).Absolute().Left(box.bounds.X).Top(box.bounds.Y).
+						Disabled(!actions.CanvasInteractive).
 						Width(box.bounds.W).Height(box.bounds.H).Padding(12*zoom).
 						Background(theme.Surface).Border(1, theme.Border).Clip().Label(label).Children(func() {
 						ui.Column(c).FillWidth().MinWidth(0).Gap(6 * zoom).Children(func() {
@@ -72,14 +84,14 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 								FontSize(max(12*zoom, float32(1))).FontWeight(600).TextColor(theme.Text)
 							ui.Textf(c, "%d × %d", item.Width, item.Height).
 								FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
-							ui.Textf(c, "x %.0f · y %.0f", item.CanvasX, item.CanvasY).
+							ui.Textf(c, "x %.0f · y %.0f", box.layoutBox.X, box.layoutBox.Y).
 								FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
 						})
 					})
 					if item.ID == selectedID {
 						node.Border(1, theme.Accent)
 					}
-					if node.Clicked() && actions.SelectAsset != nil {
+					if node.Clicked() && actions.CanvasInteractive && actions.SelectAsset != nil {
 						actions.SelectAsset(item.ID)
 					}
 				}
@@ -90,7 +102,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			}
 			relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
 				if selectedID == 0 {
-					ui.Text(c, "Select a placed asset to inspect its relationships.").TextColor(theme.TextMuted)
+					ui.Text(c, "Select an asset to inspect its relationships.").TextColor(theme.TextMuted)
 					return
 				}
 				renderRelationshipPanel(c, data, selectedID, actions, theme)
