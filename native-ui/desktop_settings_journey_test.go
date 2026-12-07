@@ -1,11 +1,9 @@
 package nativeui
 
 import (
-	"context"
 	"errors"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -52,6 +50,22 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 		if !ok || control.Value != want {
 			t.Errorf("loaded %s = %#v found=%t; want %q", label, control, ok, want)
 		}
+	}
+	viewWidthSelector, found := tester.AccessByRole(ui.RolePopUpButton, "View layout width")
+	if !found || viewWidthSelector.Disabled {
+		t.Fatalf("loaded View layout width selector is unavailable: %#v found=%t", viewWidthSelector, found)
+	}
+	tester.ClickAt(viewWidthSelector.Bounds.X+viewWidthSelector.Bounds.W/2, viewWidthSelector.Bounds.Y+viewWidthSelector.Bounds.H/2)
+	tester.Frame()
+	if err := tester.Click("2400"); err != nil {
+		t.Fatalf("select configured View layout width: %v; text=%q", err, tester.Texts())
+	}
+	awaitSettingsSave(t, desktop, tester, dispatcher, SettingViewLayoutWidth)
+	if got, err := settings.Get(workspace.Repository.Path, settingsViewWidthKey); err != nil || got != "2400" {
+		t.Fatalf("saved configured View layout width = %q, %v; want 2400", got, err)
+	}
+	if desktop.workspace.LayoutWidthSetting != "2400" || desktop.workspace.CanvasLayoutWidth != 2400 {
+		t.Fatalf("saved View layout width did not reconcile workspace state: configured=%q width=%g", desktop.workspace.LayoutWidthSetting, desktop.workspace.CanvasLayoutWidth)
 	}
 	importSelector, found := tester.AccessByRole(ui.RolePopUpButton, "Import files as")
 	if !found || importSelector.Disabled {
@@ -111,7 +125,7 @@ func TestNativeSettingsActionIsNotRecentWhenItsLoadFails(t *testing.T) {
 	}
 }
 
-func TestNativeSettingsWritesStayFIFOAcrossModalSessions(t *testing.T) {
+func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *testing.T) {
 	workspace, _ := loadPaletteWorkspace(t, "Settings write ordering", []paletteWorkspaceAsset{{name: "settings.png"}})
 	settings := &service.SettingsService{}
 	if err := settings.Set(workspace.Repository.Path, settingsImportModeKey, "move"); err != nil {
@@ -155,35 +169,77 @@ func TestNativeSettingsWritesStayFIFOAcrossModalSessions(t *testing.T) {
 	if got := <-firstWriteStarted; got != "copy" {
 		t.Fatalf("first settings write = %q, want copy", got)
 	}
+	selectGroupSpacing := func(value string) {
+		t.Helper()
+		control, found := tester.AccessByRole(ui.RolePopUpButton, "Group spacing")
+		if !found || control.Disabled {
+			t.Fatalf("group spacing selector unavailable before choosing %s: %#v found=%t", value, control, found)
+		}
+		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.Frame()
+		if err := tester.Click(value); err != nil {
+			t.Fatalf("select group spacing %s: %v; text=%q", value, err, tester.Texts())
+		}
+	}
+	// The Copy write blocks the queue; the Group spacing write must remain
+	// behind it in the same modal session.
+	selectGroupSpacing("240")
+	desktop.settingsQueueMu.Lock()
+	queued := append([]settingsQueueOperation(nil), desktop.settingsQueue...)
+	desktop.settingsQueueMu.Unlock()
+	if len(queued) != 1 || queued[0].save == nil || queued[0].save.key != SettingGroupSpacing || queued[0].save.value != "240" {
+		t.Fatalf("second modal write queue = %#v; want Group spacing 240 behind the blocked Copy write", queued)
+	}
 	if err := tester.Click("Close settings"); err != nil {
-		t.Fatalf("close Settings during save: %v", err)
+		t.Fatalf("close Settings with queued writes: %v", err)
 	}
 	openPaletteCommand(t, tester, "open settings")
-	awaitSettingsLoad(t, desktop, tester, dispatcher)
-	if err := tester.Click("Repository"); err != nil {
-		t.Fatalf("reopen repository settings: %v", err)
+	if !settingsLoadPending(desktop) {
+		t.Fatal("reopened Settings did not wait for the prior FIFO writes")
 	}
-	selectImportMode("Link")
-	desktop.settingsWriteMu.Lock()
-	queued := append([]settingsSaveRequest(nil), desktop.settingsWriteQueue...)
-	desktop.settingsWriteMu.Unlock()
-	if len(queued) != 1 || queued[0].value != "link" {
-		t.Fatalf("second modal write queue = %#v; want Link behind the blocked Copy write", queued)
-	}
-	desktop.Close()
-	shutdownDone := make(chan error, 1)
-	go func() { shutdownDone <- desktop.WaitForShutdown(context.Background()) }()
 	openFirstWrite()
-	select {
-	case err := <-shutdownDone:
-		if err != nil {
-			t.Fatalf("wait for queued Settings writes during close: %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("window close did not drain queued Settings writes")
+	awaitUpdate(t, dispatcher)() // stale Copy save callback
+	awaitUpdate(t, dispatcher)() // stale Group spacing save callback
+	if desktop.workspace.GroupSpacing != 240 {
+		t.Fatalf("closed-session Group spacing callback did not reconcile workspace: %g", desktop.workspace.GroupSpacing)
 	}
-	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "link" {
-		t.Fatalf("final SQLite import mode = %q, %v; want the later Link value", got, err)
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if got := <-firstWriteStarted; got != "240" {
+		t.Fatalf("second settings write = %q, want queued Group spacing 240", got)
+	}
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatalf("open Repository settings after reload: %v", err)
+	}
+	if !desktop.settingsOpen || desktop.settingsSnapshot.ImportMode != "copy" || desktop.settingsSnapshot.GroupSpacing != "240" {
+		t.Fatalf("reopened Settings did not reload completed saves: open=%t snapshot=%+v", desktop.settingsOpen, desktop.settingsSnapshot)
+	}
+	if desktop.workspace.GroupSpacing != 240 {
+		t.Fatalf("closed-session Group spacing save left stale workspace layout value %g", desktop.workspace.GroupSpacing)
+	}
+	importControl, found := tester.AccessByRole(ui.RolePopUpButton, "Import files as")
+	if !found || importControl.Value != "Copy" {
+		t.Fatalf("reopened import mode control = %#v found=%t; want Copy", importControl, found)
+	}
+	spacingControl, found := tester.AccessByRole(ui.RolePopUpButton, "Group spacing")
+	if !found || spacingControl.Value != "240" {
+		t.Fatalf("reopened Group spacing control = %#v found=%t; want 240", spacingControl, found)
+	}
+	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "copy" {
+		t.Fatalf("reopened SQLite import mode = %q, %v; want Copy", got, err)
+	}
+	if got, err := settings.Get(workspace.Repository.Path, arrangeGroupSpacingSetting); err != nil || got != "240" {
+		t.Fatalf("reopened SQLite Group spacing = %q, %v; want 240", got, err)
+	}
+
+	// The reopened control now shows the durable Copy value, so Move is a
+	// reliable subsequent edit rather than a stale no-op.
+	selectImportMode("Move")
+	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
+	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "move" {
+		t.Fatalf("subsequent SQLite import mode = %q, %v; want Move", got, err)
+	}
+	if desktop.settingsSnapshot.ImportMode != "move" || desktop.workspace.GroupSpacing != 240 {
+		t.Fatalf("newer Settings edit or Group spacing was clobbered: snapshot=%+v groupSpacing=%g", desktop.settingsSnapshot, desktop.workspace.GroupSpacing)
 	}
 }
 
@@ -208,6 +264,24 @@ func TestNativeSettingsIgnoresSaveCallbackFromClosedModalSession(t *testing.T) {
 	availability := desktop.settingsSnapshot.Availability[SettingImportMode]
 	if desktop.settingsSnapshot.ImportMode != "move" || !availability.Saving {
 		t.Fatalf("prior-session callback changed reopened Settings: mode=%q availability=%+v", desktop.settingsSnapshot.ImportMode, availability)
+	}
+}
+
+func TestNativeSettingsStaleSaveDoesNotOverwriteNewerWorkspaceSetting(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings stale workspace save", []paletteWorkspaceAsset{{name: "settings.png"}})
+	workspace.GroupSpacing = 360
+	desktop := &Desktop{
+		workspace: workspace, generation: 4,
+		settingsWorkspaceSequence: map[SettingKey]uint64{SettingGroupSpacing: 2},
+	}
+	desktop.runOnUI(func() {
+		desktop.finishSettingsSaveOnUI(settingsSaveRequest{
+			key: SettingGroupSpacing, sequence: 1, session: 1,
+			path: workspace.Repository.Path, generation: 4, value: "240",
+		}, nil)
+	})
+	if workspace.GroupSpacing != 360 {
+		t.Fatalf("stale Group spacing callback overwrote newer workspace value: %g, want 360", workspace.GroupSpacing)
 	}
 }
 

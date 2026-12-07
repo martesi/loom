@@ -78,9 +78,11 @@ type Desktop struct {
 	settingsSaving               map[SettingKey]uint64
 	settingsSet                  func(string, string, string) error
 	settingsGet                  func(string, string) (string, error)
-	settingsWriteMu              sync.Mutex
-	settingsWriteQueue           []settingsSaveRequest
-	settingsWriteRunning         bool
+	settingsQueueMu              sync.Mutex
+	settingsQueue                []settingsQueueOperation
+	settingsQueueRunning         bool
+	settingsQueueSequence        uint64
+	settingsWorkspaceSequence    map[SettingKey]uint64
 	settingsReturnToCommand      bool
 	settingsPaletteRecentID      string
 	pageFocus                    ui.Handle

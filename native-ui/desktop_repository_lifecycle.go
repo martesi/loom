@@ -217,6 +217,16 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.modeCommandRetry = false
 		d.modeStatus = ""
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
+		pendingCameraID := uint64(0)
+		pendingCameraViewport := service.Viewport{}
+		pendingCameraStatus := ""
+		if !repositoryChanged {
+			pendingCameraID = d.pendingCameraCommandID(workspace.Repository.Path)
+			if pendingCameraID != 0 {
+				pendingCameraViewport = d.workspace.Viewport
+				pendingCameraStatus = d.cameraStatus
+			}
+		}
 		cameraFailure := ""
 		if !repositoryChanged && strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
 			cameraFailure = d.cameraStatus
@@ -242,16 +252,28 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		}
 		d.assetStatusVersion++
 		d.workspace = workspace
+		if pendingCameraID != 0 {
+			if pendingCameraViewport != workspace.Viewport {
+				workspace.ViewportSaved = false
+			}
+			workspace.Viewport = pendingCameraViewport
+		}
 		d.bumpPaletteContextOnUI()
-		d.cameraStatus = cameraFailure
-		if cameraFailure == "" {
+		if pendingCameraID != 0 {
+			d.cameraStatus = pendingCameraStatus
+		} else {
+			d.cameraStatus = cameraFailure
+		}
+		if d.cameraStatus == "" {
 			d.cameraStatus = "Camera ready."
 			if workspace.ViewportSaved {
 				d.cameraStatus = "Camera saved."
 			}
 		}
-		d.cameraCommandID = 0
-		d.cameraCommandPath = ""
+		if pendingCameraID == 0 {
+			d.cameraCommandID = 0
+			d.cameraCommandPath = ""
+		}
 		d.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
 		d.tagFilterKey = 0
 		d.assetTagFilterKey = 0

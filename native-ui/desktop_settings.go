@@ -17,18 +17,32 @@ const (
 
 const (
 	settingsImportModeKey = "import_mode"
-	settingsViewWidthKey  = "canvas_view_layout_width"
+	settingsViewWidthKey  = arrangeLayoutWidthSetting
 )
 
 type settingsSaveRequest struct {
 	key        SettingKey
 	requestID  uint64
+	sequence   uint64
 	session    uint64
 	path       string
 	generation uint64
 	storeKey   string
 	value      string
 	set        func(string, string, string) error
+}
+
+type settingsLoadRequest struct {
+	requestID  uint64
+	sequence   uint64
+	path       string
+	generation uint64
+	get        func(string, string) (string, error)
+}
+
+type settingsQueueOperation struct {
+	save *settingsSaveRequest
+	load *settingsLoadRequest
 }
 
 func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
@@ -96,35 +110,22 @@ func (d *Desktop) loadSettingsOnUI() {
 	if get == nil {
 		get = (&service.SettingsService{}).Get
 	}
-	workDone := d.trackNoOwnerWork()
-	if workDone == nil {
+	request := settingsLoadRequest{
+		requestID: requestID, path: path, generation: generation, get: get,
+	}
+	d.deferUIEffect(dispatcher.Invalidate)
+	if !d.enqueueSettingsOperationOnUI(settingsQueueOperation{load: &request}) {
 		d.settingsSnapshot.StorageFailed = true
 		d.settingsSnapshot.Feedback = "Settings loading is unavailable while the window closes."
 		return
 	}
-	d.deferUIEffect(dispatcher.Invalidate)
-	go func() {
-		defer workDone()
-		values := map[SettingKey]string{}
-		errorsByKey := map[SettingKey]error{}
-		for key, storeKey := range map[SettingKey]string{
-			SettingImportMode:      settingsImportModeKey,
-			SettingViewLayoutWidth: settingsViewWidthKey,
-			SettingGroupSpacing:    arrangeGroupSpacingSetting,
-		} {
-			value, err := get(path, storeKey)
-			values[key], errorsByKey[key] = value, err
-		}
-		dispatcher.Dispatch(func() {
-			d.runOnUI(func() { d.finishSettingsLoadOnUI(requestID, path, generation, values, errorsByKey) })
-		})
-	}()
 }
 
 func (d *Desktop) finishSettingsLoadOnUI(
 	requestID uint64,
 	path string,
 	generation uint64,
+	sequence uint64,
 	values map[SettingKey]string,
 	errorsByKey map[SettingKey]error,
 ) {
@@ -143,6 +144,9 @@ func (d *Desktop) finishSettingsLoadOnUI(
 			availability.LoadFailed = false
 		}
 		d.settingsSnapshot.Availability[key] = availability
+		if errorsByKey[key] == nil {
+			d.reconcileSettingsWorkspaceOnUI(sequence, key, values[key], false)
+		}
 	}
 	d.settingsSnapshot.StorageFailed = failed
 	d.settingsSnapshot.ImportMode = settingValue(values[SettingImportMode], "copy")
@@ -203,7 +207,7 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 		key: key, requestID: requestID, session: session,
 		path: path, generation: generation, storeKey: storeKey, value: value, set: set,
 	}
-	if !d.enqueueSettingsWriteOnUI(request) {
+	if !d.enqueueSettingsOperationOnUI(settingsQueueOperation{save: &request}) {
 		availability.Saving, availability.SaveFailed = false, true
 		d.settingsSnapshot.Availability[key] = availability
 		d.settingsSnapshot.StorageFailed = true
@@ -213,51 +217,89 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
-func (d *Desktop) enqueueSettingsWriteOnUI(request settingsSaveRequest) bool {
-	d.settingsWriteMu.Lock()
-	d.settingsWriteQueue = append(d.settingsWriteQueue, request)
-	if d.settingsWriteRunning {
-		d.settingsWriteMu.Unlock()
+func (d *Desktop) enqueueSettingsOperationOnUI(operation settingsQueueOperation) bool {
+	d.settingsQueueMu.Lock()
+	d.settingsQueueSequence++
+	sequence := d.settingsQueueSequence
+	if operation.save != nil {
+		operation.save.sequence = sequence
+	}
+	if operation.load != nil {
+		operation.load.sequence = sequence
+	}
+	d.settingsQueue = append(d.settingsQueue, operation)
+	if d.settingsQueueRunning {
+		d.settingsQueueMu.Unlock()
 		return true
 	}
 	workDone := d.trackNoOwnerWork()
 	if workDone == nil {
-		d.settingsWriteQueue = d.settingsWriteQueue[:len(d.settingsWriteQueue)-1]
-		d.settingsWriteMu.Unlock()
+		d.settingsQueue = d.settingsQueue[:len(d.settingsQueue)-1]
+		d.settingsQueueMu.Unlock()
 		return false
 	}
-	d.settingsWriteRunning = true
-	d.settingsWriteMu.Unlock()
-	go d.drainSettingsWrites(workDone)
+	d.settingsQueueRunning = true
+	d.settingsQueueMu.Unlock()
+	go d.drainSettingsQueue(workDone)
 	return true
 }
 
-func (d *Desktop) drainSettingsWrites(workDone func()) {
+func (d *Desktop) drainSettingsQueue(workDone func()) {
 	defer workDone()
 	for {
-		d.settingsWriteMu.Lock()
-		if len(d.settingsWriteQueue) == 0 {
-			d.settingsWriteRunning = false
-			d.settingsWriteMu.Unlock()
+		d.settingsQueueMu.Lock()
+		if len(d.settingsQueue) == 0 {
+			d.settingsQueueRunning = false
+			d.settingsQueueMu.Unlock()
 			return
 		}
-		request := d.settingsWriteQueue[0]
-		d.settingsWriteQueue[0] = settingsSaveRequest{}
-		d.settingsWriteQueue = d.settingsWriteQueue[1:]
-		d.settingsWriteMu.Unlock()
+		operation := d.settingsQueue[0]
+		d.settingsQueue[0] = settingsQueueOperation{}
+		d.settingsQueue = d.settingsQueue[1:]
+		d.settingsQueueMu.Unlock()
 
-		err := request.set(request.path, request.storeKey, request.value)
-		d.dispatcher.Dispatch(func() {
-			d.runOnUI(func() {
-				d.finishSettingsSaveOnUI(request, err)
+		switch {
+		case operation.save != nil:
+			request := *operation.save
+			err := request.set(request.path, request.storeKey, request.value)
+			d.dispatcher.Dispatch(func() {
+				d.runOnUI(func() { d.finishSettingsSaveOnUI(request, err) })
 			})
-		})
+		case operation.load != nil:
+			request := *operation.load
+			values := make(map[SettingKey]string, 3)
+			errorsByKey := make(map[SettingKey]error, 3)
+			for _, item := range []struct {
+				key      SettingKey
+				storeKey string
+			}{
+				{SettingImportMode, settingsImportModeKey},
+				{SettingViewLayoutWidth, settingsViewWidthKey},
+				{SettingGroupSpacing, arrangeGroupSpacingSetting},
+			} {
+				value, err := request.get(request.path, item.storeKey)
+				values[item.key], errorsByKey[item.key] = value, err
+			}
+			d.dispatcher.Dispatch(func() {
+				d.runOnUI(func() {
+					d.finishSettingsLoadOnUI(
+						request.requestID, request.path, request.generation, request.sequence, values, errorsByKey,
+					)
+				})
+			})
+		}
 	}
 }
 
 func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error) {
-	if d.closed || !d.settingsOpen || d.settingsSession != request.session || d.workspace == nil ||
-		d.generation != request.generation || d.workspace.Repository.Path != request.path ||
+	if d.closed {
+		return
+	}
+	workspaceCurrent := d.workspace != nil && d.generation == request.generation && d.workspace.Repository.Path == request.path
+	if err == nil && workspaceCurrent {
+		d.reconcileSettingsWorkspaceOnUI(request.sequence, request.key, request.value, true)
+	}
+	if !d.settingsOpen || d.settingsSession != request.session || !workspaceCurrent ||
 		d.settingsSaving[request.key] != request.requestID {
 		return
 	}
@@ -275,20 +317,40 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 			d.settingsSnapshot.ImportMode = request.value
 		case SettingViewLayoutWidth:
 			d.settingsSnapshot.ViewLayoutWidth = request.value
-			if request.value == "" {
-				d.workspace.CanvasLayoutWidth = 0
-			} else {
-				d.workspace.CanvasLayoutWidth = parseCanvasLayoutWidth(request.value)
-			}
 		case SettingGroupSpacing:
 			d.settingsSnapshot.GroupSpacing = settingValue(request.value, "120")
-			d.workspace.GroupSpacing = parseArrangeGroupSpacing(request.value)
 		}
-		d.bumpPaletteContextOnUI()
 	}
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
+}
+
+func (d *Desktop) reconcileSettingsWorkspaceOnUI(sequence uint64, key SettingKey, value string, resetInvalidWidth bool) {
+	if d.workspace == nil || (key != SettingViewLayoutWidth && key != SettingGroupSpacing) {
+		return
+	}
+	if d.settingsWorkspaceSequence == nil {
+		d.settingsWorkspaceSequence = make(map[SettingKey]uint64)
+	}
+	if sequence < d.settingsWorkspaceSequence[key] {
+		return
+	}
+	d.settingsWorkspaceSequence[key] = sequence
+	switch key {
+	case SettingViewLayoutWidth:
+		d.workspace.LayoutWidthSetting = value
+		if normalizeCanvasMode(d.workspace.Mode) == string(workspaceToolbarView) {
+			if width, ok := parsePositiveCanvasWidth(value); ok {
+				d.workspace.CanvasLayoutWidth = width
+			} else if resetInvalidWidth {
+				d.workspace.CanvasLayoutWidth = 0
+			}
+		}
+	case SettingGroupSpacing:
+		d.workspace.GroupSpacing = parseArrangeGroupSpacing(value)
+	}
+	d.bumpPaletteContextOnUI()
 }
 
 func (d *Desktop) closeSettingsOnUI(c *ui.Context) {

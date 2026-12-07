@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image/color"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -118,6 +119,106 @@ func TestNativeRescanInstallsWorkspaceBeforeLaterRepositoryCommands(t *testing.T
 	awaitCommand(t, desktop.owner, laterID)
 	if len(desktop.workspace.Assets) != 1 || desktop.paletteRescanPending {
 		t.Fatalf("rescan UI state was not installed before next command: assets=%d pending=%t", len(desktop.workspace.Assets), desktop.paletteRescanPending)
+	}
+}
+
+func TestNativeRescanPreservesCameraCommandQueuedBehindIt(t *testing.T) {
+	for _, failSave := range []bool{false, true} {
+		name := "save succeeds"
+		if failSave {
+			name = "save fails"
+		}
+		t.Run(name, func(t *testing.T) {
+			workspace, _ := loadPaletteWorkspace(t, "Rescan camera intent", []paletteWorkspaceAsset{{name: "existing.png"}})
+			images := &service.ImageService{}
+			previous := service.Viewport{X: 11, Y: -8, Zoom: 1.25}
+			if err := images.SetViewport(workspace.Repository.Path, previous); err != nil {
+				t.Fatal(err)
+			}
+			workspace, err := LoadWorkspace(workspace.Repository)
+			if err != nil {
+				t.Fatal(err)
+			}
+			desktop := &Desktop{workspace: workspace, page: canvasPage, generation: 1}
+			dispatcher := attachPaletteTestDispatcher(t, desktop)
+			tester := ui.NewTester(desktop.View, 1000, 700)
+			rescanStarted, releaseRescan := make(chan struct{}), make(chan struct{})
+			var releaseRescanOnce sync.Once
+			openRescan := func() { releaseRescanOnce.Do(func() { close(releaseRescan) }) }
+			t.Cleanup(openRescan)
+			desktop.paletteRescan = func(context.Context, string) (int, error) {
+				close(rescanStarted)
+				<-releaseRescan
+				return 0, nil
+			}
+			openPaletteCommand(t, tester, "open settings")
+			awaitSettingsLoad(t, desktop, tester, dispatcher)
+			if err := tester.Click("Repository"); err != nil {
+				t.Fatalf("open Repository settings: %v", err)
+			}
+			if err := tester.Click("Rescan repository"); err != nil {
+				t.Fatalf("start blocked rescan: %v", err)
+			}
+			awaitSignal(t, rescanStarted, "blocked repository rescan")
+
+			cameraStarted, releaseCamera := make(chan struct{}), make(chan struct{})
+			var releaseCameraOnce sync.Once
+			openCamera := func() { releaseCameraOnce.Do(func() { close(releaseCamera) }) }
+			t.Cleanup(openCamera)
+			realExecute := desktop.executeRepositoryCommand
+			desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+				if command.kind == setCameraCommand {
+					close(cameraStarted)
+					<-releaseCamera
+					if failSave {
+						return commandFailed, errors.New("rescan-held camera save failed")
+					}
+				}
+				return realExecute(command)
+			})
+			next := service.Viewport{X: -37, Y: 24, Zoom: 1.6}
+			desktop.changeCamera(next)
+			cameraID := desktop.cameraCommandID
+			if cameraID == 0 || desktop.workspace.Viewport != next || desktop.cameraStatus != "Saving camera…" {
+				t.Fatalf("camera intent was not accepted behind rescan: id=%d viewport=%#v status=%q", cameraID, desktop.workspace.Viewport, desktop.cameraStatus)
+			}
+
+			openRescan()
+			awaitPaletteRescan(t, desktop, tester, dispatcher)
+			if desktop.cameraCommandID != cameraID || desktop.workspace.Viewport != next || desktop.cameraStatus != "Saving camera…" {
+				t.Fatalf("rescan lost pending camera state: id=%d want=%d viewport=%#v status=%q", desktop.cameraCommandID, cameraID, desktop.workspace.Viewport, desktop.cameraStatus)
+			}
+			awaitSignal(t, cameraStarted, "camera command after rescan installation")
+			if err := tester.Click("Close settings"); err != nil {
+				t.Fatalf("close Settings before camera result: %v", err)
+			}
+			openCamera()
+			awaitCommand(t, desktop.owner, cameraID)
+			if failSave {
+				wantStatus := "Camera not saved: rescan-held camera save failed"
+				awaitCameraStatus(t, desktop, dispatcher, tester, wantStatus)
+				if desktop.workspace.Viewport != next {
+					t.Fatalf("failed camera did not retain visible intent: %#v, want %#v", desktop.workspace.Viewport, next)
+				}
+				persisted, err := images.GetViewport(workspace.Repository.Path)
+				if err != nil || persisted == nil || *persisted != previous {
+					t.Fatalf("failed camera save changed durable viewport: %#v, %v; want %#v", persisted, err, previous)
+				}
+				if !strings.HasPrefix(desktop.cameraStatus, "Camera not saved:") {
+					t.Fatalf("camera save failure feedback was lost after rescan: %q", desktop.cameraStatus)
+				}
+				return
+			}
+
+			awaitCameraStatus(t, desktop, dispatcher, tester, "Camera saved.")
+			if desktop.workspace.Viewport != next || desktop.cameraCommandID != cameraID {
+				t.Fatalf("successful camera result did not reconcile the pending intent: id=%d viewport=%#v", desktop.cameraCommandID, desktop.workspace.Viewport)
+			}
+			persisted, err := images.GetViewport(workspace.Repository.Path)
+			if err != nil || persisted == nil || *persisted != next {
+				t.Fatalf("camera command was not persisted after rescan: %#v, %v; want %#v", persisted, err, next)
+			}
+		})
 	}
 }
 
