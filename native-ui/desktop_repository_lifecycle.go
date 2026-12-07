@@ -278,6 +278,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		}
 	}
 	if err != nil {
+		d.rebindModeRetryAfterFailedNavigation(generation)
 		d.restoreWorkspacePreview()
 		if safeError {
 			d.setRepositorySwitchError(err)
@@ -288,6 +289,15 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	}
 	d.errorText = ""
 	return operationCancel
+}
+
+func (d *Desktop) rebindModeRetryAfterFailedNavigation(generation uint64) {
+	if d.workspace == nil || d.modeRetry.Path != d.workspace.Repository.Path ||
+		(d.modeRetry.Target != string(workspaceToolbarView) && d.modeRetry.Target != string(workspaceToolbarEdit)) {
+		d.modeRetry = modeGeometryRetryState{}
+		return
+	}
+	d.modeRetry.Generation = generation
 }
 
 func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {

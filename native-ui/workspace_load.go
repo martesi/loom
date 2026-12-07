@@ -115,7 +115,7 @@ func loadWorkspaceContextWithSettings(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	layoutWidth, err := getSetting(repository.Path, arrangeLayoutWidthSetting)
+	layoutWidth, canvasLayoutWidth, err := loadWorkspaceCanvasLayoutWidth(repository.Path, normalizeCanvasMode(modeValue), getSetting)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas layout width: %w", err)
 	}
@@ -132,7 +132,7 @@ func loadWorkspaceContextWithSettings(
 	data := &WorkspaceData{
 		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
 		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
-		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth,
+		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
 		GroupSpacing: parseArrangeGroupSpacing(groupSpacing),
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
@@ -140,6 +140,31 @@ func loadWorkspaceContextWithSettings(
 		return nil, err
 	}
 	return data, nil
+}
+
+func loadWorkspaceCanvasLayoutWidth(
+	path string,
+	mode string,
+	getSetting workspaceSettingGetter,
+) (configured string, width float64, err error) {
+	configured, err = getSetting(path, arrangeLayoutWidthSetting)
+	if err != nil {
+		return "", 0, err
+	}
+	if configured != "" {
+		if normalizeCanvasMode(mode) == string(workspaceToolbarView) {
+			return configured, parseCanvasLayoutWidth(configured), nil
+		}
+		return configured, 0, nil
+	}
+	if normalizeCanvasMode(mode) != string(workspaceToolbarView) {
+		return "", 0, nil
+	}
+	persisted, err := getSetting(path, canvasViewLayoutWidthSetting)
+	if err != nil {
+		return "", 0, err
+	}
+	return configured, parseCanvasLayoutWidth(persisted), nil
 }
 
 func normalizeCanvasMode(value string) string {

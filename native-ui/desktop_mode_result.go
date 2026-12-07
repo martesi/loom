@@ -42,6 +42,9 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		}
 	}
 	if payload != nil && payload.Canvas != nil {
+		if payload.ReloadOnly {
+			d.workspace.CanvasLayoutWidth = payload.CanvasLayoutWidth
+		}
 		if payload.ReloadOnly && previousRetry.appliesTo(path, generation) &&
 			payload.Mode == previousRetry.Target && validModeLayoutWidth(previousRetry.LayoutWidth) {
 			d.workspace.CanvasLayoutWidth = previousRetry.LayoutWidth

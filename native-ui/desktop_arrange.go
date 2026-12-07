@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	arrangeLayoutWidthSetting  = "canvas_layout_width"
-	arrangeGroupSpacingSetting = "canvas_group_spacing"
-	arrangeDefaultGroupSpacing = 120.0
+	arrangeLayoutWidthSetting    = "canvas_layout_width"
+	arrangeGroupSpacingSetting   = "canvas_group_spacing"
+	canvasViewLayoutWidthSetting = "canvas_view_layout_width"
+	arrangeDefaultGroupSpacing   = 120.0
 )
 
 type arrangeGeometryCommit func(string, string, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate) error
@@ -138,6 +139,10 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if err := commit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
 		return commandFailed, fmt.Errorf("save canvas arrangement: %w", err)
 	}
+	payload.GeometryCommitted = true
+	if err := persistCanvasViewLayoutWidth(command.targetPath, layoutWidth); err != nil {
+		return commandFailed, fmt.Errorf("save View layout width: %w", err)
+	}
 	status = commandSucceeded
 	return status, nil
 }
@@ -152,6 +157,15 @@ func resolveArrangeLayoutWidth(configured string, fallback float64) (float64, er
 		return 0, errors.New("canvas layout width and sampled canvas width are unavailable")
 	}
 	return fallback, nil
+}
+
+func persistCanvasViewLayoutWidth(path string, layoutWidth float64) error {
+	if path == "" || !finiteCanvasValue(layoutWidth) || layoutWidth <= 0 {
+		return errors.New("cannot persist an invalid View layout width")
+	}
+	return (&service.SettingsService{}).Set(
+		path, canvasViewLayoutWidthSetting, strconv.FormatFloat(layoutWidth, 'g', -1, 64),
+	)
 }
 
 func parseArrangeGroupSpacing(configured string) float64 {

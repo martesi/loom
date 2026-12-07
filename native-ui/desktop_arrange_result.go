@@ -7,11 +7,12 @@ import (
 )
 
 type desktopArrangePayload struct {
-	Path         string
-	Generation   uint64
-	Canvas       *service.CanvasData
-	LayoutWidth  float64
-	GroupSpacing float64
+	Path              string
+	Generation        uint64
+	Canvas            *service.CanvasData
+	GeometryCommitted bool
+	LayoutWidth       float64
+	GroupSpacing      float64
 }
 
 func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
@@ -32,6 +33,9 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		d.workspace.Repository.Path != path || slot.TargetPath != path || slot.Generation != generation {
 		d.arrangeStatus = ""
 		return
+	}
+	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted && validModeLayoutWidth(result.LayoutWidth) {
+		d.workspace.CanvasLayoutWidth = result.LayoutWidth
 	}
 	if result := slot.Outcome.Arrange; result != nil && result.Canvas != nil {
 		d.workspace.Canvas = result.Canvas

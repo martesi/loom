@@ -39,6 +39,8 @@ func (d *Desktop) closeOnUI() {
 	d.filterNotice = ""
 	d.arrangeStatus = ""
 	d.modeStatus = ""
+	d.modeRetry = modeGeometryRetryState{}
+	d.modeCommandRetry = false
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetTagFilterKey = 0

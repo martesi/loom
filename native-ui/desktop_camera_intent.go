@@ -152,11 +152,26 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 	if command.fitMode != string(workspaceToolbarView) && command.fitMode != string(workspaceToolbarEdit) {
 		return service.Viewport{}, fmt.Errorf("invalid Fit mode %q", command.fitMode)
 	}
+	layoutWidth, groupSpacing := command.fitLayoutWidth, command.fitGroupSpacing
+	if command.dependsOn != 0 {
+		if d.owner == nil {
+			return service.Viewport{}, fmt.Errorf("Fit dependency %d has no command owner", command.dependsOn)
+		}
+		dependency, ok := d.owner.Outcome(command.dependsOn)
+		if !ok || dependency.Status != commandSucceeded || dependency.Mode == nil || dependency.Mode.ReloadOnly ||
+			dependency.Mode.Canvas == nil || dependency.Mode.Target != command.fitMode || dependency.Mode.Mode != command.fitMode {
+			return service.Viewport{}, fmt.Errorf("Fit dependency %d did not complete the requested canvas mode", command.dependsOn)
+		}
+		if !validModeLayoutWidth(dependency.Mode.LayoutWidth) {
+			return service.Viewport{}, fmt.Errorf("Fit dependency %d has an invalid canvas layout width", command.dependsOn)
+		}
+		layoutWidth, groupSpacing = dependency.Mode.LayoutWidth, dependency.Mode.GroupSpacing
+	}
 	snapshot, err := (&service.ImageService{}).GetLayoutSnapshot(command.targetPath)
 	if err != nil {
 		return service.Viewport{}, fmt.Errorf("read displayed layout: %w", err)
 	}
-	boxes, err := displayedModeBoxes(snapshot, command.fitMode, command.fitLayoutWidth, command.fitGroupSpacing)
+	boxes, err := displayedModeBoxes(snapshot, command.fitMode, layoutWidth, groupSpacing)
 	if err != nil {
 		return service.Viewport{}, err
 	}
