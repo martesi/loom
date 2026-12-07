@@ -1,9 +1,6 @@
 package chronolayout
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
 	"sort"
 	"unicode/utf16"
 )
@@ -139,24 +136,4 @@ func sortEdges(edges []Edge) {
 
 func sortNodes(nodes []Node, compare func(Node, Node) int) {
 	sort.SliceStable(nodes, func(i, j int) bool { return compare(nodes[i], nodes[j]) < 0 })
-}
-
-func componentSignature(group componentInput) (string, error) {
-	rows := make([]any, 2)
-	nodeRows := make([][]any, 0, len(group.nodes))
-	for _, node := range group.nodes {
-		nodeRows = append(nodeRows, []any{node.ID, node.Width, node.Height})
-	}
-	edgeRows := make([][]any, 0, len(group.edges))
-	for _, edge := range group.edges {
-		edgeRows = append(edgeRows, []any{edge.ID, edge.Source, edge.Target, edge.PairingOrder})
-	}
-	rows[0], rows[1] = nodeRows, edgeRows
-	var encoded bytes.Buffer
-	encoder := json.NewEncoder(&encoded)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(rows); err != nil {
-		return "", fmt.Errorf("encode component signature: %w", err)
-	}
-	return string(bytes.TrimSuffix(encoded.Bytes(), []byte{'\n'})), nil
 }

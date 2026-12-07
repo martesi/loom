@@ -40,10 +40,7 @@ func LayoutChronologicalGraph(input Input) (Projection, error) {
 
 	bottom, rowTop, rowHeight, rowWidth := 0.0, 0.0, 0.0, 0.0
 	for _, group := range groups {
-		signature, err := componentSignature(group)
-		if err != nil {
-			return Projection{}, err
-		}
+		signature := componentSignature(group)
 		ancestors := make([]int, 0)
 		seenAncestors := make(map[int]bool)
 		for _, node := range group.nodes {
