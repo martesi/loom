@@ -18,7 +18,8 @@ type Edge struct {
 	PairingOrder float64 `json:"pairingOrder"`
 }
 
-// Box is a node positioned by its top-left canvas coordinate.
+// Box is a node positioned by its top-left canvas coordinate. ID must be valid
+// UTF-8; unpaired UTF-16 surrogates are unsupported.
 type Box struct {
 	ID     string  `json:"id"`
 	Width  float64 `json:"width"`

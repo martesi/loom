@@ -95,6 +95,9 @@ func validateInput(input Input) (map[string]Node, error) {
 }
 
 func validateBoxRange(box Box) error {
+	if !utf8.ValidString(box.ID) {
+		return errors.New("box ID is not valid UTF-8")
+	}
 	if !finite(box.X) || !finite(box.Y) || !finite(box.Width) || !finite(box.Height) ||
 		box.Width <= 0 || box.Height <= 0 ||
 		math.Abs(box.X) > maxLayoutPosition || math.Abs(box.Y) > maxLayoutPosition ||

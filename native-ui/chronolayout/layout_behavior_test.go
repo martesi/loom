@@ -143,6 +143,27 @@ func TestLayoutValidationRejectsInvalidUTF8IDs(t *testing.T) {
 	}
 }
 
+func TestLayoutValidationRejectsInvalidUTF8PreviousBoxID(t *testing.T) {
+	input := Input{
+		Nodes: []Node{{ID: "a", Width: 40, Height: 20}, {ID: "b", Width: 40, Height: 20}},
+		Edges: []Edge{{ID: "ab", Source: "a", Target: "b", PairingOrder: 0}},
+	}
+	previous, err := LayoutChronologicalGraph(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matchingSignature := previous.Components[0].Signature
+	previous.Components[0].Boxes = append([]Box(nil), previous.Components[0].Boxes...)
+	previous.Components[0].Boxes[0].ID = string([]byte{0xff})
+	if previous.Components[0].Signature != matchingSignature {
+		t.Fatal("test setup changed the matching component signature")
+	}
+	input.Previous = &previous
+	if _, err := LayoutChronologicalGraph(input); err == nil || !strings.Contains(err.Error(), "box ID is not valid UTF-8") {
+		t.Fatalf("got error %v, want invalid Previous box ID rejection", err)
+	}
+}
+
 func readGoldenFixture(t *testing.T, name string) goldenFixture {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
