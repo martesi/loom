@@ -228,6 +228,12 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 	if !reflect.DeepEqual(calculations[2].boxes, viewBoxes) {
 		t.Fatalf("View mode layout did not use configured width: got=%#v want=%#v", calculations[2].boxes, viewBoxes)
 	}
+	if desktop.workspace.LayoutWidthSetting != "360" || !closeModeWidth(desktop.workspace.CanvasLayoutWidth, configuredViewWidth) {
+		t.Fatalf("View width cache/config = %g/%q, want %g/360", desktop.workspace.CanvasLayoutWidth, desktop.workspace.LayoutWidthSetting, configuredViewWidth)
+	}
+	if configured, err := settings.Get(fixture.path, arrangeLayoutWidthSetting); err != nil || configured != "360" {
+		t.Fatalf("View transition changed the configured width setting: value=%q err=%v", configured, err)
+	}
 	if got := countNativeArrangeHistory(t, fixture.path); got != history+2 {
 		t.Fatalf("View transition geometry history = %d, want %d", got, history+2)
 	}

@@ -12,6 +12,7 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	path, generation, target := d.modeCommandPath, d.modeCommandGen, d.modeTarget
 	confirmedRetry := d.modeCommandRetry
+	previousRetry := d.modeRetry
 	d.modeCommandID = 0
 	d.modeCommandPath = ""
 	d.modeCommandGen = 0
@@ -40,13 +41,15 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 			}
 		}
 	}
-	if slot.Outcome.Status == commandSucceeded {
-		d.modeRetry = modeGeometryRetryState{}
-	} else if payload != nil && payload.GeometryCommitted {
-		d.modeRetry = modeGeometryRetryState{Path: path, Generation: generation, Target: target}
-	} else if !confirmedRetry {
-		d.modeRetry = modeGeometryRetryState{}
+	if payload != nil && payload.Canvas != nil {
+		if payload.ReloadOnly && previousRetry.appliesTo(path, generation) &&
+			payload.Mode == previousRetry.Target && validModeLayoutWidth(previousRetry.LayoutWidth) {
+			d.workspace.CanvasLayoutWidth = previousRetry.LayoutWidth
+		} else if !payload.ReloadOnly && payload.Mode == target && validModeLayoutWidth(payload.LayoutWidth) {
+			d.workspace.CanvasLayoutWidth = payload.LayoutWidth
+		}
 	}
+	d.updateModeGeometryRetry(path, generation, target, confirmedRetry, slot.Outcome.Status, payload)
 	if payload != nil && payload.ReconciliationRequired {
 		d.modeReconciliationRequired = true
 		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
@@ -82,4 +85,52 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
+}
+
+func (d *Desktop) updateModeGeometryRetry(
+	path string,
+	generation uint64,
+	target string,
+	confirmedRetry bool,
+	status commandStatus,
+	payload *desktopModePayload,
+) {
+	if payload != nil && payload.ReloadOnly {
+		if !d.modeRetry.appliesTo(path, generation) {
+			d.modeRetry = modeGeometryRetryState{}
+			return
+		}
+		// Keep a confirmed partial commit while the authoritative mode is still elsewhere.
+		if status == commandSucceeded && payload.Canvas != nil && payload.Mode == d.modeRetry.Target {
+			d.modeRetry = modeGeometryRetryState{}
+		}
+		return
+	}
+	if status == commandSucceeded && payload != nil && payload.Canvas != nil && payload.Mode == target {
+		d.modeRetry = modeGeometryRetryState{}
+		return
+	}
+	if payload != nil && payload.GeometryCommitted {
+		if payload.Canvas != nil && payload.Mode == target {
+			d.modeRetry = modeGeometryRetryState{}
+		} else {
+			d.modeRetry = modeGeometryRetryState{
+				Path: path, Generation: generation, Target: target, LayoutWidth: payload.LayoutWidth,
+			}
+		}
+		return
+	}
+	if confirmedRetry {
+		if payload != nil && payload.Canvas != nil && payload.Mode == target {
+			d.modeRetry = modeGeometryRetryState{}
+		} else if !d.modeRetry.matches(path, generation, target) {
+			d.modeRetry = modeGeometryRetryState{}
+		}
+		return
+	}
+	d.modeRetry = modeGeometryRetryState{}
+}
+
+func validModeLayoutWidth(width float64) bool {
+	return finiteCanvasValue(width) && width > 0
 }

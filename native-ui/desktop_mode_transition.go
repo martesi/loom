@@ -33,13 +33,19 @@ type desktopModePayload struct {
 }
 
 type modeGeometryRetryState struct {
-	Path       string
-	Generation uint64
-	Target     string
+	Path        string
+	Generation  uint64
+	Target      string
+	LayoutWidth float64 // Width of the committed target layout, reused if reconciliation confirms it.
 }
 
 func (state modeGeometryRetryState) matches(path string, generation uint64, target string) bool {
-	return state.Path == path && state.Generation == generation && state.Target == target
+	return state.appliesTo(path, generation) && state.Target == target
+}
+
+func (state modeGeometryRetryState) appliesTo(path string, generation uint64) bool {
+	return state.Path == path && state.Generation == generation &&
+		(state.Target == string(workspaceToolbarView) || state.Target == string(workspaceToolbarEdit))
 }
 
 func (d *Desktop) canChangeCanvasModeOnUI(c *ui.Context) bool {

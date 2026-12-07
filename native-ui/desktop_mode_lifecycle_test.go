@@ -127,6 +127,9 @@ func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *t
 	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded || desktop.modeReconciliationRequired || desktop.workspace.Mode != "edit" {
 		t.Fatalf("authoritative reload did not restore an interactive Edit workspace: result=%#v gate=%t mode=%q", result, desktop.modeReconciliationRequired, desktop.workspace.Mode)
 	}
+	if desktop.modeRetry != (modeGeometryRetryState{}) {
+		t.Fatalf("authoritative reload to the retry target left stale retry state: %#v", desktop.modeRetry)
+	}
 	if countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatal("retry added geometry history for an already committed layout")
 	}
