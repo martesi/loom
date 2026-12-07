@@ -1,17 +1,150 @@
 package nativeui
 
+type assetStatusMode uint8
+
+const (
+	assetStatusActive assetStatusMode = iota
+	assetStatusArchived
+)
+
+func (status assetStatusMode) valid() bool { return status <= assetStatusArchived }
+
+func (status assetStatusMode) label() string {
+	if status == assetStatusArchived {
+		return "Archived"
+	}
+	return "Active"
+}
+
+func (status assetStatusMode) labelLower() string {
+	if status == assetStatusArchived {
+		return "archived"
+	}
+	return "active"
+}
+
+func (status assetStatusMode) noun() string { return status.labelLower() + " assets" }
+
+func parseAssetStatusMode(label string) (assetStatusMode, bool) {
+	switch label {
+	case "Active":
+		return assetStatusActive, true
+	case "Archived":
+		return assetStatusArchived, true
+	default:
+		return assetStatusActive, false
+	}
+}
+
+func (d *Desktop) currentAssetTagCatalog() assetTagFilterCatalog {
+	if d.assetStatus == assetStatusActive || d.assetTagFilterCatalog.labels == nil {
+		return d.tagFilterCatalog
+	}
+	return d.assetTagFilterCatalog
+}
+
+func (d *Desktop) currentAssetTagKey() int {
+	if d.assetStatus == assetStatusActive || d.assetTagFilterCatalog.labels == nil {
+		return d.tagFilterKey
+	}
+	return d.assetTagFilterKey
+}
+
 func (d *Desktop) selectedAssetMatchesFilters() bool {
 	if d.workspace == nil || d.selectedID <= 0 {
 		return false
 	}
-	for i := range d.workspace.Assets {
-		asset := d.workspace.Assets[i]
+	catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
+	for _, asset := range d.workspace.assetSnapshot(d.assetStatus) {
 		if asset.ID == d.selectedID {
 			return d.pairingFilter.matches(asset) && d.availabilityFilter.matches(asset) &&
-				d.tagFilterCatalog.matches(asset, d.tagFilterKey)
+				catalog.matches(asset, key)
 		}
 	}
 	return false
+}
+
+func (d *Desktop) assetStatusAction() func(assetStatusMode) {
+	action := d.assetStatusActionOnUI()
+	if action == nil {
+		return nil
+	}
+	return func(status assetStatusMode) { d.runOnUI(func() { action(status) }) }
+}
+
+func (d *Desktop) assetStatusActionOnUI() func(assetStatusMode) {
+	if d.closed || d.loading || d.workspace == nil {
+		return nil
+	}
+	generation, workspace, statusVersion := d.generation, d.workspace, d.assetStatusVersion
+	return func(status assetStatusMode) {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+			d.assetStatusVersion != statusVersion || !status.valid() {
+			return
+		}
+		d.setAssetStatusOnUI(status)
+	}
+}
+
+func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
+	if d.workspace == nil || !status.valid() || status == d.assetStatus {
+		return
+	}
+	d.assetStatus = status
+	d.assetStatusVersion++
+	d.filterNotice = ""
+	if status == assetStatusActive {
+		d.assetTagFilterCatalog = d.tagFilterCatalog
+		d.assetTagFilterKey = d.tagFilterKey
+		if d.assetTagFilterKey < 0 || d.assetTagFilterKey > len(d.assetTagFilterCatalog.options) {
+			d.assetTagFilterKey = 0
+			d.tagFilterKey = 0
+		}
+	} else {
+		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.ArchivedAssets)
+		d.assetTagFilterKey = 0
+	}
+	d.selectedID = 0
+	d.previewStatus = previewViewState{Kind: previewViewIdle}
+	d.clearPreviewBitmap()
+	d.rebuildAssetOrder()
+	if d.preview != nil {
+		d.deferUIEffect(d.preview.setSelectionForSnapshot(0, false, d.page == assetsPage, d.assetStatusVersion))
+	}
+}
+
+func (d *Desktop) selectAssetActionOnUI() func(int64) {
+	if d.closed || d.loading || d.workspace == nil {
+		return nil
+	}
+	generation, workspace, page := d.generation, d.workspace, d.page
+	status, statusVersion := d.assetStatus, d.assetStatusVersion
+	return func(id int64) {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+			d.page != page || d.assetStatus != status || d.assetStatusVersion != statusVersion || id <= 0 {
+			return
+		}
+		if page == canvasPage {
+			if workspace.Canvas == nil {
+				return
+			}
+			for _, item := range workspace.Canvas.Images {
+				if item.ID == id {
+					d.selectCanvasAssetOnUI(id)
+					return
+				}
+			}
+			return
+		}
+		catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
+		for _, asset := range workspace.assetSnapshot(status) {
+			if asset.ID == id && d.pairingFilter.matches(asset) && d.availabilityFilter.matches(asset) &&
+				catalog.matches(asset, key) {
+				d.selectAssetOnUI(id)
+				return
+			}
+		}
+	}
 }
 
 func (d *Desktop) selectAsset(id int64) {
@@ -19,6 +152,31 @@ func (d *Desktop) selectAsset(id int64) {
 }
 
 func (d *Desktop) selectAssetOnUI(id int64) {
+	d.selectAssetOnUIWithStatus(id, true)
+}
+
+func (d *Desktop) selectCanvasAssetOnUI(id int64) {
+	d.selectAssetOnUIWithStatus(id, false)
+}
+
+func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
+	if switchToActive && id > 0 && d.workspace != nil {
+		inSnapshot := false
+		for _, asset := range d.workspace.assetSnapshot(d.assetStatus) {
+			if asset.ID == id {
+				inSnapshot = true
+				break
+			}
+		}
+		if !inSnapshot {
+			for _, asset := range d.workspace.Assets {
+				if asset.ID == id && d.assetStatus != assetStatusActive {
+					d.setAssetStatusOnUI(assetStatusActive)
+					break
+				}
+			}
+		}
+	}
 	d.filterNotice = ""
 	if d.selectedID == id {
 		return
@@ -31,7 +189,7 @@ func (d *Desktop) selectAssetOnUI(id int64) {
 	d.previewStatus = previewViewState{Kind: kind}
 	d.clearPreviewBitmap()
 	if d.preview != nil {
-		d.deferUIEffect(d.preview.setSelection(id, d.selectedAssetIsVideo(), d.page == assetsPage))
+		d.deferUIEffect(d.preview.setSelectionForSnapshot(id, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
 	}
 }
 
@@ -47,11 +205,11 @@ func (d *Desktop) pairingFilterActionOnUI() func(assetPairingFilter) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
-	generation := d.generation
-	repositoryPath := d.workspace.Repository.Path
+	generation, workspace := d.generation, d.workspace
+	status, statusVersion := d.assetStatus, d.assetStatusVersion
 	return func(filter assetPairingFilter) {
-		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
-			d.workspace.Repository.Path != repositoryPath || !filter.valid() {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+			d.assetStatus != status || d.assetStatusVersion != statusVersion || !filter.valid() {
 			return
 		}
 		if filter != d.pairingFilter {
@@ -61,11 +219,11 @@ func (d *Desktop) pairingFilterActionOnUI() func(assetPairingFilter) {
 		if d.selectedID == 0 {
 			return
 		}
-		for i := range d.workspace.Assets {
-			asset := d.workspace.Assets[i]
+		catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
+		for _, asset := range workspace.assetSnapshot(status) {
 			if asset.ID == d.selectedID {
 				if filter.matches(asset) && d.availabilityFilter.matches(asset) &&
-					d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
+					catalog.matches(asset, key) {
 					return
 				}
 				d.selectAssetOnUI(0)
@@ -88,11 +246,11 @@ func (d *Desktop) availabilityFilterActionOnUI() func(assetAvailabilityFilter) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
-	generation := d.generation
-	repositoryPath := d.workspace.Repository.Path
+	generation, workspace := d.generation, d.workspace
+	status, statusVersion := d.assetStatus, d.assetStatusVersion
 	return func(filter assetAvailabilityFilter) {
-		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
-			d.workspace.Repository.Path != repositoryPath || !filter.valid() {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+			d.assetStatus != status || d.assetStatusVersion != statusVersion || !filter.valid() {
 			return
 		}
 		if filter != d.availabilityFilter {
@@ -102,11 +260,11 @@ func (d *Desktop) availabilityFilterActionOnUI() func(assetAvailabilityFilter) {
 		if d.selectedID == 0 {
 			return
 		}
-		for i := range d.workspace.Assets {
-			asset := d.workspace.Assets[i]
+		catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
+		for _, asset := range workspace.assetSnapshot(status) {
 			if asset.ID == d.selectedID {
 				if d.pairingFilter.matches(asset) && filter.matches(asset) &&
-					d.tagFilterCatalog.matches(asset, d.tagFilterKey) {
+					catalog.matches(asset, key) {
 					return
 				}
 				d.selectAssetOnUI(0)
@@ -129,23 +287,27 @@ func (d *Desktop) tagFilterActionOnUI() func(int) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
-	generation := d.generation
-	repositoryPath := d.workspace.Repository.Path
+	generation, workspace := d.generation, d.workspace
+	status, statusVersion := d.assetStatus, d.assetStatusVersion
 	return func(key int) {
-		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
-			d.workspace.Repository.Path != repositoryPath || key < 0 || key > len(d.tagFilterCatalog.options) || key == d.tagFilterKey {
+		catalog := d.currentAssetTagCatalog()
+		currentKey := d.currentAssetTagKey()
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+			d.assetStatus != status || d.assetStatusVersion != statusVersion || key < 0 || key > len(catalog.options) || key == currentKey {
 			return
 		}
 		d.filterNotice = ""
-		d.tagFilterKey = key
+		d.assetTagFilterKey = key
+		if status == assetStatusActive {
+			d.tagFilterKey = key
+		}
 		if d.selectedID == 0 {
 			return
 		}
-		for i := range d.workspace.Assets {
-			asset := d.workspace.Assets[i]
+		for _, asset := range workspace.assetSnapshot(status) {
 			if asset.ID == d.selectedID {
 				if d.pairingFilter.matches(asset) && d.availabilityFilter.matches(asset) &&
-					d.tagFilterCatalog.matches(asset, key) {
+					catalog.matches(asset, key) {
 					return
 				}
 				d.selectAssetOnUI(0)
@@ -168,17 +330,20 @@ func (d *Desktop) clearAssetFiltersActionOnUI() func() {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
-	generation := d.generation
-	repositoryPath := d.workspace.Repository.Path
+	generation, workspace := d.generation, d.workspace
+	status, statusVersion := d.assetStatus, d.assetStatusVersion
 	return func() {
-		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace == nil ||
-			d.workspace.Repository.Path != repositoryPath {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+			d.assetStatus != status || d.assetStatusVersion != statusVersion {
 			return
 		}
 		d.filterNotice = ""
 		d.pairingFilter = pairingAll
 		d.availabilityFilter = availabilityAllActive
-		d.tagFilterKey = 0
+		d.assetTagFilterKey = 0
+		if status == assetStatusActive {
+			d.tagFilterKey = 0
+		}
 		// Clearing only expands the offered rows. Keep any currently selected
 		// asset and its cached preview; filter selection already clears a hidden
 		// selection when it becomes hidden.
@@ -197,11 +362,11 @@ func (d *Desktop) assetSortActionOnUI() func(assetSortOrder) {
 	if d.closed || d.loading || d.workspace == nil {
 		return nil
 	}
-	generation := d.generation
-	repositoryPath := d.workspace.Repository.Path
+	generation, workspace := d.generation, d.workspace
+	status, statusVersion := d.assetStatus, d.assetStatusVersion
 	return func(order assetSortOrder) {
-		if !d.isCurrent(generation) || d.loading || d.workspace == nil ||
-			d.workspace.Repository.Path != repositoryPath || !order.valid() || order == d.assetSort {
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+			d.assetStatus != status || d.assetStatusVersion != statusVersion || !order.valid() || order == d.assetSort {
 			return
 		}
 		d.assetSort = order
@@ -213,11 +378,15 @@ func (d *Desktop) rebuildAssetOrder() {
 	if d.workspace == nil {
 		d.assetOrder = nil
 		d.undatedAssetCount = false
+		d.assetOrderStatus = d.assetStatus
 		return
 	}
+	assets := d.workspace.assetSnapshot(d.assetStatus)
 	if d.assetSort >= assetsNameAscending {
-		d.assetOrder, d.undatedAssetCount = indexAssetsByName(d.workspace.Assets, d.assetSort)
+		d.assetOrder, d.undatedAssetCount = indexAssetsByName(assets, d.assetSort)
+		d.assetOrderStatus = d.assetStatus
 		return
 	}
-	d.assetOrder, d.undatedAssetCount = indexAssetsByCreatedAt(d.workspace.Assets, d.assetSort)
+	d.assetOrder, d.undatedAssetCount = indexAssetsByCreatedAt(assets, d.assetSort)
+	d.assetOrderStatus = d.assetStatus
 }

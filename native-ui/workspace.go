@@ -44,10 +44,14 @@ const (
 )
 
 func (filter assetAvailabilityFilter) label() string {
+	return filter.labelFor(assetStatusActive)
+}
+
+func (filter assetAvailabilityFilter) labelFor(status assetStatusMode) string {
 	if filter == availabilityMissingActive {
-		return "Missing active assets"
+		return "Missing " + status.noun()
 	}
-	return "All active assets"
+	return "All " + status.noun()
 }
 
 func (filter assetAvailabilityFilter) valid() bool { return filter <= availabilityMissingActive }
@@ -57,10 +61,14 @@ func (filter assetAvailabilityFilter) matches(asset service.LibraryRow) bool {
 }
 
 func parseAssetAvailabilityFilter(label string) (assetAvailabilityFilter, bool) {
+	return parseAssetAvailabilityFilterForStatus(label, assetStatusActive)
+}
+
+func parseAssetAvailabilityFilterForStatus(label string, status assetStatusMode) (assetAvailabilityFilter, bool) {
 	switch label {
-	case "All active assets":
+	case "All " + status.noun():
 		return availabilityAllActive, true
-	case "Missing active assets":
+	case "Missing " + status.noun():
 		return availabilityMissingActive, true
 	default:
 		return availabilityAllActive, false
@@ -122,7 +130,11 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			}, WorkspaceToolbarActions{
 				SelectRepository: actions.SelectRepository, OpenRecentRepositories: actions.OpenRecentRepositories,
 			}, theme)
-			ui.Textf(c, "%d assets", len(data.Assets)).FontSize(12).TextColor(theme.TextMuted)
+			assetCount := len(data.Assets)
+			if page == assetsPage {
+				assetCount = len(data.assetSnapshot(actions.AssetStatus))
+			}
+			ui.Textf(c, "%d assets", assetCount).FontSize(12).TextColor(theme.TextMuted)
 		})
 		ui.Row(c).FillWidth().Padding(8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "Assets").Clicked() && actions.SetPage != nil {
@@ -162,6 +174,8 @@ type workspaceActions struct {
 	CommandPaletteFocus    *ui.Handle
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
+	AssetStatus            assetStatusMode
+	SetAssetStatus         func(assetStatusMode)
 	PairingFilter          assetPairingFilter
 	SetPairingFilter       func(assetPairingFilter)
 	AvailabilityFilter     assetAvailabilityFilter
@@ -178,6 +192,7 @@ type workspaceActions struct {
 	OpenPromptLibrary      func()
 	AssetSort              assetSortOrder
 	AssetOrder             []int
+	AssetOrderStatus       assetStatusMode
 	AssetDetailsScroll     *ui.ScrollState
 	CanvasRelScroll        *ui.ScrollState
 	UndatedAssetCount      bool
@@ -187,11 +202,12 @@ type workspaceActions struct {
 }
 
 func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
+	assets := data.assetSnapshot(actions.AssetStatus)
 	var selected *service.LibraryRow
 	visibleCount := 0
-	for i := range data.Assets {
-		if actions.PairingFilter.matches(data.Assets[i]) && actions.AvailabilityFilter.matches(data.Assets[i]) &&
-			actions.TagFilterCatalog.matches(data.Assets[i], actions.TagFilterKey) {
+	for i := range assets {
+		if actions.PairingFilter.matches(assets[i]) && actions.AvailabilityFilter.matches(assets[i]) &&
+			actions.TagFilterCatalog.matches(assets[i], actions.TagFilterKey) {
 			visibleCount++
 		}
 	}
@@ -199,6 +215,16 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).
 			Role(ui.RoleRegion).Label("Asset list").Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
+				if actions.SetAssetStatus != nil {
+					value := actions.AssetStatus.label()
+					control := ui.Select(c, &value, []string{"Active", "Archived"}).
+						Label("Asset status").HasPopup(ui.PopupListBox)
+					if control.Changed() {
+						if status, ok := parseAssetStatusMode(value); ok {
+							actions.SetAssetStatus(status)
+						}
+					}
+				}
 				if actions.SetPairingFilter != nil {
 					value := actions.PairingFilter.label()
 					control := ui.Select(c, &value, []string{"All", "Paired", "Unpaired"}).
@@ -210,11 +236,14 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 				}
 				if actions.SetAvailabilityFilter != nil {
-					value := actions.AvailabilityFilter.label()
-					control := ui.Select(c, &value, []string{"All active assets", "Missing active assets"}).
+					value := actions.AvailabilityFilter.labelFor(actions.AssetStatus)
+					control := ui.Select(c, &value, []string{
+						availabilityAllActive.labelFor(actions.AssetStatus),
+						availabilityMissingActive.labelFor(actions.AssetStatus),
+					}).
 						Label("Source availability").HasPopup(ui.PopupListBox)
 					if control.Changed() {
-						if filter, ok := parseAssetAvailabilityFilter(value); ok {
+						if filter, ok := parseAssetAvailabilityFilterForStatus(value, actions.AssetStatus); ok {
 							actions.SetAvailabilityFilter(filter)
 						}
 					}
@@ -237,7 +266,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						actions.ClearAssetFilters()
 					}
 				}
-				ui.Text(c, actions.TagFilterCatalog.notice()).FontSize(11).TextColor(theme.TextMuted)
+				ui.Text(c, actions.TagFilterCatalog.noticeForSnapshot(actions.AssetStatus)).FontSize(11).TextColor(theme.TextMuted)
 				if actions.SetAssetSort != nil {
 					value := actions.AssetSort.label()
 					control := ui.Select(c, &value, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
@@ -252,39 +281,51 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					ui.Text(c, "Some timestamps are not canonical UTC values; those assets remain after dated assets in loaded order.").
 						FontSize(11).TextColor(theme.TextMuted)
 				}
-				ui.Textf(c, "%d shown of %d active", visibleCount, len(data.Assets)).
+				ui.Textf(c, "%d shown of %d %s", visibleCount, len(assets), actions.AssetStatus.labelLower()).
 					FontSize(11).TextColor(theme.TextMuted)
-				if visibleCount == 0 && len(data.Assets) == 0 {
-					ui.Text(c, "No image assets in this repository.").Padding(12).TextColor(theme.TextMuted)
+				if visibleCount == 0 && len(assets) == 0 {
+					if actions.AssetStatus == assetStatusArchived {
+						ui.Text(c, "No archived assets in this repository.").Padding(12).TextColor(theme.TextMuted)
+					} else {
+						ui.Text(c, "No image assets in this repository.").Padding(12).TextColor(theme.TextMuted)
+					}
 				} else if visibleCount == 0 {
-					message := "No active assets match these filters."
+					message := "No " + actions.AssetStatus.noun() + " match these filters."
 					if actions.AvailabilityFilter == availabilityMissingActive &&
 						actions.TagFilterKey == 0 && actions.PairingFilter == pairingAll {
-						message = "No missing active assets in this repository."
+						message = "No missing " + actions.AssetStatus.noun() + " in this repository."
 					} else if actions.AvailabilityFilter == availabilityAllActive &&
 						actions.TagFilterKey != 0 && actions.PairingFilter == pairingAll {
-						message = "No active assets carry this tag."
+						message = "No " + actions.AssetStatus.noun() + " carry this tag."
 					} else if actions.AvailabilityFilter == availabilityAllActive &&
 						actions.TagFilterKey == 0 && actions.PairingFilter == pairingPaired {
-						message = "No paired assets in this repository."
+						if actions.AssetStatus == assetStatusArchived {
+							message = "No paired archived assets in this repository."
+						} else {
+							message = "No paired assets in this repository."
+						}
 					} else if actions.AvailabilityFilter == availabilityAllActive &&
 						actions.TagFilterKey == 0 && actions.PairingFilter == pairingUnpaired {
-						message = "No unpaired assets in this repository."
+						if actions.AssetStatus == assetStatusArchived {
+							message = "No unpaired archived assets in this repository."
+						} else {
+							message = "No unpaired assets in this repository."
+						}
 					}
 					ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
 				}
-				for position := 0; position < len(data.Assets); position++ {
+				for position := 0; position < len(assets); position++ {
 					i := position
-					if len(actions.AssetOrder) == len(data.Assets) {
+					if len(actions.AssetOrder) == len(assets) && actions.AssetOrderStatus == actions.AssetStatus {
 						i = actions.AssetOrder[position]
 					}
-					asset := data.Assets[i]
+					asset := assets[i]
 					if !actions.PairingFilter.matches(asset) || !actions.AvailabilityFilter.matches(asset) ||
 						!actions.TagFilterCatalog.matches(asset, actions.TagFilterKey) {
 						continue
 					}
 					if asset.ID == selectedID {
-						selected = &data.Assets[i]
+						selected = &assets[i]
 					}
 					label := assetListItemLabel(asset.ID, asset.FileName)
 					row := ui.ButtonBase(c).FillWidth().MinWidth(0).Padding(10).Label(label).Children(func() {

@@ -271,12 +271,17 @@ func (catalog assetTagFilterCatalog) matches(asset service.LibraryRow, key int) 
 }
 
 func (catalog assetTagFilterCatalog) notice() string {
+	return catalog.noticeForSnapshot(assetStatusActive)
+}
+
+func (catalog assetTagFilterCatalog) noticeForSnapshot(status assetStatusMode) string {
+	snapshot := "loaded " + status.noun()
 	if catalog.unavailable {
-		return "Tag filtering is unavailable for this loaded active-asset snapshot because its safety budget was exceeded. No tag options or tag totals are shown."
+		return "Tag filtering is unavailable for this loaded " + status.labelLower() + "-asset snapshot because its safety budget was exceeded. No tag options or tag totals are shown."
 	}
 	if catalog.omittedUnique == 0 {
-		return fmt.Sprintf("Tag options come from loaded active assets: %d unique names (%d name bytes). Long labels are shortened for display; matches use the full exact name.", catalog.totalUnique, catalog.totalBytes)
+		return fmt.Sprintf("Tag options come from %s: %d unique names (%d name bytes). Long labels are shortened for display; matches use the full exact name.", snapshot, catalog.totalUnique, catalog.totalBytes)
 	}
-	return fmt.Sprintf("Tag options come from loaded active assets: showing %d of %d unique names; %d omitted (%d omitted name bytes, %d total name bytes). Omitted tags cannot be filtered. Long labels are shortened for display; matches use the full exact name.",
-		len(catalog.options), catalog.totalUnique, catalog.omittedUnique, catalog.omittedBytes, catalog.totalBytes)
+	return fmt.Sprintf("Tag options come from %s: showing %d of %d unique names; %d omitted (%d omitted name bytes, %d total name bytes). Omitted tags cannot be filtered. Long labels are shortened for display; matches use the full exact name.",
+		snapshot, len(catalog.options), catalog.totalUnique, catalog.omittedUnique, catalog.omittedBytes, catalog.totalBytes)
 }

@@ -16,7 +16,7 @@ func (d *Desktop) selectedAssetIsVideo() bool {
 	if d.workspace == nil || d.selectedID <= 0 {
 		return false
 	}
-	for _, asset := range d.workspace.Assets {
+	for _, asset := range d.workspace.assetSnapshot(d.assetStatus) {
 		if asset.ID == d.selectedID {
 			return store.IsVideoFile(asset.FilePath)
 		}
@@ -59,7 +59,9 @@ func (d *Desktop) applyPreviewOnUI(identity previewIdentity, result service.Prev
 	if d.preview != nil {
 		d.preview.mu.Unlock()
 	}
-	if !current || d.workspace == nil || d.workspace.Repository.Path != identity.repository || d.page != assetsPage || d.selectedID != identity.imageID || identity.isVideo != isVideo || identity.tier != previewTierForMedia(isVideo) {
+	if !current || d.workspace == nil || d.workspace.Repository.Path != identity.repository ||
+		d.assetStatusVersion != identity.assetStatusVersion || d.page != assetsPage ||
+		d.selectedID != identity.imageID || identity.isVideo != isVideo || identity.tier != previewTierForMedia(isVideo) {
 		return
 	}
 	d.ensurePreviewBitmap()

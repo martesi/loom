@@ -10,12 +10,13 @@ import (
 )
 
 type WorkspaceData struct {
-	Repository    repoapp.Repository
-	Assets        []service.LibraryRow
-	Canvas        *service.CanvasData
-	Viewport      service.Viewport
-	ViewportSaved bool
-	relations     relationshipIndex
+	Repository     repoapp.Repository
+	Assets         []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
+	ArchivedAssets []service.LibraryRow
+	Canvas         *service.CanvasData
+	Viewport       service.Viewport
+	ViewportSaved  bool
+	relations      relationshipIndex
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
@@ -26,10 +27,20 @@ func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 	return LoadWorkspaceContext(context.Background(), repository)
 }
 
-// LoadWorkspaceContext loads canvas, Assets, and viewport state in the same
-// order as LoadWorkspace while stopping between non-context service stages.
+// LoadWorkspaceContext loads canvas, active and archived Assets, and viewport
+// state while stopping between non-context service stages.
 func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
 	return loadWorkspaceContext(ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport)
+}
+
+func (data *WorkspaceData) assetSnapshot(status assetStatusMode) []service.LibraryRow {
+	if data == nil {
+		return nil
+	}
+	if status == assetStatusArchived {
+		return data.ArchivedAssets
+	}
+	return data.Assets
 }
 
 type workspaceAssetLister func(context.Context, string, service.LibraryQuery) ([]service.LibraryRow, error)
@@ -60,6 +71,13 @@ func loadWorkspaceContext(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	archivedAssets, err := listAssets(ctx, repository.Path, service.LibraryQuery{Status: "archived"})
+	if err != nil {
+		return nil, fmt.Errorf("load archived assets: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	viewport, err := getViewport(repository.Path)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas camera: %w", err)
@@ -71,7 +89,10 @@ func loadWorkspaceContext(
 	if !viewportSaved {
 		viewport = &service.Viewport{Zoom: 1}
 	}
-	data := &WorkspaceData{Repository: repository, Assets: assets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved}
+	data := &WorkspaceData{
+		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
+		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
+	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {
 		return nil, err

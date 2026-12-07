@@ -278,6 +278,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		if repositoryChanged {
 			d.filterNotice = ""
 			d.selectedID = 0
+			d.assetStatus = assetStatusActive
+			d.assetTagFilterKey = 0
 			d.pairingFilter = pairingAll
 			d.availabilityFilter = availabilityAllActive
 			d.page = assetsPage
@@ -285,6 +287,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
 		}
+		d.assetStatusVersion++
 		d.workspace = workspace
 		d.cameraStatus = cameraFailure
 		if cameraFailure == "" {
@@ -297,10 +300,16 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.cameraCommandPath = ""
 		d.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
 		d.tagFilterKey = 0
+		d.assetTagFilterKey = 0
+		if d.assetStatus == assetStatusArchived {
+			d.assetTagFilterCatalog = buildAssetTagFilterCatalog(workspace.ArchivedAssets)
+		} else {
+			d.assetTagFilterCatalog = d.tagFilterCatalog
+		}
 		d.rebuildAssetOrder()
 		if d.preview != nil {
 			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
-			d.deferUIEffect(d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage))
+			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
 			if d.selectedID > 0 && d.page == assetsPage {
 				d.previewStatus = previewViewState{Kind: previewViewLoading}
 			}
@@ -331,6 +340,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 
 func (d *Desktop) clearWorkspaceForRecent() {
 	d.filterNotice = ""
+	d.assetStatus = assetStatusActive
+	d.assetStatusVersion++
 	d.assetSort = assetsNewestFirst
 	if d.preview != nil {
 		d.deferUIEffect(d.preview.setRepository(""))
@@ -346,7 +357,9 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	d.pairingFilter = pairingAll
 	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0
+	d.assetTagFilterKey = 0
 	d.tagFilterCatalog = assetTagFilterCatalog{}
+	d.assetTagFilterCatalog = assetTagFilterCatalog{}
 	d.page = assetsPage
 	d.errorText = ""
 }
@@ -369,7 +382,7 @@ func (d *Desktop) restoreWorkspacePreview() {
 		return
 	}
 	d.deferUIEffect(d.preview.setRepository(d.workspace.Repository.Path))
-	d.deferUIEffect(d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage))
+	d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
 }
 
 func (d *Desktop) beginOperation() (context.Context, uint64) {

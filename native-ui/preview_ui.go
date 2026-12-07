@@ -38,13 +38,14 @@ type previewPane struct {
 }
 
 type previewIdentity struct {
-	repository string
-	repoGen    uint64
-	imageID    int64
-	isVideo    bool
-	tier       int
-	requestID  uint64
-	version    uint64
+	repository         string
+	repoGen            uint64
+	assetStatusVersion uint64
+	imageID            int64
+	isVideo            bool
+	tier               int
+	requestID          uint64
+	version            uint64
 }
 
 type desktopPreviewSession interface {
@@ -56,27 +57,28 @@ type desktopPreviewSession interface {
 type desktopPreview struct {
 	desktop *Desktop
 
-	mu            sync.Mutex
-	repository    string
-	repoGen       uint64
-	selectedID    int64
-	isVideo       bool
-	visible       bool
-	requestID     uint64
-	version       uint64
-	completedID   uint64
-	session       desktopPreviewSession
-	activeCancel  context.CancelFunc
-	closed        bool
-	retired       []desktopPreviewSession
-	diagnostics   previewDiagnostics
-	wake          chan struct{}
-	stop          chan struct{}
-	done          chan struct{}
-	platformState func() (previewViewKind, bool)
-	openSession   func(string) (desktopPreviewSession, error)
-	closeSession  func(desktopPreviewSession) error
-	lookup        func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
+	mu                 sync.Mutex
+	repository         string
+	repoGen            uint64
+	assetStatusVersion uint64
+	selectedID         int64
+	isVideo            bool
+	visible            bool
+	requestID          uint64
+	version            uint64
+	completedID        uint64
+	session            desktopPreviewSession
+	activeCancel       context.CancelFunc
+	closed             bool
+	retired            []desktopPreviewSession
+	diagnostics        previewDiagnostics
+	wake               chan struct{}
+	stop               chan struct{}
+	done               chan struct{}
+	platformState      func() (previewViewKind, bool)
+	openSession        func(string) (desktopPreviewSession, error)
+	closeSession       func(desktopPreviewSession) error
+	lookup             func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
 	// afterLookup observes the identity decision; nil in the application.
 	afterLookup func(previewIdentity, bool)
 }
@@ -139,17 +141,25 @@ func (p *desktopPreview) setRepository(path string) func() {
 
 func (p *desktopPreview) setSelection(id int64, isVideo, visible bool) func() {
 	p.mu.Lock()
+	statusVersion := p.assetStatusVersion
+	p.mu.Unlock()
+	return p.setSelectionForSnapshot(id, isVideo, visible, statusVersion)
+}
+
+func (p *desktopPreview) setSelectionForSnapshot(id int64, isVideo, visible bool, statusVersion uint64) func() {
+	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
 		return nil
 	}
-	if p.selectedID == id && p.isVideo == isVideo && p.visible == visible {
+	if p.selectedID == id && p.isVideo == isVideo && p.visible == visible && p.assetStatusVersion == statusVersion {
 		p.mu.Unlock()
 		return nil
 	}
 	p.selectedID = id
 	p.isVideo = isVideo
 	p.visible = visible
+	p.assetStatusVersion = statusVersion
 	p.requestID++
 	p.version++
 	p.completedID = 0
@@ -239,7 +249,11 @@ func (p *desktopPreview) signal() {
 func (p *desktopPreview) current() (previewIdentity, desktopPreviewSession, bool, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	identity := previewIdentity{repository: p.repository, repoGen: p.repoGen, imageID: p.selectedID, isVideo: p.isVideo, tier: previewTierForMedia(p.isVideo), requestID: p.requestID, version: p.version}
+	identity := previewIdentity{
+		repository: p.repository, repoGen: p.repoGen, assetStatusVersion: p.assetStatusVersion,
+		imageID: p.selectedID, isVideo: p.isVideo, tier: previewTierForMedia(p.isVideo),
+		requestID: p.requestID, version: p.version,
+	}
 	return identity, p.session, p.visible && p.repository != "" && p.selectedID > 0 && p.requestID != p.completedID, p.closed
 }
 
@@ -252,7 +266,10 @@ func (p *desktopPreview) matches(identity previewIdentity) bool {
 // matchesLocked is called with p.mu held. The Desktop UI boundary fences this
 // identity check against navigation results and Close.
 func (p *desktopPreview) matchesLocked(identity previewIdentity) bool {
-	return !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen && p.selectedID == identity.imageID && p.isVideo == identity.isVideo && p.visible && identity.tier == previewTierForMedia(identity.isVideo) && p.requestID == identity.requestID && p.version == identity.version
+	return !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen &&
+		p.assetStatusVersion == identity.assetStatusVersion && p.selectedID == identity.imageID &&
+		p.isVideo == identity.isVideo && p.visible && identity.tier == previewTierForMedia(identity.isVideo) &&
+		p.requestID == identity.requestID && p.version == identity.version
 }
 
 func (p *desktopPreview) run() {
@@ -308,7 +325,10 @@ func (p *desktopPreview) run() {
 		cancel()
 		p.mu.Lock()
 		p.activeCancel = nil
-		current := !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen && p.selectedID == identity.imageID && p.isVideo == identity.isVideo && p.visible && p.requestID == identity.requestID && p.version == identity.version
+		current := !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen &&
+			p.assetStatusVersion == identity.assetStatusVersion && p.selectedID == identity.imageID &&
+			p.isVideo == identity.isVideo && p.visible && p.requestID == identity.requestID &&
+			p.version == identity.version
 		if current {
 			p.completedID = identity.requestID
 		}

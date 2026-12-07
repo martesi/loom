@@ -29,53 +29,58 @@ type Desktop struct {
 	dispatcher   uiDispatcher
 	owner        *repositoryCommandOwner
 	// workspaceLoader overrides the normal context-aware loader in focused tests.
-	workspaceLoader    func(context.Context, repoapp.Repository) (*WorkspaceData, error)
-	promptLibraryList  func(string) ([]service.PromptInfo, error)
-	promptLibrary      promptLibraryState
-	recent             []repoapp.Repository
-	recentWarning      string
-	workspace          *WorkspaceData
-	page               workspacePage
-	pairingFilter      assetPairingFilter
-	availabilityFilter assetAvailabilityFilter
-	tagFilterKey       int
-	tagFilterCatalog   assetTagFilterCatalog
-	selectedID         int64
-	assetSort          assetSortOrder
-	assetOrder         []int
-	assetDetailsScroll ui.ScrollState
-	canvasRelScroll    ui.ScrollState
-	undatedAssetCount  bool
-	errorText          string
-	filterNotice       string
-	loading            bool
-	closed             bool
-	palette            CommandPaletteState
-	pageFocus          ui.Handle
-	commandButtonFocus ui.Handle
-	paletteFromHeader  bool
-	focusLanding       bool
-	generation         uint64
-	cancel             context.CancelFunc
-	activeID           uint64
-	cameraCommandID    uint64
-	cameraCommandPath  string
-	cameraStatus       string
-	shutdownDone       <-chan struct{}
-	shutdownReady      chan struct{}
-	noOwnerWork        sync.WaitGroup
-	noOwnerWorkDone    <-chan struct{}
-	preview            *desktopPreview
-	previewBitmap      *ui.Bitmap
-	previewPixels      *image.RGBA
-	previewStatus      previewViewState
-	stateMu            sync.Mutex
-	uiMu               sync.Mutex
-	uiEffects          []func()
-	operationMu        sync.Mutex
-	noticeMu           sync.Mutex
-	noticeQueued       bool
-	pendingNotice      func()
+	workspaceLoader       func(context.Context, repoapp.Repository) (*WorkspaceData, error)
+	promptLibraryList     func(string) ([]service.PromptInfo, error)
+	promptLibrary         promptLibraryState
+	recent                []repoapp.Repository
+	recentWarning         string
+	workspace             *WorkspaceData
+	page                  workspacePage
+	assetStatus           assetStatusMode
+	assetStatusVersion    uint64
+	pairingFilter         assetPairingFilter
+	availabilityFilter    assetAvailabilityFilter
+	tagFilterKey          int
+	tagFilterCatalog      assetTagFilterCatalog
+	assetTagFilterKey     int
+	assetTagFilterCatalog assetTagFilterCatalog
+	selectedID            int64
+	assetSort             assetSortOrder
+	assetOrder            []int
+	assetOrderStatus      assetStatusMode
+	assetDetailsScroll    ui.ScrollState
+	canvasRelScroll       ui.ScrollState
+	undatedAssetCount     bool
+	errorText             string
+	filterNotice          string
+	loading               bool
+	closed                bool
+	palette               CommandPaletteState
+	pageFocus             ui.Handle
+	commandButtonFocus    ui.Handle
+	paletteFromHeader     bool
+	focusLanding          bool
+	generation            uint64
+	cancel                context.CancelFunc
+	activeID              uint64
+	cameraCommandID       uint64
+	cameraCommandPath     string
+	cameraStatus          string
+	shutdownDone          <-chan struct{}
+	shutdownReady         chan struct{}
+	noOwnerWork           sync.WaitGroup
+	noOwnerWorkDone       <-chan struct{}
+	preview               *desktopPreview
+	previewBitmap         *ui.Bitmap
+	previewPixels         *image.RGBA
+	previewStatus         previewViewState
+	stateMu               sync.Mutex
+	uiMu                  sync.Mutex
+	uiEffects             []func()
+	operationMu           sync.Mutex
+	noticeMu              sync.Mutex
+	noticeQueued          bool
+	pendingNotice         func()
 }
 
 type navigationKind uint8
@@ -104,8 +109,9 @@ type desktopNavigationPayload struct {
 
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	desktop := &Desktop{
-		repositories:     repoapp.New(picker),
-		tagFilterCatalog: buildAssetTagFilterCatalog(nil),
+		repositories:          repoapp.New(picker),
+		tagFilterCatalog:      buildAssetTagFilterCatalog(nil),
+		assetTagFilterCatalog: buildAssetTagFilterCatalog(nil),
 	}
 	recent, err := desktop.repositories.ListRecent()
 	desktop.recent = recent
@@ -184,20 +190,26 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	setPairingFilter := d.pairingFilterActionOnUI()
 	setAvailabilityFilter := d.availabilityFilterActionOnUI()
 	setTagFilter := d.tagFilterActionOnUI()
+	setAssetStatus := d.assetStatusActionOnUI()
+	selectAsset := d.selectAssetActionOnUI()
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
+	assetTagCatalog := d.currentAssetTagCatalog()
+	assetTagKey := d.currentAssetTagKey()
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecentOnUI,
 			OpenCommandPalette:     openCommandPalette,
 			CommandPaletteFocus:    &d.commandButtonFocus,
 			SetPage:                d.changePageOnUI,
-			SelectAsset:            d.selectAssetOnUI,
+			SelectAsset:            selectAsset,
+			AssetStatus:            d.assetStatus,
+			SetAssetStatus:         setAssetStatus,
 			PairingFilter:          d.pairingFilter,
 			SetPairingFilter:       setPairingFilter,
 			AvailabilityFilter:     d.availabilityFilter,
 			SetAvailabilityFilter:  setAvailabilityFilter,
-			TagFilterKey:           d.tagFilterKey,
-			TagFilterCatalog:       d.tagFilterCatalog,
+			TagFilterKey:           assetTagKey,
+			TagFilterCatalog:       assetTagCatalog,
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
 			ChangeCamera:           d.changeCameraOnUI,
@@ -208,6 +220,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			OpenPromptLibrary:      openPromptLibrary,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
+			AssetOrderStatus:       d.assetOrderStatus,
 			AssetDetailsScroll:     &d.assetDetailsScroll,
 			CanvasRelScroll:        &d.canvasRelScroll,
 			UndatedAssetCount:      d.undatedAssetCount,
@@ -301,6 +314,9 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 				d.workspace.Repository.Path != assetRepositoryID {
 				return
 			}
+			if d.assetStatus != assetStatusActive {
+				d.setAssetStatusOnUI(assetStatusActive)
+			}
 			d.changePageOnUI(assetsPage)
 			d.selectAssetOnUI(id)
 			d.pageFocus.Focus(c)
@@ -364,7 +380,7 @@ func (d *Desktop) changePageOnUI(page workspacePage) {
 		}
 	}
 	if d.preview != nil {
-		d.deferUIEffect(d.preview.setSelection(d.selectedID, d.selectedAssetIsVideo(), page == assetsPage))
+		d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), page == assetsPage, d.assetStatusVersion))
 	}
 }
 

@@ -35,12 +35,17 @@ func (d *Desktop) closeOnUI() {
 	d.stateMu.Unlock()
 	d.dismissPromptLibraryOnUI()
 	d.filterNotice = ""
+	d.assetStatus = assetStatusActive
+	d.assetStatusVersion++
+	d.assetTagFilterKey = 0
+	d.assetTagFilterCatalog = assetTagFilterCatalog{}
 	d.pairingFilter = pairingAll
 	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0
 	d.tagFilterCatalog = assetTagFilterCatalog{}
 	d.assetSort = assetsNewestFirst
 	d.assetOrder = nil
+	d.assetOrderStatus = assetStatusActive
 	d.undatedAssetCount = false
 	d.resetCommandPalette()
 	var previewEffect func()
