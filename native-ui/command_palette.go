@@ -226,17 +226,17 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				state.restoreFocus = false
 			}
 			if snapshot.activeAssetsOnly {
-				// HandleInput takes the keys before ComboboxBase applies its
+				// Observe keys before ComboboxBase consumes them for its own
 				// separate -1-based highlight movement.
-				combobox.Input.HandleInput(func(event ui.InputEvent) bool {
+				combobox.Input.ObserveInput(func(event ui.InputEvent) {
 					if event.Kind != ui.InputKeyDown || event.Mods != 0 {
-						return false
+						return
 					}
 					if event.Key != ui.KeyDown && event.Key != ui.KeyUp && event.Key != ui.KeyEnter {
-						return false
+						return
 					}
-					if !paletteOwnerCurrent(data, actions) {
-						return true
+					if inputComposing || !paletteOwnerCurrent(data, actions) {
+						return
 					}
 					switch event.Key {
 					case ui.KeyDown:
@@ -246,7 +246,6 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 					case ui.KeyEnter:
 						state.assetNavigation.pendingEnter = true
 					}
-					return true
 				})
 			}
 			inputFocused := combobox.Input.Focused()
