@@ -85,7 +85,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 			desktop.selectedID, tieA.ID, desktop.previewStatus, desktop.previewBitmap != nil, desktop.previewPixels != nil)
 	}
 	if runtime.GOOS == "linux" {
-		if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image()) {
+		if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
 			t.Fatal("seeded cached preview did not produce the expected visible bitmap")
 		}
 	} else if desktop.previewStatus.Text != "Cached previews are unavailable on this platform." {
@@ -93,7 +93,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	}
 	previewBitmapBefore := desktop.previewBitmap
 	previewPixelsBefore := bytes.Clone(desktop.previewPixels.Pix)
-	previewRegionBefore := snapshotTagFilterPreviewRegion(t, tester)
+	previewRegionBefore := snapshotTagFilterPreviewRegion(t, tester, desktop.previewPixels)
 
 	control, ok := tester.Access("Asset tags")
 	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox ||
@@ -133,7 +133,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	tester.Frame()
 	control, triggerFound = tester.Access("Asset tags")
 	_, popupStillFound := tester.AccessByRole(ui.RoleListBox, "")
-	previewRegionAfter := snapshotTagFilterPreviewRegion(t, tester)
+	previewRegionAfter := snapshotTagFilterPreviewRegion(t, tester, desktop.previewPixels)
 	repositoryAfter := ""
 	if desktop.workspace != nil {
 		repositoryAfter = desktop.workspace.Repository.Path
@@ -153,20 +153,20 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 			previewRequestID(desktop.preview), desktop.previewStatus, desktop.previewBitmap == previewBitmapBefore,
 			previewPixelsSame, bytes.Equal(previewRegionAfter, previewRegionBefore))
 	}
-	if runtime.GOOS == "linux" && !hasExpectedPreviewPixels(tester.Image()) {
+	if runtime.GOOS == "linux" && !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
 		t.Fatal("outside popup dismissal changed the visible cached-preview colors")
 	}
 }
 
-// The fixed screenshot rectangle contains the existing preview fixture's red
-// and green interior samples, as checked by hasExpectedPreviewPixels.
-func snapshotTagFilterPreviewRegion(t *testing.T, tester *ui.Tester) []byte {
+// Capture the fixture's rendered bounds and a one-pixel margin around its edges.
+func snapshotTagFilterPreviewRegion(t *testing.T, tester *ui.Tester, bitmap *image.RGBA) []byte {
 	t.Helper()
-	region := image.Rect(618, 230, 749, 280)
 	screenshot := tester.Image()
-	if !region.In(screenshot.Bounds()) {
-		t.Fatalf("fixed preview evidence region %v is outside screenshot bounds %v", region, screenshot.Bounds())
+	geometry, ok := locatePreviewScreenshotGeometry(screenshot, bitmap)
+	if !ok {
+		t.Fatal("could not locate the rendered preview region for the popup-preservation snapshot")
 	}
+	region := geometry.content.Inset(-1).Intersect(screenshot.Bounds())
 	crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
 	draw.Draw(crop, crop.Bounds(), screenshot, region.Min, draw.Src)
 	return bytes.Clone(crop.Pix)

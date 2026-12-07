@@ -28,7 +28,7 @@ func TestNativeArchivedAssetShowsCachedPreviewInAssetsPane(t *testing.T) {
 	if desktop.selectedID != asset.ID || identity.imageID != asset.ID || identity.assetStatusVersion != desktop.assetStatusVersion || requested {
 		t.Fatalf("Archived preview selection = id:%d identity:%+v requested:%t", desktop.selectedID, identity, requested)
 	}
-	if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image()) {
+	if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
 		writeScreenshot(t, "archived-assets-cached-preview-missing-pixels", tester.Image())
 		t.Fatal("Archived Assets pane did not render the real cached WebP preview")
 	}
