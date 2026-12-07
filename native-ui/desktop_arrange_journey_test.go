@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -23,7 +24,8 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 		wantWidth    float64
 		wantSpacing  float64
 	}{
-		{name: "P1 refinement", golden: "refinement-b.json", wantSpacing: 120},
+		{name: "P1 refinement a-h", golden: "refinement-a.json", wantSpacing: 120},
+		{name: "P1 refinement a-b-c-d-x", golden: "refinement-b.json", wantSpacing: 120},
 		{name: "Montana varied boxes", golden: "refinement-montana.json", layoutWidth: "2400", groupSpacing: "240", wantWidth: 2400, wantSpacing: 240},
 	}
 	for _, testCase := range testCases {
@@ -32,9 +34,24 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			fixture := seedNativeArrangeFixture(t, "Native Arrange "+testCase.name, input,
 				nativeArrangeFixtureOptions{
 					layoutWidth: testCase.layoutWidth, groupSpacing: testCase.groupSpacing,
-					unplacedIDs: map[string]bool{"x": true},
 				})
+			if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: 0.65}); err != nil {
+				t.Fatal(err)
+			}
 			desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+			initialCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
+			calculate := arrangeInput
+			calculationCalls := 0
+			desktop.arrangeCalculate = func(snapshot *service.LayoutSnapshot, width, spacing float64) (
+				chronolayout.Input,
+				[]service.GeometryUpdate,
+				[]service.GeometryUpdate,
+				[]service.GeometryUpdate,
+				error,
+			) {
+				calculationCalls++
+				return calculate(snapshot, width, spacing)
+			}
 			if fixture.input.Previous != nil {
 				t.Fatal("whole-canvas Arrange did not use a fresh layout")
 			}
@@ -52,6 +69,9 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			firstOutcome, ok := desktop.owner.Outcome(firstID)
 			if !ok || firstOutcome.Status != commandSucceeded || firstOutcome.Err != nil {
 				t.Fatalf("Arrange outcome = %#v, found=%v", firstOutcome, ok)
+			}
+			if calculationCalls != 1 {
+				t.Fatalf("first Arrange calculations = %d, want one fresh calculation", calculationCalls)
 			}
 			if result := firstOutcome.Arrange; result == nil || result.Canvas == nil {
 				t.Fatalf("Arrange did not refresh the real canvas: %#v", firstOutcome.Arrange)
@@ -74,28 +94,44 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			}
 			assertNativeArrangePositions(t, fixture, fixture.input, firstOutcome.Arrange.LayoutWidth, firstOutcome.Arrange.GroupSpacing, firstOutcome.Arrange.Canvas)
 			assertNativeRenderedCurves(t, desktop, tester, fixture)
+			firstCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
+			assertNativeArrangeMovedLiveCards(t, initialCardBounds, firstCardBounds)
+			firstCurves := desktop.canvasDrawnCurveSnapshot()
 			if runtime.GOOS == "linux" {
 				writeScreenshot(t, "native-arrange-"+fixtureScreenshotName(testCase.golden), tester.Image())
 			}
 
 			firstSnapshot := nativeGeometrySnapshot(t, fixture.path)
-			firstHistory := countNativeArrangeHistory(t, fixture.path)
-			reopenNativeArrangeThroughRecent(t, desktop, dispatcher, tester, fixture)
-			assertNativeArrangePositions(t, fixture, fixture.input, firstOutcome.Arrange.LayoutWidth, firstOutcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
+			historyAfterFirst := countNativeArrangeHistory(t, fixture.path)
 			secondID := clickNativeArrange(t, desktop, dispatcher, tester)
+			if secondID == firstID || calculationCalls != 2 {
+				t.Fatalf("second Arrange did not run a new command and calculation: firstID=%d secondID=%d calculations=%d",
+					firstID, secondID, calculationCalls)
+			}
 			secondOutcome, ok := desktop.owner.Outcome(secondID)
 			if !ok || secondOutcome.Status != commandSucceeded || secondOutcome.Err != nil {
 				t.Fatalf("repeat Arrange outcome = %#v, found=%v", secondOutcome, ok)
+			}
+			if secondOutcome.Arrange == nil || secondOutcome.Arrange.Canvas == nil {
+				t.Fatalf("fresh repeat calculation did not produce a canvas result: %#v", secondOutcome.Arrange)
 			}
 			secondSnapshot := nativeGeometrySnapshot(t, fixture.path)
 			if secondSnapshot.Revision != firstSnapshot.Revision {
 				t.Fatalf("repeat Arrange changed layout revision: first=%s second=%s", firstSnapshot.Revision, secondSnapshot.Revision)
 			}
-			if countNativeArrangeHistory(t, fixture.path) != firstHistory {
+			if countNativeArrangeHistory(t, fixture.path) != historyAfterFirst {
 				t.Fatal("repeat Arrange added a no-op history entry")
 			}
 			assertNativeGeometryEqual(t, firstSnapshot, secondSnapshot)
 			assertNativeArrangePositions(t, fixture, fixture.input, secondOutcome.Arrange.LayoutWidth, secondOutcome.Arrange.GroupSpacing, secondOutcome.Arrange.Canvas)
+			assertNativeRenderedCurves(t, desktop, tester, fixture)
+			secondCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
+			assertNativeCardBoundsEqual(t, firstCardBounds, secondCardBounds)
+			if secondCurves := desktop.canvasDrawnCurveSnapshot(); !reflect.DeepEqual(firstCurves, secondCurves) {
+				t.Fatalf("fresh repeat calculation changed live Bezier curves:\nfirst=%#v\nsecond=%#v", firstCurves, secondCurves)
+			}
+			reopenNativeArrangeThroughRecent(t, desktop, dispatcher, tester, fixture)
+			assertNativeArrangePositions(t, fixture, fixture.input, secondOutcome.Arrange.LayoutWidth, secondOutcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
 			assertNativeRenderedCurves(t, desktop, tester, fixture)
 		})
 	}

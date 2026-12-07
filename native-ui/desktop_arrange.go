@@ -21,6 +21,12 @@ const (
 
 type arrangeGeometryCommit func(string, string, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate) error
 
+type arrangeInputCalculator func(
+	*service.LayoutSnapshot,
+	float64,
+	float64,
+) (chronolayout.Input, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate, error)
+
 func (d *Desktop) canArrangeOnUI(c *ui.Context) bool {
 	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage ||
 		d.owner == nil || d.dispatcher == nil || d.arrangeCommandID != 0 {
@@ -117,7 +123,11 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if err != nil {
 		return commandFailed, fmt.Errorf("read canvas layout snapshot: %w", err)
 	}
-	_, expected, before, after, err := arrangeInput(snapshot, layoutWidth, groupSpacing)
+	calculate := d.arrangeCalculate
+	if calculate == nil {
+		calculate = arrangeInput
+	}
+	_, expected, before, after, err := calculate(snapshot, layoutWidth, groupSpacing)
 	if err != nil {
 		return commandFailed, fmt.Errorf("build canvas arrangement: %w", err)
 	}

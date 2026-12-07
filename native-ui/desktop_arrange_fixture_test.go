@@ -116,7 +116,10 @@ func seedNativeArrangeFixture(
 		if options.nullSizeIDs[id] {
 			w, h = 0, 0
 		}
-		x, y := 9000+float64(index*320), 7000+float64(index*190)
+		// Keep the intentionally unarranged seed visible so UI tests can compare
+		// its live card positions with the arranged positions before reopening.
+		x := 24 + float64(index%3)*260
+		y := 24 + float64(index/3)*180
 		var xValue, yValue *float64 = &x, &y
 		if options.unplacedIDs[id] {
 			xValue, yValue = nil, nil

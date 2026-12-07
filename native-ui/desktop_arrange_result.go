@@ -25,7 +25,10 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if d.owner != nil {
 		d.owner.AcknowledgeArrangeOutcome(slot.ID)
 	}
-	if d.closed || d.workspace == nil || !d.isCurrent(generation) ||
+	// Navigation advances the generation before its load succeeds. Keep a
+	// committed Arrange result when the old workspace is still mounted; a
+	// successful navigation will replace it, while a failed one must retain it.
+	if d.closed || d.workspace == nil ||
 		d.workspace.Repository.Path != path || slot.TargetPath != path || slot.Generation != generation {
 		d.arrangeStatus = ""
 		return

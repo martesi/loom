@@ -65,6 +65,7 @@ type Desktop struct {
 	arrangeCommandGen     uint64
 	arrangeStatus         string
 	arrangeCommit         arrangeGeometryCommit
+	arrangeCalculate      arrangeInputCalculator
 	commandButtonFocus    ui.Handle
 	paletteFromHeader     bool
 	focusLanding          bool

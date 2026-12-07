@@ -279,6 +279,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		}
 		if repositoryChanged {
 			d.filterNotice = ""
+			d.arrangeStatus = ""
 			d.selectedID = 0
 			d.assetStatus = assetStatusActive
 			d.assetTagFilterKey = 0
@@ -373,6 +374,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 
 func (d *Desktop) clearWorkspaceForRecent() {
 	d.filterNotice = ""
+	d.arrangeStatus = ""
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetSort = assetsNewestFirst

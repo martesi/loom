@@ -26,6 +26,7 @@ func (d *Desktop) closeOnUI() {
 	d.cancel = nil
 	activeID := d.activeID
 	d.activeID = 0
+	arrangeID := d.arrangeCommandID
 	owner := d.owner
 	preview := d.preview
 	ready := make(chan struct{})
@@ -59,7 +60,7 @@ func (d *Desktop) closeOnUI() {
 		}
 		var shutdownDone <-chan struct{}
 		if owner != nil {
-			shutdownDone = owner.Shutdown("native-window", activeID)
+			shutdownDone = owner.Shutdown("native-window", activeID, arrangeID)
 		}
 		if previewEffect != nil {
 			previewEffect()
@@ -76,8 +77,9 @@ func (d *Desktop) closeOnUI() {
 }
 
 // WaitForShutdown waits for accepted repository operations and the close
-// barrier to reach terminal outcomes. It returns failures from active work
-// that could not be published after close. Call it after the app event loop.
+// barrier to reach terminal outcomes. It returns failures from active work and
+// accepted commands retained for shutdown that cannot publish after close.
+// Call it after the app event loop.
 func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("native desktop shutdown wait requires a context")

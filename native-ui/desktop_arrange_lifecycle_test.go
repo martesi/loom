@@ -2,7 +2,10 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -83,6 +86,82 @@ func TestNativeArrangeCompletionCannotReplaceNavigatedWorkspace(t *testing.T) {
 	}
 	if len(desktop.workspace.Canvas.Images) != 0 || len(desktop.workspace.Canvas.Relationships) != 0 {
 		t.Fatalf("new empty repository received old canvas data: %#v", desktop.workspace.Canvas)
+	}
+}
+
+func TestNativeArrangeCommitSurvivesFailedNavigation(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native Arrange Failed Navigation", readNativeArrangeGolden(t, "refinement-b.json"), nativeArrangeFixtureOptions{})
+	invalidTarget := filepath.Join(t.TempDir(), "not a repository directory")
+	if err := os.WriteFile(invalidTarget, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	started, release := holdNativeArrangeCommit(t, desktop)
+	arrangeID := clickNativeArrangeUntilRunning(t, desktop, tester)
+	awaitSignal(t, started, "held Arrange write before failed navigation")
+	desktop.openRepositoryForSwitch(invalidTarget)
+	desktop.stateMu.Lock()
+	navigationID := desktop.activeID
+	desktop.stateMu.Unlock()
+	if navigationID == 0 || !desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path {
+		t.Fatalf("failed-navigation fixture did not retain the original workspace while loading: navigation=%d loading=%t workspace=%#v",
+			navigationID, desktop.loading, desktop.workspace)
+	}
+	release()
+	awaitCommand(t, desktop.owner, arrangeID)
+	awaitCommand(t, desktop.owner, navigationID)
+	awaitUpdate(t, dispatcher)()
+	tester.Frame()
+
+	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path {
+		t.Fatalf("failed navigation did not restore the retained workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
+	}
+	if !strings.Contains(desktop.errorText, "Repository switch failed") || desktop.arrangeStatus != "Arrange complete." ||
+		!tester.HasText("Arrange complete.") {
+		t.Fatalf("navigation failure or committed Arrange status was lost: error=%q arrange=%q texts=%q",
+			desktop.errorText, desktop.arrangeStatus, tester.Texts())
+	}
+	outcome, found := desktop.owner.Outcome(arrangeID)
+	if !found || outcome.Status != commandSucceeded || outcome.Arrange == nil || outcome.Arrange.Canvas == nil {
+		t.Fatalf("Arrange did not commit while navigation was pending: outcome=%#v found=%v", outcome, found)
+	}
+	assertNativeArrangePositions(t, fixture, fixture.input, outcome.Arrange.LayoutWidth, outcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
+	assertNativeRenderedCurves(t, desktop, tester, fixture)
+}
+
+func TestNativeArrangeQueuedFailureIsReportedByShutdown(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native Arrange Queued Failure", readNativeArrangeGolden(t, "refinement-b.json"), nativeArrangeFixtureOptions{})
+	desktop, _, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	started, release := make(chan struct{}), make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	realExecute := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == setCameraCommand {
+			startOnce.Do(func() { close(started); <-release })
+		}
+		return realExecute(command)
+	})
+	desktop.changeCamera(service.Viewport{X: 0, Y: 0, Zoom: 1.25})
+	awaitSignal(t, started, "held camera command before queued Arrange")
+	desktop.arrangeCommit = func(string, string, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate) error {
+		return errors.New("injected queued Arrange failure")
+	}
+	arrangeID := clickNativeArrangeUntilRunning(t, desktop, tester)
+	if completion := desktop.owner.completion(arrangeID); completion == nil {
+		t.Fatalf("queued Arrange %d has no owner completion", arrangeID)
+	}
+	desktop.Close()
+	releaseOnce.Do(func() { close(release) })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := desktop.WaitForShutdown(ctx)
+	if err == nil || !strings.Contains(err.Error(), "injected queued Arrange failure") {
+		t.Fatalf("shutdown did not report queued Arrange failure: %v", err)
+	}
+	outcome, found := desktop.owner.Outcome(arrangeID)
+	if !found || outcome.Status != commandFailed || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), "injected queued Arrange failure") {
+		t.Fatalf("queued Arrange terminal outcome = %#v, found=%v", outcome, found)
 	}
 }
 
