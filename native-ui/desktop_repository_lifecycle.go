@@ -307,6 +307,9 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.assetTagFilterCatalog = d.tagFilterCatalog
 		}
 		d.rebuildAssetOrder()
+		if !repositoryChanged {
+			d.reconcileSelectionAfterReload(workspace)
+		}
 		if d.preview != nil {
 			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
@@ -336,6 +339,34 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	}
 	d.errorText = ""
 	return operationCancel
+}
+
+func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
+	if d.selectedID <= 0 {
+		return
+	}
+	selected := false
+	switch d.page {
+	case assetsPage:
+		selected = d.selectedAssetMatchesFilters()
+	case canvasPage:
+		if workspace.Canvas != nil {
+			for _, asset := range workspace.Canvas.Images {
+				if asset.ID == d.selectedID {
+					selected = true
+					break
+				}
+			}
+		}
+	default:
+		return
+	}
+	if selected {
+		return
+	}
+	d.selectedID = 0
+	d.previewStatus = previewViewState{Kind: previewViewIdle}
+	d.clearPreviewBitmap()
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
