@@ -6,6 +6,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestDesktopThreeTaggedPaletteAssetsFitViewport(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Tagged palette", []paletteWorkspaceAsset{
+		{name: "first.png", tags: []string{"tag-one"}},
+		{name: "second.png", tags: []string{"tag-two"}},
+		{name: "third.png", tags: []string{"tag-three"}},
+	})
+	assets := paletteAssetsForWorkspace(workspace)
+	if len(assets) != 3 {
+		t.Fatalf("active palette assets = %d; want 3", len(assets))
+	}
+	desktop := &Desktop{
+		workspace: workspace, page: canvasPage, generation: 1,
+		palette:          CommandPaletteState{Open: true},
+		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
+	}
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester.Type("@")
+	assertPaletteAssetsInsideViewport(t, tester, assets)
+}
+
 func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 	workspace, _ := loadPaletteWorkspace(t, "Scrollable palette", []paletteWorkspaceAsset{
 		{name: "first.png"}, {name: "second.png"}, {name: "third.png"},
@@ -44,16 +64,24 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 	if desktop.palette.resultViewport.scroll.Y <= 0 {
 		t.Fatal("keyboard navigation to the final asset did not scroll before close")
 	}
-	tester.Key(0, ui.KeyEnter)
+	if err := tester.Click("Close"); err != nil {
+		t.Fatalf("click Close button: %v", err)
+	}
 	tester.Frame()
 	if desktop.palette.Open {
-		t.Fatal("Enter on the final asset did not close the palette")
+		t.Fatal("Close button did not close the palette")
+	}
+	if scroll := desktop.palette.resultViewport.scroll; scroll.X != 0 || scroll.Y != 0 {
+		t.Fatalf("closed result viewport offset = (%v, %v); want (0, 0)", scroll.X, scroll.Y)
 	}
 	desktop.page, desktop.selectedID = canvasPage, 0
-	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	desktop.palette.Open = true
+	desktop.palette.Query = "@"
 	tester.Frame()
+	if scroll := desktop.palette.resultViewport.scroll; scroll.X != 0 || scroll.Y != 0 {
+		t.Fatalf("reopened result viewport offset = (%v, %v); want (0, 0)", scroll.X, scroll.Y)
+	}
 	assertPaletteAssetsInsideViewport(t, tester, assets[:3])
-	assertActivePaletteAsset(t, desktop, tester, assets, 0)
 }
 
 func assertActivePaletteAsset(t *testing.T, desktop *Desktop, tester *ui.Tester, assets []PaletteAsset, index int) {

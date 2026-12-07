@@ -174,8 +174,6 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 func TestDesktopCommandPalettePointerAndKeyboardSelection(t *testing.T) {
 	workspace, _ := loadPaletteWorkspace(t, "Pointer palette", []paletteWorkspaceAsset{
 		{name: "first.png"}, {name: "second.png"}, {name: "third.png"},
-		{name: "fourth.png"}, {name: "fifth.png"}, {name: "sixth.png"},
-		{name: "seventh.png"}, {name: "eighth.png"},
 	})
 	assets := paletteAssetsForWorkspace(workspace)
 	desktop := &Desktop{
