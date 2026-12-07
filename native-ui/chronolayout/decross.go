@@ -23,9 +23,9 @@ func decrossSugiLayers(layers [][]*sugiNode) {
 				bestCrossings, best = crossings, cloneSugiLayers(layers)
 			}
 			for index := len(layers) - 1; index > 0; index-- {
-				before := append([]*sugiNode(nil), layers[index]...)
-				orderTwoLayer(layers[index], layers[index-1], false)
-				if !sameSugiOrder(before, layers[index]) {
+				before := append([]*sugiNode(nil), layers[index-1]...)
+				orderTwoLayer(layers[index-1], layers[index], false)
+				if !sameSugiOrder(before, layers[index-1]) {
 					changed = true
 				}
 			}
@@ -109,23 +109,28 @@ func orderTwoLayer(upper, lower []*sugiNode, topDown bool) {
 		indices[node] = index
 	}
 	poses := make(map[*sugiNode]float64, len(reordered))
-	for index, node := range reordered {
+	hasPose := make(map[*sugiNode]bool, len(reordered))
+	for _, node := range reordered {
+		if stationaryIndex, overlaps := indices[node]; overlaps {
+			poses[node], hasPose[node] = float64(stationaryIndex), true
+			continue
+		}
 		neighbors := node.parents
 		if !topDown {
 			neighbors = node.children
 		}
 		neighbors = uniqueSugiNeighbors(neighbors)
-		if len(neighbors) == 0 {
-			poses[node] = float64(index)
-			continue
-		}
 		values := make([]float64, 0, len(neighbors))
 		for _, neighbor := range neighbors {
-			values = append(values, float64(indices[neighbor]))
+			if neighborIndex, exists := indices[neighbor]; exists {
+				values = append(values, float64(neighborIndex))
+			}
 		}
-		poses[node] = weightedMedian(values)
+		if len(values) > 0 {
+			poses[node], hasPose[node] = weightedMedian(values), true
+		}
 	}
-	sort.SliceStable(reordered, func(i, j int) bool { return poses[reordered[i]] < poses[reordered[j]] })
+	orderSugiByAggregate(reordered, poses, hasPose)
 	swapChange := func(left, right *sugiNode) float64 {
 		leftNeighbors, rightNeighbors := left.parents, right.parents
 		if !topDown {

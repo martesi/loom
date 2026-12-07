@@ -132,6 +132,7 @@ func computeSubgraphLayout(nodes []Node, edges []Edge) (map[string]Point, map[st
 	}
 
 	minX, minY := math.Inf(1), math.Inf(1)
+	coordinateScale := 1.0
 	for _, node := range dagNodes {
 		sugi := actuals[node]
 		position := Point{
@@ -141,13 +142,26 @@ func computeSubgraphLayout(nodes []Node, edges []Edge) (map[string]Point, map[st
 		positions[node.id] = position
 		layers[node.id] = sugi.y
 		minX, minY = math.Min(minX, position.X), math.Min(minY, position.Y)
+		coordinateScale = math.Max(coordinateScale, math.Max(
+			math.Max(math.Abs(position.X), math.Abs(position.Y)),
+			math.Max(node.size.Width, node.size.Height),
+		))
 	}
 	for id, position := range positions {
-		position.X -= minX
-		position.Y -= minY
+		position.X = snapIntegerNoise(position.X-minX, coordinateScale)
+		position.Y = snapIntegerNoise(position.Y-minY, coordinateScale)
 		positions[id] = position
 	}
 	return positions, layers, nil
+}
+
+func snapIntegerNoise(value, scale float64) float64 {
+	nearest := math.Round(value)
+	ulp := math.Nextafter(scale, math.Inf(1)) - scale
+	if math.Abs(value-nearest) <= 2*ulp {
+		return nearest
+	}
+	return value
 }
 
 func buildSugiLayers(nodes []*dagNode, maxLayer int) ([][]*sugiNode, map[*dagNode]*sugiNode, error) {
