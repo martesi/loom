@@ -185,6 +185,7 @@ type workspaceActions struct {
 	SetTagFilter           func(int)
 	ClearAssetFilters      func()
 	ChangeCamera           func(service.Viewport)
+	CanvasHost             *ui.Handle
 	CameraStatus           string
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
@@ -403,7 +404,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		ui.Textf(c, "Canvas · %d placed · %d relationships · camera %.2f×", placed, len(data.Canvas.Relationships), data.Viewport.Zoom).
 			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
 		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-			ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).Background(theme.Background).Children(func() {
+			host := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
+				Role(ui.RoleRegion).Label("Canvas viewport")
+			if actions.CanvasHost != nil {
+				host = host.Bind(actions.CanvasHost)
+			}
+			host.Children(func() {
 				width, height := c.Size()
 				if placed == 0 {
 					ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {

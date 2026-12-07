@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"math"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -39,10 +40,11 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 			actions.ChangeCamera(zoomViewport(viewport, control.factor))
 		}
 	}
-	if ui.Button(c, "Reset camera").Clicked() && actions.ChangeCamera != nil {
-		// Keep reset's origin behavior until this toolbar can read committed
-		// canvas-host bounds and prove the Wails reset center across resizes.
-		actions.ChangeCamera(service.Viewport{Zoom: 1})
+	reset := ui.Button(c, "Reset camera").Disabled(!validViewport(viewport))
+	if reset.Clicked() && actions.ChangeCamera != nil && actions.CanvasHost != nil {
+		if next, ok := resetCameraViewport(viewport, actions.CanvasHost.Bounds(c)); ok {
+			actions.ChangeCamera(next)
+		}
 	}
 	ui.Textf(c, "%.0f%%", viewport.Zoom*100).FontSize(11).TextColor(theme.TextMuted)
 	status := "Camera ready."
@@ -59,4 +61,22 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 func zoomViewport(viewport service.Viewport, factor float64) service.Viewport {
 	viewport.Zoom = max(0.05, min(4.0, viewport.Zoom*factor))
 	return viewport
+}
+
+func resetCameraViewport(viewport service.Viewport, bounds ui.Rect) (service.Viewport, bool) {
+	if !validViewport(viewport) || !finiteResetCameraBound(bounds.X) || !finiteResetCameraBound(bounds.Y) ||
+		!finiteResetCameraBound(bounds.W) || !finiteResetCameraBound(bounds.H) || bounds.W <= 0 || bounds.H <= 0 {
+		return service.Viewport{}, false
+	}
+	centerX, centerY := float64(bounds.W)/2, float64(bounds.H)/2
+	reset := service.Viewport{
+		X:    centerX - (centerX-viewport.X)/viewport.Zoom,
+		Y:    centerY - (centerY-viewport.Y)/viewport.Zoom,
+		Zoom: 1,
+	}
+	return reset, validViewport(reset)
+}
+
+func finiteResetCameraBound(value float32) bool {
+	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }

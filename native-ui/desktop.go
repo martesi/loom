@@ -57,6 +57,7 @@ type Desktop struct {
 	closed                bool
 	palette               CommandPaletteState
 	pageFocus             ui.Handle
+	canvasHost            ui.Handle
 	commandButtonFocus    ui.Handle
 	paletteFromHeader     bool
 	focusLanding          bool
@@ -213,6 +214,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
 			ChangeCamera:           d.changeCameraOnUI,
+			CanvasHost:             &d.canvasHost,
 			CameraStatus:           d.cameraStatus,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
