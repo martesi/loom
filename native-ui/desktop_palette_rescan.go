@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"loom/internal/repoapp"
@@ -10,8 +11,18 @@ import (
 
 type paletteRescanOperation func(context.Context, string) (int, error)
 
+type desktopRescanPayload struct {
+	requestID uint64
+	actionID  string
+	workspace *WorkspaceData
+	err       error
+}
+
+var errRepositoryRescanQueueUnavailable = errors.New("repository rescan queue is unavailable")
+
 func (d *Desktop) startPaletteRescanOnUI(actionID string) {
-	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.paletteRescanPending {
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.owner == nil ||
+		d.paletteRescanPending || d.paletteRescanCommandID != 0 {
 		return
 	}
 	path, generation := d.workspace.Repository.Path, d.generation
@@ -19,45 +30,91 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	d.paletteRescanRequest++
 	requestID := d.paletteRescanRequest
 	ctx, cancel := context.WithCancel(context.Background())
-	d.paletteRescanCancel = cancel
 	d.paletteRescanPending = true
 	d.paletteRescanError = ""
 	d.errorText = ""
 	d.settingsSnapshot.Feedback = ""
 	d.bumpPaletteContextOnUI()
 	d.settingsSnapshot.BusyOperation = "rescan"
-	dispatcher := d.dispatcher
-	workDone := d.trackNoOwnerWork()
-	if workDone == nil {
-		cancel()
-		d.paletteRescanPending = false
-		d.paletteRescanCancel = nil
-		d.paletteRescanError = "The window is shutting down."
-		return
-	}
 	rescan := d.paletteRescan
 	if rescan == nil {
 		rescan = (&service.ImageService{}).RescanRepositoryContext
 	}
-	go func() {
-		defer workDone()
-		_, err := rescan(ctx, path)
-		var workspace *WorkspaceData
-		if err == nil && ctx.Err() == nil {
-			workspace, err = LoadWorkspaceContext(ctx, repository)
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		dispatcher.Dispatch(func() {
-			d.runOnUI(func() {
-				d.finishPaletteRescanOnUI(requestID, actionID, repository, generation, workspace, err)
-			})
-		})
-	}()
-	if d.dispatcher != nil {
+	id, accepted := d.owner.Accept(repositoryCommand{
+		kind: rescanCommand, generation: generation,
+		session: fmt.Sprintf("native-rescan#%d", requestID),
+		ctx:     ctx, targetPath: path, rescan: rescan,
+		rescanLoad: func(ctx context.Context) (*WorkspaceData, error) {
+			return LoadWorkspaceContext(ctx, repository)
+		},
+		rescanRequestID: requestID, rescanActionID: actionID,
+	})
+	if !accepted {
+		cancel()
+		d.paletteRescanPending = false
+		d.paletteRescanError = errRepositoryRescanQueueUnavailable.Error()
+		d.errorText = "Repository rescan failed: " + d.paletteRescanError
+		d.settingsSnapshot.BusyOperation = ""
+		d.settingsSnapshot.Feedback = d.errorText
+		d.bumpPaletteContextOnUI()
 		d.deferUIEffect(d.dispatcher.Invalidate)
+		return
 	}
+	d.paletteRescanCancel = cancel
+	d.paletteRescanCommandID = id
+	d.deferUIEffect(d.dispatcher.Invalidate)
+}
+
+func (d *Desktop) applyRescanOutcomeOnUI(slot currentCommandOutcome) {
+	defer func() {
+		if d.owner != nil {
+			d.owner.AcknowledgeRescanOutcome(slot.ID)
+		}
+		if d.paletteRescanCommandID == slot.ID {
+			d.paletteRescanCommandID = 0
+		}
+	}()
+	payload := slot.Outcome.Rescan
+	if payload == nil {
+		payload = &desktopRescanPayload{
+			requestID: d.paletteRescanRequest,
+			err:       slot.Outcome.Err,
+		}
+	}
+	d.finishPaletteRescanOnUI(
+		payload.requestID, payload.actionID,
+		repoapp.Repository{Path: slot.TargetPath}, slot.Generation,
+		payload.workspace, payload.err,
+	)
+}
+
+func (d *Desktop) executePaletteRescanCommand(command repositoryCommand) (commandStatus, error) {
+	result := &desktopRescanPayload{
+		requestID: command.rescanRequestID,
+		actionID:  command.rescanActionID,
+	}
+	if command.ctx == nil || command.rescan == nil || command.rescanLoad == nil {
+		result.err = fmt.Errorf("repository rescan is missing its operation or workspace loader")
+	} else {
+		_, result.err = command.rescan(command.ctx, command.targetPath)
+		if result.err == nil {
+			if err := command.ctx.Err(); err != nil {
+				result.err = err
+			} else {
+				result.workspace, result.err = command.rescanLoad(command.ctx)
+			}
+		}
+	}
+	if d.owner != nil {
+		d.owner.setRescanResult(command.id, result)
+	}
+	if result.err == nil {
+		return commandSucceeded, nil
+	}
+	if command.ctx != nil && command.ctx.Err() != nil && isOnlyContextCancellation(result.err) {
+		return commandCanceled, result.err
+	}
+	return commandFailed, result.err
 }
 
 func (d *Desktop) finishPaletteRescanOnUI(
@@ -108,6 +165,10 @@ func (d *Desktop) cancelPaletteRescanOnUI() {
 		d.paletteRescanCancel()
 		d.paletteRescanCancel = nil
 		d.paletteRescanRequest++
+	}
+	if d.paletteRescanCommandID != 0 && d.owner != nil && d.owner.Cancel(d.paletteRescanCommandID) {
+		d.owner.AcknowledgeRescanOutcome(d.paletteRescanCommandID)
+		d.paletteRescanCommandID = 0
 	}
 	if d.paletteRescanPending {
 		d.paletteRescanPending = false

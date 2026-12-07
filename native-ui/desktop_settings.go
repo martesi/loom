@@ -20,6 +20,17 @@ const (
 	settingsViewWidthKey  = "canvas_view_layout_width"
 )
 
+type settingsSaveRequest struct {
+	key        SettingKey
+	requestID  uint64
+	session    uint64
+	path       string
+	generation uint64
+	storeKey   string
+	value      string
+	set        func(string, string, string) error
+}
+
 func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	if d.closed || d.loading || d.workspace == nil {
 		return
@@ -34,6 +45,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	if d.settingsOpen {
 		return
 	}
+	d.settingsSession++
 	d.settingsOpen = true
 	d.bumpPaletteContextOnUI()
 	d.settingsSnapshot = SettingsSnapshot{
@@ -175,6 +187,7 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 		return
 	}
 	path, generation := d.workspace.Repository.Path, d.generation
+	session := d.settingsSession
 	if d.settingsSaving == nil {
 		d.settingsSaving = make(map[SettingKey]uint64)
 	}
@@ -186,51 +199,90 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 	if set == nil {
 		set = (&service.SettingsService{}).Set
 	}
-	workDone := d.trackNoOwnerWork()
-	if workDone == nil {
+	request := settingsSaveRequest{
+		key: key, requestID: requestID, session: session,
+		path: path, generation: generation, storeKey: storeKey, value: value, set: set,
+	}
+	if !d.enqueueSettingsWriteOnUI(request) {
 		availability.Saving, availability.SaveFailed = false, true
 		d.settingsSnapshot.Availability[key] = availability
 		d.settingsSnapshot.StorageFailed = true
+		d.settingsSnapshot.Feedback = "Settings saving is unavailable while the window closes."
 		return
 	}
-	dispatcher := d.dispatcher
-	d.deferUIEffect(dispatcher.Invalidate)
-	go func() {
-		defer workDone()
-		err := set(path, storeKey, value)
-		dispatcher.Dispatch(func() {
-			d.runOnUI(func() { d.finishSettingsSaveOnUI(key, requestID, path, generation, value, err) })
-		})
-	}()
+	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
-func (d *Desktop) finishSettingsSaveOnUI(key SettingKey, requestID uint64, path string, generation uint64, value string, err error) {
-	if d.closed || !d.settingsOpen || d.workspace == nil || d.generation != generation ||
-		d.workspace.Repository.Path != path || d.settingsSaving[key] != requestID {
+func (d *Desktop) enqueueSettingsWriteOnUI(request settingsSaveRequest) bool {
+	d.settingsWriteMu.Lock()
+	d.settingsWriteQueue = append(d.settingsWriteQueue, request)
+	if d.settingsWriteRunning {
+		d.settingsWriteMu.Unlock()
+		return true
+	}
+	workDone := d.trackNoOwnerWork()
+	if workDone == nil {
+		d.settingsWriteQueue = d.settingsWriteQueue[:len(d.settingsWriteQueue)-1]
+		d.settingsWriteMu.Unlock()
+		return false
+	}
+	d.settingsWriteRunning = true
+	d.settingsWriteMu.Unlock()
+	go d.drainSettingsWrites(workDone)
+	return true
+}
+
+func (d *Desktop) drainSettingsWrites(workDone func()) {
+	defer workDone()
+	for {
+		d.settingsWriteMu.Lock()
+		if len(d.settingsWriteQueue) == 0 {
+			d.settingsWriteRunning = false
+			d.settingsWriteMu.Unlock()
+			return
+		}
+		request := d.settingsWriteQueue[0]
+		d.settingsWriteQueue[0] = settingsSaveRequest{}
+		d.settingsWriteQueue = d.settingsWriteQueue[1:]
+		d.settingsWriteMu.Unlock()
+
+		err := request.set(request.path, request.storeKey, request.value)
+		d.dispatcher.Dispatch(func() {
+			d.runOnUI(func() {
+				d.finishSettingsSaveOnUI(request, err)
+			})
+		})
+	}
+}
+
+func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error) {
+	if d.closed || !d.settingsOpen || d.settingsSession != request.session || d.workspace == nil ||
+		d.generation != request.generation || d.workspace.Repository.Path != request.path ||
+		d.settingsSaving[request.key] != request.requestID {
 		return
 	}
-	availability := d.settingsSnapshot.Availability[key]
+	availability := d.settingsSnapshot.Availability[request.key]
 	availability.Saving, availability.SaveFailed = false, err != nil
-	d.settingsSnapshot.Availability[key] = availability
+	d.settingsSnapshot.Availability[request.key] = availability
 	if err != nil {
 		d.settingsSnapshot.StorageFailed = true
-		d.settingsSnapshot.Feedback = fmt.Sprintf("Could not save %s: %v", key, err)
+		d.settingsSnapshot.Feedback = fmt.Sprintf("Could not save %s: %v", request.key, err)
 	} else {
 		d.settingsSnapshot.StorageFailed = false
 		d.settingsSnapshot.Feedback = "Settings saved."
-		switch key {
+		switch request.key {
 		case SettingImportMode:
-			d.settingsSnapshot.ImportMode = value
+			d.settingsSnapshot.ImportMode = request.value
 		case SettingViewLayoutWidth:
-			d.settingsSnapshot.ViewLayoutWidth = value
-			if value == "" {
+			d.settingsSnapshot.ViewLayoutWidth = request.value
+			if request.value == "" {
 				d.workspace.CanvasLayoutWidth = 0
 			} else {
-				d.workspace.CanvasLayoutWidth = parseCanvasLayoutWidth(value)
+				d.workspace.CanvasLayoutWidth = parseCanvasLayoutWidth(request.value)
 			}
 		case SettingGroupSpacing:
-			d.settingsSnapshot.GroupSpacing = settingValue(value, "120")
-			d.workspace.GroupSpacing = parseArrangeGroupSpacing(value)
+			d.settingsSnapshot.GroupSpacing = settingValue(request.value, "120")
+			d.workspace.GroupSpacing = parseArrangeGroupSpacing(request.value)
 		}
 		d.bumpPaletteContextOnUI()
 	}
@@ -244,6 +296,7 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 		return
 	}
 	d.settingsOpen = false
+	d.settingsSession++
 	d.settingsPaletteRecentID = ""
 	d.bumpPaletteContextOnUI()
 	if d.settingsReturnToCommand {

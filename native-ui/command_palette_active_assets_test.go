@@ -345,7 +345,10 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 		t.Fatalf("Enter across workspace change selected=%d open=%t page=%v; stale results must not activate", desktop.selectedID, desktop.palette.Open, desktop.page)
 	}
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
-	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, otherWorkspace, "other-first.png"), true)
+	if desktop.paletteAssetSearch.total != 0 {
+		t.Fatalf("old query matched host path text after repository switch: total=%d", desktop.paletteAssetSearch.total)
+	}
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, otherWorkspace, "other-first.png"), false)
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-target.png"), false)
 	desktop.palette.Query = "@other-first.png"
 	tester.Frame()

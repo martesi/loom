@@ -104,22 +104,63 @@ describe('action catalog helpers', () => {
     )
   })
 
-  it('uses stable action IDs to break equal-match ties', () => {
-    const actions: CanvasAction[] = ['zeta', 'alpha'].map((id) => ({
-      id,
-      label: 'Same label',
-      description: '',
-      category: 'Canvas',
-      aliases: [],
-      context: 'Canvas',
-      enabled: true,
-      execute: () => {},
-    }))
+  it('sorts equal matches by label, then stable action ID', () => {
+    const actions: CanvasAction[] = [
+      {
+        id: 'z-zulu',
+        label: 'Same Zulu',
+        description: '',
+        category: 'Canvas',
+        aliases: [],
+        context: 'Canvas',
+        enabled: true,
+        execute: () => {},
+      },
+      {
+        id: 'z-alpha',
+        label: 'Same Alpha',
+        description: '',
+        category: 'Canvas',
+        aliases: [],
+        context: 'Canvas',
+        enabled: true,
+        execute: () => {},
+      },
+      {
+        id: 'a-zulu',
+        label: 'Same Zulu',
+        description: '',
+        category: 'Canvas',
+        aliases: [],
+        context: 'Canvas',
+        enabled: true,
+        execute: () => {},
+      },
+      {
+        id: 'a-alpha',
+        label: 'Same Alpha',
+        description: '',
+        category: 'Canvas',
+        aliases: [],
+        context: 'Canvas',
+        enabled: true,
+        execute: () => {},
+      },
+      {
+        id: 'disabled-first',
+        label: 'Same Aardvark',
+        description: '',
+        category: 'Canvas',
+        aliases: [],
+        context: 'Canvas',
+        enabled: false,
+        execute: () => {},
+      },
+    ]
 
-    expect(searchActions(actions, 'same label').map(({ action }) => action.id)).toEqual([
-      'alpha',
-      'zeta',
-    ])
+    expect(
+      searchActions(actions, 'same').map(({ action }) => action.id)
+    ).toEqual(['a-alpha', 'z-alpha', 'a-zulu', 'z-zulu', 'disabled-first'])
   })
 
   it('filters unavailable palette actions, including recent items', () => {

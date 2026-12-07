@@ -39,7 +39,7 @@ declare a `merge_group` trigger.
 | Server-mode folder browser and `?openRepo` startup | Existing Wails/React behavior only | Server-mode navigation and direct-open routing remain distinct and unchanged. |
 | Keyboard/accessibility and platform behavior | Partial / gate | Headless tests cover keyboard focus and Enter activation. Native focus rings, screen-reader behavior, IME, DPI scaling, GPU presentation, OS dialog behavior, and window-close behavior need per-platform smoke tests. |
 | Native workspace parity | Partial; mode transitions and camera layout behavior covered | A SQLite-backed `ui.Tester` journey verifies saved-mode restoration, Edit/View geometry writes, linked-only vs all-node visibility, loose-node staging, held-zoom centering, Fit-intent ordering, selection clearing, Recent reopen, and use of the single persisted camera. Lifecycle tests cover stale revisions, partial settings failures, reload failures, retry, navigation fencing, and shutdown drain. This is not a replacement for the React canvas: Canvas cards have no image thumbnails, and native pointer drag/resize, asset placement, and the full editing workflow remain unimplemented. Native-window, accessibility, and platform behavior remain separate smoke-test gates. |
-| Command palette, repository asset search, and Settings | Implemented for the native preview | The native catalog ports the React action IDs and display metadata. Dispatch rechecks current selection, Canvas mode, and action eligibility; unsupported actions stay visible with a reason. Successful actions feed six session-local recents. `@` searches query all non-trashed SQLite assets, including archived and missing files, rank before the 50-result cap, and reject stale repository responses. Settings loads and saves repository-backed values, preserves its selected tab, lists shortcut metadata, restores focus, and disables unwired controls. MyGo journeys cover catalog and mode policy, recents, search matching/retry/stale fencing/capping, SQLite Settings persistence and focus, and rescan failure and reload. |
+| Command palette, repository asset search, and Settings | Implemented for the native preview | The native catalog ports the React action IDs, display metadata, and `score → enabled → label → ID` ordering. Dispatch rechecks current selection, Canvas mode, and action eligibility; unsupported actions stay visible with a reason. Successful actions feed six session-local recents. `@` search covers all non-trashed SQLite assets, including archived and missing files. It uses complete metadata and repository-relative paths, ranks before the 50-result cap, and rejects stale repository responses. Settings loads and saves repository-backed values, preserves its selected tab, lists shortcut metadata, restores focus, serializes writes across modal sessions, and disables unwired controls. Rescans run through the repository command owner and install their workspace before later owner commands run. MyGo journeys cover catalog and mode policy, recents, search matching/retry/stale fencing/capping, SQLite Settings persistence and focus, and rescan failure, ordering, and reload. |
 
 ## Coverage boundaries
 
@@ -110,7 +110,10 @@ zoom. Fit uses the active mode's displayed nodes. These transitions and all
 camera controls use the same `{x, y, zoom}` `canvas_viewport` setting. Recent
 reopen restores the saved mode and viewport without unsolicited layout writes.
 The native command owner orders mode transitions, camera saves, navigation,
-Arrange, and the close barrier inside this process. This does not establish
+Arrange, repository rescans, and the close barrier inside this process. A rescan
+holds the queue until the UI installs its refreshed workspace or abandons the
+result. Settings writes use a separate FIFO worker and drain with other
+window-owned work during shutdown. This does not establish
 cross-process latest-write authority. A failed or rejected camera save is
 reported as not saved; the visible view is retained. On Linux, the Assets
 detail pane can show the selected asset's existing cached preview; the view does
@@ -129,7 +132,9 @@ context-aware; no rollback is claimed. This is an opt-in development surface,
 not a production entry point or a visual/native parity claim.
 
 The ordered repository command owner serializes the opt-in native `Desktop`
-mode transitions, camera saves, navigation, Arrange, and close barrier.
+mode transitions, camera saves, navigation, Arrange, repository rescans, and
+close barrier. A rescan waits for UI installation before the owner starts the
+next command.
 Adjacent queued camera saves may be coalesced only for the same repository
 session. Desktop keeps the latest
 navigation payload in session-owned state until the UI applies it; bounded

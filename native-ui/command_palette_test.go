@@ -105,6 +105,25 @@ func TestCommandPaletteUsesStableActionIDsForEqualScoreTies(t *testing.T) {
 	}
 }
 
+func TestCommandPaletteSortsEqualMatchesByLabelBeforeID(t *testing.T) {
+	results := paletteResultsWithBudget([]CommandAction{
+		{ID: "z-zulu", Label: "Same Zulu", Enabled: true},
+		{ID: "z-alpha", Label: "Same Alpha", Enabled: true},
+		{ID: "a-zulu", Label: "Same Zulu", Enabled: true},
+		{ID: "a-alpha", Label: "Same Alpha", Enabled: true},
+		{ID: "disabled-first", Label: "Same Aardvark", Enabled: false},
+	}, nil, "same", false, &paletteRenderReport{})
+	want := []string{"a-alpha", "z-alpha", "a-zulu", "z-zulu", "disabled-first"}
+	if len(results) != len(want) {
+		t.Fatalf("equal-match result count = %d, want %d", len(results), len(want))
+	}
+	for index, id := range want {
+		if results[index].id != id {
+			t.Fatalf("equal-match result order = %#v, want %v", results, want)
+		}
+	}
+}
+
 func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	assets := []PaletteAsset{
 		{ID: "portrait", FileName: "Café portrait.png", FilePath: "images/portraits/cafe.png", Tags: []string{"People", "Portrait"}},

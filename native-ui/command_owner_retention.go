@@ -111,6 +111,12 @@ func (o *repositoryCommandOwner) CurrentNavigationOutcome() currentCommandOutcom
 	return o.currentNavigation
 }
 
+func (o *repositoryCommandOwner) CurrentRescanOutcome() currentCommandOutcome {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.currentRescan
+}
+
 func (o *repositoryCommandOwner) CurrentArrangeOutcome() currentCommandOutcome {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -141,6 +147,18 @@ func (o *repositoryCommandOwner) AcknowledgeNavigationOutcome(id uint64) {
 	o.mu.Unlock()
 }
 
+func (o *repositoryCommandOwner) AcknowledgeRescanOutcome(id uint64) {
+	o.mu.Lock()
+	if item := o.byID[id]; item != nil && item.installDone != nil {
+		item.installOnce.Do(func() { close(item.installDone) })
+	}
+	if o.currentRescan.ID == id {
+		o.currentRescan = currentCommandOutcome{}
+		o.pruneHistoryLocked()
+	}
+	o.mu.Unlock()
+}
+
 func (o *repositoryCommandOwner) AcknowledgeArrangeOutcome(id uint64) {
 	o.mu.Lock()
 	if o.currentArrange.ID == id {
@@ -164,7 +182,7 @@ func (o *repositoryCommandOwner) pruneHistoryLocked() {
 		oldest := -1
 		for index, id := range o.history {
 			isCurrentOutcome := id == o.currentCamera.ID || id == o.currentNavigation.ID ||
-				id == o.currentArrange.ID || id == o.currentMode.ID
+				id == o.currentRescan.ID || id == o.currentArrange.ID || id == o.currentMode.ID
 			if o.dependents[id] == 0 && !isCurrentOutcome {
 				oldest = index
 				break

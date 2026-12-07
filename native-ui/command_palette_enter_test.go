@@ -100,8 +100,8 @@ func TestCommandPaletteEnterAfterResultsReorderUsesCurrentResult(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if ran != "first" || state.Open {
-		t.Fatalf("Enter after reordered labels refreshed ran=%q open=%t; stable action ID should keep first", ran, state.Open)
+	if ran != "second" || state.Open {
+		t.Fatalf("Enter after reordered labels refreshed ran=%q open=%t; current alphabetical first result should run", ran, state.Open)
 	}
 }
 

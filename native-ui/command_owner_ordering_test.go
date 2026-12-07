@@ -100,6 +100,48 @@ func TestRepositoryCommandOwnerCoalescingPinsSharedDependencyAtFullHistory(t *te
 	awaitShutdown(t, owner, "repo")
 }
 
+func TestRepositoryCommandOwnerWaitsForRescanInstallationBeforeNextCommand(t *testing.T) {
+	rescanFinished := make(chan struct{})
+	laterCommandStarted := make(chan struct{})
+	var owner *repositoryCommandOwner
+	owner = newRepositoryCommandOwner(func(command repositoryCommand) (commandStatus, error) {
+		switch command.kind {
+		case rescanCommand:
+			owner.setRescanResult(command.id, &desktopRescanPayload{requestID: 1})
+			close(rescanFinished)
+		case placeCommand:
+			close(laterCommandStarted)
+		}
+		return commandSucceeded, nil
+	}, nil, nil)
+	t.Cleanup(func() { awaitShutdown(t, owner, "rescan-install-barrier") })
+
+	rescanID, accepted := owner.Accept(repositoryCommand{
+		kind: rescanCommand, session: "rescan", rescanRequestID: 1,
+	})
+	if !accepted {
+		t.Fatal("rescan command was rejected")
+	}
+	laterID, accepted := owner.Accept(repositoryCommand{kind: placeCommand, session: "later"})
+	if !accepted {
+		t.Fatal("command after rescan was rejected")
+	}
+	awaitSignal(t, rescanFinished, "rescan command completion")
+	awaitCommand(t, owner, rescanID)
+	if slot := owner.CurrentRescanOutcome(); slot.ID != rescanID || !slot.Terminal || slot.Outcome.Rescan == nil {
+		t.Fatalf("rescan outcome was not retained for UI installation: %#v", slot)
+	}
+	select {
+	case <-laterCommandStarted:
+		t.Fatal("later repository command started before the rescan workspace was installed")
+	default:
+	}
+
+	owner.AcknowledgeRescanOutcome(rescanID)
+	awaitCommand(t, owner, laterID)
+	awaitSignal(t, laterCommandStarted, "command after rescan installation")
+}
+
 func TestRepositoryCommandOwnerCoalescesWakeupsAcrossBlockedDispatchAndShutdown(t *testing.T) {
 	firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
 	dispatchStarted, releaseDispatch := make(chan struct{}), make(chan struct{})

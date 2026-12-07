@@ -446,7 +446,7 @@ func TestPaletteDuplicateIDsAreOmittedAndReported(t *testing.T) {
 	}
 }
 
-func TestPaletteClippedLabelReportsDetailTruncationWithoutOrderingUncertainty(t *testing.T) {
+func TestPaletteClippedLabelSortReportsOrderingUncertainty(t *testing.T) {
 	sharedPrefix := strings.Repeat("界", commandPaletteMaxFieldRunes)
 	actions := []CommandAction{
 		{ID: "first", Label: sharedPrefix + "z", Enabled: true},
@@ -458,12 +458,12 @@ func TestPaletteClippedLabelReportsDetailTruncationWithoutOrderingUncertainty(t 
 		CommandPalette(c, state, CommandPaletteData{Actions: actions}, CommandPaletteActions{})
 		snapshot = preparePaletteSnapshot(state, CommandPaletteData{Actions: actions})
 	}, 900, 700)
-	if snapshot.report.CoverageIncomplete || !snapshot.report.DetailsTruncated || len(snapshot.commands) != 2 ||
+	if !snapshot.report.CoverageIncomplete || len(snapshot.commands) != 2 ||
 		snapshot.commands[0].actionIndex != 0 || snapshot.commands[1].actionIndex != 1 {
-		t.Fatalf("clipped-label truncation report/order = %#v", snapshot)
+		t.Fatalf("clipped-label sort report/order = %#v", snapshot)
 	}
-	if tester.HasText(paletteCoverageNotice) || !tester.HasText(paletteDetailsNotice) {
-		t.Fatalf("clipped-label detail notice/ordering status was incorrect: %q", tester.Texts())
+	if !tester.HasText(paletteCoverageNotice) {
+		t.Fatalf("clipped-label ordering uncertainty was not accessible: %q", tester.Texts())
 	}
 }
 

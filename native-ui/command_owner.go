@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"sync"
 
@@ -17,6 +16,7 @@ const (
 	arrangeCommand
 	canvasModeCommand
 	navigateCommand
+	rescanCommand
 	closeCommand
 )
 
@@ -29,6 +29,10 @@ type repositoryCommand struct {
 	ctx             context.Context
 	load            desktopLoad
 	navigation      navigationTransition
+	rescan          paletteRescanOperation
+	rescanLoad      func(context.Context) (*WorkspaceData, error)
+	rescanRequestID uint64
+	rescanActionID  string
 	kind            repositoryCommandKind
 	session         string
 	dependsOn       uint64
@@ -96,6 +100,7 @@ type commandOutcome struct {
 	Err        error
 	Camera     service.Viewport
 	Navigation *desktopNavigationPayload
+	Rescan     *desktopRescanPayload
 	Arrange    *desktopArrangePayload
 	Mode       *desktopModePayload
 }
@@ -131,8 +136,11 @@ type ownedCommand struct {
 	terminal        bool
 	shutdownWatched bool
 	navigation      *desktopNavigationPayload
+	rescan          *desktopRescanPayload
 	arrange         *desktopArrangePayload
 	mode            *desktopModePayload
+	installDone     chan struct{}
+	installOnce     sync.Once
 	cameraResult    *service.Viewport
 }
 
@@ -163,6 +171,7 @@ type repositoryCommandOwner struct {
 	cameraFailureSequence uint64
 	currentCamera         currentCommandOutcome
 	currentNavigation     currentCommandOutcome
+	currentRescan         currentCommandOutcome
 	currentArrange        currentCommandOutcome
 	currentMode           currentCommandOutcome
 	closed                bool
@@ -226,6 +235,9 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 	}
 	o.nextID++
 	item := &ownedCommand{id: o.nextID, command: command, status: commandQueued, done: make(chan struct{})}
+	if command.kind == rescanCommand {
+		item.installDone = make(chan struct{})
+	}
 	item.command.id = item.id
 	o.byID[item.id] = item
 	// Pin before any coalesced terminal record can trigger history pruning.
@@ -262,6 +274,8 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 		o.currentCamera = slot
 	case navigateCommand:
 		o.currentNavigation = slot
+	case rescanCommand:
+		o.currentRescan = slot
 	case arrangeCommand:
 		o.currentArrange = slot
 	case canvasModeCommand:
@@ -325,8 +339,14 @@ func (o *repositoryCommandOwner) Shutdown(session string, watchIDs ...uint64) <-
 				o.watchShutdownFailureLocked(id)
 			}
 		}
+		for _, item := range o.byID {
+			if item.installDone != nil {
+				item.installOnce.Do(func() { close(item.installDone) })
+			}
+		}
 		o.currentCamera = currentCommandOutcome{}
 		o.currentNavigation = currentCommandOutcome{}
+		o.currentRescan = currentCommandOutcome{}
 		o.currentArrange = currentCommandOutcome{}
 		o.currentMode = currentCommandOutcome{}
 		o.nextID++
@@ -348,135 +368,4 @@ func (o *repositoryCommandOwner) completion(id uint64) <-chan struct{} {
 		return item.done
 	}
 	return nil
-}
-
-func (o *repositoryCommandOwner) run() {
-	for {
-		o.mu.Lock()
-		if len(o.queue) == 0 {
-			o.mu.Unlock()
-			<-o.wake
-			continue
-		}
-		item := o.queue[0]
-		o.queue = o.queue[1:]
-		if item.status != commandQueued {
-			o.mu.Unlock()
-			continue
-		}
-		if item.command.dependsOn != 0 {
-			dependency, ok := o.outcomes[item.command.dependsOn]
-			if !ok && o.currentCamera.ID == item.command.dependsOn && o.currentCamera.Terminal {
-				dependency, ok = o.currentCamera.Outcome, true
-			}
-			if !ok || dependency.Status != commandSucceeded {
-				item.status = commandBlocked
-				o.recordLocked(item, commandBlocked, dependency.Err)
-				o.enqueueNotificationLocked(commandOutcome{ID: item.id, Status: commandBlocked, Err: dependency.Err}, false)
-				o.mu.Unlock()
-				o.signalNotifications()
-				continue
-			}
-		}
-		item.status = commandRunning
-		o.mu.Unlock()
-
-		status, err := o.executeCommand(item.command)
-		if status != commandSucceeded && status != commandFailed && status != commandUnknown && status != commandCanceled {
-			status = commandUnknown
-		}
-		outcome := commandOutcome{ID: item.id, Status: status, Err: err}
-		o.mu.Lock()
-		item.status = status
-		o.recordLocked(item, status, err)
-		isClose := item.command.kind == closeCommand
-		o.enqueueNotificationLocked(outcome, isClose)
-		if isClose {
-			close(o.done)
-		}
-		o.mu.Unlock()
-		o.signalNotifications()
-		if isClose {
-			return
-		}
-	}
-}
-
-func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status commandStatus, err error) {
-	outcome := commandOutcome{
-		ID: item.id, Status: status, Err: err,
-		Navigation: item.navigation, Arrange: item.arrange, Mode: item.mode,
-	}
-	if item.cameraResult != nil {
-		outcome.Camera = *item.cameraResult
-	} else {
-		outcome.Camera = item.command.camera
-	}
-	o.outcomes[item.id] = outcome
-	if item.command.kind == setCameraCommand {
-		switch status {
-		case commandSucceeded:
-			delete(o.cameraFailures, item.command.targetPath)
-		case commandFailed, commandUnknown:
-			o.recordCameraFailureLocked(item.command.targetPath, outcome)
-		}
-	}
-	o.retainShutdownFailureLocked(outcome)
-	if item.command.dependsOn != 0 {
-		o.dependents[item.command.dependsOn]--
-		if o.dependents[item.command.dependsOn] == 0 {
-			delete(o.dependents, item.command.dependsOn)
-		}
-	}
-	if !item.terminal {
-		item.terminal = true
-		o.history = append(o.history, item.id)
-		close(item.done)
-	}
-	outcomeSlot := currentCommandOutcome{
-		ID: item.id, Session: item.command.session, Generation: item.command.generation,
-		TargetPath: item.command.targetPath, Camera: item.command.camera,
-		Transition: item.command.navigation,
-		Terminal:   true, Outcome: outcome,
-	}
-	if item.cameraResult != nil {
-		outcomeSlot.Camera = *item.cameraResult
-	}
-	if item.command.kind == setCameraCommand && o.currentCamera.ID == item.id {
-		o.currentCamera = outcomeSlot
-	}
-	if item.command.kind == navigateCommand && o.currentNavigation.ID == item.id {
-		o.currentNavigation = outcomeSlot
-	}
-	if item.command.kind == arrangeCommand && o.currentArrange.ID == item.id {
-		o.currentArrange = outcomeSlot
-	}
-	if item.command.kind == canvasModeCommand && o.currentMode.ID == item.id {
-		o.currentMode = outcomeSlot
-	}
-	o.pruneHistoryLocked()
-}
-
-func (o *repositoryCommandOwner) executeCommand(command repositoryCommand) (status commandStatus, err error) {
-	o.configMu.RLock()
-	execute := o.execute
-	o.configMu.RUnlock()
-	if execute == nil {
-		// No operation started, so this is a known failure rather than unknown.
-		return commandFailed, fmt.Errorf("repository command executor is unavailable")
-	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			status = commandUnknown
-			err = fmt.Errorf("repository command executor panicked: %v", recovered)
-		}
-	}()
-	return execute(command)
-}
-
-func (o *repositoryCommandOwner) signal() {
-	select {
-	case o.wake <- struct{}{}:
-	default:
-	}
 }

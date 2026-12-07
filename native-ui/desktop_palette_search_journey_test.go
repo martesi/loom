@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -41,6 +42,9 @@ func TestNativePaletteSearchMatchesFilenameTagsAndNestedPaths(t *testing.T) {
 	search("@violet glass")
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "portrait.png"), true)
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "landscape.png"), false)
+	search("@vioset glass")
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "portrait.png"), true)
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "landscape.png"), false)
 	search("@nested/portrait.png")
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "portrait.png"), true)
 	search("@amber")
@@ -52,6 +56,66 @@ func TestNativePaletteSearchMatchesFilenameTagsAndNestedPaths(t *testing.T) {
 	}
 	if ids["portrait.png"] == 0 {
 		t.Fatal("SQLite fixture did not register the nested portrait")
+	}
+}
+
+func TestPaletteAssetSearchUsesFuzzyTokensAndStrictNumericBoundaries(t *testing.T) {
+	repositoryPath := filepath.Join(t.TempDir(), "hostleak-root")
+	rows := []service.LibraryRow{
+		{ID: 1, FileName: "portrait.png", FilePath: filepath.Join(repositoryPath, "nested", "portrait.png"), Tags: []string{"violet glass"}},
+		{ID: 2, FileName: "foo23.png", FilePath: filepath.Join(repositoryPath, "foo23.png")},
+		{ID: 3, FileName: "foo2.png", FilePath: filepath.Join(repositoryPath, "foo2.png")},
+	}
+	for query, wantID := range map[string]int64{
+		"portralt":        1,
+		"partralt":        1,
+		"foo2":            3,
+		"nested/portrait": 1,
+	} {
+		assets, _, total := rankPaletteAssets(rows, query, repositoryPath)
+		if total != 1 || len(assets) != 1 || assets[0].ID != fmt.Sprint(wantID) {
+			t.Errorf("rankPaletteAssets(%q) = %#v total=%d; want only asset ID %d", query, assets, total, wantID)
+		}
+	}
+	assets, _, total := rankPaletteAssets(rows, "hostleak", repositoryPath)
+	if total != 0 || len(assets) != 0 {
+		t.Fatalf("repository host path leaked into search results: %#v total=%d", assets, total)
+	}
+	assets, _, total = rankPaletteAssets(rows, "---", repositoryPath)
+	if total != 0 || len(assets) != 0 {
+		t.Fatalf("punctuation-only query returned rows: %#v total=%d", assets, total)
+	}
+}
+
+func TestPaletteAssetSearchIndexesMetadataBeyondDisplayLimit(t *testing.T) {
+	repositoryPath := filepath.Join(t.TempDir(), "long-metadata")
+	longRelativePath := strings.Repeat("nested"+string(filepath.Separator), 180) + "needlepath.png"
+	longTags := make([]string, 0, 250)
+	for range 200 {
+		longTags = append(longTags, "tagtagtagtagtag")
+	}
+	longTags = append(longTags, "needletag")
+	rows := []service.LibraryRow{
+		{
+			ID: 1, FileName: "prompt.png", FilePath: filepath.Join(repositoryPath, "prompt.png"),
+			PromptText: strings.Repeat("prompt ", 180) + "needleprompt",
+		},
+		{
+			ID: 2, FileName: "path-only.png", FilePath: filepath.Join(repositoryPath, longRelativePath),
+		},
+		{
+			ID: 3, FileName: "tag-only.png", FilePath: filepath.Join(repositoryPath, "tag-only.png"), Tags: longTags,
+		},
+	}
+	for query, wantID := range map[string]string{
+		"needleprompt": "1",
+		"needlepath":   "2",
+		"needletag":    "3",
+	} {
+		assets, _, total := rankPaletteAssets(rows, query, repositoryPath)
+		if total != 1 || len(assets) != 1 || assets[0].ID != wantID {
+			t.Errorf("long metadata query %q = %#v total=%d; want only asset %s", query, assets, total, wantID)
+		}
 	}
 }
 
@@ -147,7 +211,7 @@ func TestNativePaletteSearchRejectsLateResultsAfterRepositorySwitch(t *testing.T
 	case <-time.After(2 * time.Second):
 		t.Fatal("old search worker did not drain")
 	}
-	oldAssets, oldIDs, oldTotal := rankPaletteAssets(oldRows, "")
+	oldAssets, oldIDs, oldTotal := rankPaletteAssets(oldRows, "", first.Repository.Path)
 	desktop.runOnUI(func() {
 		desktop.finishPaletteAssetSearchOnUI(
 			oldRequest, first.Repository.Path, oldGeneration, oldRevision, "", oldRows,

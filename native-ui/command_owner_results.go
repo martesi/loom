@@ -10,6 +10,14 @@ func (o *repositoryCommandOwner) setNavigationResult(id uint64, result *desktopN
 	o.mu.Unlock()
 }
 
+func (o *repositoryCommandOwner) setRescanResult(id uint64, result *desktopRescanPayload) {
+	o.mu.Lock()
+	if item := o.byID[id]; item != nil && item.command.kind == rescanCommand && item.status == commandRunning {
+		item.rescan = result
+	}
+	o.mu.Unlock()
+}
+
 func (o *repositoryCommandOwner) setArrangeResult(id uint64, result *desktopArrangePayload) {
 	o.mu.Lock()
 	if item := o.byID[id]; item != nil && item.command.kind == arrangeCommand && item.status == commandRunning {

@@ -63,6 +63,7 @@ type Desktop struct {
 	paletteRescanPending         bool
 	paletteRescanError           string
 	paletteRescanRequest         uint64
+	paletteRescanCommandID       uint64
 	paletteRescanCancel          context.CancelFunc
 	paletteRescan                paletteRescanOperation
 	palettePendingPromptRecent   bool
@@ -70,12 +71,16 @@ type Desktop struct {
 	paletteDismissedFromHeader   bool
 	promptLibraryReturnToCommand bool
 	settingsOpen                 bool
+	settingsSession              uint64
 	settingsState                SettingsViewState
 	settingsSnapshot             SettingsSnapshot
 	settingsLoadID               uint64
 	settingsSaving               map[SettingKey]uint64
 	settingsSet                  func(string, string, string) error
 	settingsGet                  func(string, string) (string, error)
+	settingsWriteMu              sync.Mutex
+	settingsWriteQueue           []settingsSaveRequest
+	settingsWriteRunning         bool
 	settingsReturnToCommand      bool
 	settingsPaletteRecentID      string
 	pageFocus                    ui.Handle

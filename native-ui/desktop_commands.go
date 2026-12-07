@@ -38,6 +38,8 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		return d.executeArrangeCommand(command)
 	case canvasModeCommand:
 		return d.executeCanvasModeCommand(command)
+	case rescanCommand:
+		return d.executePaletteRescanCommand(command)
 	case closeCommand:
 		return commandSucceeded, nil
 	case navigateCommand:
@@ -153,6 +155,7 @@ func (d *Desktop) applyCommandOutcomeOnUI(_ commandOutcome) {
 				d.applyArrangeOutcomeOnUI(arrangeSlot)
 			}
 		}
+		d.applyCurrentRescanOutcomeOnUI(owner)
 		return
 	}
 	navigationSlot := owner.CurrentNavigationOutcome()
@@ -165,6 +168,17 @@ func (d *Desktop) applyCommandOutcomeOnUI(_ commandOutcome) {
 		if arrangeSlot.ID == arrangeID && arrangeSlot.Terminal {
 			d.applyArrangeOutcomeOnUI(arrangeSlot)
 		}
+	}
+	d.applyCurrentRescanOutcomeOnUI(owner)
+}
+
+func (d *Desktop) applyCurrentRescanOutcomeOnUI(owner *repositoryCommandOwner) {
+	if d.paletteRescanCommandID == 0 {
+		return
+	}
+	slot := owner.CurrentRescanOutcome()
+	if slot.ID == d.paletteRescanCommandID && slot.Terminal {
+		d.applyRescanOutcomeOnUI(slot)
 	}
 }
 

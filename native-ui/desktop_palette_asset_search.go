@@ -2,16 +2,20 @@ package nativeui
 
 import (
 	"context"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"loom/internal/service"
 )
 
 const paletteAssetDisplayLimit = 50
+const paletteAssetMaxFuzzyDistance = 6
 
 type paletteAssetSearchState struct {
 	requestID       uint64
@@ -85,7 +89,7 @@ func (d *Desktop) syncPaletteAssetSearchOnUI(query string) {
 			rows, err = loader(ctx, repository, service.LibraryQuery{Status: "all"})
 		}
 		if err == nil && ctx.Err() == nil {
-			assets, ids, total := rankPaletteAssets(rows, query)
+			assets, ids, total := rankPaletteAssets(rows, query, repository)
 			dispatcher.Dispatch(func() {
 				d.runOnUI(func() {
 					d.finishPaletteAssetSearchOnUI(requestID, repository, generation, revision, query, rows, assets, ids, total, err)
@@ -179,8 +183,17 @@ type rankedPaletteAsset struct {
 	score int
 }
 
-func rankPaletteAssets(rows []service.LibraryRow, query string) ([]PaletteAsset, map[string]int64, int) {
+type paletteAssetSearchField struct {
+	normalized string
+	tokens     []string
+	weight     int
+}
+
+func rankPaletteAssets(rows []service.LibraryRow, query, repositoryPath string) ([]PaletteAsset, map[string]int64, int) {
 	terms := nativeAssetSearchTokens(query)
+	if strings.TrimSpace(query) != "" && len(terms) == 0 {
+		return nil, map[string]int64{}, 0
+	}
 	matched := make([]rankedPaletteAsset, 0, len(rows))
 	for _, row := range rows {
 		if row.ID <= 0 || row.Trashed {
@@ -190,7 +203,7 @@ func rankPaletteAssets(rows []service.LibraryRow, query string) ([]PaletteAsset,
 			matched = append(matched, rankedPaletteAsset{row: row})
 			continue
 		}
-		score, ok := scorePaletteAsset(row, terms)
+		score, ok := scorePaletteAsset(row, terms, repositoryPath)
 		if ok {
 			matched = append(matched, rankedPaletteAsset{row: row, score: score})
 		}
@@ -218,20 +231,24 @@ func rankPaletteAssets(rows []service.LibraryRow, query string) ([]PaletteAsset,
 	return assets, ids, total
 }
 
-func scorePaletteAsset(row service.LibraryRow, terms []string) (int, bool) {
-	fields := []struct {
-		value  string
-		weight int
-	}{
-		{row.FileName, 16}, {row.FilePath, 12}, {row.PromptText, 8}, {strings.Join(row.Tags, " "), 10},
+func scorePaletteAsset(row service.LibraryRow, terms []string, repositoryPath string) (int, bool) {
+	relativePath := repositoryRelativeAssetPath(repositoryPath, row.FilePath)
+	fields := [...]paletteAssetSearchField{
+		newPaletteAssetSearchField(row.FileName, 16),
+		newPaletteAssetSearchField(relativePath, 12),
+		newPaletteAssetSearchField(row.PromptText, 8),
+		newPaletteAssetSearchField(strings.Join(row.Tags, " "), 10),
 	}
 	total := 0
 	for _, term := range terms {
 		best := 0
 		for _, field := range fields {
-			if score := scorePaletteAssetField(term, field.value, field.weight); score > best {
+			if score := scorePaletteAssetField(term, field); score > best {
 				best = score
 			}
+		}
+		if pathFragmentMatch(fields[1].normalized, term) {
+			best = max(best, 88+12)
 		}
 		if best == 0 {
 			return 0, false
@@ -241,28 +258,81 @@ func scorePaletteAsset(row service.LibraryRow, terms []string) (int, bool) {
 	return total, true
 }
 
-func scorePaletteAssetField(term, field string, weight int) int {
-	normalized := normalizePaletteText(field)
-	if normalized == "" {
+func newPaletteAssetSearchField(value string, weight int) paletteAssetSearchField {
+	normalized := normalizePaletteSearchText(value)
+	return paletteAssetSearchField{
+		normalized: normalized,
+		tokens:     assetSearchTokensFromNormalized(normalized),
+		weight:     weight,
+	}
+}
+
+func scorePaletteAssetField(term string, field paletteAssetSearchField) int {
+	if field.normalized == "" {
 		return 0
 	}
-	for _, token := range nativeAssetSearchTokens(normalized) {
+	for _, token := range field.tokens {
 		if token == term {
-			return 120 + weight
+			return 120 + field.weight
 		}
 		if !containsASCIIDigit(term) && strings.HasPrefix(token, term) {
-			return 95 + weight
+			return 95 + field.weight
 		}
-	}
-	if pathFragmentMatch(normalized, term) {
-		return 88 + weight
-	}
-	if len([]rune(term)) >= 5 {
-		if score, ok := subsequenceScoreNormalized([]rune(term), normalized); ok {
-			return 50 + weight + max(0, score)
+		if !containsASCIIDigit(term) && len([]rune(term)) >= 5 && fuzzyAssetTokenMatch(term, token) {
+			return 65 + field.weight
 		}
 	}
 	return 0
+}
+
+func fuzzyAssetTokenMatch(term, candidate string) bool {
+	queryRunes, candidateRunes := []rune(term), []rune(candidate)
+	maxDistance := min(paletteAssetMaxFuzzyDistance, (len(queryRunes)+2)/5)
+	lengthDifference := len(queryRunes) - len(candidateRunes)
+	if lengthDifference < 0 {
+		lengthDifference = -lengthDifference
+	}
+	if maxDistance == 0 || lengthDifference > maxDistance {
+		return false
+	}
+	previous := make([]int, len(candidateRunes)+1)
+	current := make([]int, len(candidateRunes)+1)
+	for index := range previous {
+		previous[index] = index
+	}
+	for queryIndex, queryRune := range queryRunes {
+		current[0] = queryIndex + 1
+		rowMinimum := current[0]
+		for candidateIndex, candidateRune := range candidateRunes {
+			cost := 0
+			if queryRune != candidateRune {
+				cost = 1
+			}
+			current[candidateIndex+1] = min(
+				current[candidateIndex]+1,
+				previous[candidateIndex+1]+1,
+				previous[candidateIndex]+cost,
+			)
+			rowMinimum = min(rowMinimum, current[candidateIndex+1])
+		}
+		if rowMinimum > maxDistance {
+			return false
+		}
+		previous, current = current, previous
+	}
+	return previous[len(candidateRunes)] <= maxDistance
+}
+
+func repositoryRelativeAssetPath(repositoryPath, filePath string) string {
+	if repositoryPath == "" || filePath == "" {
+		return ""
+	}
+	relative, err := filepath.Rel(repositoryPath, filePath)
+	if err != nil || relative == "." || relative == ".." ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(relative)
 }
 
 func pathFragmentMatch(path, term string) bool {
@@ -281,8 +351,8 @@ func pathFragmentMatch(path, term string) bool {
 		if afterOffset < len(path) {
 			after, _ = utf8.DecodeRuneInString(path[afterOffset:])
 		}
-		if (!lastRuneDigit(term) || !unicode.IsDigit(before)) &&
-			(!firstRuneDigit(term) || !unicode.IsDigit(after)) {
+		if (!firstRuneDigit(term) || !isASCIIDigit(before)) &&
+			(!lastRuneDigit(term) || !isASCIIDigit(after)) {
 			return true
 		}
 		searchFrom = offset + 1
@@ -291,7 +361,10 @@ func pathFragmentMatch(path, term string) bool {
 }
 
 func nativeAssetSearchTokens(value string) []string {
-	normalized := normalizePaletteText(value)
+	return assetSearchTokensFromNormalized(normalizePaletteSearchText(value))
+}
+
+func assetSearchTokensFromNormalized(normalized string) []string {
 	var tokens []string
 	var current strings.Builder
 	flush := func() {
@@ -311,9 +384,21 @@ func nativeAssetSearchTokens(value string) []string {
 	return tokens
 }
 
+func normalizePaletteSearchText(value string) string {
+	decomposed := norm.NFKD.String(strings.ToLower(value))
+	var normalized strings.Builder
+	normalized.Grow(len(decomposed))
+	for _, character := range decomposed {
+		if !unicode.Is(unicode.Mn, character) {
+			normalized.WriteRune(character)
+		}
+	}
+	return normalized.String()
+}
+
 func containsASCIIDigit(value string) bool {
 	for _, character := range value {
-		if unicode.IsDigit(character) {
+		if isASCIIDigit(character) {
 			return true
 		}
 	}
@@ -322,7 +407,7 @@ func containsASCIIDigit(value string) bool {
 
 func firstRuneDigit(value string) bool {
 	for _, character := range value {
-		return unicode.IsDigit(character)
+		return isASCIIDigit(character)
 	}
 	return false
 }
@@ -332,5 +417,9 @@ func lastRuneDigit(value string) bool {
 	for _, character := range value {
 		last = character
 	}
-	return unicode.IsDigit(last)
+	return isASCIIDigit(last)
+}
+
+func isASCIIDigit(value rune) bool {
+	return value >= '0' && value <= '9'
 }

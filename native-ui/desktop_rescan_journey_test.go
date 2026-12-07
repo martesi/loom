@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image/color"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -66,6 +67,57 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 	images, err := service.ListImagesContext(context.Background(), workspace.Repository.Path, service.LibraryQuery{Status: "all"})
 	if err != nil || len(images) != 2 {
 		t.Fatalf("rescanned SQLite image count = %d, %v; want 2", len(images), err)
+	}
+}
+
+func TestNativeRescanInstallsWorkspaceBeforeLaterRepositoryCommands(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Rescan command ordering", []paletteWorkspaceAsset{{name: "existing.png"}})
+	desktop := &Desktop{workspace: workspace, page: assetsPage, generation: 1}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	started, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	openRescan := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(openRescan)
+	desktop.paletteRescan = func(context.Context, string) (int, error) {
+		close(started)
+		<-release
+		return 0, nil
+	}
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatalf("open repository settings: %v", err)
+	}
+	if err := tester.Click("Rescan repository"); err != nil {
+		t.Fatalf("start serialized rescan: %v", err)
+	}
+	awaitSignal(t, started, "rescan operation start")
+
+	laterStarted := make(chan struct{})
+	defaultExecutor := desktop.executeRepositoryCommand
+	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
+		if command.kind == placeCommand {
+			close(laterStarted)
+		}
+		return defaultExecutor(command)
+	})
+	laterID, accepted := desktop.owner.Accept(repositoryCommand{kind: placeCommand, session: "after-rescan"})
+	if !accepted {
+		t.Fatal("later command was rejected")
+	}
+	select {
+	case <-laterStarted:
+		t.Fatal("later repository command started while rescan was still running")
+	default:
+	}
+
+	openRescan()
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	awaitSignal(t, laterStarted, "command after workspace installation")
+	awaitCommand(t, desktop.owner, laterID)
+	if len(desktop.workspace.Assets) != 1 || desktop.paletteRescanPending {
+		t.Fatalf("rescan UI state was not installed before next command: assets=%d pending=%t", len(desktop.workspace.Assets), desktop.paletteRescanPending)
 	}
 }
 

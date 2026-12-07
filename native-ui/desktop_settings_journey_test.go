@@ -1,8 +1,11 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -105,6 +108,106 @@ func TestNativeSettingsActionIsNotRecentWhenItsLoadFails(t *testing.T) {
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if !desktop.settingsSnapshot.StorageFailed || len(desktop.paletteRecentIDs) != 0 {
 		t.Fatalf("failed Settings load state=%+v recents=%v; failed action must not be promoted", desktop.settingsSnapshot, desktop.paletteRecentIDs)
+	}
+}
+
+func TestNativeSettingsWritesStayFIFOAcrossModalSessions(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings write ordering", []paletteWorkspaceAsset{{name: "settings.png"}})
+	settings := &service.SettingsService{}
+	if err := settings.Set(workspace.Repository.Path, settingsImportModeKey, "move"); err != nil {
+		t.Fatalf("seed import mode: %v", err)
+	}
+	firstWriteStarted := make(chan string, 2)
+	releaseFirstWrite := make(chan struct{})
+	var releaseOnce sync.Once
+	openFirstWrite := func() { releaseOnce.Do(func() { close(releaseFirstWrite) }) }
+	t.Cleanup(openFirstWrite)
+	desktop := &Desktop{
+		workspace: workspace, page: assetsPage, generation: 1,
+		settingsSet: func(path, key, value string) error {
+			firstWriteStarted <- value
+			if value == "copy" {
+				<-releaseFirstWrite
+			}
+			return settings.Set(path, key, value)
+		},
+	}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatalf("open repository settings: %v", err)
+	}
+	selectImportMode := func(value string) {
+		t.Helper()
+		control, found := tester.AccessByRole(ui.RolePopUpButton, "Import files as")
+		if !found || control.Disabled {
+			t.Fatalf("import selector unavailable before choosing %s: %#v found=%t", value, control, found)
+		}
+		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.Frame()
+		if err := tester.Click(value); err != nil {
+			t.Fatalf("select import mode %s: %v; text=%q", value, err, tester.Texts())
+		}
+	}
+	selectImportMode("Copy")
+	if got := <-firstWriteStarted; got != "copy" {
+		t.Fatalf("first settings write = %q, want copy", got)
+	}
+	if err := tester.Click("Close settings"); err != nil {
+		t.Fatalf("close Settings during save: %v", err)
+	}
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatalf("reopen repository settings: %v", err)
+	}
+	selectImportMode("Link")
+	desktop.settingsWriteMu.Lock()
+	queued := append([]settingsSaveRequest(nil), desktop.settingsWriteQueue...)
+	desktop.settingsWriteMu.Unlock()
+	if len(queued) != 1 || queued[0].value != "link" {
+		t.Fatalf("second modal write queue = %#v; want Link behind the blocked Copy write", queued)
+	}
+	desktop.Close()
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- desktop.WaitForShutdown(context.Background()) }()
+	openFirstWrite()
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			t.Fatalf("wait for queued Settings writes during close: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("window close did not drain queued Settings writes")
+	}
+	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "link" {
+		t.Fatalf("final SQLite import mode = %q, %v; want the later Link value", got, err)
+	}
+}
+
+func TestNativeSettingsIgnoresSaveCallbackFromClosedModalSession(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings callback fence", []paletteWorkspaceAsset{{name: "settings.png"}})
+	desktop := &Desktop{
+		workspace: workspace, generation: 1, settingsOpen: true, settingsSession: 2,
+		settingsSaving: map[SettingKey]uint64{SettingImportMode: 1},
+		settingsSnapshot: SettingsSnapshot{
+			ImportMode: "move",
+			Availability: map[SettingKey]SettingAvailability{
+				SettingImportMode: {Saving: true},
+			},
+		},
+	}
+	desktop.runOnUI(func() {
+		desktop.finishSettingsSaveOnUI(settingsSaveRequest{
+			key: SettingImportMode, requestID: 1, session: 1,
+			path: workspace.Repository.Path, generation: 1, value: "copy",
+		}, nil)
+	})
+	availability := desktop.settingsSnapshot.Availability[SettingImportMode]
+	if desktop.settingsSnapshot.ImportMode != "move" || !availability.Saving {
+		t.Fatalf("prior-session callback changed reopened Settings: mode=%q availability=%+v", desktop.settingsSnapshot.ImportMode, availability)
 	}
 }
 
