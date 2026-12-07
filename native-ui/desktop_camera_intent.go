@@ -178,16 +178,9 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 		default:
 			return service.Viewport{}, fmt.Errorf("Fit dependency %d did not complete the requested canvas mode or arrangement", command.dependsOn)
 		}
-	} else if command.fitMode == string(workspaceToolbarView) {
-		_, persistedWidth, err := loadWorkspaceCanvasLayoutWidth(
-			command.targetPath, command.fitMode, (&service.SettingsService{}).Get,
-		)
-		if err != nil {
-			return service.Viewport{}, fmt.Errorf("read View layout width for Fit: %w", err)
-		}
-		if validModeLayoutWidth(persistedWidth) {
-			layoutWidth = persistedWidth
-		}
+	}
+	if !validModeLayoutWidth(layoutWidth) {
+		return service.Viewport{}, fmt.Errorf("Fit has an invalid displayed canvas layout width")
 	}
 	snapshot, err := (&service.ImageService{}).GetLayoutSnapshot(command.targetPath)
 	if err != nil {

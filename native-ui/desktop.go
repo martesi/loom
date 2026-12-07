@@ -66,6 +66,7 @@ type Desktop struct {
 	arrangeStatus              string
 	arrangeCommit              arrangeGeometryCommit
 	arrangeCalculate           arrangeInputCalculator
+	viewLayoutWidthSet         func(string, float64) error
 	modeCommandID              uint64
 	modeCommandPath            string
 	modeCommandGen             uint64

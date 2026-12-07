@@ -139,7 +139,7 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 		return commandFailed, fmt.Errorf("save canvas arrangement: %w", err)
 	}
 	payload.GeometryCommitted = true
-	if err := persistCanvasViewLayoutWidth(command.targetPath, layoutWidth); err != nil {
+	if err := d.saveCanvasViewLayoutWidth(command.targetPath, layoutWidth); err != nil {
 		return commandFailed, fmt.Errorf("save View layout width: %w", err)
 	}
 	status = commandSucceeded
@@ -163,6 +163,13 @@ func persistCanvasViewLayoutWidth(path string, layoutWidth float64) error {
 	return (&service.SettingsService{}).Set(
 		path, canvasViewLayoutWidthSetting, strconv.FormatFloat(layoutWidth, 'g', -1, 64),
 	)
+}
+
+func (d *Desktop) saveCanvasViewLayoutWidth(path string, layoutWidth float64) error {
+	if d.viewLayoutWidthSet != nil {
+		return d.viewLayoutWidthSet(path, layoutWidth)
+	}
+	return persistCanvasViewLayoutWidth(path, layoutWidth)
 }
 
 func parseArrangeGroupSpacing(configured string) float64 {

@@ -221,6 +221,91 @@ func TestNativeFitAfterArrangeUsesCommittedLayout(t *testing.T) {
 	}
 }
 
+func TestNativeFitUsesDisplayedWidthAfterArrangeWidthSaveFails(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native Fit Partial Arrange Width", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
+	settings := &service.SettingsService{}
+	const oldPersistedWidth = "900"
+	if err := settings.Set(fixture.path, canvasViewLayoutWidthSetting, oldPersistedWidth); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	if desktop.workspace.LayoutWidthSetting != "" || parseCanvasLayoutWidth(oldPersistedWidth) != desktop.workspace.CanvasLayoutWidth {
+		t.Fatalf("fixture did not load its old unconfigured View width: %#v", desktop.workspace)
+	}
+	setNativeWorkspaceZoom(t, desktop, dispatcher, tester, 3)
+	host := committedCanvasBounds(t, tester)
+	arrangedWidth := float64(host.W) / desktop.workspace.Viewport.Zoom
+	if closeModeWidth(arrangedWidth, parseCanvasLayoutWidth(oldPersistedWidth)) {
+		t.Fatalf("fixture does not distinguish arranged width from saved width: %g == %s", arrangedWidth, oldPersistedWidth)
+	}
+	desktop.viewLayoutWidthSet = func(string, float64) error {
+		return errors.New("injected View width save failure")
+	}
+
+	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
+	arrangeOutcome, found := desktop.owner.Outcome(arrangeID)
+	if !found || arrangeOutcome.Status != commandFailed || arrangeOutcome.Arrange == nil ||
+		!arrangeOutcome.Arrange.GeometryCommitted || !closeModeWidth(arrangeOutcome.Arrange.LayoutWidth, arrangedWidth) {
+		t.Fatalf("partial Arrange outcome = %#v found=%t, want committed width %g", arrangeOutcome, found, arrangedWidth)
+	}
+	if !strings.HasPrefix(desktop.arrangeStatus, "Arrange failed:") ||
+		!closeModeWidth(desktop.workspace.CanvasLayoutWidth, arrangeOutcome.Arrange.LayoutWidth) {
+		t.Fatalf("partial Arrange did not publish its committed layout: status=%q width=%g want=%g",
+			desktop.arrangeStatus, desktop.workspace.CanvasLayoutWidth, arrangeOutcome.Arrange.LayoutWidth)
+	}
+	if persisted, err := settings.Get(fixture.path, canvasViewLayoutWidthSetting); err != nil || persisted != oldPersistedWidth {
+		t.Fatalf("injected save failure changed stored View width: value=%q err=%v", persisted, err)
+	}
+
+	if err := tester.Click("Fit"); err != nil {
+		t.Fatalf("Fit the committed partial Arrange: %v; texts=%q", err, tester.Texts())
+	}
+	tester.Frame()
+	fitID := desktop.cameraCommandID
+	if fitID == 0 {
+		t.Fatal("Fit did not enqueue after the partial Arrange")
+	}
+	desktop.owner.mu.Lock()
+	fitCommand := desktop.owner.byID[fitID]
+	dependsOn, commandWidth := fitCommand.command.dependsOn, fitCommand.command.fitLayoutWidth
+	desktop.owner.mu.Unlock()
+	if dependsOn != 0 || !closeModeWidth(commandWidth, arrangeOutcome.Arrange.LayoutWidth) {
+		t.Fatalf("standalone Fit captured dependency/width %d/%g, want 0/%g", dependsOn, commandWidth, arrangeOutcome.Arrange.LayoutWidth)
+	}
+	fitWidth, fitHeight := float64(host.W), float64(host.H)
+	awaitCommand(t, desktop.owner, fitID)
+	finishNativeCameraUI(t, desktop, dispatcher, tester, fitID)
+
+	committed := nativeGeometrySnapshot(t, fixture.path)
+	boxes, err := displayedModeBoxes(committed, string(workspaceToolbarView), arrangeOutcome.Arrange.LayoutWidth, arrangeOutcome.Arrange.GroupSpacing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantViewport, err := fitViewportForBoxes(boxes, fitWidth, fitHeight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleBoxes, err := displayedModeBoxes(committed, string(workspaceToolbarView), parseCanvasLayoutWidth(oldPersistedWidth), arrangeOutcome.Arrange.GroupSpacing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleViewport, err := fitViewportForBoxes(staleBoxes, fitWidth, fitHeight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(wantViewport, staleViewport) {
+		t.Fatalf("fixture does not distinguish displayed and stale Fit widths: new=%g old=%s viewport=%#v",
+			arrangeOutcome.Arrange.LayoutWidth, oldPersistedWidth, wantViewport)
+	}
+	if desktop.workspace.Viewport != wantViewport {
+		t.Fatalf("Fit used the older SQLite width instead of the displayed Arrange width: got=%#v want=%#v",
+			desktop.workspace.Viewport, wantViewport)
+	}
+	if persisted := mustGetNativeViewport(t, fixture.path); persisted == nil || *persisted != wantViewport {
+		t.Fatalf("persisted Fit viewport = %#v, want %#v", persisted, wantViewport)
+	}
+}
+
 func TestNativeFitIsBlockedWhenPendingArrangeFails(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Native Fit Failed Arrange Dependency", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)

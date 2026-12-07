@@ -216,7 +216,7 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 	}
 	payload.GeometryCommitted = true
 	if command.mode == string(workspaceToolbarView) {
-		if err := persistCanvasViewLayoutWidth(command.targetPath, width); err != nil {
+		if err := d.saveCanvasViewLayoutWidth(command.targetPath, width); err != nil {
 			return d.failModeTransition(command, payload, fmt.Errorf("save View layout width: %w", err))
 		}
 	}
