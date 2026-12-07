@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -148,10 +147,8 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 }
 
 func resolveArrangeLayoutWidth(configured string, fallback float64) (float64, error) {
-	if configured != "" {
-		if value, err := strconv.ParseFloat(strings.TrimSpace(configured), 64); err == nil && finiteCanvasValue(value) && value > 0 {
-			return value, nil
-		}
+	if value, ok := parsePositiveCanvasWidth(configured); ok {
+		return value, nil
 	}
 	if !finiteCanvasValue(fallback) || fallback <= 0 {
 		return 0, errors.New("canvas layout width and sampled canvas width are unavailable")

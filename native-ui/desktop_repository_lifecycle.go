@@ -123,9 +123,8 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 	d.stateMu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	dependsOn := uint64(0)
-	if d.workspace != nil && d.cameraCommandPath == d.workspace.Repository.Path &&
-		d.cameraCommandID != 0 && d.cameraStatus == "Saving camera…" {
-		dependsOn = d.cameraCommandID
+	if d.workspace != nil {
+		dependsOn = d.pendingCameraCommandID(d.workspace.Repository.Path)
 	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: navigateCommand, generation: generation, session: fmt.Sprintf("native-navigation#%d", generation),

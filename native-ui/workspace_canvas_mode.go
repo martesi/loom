@@ -144,9 +144,8 @@ func workspaceCanvasLayoutWidth(data *WorkspaceData, fallback float64) float64 {
 	if data == nil {
 		return 0
 	}
-	if normalizeCanvasMode(data.Mode) == string(workspaceToolbarView) && data.LayoutWidthSetting != "" {
-		if width, err := strconv.ParseFloat(strings.TrimSpace(data.LayoutWidthSetting), 64); err == nil &&
-			finiteCanvasValue(width) && width > 0 {
+	if normalizeCanvasMode(data.Mode) == string(workspaceToolbarView) {
+		if width, ok := parsePositiveCanvasWidth(data.LayoutWidthSetting); ok {
 			return width
 		}
 	}
@@ -162,11 +161,16 @@ func workspaceCanvasLayoutWidth(data *WorkspaceData, fallback float64) float64 {
 }
 
 func parseCanvasLayoutWidth(value string) float64 {
+	width, _ := parsePositiveCanvasWidth(value)
+	return width
+}
+
+func parsePositiveCanvasWidth(value string) (float64, bool) {
 	width, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
 	if err != nil || !finiteCanvasValue(width) || width <= 0 {
-		return 0
+		return 0, false
 	}
-	return width
+	return width, true
 }
 
 func workspaceCanvasGroupSpacing(data *WorkspaceData) float64 {

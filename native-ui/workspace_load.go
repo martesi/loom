@@ -151,14 +151,12 @@ func loadWorkspaceCanvasLayoutWidth(
 	if err != nil {
 		return "", 0, err
 	}
-	if configured != "" {
-		if normalizeCanvasMode(mode) == string(workspaceToolbarView) {
-			return configured, parseCanvasLayoutWidth(configured), nil
-		}
+	configuredWidth, configuredOK := parsePositiveCanvasWidth(configured)
+	if normalizeCanvasMode(mode) != string(workspaceToolbarView) {
 		return configured, 0, nil
 	}
-	if normalizeCanvasMode(mode) != string(workspaceToolbarView) {
-		return "", 0, nil
+	if configuredOK {
+		return configured, configuredWidth, nil
 	}
 	persisted, err := getSetting(path, canvasViewLayoutWidthSetting)
 	if err != nil {

@@ -111,6 +111,8 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 	mode, dependsOn := normalizeCanvasMode(d.workspace.Mode), uint64(0)
 	if d.modeCommandID != 0 {
 		mode, dependsOn = d.modeTarget, d.modeCommandID
+	} else if d.arrangeCommandID != 0 {
+		dependsOn = d.arrangeCommandID
 	}
 	path := d.workspace.Repository.Path
 	d.stateMu.Lock()
@@ -158,14 +160,34 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 			return service.Viewport{}, fmt.Errorf("Fit dependency %d has no command owner", command.dependsOn)
 		}
 		dependency, ok := d.owner.Outcome(command.dependsOn)
-		if !ok || dependency.Status != commandSucceeded || dependency.Mode == nil || dependency.Mode.ReloadOnly ||
-			dependency.Mode.Canvas == nil || dependency.Mode.Target != command.fitMode || dependency.Mode.Mode != command.fitMode {
-			return service.Viewport{}, fmt.Errorf("Fit dependency %d did not complete the requested canvas mode", command.dependsOn)
+		if !ok || dependency.Status != commandSucceeded {
+			return service.Viewport{}, fmt.Errorf("Fit dependency %d did not succeed", command.dependsOn)
 		}
-		if !validModeLayoutWidth(dependency.Mode.LayoutWidth) {
-			return service.Viewport{}, fmt.Errorf("Fit dependency %d has an invalid canvas layout width", command.dependsOn)
+		switch {
+		case dependency.Mode != nil && !dependency.Mode.ReloadOnly && dependency.Mode.Canvas != nil &&
+			dependency.Mode.Target == command.fitMode && dependency.Mode.Mode == command.fitMode:
+			if !validModeLayoutWidth(dependency.Mode.LayoutWidth) {
+				return service.Viewport{}, fmt.Errorf("Fit dependency %d has an invalid canvas mode width", command.dependsOn)
+			}
+			layoutWidth, groupSpacing = dependency.Mode.LayoutWidth, dependency.Mode.GroupSpacing
+		case dependency.Arrange != nil && dependency.Arrange.GeometryCommitted && dependency.Arrange.Canvas != nil:
+			if !validModeLayoutWidth(dependency.Arrange.LayoutWidth) || !validModeLayoutWidth(dependency.Arrange.GroupSpacing) {
+				return service.Viewport{}, fmt.Errorf("Fit dependency %d has invalid arranged layout settings", command.dependsOn)
+			}
+			layoutWidth, groupSpacing = dependency.Arrange.LayoutWidth, dependency.Arrange.GroupSpacing
+		default:
+			return service.Viewport{}, fmt.Errorf("Fit dependency %d did not complete the requested canvas mode or arrangement", command.dependsOn)
 		}
-		layoutWidth, groupSpacing = dependency.Mode.LayoutWidth, dependency.Mode.GroupSpacing
+	} else if command.fitMode == string(workspaceToolbarView) {
+		_, persistedWidth, err := loadWorkspaceCanvasLayoutWidth(
+			command.targetPath, command.fitMode, (&service.SettingsService{}).Get,
+		)
+		if err != nil {
+			return service.Viewport{}, fmt.Errorf("read View layout width for Fit: %w", err)
+		}
+		if validModeLayoutWidth(persistedWidth) {
+			layoutWidth = persistedWidth
+		}
 	}
 	snapshot, err := (&service.ImageService{}).GetLayoutSnapshot(command.targetPath)
 	if err != nil {
@@ -176,4 +198,16 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 		return service.Viewport{}, err
 	}
 	return fitViewportForBoxes(boxes, command.fitWidth, command.fitHeight)
+}
+
+func (d *Desktop) pendingCameraCommandID(path string) uint64 {
+	if d.cameraCommandID == 0 || path == "" || d.cameraCommandPath != path {
+		return 0
+	}
+	switch d.cameraStatus {
+	case "Saving camera…", "Fitting canvas…":
+		return d.cameraCommandID
+	default:
+		return 0
+	}
 }

@@ -103,7 +103,6 @@ func TestNativeViewLayoutWidthPersistsAcrossReopen(t *testing.T) {
 	if reflect.DeepEqual(persistedBoxes, resampledBoxes) {
 		t.Fatalf("reopen fixture does not distinguish persisted and resampled layouts: width=%g/%g", committedWidth, resampledWidth)
 	}
-
 }
 
 func TestNativeViewArrangePersistsSampledLayoutWidth(t *testing.T) {
@@ -155,10 +154,66 @@ func TestWorkspaceLoadsPersistedLayoutWidthOnlyForView(t *testing.T) {
 	if err != nil || configured != "360" || width != 360 {
 		t.Fatalf("configured View layout width = configured %q width %g err=%v, want 360", configured, width, err)
 	}
+	settings[arrangeLayoutWidthSetting] = "invalid"
+	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarView), getSetting)
+	if err != nil || configured != "invalid" || width != 640 {
+		t.Fatalf("invalid configured width did not fall back to persisted View width: configured=%q width=%g err=%v", configured, width, err)
+	}
 	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarEdit), getSetting)
-	if err != nil || configured != "360" || width != 0 {
+	if err != nil || configured != "invalid" || width != 0 {
 		t.Fatalf("Edit layout width used configured View width as its active width: configured=%q width=%g err=%v", configured, width, err)
 	}
+}
+
+func TestNativeViewLayoutWidthSurvivesInvalidConfiguredWidthReopen(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native View Width Invalid Setting", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
+	settings := &service.SettingsService{}
+	if err := settings.Set(fixture.path, arrangeLayoutWidthSetting, "invalid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(fixture.path, canvasModeSetting, string(workspaceToolbarEdit)); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	tester.SetSize(960, 800)
+	tester.Frame()
+	tester.Frame()
+	host := committedCanvasBounds(t, tester)
+	wantWidth := float64(host.W) / desktop.workspace.Viewport.Zoom
+
+	viewID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarView))
+	viewOutcome, found := desktop.owner.Outcome(viewID)
+	if !found || viewOutcome.Status != commandSucceeded || viewOutcome.Mode == nil ||
+		!closeModeWidth(viewOutcome.Mode.LayoutWidth, wantWidth) {
+		t.Fatalf("View transition with invalid configured width = %#v found=%t, want sampled %g", viewOutcome, found, wantWidth)
+	}
+	if configured, err := settings.Get(fixture.path, arrangeLayoutWidthSetting); err != nil || configured != "invalid" {
+		t.Fatalf("View transition changed invalid arrange_layout_width: value=%q err=%v", configured, err)
+	}
+	if persisted, err := settings.Get(fixture.path, canvasViewLayoutWidthSetting); err != nil || !closeModeWidth(parseCanvasLayoutWidth(persisted), wantWidth) {
+		t.Fatalf("View fallback setting = %q err=%v, want %g", persisted, err, wantWidth)
+	}
+	setNativeWorkspaceZoom(t, desktop, dispatcher, tester, 0.5)
+	closeDesktopAndWait(t, desktop)
+
+	reopened, _, reopenedTester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	if reopened.workspace.Mode != string(workspaceToolbarView) || reopened.workspace.LayoutWidthSetting != "invalid" ||
+		!closeModeWidth(reopened.workspace.CanvasLayoutWidth, wantWidth) {
+		t.Fatalf("reopened invalid-setting View width = mode %q setting %q width %g, want View/%q/%g",
+			reopened.workspace.Mode, reopened.workspace.LayoutWidthSetting, reopened.workspace.CanvasLayoutWidth, "invalid", wantWidth)
+	}
+	if configured, err := settings.Get(fixture.path, arrangeLayoutWidthSetting); err != nil || configured != "invalid" {
+		t.Fatalf("reopen changed invalid arrange_layout_width: value=%q err=%v", configured, err)
+	}
+	if persisted := mustGetNativeViewport(t, fixture.path); persisted == nil || persisted.Zoom != 0.5 {
+		t.Fatalf("zoomed camera was not preserved across close/reopen: %#v", persisted)
+	}
+	reopenedHost := committedCanvasBounds(t, reopenedTester)
+	resampledWidth := float64(reopenedHost.W) / reopened.workspace.Viewport.Zoom
+	if closeModeWidth(resampledWidth, wantWidth) {
+		t.Fatalf("invalid-setting reopen does not distinguish saved and resampled widths: %g == %g", resampledWidth, wantWidth)
+	}
+	assertNativeCardsMatchPersistedCanvas(t, reopened, reopenedTester)
 }
 
 func assertNativeCardsMatchPersistedCanvas(t *testing.T, desktop *Desktop, tester *ui.Tester) {
