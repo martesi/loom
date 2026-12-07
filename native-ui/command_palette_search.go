@@ -132,6 +132,7 @@ func dismissCommandPalette(state *CommandPaletteState, actions CommandPaletteAct
 	state.optionsOpened = false
 	state.inputFocused = false
 	state.emission = paletteEmission{}
+	state.resultViewport.reset()
 	if actions.Dismiss != nil {
 		actions.Dismiss()
 	}

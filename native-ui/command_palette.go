@@ -48,6 +48,7 @@ type CommandPaletteState struct {
 	restoreFocus    bool
 	emission        paletteEmission
 	assetNavigation paletteAssetNavigation
+	resultViewport  paletteResultViewportState
 }
 
 // CommandPaletteData is the command and asset data to show. RecentIDs are
@@ -115,12 +116,14 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		state.inputFocused = false
 		state.emission = paletteEmission{}
 		state.assetNavigation = paletteAssetNavigation{}
+		state.resultViewport.reset()
 		return
 	}
 
 	queryAtRender := state.Query
 	snapshot := preparePaletteSnapshot(state, data)
 	syncPaletteAssetNavigation(state, data, snapshot)
+	state.resultViewport.sync(queryAtRender, snapshot.assetMode)
 	assetSelectionChanged := snapshot.activeAssetsOnly && (!state.assetNavigation.hasRenderedIndex ||
 		state.assetNavigation.lastRenderedIndex != state.assetNavigation.activeIndex)
 	ownerCurrentAtRender := paletteOwnerCurrent(data, actions)
@@ -131,40 +134,8 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		resultCountLabel = strings.TrimSuffix(resultCountLabel, " result")
 		resultCountLabel = strings.TrimSuffix(resultCountLabel, " results") + " shown"
 	}
-	layoutRows := max(1, snapshot.resultCount)
-	if !snapshot.assetMode && data.ShortcutsOnly {
-		layoutRows += len(snapshot.commandGroups)
-	}
-	listHeight := min(float32(360), float32(min(layoutRows, 6))*56+8)
-	statusRows := 0
-	if snapshot.queryTooLong || snapshot.assetMode && snapshot.assetState != paletteAssetsReady {
-		statusRows++
-	}
-	if snapshot.assetMode && snapshot.activeAssetsOnly {
-		statusRows++
-	}
-	if snapshot.report.CoverageIncomplete {
-		statusRows++
-	}
-	if snapshot.report.DetailsTruncated {
-		statusRows++
-	}
-	if snapshot.report.InvalidIdentity {
-		statusRows++
-	}
-	if snapshot.commandError != "" || snapshot.assetError != "" {
-		statusRows++
-	}
-	if snapshot.report.DiagnosticTruncated {
-		statusRows++
-	}
-	if snapshot.noMatchText != "" {
-		statusRows++
-	}
-	if !ownerCurrentAtRender {
-		statusRows++
-	}
-	panelHeight := min(float32(520), listHeight+160+float32(statusRows)*24)
+	layout := paletteResultLayoutFor(snapshot, data, ownerCurrentAtRender)
+	listHeight, panelHeight, statusRows := layout.listHeight, layout.panelHeight, layout.statusRows
 	var chosenID string
 	var hasChosen bool
 	var dismissOnEscape bool
@@ -308,6 +279,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			popup := combobox.Popup(func(list ui.Element) {
 				list.Width(max(float32(0), panelWidth-32)).Padding(0).Background(theme.Surface).Border(1, theme.Border)
 				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(4).Gap(2).
+					TrackScroll(&state.resultViewport.scroll).
 					Label("Palette result viewport").Children(func() {
 					switch {
 					case snapshot.queryTooLong, snapshot.commandError != "", snapshot.assetError != "":
@@ -435,6 +407,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	modal.Label(titleForPalette(snapshot.assetMode, data.ShortcutsOnly))
 	if modal.Dismissed() {
 		state.Query = ""
+		state.resultViewport.reset()
 		state.optionsOpened = false
 		state.inputFocused = false
 		if actions.Dismiss != nil {
