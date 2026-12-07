@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -40,10 +41,17 @@ func TestNativeResetZoomCentersInitialAndSettledResize(t *testing.T) {
 		t.Fatalf("initial committed canvas host bounds are empty: host=%#v relationships=%#v",
 			initialBounds, relationships.Bounds)
 	}
-	want := requireResetCameraViewport(t, initial, initialBounds)
-	if got := clickAndAwaitResetCamera(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID); got != want {
-		t.Fatalf("initial reset viewport = %#v, want %#v", got, want)
+	centerX, centerY := float64(initialBounds.W)/2, float64(initialBounds.H)/2
+	want := service.Viewport{
+		X:    centerX - (centerX-initial.X)/initial.Zoom,
+		Y:    centerY - (centerY-initial.Y)/initial.Zoom,
+		Zoom: 1,
 	}
+	initialReset := clickAndAwaitResetCamera(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, want)
+	if initialReset != want {
+		t.Fatalf("initial reset viewport = %#v, want %#v", initialReset, want)
+	}
+	assertWorldCenterPreserved(t, initial, initialReset, initialBounds)
 
 	resizedViewport := service.Viewport{
 		X:    float64(initialBounds.W)/2 - 40*0.37,
@@ -62,10 +70,49 @@ func TestNativeResetZoomCentersInitialAndSettledResize(t *testing.T) {
 		t.Fatalf("settled resize did not grow the committed canvas host: initial=%#v resized=%#v", initialBounds, resizedBounds)
 	}
 	canvas.assert(t, desktop, tester, placedID, 40, 35, resizedViewport)
-	want = requireResetCameraViewport(t, resizedViewport, resizedBounds)
-	if got := clickAndAwaitResetCamera(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID); got != want {
-		t.Fatalf("post-resize reset viewport = %#v, want %#v", got, want)
+	centerX, centerY = float64(resizedBounds.W)/2, float64(resizedBounds.H)/2
+	want = service.Viewport{
+		X:    centerX - (centerX-resizedViewport.X)/resizedViewport.Zoom,
+		Y:    centerY - (centerY-resizedViewport.Y)/resizedViewport.Zoom,
+		Zoom: 1,
 	}
+	resizedReset := clickAndAwaitResetCamera(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, want)
+	if resizedReset != want {
+		t.Fatalf("post-resize reset viewport = %#v, want %#v", resizedReset, want)
+	}
+	assertWorldCenterPreserved(t, resizedViewport, resizedReset, resizedBounds)
+	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
+
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("return to Recent after camera reset: %v; texts=%q", err, tester.Texts())
+	}
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace != nil || !tester.HasText("RECENT") || len(desktop.recent) != 1 {
+		t.Fatalf("Recent did not show the reset repository: workspace=%#v recent=%#v texts=%q",
+			desktop.workspace, desktop.recent, tester.Texts())
+	}
+	recentRepository := desktop.recent[0]
+	recentLabel := fmt.Sprintf("%s, %s, %d images, %s", recentRepository.Name, recentRepository.Path,
+		recentRepository.ImageCount, recentRepository.OpenedAt)
+	if err := tester.Click(recentLabel); err != nil {
+		t.Fatalf("reopen reset repository from Recent: %v; texts=%q", err, tester.Texts())
+	}
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
+		t.Fatalf("reopened repository = %#v, want path %q", desktop.workspace, repositoryPath)
+	}
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatalf("reopen Canvas after camera reset: %v; texts=%q", err, tester.Texts())
+	}
+	tester.Frame()
+	tester.Frame()
+	if desktop.workspace == nil || desktop.workspace.Viewport != want || !desktop.workspace.ViewportSaved {
+		t.Fatalf("reopened live camera = %#v saved=%t; want persisted viewport %#v",
+			desktop.workspace, desktop.workspace != nil && desktop.workspace.ViewportSaved, want)
+	}
+	canvas.assert(t, desktop, tester, placedID, 40, 35, want)
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
 }
 
@@ -77,9 +124,9 @@ func clickAndAwaitResetCamera(
 	serviceAPI *service.ImageService,
 	canvas *zoomJourneyCanvas,
 	placedID int64,
+	want service.Viewport,
 ) service.Viewport {
 	t.Helper()
-	want := requireResetCameraViewport(t, desktop.workspace.Viewport, committedCanvasBounds(t, tester))
 	if err := tester.Click("Reset camera"); err != nil {
 		t.Fatalf("reset native camera: %v; texts=%q", err, tester.Texts())
 	}
@@ -93,7 +140,7 @@ func clickAndAwaitResetCamera(
 	if persisted := getStoredZoomViewport(t, serviceAPI, desktop.workspace.Repository.Path); persisted != want {
 		t.Fatalf("reset full viewport in SQLite = %#v, want %#v", persisted, want)
 	}
-	return want
+	return desktop.workspace.Viewport
 }
 
 func committedCanvasBounds(t *testing.T, tester *ui.Tester) ui.Rect {
@@ -105,13 +152,15 @@ func committedCanvasBounds(t *testing.T, tester *ui.Tester) ui.Rect {
 	return canvas.Bounds
 }
 
-func requireResetCameraViewport(t *testing.T, viewport service.Viewport, bounds ui.Rect) service.Viewport {
+func assertWorldCenterPreserved(t *testing.T, before, after service.Viewport, bounds ui.Rect) {
 	t.Helper()
-	reset, ok := resetCameraViewport(viewport, bounds)
-	if !ok {
-		t.Fatalf("cannot reset camera from viewport=%#v and committed bounds=%#v", viewport, bounds)
+	centerX, centerY := float64(bounds.W)/2, float64(bounds.H)/2
+	beforeX, beforeY := (centerX-before.X)/before.Zoom, (centerY-before.Y)/before.Zoom
+	afterX, afterY := (centerX-after.X)/after.Zoom, (centerY-after.Y)/after.Zoom
+	if math.Abs(beforeX-afterX) > 1e-9 || math.Abs(beforeY-afterY) > 1e-9 {
+		t.Fatalf("reset moved host-center world point: before=(%.12f, %.12f) after=(%.12f, %.12f) beforeViewport=%#v afterViewport=%#v bounds=%#v",
+			beforeX, beforeY, afterX, afterY, before, after, bounds)
 	}
-	return reset
 }
 
 func TestResetCameraViewportFormulaAndBoundaries(t *testing.T) {
