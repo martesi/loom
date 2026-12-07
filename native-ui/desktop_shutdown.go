@@ -35,6 +35,7 @@ func (d *Desktop) closeOnUI() {
 	d.stateMu.Unlock()
 	d.dismissPromptLibraryOnUI()
 	d.filterNotice = ""
+	d.arrangeStatus = ""
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetTagFilterKey = 0

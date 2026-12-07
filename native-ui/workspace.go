@@ -147,6 +147,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			ui.Spacer(c).Grow(1)
 			if page == canvasPage {
 				cameraControls(c, data.Viewport, actions, theme)
+				arrangeControl(c, actions, theme)
 			}
 		})
 		if errorText != "" {
@@ -187,6 +188,10 @@ type workspaceActions struct {
 	ChangeCamera           func(service.Viewport)
 	CanvasHost             *ui.Handle
 	CameraStatus           string
+	Arrange                func()
+	ArrangeEnabled         bool
+	ArrangeStatus          string
+	RecordCanvasCurves     func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
 	OpenRecentRepositories func()
@@ -388,72 +393,6 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
 				}
 				renderRelationshipPanel(c, data, selected.ID, actions, theme)
-			})
-		})
-	})
-}
-
-func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
-	placed := 0
-	for _, item := range data.Canvas.Images {
-		if item.Placed {
-			placed++
-		}
-	}
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		ui.Textf(c, "Canvas · %d placed · %d relationships · camera %.2f×", placed, len(data.Canvas.Relationships), data.Viewport.Zoom).
-			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
-		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-			host := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
-				Role(ui.RoleRegion).Label("Canvas viewport")
-			if actions.CanvasHost != nil {
-				host = host.Bind(actions.CanvasHost)
-			}
-			host.Children(func() {
-				width, height := c.Size()
-				if placed == 0 {
-					ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "The canvas has no placed assets.").FontSize(16).TextColor(theme.TextMuted)
-						ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
-					})
-					return
-				}
-				for _, item := range data.Canvas.Images {
-					if !item.Placed {
-						continue
-					}
-					x := float32(item.CanvasX*data.Viewport.Zoom + data.Viewport.X)
-					y := float32(item.CanvasY*data.Viewport.Zoom + data.Viewport.Y)
-					if x > width || y > height || x < -240 || y < -100 {
-						continue
-					}
-					item := item
-					label := fmt.Sprintf("%s · %d", item.FileName, item.ID)
-					node := ui.ButtonBase(c).Absolute().Left(x).Top(y).Width(220).MinWidth(120).Padding(12).Label(label).Children(func() {
-						ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
-							ui.Text(c, item.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
-							ui.Textf(c, "%d × %d", item.Width, item.Height).FontSize(11).TextColor(theme.TextMuted)
-							ui.Textf(c, "x %.0f · y %.0f", item.CanvasX, item.CanvasY).FontSize(11).TextColor(theme.TextMuted)
-						})
-					})
-					if item.ID == selectedID {
-						node.Border(1, theme.Accent)
-					}
-					if node.Clicked() && actions.SelectAsset != nil {
-						actions.SelectAsset(item.ID)
-					}
-				}
-			})
-			relationships := ui.Scroll(c).Width(300).MinHeight(0).FillHeight().Padding(12).Background(theme.Surface)
-			if actions.CanvasRelScroll != nil {
-				relationships = relationships.TrackScroll(actions.CanvasRelScroll)
-			}
-			relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
-				if selectedID == 0 {
-					ui.Text(c, "Select a placed asset to inspect its relationships.").TextColor(theme.TextMuted)
-					return
-				}
-				renderRelationshipPanel(c, data, selectedID, actions, theme)
 			})
 		})
 	})

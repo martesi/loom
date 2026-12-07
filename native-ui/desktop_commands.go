@@ -23,6 +23,8 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 			return status, fmt.Errorf("save canvas camera: %w", err)
 		}
 		return commandSucceeded, nil
+	case arrangeCommand:
+		return d.executeArrangeCommand(command)
 	case closeCommand:
 		return commandSucceeded, nil
 	case navigateCommand:
@@ -124,11 +126,25 @@ func (d *Desktop) applyCommandOutcomeOnUI(_ commandOutcome) {
 		}
 	}
 	if navigationID == 0 {
+		arrangeID := d.arrangeCommandID
+		if arrangeID != 0 {
+			arrangeSlot := owner.CurrentArrangeOutcome()
+			if arrangeSlot.ID == arrangeID && arrangeSlot.Terminal {
+				d.applyArrangeOutcomeOnUI(arrangeSlot)
+			}
+		}
 		return
 	}
 	navigationSlot := owner.CurrentNavigationOutcome()
 	if navigationSlot.ID == navigationID && navigationSlot.Terminal {
 		d.applyNavigationOutcomeOnUI(navigationSlot)
+	}
+	arrangeID := d.arrangeCommandID
+	if arrangeID != 0 {
+		arrangeSlot := owner.CurrentArrangeOutcome()
+		if arrangeSlot.ID == arrangeID && arrangeSlot.Terminal {
+			d.applyArrangeOutcomeOnUI(arrangeSlot)
+		}
 	}
 }
 

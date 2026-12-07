@@ -58,6 +58,13 @@ type Desktop struct {
 	palette               CommandPaletteState
 	pageFocus             ui.Handle
 	canvasHost            ui.Handle
+	canvasDrawnMu         sync.RWMutex
+	canvasDrawnCurves     []canvasDrawnCurve
+	arrangeCommandID      uint64
+	arrangeCommandPath    string
+	arrangeCommandGen     uint64
+	arrangeStatus         string
+	arrangeCommit         arrangeGeometryCommit
 	commandButtonFocus    ui.Handle
 	paletteFromHeader     bool
 	focusLanding          bool
@@ -196,6 +203,11 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
 	assetTagCatalog := d.currentAssetTagCatalog()
 	assetTagKey := d.currentAssetTagKey()
+	arrangeEnabled := d.canArrangeOnUI(c)
+	var arrange func()
+	if arrangeEnabled {
+		arrange = func() { d.arrangeCanvasOnUI(c) }
+	}
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecentOnUI,
@@ -216,6 +228,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ChangeCamera:           d.changeCameraOnUI,
 			CanvasHost:             &d.canvasHost,
 			CameraStatus:           d.cameraStatus,
+			Arrange:                arrange,
+			ArrangeEnabled:         arrangeEnabled,
+			ArrangeStatus:          d.arrangeStatus,
+			RecordCanvasCurves:     d.recordCanvasDrawnCurves,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,

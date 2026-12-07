@@ -106,6 +106,8 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 		return
 	}
 	d.dismissPromptLibraryOnUI()
+	d.filterNotice = ""
+	d.arrangeStatus = ""
 	if d.owner != nil && d.workspace != nil {
 		cameraMatchesWorkspace := d.cameraCommandPath == d.workspace.Repository.Path
 		if cameraMatchesWorkspace && d.cameraCommandID != 0 {

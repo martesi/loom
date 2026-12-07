@@ -14,6 +14,7 @@ type repositoryCommandKind uint8
 const (
 	setCameraCommand repositoryCommandKind = iota
 	placeCommand
+	arrangeCommand
 	navigateCommand
 	closeCommand
 )
@@ -22,17 +23,18 @@ const (
 // never changes its payload. A queued camera may be replaced only by a newer
 // adjacent camera for the same session.
 type repositoryCommand struct {
-	id         uint64
-	generation uint64
-	ctx        context.Context
-	load       desktopLoad
-	navigation navigationTransition
-	kind       repositoryCommandKind
-	session    string
-	dependsOn  uint64
-	camera     service.Viewport
-	imageID    int64
-	targetPath string
+	id          uint64
+	generation  uint64
+	ctx         context.Context
+	load        desktopLoad
+	navigation  navigationTransition
+	kind        repositoryCommandKind
+	session     string
+	dependsOn   uint64
+	camera      service.Viewport
+	imageID     int64
+	targetPath  string
+	layoutWidth float64
 }
 
 type commandStatus uint8
@@ -76,6 +78,7 @@ type commandOutcome struct {
 	Status     commandStatus
 	Err        error
 	Navigation *desktopNavigationPayload
+	Arrange    *desktopArrangePayload
 }
 
 type currentCommandOutcome struct {
@@ -109,6 +112,7 @@ type ownedCommand struct {
 	terminal        bool
 	shutdownWatched bool
 	navigation      *desktopNavigationPayload
+	arrange         *desktopArrangePayload
 }
 
 type cameraFailureRecord struct {
@@ -138,6 +142,7 @@ type repositoryCommandOwner struct {
 	cameraFailureSequence uint64
 	currentCamera         currentCommandOutcome
 	currentNavigation     currentCommandOutcome
+	currentArrange        currentCommandOutcome
 	closed                bool
 	done                  chan struct{}
 	wake                  chan struct{}
@@ -235,6 +240,8 @@ func (o *repositoryCommandOwner) Accept(command repositoryCommand) (uint64, bool
 		o.currentCamera = slot
 	case navigateCommand:
 		o.currentNavigation = slot
+	case arrangeCommand:
+		o.currentArrange = slot
 	}
 	o.mu.Unlock()
 	o.signal()
@@ -259,6 +266,9 @@ func (o *repositoryCommandOwner) Cancel(id uint64) bool {
 	}
 	if o.currentNavigation.ID == id {
 		o.currentNavigation = currentCommandOutcome{}
+	}
+	if o.currentArrange.ID == id {
+		o.currentArrange = currentCommandOutcome{}
 	}
 	o.pruneHistoryLocked()
 	o.enqueueNotificationLocked(commandOutcome{ID: id, Status: commandCanceled}, false)
@@ -290,6 +300,7 @@ func (o *repositoryCommandOwner) Shutdown(session string, watchIDs ...uint64) <-
 		}
 		o.currentCamera = currentCommandOutcome{}
 		o.currentNavigation = currentCommandOutcome{}
+		o.currentArrange = currentCommandOutcome{}
 		o.nextID++
 		item := &ownedCommand{id: o.nextID, command: repositoryCommand{kind: closeCommand, session: session}, status: commandQueued, done: make(chan struct{})}
 		o.shutdownID = item.id
@@ -315,6 +326,14 @@ func (o *repositoryCommandOwner) setNavigationResult(id uint64, result *desktopN
 	o.mu.Lock()
 	if item := o.byID[id]; item != nil && item.command.kind == navigateCommand && item.status == commandRunning {
 		item.navigation = result
+	}
+	o.mu.Unlock()
+}
+
+func (o *repositoryCommandOwner) setArrangeResult(id uint64, result *desktopArrangePayload) {
+	o.mu.Lock()
+	if item := o.byID[id]; item != nil && item.command.kind == arrangeCommand && item.status == commandRunning {
+		item.arrange = result
 	}
 	o.mu.Unlock()
 }
@@ -372,7 +391,10 @@ func (o *repositoryCommandOwner) run() {
 }
 
 func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status commandStatus, err error) {
-	outcome := commandOutcome{ID: item.id, Status: status, Err: err, Navigation: item.navigation}
+	outcome := commandOutcome{
+		ID: item.id, Status: status, Err: err,
+		Navigation: item.navigation, Arrange: item.arrange,
+	}
 	o.outcomes[item.id] = outcome
 	if item.command.kind == setCameraCommand {
 		switch status {
@@ -405,6 +427,9 @@ func (o *repositoryCommandOwner) recordLocked(item *ownedCommand, status command
 	}
 	if item.command.kind == navigateCommand && o.currentNavigation.ID == item.id {
 		o.currentNavigation = outcomeSlot
+	}
+	if item.command.kind == arrangeCommand && o.currentArrange.ID == item.id {
+		o.currentArrange = outcomeSlot
 	}
 	o.pruneHistoryLocked()
 }

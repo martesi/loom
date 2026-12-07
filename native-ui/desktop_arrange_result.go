@@ -1,0 +1,50 @@
+package nativeui
+
+import (
+	"log"
+
+	"loom/internal/service"
+)
+
+type desktopArrangePayload struct {
+	Path         string
+	Generation   uint64
+	Canvas       *service.CanvasData
+	LayoutWidth  float64
+	GroupSpacing float64
+}
+
+func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
+	if slot.ID == 0 || slot.ID != d.arrangeCommandID {
+		return
+	}
+	path, generation := d.arrangeCommandPath, d.arrangeCommandGen
+	d.arrangeCommandID = 0
+	d.arrangeCommandPath = ""
+	d.arrangeCommandGen = 0
+	if d.owner != nil {
+		d.owner.AcknowledgeArrangeOutcome(slot.ID)
+	}
+	if d.closed || d.workspace == nil || !d.isCurrent(generation) ||
+		d.workspace.Repository.Path != path || slot.TargetPath != path || slot.Generation != generation {
+		d.arrangeStatus = ""
+		return
+	}
+	if result := slot.Outcome.Arrange; result != nil && result.Canvas != nil {
+		d.workspace.Canvas = result.Canvas
+		d.workspace.relations = buildRelationshipIndex(result.Canvas, d.workspace.Assets)
+	}
+	if slot.Outcome.Status == commandSucceeded {
+		d.arrangeStatus = "Arrange complete."
+	} else {
+		message := "operation did not complete"
+		if slot.Outcome.Err != nil {
+			message = slot.Outcome.Err.Error()
+		}
+		d.arrangeStatus = "Arrange failed: " + message
+		log.Printf("native canvas failure operation=canvas_arrange status=%s cause_type=%T", slot.Outcome.Status, slot.Outcome.Err)
+	}
+	if d.dispatcher != nil {
+		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}
