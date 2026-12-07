@@ -1,6 +1,10 @@
 package nativeui
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
 
 type paletteAssetNavigation struct {
 	query                   string
@@ -56,4 +60,16 @@ func movePaletteAssetNavigation(state *CommandPaletteState, count, delta int) bo
 	}
 	navigation.activeIndex = next
 	return true
+}
+
+func observePaletteAssetPointer(item ui.Element, state *CommandPaletteState, index int, data CommandPaletteData, actions CommandPaletteActions) {
+	item.HandleInput(func(event ui.InputEvent) bool {
+		if event.Kind != ui.InputPointerMove && event.Kind != ui.InputPointerDown {
+			return false
+		}
+		if state.assetNavigation.activeIndex != index && paletteOwnerCurrent(data, actions) {
+			state.assetNavigation.activeIndex = index
+		}
+		return false
+	})
 }

@@ -161,11 +161,83 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	tester.Compose("候補", 2)
 	tester.Key(0, ui.KeyDown)
 	tester.Frame()
+	if got := desktop.palette.assetNavigation.activeIndex; got != 0 {
+		t.Fatalf("ArrowDown during IME composition moved active index to %d; want 0", got)
+	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if desktop.selectedID != 0 || !desktop.palette.Open {
 		t.Fatalf("composing arrow/Enter selected=%d paletteOpen=%t; composition must remain in the editor", desktop.selectedID, desktop.palette.Open)
 	}
+}
+
+func TestDesktopCommandPalettePointerAndKeyboardSelection(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Pointer palette", []paletteWorkspaceAsset{
+		{name: "first.png"}, {name: "second.png"}, {name: "third.png"},
+	})
+	assets := paletteAssetsForWorkspace(workspace)
+	desktop := &Desktop{
+		workspace: workspace, page: canvasPage, generation: 1,
+		palette:          CommandPaletteState{Open: true},
+		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
+	}
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester.Type("@")
+	assertActivePaletteAsset(t, desktop, tester, assets, 0)
+	reopen := func() {
+		tester.Move(0, 0)
+		desktop.page, desktop.selectedID = canvasPage, 0
+		desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+		tester.Frame()
+		assertActivePaletteAsset(t, desktop, tester, assets, 0)
+	}
+	hover := func(index int) {
+		hoverPaletteAsset(t, tester, assets[index])
+		assertActivePaletteAsset(t, desktop, tester, assets, index)
+	}
+	choose := func(index int) {
+		if got, want := desktop.selectedID, mustPaletteAssetID(t, workspace, assets[index].FileName); got != want {
+			t.Fatalf("selected asset ID %d; want %d (%s)", got, want, assets[index].FileName)
+		}
+	}
+
+	hover(1)
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	assertActivePaletteAsset(t, desktop, tester, assets, 2)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	choose(2)
+
+	reopen()
+	hover(2)
+	tester.Key(0, ui.KeyUp)
+	tester.Frame()
+	assertActivePaletteAsset(t, desktop, tester, assets, 1)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	choose(1)
+
+	reopen()
+	hover(2)
+	tester.Key(0, ui.KeyUp)
+	tester.Frame()
+	assertActivePaletteAsset(t, desktop, tester, assets, 1)
+	hover(2)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	choose(2)
+
+	reopen()
+	hover(1)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	choose(1)
+
+	reopen()
+	clickPaletteAsset(t, tester, assets[2])
+	tester.Frame()
+	choose(2)
 }
 
 func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *testing.T) {
@@ -231,6 +303,7 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	otherWorkspace, otherIDs := loadPaletteWorkspace(t, "Switched palette", []paletteWorkspaceAsset{
 		{name: "other-first.png"}, {name: "other-second.png"},
 	})
+	otherAssets := paletteAssetsForWorkspace(otherWorkspace)
 	desktop.page = canvasPage
 	desktop.selectedID = 0
 	desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey = pairingAll, availabilityAllActive, 0
@@ -252,8 +325,8 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != otherIDs["other-first.png"] || desktop.page != assetsPage {
-		t.Fatalf("selection after workspace change = %d page=%v; want new workspace asset %d", desktop.selectedID, desktop.page, otherIDs["other-first.png"])
+	if desktop.selectedID != otherIDs[otherAssets[0].FileName] || desktop.page != assetsPage {
+		t.Fatalf("selection after workspace change = %d page=%v; want first active result %q (%d)", desktop.selectedID, desktop.page, otherAssets[0].FileName, otherIDs[otherAssets[0].FileName])
 	}
 }
 
@@ -380,6 +453,38 @@ func assertSelectedPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAs
 	if !ok || !option.Selected {
 		t.Fatalf("palette option %q selected=%t found=%t; accessibility tree=%q", name, option.Selected, ok, tester.Texts())
 	}
+}
+
+func assertActivePaletteAsset(t *testing.T, desktop *Desktop, tester *ui.Tester, assets []PaletteAsset, index int) {
+	t.Helper()
+	if got := desktop.palette.assetNavigation.activeIndex; got != index {
+		t.Fatalf("active asset index %d; want %d", got, index)
+	}
+	assertSelectedPaletteAsset(t, tester, assets[index])
+}
+
+func paletteAssetBounds(t *testing.T, tester *ui.Tester, asset PaletteAsset) ui.Rect {
+	t.Helper()
+	name := asset.FileName + ", " + asset.FilePath
+	option, ok := tester.AccessByRole(ui.RoleListItem, name)
+	if !ok {
+		t.Fatalf("palette option %q not found: %q", name, tester.Texts())
+	}
+	return option.Bounds
+}
+
+func hoverPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAsset) {
+	t.Helper()
+	bounds := paletteAssetBounds(t, tester, asset)
+	tester.Move(0, 0)
+	tester.Move(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+	tester.Frame()
+}
+
+func clickPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAsset) {
+	t.Helper()
+	bounds := paletteAssetBounds(t, tester, asset)
+	tester.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
 }
 
 func mustPaletteAssetID(t *testing.T, workspace *WorkspaceData, fileName string) int64 {

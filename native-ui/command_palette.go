@@ -321,6 +321,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 							item.FillWidth().Padding(9, 10).Label(result.label)
 							item.Disabled(!ownerCurrent)
 							if snapshot.activeAssetsOnly {
+								observePaletteAssetPointer(item, state, assetIndex, data, actions)
 								active := assetIndex == state.assetNavigation.activeIndex
 								item.Checked(active)
 								if active {
