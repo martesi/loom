@@ -70,6 +70,8 @@ type Desktop struct {
 	modeCommandPath            string
 	modeCommandGen             uint64
 	modeTarget                 string
+	modeCommandRetry           bool
+	modeRetry                  modeGeometryRetryState
 	modeStatus                 string
 	modeReconciliationRequired bool
 	modeCommit                 arrangeGeometryCommit

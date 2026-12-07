@@ -209,6 +209,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	d.loading = false
 	if workspace != nil {
 		d.modeReconciliationRequired = false
+		d.modeRetry = modeGeometryRetryState{}
+		d.modeCommandRetry = false
 		d.modeStatus = ""
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
 		cameraFailure := ""
@@ -314,6 +316,8 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	d.arrangeStatus = ""
 	d.modeStatus = ""
 	d.modeReconciliationRequired = false
+	d.modeRetry = modeGeometryRetryState{}
+	d.modeCommandRetry = false
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetSort = assetsNewestFirst

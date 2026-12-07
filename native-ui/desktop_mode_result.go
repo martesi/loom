@@ -11,10 +11,12 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		return
 	}
 	path, generation, target := d.modeCommandPath, d.modeCommandGen, d.modeTarget
+	confirmedRetry := d.modeCommandRetry
 	d.modeCommandID = 0
 	d.modeCommandPath = ""
 	d.modeCommandGen = 0
 	d.modeTarget = ""
+	d.modeCommandRetry = false
 	if d.owner != nil {
 		d.owner.AcknowledgeModeOutcome(slot.ID)
 	}
@@ -37,6 +39,13 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 				d.clearPreviewBitmap()
 			}
 		}
+	}
+	if slot.Outcome.Status == commandSucceeded {
+		d.modeRetry = modeGeometryRetryState{}
+	} else if payload != nil && payload.GeometryCommitted {
+		d.modeRetry = modeGeometryRetryState{Path: path, Generation: generation, Target: target}
+	} else if !confirmedRetry {
+		d.modeRetry = modeGeometryRetryState{}
 	}
 	if payload != nil && payload.ReconciliationRequired {
 		d.modeReconciliationRequired = true

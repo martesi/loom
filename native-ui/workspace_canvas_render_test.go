@@ -179,27 +179,6 @@ func captureNativeCanvasCardBounds(t *testing.T, desktop *Desktop, tester *ui.Te
 	return positions
 }
 
-func assertNativeArrangeMovedLiveCards(t *testing.T, before, after map[string]ui.Rect) {
-	t.Helper()
-	if len(before) == 0 || len(before) != len(after) {
-		t.Fatalf("live card count changed during Arrange: before=%d after=%d", len(before), len(after))
-	}
-	moved := 0
-	for id, first := range before {
-		second, found := after[id]
-		if !found {
-			t.Errorf("live card %q disappeared after Arrange", id)
-			continue
-		}
-		if math.Abs(float64(first.X-second.X)) > 0.05 || math.Abs(float64(first.Y-second.Y)) > 0.05 {
-			moved++
-		}
-	}
-	if moved == 0 {
-		t.Fatalf("Arrange changed no live card positions: before=%#v after=%#v", before, after)
-	}
-}
-
 func assertNativeCardBoundsEqual(t *testing.T, before, after map[string]ui.Rect) {
 	t.Helper()
 	if len(before) != len(after) {

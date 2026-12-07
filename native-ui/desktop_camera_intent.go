@@ -18,7 +18,11 @@ func (d *Desktop) changeCameraOnUI(viewport service.Viewport) {
 		return
 	}
 	d.cameraIntentSequence++
-	d.changeCameraAtIntentOnUI(viewport, d.cameraIntentSequence, 0)
+	dependsOn := uint64(0)
+	if d.modeCommandID != 0 {
+		dependsOn = d.modeCommandID
+	}
+	d.changeCameraAtIntentOnUI(viewport, d.cameraIntentSequence, dependsOn)
 }
 
 func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, dependsOn uint64) {

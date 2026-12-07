@@ -41,6 +41,8 @@ type repositoryCommand struct {
 	fitGroupSpacing float64
 	mode            string
 	modeSource      string
+	modeSourceWidth float64
+	modeRetry       bool
 	modeReloadOnly  bool
 	modeLayoutWidth float64
 	modeViewport    service.Viewport
