@@ -87,6 +87,7 @@ func seedNativeArrangeFixture(
 	if err != nil {
 		t.Fatal(err)
 	}
+	path = repository.Path
 	if _, err := repository.ScanAndRegisterImages(t.Context()); err != nil {
 		_ = repository.Close()
 		t.Fatal(err)
