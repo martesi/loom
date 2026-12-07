@@ -38,12 +38,13 @@ func TestDesktopCommandPaletteBrowsesLoadedActiveAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	var archivedID, trashedID int64
+	var archivedPath, trashedPath string
 	for _, image := range images {
 		switch filepath.Base(image.FilePath) {
 		case "archived.png":
-			archivedID = image.ID
+			archivedID, archivedPath = image.ID, image.FilePath
 		case "trashed.png":
-			trashedID = image.ID
+			trashedID, trashedPath = image.ID, image.FilePath
 		}
 	}
 	if archivedID == 0 || trashedID == 0 {
@@ -70,6 +71,7 @@ func TestDesktopCommandPaletteBrowsesLoadedActiveAssets(t *testing.T) {
 		t.Fatalf("loaded active asset count = %d, want 2: %#v", len(workspace.Assets), workspace.Assets)
 	}
 	wantID, wantName := workspace.Assets[0].ID, workspace.Assets[0].FileName
+	wantAsset := paletteAssetFromWorkspace(t, workspace, wantName)
 	desktop := &Desktop{
 		workspace:        workspace,
 		page:             canvasPage,
@@ -79,12 +81,18 @@ func TestDesktopCommandPaletteBrowsesLoadedActiveAssets(t *testing.T) {
 	}
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	tester.Type("@")
-	if !tester.Focused("Browse active assets") || !tester.HasText(wantName) ||
-		tester.HasText("archived.png") || tester.HasText("trashed.png") {
-		t.Fatalf("active asset browse results = %q", tester.Texts())
+	if !tester.Focused("Browse active assets") {
+		t.Fatalf("active asset browse did not focus its input: %q", tester.Texts())
 	}
-	if !tester.HasText("Text search is unavailable") {
-		t.Fatalf("active-only search limit is not visible: %q", tester.Texts())
+	assertPaletteAssetListItem(t, tester, wantAsset, true)
+	assertPaletteAssetListItem(t, tester, PaletteAsset{
+		FileName: "archived.png", FilePath: archivedPath,
+	}, false)
+	assertPaletteAssetListItem(t, tester, PaletteAsset{
+		FileName: "trashed.png", FilePath: trashedPath,
+	}, false)
+	if _, ok := tester.AccessByRole(ui.RoleStatus, "Showing active assets from the current workspace. Text search is unavailable."); !ok {
+		t.Fatalf("active asset browse results = %q", tester.Texts())
 	}
 
 	tester.Key(0, ui.KeyEnter)
@@ -96,12 +104,10 @@ func TestDesktopCommandPaletteBrowsesLoadedActiveAssets(t *testing.T) {
 
 	desktop.palette = CommandPaletteState{Open: true, Query: "@active"}
 	tester.Frame()
-	if !tester.HasText("Asset search is unavailable in this native window.") {
+	if _, ok := tester.AccessByRole(ui.RoleStatus, "Asset search is unavailable in this native window."); !ok {
 		t.Fatalf("non-empty asset search did not stay explicitly unavailable: %q", tester.Texts())
 	}
-	if _, found := tester.AccessByRole(ui.RoleListItem, wantName); found {
-		t.Fatalf("non-empty unavailable search emitted an asset option: %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, wantAsset, false)
 }
 
 func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
@@ -280,9 +286,9 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	}
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
 	tester := ui.NewTester(desktop.View, 1000, 700)
-	if !tester.HasText("unpaired-missing.png") || tester.HasText("paired-target.png") || tester.HasText("unpaired-other.png") {
-		t.Fatalf("combined filter palette results = %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "unpaired-missing.png"), true)
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-target.png"), false)
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "unpaired-other.png"), false)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if desktop.selectedID != ids["unpaired-missing.png"] || desktop.page != assetsPage {
@@ -293,9 +299,8 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	desktop.selectedID = 0
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
 	tester.Frame()
-	if !tester.HasText("paired-target.png") || tester.HasText("unpaired-missing.png") {
-		t.Fatalf("palette results after changing filters = %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-target.png"), true)
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "unpaired-missing.png"), false)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if desktop.selectedID != ids["paired-target.png"] {
@@ -311,9 +316,8 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey = pairingAll, availabilityAllActive, 0
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
 	tester.Frame()
-	if !tester.HasText("paired-first.png") || tester.HasText("other-first.png") {
-		t.Fatalf("pre-switch palette results = %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-first.png"), true)
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, otherWorkspace, "other-first.png"), false)
 	desktop.workspace = otherWorkspace
 	desktop.generation++
 	desktop.tagFilterCatalog = buildAssetTagFilterCatalog(otherWorkspace.Assets)
@@ -322,9 +326,8 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	if desktop.selectedID != 0 || !desktop.palette.Open || desktop.page != canvasPage {
 		t.Fatalf("Enter across workspace change selected=%d open=%t page=%v; stale results must not activate", desktop.selectedID, desktop.palette.Open, desktop.page)
 	}
-	if !tester.HasText("other-first.png") || tester.HasText("paired-target.png") {
-		t.Fatalf("workspace switch palette results = %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, otherWorkspace, "other-first.png"), true)
+	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-target.png"), false)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if desktop.selectedID != otherIDs[otherAssets[0].FileName] || desktop.page != assetsPage {
@@ -450,11 +453,35 @@ func paletteAssetsForWorkspace(workspace *WorkspaceData) []PaletteAsset {
 
 func assertSelectedPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAsset) {
 	t.Helper()
-	name := asset.FileName + ", " + asset.FilePath
+	name := paletteAssetListItemName(asset)
 	option, ok := tester.AccessByRole(ui.RoleListItem, name)
 	if !ok || !option.Selected {
 		t.Fatalf("palette option %q selected=%t found=%t; accessibility tree=%q", name, option.Selected, ok, tester.Texts())
 	}
+}
+
+func assertPaletteAssetListItem(t *testing.T, tester *ui.Tester, asset PaletteAsset, wantPresent bool) {
+	t.Helper()
+	name := paletteAssetListItemName(asset)
+	_, found := tester.AccessByRole(ui.RoleListItem, name)
+	if found != wantPresent {
+		t.Fatalf("palette option %q found=%t; want found=%t; accessibility tree=%q", name, found, wantPresent, tester.Texts())
+	}
+}
+
+func paletteAssetListItemName(asset PaletteAsset) string {
+	return asset.FileName + ", " + asset.FilePath
+}
+
+func paletteAssetFromWorkspace(t *testing.T, workspace *WorkspaceData, fileName string) PaletteAsset {
+	t.Helper()
+	for _, row := range workspace.Assets {
+		if row.FileName == fileName {
+			return PaletteAsset{FileName: row.FileName, FilePath: row.FilePath}
+		}
+	}
+	t.Fatalf("palette fixture asset %q not found in workspace", fileName)
+	return PaletteAsset{}
 }
 
 func mustPaletteAssetID(t *testing.T, workspace *WorkspaceData, fileName string) int64 {

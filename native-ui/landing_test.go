@@ -3,6 +3,7 @@ package nativeui
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -25,10 +26,16 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	tester := ui.NewTester(Landing(nil, actions), 1200, 800)
 	assertFound(t, tester, "Welcome to Loom")
 	assertFound(t, tester, "Non-editable preview. Opening a repository updates its recent entry and may bootstrap metadata, register discovered images, repair dimensions, and permanently purge trash older than 30 days.")
-	assertFound(t, tester, "Assets — browse every file, including unplaced images.")
+	assertFound(t, tester, "Assets browse every file, including unplaced images.")
+	assertFound(t, tester, "Canvas organizes selected images and source → derived links.")
+	assertFound(t, tester, "Inspector edits metadata for the current selection.")
 	assertFound(t, tester, "Open Folder")
 	assertFound(t, tester, "Create New Repo")
 	assertRenderedText(t, tester.Image(), mustFind(t, tester, "Welcome to Loom"))
+	assertLandingButtonAccent(t, tester, "Open Folder", landingTheme(ui.LightTheme()).Accent, true)
+	assertLandingButtonAccent(t, tester, "Create New Repo", landingTheme(ui.LightTheme()).Accent, false)
+	assertLandingButtonHeight(t, tester, "Open Folder", 34)
+	assertLandingButtonHeight(t, tester, "Create New Repo", 34)
 	writeScreenshot(t, "empty", tester.Image())
 	openBounds := mustFind(t, tester, "Open Folder")
 	assertContained(t, tester, "Open Folder", 1200, 800)
@@ -40,9 +47,12 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 		t.Fatal("moving over Open Folder did not change the rendered hover state")
 	}
 	writeScreenshot(t, "empty-open-folder-hover", tester.Image())
+	tester.Move(1199, 799)
 	tester.SetDark(true)
 	tester.Frame()
 	assertFound(t, tester, "Welcome to Loom")
+	assertLandingButtonAccent(t, tester, "Open Folder", landingTheme(ui.DarkTheme()).Accent, true)
+	assertLandingButtonAccent(t, tester, "Create New Repo", landingTheme(ui.DarkTheme()).Accent, false)
 	writeScreenshot(t, "empty-dark", tester.Image())
 
 	if err := tester.Click("Open Folder"); err != nil {
@@ -111,6 +121,14 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 		t.Fatalf("recent repository text missing: %q", tester.Texts())
 	}
 	writeScreenshot(t, "recent", tester.Image())
+	rowBounds := mustFind(t, tester, "Synthetic Loom Repo, "+repoPath+", 0 images, Opened just now")
+	beforeHover := append([]byte(nil), tester.Image().Pix...)
+	tester.Move(rowBounds.X+rowBounds.W/2, rowBounds.Y+rowBounds.H/2)
+	tester.Advance(500 * time.Millisecond)
+	if bytes.Equal(beforeHover, tester.Image().Pix) {
+		t.Fatal("moving over a recent repository did not change its rendered hover state")
+	}
+	writeScreenshot(t, "recent-row-hover", tester.Image())
 
 	if err := tester.Click("Synthetic Loom Repo, " + repoPath + ", 0 images, Opened just now"); err != nil {
 		t.Fatalf("click recent repository: %v", err)
@@ -187,6 +205,97 @@ func assertFound(t *testing.T, tester *ui.Tester, text string) {
 	t.Helper()
 	if _, ok := tester.Find(text); !ok {
 		t.Fatalf("tester could not find %q", text)
+	}
+}
+
+func assertLandingButtonAccent(t *testing.T, tester *ui.Tester, label string, accent ui.Color, wantAccent bool) {
+	t.Helper()
+	button, found := tester.AccessByRole(ui.RoleButton, label)
+	if !found {
+		t.Fatalf("landing button %q is missing from the accessibility tree", label)
+	}
+	image := tester.Image()
+	accentFound := false
+	for y := max(0, int(button.Bounds.Y)); y < min(image.Bounds().Dy(), int(button.Bounds.Y+button.Bounds.H)) && !accentFound; y++ {
+		for x := max(0, int(button.Bounds.X)); x < min(image.Bounds().Dx(), int(button.Bounds.X+button.Bounds.W)); x++ {
+			pixel := image.RGBAAt(x, y)
+			if pixel.R == accent.R && pixel.G == accent.G && pixel.B == accent.B && pixel.A == 255 {
+				accentFound = true
+				break
+			}
+		}
+	}
+	if accentFound != wantAccent {
+		t.Fatalf("landing button %q accent surface present=%t, want=%t", label, accentFound, wantAccent)
+	}
+}
+
+func assertLandingButtonHeight(t *testing.T, tester *ui.Tester, label string, want float32) {
+	t.Helper()
+	button, found := tester.AccessByRole(ui.RoleButton, label)
+	if !found {
+		t.Fatalf("landing button %q is missing from the accessibility tree", label)
+	}
+	if button.Bounds.H < want-0.5 || button.Bounds.H > want+0.5 {
+		t.Fatalf("landing button %q height = %v, want %v", label, button.Bounds.H, want)
+	}
+}
+
+func assertCenteredLandingSubtitle(t *testing.T, tester *ui.Tester, centerX int, theme *ui.Theme) {
+	t.Helper()
+	text := "Open an image folder as a local Loom repository. Assets stay on disk, and only the images you place appear on the Canvas."
+	box := mustFind(t, tester, text)
+	img := tester.Image()
+	minX, maxX := img.Bounds().Dx(), -1
+	expected := color.RGBA{R: theme.TextMuted.R, G: theme.TextMuted.G, B: theme.TextMuted.B, A: 255}
+	for y := max(0, int(box.Y)); y < min(img.Bounds().Dy(), int(box.Y+box.H)); y++ {
+		for x := max(0, int(box.X)); x < min(img.Bounds().Dx(), int(box.X+box.W)); x++ {
+			if colorDifference(img.RGBAAt(x, y), expected) <= 80 {
+				minX = min(minX, x)
+				maxX = max(maxX, x)
+			}
+		}
+	}
+	if maxX < minX || absInt((minX+maxX)/2-centerX) > 2 {
+		t.Fatalf("landing subtitle ink bounds center at %d, want %d; bounds=%d..%d box=%#v",
+			(minX+maxX)/2, centerX, minX, maxX, box)
+	}
+}
+
+func TestLandingUsesWailsPaletteInLightAndDarkThemes(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		dark bool
+		base *ui.Theme
+	}{
+		{name: "light", base: ui.LightTheme()},
+		{name: "dark", dark: true, base: ui.DarkTheme()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tester := ui.NewTester(Landing(nil, LandingActions{}), 1200, 800)
+			if test.dark {
+				tester.SetDark(true)
+				tester.Frame()
+			}
+			theme := landingTheme(test.base)
+			screenshot := tester.Image()
+			assertLandingPixelColor(t, screenshot, image.Pt(2, 200), theme.Background)
+
+			welcome := mustFind(t, tester, "Welcome to Loom")
+			cardOrigin := image.Pt(screenshot.Bounds().Dx()/2-420/2, int(welcome.Y)-120)
+			assertLandingPixelColor(t, screenshot, cardOrigin.Add(image.Pt(16, 85)), theme.Surface)
+
+			assetLabel := mustFind(t, tester, "Assets browse every file, including unplaced images.")
+			assertLandingPixelColor(t, screenshot, image.Pt(int(assetLabel.X)-5, int(assetLabel.Y+assetLabel.H/2)), theme.Background)
+		})
+	}
+}
+
+func assertLandingPixelColor(t *testing.T, image *image.RGBA, point image.Point, want ui.Color) {
+	t.Helper()
+	got := image.RGBAAt(point.X, point.Y)
+	if got.R != want.R || got.G != want.G || got.B != want.B || got.A != 255 {
+		t.Fatalf("landing pixel at %v = %#v, want opaque %v", point, got, want)
 	}
 }
 

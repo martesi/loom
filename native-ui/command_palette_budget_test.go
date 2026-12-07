@@ -117,12 +117,13 @@ func TestWindowPaletteShortcutWaitsBehindOtherModal(t *testing.T) {
 }
 
 func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T) {
+	asset := PaletteAsset{ID: "portrait", FileName: "portrait.png", FilePath: "images/portrait.png"}
 	state := &CommandPaletteState{
 		Open: true, Query: "@portrait", AssetRepositoryID: "repo-a", AssetRequestID: "request-portrait",
 	}
 	data := CommandPaletteData{
 		OwnerGeneration: 1, OwnerGenerationRequired: true,
-		Assets:            []PaletteAsset{{ID: "portrait", FileName: "portrait.png", FilePath: "images/portrait.png"}},
+		Assets:            []PaletteAsset{asset},
 		AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
 	}
 	selected := false
@@ -132,9 +133,10 @@ func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T
 	tester.Key(0, ui.KeyDown)
 	state.Query = "@" + strings.Repeat("x", commandPaletteMaxInputUTF16)
 	tester.Frame()
-	if !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") || tester.HasText("portrait.png") {
+	if !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") {
 		t.Fatalf("oversized @ query rendered stale options: %q", tester.Texts())
 	}
+	assertPaletteAssetListItem(t, tester, asset, false)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if selected || !state.Open {

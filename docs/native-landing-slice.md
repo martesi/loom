@@ -67,9 +67,9 @@ nix develop --command bash -lc 'cd native-ui && go vet ./...'
 The tests write local captures to `.cache/native-landing/`. They show the
 synthetic empty and dark states, keyboard focus, the button hover state, a
 recent-repository row, a real SQLite-backed asset and canvas, the native
-View/Edit mode transition, and a long path in a narrow viewport. They contain
-addition, the landing-mark tests capture empty and recent views at both supported
-test widths in light and dark themes, with pixel assertions for the rendered SVG
+View/Edit mode transition, and a long path in a narrow viewport. The
+landing-mark tests also capture empty and recent views at both supported test
+widths in light and dark themes, with pixel assertions for the rendered SVG
 placements. The recent-mark fixture uses a disposable SQLite-backed repository.
 The captures contain only synthetic fixture names and temporary paths; no
 private repository data is used. They are local test artifacts and are not

@@ -32,6 +32,11 @@ func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 					tester.Frame()
 				}
 
+				theme := landingTheme(ui.LightTheme())
+				if dark {
+					theme = landingTheme(ui.DarkTheme())
+				}
+				assertCenteredLandingSubtitle(t, tester, viewport.width/2, theme)
 				welcome := mustFind(t, tester, "Welcome to Loom")
 				x := viewport.width/2 - 56/2
 				welcomeGap := 20
@@ -44,6 +49,12 @@ func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				assertLandingMarkIsDecorative(t, tester)
 				assertLandingButtonFocusable(t, tester, "Open Folder")
 				assertLandingButtonFocusable(t, tester, "Create New Repo")
+				assertContained(t, tester, "Open Folder", viewport.width, viewport.height)
+				assertContained(t, tester, "Create New Repo", viewport.width, viewport.height)
+				assertLandingButtonAccent(t, tester, "Open Folder", theme.Accent, true)
+				assertLandingButtonAccent(t, tester, "Create New Repo", theme.Accent, false)
+				assertLandingButtonHeight(t, tester, "Open Folder", 34)
+				assertLandingButtonHeight(t, tester, "Create New Repo", 34)
 				writeScreenshot(t, "headless-landing-mark-empty-"+name, tester.Image())
 			})
 		}
@@ -90,6 +101,10 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 					tester.SetDark(true)
 					tester.Frame()
 				}
+				theme := landingTheme(ui.LightTheme())
+				if dark {
+					theme = landingTheme(ui.DarkTheme())
+				}
 
 				row, found := tester.AccessByRole(ui.RoleButton, rowLabel)
 				if !found || !row.Focusable || row.Bounds.W <= 0 || row.Bounds.H <= 0 {
@@ -97,15 +112,21 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				}
 				brand := mustFind(t, tester, "Loom")
 				screen := tester.Image()
-				headerX := pixelRound(brand.X) - 26 - 12
+				headerX := pixelRound(brand.X) - landingHeaderMarkSize - landingHeaderBrandGap
 				headerY := pixelRound(brand.Y + brand.H/2 - 26.0/2)
-				assertMarkSpatialSignature(t, screen, geometry, image.Pt(headerX, headerY), 26, 1)
+				assertMarkSpatialSignature(t, screen, geometry, image.Pt(headerX, headerY), landingHeaderMarkSize, 1)
 
 				rowOrigin := landingRecentMarkOrigin(row.Bounds)
 				assertMarkSpatialSignature(t, screen, geometry, rowOrigin, 38, 1)
 				assertLandingMarkIsDecorative(t, tester)
 				assertLandingButtonFocusable(t, tester, "Open Folder")
 				assertLandingButtonFocusable(t, tester, "New Repo")
+				assertLandingButtonAccent(t, tester, "Open Folder", theme.Accent, false)
+				assertLandingButtonAccent(t, tester, "New Repo", theme.Accent, true)
+				assertLandingButtonHeight(t, tester, "Open Folder", 32)
+				assertLandingButtonHeight(t, tester, "New Repo", 32)
+				assertContained(t, tester, "Open Folder", viewport.width, viewport.height)
+				assertContained(t, tester, "New Repo", viewport.width, viewport.height)
 				if row.Bounds.X < 0 || row.Bounds.Y < 0 || row.Bounds.X+row.Bounds.W > float32(viewport.width) || row.Bounds.Y+row.Bounds.H > float32(viewport.height) {
 					t.Fatalf("recent row target exceeds %dx%d: %#v", viewport.width, viewport.height, row.Bounds)
 				}

@@ -109,21 +109,18 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 			ChooseAsset: func(asset PaletteAsset) { selected = asset.ID },
 		})
 	}, 900, 700)
-	if !tester.HasText("Café portrait.png") || tester.HasText("Landscape.jpg") {
-		t.Fatalf("@ search results = %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, assets[0], true)
+	assertPaletteAssetListItem(t, tester, assets[1], false)
 	state.Query = "@people"
 	state.AssetRequestID, assetRequestID, assetQuery = "people-2", "people-2", "people"
 	tester.Frame()
-	if !tester.HasText("Café portrait.png") || tester.HasText("Landscape.jpg") {
-		t.Fatalf("tag search results = %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, assets[0], true)
+	assertPaletteAssetListItem(t, tester, assets[1], false)
 	state.Query = "@images/portraits"
 	state.AssetRequestID, assetRequestID, assetQuery = "path-3", "path-3", "images/portraits"
 	tester.Frame()
-	if !tester.HasText("Café portrait.png") || tester.HasText("Landscape.jpg") {
-		t.Fatalf("path search results = %q", tester.Texts())
-	}
+	assertPaletteAssetListItem(t, tester, assets[0], true)
+	assertPaletteAssetListItem(t, tester, assets[1], false)
 	state.Query = "@missing-file"
 	state.AssetRequestID, assetRequestID, assetQuery = "missing-4", "missing-4", "missing-file"
 	visibleAssets = nil
@@ -180,9 +177,10 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	}
 	assetsLoading, assetsError = false, ""
 	errorTester.Frame()
-	if !errorTester.Focused("Search repository assets") || !errorTester.HasText("Café portrait.png") {
+	if !errorTester.Focused("Search repository assets") {
 		t.Fatalf("focus=%t did not return to asset search and reopen results: %q", errorTester.Focused("Search repository assets"), errorTester.Texts())
 	}
+	assertPaletteAssetListItem(t, errorTester, assets[0], true)
 
 	for _, test := range []struct {
 		name         string
@@ -207,9 +205,10 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 					Assets: assets[:1], AssetRepositoryID: test.dataRepo, AssetQuery: "portrait", AssetRequestID: test.dataRequest,
 				}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
 			}, 900, 700)
-			if !staleTester.HasText("Loading assets…") || staleTester.HasText("Café portrait.png") {
+			if !staleTester.HasText("Loading assets…") {
 				t.Fatalf("stale asset results shown: %q", staleTester.Texts())
 			}
+			assertPaletteAssetListItem(t, staleTester, assets[0], false)
 			if err := staleTester.Click("Café portrait.png"); err == nil || selected {
 				t.Fatalf("stale asset could be selected: err=%v selected=%t", err, selected)
 			}
@@ -239,9 +238,7 @@ func TestCommandPaletteStaleAssetCannotBeSelectedByKeyboard(t *testing.T) {
 			tester := ui.NewTester(func(c *ui.Context) {
 				CommandPalette(c, state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
 			}, 900, 700)
-			if !tester.HasText("portrait.png") {
-				t.Fatal("initial current asset result is not visible")
-			}
+			assertPaletteAssetListItem(t, tester, data.Assets[0], true)
 			tester.Key(0, ui.KeyDown)
 			if test.switchRepo {
 				state.AssetRepositoryID = "repo-b"
@@ -251,9 +248,7 @@ func TestCommandPaletteStaleAssetCannotBeSelectedByKeyboard(t *testing.T) {
 				data.AssetRequestID = "request-landscape"
 			}
 			tester.Frame()
-			if tester.HasText("portrait.png") {
-				t.Fatal("formerly visible result remained after its identity became stale")
-			}
+			assertPaletteAssetListItem(t, tester, data.Assets[0], false)
 			tester.Key(0, ui.KeyEnter)
 			tester.Frame()
 			if selected || !state.Open {
