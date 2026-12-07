@@ -162,11 +162,22 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 func snapshotTagFilterPreviewRegion(t *testing.T, tester *ui.Tester, bitmap *image.RGBA) []byte {
 	t.Helper()
 	screenshot := tester.Image()
-	geometry, ok := locatePreviewScreenshotGeometry(screenshot, bitmap)
-	if !ok {
-		t.Fatal("could not locate the rendered preview region for the popup-preservation snapshot")
+	var region image.Rectangle
+	if runtime.GOOS == "linux" {
+		geometry, ok := locatePreviewScreenshotGeometry(screenshot, bitmap)
+		if !ok {
+			t.Fatal("could not locate the rendered preview fixture for the popup-preservation snapshot")
+		}
+		region = geometry.content.Inset(-1)
+	} else {
+		// Unsupported platforms clear the bitmap, so preserve the card and status text.
+		pane, ok := locatePreviewPane(screenshot)
+		if !ok {
+			t.Fatal("could not locate the unsupported preview pane for the popup-preservation snapshot")
+		}
+		region = pane
 	}
-	region := geometry.content.Inset(-1).Intersect(screenshot.Bounds())
+	region = region.Intersect(screenshot.Bounds())
 	crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
 	draw.Draw(crop, crop.Bounds(), screenshot, region.Min, draw.Src)
 	return bytes.Clone(crop.Pix)
