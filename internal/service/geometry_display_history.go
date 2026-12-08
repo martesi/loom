@@ -144,19 +144,8 @@ func (s *ImageService) setGeometryFromDisplay(
 		return err
 	}
 	defer tx.Rollback()
-	if revision != nil {
-		// Acquire SQLite's writer lock before reading the revision. This also
-		// serializes other processes and legacy writers, not just RPCs here.
-		if _, err := tx.Exec(`UPDATE layout_revision SET revision = revision WHERE singleton = 1`); err != nil {
-			return err
-		}
-		current, err := layoutRevision(tx)
-		if err != nil {
-			return err
-		}
-		if current != *revision {
-			return fmt.Errorf("stale layout revision; reload canvas")
-		}
+	if err := requireLayoutRevision(tx, revision); err != nil {
+		return err
 	}
 	for _, want := range expected {
 		got, err := geometryTx(tx, want.ImageID)

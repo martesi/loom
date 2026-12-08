@@ -51,7 +51,7 @@ func (d *Desktop) canvasEdgeNavigationActionOnUI() func(*ui.Context, int64) {
 	}
 }
 
-func renderSelectedCanvasEdge(c *ui.Context, edge service.RelationshipInfo, boxes []displayedCanvasBox, navigate func(*ui.Context, int64)) {
+func renderSelectedCanvasEdge(c *ui.Context, edge service.RelationshipInfo, boxes []displayedCanvasBox, navigate func(*ui.Context, int64), edit func(canvasRelationshipEdit)) {
 	var source, derived string
 	for _, box := range boxes {
 		switch box.item.ID {
@@ -70,6 +70,11 @@ func renderSelectedCanvasEdge(c *ui.Context, edge service.RelationshipInfo, boxe
 		ui.Text(c, "Derived: "+derived).FillWidth().SingleLine().Ellipsis("…")
 		if ui.Button(c, "Go to derived").Disabled(navigate == nil || derived == "").Clicked() && navigate != nil {
 			navigate(c, edge.DerivedImageID)
+		}
+		for _, operation := range []canvasRelationshipEdit{reverseCanvasRelationship, unlinkCanvasRelationship} {
+			if ui.Button(c, operation.label()).Disabled(edit == nil).Clicked() && edit != nil {
+				edit(operation)
+			}
 		}
 	})
 }

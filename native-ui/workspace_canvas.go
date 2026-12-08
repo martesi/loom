@@ -144,7 +144,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			}
 			relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
 				if edge, ok := canvasRelationship(canvas, selectedEdge); ok {
-					renderSelectedCanvasEdge(c, edge, displayed, actions.NavigateCanvasEdge)
+					renderSelectedCanvasEdge(c, edge, displayed, actions.NavigateCanvasEdge, actions.EditCanvasEdge)
 					return
 				}
 				if selectedID == 0 {

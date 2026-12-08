@@ -14,6 +14,8 @@ type canvasEditRequest struct {
 	expected, before, after []service.GeometryUpdate
 	history                 string
 	resize                  bool
+	relationship            canvasRelationshipEdit
+	edgeID                  int64
 	repository              repoapp.Repository
 	workspace               *WorkspaceData
 }
@@ -21,6 +23,9 @@ type canvasEditRequest struct {
 func (r canvasEditRequest) operation() string {
 	if r.history != "" {
 		return r.history
+	}
+	if r.relationship != 0 {
+		return r.relationship.label()
 	}
 	if r.resize {
 		return "Resize image"
@@ -67,11 +72,20 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	}
 	var operationErr error
 	var replayApplied bool
+	reloadRelationship := request.relationship != 0
+	images := &service.ImageService{}
 	switch request.history {
 	case "":
-		operationErr = (&service.ImageService{}).SetGeometryFromDisplayAtRevisionWithSettings(
-			path, request.revision, request.expected, request.before, request.after, nil,
-		)
+		switch request.relationship {
+		case reverseCanvasRelationship:
+			operationErr = images.ReverseRelationshipAtRevision(path, request.edgeID, request.revision)
+		case unlinkCanvasRelationship:
+			operationErr = images.UnlinkSourcesAtRevision(path, []int64{request.edgeID}, request.revision)
+		default:
+			operationErr = images.SetGeometryFromDisplayAtRevisionWithSettings(
+				path, request.revision, request.expected, request.before, request.after, nil,
+			)
+		}
 	case "Undo", "Redo":
 		history := &service.UndoService{}
 		replay := history.Undo
@@ -81,6 +95,12 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 		result, err := replay(path)
 		operationErr = err
 		replayApplied = err == nil && result != nil && result.Applied
+		if result != nil {
+			switch result.Kind {
+			case "graph_insert", "graph_reverse", "graph_delete":
+				reloadRelationship = true
+			}
+		}
 		if err == nil && result != nil && result.Error != "" {
 			operationErr = errors.New(result.Error)
 		} else if err == nil && !replayApplied {
@@ -89,7 +109,9 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	}
 	// Refresh even on conflict: a stale snapshot must never remain editable.
 	var reloadErr error
-	if replayApplied {
+	if reloadRelationship {
+		payload.RelationshipState, reloadErr = readCanvasRelationshipState(path)
+	} else if replayApplied {
 		// History can restore assets and projection settings as well as boxes.
 		// The UI retains the live camera instead of applying the loaded one.
 		payload.ReplayedWorkspace, reloadErr = LoadWorkspace(request.repository)

@@ -1,0 +1,103 @@
+package nativeui
+
+import (
+	"context"
+	"fmt"
+
+	"loom/internal/service"
+)
+
+type canvasRelationshipEdit uint8
+
+const (
+	reverseCanvasRelationship canvasRelationshipEdit = iota + 1
+	unlinkCanvasRelationship
+)
+
+func (op canvasRelationshipEdit) label() string {
+	if op == reverseCanvasRelationship {
+		return "Reverse relationship"
+	}
+	return "Unlink relationship"
+}
+
+func (d *Desktop) selectedCanvasRelationshipOnUI(scope canvasPointerScope) (service.RelationshipInfo, bool) {
+	if scope.canvas == nil || scope.canvas.Layout == nil ||
+		normalizeCanvasMode(scope.mode) != string(workspaceToolbarEdit) ||
+		d.arrangeCommandID != 0 || d.paletteRescanCommandID != 0 || d.assetLifecycleCommandID != 0 || d.owner == nil || d.dispatcher == nil {
+		return service.RelationshipInfo{}, false
+	}
+	return canvasRelationship(scope.canvas, d.selectedCanvasEdge)
+}
+
+func (d *Desktop) canvasEdgeEditActionOnUI() func(canvasRelationshipEdit) {
+	scope := d.canvasPointerScopeOnUI()
+	edge, ready := d.selectedCanvasRelationshipOnUI(scope)
+	if !ready {
+		return nil
+	}
+	return func(operation canvasRelationshipEdit) {
+		if scope != d.canvasPointerScopeOnUI() || d.selectedCanvasEdge != edge.ID ||
+			(operation != reverseCanvasRelationship && operation != unlinkCanvasRelationship) {
+			return
+		}
+		d.canvasPointer = canvasPointerGesture{}
+		d.queueCanvasEditOnUI(canvasEditRequest{
+			relationship: operation, edgeID: edge.ID, revision: scope.canvas.Layout.Revision,
+		})
+	}
+}
+
+type canvasRelationshipState struct {
+	layout *service.LayoutSnapshot
+	paired map[int64]bool
+}
+
+func readCanvasRelationshipState(path string) (*canvasRelationshipState, error) {
+	// Edit and history refreshes only read persisted state. Discovery could
+	// register an unrelated file or purge retained trash.
+	layout, err := (&service.ImageService{}).GetLayoutSnapshot(path)
+	if err != nil {
+		return nil, fmt.Errorf("read relationship layout: %w", err)
+	}
+	rows, err := service.ListImagesContext(context.Background(), path, service.LibraryQuery{Status: "all"})
+	if err != nil {
+		return nil, fmt.Errorf("refresh relationship filters: %w", err)
+	}
+	paired := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		paired[row.ID] = row.Paired
+	}
+	return &canvasRelationshipState{layout: layout, paired: paired}, nil
+}
+
+func (d *Desktop) installCanvasRelationshipStateOnUI(state *canvasRelationshipState) error {
+	if d.workspace.Canvas == nil {
+		return fmt.Errorf("canvas is unavailable; reload canvas")
+	}
+	// The revision guards geometry, not file names. Join the fresh layout
+	// to current UI metadata, not to paths captured before a rename.
+	next := *d.workspace.Canvas
+	if err := joinCanvasLayout(&next, state.layout); err != nil {
+		return err
+	}
+	d.workspace.Canvas = &next
+	update := func(rows []service.LibraryRow) {
+		for i := range rows {
+			if value, found := state.paired[rows[i].ID]; found {
+				rows[i].Paired = value
+			}
+		}
+	}
+	update(d.workspace.Assets)
+	update(d.workspace.ArchivedAssets)
+	if d.assetFolder != nil {
+		update(d.assetFolder.rows)
+	}
+	if _, exists := canvasRelationship(d.workspace.Canvas, d.selectedCanvasEdge); !exists {
+		d.selectedCanvasEdge = 0
+	}
+	d.workspace.relations = buildRelationshipIndex(&next, d.workspace.Assets)
+	d.bumpPaletteContextOnUI()
+	return nil
+}

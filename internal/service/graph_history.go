@@ -126,6 +126,15 @@ func (s *ImageService) createRelationship(path string, source, derived int64) er
 
 // UnlinkSources removes all requested edges as one undoable operation.
 func (s *ImageService) UnlinkSources(path string, ids []int64) error {
+	return s.unlinkSources(path, ids, nil)
+}
+
+// UnlinkSourcesAtRevision unlinks edges only if the displayed layout is current.
+func (s *ImageService) UnlinkSourcesAtRevision(path string, ids []int64, revision string) error {
+	return s.unlinkSources(path, ids, &revision)
+}
+
+func (s *ImageService) unlinkSources(path string, ids []int64, revision *string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -143,6 +152,9 @@ func (s *ImageService) UnlinkSources(path string, ids []int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := requireLayoutRevision(tx, revision); err != nil {
+		return err
+	}
 	p := graphPayload{}
 	for _, id := range uniqueImageIDs(ids) {
 		r, err := relationshipTx(tx, id)
@@ -162,6 +174,15 @@ func (s *ImageService) UnlinkSources(path string, ids []int64) error {
 
 // ReverseRelationship reverses one edge without changing its identity or order.
 func (s *ImageService) ReverseRelationship(path string, id int64) error {
+	return s.reverseRelationship(path, id, nil)
+}
+
+// ReverseRelationshipAtRevision reverses an edge only if the displayed layout is current.
+func (s *ImageService) ReverseRelationshipAtRevision(path string, id int64, revision string) error {
+	return s.reverseRelationship(path, id, &revision)
+}
+
+func (s *ImageService) reverseRelationship(path string, id int64, revision *string) error {
 	repo, unlock, err := openOperationRepo(path)
 	if err != nil {
 		return err
@@ -176,6 +197,9 @@ func (s *ImageService) ReverseRelationship(path string, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := requireLayoutRevision(tx, revision); err != nil {
+		return err
+	}
 	r, err := relationshipTx(tx, id)
 	if err != nil {
 		return err

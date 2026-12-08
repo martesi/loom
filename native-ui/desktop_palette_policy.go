@@ -208,7 +208,10 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		return false, "Select an applicable asset in Assets."
 	case "purge-selection":
 		return false, "Permanent deletion is not available in the native preview."
-	case "remove-selected-relationships", "reverse-relationship", "remove-relationship":
+	case "reverse-relationship", "remove-relationship":
+		_, ready := d.selectedCanvasRelationshipOnUI(d.canvasWorkspaceScopeOnUI())
+		return ready, "Select one Canvas relationship."
+	case "remove-selected-relationships":
 		return false, "Relationship editing is not available in the native preview."
 	case "show-in-folders":
 		return false, "Opening a physical folder is not available in the native preview."
