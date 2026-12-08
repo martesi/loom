@@ -27,12 +27,12 @@ type inspectorRecord struct {
 }
 
 type inspectorState struct {
-	scope                          inspectorScope
-	records                        []inspectorRecord
-	busy, dirty, mixed, confirm    bool
-	message, draftTag, draftPrompt string
-	focusTarget                    string
-	tagField, promptField          ui.Handle
+	scope                            inspectorScope
+	records                          []inspectorRecord
+	busy, dirty, mixed, confirm      bool
+	message, draftTag, draftPrompt   string
+	focusTarget, draftName           string
+	tagField, promptField, nameField ui.Handle
 }
 
 type inspectorEdit struct {
@@ -164,6 +164,9 @@ func (d *Desktop) finishInspectorWorkOnUI(s *inspectorState, edit inspectorEdit,
 		s.message = "Some edits failed. Review the current metadata before retrying."
 	case edit != (inspectorEdit{}):
 		s.message = "Metadata saved."
+	}
+	if len(records) == 1 && (len(s.records) != 1 || s.draftName == s.records[0].image.FileName) {
+		s.draftName = records[0].image.FileName
 	}
 	s.records = records
 	if !s.dirty || edit.savePrompt && writeErr == nil && readErr == nil {
