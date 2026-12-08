@@ -149,6 +149,11 @@ func TestCanvasRelationshipMutationsAreDisabledInView(t *testing.T) {
 			t.Fatalf("%s is not disabled in View: %+v, found=%v", label, button, ok)
 		}
 	}
+	tester.Key(0, ui.KeyDelete)
+	tester.Key(0, ui.KeyBackspace)
+	if d.arrangeCommandID != 0 || !reflect.DeepEqual(layout, canvasRelationshipFixtureSnapshot(t, fixture.path)) {
+		t.Fatal("View accepted a key to unlink a relationship")
+	}
 }
 
 func selectPaintedRelationship(t *testing.T, d *Desktop, tester *ui.Tester, id int64) {
