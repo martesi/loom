@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -96,6 +97,8 @@ func TestCanvasPointerMarqueeSynchronizesWithAssets(t *testing.T) {
 func TestCanvasPointerModifiedCardClicks(t *testing.T) {
 	desktop, _, tester, fixture := openCanvasPointerFixture(t)
 	click := func(mods ui.Modifiers, name string, checked bool) {
+		// These are distinct gestures, not the two presses of a double click.
+		tester.Advance(time.Second)
 		card := canvasPointerCard(t, tester, fixture, name, checked)
 		tester.ClickAtWith(mods, card.X+card.W/2, card.Y+card.H/2)
 	}
@@ -130,6 +133,18 @@ func TestCanvasPointerModifiedCardClicks(t *testing.T) {
 	click(ui.Shift, "a.png", false)
 	click(0, "a.png", true)
 	check("a.png")
+	if desktop.lightbox != nil {
+		t.Fatal("an independent single click opened the Lightbox")
+	}
+
+	tester.Advance(time.Second)
+	card := canvasPointerCard(t, tester, fixture, "a.png", true)
+	x, y := card.X+card.W/2, card.Y+card.H/2
+	tester.ClickAt(x, y)
+	tester.ClickAt(x, y)
+	if desktop.lightbox == nil || desktop.lightbox.position.id != fixture.ids["a.png"] {
+		t.Fatal("unmodified double click did not open the selected Canvas image")
+	}
 }
 
 func TestCanvasPointerPanAndAnchorPersistAcrossReopen(t *testing.T) {
