@@ -161,12 +161,15 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 	case "fit-selection":
 		return false, "Selection framing is not available in the native preview."
 	case alignCanvasHorizontal, alignCanvasVertical:
-		if !d.canvasAlignmentReadyOnUI() {
+		if !d.canvasSelectionGeometryReadyOnUI() || len(d.selectedCanvasIDs) == 0 {
 			return false, "Select at least two Canvas items in Edit mode."
 		}
 		return true, ""
-	case "auto-arrange-selection":
-		return false, "Multi-selection geometry is not available in the native preview."
+	case arrangeCanvasSelected:
+		if !d.canvasSelectionGeometryReadyOnUI() {
+			return false, "Select a Canvas item in Edit mode."
+		}
+		return true, ""
 	case "preview-selection":
 		if d.dispatcher == nil || d.selectedID <= 0 || canvasOpen && !selectedCanvas {
 			return false, "Select one available image."

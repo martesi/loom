@@ -19,6 +19,7 @@ type canvasEditRequest struct {
 	edgeID                  int64
 	linkSource, linkTarget  int64
 	alignment               string
+	arrangeSelection        *canvasSubgraphArrangement
 	repository              repoapp.Repository
 	workspace               *WorkspaceData
 }
@@ -35,6 +36,9 @@ func (r canvasEditRequest) operation() string {
 		return "Align horizontally"
 	case alignCanvasVertical:
 		return "Align vertically"
+	}
+	if r.arrangeSelection != nil {
+		return "Arrange selection"
 	}
 	if r.resize {
 		return "Resize image"
@@ -93,9 +97,15 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 		case linkCanvasRelationship:
 			operationErr = images.LinkSourceAtRevision(path, request.linkSource, request.linkTarget, request.revision)
 		default:
-			operationErr = images.SetGeometryFromDisplayAtRevisionWithSettings(
-				path, request.revision, request.expected, request.before, request.after, nil,
-			)
+			after := request.after
+			if request.arrangeSelection != nil {
+				after, operationErr = request.calculateCanvasSubgraph()
+			}
+			if operationErr == nil {
+				operationErr = images.SetGeometryFromDisplayAtRevisionWithSettings(
+					path, request.revision, request.expected, request.before, after, nil,
+				)
+			}
 		}
 	case "Undo", "Redo":
 		history := &service.UndoService{}
@@ -124,7 +134,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	var reloadErr error
 	if reloadRelationship {
 		payload.RelationshipState, reloadErr = readCanvasRelationshipState(path)
-	} else if request.alignment != "" || replayGeometry {
+	} else if request.alignment != "" || request.arrangeSelection != nil || replayGeometry {
 		payload.GeometryLayout, reloadErr = images.GetLayoutSnapshot(path)
 		if reloadErr == nil && replayGeometry && replayApplied {
 			projection, err := loadWorkspaceProjection(context.Background(), path, (&service.SettingsService{}).Get)

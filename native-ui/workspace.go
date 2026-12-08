@@ -3,7 +3,6 @@ package nativeui
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -160,36 +159,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				cameraControls(c, data.Viewport, actions, theme)
 				arrangeControl(c, actions, theme)
 				canvasHistoryControls(c, actions.CanvasHistory)
-				if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) && len(actions.SelectedCanvasIDs) > 0 {
-					canvasAlignControls(c, actions.AlignCanvas)
-				}
 			}
 		})
-		if page == canvasPage {
-			// Reserve a stable status region so a newly visible success/error line
-			// does not move the canvas and invalidate the camera center or pointer
-			// targets while a gesture is completing.
-			ui.Box(c).FillWidth().Height(48).Padding(0, 16).Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					if actions.ModeStatus != "" {
-						color := theme.TextMuted
-						if actions.ReconciliationRequired || strings.HasPrefix(actions.ModeStatus, "Mode change failed:") ||
-							strings.HasPrefix(actions.ModeStatus, "Canvas reload failed:") {
-							color = theme.Danger
-						}
-						ui.Text(c, actions.ModeStatus).FontSize(11).TextColor(color)
-					}
-					cameraStatus(c, actions, theme)
-					arrangeStatus(c, actions, theme)
-				})
-			})
-		}
-		if errorText != "" {
-			ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
-		}
-		if page != canvasPage && strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
-			ui.Text(c, actions.CameraStatus).Padding(10, 16).TextColor(theme.Danger)
-		}
+		workspaceFeedback(c, page, data.Mode, errorText, actions, theme)
 		ui.Text(c, "Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
 			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
 		if loading {
@@ -245,7 +217,7 @@ type workspaceActions struct {
 	ArrangeEnabled         bool
 	ArrangeStatus          string
 	CanvasHistory          func(string)
-	AlignCanvas            func(string)
+	EditCanvasSelection    func(string)
 	SelectedCanvasEdge     int64
 	NavigateCanvasEdge     func(*ui.Context, int64)
 	EditCanvasEdge         func(canvasRelationshipEdit)
