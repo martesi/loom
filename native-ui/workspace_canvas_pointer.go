@@ -56,6 +56,13 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 				return
 			}
 			handled = d.handleCanvasPointerOnUI(scope, event, boxes, spaceDown)
+			// A frame can receive several wheel/pinch events. Advance this
+			// callback's viewport after its own accepted event, but still
+			// reject external viewport, repository or mode changes.
+			if handled && (event.Kind == ui.InputScroll || event.Kind == ui.InputZoom) && d.workspace == scope.workspace {
+				scope.viewport = d.workspace.Viewport
+			}
+
 		})
 		return handled
 	}

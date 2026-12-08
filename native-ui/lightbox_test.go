@@ -89,6 +89,8 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
 	clickAssetListItem(t, tester, desktop, first.ID, filepath.Base(first.FilePath))
+	var staleSelect func(int64)
+	desktop.runOnUI(func() { staleSelect = desktop.selectAssetActionOnUI() })
 	click("Open image preview")
 	s := desktop.lightbox
 	if s == nil || s.position.id != first.ID || len(s.position.deck) != 2 || s.info {
@@ -97,6 +99,13 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); !found {
 		t.Fatal("lightbox dialog is not exposed to accessibility")
 	}
+	desktop.runOnUI(func() { staleSelect(second.ID) })
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if desktop.palette.Open || desktop.selectedID != first.ID {
+		t.Fatal("Lightbox permitted an underlying selection or global palette shortcut")
+	}
+
 	if runtime.GOOS == "linux" {
 		waitLightboxBitmap(t, s, dispatcher, tester)
 		click("Zoom in image")

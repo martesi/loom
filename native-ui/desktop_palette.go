@@ -23,7 +23,7 @@ func (d *Desktop) openCommandPaletteOnUI() {
 }
 
 func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
-	if d.closed || d.loading || d.workspace == nil || d.palette.Open {
+	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil {
 		return
 	}
 	d.palette.Open = true

@@ -160,6 +160,29 @@ func assertCanvasPointerAnchor(t *testing.T, before, after service.Viewport, x, 
 	}
 }
 
+func TestCanvasPointerBatchedWheelAccumulatesBeforeNextFrame(t *testing.T) {
+	desktop, dispatcher, tester, _ := openCanvasPointerFixture(t)
+	var action func(ui.InputEvent, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func(c *ui.Context) {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
+		ui.Box(c).Fill()
+	}, 300, 300)
+	adapter.Frame()
+	wheel := ui.InputEvent{Kind: ui.InputScroll, X: 40, Y: 60, DY: 30}
+	if !action(wheel, nil) || !action(wheel, nil) {
+		t.Fatal("one Canvas callback did not accept both wheel events")
+	}
+	want := service.Viewport{Y: -30, Zoom: 1}
+	if desktop.workspace.Viewport != want {
+		t.Fatalf("batched wheel lost a delta: viewport=%+v want=%+v", desktop.workspace.Viewport, want)
+	}
+	awaitCurrentCamera(t, desktop, dispatcher, tester, &service.ImageService{}, want)
+	desktop.changePage(assetsPage)
+	if action(wheel, nil) {
+		t.Fatal("an old Canvas callback handled wheel input after navigation")
+	}
+}
+
 func TestCanvasPointerReleaseCannotChangeSelectionBehindLightbox(t *testing.T) {
 	desktop, _, tester, fixture := openCanvasPointerFixture(t)
 	first, second := fixture.ids["a.png"], fixture.ids["b.png"]
