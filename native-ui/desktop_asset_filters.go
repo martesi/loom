@@ -5,11 +5,15 @@ type assetStatusMode uint8
 const (
 	assetStatusActive assetStatusMode = iota
 	assetStatusArchived
+	assetStatusTrashed
 )
 
-func (status assetStatusMode) valid() bool { return status <= assetStatusArchived }
+func (status assetStatusMode) valid() bool { return status <= assetStatusTrashed }
 
 func (status assetStatusMode) label() string {
+	if status == assetStatusTrashed {
+		return "Trash"
+	}
 	if status == assetStatusArchived {
 		return "Archived"
 	}
@@ -17,6 +21,9 @@ func (status assetStatusMode) label() string {
 }
 
 func (status assetStatusMode) labelLower() string {
+	if status == assetStatusTrashed {
+		return "trashed"
+	}
 	if status == assetStatusArchived {
 		return "archived"
 	}
@@ -31,6 +38,8 @@ func parseAssetStatusMode(label string) (assetStatusMode, bool) {
 		return assetStatusActive, true
 	case "Archived":
 		return assetStatusArchived, true
+	case "Trash":
+		return assetStatusTrashed, true
 	default:
 		return assetStatusActive, false
 	}
@@ -105,7 +114,7 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 			d.tagFilterKey = 0
 		}
 	} else {
-		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.ArchivedAssets)
+		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(status))
 		d.assetTagFilterKey = 0
 	}
 	d.selectedID = 0

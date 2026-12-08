@@ -23,7 +23,7 @@ func (d *Desktop) openCommandPaletteOnUI() {
 }
 
 func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
-	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspector != nil {
+	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspector != nil || d.trashConfirmation != nil {
 		return
 	}
 	d.palette.Open = true
@@ -278,6 +278,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.recordPaletteRecentOnUI(id)
 	case "archive-selection", "unarchive-selection":
 		d.startArchiveOnUI(id)
+	case trashAssetsAction, restoreAssetsAction:
+		d.requestTrashActionOnUI(id)
 	case "rescan-repository":
 		d.startPaletteRescanOnUI(id)
 	}

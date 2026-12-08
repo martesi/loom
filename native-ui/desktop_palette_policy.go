@@ -129,8 +129,8 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		if d.paletteRescanPending {
 			return false, "Rescan already in progress."
 		}
-		if d.archiveCommandID != 0 {
-			return false, "Archive update already in progress."
+		if d.assetLifecycleCommandID != 0 {
+			return false, "Asset update already in progress."
 		}
 		if d.dispatcher == nil {
 			return false, "Repository rescan is unavailable in this window."
@@ -171,7 +171,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		return false, "Asset compression is not available in the native preview."
 	case "archive-selection", "unarchive-selection":
 		archive := id == "archive-selection"
-		if !d.archiveReadyOnUI() {
+		if !d.assetLifecycleReadyOnUI() {
 			return false, "Wait for the repository to finish updating."
 		}
 		if len(d.archiveTargetsOnUI(archive)) != 0 {
@@ -181,8 +181,13 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 			return false, "Select an unarchived Asset."
 		}
 		return false, "Select an archived Asset."
-	case "trash-selection", "restore-from-trash", "purge-selection":
-		return false, "Asset lifecycle actions are not available in the native preview."
+	case trashAssetsAction, restoreAssetsAction:
+		if len(d.trashTargetsOnUI(id)) != 0 {
+			return true, ""
+		}
+		return false, "Select an applicable asset in Assets."
+	case "purge-selection":
+		return false, "Permanent deletion is not available in the native preview."
 	case "remove-selected-relationships", "reverse-relationship", "remove-relationship":
 		return false, "Relationship editing is not available in the native preview."
 	case "show-in-folders":

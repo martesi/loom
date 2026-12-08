@@ -227,16 +227,16 @@ func launchArchivePaletteAction(t *testing.T, d *Desktop, dispatch *queuedDispat
 		t.Fatalf("archive command %q unavailable: %+v found=%t texts=%q", label, option, found, window.Texts())
 	}
 	window.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
-	id := d.archiveCommandID
+	id := d.assetLifecycleCommandID
 	if id == 0 {
 		t.Fatalf("archive command %q did not enqueue", label)
 	}
 	awaitCommand(t, d.owner, id)
-	for passes := 0; passes < 4 && d.archiveCommandID == id; passes++ {
+	for passes := 0; passes < 4 && d.assetLifecycleCommandID == id; passes++ {
 		awaitUpdate(t, dispatch)()
 		window.Frame()
 	}
-	if d.archiveCommandID != 0 || len(d.paletteRecentIDs) == 0 || d.paletteRecentIDs[0] != action {
-		t.Fatalf("archive command %q failed or did not reconcile: pending=%d recents=%v error=%q", label, d.archiveCommandID, d.paletteRecentIDs, d.errorText)
+	if d.assetLifecycleCommandID != 0 || len(d.paletteRecentIDs) == 0 || d.paletteRecentIDs[0] != action {
+		t.Fatalf("archive command %q failed or did not reconcile: pending=%d recents=%v error=%q", label, d.assetLifecycleCommandID, d.paletteRecentIDs, d.errorText)
 	}
 }

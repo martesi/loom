@@ -247,6 +247,7 @@ type workspaceActions struct {
 	AssetFolder            *assetFolderView
 	ChangeAssetFolder      func(string)
 	ShowAllAssets          func()
+	UpdateTrash            func()
 	AssetSort              assetSortOrder
 	AssetOrder             []int
 	AssetOrderStatus       assetStatusMode
@@ -282,7 +283,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				renderAssetFolderNavigation(c, actions, theme)
 				if actions.SetAssetStatus != nil {
 					value := actions.AssetStatus.label()
-					control := ui.Select(c, &value, []string{"Active", "Archived"}).
+					control := ui.Select(c, &value, []string{"Active", "Archived", "Trash"}).
 						Label("Asset status").HasPopup(ui.PopupListBox)
 					if control.Changed() {
 						if status, ok := parseAssetStatusMode(value); ok {
@@ -359,7 +360,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						ui.Text(c, "No image assets in this folder.").TextColor(theme.TextMuted)
 					}
 				} else if visibleCount == 0 && len(assets) == 0 {
-					if actions.AssetStatus == assetStatusArchived {
+					if actions.AssetStatus == assetStatusTrashed {
+						ui.Text(c, "Trash is empty.").Padding(12).TextColor(theme.TextMuted)
+					} else if actions.AssetStatus == assetStatusArchived {
 						ui.Text(c, "No archived assets in this repository.").Padding(12).TextColor(theme.TextMuted)
 					} else {
 						ui.Text(c, "No image assets in this repository.").Padding(12).TextColor(theme.TextMuted)
@@ -446,10 +449,19 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 							actions.OpenInspector()
 						}
 					}
-					if actions.OpenLightbox != nil {
+					if actions.OpenLightbox != nil && !selected.Trashed {
 						open := ui.Button(c, "Open image preview").Absolute().Top(8).Right(8)
 						if open.Clicked() {
 							actions.OpenLightbox(selected.ID)
+						}
+					}
+					if actions.UpdateTrash != nil {
+						label := "Move to trash"
+						if selected.Trashed {
+							label = "Restore from trash"
+						}
+						if ui.Button(c, label).Absolute().Bottom(8).Right(8).Clicked() {
+							actions.UpdateTrash()
 						}
 					}
 				})
@@ -464,7 +476,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				if selected.Missing {
 					ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
 				}
-				if !selected.Placed {
+				if selected.Trashed {
+					ui.Text(c, "This asset is in Trash.").FontSize(12).TextColor(theme.TextMuted)
+				} else if !selected.Placed {
 					ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
 				} else {
 					ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)

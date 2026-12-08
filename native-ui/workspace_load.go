@@ -13,6 +13,7 @@ type WorkspaceData struct {
 	Repository               repoapp.Repository
 	Assets                   []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
 	ArchivedAssets           []service.LibraryRow
+	TrashedAssets            []service.LibraryRow
 	Canvas                   *service.CanvasData
 	Viewport                 service.Viewport
 	ViewportSaved            bool
@@ -46,8 +47,11 @@ func (data *WorkspaceData) assetSnapshot(status assetStatusMode) []service.Libra
 	if data == nil {
 		return nil
 	}
-	if status == assetStatusArchived {
+	switch status {
+	case assetStatusArchived:
 		return data.ArchivedAssets
+	case assetStatusTrashed:
+		return data.TrashedAssets
 	}
 	return data.Assets
 }
@@ -94,6 +98,13 @@ func loadWorkspaceContextWithSettings(
 	archivedAssets, err := listAssets(ctx, repository.Path, service.LibraryQuery{Status: "archived"})
 	if err != nil {
 		return nil, fmt.Errorf("load archived assets: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	trashedAssets, err := listAssets(ctx, repository.Path, service.LibraryQuery{Status: "trashed"})
+	if err != nil {
+		return nil, fmt.Errorf("load Trash: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -154,7 +165,7 @@ func loadWorkspaceContextWithSettings(
 	}
 	data := &WorkspaceData{
 		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
-		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
+		TrashedAssets: trashedAssets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
 		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
 		ConfiguredGroupSpacing: parseArrangeGroupSpacing(configuredGroupSpacing),
 		GroupSpacing:           groupSpacing,

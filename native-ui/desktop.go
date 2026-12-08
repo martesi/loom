@@ -96,7 +96,8 @@ type Desktop struct {
 	canvasDrawnMu                sync.RWMutex
 	canvasDrawnCurves            []canvasDrawnCurve
 	arrangeCommandID             uint64
-	archiveCommandID             uint64
+	assetLifecycleCommandID      uint64
+	trashConfirmation            *assetTrashConfirmation
 	arrangeCommandPath           string
 	arrangeCommandGen            uint64
 	arrangeStatus                string
@@ -226,6 +227,11 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
 		})
 	})
+	if !d.palette.Open && !d.promptLibrary.open && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {
+		c.OnWindowShortcut(0, ui.KeyDelete, func() {
+			d.runOnUI(func() { d.requestTrashActionOnUI(trashAssetsAction) })
+		})
+	}
 	errorText := d.displayErrorText()
 	if d.workspace == nil {
 		d.inspector = nil
@@ -299,6 +305,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		reloadCanvas = d.reloadCanvasModeOnUI
 	}
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
+		trashAction := trashAssetsAction
+		if d.assetStatus == assetStatusTrashed {
+			trashAction = restoreAssetsAction
+		}
+		var updateTrash func()
+		if len(d.trashTargetsOnUI(trashAction)) > 0 {
+			updateTrash = func() { d.requestTrashActionOnUI(trashAction) }
+		}
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecentOnUI,
 			OpenCommandPalette:     openCommandPalette,
@@ -342,6 +356,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			AssetFolder:            d.assetFolder,
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
 			ShowAllAssets:          d.showAllAssetsOnUI,
+			UpdateTrash:            updateTrash,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,
@@ -358,6 +373,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.renderSettingsModal(c)
 	d.renderLightbox(c)
 	d.renderInspector(c)
+	d.renderTrashConfirmation(c)
 }
 
 func (d *Desktop) switchRecentRepository(path string) {
