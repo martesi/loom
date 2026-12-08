@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 	"loom/native-ui/chronolayout"
 )
 
@@ -17,7 +18,7 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Canvas alignment", chronolayout.Input{
 		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 110, Height: 85}, {ID: "c", Width: 120, Height: 95}},
 		Edges: []chronolayout.Edge{{ID: "ac", Source: "a", Target: "c"}},
-	}, nativeArrangeFixtureOptions{nullSizeIDs: map[string]bool{"b": true}})
+	}, nativeArrangeFixtureOptions{nullSizeIDs: map[string]bool{"b": true}, orphanIDs: []string{"expired-trash"}})
 	api := &service.ImageService{}
 	ids := []int64{fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]}
 	for i, box := range [][2]float64{{-150, 40}, {45, 85}, {405, 180}} {
@@ -32,9 +33,28 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 	if err := api.SetViewport(fixture.path, camera); err != nil {
 		t.Fatal(err)
 	}
+	trashedID := fixture.ids["expired-trash.png"]
+	if err := api.TrashImage(fixture.path, trashedID); err != nil {
+		t.Fatal(err)
+	}
+	trashed, err := api.GetImage(fixture.path, trashedID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
 	original := mustAlignmentGeometry(t, api, fixture.path, ids)
 	edges := slices.Clone(d.workspace.Canvas.Relationships)
+	// Age an unrelated Trash entry after the workspace opens; initial opening
+	// still retains its separate repository maintenance policy.
+	repo, err := store.Bootstrap(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	const expired = "2000-01-01T00:00:00.000Z"
+	if _, err := repo.DB.Exec("UPDATE images SET trashed_at = ? WHERE id = ?", expired, trashedID); err != nil {
+		t.Fatal(err)
+	}
 	history := countNativeArrangeHistory(t, fixture.path)
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
@@ -51,21 +71,29 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 	if err := os.WriteFile(unselected, []byte("unrelated media"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	assertNoMaintenance := func() {
+		t.Helper()
+		var count int
+		if err := repo.DB.QueryRow("SELECT count(*) FROM images WHERE file_path = ?", unselected).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("alignment or history discovered an unrelated file: count=%d (%v)", count, err)
+		}
+		var trashedAt string
+		if err := repo.DB.QueryRow("SELECT trashed_at FROM images WHERE id = ? AND trashed = 1", trashedID).Scan(&trashedAt); err != nil || trashedAt != expired {
+			t.Fatalf("alignment or history changed the expired Trash row: %q (%v)", trashedAt, err)
+		}
+		if _, err := os.Stat(trashed.FilePath); err != nil {
+			t.Fatalf("alignment or history removed the expired Trash file: %v", err)
+		}
+	}
 	if err := tester.Click("Align horizontally"); err != nil {
 		t.Fatal(err)
 	}
 	awaitCanvasEdit(t, d, dispatcher, tester, "Align horizontally complete.")
+	assertNoMaintenance()
 	row := slices.Clone(original)
 	y := float64(63) // Mean 62.5; no change to either top-left X or stored size.
 	row[0].Y, row[1].Y = &y, &y
 	assertAlignmentGeometry(t, api, fixture.path, ids, row)
-	assets, err := service.ListImagesContext(t.Context(), fixture.path, service.LibraryQuery{Status: "all"})
-	if err != nil || slices.ContainsFunc(assets, func(asset service.LibraryRow) bool { return asset.FilePath == unselected }) {
-		t.Fatalf("alignment discovered an unrelated file: %v", err)
-	}
-	if err := os.Remove(unselected); err != nil {
-		t.Fatal(err)
-	}
 	if err := tester.Click("Align horizontally"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +123,20 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 		}
 		awaitCanvasEdit(t, d, dispatcher, tester, step.action+" complete.")
 		assertAlignmentGeometry(t, api, fixture.path, ids, step.want)
+		assertNoMaintenance()
+	}
+	if err := os.Remove(unselected); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.Exec("UPDATE images SET trashed_at = NULL WHERE id = ?", trashedID); err != nil {
+		t.Fatal(err)
 	}
 	reopened, _, _ := openNativeArrangeJourney(t, fixture.path, 1440, 960)
-	if d.workspace.Viewport != camera || reopened.workspace.Viewport != camera ||
-		!slices.Equal(edges, d.workspace.Canvas.Relationships) || !slices.Equal(edges, reopened.workspace.Canvas.Relationships) {
-		t.Fatal("alignment or its history changed the camera or relationships")
+	if d.workspace.Viewport != camera || reopened.workspace.Viewport != camera {
+		t.Fatalf("alignment history changed the camera: live=%+v reopened=%+v", d.workspace.Viewport, reopened.workspace.Viewport)
+	}
+	if !reflect.DeepEqual(edges, d.workspace.Canvas.Relationships) || !reflect.DeepEqual(edges, reopened.workspace.Canvas.Relationships) {
+		t.Fatal("alignment history changed relationship IDs, endpoints, order or timestamps")
 	}
 	assertAlignmentGeometry(t, api, fixture.path, ids, column)
 }

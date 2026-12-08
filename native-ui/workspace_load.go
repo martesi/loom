@@ -122,42 +122,66 @@ func loadWorkspaceContextWithSettings(
 	if !viewportSaved {
 		viewport = &service.Viewport{Zoom: 1}
 	}
-	modeValue, err := getSetting(repository.Path, canvasModeSetting)
+	projection, err := loadWorkspaceProjection(ctx, repository.Path, getSetting)
 	if err != nil {
-		return nil, fmt.Errorf("load canvas mode: %w", err)
+		return nil, err
 	}
+	data := &WorkspaceData{
+		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
+		TrashedAssets: trashedAssets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
+		Mode: projection.mode, LayoutWidthSetting: projection.layoutWidth, CanvasLayoutWidth: projection.canvasLayoutWidth,
+		ConfiguredGroupSpacing: projection.configuredGroupSpacing,
+		GroupSpacing:           projection.groupSpacing,
+	}
+	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	return data, nil
+}
+
+type workspaceProjection struct {
+	mode, layoutWidth                                       string
+	canvasLayoutWidth, configuredGroupSpacing, groupSpacing float64
+}
+
+func loadWorkspaceProjection(ctx context.Context, path string, getSetting workspaceSettingGetter) (workspaceProjection, error) {
+	modeValue, err := getSetting(path, canvasModeSetting)
+	if err != nil {
+		return workspaceProjection{}, fmt.Errorf("load canvas mode: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return workspaceProjection{}, err
 	}
 	layoutWidth, canvasLayoutWidth, err := loadWorkspaceCanvasLayoutWidth(
-		repository.Path, normalizeCanvasMode(modeValue), getSetting,
+		path, normalizeCanvasMode(modeValue), getSetting,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("load canvas layout width: %w", err)
+		return workspaceProjection{}, fmt.Errorf("load canvas layout width: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return workspaceProjection{}, err
 	}
-	configuredGroupSpacing, err := getSetting(repository.Path, arrangeGroupSpacingSetting)
+	configuredGroupSpacing, err := getSetting(path, arrangeGroupSpacingSetting)
 	if err != nil {
-		return nil, fmt.Errorf("load canvas group spacing: %w", err)
+		return workspaceProjection{}, fmt.Errorf("load canvas group spacing: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return workspaceProjection{}, err
 	}
-	persistedGroupSpacing, err := getSetting(repository.Path, canvasProjectionGroupSpacingSetting)
+	persistedGroupSpacing, err := getSetting(path, canvasProjectionGroupSpacingSetting)
 	if err != nil {
-		return nil, fmt.Errorf("load canvas projection group spacing: %w", err)
+		return workspaceProjection{}, fmt.Errorf("load canvas projection group spacing: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return workspaceProjection{}, err
 	}
-	legacyGroupSpacing, err := getSetting(repository.Path, canvasLegacyGroupSpacingSetting)
+	legacyGroupSpacing, err := getSetting(path, canvasLegacyGroupSpacingSetting)
 	if err != nil {
-		return nil, fmt.Errorf("load legacy canvas group spacing: %w", err)
+		return workspaceProjection{}, fmt.Errorf("load legacy canvas group spacing: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return workspaceProjection{}, err
 	}
 	groupSpacing := parseArrangeGroupSpacing(configuredGroupSpacing)
 	if validPersistedCanvasProjectionGroupSpacing(persistedGroupSpacing) {
@@ -165,18 +189,10 @@ func loadWorkspaceContextWithSettings(
 	} else if legacyGroupSpacing != "" {
 		groupSpacing = parseArrangeGroupSpacing(legacyGroupSpacing)
 	}
-	data := &WorkspaceData{
-		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
-		TrashedAssets: trashedAssets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
-		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
-		ConfiguredGroupSpacing: parseArrangeGroupSpacing(configuredGroupSpacing),
-		GroupSpacing:           groupSpacing,
-	}
-	data.relations = buildRelationshipIndex(canvas, assets)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return data, nil
+	return workspaceProjection{
+		mode: normalizeCanvasMode(modeValue), layoutWidth: layoutWidth, canvasLayoutWidth: canvasLayoutWidth,
+		configuredGroupSpacing: parseArrangeGroupSpacing(configuredGroupSpacing), groupSpacing: groupSpacing,
+	}, nil
 }
 
 func loadWorkspaceCanvasLayoutWidth(

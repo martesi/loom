@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -79,7 +80,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 		Path: path, Generation: command.generation, Operation: request.operation(), SourceWorkspace: request.workspace,
 	}
 	var operationErr error
-	var replayApplied bool
+	var replayApplied, replayGeometry bool
 	reloadRelationship := request.relationship != 0
 	images := &service.ImageService{}
 	switch request.history {
@@ -109,6 +110,8 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 			switch result.Kind {
 			case "graph_insert", "graph_reverse", "graph_delete":
 				reloadRelationship = true
+			case "set_geometry":
+				replayGeometry = true
 			}
 		}
 		if err == nil && result != nil && result.Error != "" {
@@ -121,8 +124,15 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	var reloadErr error
 	if reloadRelationship {
 		payload.RelationshipState, reloadErr = readCanvasRelationshipState(path)
-	} else if request.alignment != "" {
-		payload.AlignedLayout, reloadErr = (&service.ImageService{}).GetLayoutSnapshot(path)
+	} else if request.alignment != "" || replayGeometry {
+		payload.GeometryLayout, reloadErr = images.GetLayoutSnapshot(path)
+		if reloadErr == nil && replayGeometry && replayApplied {
+			projection, err := loadWorkspaceProjection(context.Background(), path, (&service.SettingsService{}).Get)
+			if err == nil {
+				payload.GeometryProjection = &projection
+			}
+			reloadErr = err
+		}
 	} else if replayApplied {
 		// History can restore assets and projection settings as well as boxes.
 		// The UI retains the live camera instead of applying the loaded one.

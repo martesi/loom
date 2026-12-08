@@ -16,7 +16,8 @@ type desktopArrangePayload struct {
 	Generation             uint64
 	Canvas                 *service.CanvasData
 	RelationshipState      *canvasRelationshipState
-	AlignedLayout          *service.LayoutSnapshot
+	GeometryLayout         *service.LayoutSnapshot
+	GeometryProjection     *workspaceProjection
 	GeometryCommitted      bool
 	ReconciliationRequired bool
 	LayoutWidth            float64
@@ -45,24 +46,19 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if result := slot.Outcome.Arrange; result != nil && result.SourceWorkspace != nil && result.SourceWorkspace != d.workspace {
 		return
 	}
-	reconcileRelationship := false
-	if result := slot.Outcome.Arrange; result != nil && result.RelationshipState != nil {
-		if err := d.installCanvasRelationshipStateOnUI(result.RelationshipState); err != nil {
-			slot.Outcome.Status = commandFailed
-			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
-			reconcileRelationship = true
+	reconciliationRequired := false
+	if result := slot.Outcome.Arrange; result != nil {
+		var err error
+		switch {
+		case result.RelationshipState != nil:
+			err = d.installCanvasRelationshipStateOnUI(result.RelationshipState)
+		case result.GeometryLayout != nil:
+			err = d.installCanvasGeometryOnUI(result.GeometryLayout, result.GeometryProjection)
 		}
-	}
-	if result := slot.Outcome.Arrange; result != nil && result.AlignedLayout != nil {
-		next := *d.workspace.Canvas
-		if err := joinCanvasLayout(&next, result.AlignedLayout); err != nil {
-			result.ReconciliationRequired = true
+		if err != nil {
+			reconciliationRequired = true
 			slot.Outcome.Status = commandFailed
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
-		} else {
-			d.workspace.Canvas = &next
-			d.workspace.relations = buildRelationshipIndex(&next, d.workspace.Assets)
-			d.bumpPaletteContextOnUI()
 		}
 	}
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)
@@ -85,7 +81,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
 	}
-	if result := slot.Outcome.Arrange; reconcileRelationship || result != nil && result.ReconciliationRequired {
+	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true
 		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
 	}
