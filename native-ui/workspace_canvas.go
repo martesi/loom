@@ -35,8 +35,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	layoutWidth := workspaceCanvasLayoutWidth(data, fallbackWidth)
 	groupSpacing := workspaceCanvasGroupSpacing(data)
 	viewport := actions.CanvasGesture.displayedViewport(data.Viewport)
+	frameMode := data.Mode
 	displayed := displayedCanvasBoxesForMode(
-		canvas.Images, canvas.Relationships, data.Mode, viewport, layoutWidth, groupSpacing,
+		canvas.Images, canvas.Relationships, frameMode, viewport, layoutWidth, groupSpacing,
 	)
 	gesture := actions.CanvasGesture
 	gesture.previewCanvasMove(displayed)
@@ -57,7 +58,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			host := ui.Box(c.Key(struct {
 				generation uint64
 				mode       string
-			}{actions.CanvasGeneration, data.Mode})).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
+			}{actions.CanvasGeneration, frameMode})).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
 				Role(ui.RoleRegion).Label("Canvas viewport")
 			if actions.CanvasHost != nil {
 				host = host.Bind(actions.CanvasHost)
@@ -72,9 +73,16 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					actions.CanvasDrop(c, files)
 				}
 			}
+			var paintedPromotion canvasPosterProjection
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				if actions.SetCanvasPosters != nil {
-					actions.SetCanvasPosters(source, visibleCanvasPosterKeys(displayed, bounds.W, bounds.H))
+					keys := visibleCanvasPosterKeys(displayed, bounds.W, bounds.H)
+					paintedPromotion = canvasPosterProjection{}
+					if !gesture.pan && gesture.move == nil && gesture.resize == nil && !marquee {
+						paintedPromotion = projectedCanvasPoster(displayed, keys, primary, viewport, bounds, p.Scale())
+						paintedPromotion.mode = frameMode
+					}
+					actions.SetCanvasPosters(p, source, keys, paintedPromotion)
 				}
 				curves := canvasDrawnCurves(bounds, displayed, canvas.Relationships, viewport)
 				drawCanvasEdges(p, bounds, curves, selectedEdges, theme)
@@ -116,7 +124,13 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						Background(theme.Surface).Border(1, theme.Border).Clip().Label(label).Children(func() {
 						if !item.Missing && actions.CanvasPoster != nil {
 							if bitmap := actions.CanvasPoster(posterKey(item)); bitmap != nil {
-								canvasPosterCard(c, box, bitmap, zoom, theme)
+								var promoted func(*ui.Painter) *ui.Bitmap
+								if item.ID == primary && actions.CanvasPromotedPoster != nil {
+									promoted = func(p *ui.Painter) *ui.Bitmap {
+										return actions.CanvasPromotedPoster(p, source, paintedPromotion)
+									}
+								}
+								canvasPosterCard(c, box, bitmap, promoted, zoom, theme)
 								return
 							}
 						}

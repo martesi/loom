@@ -153,6 +153,7 @@ type Desktop struct {
 	previewStatus                previewViewState
 	posterSource                 posterScope
 	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
+	canvasPosterPromotion        canvasPosterPromotion
 	stateMu                      sync.Mutex
 	uiMu                         sync.Mutex
 	uiEffects                    []func()
@@ -380,6 +381,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetAssetsPosters:       d.assetsPosterDemandActionOnUI(),
 			AssetsPoster:           d.assetPosterOnUI,
 			CanvasPoster:           d.canvasPosterOnUI,
+			CanvasPromotedPoster:   d.canvasPosterForDraw,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),

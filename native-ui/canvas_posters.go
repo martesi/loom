@@ -58,12 +58,16 @@ type posterScope struct {
 }
 
 type canvasPosterBatch struct {
-	scope  posterScope
-	epoch  uint64
-	keys   []canvasPosterKey
-	done   map[canvasPosterKey]bool
-	active canvasPosterKey
-	cancel context.CancelFunc
+	scope            posterScope
+	epoch            uint64
+	keys             []canvasPosterKey
+	done             map[canvasPosterKey]bool
+	active           canvasPosterKey
+	activePromotion  bool
+	cancel           context.CancelFunc
+	promotion        canvasPosterKey
+	promotionVersion uint64
+	promotionDone    bool
 }
 
 type canvasPosterWork struct {
@@ -71,6 +75,7 @@ type canvasPosterWork struct {
 	repository string
 	repoGen    uint64
 	epoch      uint64
+	promotion  uint64
 }
 
 func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey) func() {
@@ -126,8 +131,12 @@ func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSes
 	}
 	for _, key := range batch.keys {
 		if !batch.done[key] {
-			return canvasPosterWork{key, p.repository, p.repoGen, batch.epoch}, p.session, true
+			return canvasPosterWork{key: key, repository: p.repository, repoGen: p.repoGen, epoch: batch.epoch}, p.session, true
 		}
+	}
+	if batch.promotion.id > 0 && !batch.promotionDone && slices.Contains(batch.keys, batch.promotion) {
+		return canvasPosterWork{key: batch.promotion, repository: p.repository, repoGen: p.repoGen,
+			epoch: batch.epoch, promotion: batch.promotionVersion}, p.session, true
 	}
 	return canvasPosterWork{}, nil, false
 }
@@ -135,11 +144,16 @@ func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSes
 func (p *desktopPreview) matchesCanvasPosterLocked(work canvasPosterWork) bool {
 	batch := &p.canvasPosters
 	return !p.closed && work.repository == p.repository && work.repoGen == p.repoGen &&
-		work.epoch == batch.epoch && slices.Contains(batch.keys, work.key)
+		work.epoch == batch.epoch && slices.Contains(batch.keys, work.key) &&
+		(work.promotion == 0 || work.promotion == batch.promotionVersion && work.key == batch.promotion)
 }
 
 func (p *desktopPreview) finishCanvasPosterLocked(work canvasPosterWork) {
 	if p.matchesCanvasPosterLocked(work) {
+		if work.promotion != 0 {
+			p.canvasPosters.promotionDone = true
+			return
+		}
 		if p.canvasPosters.done == nil {
 			p.canvasPosters.done = make(map[canvasPosterKey]bool, canvasPosterLimit)
 		}
@@ -191,8 +205,13 @@ func (p *desktopPreview) runCanvasPoster() bool {
 		return true
 	}
 	p.canvasPosters.active, p.canvasPosters.cancel = work.key, cancel
+	p.canvasPosters.activePromotion = work.promotion != 0
 	p.mu.Unlock()
-	req := service.PreviewRequest{ImageID: work.key.id, Tier: canvasPosterTier, IsVideo: work.key.isVideo, RequestID: work.epoch, Version: work.repoGen}
+	tier, side := canvasPosterTier, canvasPosterMaxSide
+	if work.promotion != 0 {
+		tier, side = canvasPromotedTier, canvasPromotedMaxSide
+	}
+	req := service.PreviewRequest{ImageID: work.key.id, Tier: tier, IsVideo: work.key.isVideo, RequestID: work.epoch, Version: work.repoGen}
 	var result service.PreviewResult
 	var err error
 	if p.canvasPosterLookup != nil {
@@ -204,7 +223,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 	if err == nil && ctx.Err() == nil && result.Outcome == service.PreviewReady && result.Image != nil &&
 		result.ImageID == req.ImageID && result.Tier == req.Tier && result.IsVideo == req.IsVideo &&
 		result.RequestID == req.RequestID && result.Version == req.Version {
-		pixels = scaleCanvasPoster(result.Image)
+		pixels = scaleCanvasPoster(result.Image, side)
 	}
 	result.Image = nil
 	if result.CleanupFailed {
@@ -214,6 +233,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 	current := ctx.Err() == nil && p.matchesCanvasPosterLocked(work)
 	if p.canvasPosters.epoch == work.epoch {
 		p.canvasPosters.active, p.canvasPosters.cancel = canvasPosterKey{}, nil
+		p.canvasPosters.activePromotion = false
 	}
 	if current {
 		p.finishCanvasPosterLocked(work)
@@ -227,16 +247,16 @@ func (p *desktopPreview) runCanvasPoster() bool {
 	return true
 }
 
-func scaleCanvasPoster(src image.Image) *image.RGBA {
+func scaleCanvasPoster(src image.Image, maxSide int) *image.RGBA {
 	b := src.Bounds()
 	if b.Empty() {
 		return nil
 	}
 	side := max(b.Dx(), b.Dy())
 	w, h := b.Dx(), b.Dy()
-	if side > canvasPosterMaxSide {
-		w = max(1, w*canvasPosterMaxSide/side)
-		h = max(1, h*canvasPosterMaxSide/side)
+	if side > maxSide {
+		w = max(1, w*maxSide/side)
+		h = max(1, h*maxSide/side)
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	xdraw.BiLinear.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
@@ -244,11 +264,12 @@ func scaleCanvasPoster(src image.Image) *image.RGBA {
 }
 
 // Draw runs after View, when the host's current layout is known.
-func (d *Desktop) setDrawnCanvasPosters(canvas *service.CanvasData, keys []canvasPosterKey) {
+func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasData, keys []canvasPosterKey, projection canvasPosterProjection) {
 	d.runOnUI(func() {
 		scope := posterScope{canvas: canvas}
 		if d.posterScopeCurrentOnUI(scope) {
 			d.setPosterScopeOnUI(scope, keys)
+			d.observeCanvasPosterPromotionOnUI(p, scope, keys, projection)
 		}
 	})
 }
@@ -264,6 +285,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 	keys = keys[:min(canvasPosterLimit, len(keys))]
 	if d.posterSource != scope {
 		d.posterSource, d.canvasPosterBitmaps = scope, nil
+		d.canvasPosterPromotion = canvasPosterPromotion{}
 	}
 	for key := range d.canvasPosterBitmaps {
 		if !slices.Contains(keys, key) {
@@ -292,18 +314,39 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 	if !current {
 		return
 	}
-	if d.canvasPosterBitmaps == nil {
-		d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
+	if work.promotion != 0 {
+		upgrade := &d.canvasPosterPromotion
+		if !d.canvasPosterPromotionCurrentOnUI(upgrade.projection) || upgrade.key != work.key ||
+			d.canvasPosterBitmaps[work.key] == nil {
+			return
+		}
+		// A dispatch may run before MyGo paints a new window size/DPR.
+		// Stage the result; only the host Draw can admit it for display.
+		upgrade.bitmap, upgrade.pending = ui.NewBitmap(pixels), true
+	} else {
+		if d.canvasPosterBitmaps == nil {
+			d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
+		}
+		d.canvasPosterBitmaps[work.key] = ui.NewBitmap(pixels)
 	}
-	d.canvasPosterBitmaps[work.key] = ui.NewBitmap(pixels)
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
 }
 
-func canvasPosterCard(c *ui.Context, box displayedCanvasBox, bitmap *ui.Bitmap, zoom float32, theme *ui.Theme) {
-	ui.Image(c, bitmap).Absolute().Left(1).Top(1).
-		Width(max(1, box.bounds.W-2)).Height(max(1, box.bounds.H-2)).Fit(ui.Cover)
+func canvasPosterCard(c *ui.Context, box displayedCanvasBox, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap, zoom float32, theme *ui.Theme) {
+	width, height := max(1, box.bounds.W-2), max(1, box.bounds.H-2)
+	if promoted == nil {
+		ui.Image(c, bitmap).Absolute().Left(1).Top(1).Width(width).Height(height).Fit(ui.Cover)
+	} else {
+		ui.Box(c).Absolute().Left(1).Top(1).Width(width).Height(height).Draw(func(p *ui.Painter, bounds ui.Rect) {
+			current := promoted(p)
+			if current == nil {
+				current = bitmap
+			}
+			p.Image(current, bounds, ui.Cover)
+		})
+	}
 	ui.Row(c).Absolute().Left(1).Right(1).Bottom(1).Padding(4 * zoom).
 		Background(theme.Surface).Children(func() {
 		ui.Text(c, box.item.FileName).FillWidth().SingleLine().Ellipsis("…").
