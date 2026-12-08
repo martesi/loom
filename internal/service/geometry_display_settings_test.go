@@ -138,6 +138,80 @@ func TestWailsProjectionCommitReplacesLegacyAndNativeSettings(t *testing.T) {
 	}
 }
 
+func TestProjectionMetadataUndoRedoRestoresAndClearsLegacyBaselines(t *testing.T) {
+	path, repo, _ := graphFixture(t)
+	defer repo.Close()
+	settings := &SettingsService{}
+	for key, value := range map[string]string{
+		"canvas_mode":             "view",
+		canvasLayoutWidthSetting:  "1800",
+		canvasGroupSpacingSetting: "120",
+	} {
+		if err := repo.SetSetting(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := settings.Set(path, canvasLayoutWidthSetting, "2400"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(path, canvasGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
+
+	images := &ImageService{}
+	snapshot := layoutSnapshot(t, images, path)
+	if len(snapshot.Images) == 0 {
+		t.Fatal("fixture has no images")
+	}
+	unchanged := []GeometryUpdate{snapshot.Images[0].Geometry}
+	if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
+		path, snapshot.Revision, unchanged, unchanged, unchanged,
+		map[string]string{
+			"canvas_mode":                       "view",
+			canvasViewLayoutWidthSetting:        "2400",
+			canvasProjectionGroupSpacingSetting: "240",
+		},
+	); err != nil {
+		t.Fatalf("commit projection metadata without geometry changes: %v", err)
+	}
+
+	assertSettings := func(want map[string]string) {
+		t.Helper()
+		for key, value := range want {
+			if got, err := settings.Get(path, key); err != nil || got != value {
+				t.Errorf("setting %s = %q, %v; want %q", key, got, err, value)
+			}
+		}
+	}
+	assertSettings(map[string]string{
+		"canvas_mode": "view", canvasViewLayoutWidthSetting: "2400",
+		canvasProjectionGroupSpacingSetting: "240",
+		CanvasLegacyViewLayoutWidthSetting:  "",
+		CanvasLegacyGroupSpacingSetting:     "",
+	})
+
+	undo := &UndoService{}
+	if result, err := undo.Undo(path); err != nil || result == nil || !result.Applied {
+		t.Fatalf("undo projection metadata = %#v, %v", result, err)
+	}
+	assertSettings(map[string]string{
+		"canvas_mode": "view", canvasViewLayoutWidthSetting: "",
+		canvasProjectionGroupSpacingSetting: "",
+		CanvasLegacyViewLayoutWidthSetting:  "1800",
+		CanvasLegacyGroupSpacingSetting:     "120",
+	})
+
+	if result, err := undo.Redo(path); err != nil || result == nil || !result.Applied {
+		t.Fatalf("redo projection metadata = %#v, %v", result, err)
+	}
+	assertSettings(map[string]string{
+		"canvas_mode": "view", canvasViewLayoutWidthSetting: "2400",
+		canvasProjectionGroupSpacingSetting: "240",
+		CanvasLegacyViewLayoutWidthSetting:  "",
+		CanvasLegacyGroupSpacingSetting:     "",
+	})
+}
+
 func TestSettingsCommitStoresChangedGeometryWithoutVisibleHistory(t *testing.T) {
 	path, repo, _ := graphFixture(t)
 	images := &ImageService{}

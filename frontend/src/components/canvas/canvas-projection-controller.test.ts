@@ -6,6 +6,7 @@ import {
   ImageService,
   SettingsService,
 } from '../../../bindings/loom/internal/service'
+import { GROUP_SPACING_KEY } from '../../lib/group-spacing'
 import { createCanvasBoardOwner } from './canvas-board-owner'
 import { useCanvasProjectionController } from './use-canvas-projection-controller'
 
@@ -115,6 +116,86 @@ for (const explicit of [false, true])
       y: position(target).y * viewport.zoom + viewport.y,
     }).toEqual(before)
   })
+
+async function setupPublicController(report: (error: unknown) => void) {
+  const owner = setupOwner()
+  const board = await owner.refresh()
+  if (!board) throw new Error('missing board')
+  const commit = spyOn(owner, 'commitDisplayedLayout').mockResolvedValue(
+    undefined as never
+  )
+  const flow = {
+    getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
+    setViewport: async () => true,
+  }
+  const camera = {
+    layoutPending: () => false,
+    trackLayout: () => {},
+    camera: {
+      move: async (target: () => Promise<Viewport>) => target(),
+    },
+  }
+  const hook = renderHook(() => {
+    const [display, setNodes] = useState<Node[]>([])
+    const controller = useCanvasProjectionController({
+      owner,
+      nodes: display,
+      setNodes,
+      setEdges: () => {},
+      host: {
+        current: { clientWidth: 1000, clientHeight: 700 } as HTMLDivElement,
+      },
+      flow,
+      camera: camera as never,
+      repoPath: '/repo',
+      report,
+      reconcileSelection: mock(),
+    })
+    return controller
+  })
+  act(() =>
+    hook.result.current.reconcile(
+      board,
+      { nodes, edges: initialEdges, pairingOrders: orders },
+      []
+    )
+  )
+  return { owner, hook, commit }
+}
+
+it('aborts a mode transition when the required View width setting cannot be read', async () => {
+  const error = new Error('layout width unavailable')
+  const report = mock()
+  const { owner, hook, commit } = await setupPublicController(report)
+  spyOn(SettingsService, 'Get').mockImplementation((_path, key) =>
+    key === 'canvas_layout_width' ? Promise.reject(error) : Promise.resolve('')
+  )
+
+  await expect(hook.result.current.transitionMode('view')).rejects.toThrow(
+    error
+  )
+
+  expect(report).toHaveBeenCalledWith(error)
+  expect(commit).not.toHaveBeenCalled()
+  expect(owner.getMode()).toBe('legacy')
+})
+
+it('aborts a mode transition when the required group spacing setting cannot be read', async () => {
+  const error = new Error('group spacing unavailable')
+  const report = mock()
+  const { owner, hook, commit } = await setupPublicController(report)
+  spyOn(SettingsService, 'Get').mockImplementation((_path, key) =>
+    key === GROUP_SPACING_KEY ? Promise.reject(error) : Promise.resolve('1800')
+  )
+
+  await expect(hook.result.current.transitionMode('view')).rejects.toThrow(
+    error
+  )
+
+  expect(report).toHaveBeenCalledWith(error)
+  expect(commit).not.toHaveBeenCalled()
+  expect(owner.getMode()).toBe('legacy')
+})
 
 for (const ending of ['unmount', 'owner change'] as const) {
   for (const strict of [false, true]) {

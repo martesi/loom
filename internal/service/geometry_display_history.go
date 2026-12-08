@@ -170,13 +170,23 @@ func (s *ImageService) setGeometryFromDisplay(
 	if !writeStoredGeometry && len(settingKeys) == 0 {
 		return nil
 	}
+	forwardProjectionSettings, inverseProjectionSettings, err := projectionHistorySettingsTx(tx, settings)
+	if err != nil {
+		return err
+	}
 	if writeStoredGeometry {
 		if err := applyGeometryTx(tx, after); err != nil {
 			return err
 		}
 	}
-	if visibleChanged {
-		if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{after}), step(stepGeometry, geometryPayload{before})); err != nil {
+	if visibleChanged || len(forwardProjectionSettings) > 0 {
+		historyAfter, historyBefore := after, before
+		if !visibleChanged {
+			historyAfter, historyBefore = nil, nil
+		}
+		if err := graphRecord(repo, tx, stepGeometry,
+			step(stepGeometry, geometryPayload{Entries: historyAfter, ProjectionSettings: forwardProjectionSettings}),
+			step(stepGeometry, geometryPayload{Entries: historyBefore, ProjectionSettings: inverseProjectionSettings})); err != nil {
 			return err
 		}
 	}

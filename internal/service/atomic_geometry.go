@@ -18,6 +18,9 @@ func applyHistoryGeometryTx(tx *sql.Tx, s OpStep) ([]int64, error) {
 		if err := applyGeometryTx(tx, p.Entries); err != nil {
 			return nil, err
 		}
+		if err := applyProjectionHistorySettingsTx(tx, p.ProjectionSettings); err != nil {
+			return nil, err
+		}
 		for _, entry := range p.Entries {
 			ids = append(ids, entry.ImageID)
 		}

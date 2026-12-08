@@ -153,7 +153,7 @@ func TestNativeAuthoritativeReloadPreservesActiveLegacySpacingWithoutBaseline(t 
 	assertNativeActiveProjection(t, desktop, 0, 180)
 }
 
-func TestNativeWailsCommitReplacesLegacyAndPreviousProjectionOnLoad(t *testing.T) {
+func TestNativeWorkspaceLoadsCommittedProjectionAndClearedBaselines(t *testing.T) {
 	testCases := []struct {
 		name             string
 		nativeProjection bool

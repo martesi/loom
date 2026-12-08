@@ -38,6 +38,30 @@ async function cameraValues(page: Page) {
   })
 }
 
+function waitForViewportTransformChange(page: Page, initial: string) {
+  return page.locator('.react-flow__viewport').evaluate(
+    (element, before) =>
+      new Promise<string>((resolve) => {
+        const viewport = element as HTMLElement
+        const current = () => viewport.style.transform
+        if (current() !== before) {
+          resolve(current())
+          return
+        }
+        const observer = new MutationObserver(() => {
+          if (current() === before) return
+          observer.disconnect()
+          resolve(current())
+        })
+        observer.observe(viewport, {
+          attributes: true,
+          attributeFilter: ['style'],
+        })
+      }),
+    initial
+  )
+}
+
 test('modes keep one camera and persist the linked and loose layouts', async ({
   page,
 }, testInfo) => {
@@ -343,6 +367,15 @@ test('Fit interrupts a mode recenter and the later mode interrupts Fit', async (
   const edit = page.getByTestId('canvas-mode-edit')
   const view = page.getByTestId('canvas-mode-view')
   await expect(view).toHaveAttribute('aria-pressed', 'true')
+  let releaseModeCommit = () => {}
+  let signalModeCommit = () => {}
+  const modeCommitGate = new Promise<void>((resolve) => {
+    releaseModeCommit = resolve
+  })
+  const modeCommitStarted = new Promise<void>((resolve) => {
+    signalModeCommit = resolve
+  })
+  let delayModeCommit = true
   let saved = waitForCameraSave(page)
   await edit.click()
   await expect(imageNodes(page)).toHaveCount(3)
@@ -350,11 +383,38 @@ test('Fit interrupts a mode recenter and the later mode interrupts Fit', async (
   await ctrlDrag(page, imageNodes(page).nth(0), imageNodes(page).nth(1))
   await expect(page.locator('.react-flow__edge')).toHaveCount(1)
 
+  await page.route('**/wails/runtime', async (route) => {
+    if (
+      !delayModeCommit ||
+      !route
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`)
+    ) {
+      await route.continue()
+      return
+    }
+    delayModeCommit = false
+    const response = await route.fetch()
+    signalModeCommit()
+    await modeCommitGate
+    await route.fulfill({ response })
+  })
+  const viewport = page.locator('.react-flow__viewport')
+  const initialTransform = await viewport.evaluate(
+    (element) => (element as HTMLElement).style.transform
+  )
+  const recenterStarted = waitForViewportTransformChange(page, initialTransform)
   await view.click()
+  await modeCommitStarted
+  releaseModeCommit()
   await expect(view).toHaveAttribute('aria-pressed', 'true')
   await expect(imageNodes(page)).toHaveCount(2)
-  saved = waitForCameraSave(page)
+  const recenterTransform = await recenterStarted
+  expect(recenterTransform).not.toBe(initialTransform)
+  await page.unroute('**/wails/runtime')
   await page.locator('main').focus()
+  saved = waitForCameraSave(page)
   await page.keyboard.press('Shift+1')
   await saved
   const fitAfterRecenter = await cameraValues(page)

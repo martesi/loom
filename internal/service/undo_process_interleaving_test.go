@@ -114,7 +114,7 @@ func TestReplayWaitsForIndependentWriter(t *testing.T) {
 				if err := applyGeometryTx(tx, []GeometryUpdate{g}); err != nil {
 					t.Fatal(err)
 				}
-				if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{[]GeometryUpdate{g}}), step(stepGeometry, geometryPayload{[]GeometryUpdate{{ImageID: ids[1]}}})); err != nil {
+				if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{Entries: []GeometryUpdate{g}}), step(stepGeometry, geometryPayload{Entries: []GeometryUpdate{{ImageID: ids[1]}}})); err != nil {
 					t.Fatal(err)
 				}
 				operationRecorded = true

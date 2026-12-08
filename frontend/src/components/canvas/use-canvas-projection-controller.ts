@@ -111,18 +111,19 @@ export function useCanvasProjectionController(props: Props) {
   function setAnchor(anchor: XYPosition | null) {
     if (state.current) state.current = setViewAnchor(state.current, anchor)
   }
-  async function readGroupSpacing() {
-    const { repoPath, report } = current.current
-    if (!repoPath) return parseGroupSpacing('')
-    return parseGroupSpacing(
-      await SettingsService.Get(repoPath, GROUP_SPACING_KEY).then(
-        (value) => value,
-        (error) => {
-          report(error)
-          return ''
-        }
-      )
+  function readSetting(repoPath: string, key: string) {
+    return SettingsService.Get(repoPath, key).then(
+      (value) => value,
+      (error) => {
+        current.current.report(error)
+        throw error
+      }
     )
+  }
+  async function readGroupSpacing() {
+    const { repoPath } = current.current
+    if (!repoPath) return parseGroupSpacing('')
+    return parseGroupSpacing(await readSetting(repoPath, GROUP_SPACING_KEY))
   }
   /** The action system calls this inside the owner's serialized queue. */
   async function arrangeEdit(nodeIds?: string[]) {
@@ -290,13 +291,7 @@ export function useCanvasProjectionController(props: Props) {
       current.current.cancelPointerGesture?.()
       const configuredValue =
         target === 'view'
-          ? await SettingsService.Get(repoPath, 'canvas_layout_width').then(
-              (value) => value,
-              (error) => {
-                current.current.report(error)
-                return ''
-              }
-            )
+          ? await readSetting(repoPath, 'canvas_layout_width')
           : ''
       const configuredWidth = Number(configuredValue)
       const groupSpacing = await readGroupSpacing()
