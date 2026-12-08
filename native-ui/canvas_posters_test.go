@@ -85,6 +85,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	input := chronolayout.Input{Nodes: []chronolayout.Node{
 		{ID: "hit", Width: 120, Height: 90}, {ID: "miss", Width: 120, Height: 90},
 		{ID: "outside", Width: 120, Height: 90}, {ID: "unavailable", Width: 120, Height: 90},
+		{ID: "under-rail", Width: 120, Height: 90},
 	}}
 	fixture := seedNativeArrangeFixture(t, "visible Canvas posters", input, nativeArrangeFixtureOptions{})
 	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
@@ -102,6 +103,10 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 		_ = repo.Close()
 		t.Fatal(err)
 	}
+	if err := repo.SetCanvasPosition(fixture.ids["under-rail.png"], 1250, 60); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
 	if err := repo.SetCanvasPosition(fixture.ids["outside.png"], 5000, 5000); err != nil {
 		_ = repo.Close()
 		t.Fatal(err)
@@ -111,7 +116,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	}
 	for _, row := range rows {
 		switch filepath.Base(row.FilePath) {
-		case "hit.png", "outside.png", "unavailable.png":
+		case "hit.png", "outside.png", "unavailable.png", "under-rail.png":
 			seedPreviewCache(t, fixture.path, row, canvasPosterTier)
 		}
 	}
@@ -133,12 +138,34 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	}
 	desktop.openRepository(fixture.path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1440, 960)
+	const width, height = 1440, 960
+	tester := ui.NewTester(desktop.View, width, height)
 	tester.Frame()
 	if err := tester.Click("Canvas"); err != nil {
 		t.Fatal(err)
 	}
-	tester.Frame()
+	if _, found := tester.AccessByRole(ui.RoleRegion, "Canvas viewport"); !found {
+		tester.Frame()
+	}
+	demandSize := func() int {
+		desktop.preview.mu.Lock()
+		defer desktop.preview.mu.Unlock()
+		return len(desktop.preview.canvasPosters.keys)
+	}
+	// The Edit projection samples the host width from the committed frame.
+	if desktop.workspace.SampledCanvasLayoutWidth == 0 {
+		if got := demandSize(); got != 0 {
+			t.Fatalf("Canvas demanded %d posters before the cards were laid out", got)
+		}
+		tester.Frame()
+	}
+	if got := demandSize(); got != 2 {
+		t.Fatalf("first laid-out Canvas cards demanded %d posters, want 2", got)
+	}
+	host, found := tester.AccessByRole(ui.RoleRegion, "Canvas viewport")
+	if !found || host.Bounds.W >= 1250 || host.Bounds.X+1250+120 > width {
+		t.Fatalf("fixture card must be outside the host but inside the window: %+v", host.Bounds)
+	}
 	hitRect := canvasPointerCard(t, tester, fixture, "hit.png", false)
 	missRect := canvasPointerCard(t, tester, fixture, "miss.png", false)
 	if card, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["unavailable.png"], "unavailable.png")); !found ||
@@ -174,6 +201,24 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("cache lookup IDs = %v, want only the two visible nonmissing IDs %v", got, want)
+	}
+
+	tester.SetSize(1720, height)
+	if runtime.GOOS == "linux" {
+		awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 3)
+		card := canvasPointerCard(t, tester, fixture, "under-rail.png", false)
+		if !canvasPosterHasFixturePixels(tester.Image(), card) {
+			t.Fatal("growing the host did not paint the newly visible cached card")
+		}
+	} else {
+		awaitCanvasPosters(t, desktop, dispatcher, tester, 0, 3)
+	}
+	tester.SetSize(width, height)
+	if desktop.canvasPosterOnUI(canvasPosterKey{id: fixture.ids["under-rail.png"]}) != nil {
+		t.Fatal("shrinking the host retained a now-hidden poster")
+	}
+	if got := demandSize(); got != 2 {
+		t.Fatalf("first paint after shrinking demanded %d posters, want 2", got)
 	}
 
 	if err := tester.Click("Assets"); err != nil {

@@ -237,6 +237,15 @@ func scaleCanvasPoster(src image.Image) *image.RGBA {
 	return dst
 }
 
+// Draw runs after View, when the host's current layout is known.
+func (d *Desktop) setDrawnCanvasPosters(canvas *service.CanvasData, keys []canvasPosterKey) {
+	d.runOnUI(func() {
+		if d.workspace != nil && d.workspace.Canvas == canvas {
+			d.setCanvasPostersOnUI(canvas, keys)
+		}
+	})
+}
+
 func (d *Desktop) setCanvasPostersOnUI(canvas *service.CanvasData, keys []canvasPosterKey) {
 	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage || d.lightbox != nil {
 		canvas, keys = nil, nil

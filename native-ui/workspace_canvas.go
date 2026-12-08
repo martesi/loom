@@ -23,7 +23,8 @@ type displayedCanvasBox struct {
 }
 
 func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
-	canvas := data.Canvas
+	source := data.Canvas
+	canvas := source
 	if canvas == nil {
 		canvas = &service.CanvasData{}
 	}
@@ -62,15 +63,15 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				})
 			}
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
+				if actions.SetCanvasPosters != nil {
+					actions.SetCanvasPosters(source, visibleCanvasPosterKeys(displayed, bounds.W, bounds.H))
+				}
 				curves := drawCanvasEdges(p, bounds, displayed, canvas.Relationships, viewport, theme.Border)
 				if actions.RecordCanvasCurves != nil {
 					actions.RecordCanvasCurves(curves)
 				}
 			}).Children(func() {
 				width, height := c.Size()
-				if actions.SetCanvasPosters != nil {
-					actions.SetCanvasPosters(data.Canvas, visibleCanvasPosterKeys(displayed, width, height))
-				}
 				if len(displayed) == 0 {
 					ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 						loose := placedLooseCanvasCount(canvas.Images, canvas.Relationships)

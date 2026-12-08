@@ -312,7 +312,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectAsset:            selectAsset,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
 			OpenInspector:          d.inspectorActionOnUI(),
-			SetCanvasPosters:       d.setCanvasPostersOnUI,
+			SetCanvasPosters:       d.setDrawnCanvasPosters,
 			CanvasPoster:           d.canvasPosterOnUI,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
