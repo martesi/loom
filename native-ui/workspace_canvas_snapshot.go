@@ -16,6 +16,13 @@ func loadCanvasWithLayout(path string) (*service.CanvasData, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read canvas layout snapshot: %w", err)
 	}
+	if err := joinCanvasLayout(canvas, layout); err != nil {
+		return nil, err
+	}
+	return canvas, nil
+}
+
+func joinCanvasLayout(canvas *service.CanvasData, layout *service.LayoutSnapshot) error {
 	// Match Wails' joinSnapshot: metadata comes from discovery; dimensions,
 	// nullable geometry and topology come from one authoritative snapshot.
 	metadata := make(map[int64]service.ImageInfo, len(canvas.Images))
@@ -26,7 +33,7 @@ func loadCanvasWithLayout(path string) (*service.CanvasData, error) {
 	for _, node := range layout.Images {
 		image, found := metadata[node.ID]
 		if !found {
-			return nil, fmt.Errorf("canvas snapshot metadata missing for image %d; reload canvas", node.ID)
+			return fmt.Errorf("canvas snapshot metadata missing for image %d; reload canvas", node.ID)
 		}
 		geometry := node.Geometry
 		image.Width, image.Height = node.Width, node.Height
@@ -43,5 +50,5 @@ func loadCanvasWithLayout(path string) (*service.CanvasData, error) {
 	}
 	canvas.Relationships = layout.Relationships
 	canvas.Layout = layout
-	return canvas, nil
+	return nil
 }

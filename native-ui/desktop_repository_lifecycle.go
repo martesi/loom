@@ -53,6 +53,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
 	d.resetAssetFolderOnUI()
+	d.trashConfirmation = nil
 	d.filterNotice = ""
 	d.arrangeStatus = ""
 	if d.owner != nil && d.workspace != nil {
@@ -285,8 +286,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
 		d.tagFilterKey = 0
 		d.assetTagFilterKey = 0
-		if d.assetStatus == assetStatusArchived {
-			d.assetTagFilterCatalog = buildAssetTagFilterCatalog(workspace.ArchivedAssets)
+		if d.assetStatus != assetStatusActive {
+			d.assetTagFilterCatalog = buildAssetTagFilterCatalog(workspace.assetSnapshot(d.assetStatus))
 		} else {
 			d.assetTagFilterCatalog = d.tagFilterCatalog
 		}

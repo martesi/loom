@@ -10,17 +10,17 @@ import (
 	"loom/internal/service"
 )
 
-type archiveRequest struct {
-	source  *WorkspaceData // UI identity only; the worker never reads through it.
-	action  string
-	ids     []int64
-	archive bool
+type assetLifecycleRequest struct {
+	source         *WorkspaceData // UI identity only; the worker never reads through it.
+	action         string
+	ids            []int64
+	knownCanvasIDs map[int64]bool
 }
 
-func (d *Desktop) archiveReadyOnUI() bool {
+func (d *Desktop) assetLifecycleReadyOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.owner != nil && d.dispatcher != nil &&
-		d.lightbox == nil && !d.settingsOpen && d.archiveCommandID == 0 && d.paletteRescanCommandID == 0 &&
-		!d.modeReconciliationRequired
+		d.lightbox == nil && !d.settingsOpen && d.assetLifecycleCommandID == 0 && d.paletteRescanCommandID == 0 &&
+		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && d.modeCommandID == 0
 }
 
 func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
@@ -39,7 +39,7 @@ func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
 				continue
 			}
 		case assetsPage:
-			if !d.archiveAssetVisibleOnUI(id) {
+			if !d.lifecycleAssetVisibleOnUI(id) {
 				continue
 			}
 		default:
@@ -50,10 +50,13 @@ func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
 	return targets
 }
 
-func (d *Desktop) archiveAssetVisibleOnUI(id int64) bool {
+func (d *Desktop) lifecycleAssetVisibleOnUI(id int64) bool {
 	catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
-	for _, row := range d.workspace.assetSnapshot(d.assetStatus) {
+	for _, row := range d.assetSelectionRowsOnUI() {
 		if row.ID == id {
+			if d.page == assetsPage && d.assetFolder != nil {
+				return true
+			}
 			return d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key)
 		}
 	}
@@ -61,7 +64,7 @@ func (d *Desktop) archiveAssetVisibleOnUI(id int64) bool {
 }
 
 func (d *Desktop) startArchiveOnUI(action string) {
-	if !d.archiveReadyOnUI() {
+	if !d.assetLifecycleReadyOnUI() {
 		return
 	}
 	archive := action == "archive-selection"
@@ -69,39 +72,53 @@ func (d *Desktop) startArchiveOnUI(action string) {
 	if len(ids) == 0 {
 		return
 	}
-	request := &archiveRequest{
-		source: d.workspace, action: action, ids: ids, archive: archive,
-	}
+	d.submitAssetLifecycleOnUI(&assetLifecycleRequest{source: d.workspace, action: action, ids: ids})
+}
+
+func (d *Desktop) submitAssetLifecycleOnUI(request *assetLifecycleRequest) {
 	id, ok := d.owner.Accept(repositoryCommand{
-		kind: rescanCommand, generation: d.generation, session: fmt.Sprintf("native-archive#%d", d.generation),
-		targetPath: d.workspace.Repository.Path, archive: request,
+		kind: rescanCommand, generation: d.generation, session: fmt.Sprintf("native-assets#%d", d.generation),
+		targetPath: d.workspace.Repository.Path, lifecycle: request,
 	})
 	if !ok {
-		d.errorText = "Archive update failed: repository queue is unavailable. Try again."
+		d.errorText = "Asset update failed: repository queue is unavailable. Try again."
 	} else {
-		d.archiveCommandID = id
+		d.assetLifecycleCommandID = id
 		d.errorText = ""
 	}
 	d.bumpPaletteContextOnUI()
 	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
-func (d *Desktop) executeArchiveCommand(command repositoryCommand) (commandStatus, error) {
-	request := command.archive
+func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (commandStatus, error) {
+	request := command.lifecycle
 	images := &service.ImageService{}
 	var failures []error
-	for _, id := range request.ids {
-		if err := images.SetArchived(command.targetPath, id, request.archive); err != nil {
-			failures = append(failures, fmt.Errorf("update archived state for asset %d: %w", id, err))
+	var canvasChange *trashCanvasChange
+	switch request.action {
+	case trashAssetsAction, restoreAssetsAction:
+		if request.action == trashAssetsAction {
+			failures = append(failures, images.TrashImages(command.targetPath, request.ids))
+		} else {
+			failures = append(failures, images.RestoreImages(command.targetPath, request.ids))
+		}
+		var err error
+		canvasChange, err = readTrashCanvasChange(images, command.targetPath, request.ids, request.knownCanvasIDs)
+		failures = append(failures, err)
+	default:
+		for _, id := range request.ids {
+			if err := images.SetArchived(command.targetPath, id, request.action == "archive-selection"); err != nil {
+				failures = append(failures, fmt.Errorf("update archived state for asset %d: %w", id, err))
+			}
 		}
 	}
 	// Reconcile partial writes with a read-only catalog query. LoadWorkspace
 	// would discover files and run unrelated trash retention during Archive.
-	catalog, err := readArchiveCatalog(command.targetPath)
+	catalog, err := readAssetLifecycleCatalog(command.targetPath)
 	if err != nil {
 		failures = append(failures, err)
 	}
-	result := &desktopRescanPayload{archive: request, archiveCatalog: catalog, err: errors.Join(failures...)}
+	result := &desktopRescanPayload{lifecycle: request, lifecycleCatalog: catalog, trashCanvas: canvasChange, err: errors.Join(failures...)}
 	d.owner.setRescanResult(command.id, result)
 	if result.err != nil {
 		return commandFailed, result.err
@@ -109,11 +126,11 @@ func (d *Desktop) executeArchiveCommand(command repositoryCommand) (commandStatu
 	return commandSucceeded, nil
 }
 
-type archiveCatalog struct {
-	active, archived []service.LibraryRow
+type assetLifecycleCatalog struct {
+	active, archived, trashed []service.LibraryRow
 }
 
-func readArchiveCatalog(path string) (*archiveCatalog, error) {
+func readAssetLifecycleCatalog(path string) (*assetLifecycleCatalog, error) {
 	ctx := context.Background()
 	active, err := service.ListImagesContext(ctx, path, service.LibraryQuery{Status: "active"})
 	if err != nil {
@@ -123,32 +140,48 @@ func readArchiveCatalog(path string) (*archiveCatalog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("refresh archived assets: %w", err)
 	}
-	return &archiveCatalog{active: active, archived: archived}, nil
+	trashed, err := service.ListImagesContext(ctx, path, service.LibraryQuery{Status: "trashed"})
+	if err != nil {
+		return nil, fmt.Errorf("refresh Trash: %w", err)
+	}
+	return &assetLifecycleCatalog{active: active, archived: archived, trashed: trashed}, nil
 }
 
-func (d *Desktop) applyArchiveOutcomeOnUI(slot currentCommandOutcome) {
-	d.archiveCommandID = 0
+func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
+	d.assetLifecycleCommandID = 0
 	d.owner.AcknowledgeRescanOutcome(slot.ID)
 	result := slot.Outcome.Rescan
 	if d.closed || d.workspace == nil || d.workspace.Repository.Path != slot.TargetPath ||
-		result != nil && (result.archive == nil || result.archive.source != d.workspace) {
+		result != nil && (result.lifecycle == nil || result.lifecycle.source != d.workspace) {
 		return
 	}
-	if result != nil && result.archiveCatalog != nil {
-		d.installArchiveMetadataOnUI(result.archiveCatalog)
+	var reconciliationErr error
+	if result != nil {
+		if result.trashCanvas != nil {
+			reconciliationErr = d.installTrashCanvasOnUI(result.trashCanvas)
+		} else if result.lifecycle.action == trashAssetsAction || result.lifecycle.action == restoreAssetsAction {
+			reconciliationErr = errors.New("Trash update has no authoritative layout")
+		}
+		if result.lifecycleCatalog != nil {
+			d.removeTrashedFolderRowsOnUI(result.lifecycleCatalog.trashed)
+			d.installAssetLifecycleCatalogOnUI(result.lifecycleCatalog)
+		}
 	}
-	if slot.Outcome.Status == commandSucceeded && result != nil {
-		d.recordPaletteRecentOnUI(result.archive.action)
+	if reconciliationErr != nil {
+		d.modeReconciliationRequired = true
+	}
+	if slot.Outcome.Status == commandSucceeded && result != nil && reconciliationErr == nil {
+		d.recordPaletteRecentOnUI(result.lifecycle.action)
 	} else {
-		d.errorText = "Archive update failed. Check the asset state before trying again."
-		log.Printf("native assets failure operation=update_archive status=%s cause=%v", slot.Outcome.Status, slot.Outcome.Err)
+		d.errorText = "Asset update failed. Check the asset state before trying again."
+		log.Printf("native assets failure operation=update_lifecycle status=%s cause=%v", slot.Outcome.Status, errors.Join(slot.Outcome.Err, reconciliationErr))
 	}
 	d.bumpPaletteContextOnUI()
 	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
-func (d *Desktop) installArchiveMetadataOnUI(catalog *archiveCatalog) {
-	d.workspace.Assets, d.workspace.ArchivedAssets = catalog.active, catalog.archived
+func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalog) {
+	d.workspace.Assets, d.workspace.ArchivedAssets, d.workspace.TrashedAssets = catalog.active, catalog.archived, catalog.trashed
 	if d.workspace.Canvas != nil {
 		// Keep geometry, topology and camera from the current Canvas. A newer
 		// layout write can finish before the UI receives this archive notice.
@@ -173,8 +206,8 @@ func (d *Desktop) installArchiveMetadataOnUI(catalog *archiveCatalog) {
 	d.tagFilterKey = carryArchiveTagFilterKey(d.tagFilterCatalog, active, d.tagFilterKey)
 	d.tagFilterCatalog = active
 	current := active
-	if d.assetStatus == assetStatusArchived {
-		current = buildAssetTagFilterCatalog(d.workspace.ArchivedAssets)
+	if d.assetStatus != assetStatusActive {
+		current = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(d.assetStatus))
 	}
 	d.assetTagFilterKey = carryArchiveTagFilterKey(d.assetTagFilterCatalog, current, d.assetTagFilterKey)
 	d.assetTagFilterCatalog = current
@@ -183,7 +216,7 @@ func (d *Desktop) installArchiveMetadataOnUI(catalog *archiveCatalog) {
 	if d.page == assetsPage {
 		var visible []int64
 		for _, id := range append([]int64{d.selectedID}, d.selectedCanvasIDs...) {
-			if d.archiveAssetVisibleOnUI(id) {
+			if d.lifecycleAssetVisibleOnUI(id) {
 				visible = append(visible, id)
 			}
 		}

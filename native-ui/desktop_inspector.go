@@ -44,7 +44,7 @@ type inspectorEdit struct {
 
 func (d *Desktop) inspectorScopeOnUI() inspectorScope {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.selectedID <= 0 ||
-		d.lightbox != nil || d.modeReconciliationRequired {
+		d.lightbox != nil || d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.modeReconciliationRequired {
 		return inspectorScope{}
 	}
 	scope := inspectorScope{
@@ -286,8 +286,8 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 	}
 	d.tagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.Assets)
 	d.assetTagFilterCatalog = d.tagFilterCatalog
-	if d.assetStatus == assetStatusArchived {
-		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.ArchivedAssets)
+	if d.assetStatus != assetStatusActive {
+		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(d.assetStatus))
 	}
 	d.tagFilterKey = findFilter(d.tagFilterCatalog, activeFilter)
 	d.assetTagFilterKey = findFilter(d.assetTagFilterCatalog, assetFilter)

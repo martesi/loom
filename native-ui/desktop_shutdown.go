@@ -28,7 +28,7 @@ func (d *Desktop) closeOnUI() {
 	activeID := d.activeID
 	d.activeID = 0
 	arrangeID := d.arrangeCommandID
-	archiveID := d.archiveCommandID
+	archiveID := d.assetLifecycleCommandID
 	modeID := d.modeCommandID
 	owner := d.owner
 	preview := d.preview
@@ -41,6 +41,7 @@ func (d *Desktop) closeOnUI() {
 	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
 	d.resetAssetFolderOnUI()
+	d.trashConfirmation = nil
 	if d.lightboxPreview != nil {
 		d.deferUIEffect(d.lightboxPreview.close())
 	}
