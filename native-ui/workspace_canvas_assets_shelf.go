@@ -9,12 +9,13 @@ import (
 )
 
 type canvasAssetsShelfState struct {
-	workspace  *WorkspaceData
-	generation uint64
-	selected   []int64
-	anchor     int64
-	press      *canvasShelfAssetPress
-	release    *canvasShelfPlacement
+	workspace     *WorkspaceData
+	generation    uint64
+	selected      []int64
+	anchor        int64
+	press         *canvasShelfAssetPress
+	release       *canvasShelfPlacement
+	dropAmbiguous bool
 }
 
 type canvasAssetsShelfView struct {

@@ -69,9 +69,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			}
 			if shelf := actions.CanvasAssetsShelf; shelf != nil {
 				host.ObserveInput(func(event ui.InputEvent) { shelf.observe(event, viewport) })
-				if source, dropped := ui.Drop[canvasShelfAssetSource](host); dropped {
-					shelf.drop(source)
-				}
+				source, _ := ui.Drop[canvasShelfAssetSource](host)
+				shelf.drop(source)
 			}
 			if actions.CanvasDrop != nil {
 				if files := host.DroppedFiles(); len(files) != 0 {

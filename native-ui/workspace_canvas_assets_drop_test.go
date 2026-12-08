@@ -248,3 +248,82 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 	}
 	assertNoOldWrite()
 }
+
+func TestCanvasShelfTypedDropRejectsHeldBatchWhenOneAssetIsArchived(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
+	a, c := canvasShelfRowPoint(t, tester, fixture, "a.png"), canvasShelfRowPoint(t, tester, fixture, "c.png")
+	tester.ClickAt(a.X, a.Y)
+	tester.ClickAtWith(ui.Ctrl, c.X, c.Y)
+	host := committedCanvasBounds(t, tester)
+	x, y := host.X+530, host.Y+202
+	before := canvasRelationshipFixtureSnapshot(t, fixture.path)
+	tester.Press(a.X, a.Y)
+	tester.Move(x, y)
+	if press := d.canvasAssetsShelf.press; press == nil || !slices.Equal(press.ids, []int64{fixture.ids["a.png"], fixture.ids["c.png"]}) {
+		t.Fatal("fixture did not start a mounted two-asset drag")
+	}
+	api := &service.ImageService{}
+	if err := api.SetArchived(fixture.path, fixture.ids["c.png"], true); err != nil {
+		t.Fatal(err)
+	}
+	archived := canvasRelationshipFixtureSnapshot(t, fixture.path)
+	if before.Revision != archived.Revision {
+		t.Fatal("fixture archive changed the layout revision")
+	}
+	history := countNativeArrangeHistory(t, fixture.path)
+	tester.Release(x, y)
+	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas failed: asset")
+	rows, err := service.ListImagesContext(t.Context(), fixture.path, service.LibraryQuery{Status: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rowForName(rows, "c.png").Archived || rowForName(rows, "a.png").Placed || rowForName(rows, "c.png").Placed ||
+		countNativeArrangeHistory(t, fixture.path) != history || !reflect.DeepEqual(archived, canvasRelationshipFixtureSnapshot(t, fixture.path)) ||
+		d.canvasAssetsShelf == nil {
+		t.Fatal("held drop changed the archived asset, placed part of its batch, or dismissed the shelf")
+	}
+}
+
+func TestCanvasShelfTypedDropRejectsCoalescedSameRowCancel(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
+	id := fixture.ids["a.png"]
+	shelf := d.canvasAssetsShelf
+	view := d.canvasAssetsShelfViewOnUI()
+	camera := d.workspace.Viewport
+	initialHistory := countNativeArrangeHistory(t, fixture.path)
+	initialLayout := canvasRelationshipFixtureSnapshot(t, fixture.path)
+	source := canvasShelfAssetSource{shelf: shelf, id: id}
+
+	// Tester renders after every event. At the host callback boundary,
+	// deliver both observed raw ups before the single typed result. The
+	// second up has Canceled=false after Escape, yet yields no typed drop.
+	begin := func() { d.runOnUI(func() { d.beginCanvasShelfPressOnUI(shelf, source) }) }
+	begin()
+	if shelf.press == nil {
+		t.Fatal("could not bind the mounted source row")
+	}
+	view.observe(ui.InputEvent{Kind: ui.InputPointerUp, X: 530, Y: 202.5}, camera)
+	firstRelease := shelf.release
+	begin()
+	view.observe(ui.InputEvent{Kind: ui.InputPointerUp, X: 730, Y: 327.5}, camera)
+	if firstRelease == nil || shelf.release != firstRelease || !shelf.dropAmbiguous {
+		t.Fatal("the second same-row gesture replaced the pending release")
+	}
+	d.runOnUI(func() { view.drop(source) })
+	if d.arrangeCommandID != 0 || shelf.dropAmbiguous || shelf.release != nil ||
+		countNativeArrangeHistory(t, fixture.path) != initialHistory || !reflect.DeepEqual(initialLayout, canvasRelationshipFixtureSnapshot(t, fixture.path)) {
+		t.Fatal("ambiguous delivery changed Canvas or was not cleared at the build boundary")
+	}
+
+	host := committedCanvasBounds(t, tester)
+	a := canvasShelfRowPoint(t, tester, fixture, "a.png")
+	tester.Press(a.X, a.Y)
+	tester.Move(host.X+530, host.Y+202.5)
+	tester.Release(host.X+530, host.Y+202.5)
+	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
+	geometry := mustAlignmentGeometry(t, &service.ImageService{}, fixture.path, []int64{id})
+	got := geometry[0]
+	if got.X == nil || got.Y == nil || *got.X != 400 || *got.Y != 150 || countNativeArrangeHistory(t, fixture.path) != initialHistory+1 {
+		t.Fatal("next mounted drag did not place exactly once at its own release")
+	}
+}

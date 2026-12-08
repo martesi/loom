@@ -35,7 +35,7 @@ func (s *ImageService) PlaceImagesAtRevision(path string, ids []int64, x, y floa
 		var filePath string
 		old := GeometryUpdate{ImageID: id}
 		if err := tx.QueryRow(`SELECT file_path, canvas_x, canvas_y, canvas_w, canvas_h FROM images
-			WHERE id = ? AND trashed = 0 AND import_undone = 0`, id).
+			WHERE id = ? AND archived = 0 AND trashed = 0 AND import_undone = 0`, id).
 			Scan(&filePath, &old.X, &old.Y, &old.W, &old.H); err != nil {
 			return fmt.Errorf("asset %d is unavailable: %w", id, err)
 		}

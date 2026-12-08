@@ -37,7 +37,7 @@ func (d *Desktop) canvasShelfDropScopeOnUI(shelf *canvasAssetsShelfState) canvas
 }
 
 func (d *Desktop) bindCanvasShelfAssetDragOnUI(shelf *canvasAssetsShelfState, row ui.Element, asset service.LibraryRow) {
-	if asset.ID <= 0 || asset.Missing || asset.Trashed || d.canvasShelfDropScopeOnUI(shelf).canvas == nil {
+	if asset.ID <= 0 || asset.Archived || asset.Missing || asset.Trashed || d.canvasShelfDropScopeOnUI(shelf).canvas == nil {
 		return
 	}
 	source := canvasShelfAssetSource{shelf: shelf, id: asset.ID}
@@ -45,26 +45,37 @@ func (d *Desktop) bindCanvasShelfAssetDragOnUI(shelf *canvasAssetsShelfState, ro
 		if event.Kind != ui.InputPointerDown || event.Button != 0 {
 			return
 		}
-		d.runOnUI(func() {
-			scope := d.canvasShelfDropScopeOnUI(shelf)
-			if scope.canvas == nil {
-				return
-			}
-			shelf.press, shelf.release = nil, nil
-			ids := []int64{asset.ID}
-			if slices.Contains(shelf.selected, asset.ID) {
-				ids = slices.Clone(shelf.selected)
-			}
-			if canvasShelfAssetsAvailable(scope.workspace.Assets, ids) {
-				shelf.press = &canvasShelfAssetPress{source: source, scope: scope, contextRevision: d.paletteContextRevision, ids: ids}
-			}
-		})
+		d.runOnUI(func() { d.beginCanvasShelfPressOnUI(shelf, source) })
 	})
+}
+
+func (d *Desktop) beginCanvasShelfPressOnUI(shelf *canvasAssetsShelfState, source canvasShelfAssetSource) {
+	shelf.press = nil
+	// MyGo exposes only one typed result at the next build. If another
+	// press arrives before then, it can share the first source identity.
+	// Keep its release from replacing the first and reject both.
+	if shelf.release != nil || shelf.dropAmbiguous {
+		shelf.dropAmbiguous = true
+		return
+	}
+	scope := d.canvasShelfDropScopeOnUI(shelf)
+	if scope.canvas == nil {
+		return
+	}
+	ids := []int64{source.id}
+	if slices.Contains(shelf.selected, source.id) {
+		ids = slices.Clone(shelf.selected)
+	}
+	if canvasShelfAssetsAvailable(scope.workspace.Assets, ids) {
+		shelf.press = &canvasShelfAssetPress{source: source, scope: scope, contextRevision: d.paletteContextRevision, ids: ids}
+	}
 }
 
 func canvasShelfAssetsAvailable(rows []service.LibraryRow, ids []int64) bool {
 	for _, id := range ids {
-		if !slices.ContainsFunc(rows, func(row service.LibraryRow) bool { return row.ID == id && !row.Missing && !row.Trashed }) {
+		if !slices.ContainsFunc(rows, func(row service.LibraryRow) bool {
+			return row.ID == id && !row.Archived && !row.Missing && !row.Trashed
+		}) {
 			return false
 		}
 	}
@@ -81,14 +92,17 @@ func (d *Desktop) captureCanvasShelfRelease(shelf *canvasAssetsShelfState, event
 		return
 	}
 	d.runOnUI(func() {
-		press := shelf.press
-		if press == nil {
-			return
-		}
 		// Consume the physical press here, not in the next frame. A
 		// second release cannot overwrite the exact point of this drop.
-		shelf.press, shelf.release = nil, nil
+		press := shelf.press
+		shelf.press = nil
+		if shelf.release != nil || shelf.dropAmbiguous {
+			return
+		}
 		if event.Canceled || !d.canvasShelfPressCurrentOnUI(press) || painted != press.scope.viewport || !validViewport(painted) {
+			// An unauthorized raw up can still have an older typed result
+			// waiting. Do not pair it with any subsequent press this frame.
+			shelf.dropAmbiguous = true
 			return
 		}
 		// ObserveInput sees the exact release in host axes, before MyGo
@@ -96,14 +110,17 @@ func (d *Desktop) captureCanvasShelfRelease(shelf *canvasAssetsShelfState, event
 		x, y := (float64(event.X)-painted.X)/painted.Zoom, (float64(event.Y)-painted.Y)/painted.Zoom
 		if finiteCanvasValue(x) && finiteCanvasValue(y) {
 			shelf.release = &canvasShelfPlacement{press: press, x: x, y: y}
+		} else {
+			shelf.dropAmbiguous = true
 		}
 	})
 }
 
 func (d *Desktop) dropCanvasShelfAssetsOnUI(shelf *canvasAssetsShelfState, source canvasShelfAssetSource) {
-	placement := shelf.release
-	shelf.press, shelf.release = nil, nil
-	if placement == nil || source != placement.press.source || !d.canvasShelfPressCurrentOnUI(placement.press) ||
+	placement, ambiguous := shelf.release, shelf.dropAmbiguous
+	// Expire unmatched releases and the ambiguity fence at this build.
+	shelf.release, shelf.dropAmbiguous = nil, false
+	if ambiguous || placement == nil || source != placement.press.source || !d.canvasShelfPressCurrentOnUI(placement.press) ||
 		!canvasShelfAssetsAvailable(d.workspace.Assets, placement.press.ids) {
 		return
 	}
