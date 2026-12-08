@@ -12,13 +12,14 @@ import (
 )
 
 type assetFolderView struct {
-	path    string
-	dirs    []string
-	rows    []service.LibraryRow
-	deck    []int64
-	pending bool
-	failed  bool
-	cancel  context.CancelFunc
+	path            string
+	dirs            []string
+	rows            []service.LibraryRow
+	deck            []int64
+	pending         bool
+	failed          bool
+	cancel          context.CancelFunc
+	pendingMetadata map[int64]inspectorRecord
 }
 
 func (d *Desktop) changeAssetFolderOnUI(path string) {
@@ -53,6 +54,8 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 			}
 			folder.pending = false
 			folder.failed = err != nil
+			updateInspectorRows(rows, folder.pendingMetadata)
+			folder.pendingMetadata = nil
 			if err != nil {
 				log.Printf("loom: load asset folder: %v", err)
 				if d.page == assetsPage {

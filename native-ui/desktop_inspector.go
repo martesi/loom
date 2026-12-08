@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 
@@ -16,6 +17,7 @@ type inspectorScope struct {
 	path       string
 	generation uint64
 	page       workspacePage
+	folder     *assetFolderView
 	ids        []int64
 }
 
@@ -49,10 +51,17 @@ func (d *Desktop) inspectorScopeOnUI() inspectorScope {
 		path: d.workspace.Repository.Path, generation: d.generation, page: d.page,
 		ids: append([]int64{d.selectedID}, d.selectedCanvasIDs...),
 	}
+	if scope.page == assetsPage {
+		scope.folder = d.assetFolder
+	}
 	slices.Sort(scope.ids)
 	scope.ids = slices.Compact(scope.ids)
 	for _, id := range scope.ids {
-		if _, found := lightboxAsset(d.workspace, id); !found {
+		if scope.folder != nil {
+			if !slices.ContainsFunc(scope.folder.rows, func(row service.LibraryRow) bool { return row.ID == id && !row.Trashed }) {
+				return inspectorScope{}
+			}
+		} else if _, found := lightboxAsset(d.workspace, id); !found {
 			return inspectorScope{}
 		}
 	}
@@ -62,7 +71,7 @@ func (d *Desktop) inspectorScopeOnUI() inspectorScope {
 func (d *Desktop) inspectorScopeCurrentOnUI(want inspectorScope) bool {
 	current := d.inspectorScopeOnUI()
 	return want.path != "" && want.path == current.path && want.generation == current.generation &&
-		want.page == current.page && slices.Equal(want.ids, current.ids)
+		want.page == current.page && want.folder == current.folder && slices.Equal(want.ids, current.ids)
 }
 
 func (d *Desktop) inspectorActionOnUI() func() {
@@ -239,22 +248,6 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 	for _, record := range records {
 		byID[record.image.ID] = record
 	}
-	updateRows := func(rows []service.LibraryRow) {
-		for i := range rows {
-			record, found := byID[rows[i].ID]
-			if !found {
-				continue
-			}
-			rows[i].Tags = make([]string, len(record.tags))
-			for j, tag := range record.tags {
-				rows[i].Tags[j] = tag.Name
-			}
-			rows[i].PromptText = record.image.PromptText
-			if _, exists := d.workspace.relations.active[rows[i].ID]; exists {
-				d.workspace.relations.active[rows[i].ID] = rows[i]
-			}
-		}
-	}
 	filterName := func(catalog assetTagFilterCatalog, key int) string {
 		if key > 0 && key <= len(catalog.options) {
 			return catalog.options[key-1].name
@@ -271,8 +264,26 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 	}
 	activeFilter := filterName(d.tagFilterCatalog, d.tagFilterKey)
 	assetFilter := filterName(d.currentAssetTagCatalog(), d.currentAssetTagKey())
-	updateRows(d.workspace.Assets)
-	updateRows(d.workspace.ArchivedAssets)
+	updateInspectorRows(d.workspace.Assets, byID)
+	updateInspectorRows(d.workspace.ArchivedAssets, byID)
+	for _, row := range d.workspace.Assets {
+		if _, edited := byID[row.ID]; edited {
+			if _, active := d.workspace.relations.active[row.ID]; active {
+				d.workspace.relations.active[row.ID] = row
+			}
+		}
+	}
+	if folder := d.assetFolder; folder != nil {
+		updateInspectorRows(folder.rows, byID)
+		if folder.pending {
+			// The folder query can have read an older catalog before this
+			// edit was confirmed. Keep the change with that request only.
+			if folder.pendingMetadata == nil {
+				folder.pendingMetadata = make(map[int64]inspectorRecord)
+			}
+			maps.Copy(folder.pendingMetadata, byID)
+		}
+	}
 	d.tagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.Assets)
 	d.assetTagFilterCatalog = d.tagFilterCatalog
 	if d.assetStatus == assetStatusArchived {
@@ -282,6 +293,20 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 	d.assetTagFilterKey = findFilter(d.assetTagFilterCatalog, assetFilter)
 	d.cancelPaletteAssetSearchOnUI(true)
 	d.bumpPaletteContextOnUI()
+}
+
+func updateInspectorRows(rows []service.LibraryRow, updates map[int64]inspectorRecord) {
+	for i := range rows {
+		record, found := updates[rows[i].ID]
+		if !found {
+			continue
+		}
+		rows[i].Tags = make([]string, len(record.tags))
+		for j, tag := range record.tags {
+			rows[i].Tags[j] = tag.Name
+		}
+		rows[i].PromptText = record.image.PromptText
+	}
 }
 
 func (d *Desktop) confirmInspectorPromptOnUI(s *inspectorState) {
