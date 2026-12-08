@@ -45,6 +45,40 @@ type settingsQueueOperation struct {
 	load *settingsLoadRequest
 }
 
+func (d *Desktop) canOpenWorkspaceSettingsOnUI() bool {
+	return !d.closed && !d.loading && d.workspace != nil && d.dispatcher != nil && !d.settingsOpen &&
+		!d.palette.Open && !d.promptLibrary.open && d.inspector == nil && d.lightbox == nil &&
+		d.trashConfirmation == nil && d.folderCreate == nil && !d.mediaPickerPending &&
+		d.canvasPointer.scope.workspace == nil
+}
+
+func (d *Desktop) repositorySettingsActionOnUI() func() {
+	if !d.canOpenWorkspaceSettingsOnUI() {
+		return nil
+	}
+	return func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) }
+}
+
+func (d *Desktop) installWorkspaceSettingsShortcut(c *ui.Context) {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
+		d.runOnUI(func() {
+			focus := &d.pageFocus
+			if d.canvasHost.FocusWithin(c) {
+				focus = &d.canvasHost
+			}
+			d.openWorkspaceSettingsOnUI(focus)
+		})
+	})
+}
+
+func (d *Desktop) openWorkspaceSettingsOnUI(focus *ui.Handle) {
+	if !d.canOpenWorkspaceSettingsOnUI() {
+		return
+	}
+	d.openSettingsOnUI(settingsTabAppearance, "")
+	d.settingsReturnFocus = focus
+}
+
 func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	if d.closed || d.loading || d.workspace == nil {
 		return
@@ -52,7 +86,10 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	if d.promptLibrary.open {
 		d.dismissPromptLibraryOnUI()
 	}
-	d.settingsReturnToCommand = d.paletteDismissedFromHeader
+	d.settingsReturnFocus = &d.pageFocus
+	if d.paletteDismissedFromHeader {
+		d.settingsReturnFocus = &d.commandButtonFocus
+	}
 	d.paletteDismissedFromHeader = false
 	d.settingsState.ActiveTab = max(settingsTabAppearance, min(tab, settingsTabRepository))
 	d.settingsPaletteRecentID = recentID
@@ -368,12 +405,12 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 	d.settingsSession++
 	d.settingsPaletteRecentID = ""
 	d.bumpPaletteContextOnUI()
-	if d.settingsReturnToCommand {
-		d.commandButtonFocus.Focus(c)
-	} else {
-		d.pageFocus.Focus(c)
+	focus := d.settingsReturnFocus
+	d.settingsReturnFocus = nil
+	if focus == nil || focus == &d.canvasHost && d.page != canvasPage {
+		focus = &d.pageFocus
 	}
-	d.settingsReturnToCommand = false
+	focus.Focus(c)
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}

@@ -99,8 +99,9 @@ type Desktop struct {
 	settingsQueueSequence        uint64
 	settingsShutdownErrors       map[uint64]error
 	settingsWorkspaceSequence    map[SettingKey]uint64
-	settingsReturnToCommand      bool
+	settingsReturnFocus          *ui.Handle
 	settingsPaletteRecentID      string
+	repositoryActionsFocus       ui.Handle
 	pageFocus                    ui.Handle
 	canvasHost                   ui.Handle
 	canvasDrawnMu                sync.RWMutex
@@ -223,6 +224,7 @@ func (d *Desktop) View(c *ui.Context) {
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(c *ui.Context) {
+	d.installWorkspaceSettingsShortcut(c)
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
 		d.runOnUI(func() {
 			if d.folderCreate != nil {
@@ -412,6 +414,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,
 			OpenPromptLibrary:      openPromptLibrary,
+			OpenSettings:           d.repositorySettingsActionOnUI(),
+			RepositoryActionsFocus: &d.repositoryActionsFocus,
 			ImportMedia:            importMedia,
 			AssetFolder:            d.assetFolder,
 			RevealAssetID:          d.assetFolderRevealFocusIDOnUI(),

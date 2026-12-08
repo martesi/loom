@@ -43,6 +43,7 @@ type WorkspaceToolbarActions struct {
 	ToggleAssets           func()
 	ToggleInspector        func()
 	OpenSettings           func()
+	RepositoryActionsFocus *ui.Handle
 	OpenPromptLibrary      func()
 	ImportMedia            func()
 	ToggleFocusCanvas      func()
@@ -153,7 +154,8 @@ func toggleControl(c *ui.Context, label, description, shortcut string, pressed b
 
 func repositoryActions(c *ui.Context, actions WorkspaceToolbarActions, theme *ui.Theme) {
 	button := toolbarButton(c, "Repository actions", "Open repository actions", "", theme,
-		actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil)
+		actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil).
+		Bind(actions.RepositoryActionsFocus)
 	button.PopoverMenuButton(func(menu *ui.Menu) {
 		if menu.Item("Settings…").Disabled(actions.OpenSettings == nil).Chosen() && actions.OpenSettings != nil {
 			actions.OpenSettings()
