@@ -20,7 +20,7 @@ func arrangeStatus(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
 		return
 	}
 	color := theme.TextMuted
-	if strings.HasPrefix(actions.ArrangeStatus, "Arrange failed:") {
+	if strings.Contains(actions.ArrangeStatus, " failed:") {
 		color = theme.Danger
 	}
 	ui.Text(c, actions.ArrangeStatus).FontSize(11).TextColor(color).SingleLine()

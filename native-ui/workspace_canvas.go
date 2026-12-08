@@ -41,6 +41,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		canvas.Images, canvas.Relationships, data.Mode, viewport, layoutWidth, groupSpacing,
 	)
 	gesture := actions.CanvasGesture
+	gesture.previewCanvasMove(displayed)
 	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
 	primary, selected := selectedID, actions.SelectedCanvasIDs
 	if marquee {

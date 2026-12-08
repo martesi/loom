@@ -77,8 +77,7 @@ func loadWorkspaceContextWithSettings(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	images := &service.ImageService{}
-	canvas, err := images.LoadCanvas(repository.Path)
+	canvas, err := loadCanvasWithLayout(repository.Path)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas: %w", err)
 	}

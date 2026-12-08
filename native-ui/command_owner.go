@@ -58,6 +58,7 @@ type repositoryCommand struct {
 	imageID           int64
 	targetPath        string
 	layoutWidth       float64
+	canvasEdit        *canvasEditRequest
 }
 
 type commandStatus uint8

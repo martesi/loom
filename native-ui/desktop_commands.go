@@ -35,6 +35,9 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		}
 		return commandSucceeded, nil
 	case arrangeCommand:
+		if command.canvasEdit != nil {
+			return d.executeCanvasEditCommand(command)
+		}
 		return d.executeArrangeCommand(command)
 	case canvasModeCommand:
 		return d.executeCanvasModeCommand(command)

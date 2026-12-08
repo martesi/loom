@@ -187,6 +187,7 @@ type GroupInfo struct {
 }
 
 type CanvasData struct {
+	Layout        *LayoutSnapshot    `json:"-"` // Native display baseline, when paired with metadata.
 	Images        []ImageInfo        `json:"images"`
 	Relationships []RelationshipInfo `json:"relationships"`
 	Groups        []GroupInfo        `json:"groups"`

@@ -87,7 +87,7 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 		if command.targetPath != "" {
 			reload := d.arrangeReload
 			if reload == nil {
-				reload = (&service.ImageService{}).LoadCanvas
+				reload = loadCanvasWithLayout
 			}
 			canvas, reloadErr := reload(command.targetPath)
 			if reloadErr != nil {
