@@ -217,6 +217,7 @@ type workspaceActions struct {
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
 	CanvasGesture          canvasPointerGesture
+	CanvasResize           bool
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)
 	PairingFilter          assetPairingFilter
@@ -241,6 +242,8 @@ type workspaceActions struct {
 	ArrangeEnabled         bool
 	ArrangeStatus          string
 	CanvasHistory          func(string)
+	SelectedCanvasEdge     int64
+	NavigateCanvasEdge     func(*ui.Context, int64)
 	RecordCanvasCurves     func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)

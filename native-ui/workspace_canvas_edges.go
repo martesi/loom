@@ -24,13 +24,11 @@ type canvasDrawnCurve struct {
 	Points [4]canvasDrawnPoint
 }
 
-func drawCanvasEdges(
-	painter *ui.Painter,
+func canvasDrawnCurves(
 	host ui.Rect,
 	boxes []displayedCanvasBox,
 	relationships []service.RelationshipInfo,
 	viewport service.Viewport,
-	color ui.Color,
 ) []canvasDrawnCurve {
 	byID := make(map[int64]displayedCanvasBox, len(boxes))
 	for _, box := range boxes {
@@ -50,17 +48,43 @@ func drawCanvasEdges(
 			curves = append(curves, curve)
 		}
 	}
+	return curves
+}
+
+func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurve, selectedID int64, theme *ui.Theme) {
+	selected := strconv.FormatInt(selectedID, 10)
 	painter.Clip(host, 0, func() {
 		for _, curve := range curves {
+			points := curve.Points
+			width, color := float32(canvasEdgeStrokeWidth), theme.Border
+			if curve.EdgeID == selected {
+				width, color = 3, theme.Accent
+			}
 			var path ui.Path
-			path.MoveTo(curve.Points[0].X, curve.Points[0].Y).
-				CubeTo(curve.Points[1].X, curve.Points[1].Y,
-					curve.Points[2].X, curve.Points[2].Y,
-					curve.Points[3].X, curve.Points[3].Y)
-			painter.StrokePath(&path, canvasEdgeStrokeWidth, color)
+			path.MoveTo(points[0].X, points[0].Y).
+				CubeTo(points[1].X, points[1].Y, points[2].X, points[2].Y, points[3].X, points[3].Y)
+			painter.StrokePath(&path, width, color)
+			drawCanvasEdgeArrow(painter, points, color)
 		}
 	})
-	return curves
+}
+
+func drawCanvasEdgeArrow(painter *ui.Painter, points [4]canvasDrawnPoint, color ui.Color) {
+	target := points[3]
+	for i := 2; i >= 0; i-- {
+		dx, dy := float64(target.X)-float64(points[i].X), float64(target.Y)-float64(points[i].Y)
+		if length := math.Hypot(dx, dy); length > 0 {
+			x, y := float32(dx/length), float32(dy/length)
+			baseX, baseY := target.X-7*x, target.Y-7*y
+			var arrow ui.Path
+			arrow.MoveTo(target.X, target.Y).
+				LineTo(baseX-3*y, baseY+3*x).
+				LineTo(baseX+3*y, baseY-3*x).
+				Close()
+			painter.FillPath(&arrow, color)
+			return
+		}
+	}
 }
 
 func canvasDrawnCurveFor(

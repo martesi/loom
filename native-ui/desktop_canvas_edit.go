@@ -13,6 +13,7 @@ type canvasEditRequest struct {
 	revision                string
 	expected, before, after []service.GeometryUpdate
 	history                 string
+	resize                  bool
 	repository              repoapp.Repository
 	workspace               *WorkspaceData
 }
@@ -21,12 +22,20 @@ func (r canvasEditRequest) operation() string {
 	if r.history != "" {
 		return r.history
 	}
+	if r.resize {
+		return "Resize image"
+	}
 	return "Move images"
 }
 
 func (d *Desktop) canvasEditReadyOnUI() bool {
 	return d.canvasPointerScopeOnUI().workspace != nil && d.arrangeCommandID == 0 && d.assetLifecycleCommandID == 0 &&
 		d.owner != nil && d.dispatcher != nil
+}
+
+func (d *Desktop) canvasGeometryReadyOnUI(scope canvasPointerScope) bool {
+	return scope.canvas != nil && scope.canvas.Layout != nil &&
+		normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) && d.canvasEditReadyOnUI()
 }
 
 func (d *Desktop) queueCanvasEditOnUI(request canvasEditRequest) {

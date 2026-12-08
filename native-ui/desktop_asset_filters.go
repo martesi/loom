@@ -208,6 +208,7 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 		}
 	}
 	d.filterNotice = ""
+	d.selectedCanvasEdge = 0
 	d.selectedCanvasIDs = nil
 	if d.selectedID == id {
 		return

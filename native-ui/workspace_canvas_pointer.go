@@ -27,12 +27,14 @@ type canvasPointerGesture struct {
 	pan        bool
 	mayMove    bool
 	move       *canvasMove
+	resize     *canvasResize
 	anchor     []int64
 }
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
 	if d.closed || d.loading || d.page != canvasPage || d.workspace == nil ||
-		d.modeReconciliationRequired || d.modeCommandID != 0 || d.palette.Open || d.settingsOpen || d.lightbox != nil {
+		d.modeReconciliationRequired || d.modeCommandID != 0 || d.palette.Open || d.settingsOpen ||
+		d.lightbox != nil || d.inspector != nil {
 		return canvasPointerScope{}
 	}
 	w := d.workspace
@@ -50,6 +52,8 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	// Wails reserves Space for canvas navigation only off interactive
 	// controls. Keep native buttons' Space activation when they have focus.
 	spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused(c) || d.pageFocus.Focused(c))
+	// Hit testing stays aligned to the displayed boxes until repaint.
+	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
 	return func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
 		handled := false
 		d.runOnUI(func() {
@@ -59,7 +63,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 				}
 				return
 			}
-			handled = d.handleCanvasPointerOnUI(scope, event, boxes, spaceDown)
+			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, spaceDown)
 			// A frame can receive several wheel/pinch events. Advance this
 			// callback's viewport after its own accepted event, but still
 			// reject external viewport, repository or mode changes.
@@ -72,7 +76,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	}
 }
 
-func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, spaceDown bool) bool {
+func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, spaceDown bool) bool {
 	point := ui.Point{X: event.X, Y: event.Y}
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
@@ -85,14 +89,24 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return true
 		}
 		shift := event.Mods&ui.Shift != 0
-		node := canvasAssetAt(boxes, point)
+		node, resizeBox, control := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
 		// React Flow allows middle drag over a node before checking pane modifiers.
 		pan := event.Button == 2 && node != 0 ||
 			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
-		// Wails reserves Ctrl/Meta drags on cards for relationship editing.
-		mayMove := !pan && node != 0 && !shift && event.Mods&(ui.Ctrl|ui.Super) == 0 &&
-			normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) &&
-			scope.canvas != nil && scope.canvas.Layout != nil && d.canvasEditReadyOnUI()
+		// Wails reserves Shift for marquee and Ctrl/Meta drags for relationship editing.
+		// A wheel event can advance the camera before this frame repaints.
+		// Selection may use the painted frame; edits need visible, current geometry.
+		geometry := !pan && event.Button == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
+			frameViewport == scope.viewport && d.canvasGeometryReadyOnUI(scope)
+		if geometry && control != nil {
+			if resize := beginCanvasResize(scope, resizeBox, *control); resize != nil {
+				d.canvasPointer = canvasPointerGesture{
+					scope: scope, start: point, end: point, button: event.Button, node: resize.expected.ImageID, resize: resize,
+				}
+				return true
+			}
+		}
+		mayMove := geometry && node != 0
 		if !pan && (event.Button != 0 || !mayMove && node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
 			return false
 		}
@@ -123,6 +137,12 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		if event.Canceled {
 			return true
 		}
+		if g.resize != nil {
+			if request, changed := g.resizeRequest(); changed {
+				d.queueCanvasEditOnUI(request)
+			}
+			return true
+		}
 		if g.move != nil {
 			if request, changed := g.moveRequest(); changed {
 				d.queueCanvasEditOnUI(request)
@@ -137,7 +157,8 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		} else if g.marqueeStarted() {
 			d.setCanvasSelectionOnUI(g.marqueeSelection(boxes))
 		} else if g.node != 0 {
-			if !g.moved() && canvasAssetAt(boxes, point) == g.node {
+			node, _, _ := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
+			if !g.moved() && node == g.node {
 				if event.Clicks == 2 && d.openLightboxOnUI(g.node) {
 					return true
 				}
@@ -145,6 +166,10 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			}
 		} else {
 			d.selectCanvasAssetOnUI(0)
+			if !g.moved() && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 && scope.canvas != nil {
+				curves := canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, frameViewport)
+				d.selectedCanvasEdge = nearestCanvasEdge(curves, point, frameViewport.Zoom)
+			}
 		}
 		return true
 	case ui.InputScroll, ui.InputZoom:
@@ -181,6 +206,13 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 	}
 }
 
+func (g canvasPointerGesture) displayedViewport(viewport service.Viewport) service.Viewport {
+	if g.pan {
+		return g.previewViewport()
+	}
+	return viewport
+}
+
 func (g canvasPointerGesture) previewViewport() service.Viewport {
 	viewport := g.scope.viewport
 	viewport.X += float64(g.end.X - g.start.X)
@@ -209,12 +241,15 @@ func canvasAssetAt(boxes []displayedCanvasBox, point ui.Point) int64 {
 	// Later cards are drawn over earlier ones.
 	for i := len(boxes) - 1; i >= 0; i-- {
 		box := boxes[i]
-		b := box.bounds
-		if b.X <= point.X && point.X < b.X+b.W && b.Y <= point.Y && point.Y < b.Y+b.H {
+		if pointInsideCanvasRect(box.bounds, point) {
 			return box.item.ID
 		}
 	}
 	return 0
+}
+
+func pointInsideCanvasRect(rect ui.Rect, point ui.Point) bool {
+	return rect.X <= point.X && point.X < rect.X+rect.W && rect.Y <= point.Y && point.Y < rect.Y+rect.H
 }
 
 func canvasMarqueeAssets(boxes []displayedCanvasBox, rect ui.Rect) []int64 {
