@@ -40,7 +40,7 @@ func TestNativeImportRejectsFIFOAfterSourceValidation(t *testing.T) {
 	if err := os.WriteFile(path, []byte("regular picked media"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := prepareNativeSource(repoPath, path, false)
+	selected, err := prepareNativeSource(repoPath, path, false, false)
 	if err != nil {
 		t.Fatalf("fixture must pass the normal native picker validation: %v", err)
 	}

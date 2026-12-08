@@ -74,12 +74,17 @@ func validMoveOriginal(root, path string) bool {
 	return err == nil && filepath.Clean(parent) == filepath.Dir(path)
 }
 
-func prepareNativeSource(root, source string, move bool) (string, error) {
+func prepareNativeSource(root, source string, move, localDrop bool) (string, error) {
 	absolute, err := filepath.Abs(source)
 	if err != nil {
 		return "", err
 	}
-	resolved, err := filepath.EvalSymlinks(absolute)
+	var resolved string
+	if localDrop {
+		resolved, err = resolveDroppedMediaPath(absolute, filepath.EvalSymlinks)
+	} else {
+		resolved, err = filepath.EvalSymlinks(absolute)
+	}
 	if err != nil {
 		return "", err
 	}

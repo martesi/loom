@@ -20,6 +20,10 @@ type nativeImportSource struct {
 // importNativePaths consumes paths selected through a native picker or file
 // clipboard, not strings provided by the renderer.
 func importNativePaths(repoPath string, paths []string, mode string, place bool, x, y float64) ([]int64, error) {
+	return importNativePathBatch(repoPath, paths, mode, place, x, y, false)
+}
+
+func importNativePathBatch(repoPath string, paths []string, mode string, place bool, x, y float64, localDrop bool) ([]int64, error) {
 	if len(paths) == 0 || len(paths) > maxClipboardItems {
 		return nil, fmt.Errorf("import must contain 1 to %d files", maxClipboardItems)
 	}
@@ -36,7 +40,7 @@ func importNativePaths(repoPath string, paths []string, mode string, place bool,
 	media := make([]ClipboardMedia, 0, len(paths))
 	sources := make([]nativeImportSource, 0, len(paths))
 	for _, input := range paths {
-		path, err := prepareNativeSource(repoPath, input, mode == importMove)
+		path, err := prepareNativeSource(repoPath, input, mode == importMove, localDrop)
 		if err != nil {
 			return nil, err
 		}
@@ -56,16 +60,34 @@ func importNativePaths(repoPath string, paths []string, mode string, place bool,
 }
 
 // ImportDroppedMedia copies explicitly dropped local media, regardless of the
-// picker preference. URLs, network authorities, and mixed unsupported batches
-// fail before reaching the filesystem.
+// picker preference. Check the offered path and its resolved authority before
+// opening a source for content. Resolving a path can itself read metadata.
 func ImportDroppedMedia(repoPath string, paths []string, place bool, x, y float64) ([]int64, error) {
 	for _, path := range paths {
-		if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//") ||
-			!store.IsMediaFile(filepath.Base(path)) {
-			return nil, errors.New("drop contains a path that is not a local media file")
+		if err := validateDroppedMediaPath(path); err != nil {
+			return nil, err
 		}
 	}
-	return importNativePaths(repoPath, paths, importCopy, place, x, y)
+	return importNativePathBatch(repoPath, paths, importCopy, place, x, y, true)
+}
+
+func validateDroppedMediaPath(path string) error {
+	if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//") ||
+		!store.IsMediaFile(filepath.Base(path)) {
+		return errors.New("drop contains a path that is not a local media file")
+	}
+	return nil
+}
+
+func resolveDroppedMediaPath(path string, resolve func(string) (string, error)) (string, error) {
+	resolved, err := resolve(path)
+	if err != nil {
+		return "", err
+	}
+	if err := validateDroppedMediaPath(resolved); err != nil {
+		return "", err
+	}
+	return resolved, nil
 }
 
 // ImportPickedMedia imports OS-picker selections into the repository root.
