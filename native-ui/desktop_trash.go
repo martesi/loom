@@ -65,7 +65,7 @@ func (d *Desktop) confirmedPurgeTargetsOnUI(ids []int64) []service.TrashPurgeTar
 
 func (d *Desktop) competingTrashModalOnUI() bool {
 	return d.palette.Open || d.promptLibrary.open || d.inspector != nil ||
-		d.settingsOpen || d.lightbox != nil
+		d.settingsOpen || d.lightbox != nil || d.folderCreate != nil
 }
 
 func (d *Desktop) requestTrashActionOnUI(action string) {

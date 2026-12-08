@@ -54,6 +54,8 @@ type Desktop struct {
 	selectedCanvasIDs            []int64
 	canvasPointer                canvasPointerGesture
 	assetFolder                  *assetFolderView
+	folderCreate                 *assetFolderCreate
+	folderCreateFocus            *assetFolderView
 	assetSort                    assetSortOrder
 	assetOrder                   []int
 	assetOrderStatus             assetStatusMode
@@ -222,6 +224,9 @@ func (d *Desktop) View(c *ui.Context) {
 func (d *Desktop) viewOnUI(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
 		d.runOnUI(func() {
+			if d.folderCreate != nil {
+				return
+			}
 			if !d.palette.Open {
 				d.paletteFromHeader = false
 			}
@@ -230,7 +235,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	})
 	c.OnWindowShortcut(ui.Cmd, ui.KeyI, func() {
 		d.runOnUI(func() {
-			if d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
+			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
 			}
 			if d.inspector != nil && (!d.inspector.busy || len(d.inspector.records) == 0) {
@@ -257,6 +262,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		d.clearPostersOnUI()
 	}
 	if d.workspace == nil {
+		d.folderCreate = nil
+		d.folderCreateFocus = nil
 		d.inspector = nil
 		d.canvasPointer = canvasPointerGesture{}
 		actions := LandingActions{
@@ -402,6 +409,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ImportMedia:            importMedia,
 			AssetFolder:            d.assetFolder,
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
+			NewAssetFolder:         d.newAssetFolderActionOnUI(),
 			ShowAllAssets:          d.showAllAssetsOnUI,
 			UpdateTrash:            updateTrash,
 			PurgeTrash:             purgeTrash,
@@ -423,6 +431,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.renderLightbox(c)
 	d.renderInspector(c)
 	d.renderTrashConfirmation(c)
+	d.renderAssetFolderCreate(c)
 }
 
 func (d *Desktop) switchRecentRepository(path string) {

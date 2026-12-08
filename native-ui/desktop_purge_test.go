@@ -197,7 +197,16 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 		t.Fatal("retry kept its authorization after Inspector took the modal scope")
 	}
 	d.inspector = nil
+	d.folderCreate = &assetFolderCreate{}
+	if d.trashConfirmationValidOnUI(d.trashConfirmation) {
+		t.Fatal("retry kept its authorization after New Folder took the modal scope")
+	}
 	d.trashConfirmation = nil
+	d.requestTrashCleanupOnUI()
+	if d.trashConfirmation != nil {
+		t.Fatal("retry admitted while New Folder held the modal scope")
+	}
+	d.folderCreate = nil
 	if _, err := os.Stat(blocked); err != nil || d.assetLifecycleCommandID != 0 {
 		t.Fatalf("competing modal ran cleanup: command=%d, error=%v", d.assetLifecycleCommandID, err)
 	}
