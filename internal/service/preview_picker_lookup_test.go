@@ -9,30 +9,25 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestPickerCopyLookupKeepsVerifiedWarmCache(t *testing.T) {
 	root, id, path, _ := ownedPickerCopyFixture(t)
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	revision := previewRevision(path, info.Size(), info.ModTime(), 1)
-	name, err := previewCacheName(id, 640, revision)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cache, revision := seedPickerCopyWarmCache(t, root, id, path, 1, previewFixture(t))
 	fixture := previewFixture(t)
-	cache := filepath.Join(root, name)
-	if err := os.WriteFile(cache, fixture, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	s, err := OpenPreviewSession(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.CloseError()
+	if runtime.GOOS == "windows" {
+		ordinary, err := s.Lookup(t.Context(), PreviewRequest{ImageID: id, Tier: 640})
+		if ordinary.Outcome != PreviewFailed || !errors.Is(err, errInvalidPreviewFile) {
+			t.Fatalf("ordinary Windows cache accepted the managed two-link source: %+v / %v", ordinary, err)
+		}
+	}
 	result, handled, err := s.lookupPickerCopyPNG(t.Context(), PreviewRequest{ImageID: id, Tier: 640}, func(context.Context, []byte, int, int) ([]byte, error) {
 		t.Fatal("Picker Copy reopened the encoder for a verified warm cache")
 		return nil, nil
@@ -78,4 +73,39 @@ func TestPickerCopyLookupRejectsChangedContentsAfterEncode(t *testing.T) {
 	if !handled || !errors.Is(err, errPreviewSnapshotStale) || result.Outcome != PreviewMiss || result.Image != nil {
 		t.Fatalf("post-encode proof accepted changed Picker Copy: %+v handled=%t / %v", result, handled, err)
 	}
+}
+
+func TestPickerCopyLookupRejectsCorruptCacheWithoutEncoding(t *testing.T) {
+	root, id, path, _ := ownedPickerCopyFixture(t)
+	seedPickerCopyWarmCache(t, root, id, path, 1, []byte("plain text, not WebP"))
+	s, err := OpenPreviewSession(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseError()
+	result, handled, err := s.lookupPickerCopyPNG(t.Context(), PreviewRequest{ImageID: id, Tier: 640}, func(context.Context, []byte, int, int) ([]byte, error) {
+		t.Fatal("corrupt cache triggered an encoder fallback")
+		return nil, nil
+	})
+	if !handled || err == nil || result.Outcome != PreviewFailed || result.Image != nil {
+		t.Fatalf("corrupt cache was not kept as a failure: %+v handled=%t / %v", result, handled, err)
+	}
+}
+
+func seedPickerCopyWarmCache(t *testing.T, root string, id int64, path string, rev int64, data []byte) (string, string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision := previewRevision(path, info.Size(), info.ModTime(), rev)
+	name, err := previewCacheName(id, 640, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(root, name)
+	if err := os.WriteFile(cache, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return cache, revision
 }

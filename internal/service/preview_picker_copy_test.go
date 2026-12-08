@@ -114,6 +114,11 @@ func ownedPickerCopyFixture(t *testing.T) (repoPath string, id int64, path, anch
 	if err := os.WriteFile(source, scannedPNGPixel(t, color.RGBA{G: 240, A: 255}), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return importOwnedPickerCopyFixture(t, source)
+}
+
+func importOwnedPickerCopyFixture(t *testing.T, source string) (repoPath string, id int64, path, anchor string) {
+	t.Helper()
 	repo, err := store.Bootstrap(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

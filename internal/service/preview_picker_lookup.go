@@ -25,18 +25,7 @@ func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewReque
 		return result, false, nil
 	}
 	p := s.inner
-	if err := p.admit(ctx); err != nil {
-		if canceled := errors.Join(ctx.Err(), p.ctx.Err()); canceled != nil {
-			result.Outcome = PreviewCanceled
-			return result, true, errors.Join(err, canceled)
-		}
-		if err == errPreviewSessionBusy {
-			result.Outcome = PreviewBusy
-		}
-		return result, true, err
-	}
-	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
-	work, cancel := context.WithTimeout(ctx, stillRenditionDeadline)
+	work, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer func() {
 		if canceled := errors.Join(work.Err(), p.ctx.Err()); canceled != nil && handled {
@@ -46,31 +35,61 @@ func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewReque
 		stop()
 		cancel()
 	}()
-	var path string
-	err = p.repo.DB.QueryRowContext(work, `SELECT i.file_path FROM images i
-		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ? AND o.picker_copy = 1`, r.ImageID).Scan(&path)
+	path, err := p.pickerCopyPath(work, r.ImageID)
 	if err == sql.ErrNoRows || err == nil && !strings.EqualFold(filepath.Ext(path), ".png") {
 		return result, false, nil
 	}
 	if err != nil {
-		return result, true, err
+		return pickerCopyLookupAdmissionFailure(result, err), true, err
 	}
+
+	// A normal hit already satisfies the established cache boundary. In
+	// particular, native provenance must not disable ordinary warmed previews.
+	ordinary, ordinaryErr := s.Lookup(work, r)
+	if ordinary.Outcome != PreviewMiss &&
+		!(ordinary.Outcome == PreviewFailed && !ordinary.CleanupFailed && errors.Is(ordinaryErr, errInvalidPreviewFile)) {
+		return ordinary, true, ordinaryErr
+	}
+	return p.lookupOwnedPickerCopyPNG(work, r, result, encode)
+}
+
+func (p *previewSession) pickerCopyPath(ctx context.Context, id int64) (path string, err error) {
+	if err := p.admit(ctx); err != nil {
+		return "", err
+	}
+	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
+	err = p.repo.DB.QueryRowContext(ctx, `SELECT i.file_path FROM images i
+		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ? AND o.picker_copy = 1`, id).Scan(&path)
+	return path, err
+}
+
+func pickerCopyLookupAdmissionFailure(result PreviewResult, err error) PreviewResult {
+	if err == errPreviewSessionBusy {
+		result.Outcome = PreviewBusy
+	}
+	return result
+}
+
+func (p *previewSession) lookupOwnedPickerCopyPNG(ctx context.Context, r PreviewRequest, result PreviewResult, encode encodeScannedPNG) (PreviewResult, bool, error) {
+	if err := p.admit(ctx); err != nil {
+		return pickerCopyLookupAdmissionFailure(result, err), true, err
+	}
+	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
+	work, cancel := context.WithTimeout(ctx, stillRenditionDeadline)
+	defer cancel()
 	failure := func(err error) (PreviewResult, bool, error) {
-		if err == errInvalidPreviewFile || os.IsNotExist(err) {
-			err = errPreviewSnapshotStale
-		}
 		result, err = scannedPNGError(result, err)
 		return result, true, err
 	}
 	before, err := p.provePickerCopy(work, r.ImageID, false)
 	if err != nil {
-		return failure(err)
+		return failure(pickerCopySourceError(err))
 	}
 	snapshot, err := takePreviewSnapshotWithCheck(work, p.repo, p.root, r.ImageID, r.Tier, before.revision,
 		func(ctx context.Context) (previewSnapshotRow, error) {
 			current, err := p.provePickerCopyLocked(ctx, r.ImageID, false)
 			if err != nil {
-				return previewSnapshotRow{}, err
+				return previewSnapshotRow{}, pickerCopySourceError(err)
 			}
 			if !before.matches(current) {
 				return previewSnapshotRow{}, errPreviewSnapshotStale
@@ -105,7 +124,7 @@ func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewReque
 	}
 	captured, err := p.provePickerCopy(work, r.ImageID, true)
 	if err != nil {
-		return failure(err)
+		return failure(pickerCopySourceError(err))
 	}
 	if !before.matches(captured) {
 		return failure(errPreviewSnapshotStale)
@@ -117,11 +136,20 @@ func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewReque
 	}
 	after, err := p.provePickerCopy(work, r.ImageID, false)
 	if err != nil {
-		return failure(err)
+		return failure(pickerCopySourceError(err))
 	}
 	if !captured.matches(after) {
 		return failure(errPreviewSnapshotStale)
 	}
 	result.Outcome, result.Image, result.Revision = PreviewReady, image, after.revision
 	return result, true, nil
+}
+
+// Expected source ineligibility is a preview miss. Cache errors are never
+// passed here, so an invalid cache cannot be downgraded or trigger a retry.
+func pickerCopySourceError(err error) error {
+	if err == errInvalidPreviewFile || os.IsNotExist(err) {
+		return errPreviewSnapshotStale
+	}
+	return err
 }
