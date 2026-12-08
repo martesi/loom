@@ -14,6 +14,9 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 	if s == nil {
 		return
 	}
+	if d.promptLibrary.open && d.promptLibrary.attachment == s {
+		return
+	}
 	if !d.inspectorScopeCurrentOnUI(s.scope) {
 		d.inspector = nil
 		return
@@ -100,6 +103,11 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 func (d *Desktop) renderInspectorPrompt(c *ui.Context, s *inspectorState) {
 	ui.Text(c, "Prompt").FontWeight(650)
 	if len(s.records) == 1 {
+		reuse := ui.Button(c, "Reuse prompt").Disabled(s.busy || s.confirm ||
+			!d.inspectorPromptReuseReadyOnUI(s))
+		if reuse.Clicked() {
+			d.openPromptLibraryModeOnUI(s)
+		}
 		if name := s.records[0].image.PromptName; name != "" {
 			ui.Text(c, "Name: "+name).Wrap()
 		}

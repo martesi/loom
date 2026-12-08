@@ -1,6 +1,11 @@
 package service
 
-import "loom/internal/store"
+import (
+	"database/sql"
+	"errors"
+
+	"loom/internal/store"
+)
 
 // PromptService backs the manual prompt attach/reuse picker (docs/init.md
 // Stage 1: "browse-and-pick list over the managed prompt library... backed
@@ -82,6 +87,32 @@ func (s *PromptService) AttachPrompt(repoPath string, imageID, promptID int64) e
 	defer repo.Close()
 
 	return attachPrompt(repo, imageID, promptID)
+}
+
+// ErrPromptAttachScopeChanged means the picker no longer names the current asset.
+var ErrPromptAttachScopeChanged = errors.New("prompt attachment target changed")
+
+// AttachPromptIfCurrent uses the same attachment and undo path as AttachPrompt,
+// but verifies the native picker's asset and prior attachment under the owner.
+func AttachPromptIfCurrent(repoPath string, before ImageInfo, promptID int64) error {
+	repo, unlock, err := openOperationRepo(repoPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	defer repo.Close()
+
+	image, err := repo.GetImageByID(before.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrPromptAttachScopeChanged
+	}
+	if err != nil {
+		return err
+	}
+	if image.Trashed || image.ImportUndone || image.FilePath != before.FilePath || image.PromptID != before.PromptID {
+		return ErrPromptAttachScopeChanged
+	}
+	return attachPrompt(repo, image.ID, promptID)
 }
 
 // CreateAndAttachPrompt finds-or-creates a prompt by text+negative (dedup

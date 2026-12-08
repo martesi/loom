@@ -12,26 +12,12 @@ import (
 	"loom/internal/service"
 )
 
-func (d *Desktop) inspectorRenameReadyOnUI() bool {
-	if !d.assetLifecycleReadyOnUI() || d.paletteRescanPending || d.trashConfirmation != nil {
-		return false
-	}
-	switch d.page {
-	case assetsPage:
-		return !d.trashViewOnUI() && d.selectedAssetMatchesFilters()
-	case canvasPage:
-		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
-	default:
-		return false
-	}
-}
-
 func (d *Desktop) renderInspectorRename(c *ui.Context, s *inspectorState) {
 	if len(s.records) != 1 || s.records[0].image.Missing {
 		return
 	}
 	image := s.records[0].image
-	disabled := s.busy || s.confirm || !d.inspectorRenameReadyOnUI()
+	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
 		ui.TextInput(c, &s.draftName).Grow(1).Label("Rename file").Disabled(disabled).Bind(&s.nameField)
 		name := strings.TrimSpace(s.draftName)
@@ -46,7 +32,7 @@ func (d *Desktop) renderInspectorRename(c *ui.Context, s *inspectorState) {
 }
 
 func (d *Desktop) submitInspectorRenameOnUI(s *inspectorState, image service.ImageInfo, name string) {
-	if d.inspector != s || s.busy || s.confirm || !d.inspectorRenameReadyOnUI() ||
+	if d.inspector != s || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI() ||
 		!d.inspectorScopeCurrentOnUI(s.scope) || len(s.scope.ids) != 1 || s.scope.ids[0] != image.ID || image.Missing {
 		return
 	}
