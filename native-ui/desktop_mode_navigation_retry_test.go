@@ -5,31 +5,28 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"loom/internal/service"
 )
 
-func TestNativeModeRetrySurvivesFailedRepositoryNavigation(t *testing.T) {
+func TestNativeModeFailureSurvivesFailedRepositoryNavigation(t *testing.T) {
 	fixture := seedNativeModeFixture(t, "Native Mode Retry Failed Navigation")
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
-	settings := &service.SettingsService{}
 	desktop.modeSettingsSet = func(path, key, value string) error {
 		if key == canvasModeSetting && value == string(workspaceToolbarEdit) {
 			return errors.New("injected mode setting failure")
 		}
-		return settings.Set(path, key, value)
+		return nil
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
 	first := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
-	if outcome, ok := desktop.owner.Outcome(first); !ok || outcome.Status != commandFailed || outcome.Mode == nil || !outcome.Mode.GeometryCommitted {
-		t.Fatalf("partial mode transition = %#v found=%t", outcome, ok)
+	if outcome, ok := desktop.owner.Outcome(first); !ok || outcome.Status != commandFailed || outcome.Mode == nil || outcome.Mode.GeometryCommitted {
+		t.Fatalf("atomic mode transition failure = %#v found=%t", outcome, ok)
 	}
-	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
-		t.Fatalf("partial transition history = %d, want %d", got, history+1)
+	if got := countNativeArrangeHistory(t, fixture.path); got != history {
+		t.Fatalf("failed transition history = %d, want unchanged %d", got, history)
 	}
 	oldGeneration := desktop.generation
-	if !desktop.modeRetry.matches(fixture.path, oldGeneration, string(workspaceToolbarEdit)) {
-		t.Fatalf("partial transition retry state = %#v", desktop.modeRetry)
+	if desktop.modeRetry != (modeGeometryRetryState{}) {
+		t.Fatalf("failed atomic transition left retry state = %#v", desktop.modeRetry)
 	}
 
 	invalid := filepath.Join(t.TempDir(), "invalid-repository")
@@ -41,8 +38,8 @@ func TestNativeModeRetrySurvivesFailedRepositoryNavigation(t *testing.T) {
 	if desktop.generation == oldGeneration || desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path {
 		t.Fatalf("failed navigation did not retain the current workspace: generation=%d loading=%t workspace=%#v", desktop.generation, desktop.loading, desktop.workspace)
 	}
-	if !desktop.modeRetry.matches(fixture.path, desktop.generation, string(workspaceToolbarEdit)) {
-		t.Fatalf("failed navigation did not rebind confirmed retry state: %#v generation=%d", desktop.modeRetry, desktop.generation)
+	if desktop.modeRetry != (modeGeometryRetryState{}) {
+		t.Fatalf("failed navigation created retry state: %#v generation=%d", desktop.modeRetry, desktop.generation)
 	}
 	desktop.modeSettingsSet = nil
 	retry := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
@@ -50,6 +47,6 @@ func TestNativeModeRetrySurvivesFailedRepositoryNavigation(t *testing.T) {
 		t.Fatalf("mode retry after failed navigation = %#v found=%t mode=%q", outcome, ok, desktop.workspace.Mode)
 	}
 	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
-		t.Fatalf("retry after failed navigation duplicated geometry history: got=%d want=%d", got, history+1)
+		t.Fatalf("retry after failed navigation history: got=%d want=%d", got, history+1)
 	}
 }

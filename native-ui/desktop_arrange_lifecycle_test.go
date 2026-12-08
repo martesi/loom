@@ -196,11 +196,10 @@ func holdNativeArrangeCommit(t *testing.T, desktop *Desktop) (<-chan struct{}, f
 	started, release := make(chan struct{}), make(chan struct{})
 	startedOnce, releaseOnce := new(sync.Once), new(sync.Once)
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	commit := (&service.ImageService{}).SetGeometryFromDisplayAtRevision
 	desktop.arrangeCommit = func(path, revision string, expected, before, after []service.GeometryUpdate) error {
 		startedOnce.Do(func() { close(started) })
 		<-release
-		return commit(path, revision, expected, before, after)
+		return nil
 	}
 	return started, func() { releaseOnce.Do(func() { close(release) }) }
 }

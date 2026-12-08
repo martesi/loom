@@ -95,9 +95,9 @@ type Desktop struct {
 	arrangeCommandPath           string
 	arrangeCommandGen            uint64
 	arrangeStatus                string
-	arrangeCommit                arrangeGeometryCommit
+	arrangeCommit                arrangeGeometryCommit // Optional pre-commit test hook; it does not replace the atomic write.
 	arrangeCalculate             arrangeInputCalculator
-	viewLayoutWidthSet           func(string, float64) error
+	viewLayoutWidthSet           func(string, float64) error // Optional pre-commit test hook; the atomic write remains authoritative.
 	modeCommandID                uint64
 	modeCommandPath              string
 	modeCommandGen               uint64
@@ -106,8 +106,8 @@ type Desktop struct {
 	modeRetry                    modeGeometryRetryState
 	modeStatus                   string
 	modeReconciliationRequired   bool
-	modeCommit                   arrangeGeometryCommit
-	modeSettingsSet              func(string, string, string) error
+	modeCommit                   arrangeGeometryCommit              // Optional pre-commit test hook; it does not replace the atomic write.
+	modeSettingsSet              func(string, string, string) error // Optional pre-commit test hook; the atomic write remains authoritative.
 	modeReload                   func(string) (*service.CanvasData, string, service.Viewport, bool, error)
 	cameraIntentSequence         uint64
 	modeLayoutCalculate          modeLayoutCalculator

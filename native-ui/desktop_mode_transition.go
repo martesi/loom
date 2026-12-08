@@ -217,29 +217,25 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("build displayed canvas geometry: %w", err))
 	}
-	commit := d.modeCommit
-	if commit == nil {
-		commit = (&service.ImageService{}).SetGeometryFromDisplayAtRevision
-	}
-	if err := commit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
-		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode geometry: %w", err))
-	}
-	payload.GeometryCommitted = true
-	setMode := d.modeSettingsSet
-	if setMode == nil {
-		setMode = settings.Set
-	}
-	if err := setMode(command.targetPath, canvasModeSetting, command.mode); err != nil {
-		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode: %w", err))
-	}
-	if command.mode == string(workspaceToolbarView) {
-		if err := d.saveCanvasViewLayoutWidth(command.targetPath, width); err != nil {
-			return d.failModeTransition(command, payload, fmt.Errorf("save View layout width: %w", err))
+	if d.modeCommit != nil {
+		if err := d.modeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
+			return d.failModeTransition(command, payload, fmt.Errorf("prepare canvas mode commit: %w", err))
 		}
 	}
-	if err := d.saveCanvasProjectionGroupSpacing(command.targetPath, spacing); err != nil {
-		return d.failModeTransition(command, payload, fmt.Errorf("save canvas projection group spacing: %w", err))
+	settingsToPersist := canvasModeProjectionSettings(command.mode, width, spacing)
+	if d.modeSettingsSet != nil {
+		for _, key := range orderedCanvasSettingKeys(settingsToPersist) {
+			if err := d.modeSettingsSet(command.targetPath, key, settingsToPersist[key]); err != nil {
+				return d.failModeTransition(command, payload, fmt.Errorf("prepare canvas setting %q: %w", key, err))
+			}
+		}
 	}
+	if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
+		command.targetPath, snapshot.Revision, expected, before, after, settingsToPersist,
+	); err != nil {
+		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode and projection: %w", err))
+	}
+	payload.GeometryCommitted = true
 	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, err := d.reloadCanvasMode(command.targetPath)
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("reload workspace after canvas mode change: %w", err))

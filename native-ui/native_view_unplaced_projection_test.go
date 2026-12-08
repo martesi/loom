@@ -141,10 +141,9 @@ func TestNativeModeHistoryCapturesDisplayedRectsAcrossEditViewEdit(t *testing.T)
 		t.Fatalf("Edit display omitted the staged linked image: %#v", initialDisplayed)
 	}
 	var firstBefore []service.GeometryUpdate
-	commit := (&service.ImageService{}).SetGeometryFromDisplayAtRevision
 	desktop.modeCommit = func(path, revision string, expected, before, after []service.GeometryUpdate) error {
 		firstBefore = append([]service.GeometryUpdate(nil), before...)
-		return commit(path, revision, expected, before, after)
+		return nil
 	}
 	id := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarView))
 	if result := finishNativeCanvasMode(t, desktop, dispatcher, tester, id); result.Status != commandSucceeded {

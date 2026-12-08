@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -52,23 +53,23 @@ func TestNativeModeStaleRevisionReloadsAuthoritativeCanvasAndAllowsRetry(t *test
 	}
 }
 
-func TestNativeModePartialSettingFailureKeepsCommittedGeometryAndRetries(t *testing.T) {
+func TestNativeModeSettingFailureKeepsGeometryAndSettingsAtomicAndRetries(t *testing.T) {
 	fixture := seedNativeModeFixture(t, "Native Mode Partial Setting")
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
 	settings := &service.SettingsService{}
-	var writes int
 	desktop.modeSettingsSet = func(path, key, value string) error {
-		writes++
-		if writes == 1 {
+		if key == canvasModeSetting && value == string(workspaceToolbarEdit) {
 			return errors.New("injected canvas_mode setting failure")
 		}
-		return settings.Set(path, key, value)
+		return nil
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
+	initial := nativeGeometrySnapshot(t, fixture.path)
 	id := clickNativeCanvasMode(t, desktop, dispatcher, tester, "edit")
 	outcome, found := desktop.owner.Outcome(id)
-	if !found || outcome.Status != commandFailed || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), "injected canvas_mode setting failure") {
-		t.Fatalf("partial mode outcome = %#v found=%t", outcome, found)
+	if !found || outcome.Status != commandFailed || outcome.Err == nil || outcome.Mode == nil || outcome.Mode.GeometryCommitted ||
+		!strings.Contains(outcome.Err.Error(), "injected canvas_mode setting failure") {
+		t.Fatalf("atomic mode outcome = %#v found=%t", outcome, found)
 	}
 	if desktop.workspace.Mode != "view" || !strings.HasPrefix(desktop.modeStatus, "Mode change failed:") || !tester.HasText(desktop.modeStatus) {
 		t.Fatalf("partial setting failure published Edit: mode=%q status=%q texts=%q", desktop.workspace.Mode, desktop.modeStatus, tester.Texts())
@@ -76,8 +77,11 @@ func TestNativeModePartialSettingFailureKeepsCommittedGeometryAndRetries(t *test
 	if value, err := settings.Get(fixture.path, canvasModeSetting); err != nil || value == "edit" {
 		t.Fatalf("failed mode setting became authoritative: value=%q err=%v", value, err)
 	}
-	if countNativeArrangeHistory(t, fixture.path) != history+1 {
-		t.Fatal("geometry transaction was rolled back or duplicated after setting failure")
+	if got := nativeGeometrySnapshot(t, fixture.path); !reflect.DeepEqual(got, initial) {
+		t.Fatalf("mode setting failure changed geometry: got=%+v want=%+v", got, initial)
+	}
+	if countNativeArrangeHistory(t, fixture.path) != history {
+		t.Fatal("mode setting failure changed geometry history")
 	}
 	desktop.modeSettingsSet = nil
 	retry := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, "edit")
@@ -86,7 +90,7 @@ func TestNativeModePartialSettingFailureKeepsCommittedGeometryAndRetries(t *test
 		t.Fatalf("mode retry after partial commit = %#v found=%t mode=%q", result, ok, desktop.workspace.Mode)
 	}
 	if countNativeArrangeHistory(t, fixture.path) != history+1 {
-		t.Fatal("retry of already committed Edit geometry added fake history")
+		t.Fatal("successful retry did not commit exactly one geometry history entry")
 	}
 }
 
@@ -189,13 +193,12 @@ func TestNativeModeEmptyGraphRepeatClickAndRapidSwitchesAreNoOps(t *testing.T) {
 	if finished.Status != commandSucceeded || desktop.workspace.Mode != "view" {
 		t.Fatalf("rapid return to View = %#v mode=%q", finished, desktop.workspace.Mode)
 	}
-	settings := &service.SettingsService{}
 	modeStarted, releaseMode := make(chan struct{}), make(chan struct{})
 	var startOnce, releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseMode) }) })
 	desktop.modeSettingsSet = func(path, key, value string) error {
 		startOnce.Do(func() { close(modeStarted); <-releaseMode })
-		return settings.Set(path, key, value)
+		return nil
 	}
 	second := startNativeCanvasMode(t, desktop, tester, "edit")
 	awaitSignal(t, modeStarted, "held empty-graph Edit setting")
@@ -449,10 +452,9 @@ func holdNativeModeCommit(t *testing.T, desktop *Desktop) (started chan struct{}
 	var startOnce, releaseOnce sync.Once
 	release = func() { releaseOnce.Do(func() { close(releaseChannel) }) }
 	t.Cleanup(release)
-	commit := (&service.ImageService{}).SetGeometryFromDisplayAtRevision
 	desktop.modeCommit = func(path, revision string, expected, before, after []service.GeometryUpdate) error {
 		startOnce.Do(func() { close(started); <-releaseChannel })
-		return commit(path, revision, expected, before, after)
+		return nil
 	}
 	return started, release
 }

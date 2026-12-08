@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 func TestNativeFitAfterViewTransitionUsesCommittedModeLayout(t *testing.T) {
@@ -223,7 +224,7 @@ func TestNativeFitAfterArrangeUsesCommittedLayout(t *testing.T) {
 	}
 }
 
-func TestNativeFitUsesDisplayedWidthAfterArrangeWidthSaveFails(t *testing.T) {
+func TestNativeArrangeWidthFailureRollsBackGeometryAndFitUsesCommittedProjection(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Native Fit Partial Arrange Width", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
 	settings := &service.SettingsService{}
 	const oldPersistedWidth = "900"
@@ -234,6 +235,8 @@ func TestNativeFitUsesDisplayedWidthAfterArrangeWidthSaveFails(t *testing.T) {
 	if desktop.workspace.LayoutWidthSetting != "" || parseCanvasLayoutWidth(oldPersistedWidth) != desktop.workspace.CanvasLayoutWidth {
 		t.Fatalf("fixture did not load its old unconfigured View width: %#v", desktop.workspace)
 	}
+	initialGeometry := nativeGeometrySnapshot(t, fixture.path)
+	history := countNativeArrangeHistory(t, fixture.path)
 	setNativeWorkspaceZoom(t, desktop, dispatcher, tester, 3)
 	host := committedCanvasBounds(t, tester)
 	arrangedWidth := float64(host.W) / desktop.workspace.Viewport.Zoom
@@ -241,45 +244,74 @@ func TestNativeFitUsesDisplayedWidthAfterArrangeWidthSaveFails(t *testing.T) {
 		t.Fatalf("fixture does not distinguish arranged width from saved width: %g == %s", arrangedWidth, oldPersistedWidth)
 	}
 	desktop.viewLayoutWidthSet = func(string, float64) error {
-		return errors.New("injected View width save failure")
+		return errors.New("injected View width pre-commit failure")
+	}
+	hookID := clickNativeArrange(t, desktop, dispatcher, tester)
+	if outcome, ok := desktop.owner.Outcome(hookID); !ok || outcome.Status != commandFailed || outcome.Arrange == nil || outcome.Arrange.GeometryCommitted {
+		t.Fatalf("View width hook failure committed Arrange: %#v found=%t", outcome, ok)
+	}
+	if got := nativeGeometrySnapshot(t, fixture.path); !reflect.DeepEqual(got, initialGeometry) || countNativeArrangeHistory(t, fixture.path) != history {
+		t.Fatal("View width hook failure changed geometry or history")
+	}
+	desktop.viewLayoutWidthSet = nil
+	repo, err := store.Bootstrap(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if _, err := repo.DB.Exec(`CREATE TRIGGER fail_arrange_view_width BEFORE UPDATE ON settings
+		WHEN NEW.key = 'canvas_view_layout_width' AND NEW.value != '900'
+		BEGIN SELECT RAISE(ABORT, 'injected View width save failure'); END`); err != nil {
+		t.Fatal(err)
 	}
 
 	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
 	arrangeOutcome, found := desktop.owner.Outcome(arrangeID)
 	if !found || arrangeOutcome.Status != commandFailed || arrangeOutcome.Arrange == nil ||
-		!arrangeOutcome.Arrange.GeometryCommitted || !closeModeWidth(arrangeOutcome.Arrange.LayoutWidth, arrangedWidth) {
-		t.Fatalf("partial Arrange outcome = %#v found=%t, want committed width %g", arrangeOutcome, found, arrangedWidth)
+		arrangeOutcome.Arrange.GeometryCommitted || !closeModeWidth(arrangeOutcome.Arrange.LayoutWidth, arrangedWidth) {
+		t.Fatalf("failed atomic Arrange outcome = %#v found=%t, want uncommitted width %g", arrangeOutcome, found, arrangedWidth)
 	}
 	if !strings.HasPrefix(desktop.arrangeStatus, "Arrange failed:") ||
-		!closeModeWidth(desktop.workspace.CanvasLayoutWidth, arrangeOutcome.Arrange.LayoutWidth) {
-		t.Fatalf("partial Arrange did not publish its committed layout: status=%q width=%g want=%g",
-			desktop.arrangeStatus, desktop.workspace.CanvasLayoutWidth, arrangeOutcome.Arrange.LayoutWidth)
+		!closeModeWidth(desktop.workspace.CanvasLayoutWidth, parseCanvasLayoutWidth(oldPersistedWidth)) {
+		t.Fatalf("failed Arrange changed the active projection: status=%q width=%g", desktop.arrangeStatus, desktop.workspace.CanvasLayoutWidth)
 	}
 	if persisted, err := settings.Get(fixture.path, canvasViewLayoutWidthSetting); err != nil || persisted != oldPersistedWidth {
 		t.Fatalf("injected save failure changed stored View width: value=%q err=%v", persisted, err)
 	}
+	if persisted, err := settings.Get(fixture.path, canvasProjectionGroupSpacingSetting); err != nil || persisted != "" {
+		t.Fatalf("failed Arrange persisted projection spacing = %q, %v; want unset", persisted, err)
+	}
+	if got := nativeGeometrySnapshot(t, fixture.path); !reflect.DeepEqual(got, initialGeometry) {
+		t.Fatalf("failed Arrange changed geometry: got=%+v want=%+v", got, initialGeometry)
+	}
+	if got := countNativeArrangeHistory(t, fixture.path); got != history {
+		t.Fatalf("failed Arrange history = %d, want unchanged %d", got, history)
+	}
+	if _, err := repo.DB.Exec(`DROP TRIGGER fail_arrange_view_width`); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := tester.Click("Fit"); err != nil {
-		t.Fatalf("Fit the committed partial Arrange: %v; texts=%q", err, tester.Texts())
+		t.Fatalf("Fit after rolled-back Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
 	fitID := desktop.cameraCommandID
 	if fitID == 0 {
-		t.Fatal("Fit did not enqueue after the partial Arrange")
+		t.Fatal("Fit did not enqueue after the rolled-back Arrange")
 	}
 	desktop.owner.mu.Lock()
 	fitCommand := desktop.owner.byID[fitID]
 	dependsOn, commandWidth := fitCommand.command.dependsOn, fitCommand.command.fitLayoutWidth
 	desktop.owner.mu.Unlock()
-	if dependsOn != 0 || !closeModeWidth(commandWidth, arrangeOutcome.Arrange.LayoutWidth) {
-		t.Fatalf("standalone Fit captured dependency/width %d/%g, want 0/%g", dependsOn, commandWidth, arrangeOutcome.Arrange.LayoutWidth)
+	if dependsOn != 0 || !closeModeWidth(commandWidth, parseCanvasLayoutWidth(oldPersistedWidth)) {
+		t.Fatalf("standalone Fit captured dependency/width %d/%g, want committed width %s", dependsOn, commandWidth, oldPersistedWidth)
 	}
 	fitWidth, fitHeight := float64(host.W), float64(host.H)
 	awaitCommand(t, desktop.owner, fitID)
 	finishNativeCameraUI(t, desktop, dispatcher, tester, fitID)
 
 	committed := nativeGeometrySnapshot(t, fixture.path)
-	boxes, err := displayedModeBoxes(committed, string(workspaceToolbarView), arrangeOutcome.Arrange.LayoutWidth, arrangeOutcome.Arrange.GroupSpacing)
+	boxes, err := displayedModeBoxes(committed, string(workspaceToolbarView), parseCanvasLayoutWidth(oldPersistedWidth), desktop.workspace.GroupSpacing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,20 +319,8 @@ func TestNativeFitUsesDisplayedWidthAfterArrangeWidthSaveFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	staleBoxes, err := displayedModeBoxes(committed, string(workspaceToolbarView), parseCanvasLayoutWidth(oldPersistedWidth), arrangeOutcome.Arrange.GroupSpacing)
-	if err != nil {
-		t.Fatal(err)
-	}
-	staleViewport, err := fitViewportForBoxes(staleBoxes, fitWidth, fitHeight)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reflect.DeepEqual(wantViewport, staleViewport) {
-		t.Fatalf("fixture does not distinguish displayed and stale Fit widths: new=%g old=%s viewport=%#v",
-			arrangeOutcome.Arrange.LayoutWidth, oldPersistedWidth, wantViewport)
-	}
 	if desktop.workspace.Viewport != wantViewport {
-		t.Fatalf("Fit used the older SQLite width instead of the displayed Arrange width: got=%#v want=%#v",
+		t.Fatalf("Fit did not use the committed projection width after Arrange rollback: got=%#v want=%#v",
 			desktop.workspace.Viewport, wantViewport)
 	}
 	if persisted := mustGetNativeViewport(t, fixture.path); persisted == nil || *persisted != wantViewport {

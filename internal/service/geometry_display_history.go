@@ -1,6 +1,9 @@
 package service
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+)
 
 // GetGeometry returns the exact stored rectangles, including null pairs, in
 // the requested order. Capture this baseline before deriving the displayed
@@ -62,7 +65,7 @@ func equalGeometry(a, b GeometryUpdate) bool {
 // values. This legacy method cannot reject a graph change that occurs after
 // dispatch. Mode changes alone must not call this method or write geometry.
 func (s *ImageService) SetGeometryFromDisplay(path string, expected, before, after []GeometryUpdate) error {
-	return s.setGeometryFromDisplay(path, nil, expected, before, after)
+	return s.setGeometryFromDisplay(path, nil, expected, before, after, nil)
 }
 
 // SetGeometryFromDisplayAtRevision additionally rejects any layout input
@@ -71,16 +74,41 @@ func (s *ImageService) SetGeometryFromDisplay(path string, expected, before, aft
 // replay, and serialize local mode changes. Changing modes cannot cancel a
 // write already dispatched to the backend. Revision belongs to the same repo.
 func (s *ImageService) SetGeometryFromDisplayAtRevision(path, revision string, expected, before, after []GeometryUpdate) error {
-	return s.setGeometryFromDisplay(path, &revision, expected, before, after)
+	return s.setGeometryFromDisplay(path, &revision, expected, before, after, nil)
 }
 
-func (s *ImageService) setGeometryFromDisplay(path string, revision *string, expected, before, after []GeometryUpdate) error {
+// SetGeometryFromDisplayAtRevisionWithSettings commits displayed geometry,
+// its undo entry, and related repository settings in one SQLite transaction.
+// A settings-only change still checks the layout revision and expected
+// geometry, but does not create a geometry history entry.
+func (s *ImageService) SetGeometryFromDisplayAtRevisionWithSettings(
+	path, revision string,
+	expected, before, after []GeometryUpdate,
+	settings map[string]string,
+) error {
+	return s.setGeometryFromDisplay(path, &revision, expected, before, after, settings)
+}
+
+func (s *ImageService) setGeometryFromDisplay(
+	path string,
+	revision *string,
+	expected, before, after []GeometryUpdate,
+	settings map[string]string,
+) error {
 	if len(expected) != len(before) || len(before) != len(after) {
 		return fmt.Errorf("geometry snapshots must have equal lengths")
 	}
-	if len(after) == 0 && revision == nil {
+	if len(after) == 0 && revision == nil && len(settings) == 0 {
 		return nil
 	}
+	settingKeys := make([]string, 0, len(settings))
+	for key := range settings {
+		if key == "" {
+			return fmt.Errorf("setting key cannot be empty")
+		}
+		settingKeys = append(settingKeys, key)
+	}
+	sort.Strings(settingKeys)
 	seen := make(map[int64]bool, len(after))
 	changed := false
 	for i, g := range after {
@@ -132,14 +160,23 @@ func (s *ImageService) setGeometryFromDisplay(path string, revision *string, exp
 			return fmt.Errorf("stale geometry for image %d; reload canvas", want.ImageID)
 		}
 	}
-	if !changed {
+	if !changed && len(settingKeys) == 0 {
 		return nil
 	}
-	if err := applyGeometryTx(tx, after); err != nil {
-		return err
+	if changed {
+		if err := applyGeometryTx(tx, after); err != nil {
+			return err
+		}
+		if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{after}), step(stepGeometry, geometryPayload{before})); err != nil {
+			return err
+		}
 	}
-	if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{after}), step(stepGeometry, geometryPayload{before})); err != nil {
-		return err
+	for _, key := range settingKeys {
+		if _, err := tx.Exec(`
+			INSERT INTO settings (scope, key, value) VALUES ('repo', ?, ?)
+			ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value`, key, settings[key]); err != nil {
+			return fmt.Errorf("save setting %q: %w", key, err)
+		}
 	}
 	return tx.Commit()
 }

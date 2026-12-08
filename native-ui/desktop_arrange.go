@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -132,20 +133,23 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if err != nil {
 		return commandFailed, fmt.Errorf("build canvas arrangement: %w", err)
 	}
-	commit := d.arrangeCommit
-	if commit == nil {
-		commit = (&service.ImageService{}).SetGeometryFromDisplayAtRevision
+	if d.arrangeCommit != nil {
+		if err := d.arrangeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
+			return commandFailed, fmt.Errorf("prepare canvas arrangement: %w", err)
+		}
 	}
-	if err := commit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
-		return commandFailed, fmt.Errorf("save canvas arrangement: %w", err)
+	settingsToPersist := canvasProjectionSettingValues(layoutWidth, groupSpacing)
+	if d.viewLayoutWidthSet != nil {
+		if err := d.viewLayoutWidthSet(command.targetPath, layoutWidth); err != nil {
+			return commandFailed, fmt.Errorf("prepare View layout width: %w", err)
+		}
+	}
+	if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
+		command.targetPath, snapshot.Revision, expected, before, after, settingsToPersist,
+	); err != nil {
+		return commandFailed, fmt.Errorf("save canvas arrangement and projection: %w", err)
 	}
 	payload.GeometryCommitted = true
-	if err := d.saveCanvasViewLayoutWidth(command.targetPath, layoutWidth); err != nil {
-		return commandFailed, fmt.Errorf("save View layout width: %w", err)
-	}
-	if err := d.saveCanvasProjectionGroupSpacing(command.targetPath, groupSpacing); err != nil {
-		return commandFailed, fmt.Errorf("save canvas projection group spacing: %w", err)
-	}
 	status = commandSucceeded
 	return status, nil
 }
@@ -160,33 +164,37 @@ func resolveArrangeLayoutWidth(configured string, fallback float64) (float64, er
 	return fallback, nil
 }
 
-func persistCanvasViewLayoutWidth(path string, layoutWidth float64) error {
-	if path == "" || !finiteCanvasValue(layoutWidth) || layoutWidth <= 0 {
-		return errors.New("cannot persist an invalid View layout width")
-	}
-	return (&service.SettingsService{}).Set(
-		path, canvasViewLayoutWidthSetting, strconv.FormatFloat(layoutWidth, 'g', -1, 64),
-	)
+func canvasViewLayoutWidthValue(layoutWidth float64) string {
+	return strconv.FormatFloat(layoutWidth, 'g', -1, 64)
 }
 
-func (d *Desktop) saveCanvasViewLayoutWidth(path string, layoutWidth float64) error {
-	if d.viewLayoutWidthSet != nil {
-		return d.viewLayoutWidthSet(path, layoutWidth)
-	}
-	return persistCanvasViewLayoutWidth(path, layoutWidth)
+func canvasProjectionGroupSpacingValue(groupSpacing float64) string {
+	return strconv.FormatFloat(groupSpacing, 'g', -1, 64)
 }
 
-func persistCanvasProjectionGroupSpacing(path string, groupSpacing float64) error {
-	if path == "" || !finiteCanvasValue(groupSpacing) || groupSpacing <= 0 {
-		return errors.New("cannot persist invalid canvas projection group spacing")
+func canvasProjectionSettingValues(layoutWidth, groupSpacing float64) map[string]string {
+	return map[string]string{
+		canvasViewLayoutWidthSetting:        canvasViewLayoutWidthValue(layoutWidth),
+		canvasProjectionGroupSpacingSetting: canvasProjectionGroupSpacingValue(groupSpacing),
 	}
-	return (&service.SettingsService{}).Set(
-		path, canvasProjectionGroupSpacingSetting, strconv.FormatFloat(groupSpacing, 'g', -1, 64),
-	)
 }
 
-func (d *Desktop) saveCanvasProjectionGroupSpacing(path string, groupSpacing float64) error {
-	return persistCanvasProjectionGroupSpacing(path, groupSpacing)
+func canvasModeProjectionSettings(mode string, layoutWidth, groupSpacing float64) map[string]string {
+	settings := canvasProjectionSettingValues(layoutWidth, groupSpacing)
+	settings[canvasModeSetting] = mode
+	if mode != string(workspaceToolbarView) {
+		delete(settings, canvasViewLayoutWidthSetting)
+	}
+	return settings
+}
+
+func orderedCanvasSettingKeys(settings map[string]string) []string {
+	keys := make([]string, 0, len(settings))
+	for key := range settings {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func parseArrangeGroupSpacing(configured string) float64 {

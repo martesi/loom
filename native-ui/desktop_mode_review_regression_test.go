@@ -29,11 +29,10 @@ func TestNativeViewToEditCommitsStoredGeometryForLooseOnlyGraph(t *testing.T) {
 	}
 
 	var committedBefore, committedAfter []service.GeometryUpdate
-	commit := (&service.ImageService{}).SetGeometryFromDisplayAtRevision
 	desktop.modeCommit = func(path, revision string, expected, before, after []service.GeometryUpdate) error {
 		committedBefore = append([]service.GeometryUpdate(nil), before...)
 		committedAfter = append([]service.GeometryUpdate(nil), after...)
-		return commit(path, revision, expected, before, after)
+		return nil
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
 	id := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
@@ -139,7 +138,6 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 		before   []service.GeometryUpdate
 		after    []service.GeometryUpdate
 	}
-	commit := (&service.ImageService{}).SetGeometryFromDisplayAtRevision
 	desktop.modeCommit = func(path, revision string, expected, before, after []service.GeometryUpdate) error {
 		commits = append(commits, struct {
 			expected []service.GeometryUpdate
@@ -150,7 +148,7 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 			before:   append([]service.GeometryUpdate(nil), before...),
 			after:    append([]service.GeometryUpdate(nil), after...),
 		})
-		return commit(path, revision, expected, before, after)
+		return nil
 	}
 	settings := &service.SettingsService{}
 	var editSettingWrites int
@@ -159,15 +157,15 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 			editSettingWrites++
 			return errors.New("injected first mode setting failure")
 		}
-		return settings.Set(path, key, value)
+		return nil
 	}
 
 	firstID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
 	if outcome, ok := desktop.owner.Outcome(firstID); !ok || outcome.Status != commandFailed {
 		t.Fatalf("first Edit attempt = %#v found=%t", outcome, ok)
 	}
-	if !desktop.modeRetry.matches(fixture.path, desktop.generation, string(workspaceToolbarEdit)) {
-		t.Fatalf("committed partial transition did not arm an Edit retry: %#v", desktop.modeRetry)
+	if desktop.modeRetry != (modeGeometryRetryState{}) {
+		t.Fatalf("rolled-back mode transition left an Edit retry: %#v", desktop.modeRetry)
 	}
 	if len(commits) != 1 || len(calculations) != 1 {
 		t.Fatalf("first attempt snapshots/calculations = %d/%d", len(commits), len(calculations))
@@ -201,8 +199,8 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 	if !displayedHistory {
 		t.Fatal("first attempt had no genuine displayed geometry change despite stored geometry matching its target")
 	}
-	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
-		t.Fatalf("first committed displayed transition history = %d, want %d", got, history+1)
+	if got := countNativeArrangeHistory(t, fixture.path); got != history {
+		t.Fatalf("failed atomic transition history = %d, want unchanged %d", got, history)
 	}
 	retryID := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
 	if outcome, ok := desktop.owner.Outcome(retryID); !ok || outcome.Status != commandSucceeded {
@@ -218,12 +216,12 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 		id := modeBoxImageID(t, box)
 		before := geometryForID(t, commits[1].before, id)
 		after := geometryForID(t, commits[1].after, id)
-		if !sameModeGeometry(before, after) {
-			t.Errorf("confirmed retry did not suppress duplicate history for %q: before=%#v after=%#v", box.ID, before, after)
+		if !geometryMatchesBox(before, viewSourceByID[box.ID]) || !geometryMatchesBox(after, box) {
+			t.Errorf("atomic retry snapshots for %q = before %#v after %#v, want View-to-Edit", box.ID, before, after)
 		}
 	}
 	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
-		t.Fatalf("confirmed retry duplicated geometry history: got=%d want=%d", got, history+1)
+		t.Fatalf("successful retry geometry history: got=%d want=%d", got, history+1)
 	}
 
 	viewID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarView))
