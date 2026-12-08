@@ -106,6 +106,7 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 		d.assetTagFilterKey = 0
 	}
 	d.selectedID = 0
+	d.selectedCanvasIDs = nil
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
 	d.clearPreviewBitmap()
 	d.rebuildAssetOrder()
@@ -115,13 +116,13 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 }
 
 func (d *Desktop) selectAssetActionOnUI() func(int64) {
-	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil {
+	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.lightbox != nil {
 		return nil
 	}
 	generation, workspace, page := d.generation, d.workspace, d.page
 	status, statusVersion := d.assetStatus, d.assetStatusVersion
 	return func(id int64) {
-		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
+		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace || d.lightbox != nil ||
 			d.page != page || d.assetStatus != status || d.assetStatusVersion != statusVersion || id <= 0 {
 			return
 		}
@@ -182,6 +183,7 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 		}
 	}
 	d.filterNotice = ""
+	d.selectedCanvasIDs = nil
 	if d.selectedID == id {
 		return
 	}

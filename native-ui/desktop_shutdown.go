@@ -38,6 +38,10 @@ func (d *Desktop) closeOnUI() {
 	d.stateMu.Unlock()
 	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
+	d.dismissLightboxOnUI()
+	if d.lightboxPreview != nil {
+		d.deferUIEffect(d.lightboxPreview.close())
+	}
 	d.filterNotice = ""
 	d.arrangeStatus = ""
 	d.modeStatus = ""
@@ -140,6 +144,11 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	if d.preview != nil {
 		if err := d.preview.wait(ctx); err != nil {
 			shutdownErrors = append(shutdownErrors, fmt.Errorf("native preview shutdown failed: %w", err))
+		}
+	}
+	if d.lightboxPreview != nil {
+		if err := d.lightboxPreview.wait(ctx); err != nil {
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("native lightbox shutdown failed: %w", err))
 		}
 	}
 	if owner == nil || done == nil {

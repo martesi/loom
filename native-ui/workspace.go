@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -205,6 +206,10 @@ type workspaceActions struct {
 	CommandPaletteFocus    *ui.Handle
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
+	OpenLightbox           func(int64)
+	SelectedCanvasIDs      []int64
+	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
+	CanvasGesture          canvasPointerGesture
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)
 	PairingFilter          assetPairingFilter
@@ -370,20 +375,16 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					if asset.ID == selectedID {
 						selected = &assets[i]
 					}
-					label := assetListItemLabel(asset.ID, asset.FileName)
-					row := ui.ButtonBase(c).FillWidth().MinWidth(0).Padding(10).Label(label).Children(func() {
-						ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
-							ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
-							status := fmt.Sprintf("%d × %d", asset.Width, asset.Height)
-							if asset.Placed {
-								status += " · on canvas"
-							}
-							if asset.Missing {
-								status += " · missing"
-							}
-							ui.Text(c, status).FontSize(11).TextColor(theme.TextMuted)
-						})
-					})
+					primary := asset.ID == selectedID
+					isSelected := primary || slices.Contains(actions.SelectedCanvasIDs, asset.ID)
+					cardPreview := previewPane{}
+					if primary {
+						cardPreview = preview
+					}
+					row := assetImageCard(c, asset, isSelected, cardPreview, theme).Checked(isSelected)
+					if row.DoubleClicked() && actions.OpenLightbox != nil {
+						actions.OpenLightbox(asset.ID)
+					}
 					if row.Clicked() && actions.SelectAsset != nil {
 						actions.SelectAsset(asset.ID)
 					}
@@ -411,6 +412,12 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
 					} else if preview.Status.Kind == previewViewLoading {
 						ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+					}
+					if actions.OpenLightbox != nil {
+						open := ui.Button(c, "Open image preview").Absolute().Top(8).Right(8)
+						if open.Clicked() {
+							actions.OpenLightbox(selected.ID)
+						}
 					}
 				})
 				ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)

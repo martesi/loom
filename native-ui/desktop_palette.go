@@ -23,7 +23,7 @@ func (d *Desktop) openCommandPaletteOnUI() {
 }
 
 func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
-	if d.closed || d.loading || d.workspace == nil || d.palette.Open {
+	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil {
 		return
 	}
 	d.palette.Open = true
@@ -245,6 +245,10 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		previous := d.arrangeCommandID
 		d.arrangeCanvasOnUI(c)
 		d.trackPaletteArrangeCommandOnUI(previous, id)
+	case "preview-selection":
+		if d.openLightboxOnUI(d.selectedID) {
+			d.recordPaletteRecentOnUI(id)
+		}
 	case "clear-selection":
 		d.selectCanvasAssetOnUI(0)
 		d.canvasHost.Focus(c)

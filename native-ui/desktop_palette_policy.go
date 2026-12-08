@@ -150,7 +150,13 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 	case "auto-arrange-selection", "align-horizontal", "align-vertical":
 		return false, "Multi-selection geometry is not available in the native preview."
 	case "preview-selection":
-		return false, "Selection preview is not available in the native preview."
+		if d.dispatcher == nil || d.selectedID <= 0 || canvasOpen && !selectedCanvas {
+			return false, "Select one available image."
+		}
+		if _, exists := lightboxAsset(d.workspace, d.selectedID); exists {
+			return true, ""
+		}
+		return false, "Select one available image."
 	case "move-rename-file", "add-tag", "save-prompt":
 		return false, "Asset metadata editing is not available in the native preview."
 	case "compress-selection":

@@ -1,0 +1,115 @@
+package nativeui
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func (d *Desktop) renderLightbox(c *ui.Context) {
+	s := d.lightbox
+	if s == nil {
+		return
+	}
+	if s.repository != d.workspace || d.loading {
+		d.dismissLightboxOnUI()
+		return
+	}
+	open := true
+	modal := ui.Modal(c, &open, func() {
+		if c.Shortcut(0, ui.KeyLeft) {
+			if s.camera.zoom > 1 {
+				s.camera.pan(lightboxKeyboardPan, 0)
+			} else {
+				d.stepLightboxOnUI(-1)
+			}
+		}
+		if c.Shortcut(0, ui.KeyRight) {
+			if s.camera.zoom > 1 {
+				s.camera.pan(-lightboxKeyboardPan, 0)
+			} else {
+				d.stepLightboxOnUI(1)
+			}
+		}
+		if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyUp) {
+			s.camera.pan(0, lightboxKeyboardPan)
+		}
+		if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyDown) {
+			s.camera.pan(0, -lightboxKeyboardPan)
+		}
+		if s.bitmap != nil {
+			if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Shift, ui.KeyEqual) {
+				s.camera.changeZoom(s.camera.zoom*lightboxZoomMultiplier, 0, 0)
+			}
+			if c.Shortcut(0, ui.KeyMinus) {
+				s.camera.changeZoom(s.camera.zoom/lightboxZoomMultiplier, 0, 0)
+			}
+			if c.Shortcut(ui.Cmd, ui.Key0) {
+				s.camera.changeZoom(1, 0, 0)
+			}
+		}
+		if c.Shortcut(0, ui.KeyI) && !c.ShortcutRepeated() {
+			s.info = !s.info
+		}
+		width, height := c.Size()
+		ui.Column(c).Width(max(0, width-36)).Height(max(0, height-36)).Clip().Background(c.Theme().Surface).
+			Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(8, 12).Gap(6).Children(func() {
+					if ui.Button(c, "Close preview").Clicked() {
+						open = false
+					}
+					ui.Spacer(c).Grow(1)
+					if ui.Button(c, "Preview back").Disabled(len(s.back) == 0).Clicked() {
+						d.lightboxHistoryOnUI(true)
+					}
+					if ui.Button(c, "Preview forward").Disabled(len(s.forward) == 0).Clicked() {
+						d.lightboxHistoryOnUI(false)
+					}
+					if ui.Button(c, "Previous image").Disabled(len(s.position.deck) < 2).Clicked() {
+						d.stepLightboxOnUI(-1)
+					}
+					if ui.Button(c, "Next image").Disabled(len(s.position.deck) < 2).Clicked() {
+						d.stepLightboxOnUI(1)
+					}
+					if ui.Button(c, "Zoom out image").Disabled(s.bitmap == nil || s.camera.zoom <= 1).Clicked() {
+						s.camera.changeZoom(s.camera.zoom/lightboxZoomMultiplier, 0, 0)
+					}
+					if ui.Button(c, "Zoom in image").Disabled(s.bitmap == nil || s.camera.zoom >= s.camera.maxZoom()).Clicked() {
+						s.camera.changeZoom(s.camera.zoom*lightboxZoomMultiplier, 0, 0)
+					}
+					if ui.Button(c, "Image info").Clicked() {
+						s.info = !s.info
+					}
+				})
+				asset, _ := lightboxAsset(s.repository, s.position.id)
+				ui.Row(c).FillWidth().Padding(10, 12).AlignItems(ui.Center).Gap(12).Children(func() {
+					ui.Text(c, asset.FileName).SingleLine().TruncateMiddle().MinWidth(0)
+					ui.Textf(c, "%d / %d", slices.Index(s.position.deck, s.position.id)+1, len(s.position.deck)).
+						TextColor(c.Theme().TextMuted)
+					ui.Textf(c, "%.0f%%", s.camera.zoom*100).TextColor(c.Theme().TextMuted)
+				})
+				ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+					stage := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Clip().
+						Background(c.Theme().Background).Role(ui.RoleRegion).Label("Preview image")
+					if s.bitmap == nil {
+						stage.Center().Children(func() { ui.Text(c, s.status).TextColor(c.Theme().TextMuted) })
+					} else {
+						stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
+							placement := s.camera.imageBounds(bounds)
+							p.Clip(bounds, 0, func() { p.Image(s.bitmap, placement, ui.Contain) })
+						}).HandleInput(func(event ui.InputEvent) bool {
+							return d.lightbox == s && s.bitmap != nil && s.camera.input(event)
+						})
+					}
+					if s.info {
+						d.renderLightboxInfo(c, asset)
+					}
+				})
+			})
+	})
+	modal.Label("Image preview")
+	if modal.Dismissed() || !open {
+		d.dismissLightboxOnUI()
+		d.pageFocus.Focus(c)
+	}
+}

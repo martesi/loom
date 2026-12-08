@@ -35,11 +35,13 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 			d.workspace.Canvas = payload.Canvas
 			d.workspace.relations = buildRelationshipIndex(payload.Canvas, d.workspace.Assets)
 			d.workspace.Mode = normalizeCanvasMode(payload.Mode)
+			d.pruneCanvasSelectionOnUI()
 			if modeChanged {
 				d.bumpPaletteContextOnUI()
 			}
 			if d.selectedID > 0 && !modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID) {
 				d.selectedID = 0
+				d.selectedCanvasIDs = nil
 				d.previewStatus = previewViewState{Kind: previewViewIdle}
 				d.clearPreviewBitmap()
 			}

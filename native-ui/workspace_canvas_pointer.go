@@ -1,0 +1,268 @@
+package nativeui
+
+import (
+	"math"
+	"runtime"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+)
+
+type canvasPointerScope struct {
+	workspace  *WorkspaceData
+	canvas     *service.CanvasData
+	mode       string
+	viewport   service.Viewport
+	generation uint64
+}
+
+type canvasPointerGesture struct {
+	scope      canvasPointerScope
+	start, end ui.Point
+	button     int
+	node       int64
+	shift      bool
+	pan        bool
+	anchor     []int64
+}
+
+func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
+	if d.closed || d.loading || d.page != canvasPage || d.workspace == nil ||
+		d.modeReconciliationRequired || d.modeCommandID != 0 || d.palette.Open || d.settingsOpen || d.lightbox != nil {
+		return canvasPointerScope{}
+	}
+	w := d.workspace
+	return canvasPointerScope{w, w.Canvas, w.Mode, w.Viewport, d.generation}
+}
+
+func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []displayedCanvasBox) bool {
+	scope := d.canvasPointerScopeOnUI()
+	if d.canvasPointer.scope != scope {
+		d.canvasPointer = canvasPointerGesture{}
+	}
+	if scope.workspace == nil {
+		return nil
+	}
+	// Wails reserves Space for canvas navigation only off interactive
+	// controls. Keep native buttons' Space activation when they have focus.
+	spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused(c) || d.pageFocus.Focused(c))
+	return func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
+		handled := false
+		d.runOnUI(func() {
+			if scope != d.canvasPointerScopeOnUI() {
+				if d.canvasPointer.scope == scope {
+					d.canvasPointer = canvasPointerGesture{}
+				}
+				return
+			}
+			handled = d.handleCanvasPointerOnUI(scope, event, boxes, spaceDown)
+			// A frame can receive several wheel/pinch events. Advance this
+			// callback's viewport after its own accepted event, but still
+			// reject external viewport, repository or mode changes.
+			if handled && (event.Kind == ui.InputScroll || event.Kind == ui.InputZoom) && d.workspace == scope.workspace {
+				scope.viewport = d.workspace.Viewport
+			}
+
+		})
+		return handled
+	}
+}
+
+func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, spaceDown bool) bool {
+	point := ui.Point{X: event.X, Y: event.Y}
+	g := d.canvasPointer
+	active := g.scope.workspace != nil
+	switch event.Kind {
+	case ui.InputPointerDown:
+		if active {
+			// A second press can replace capture. Cancel rather than leave the
+			// first gesture waiting for a release the host no longer receives.
+			d.canvasPointer = canvasPointerGesture{}
+			return true
+		}
+		shift := event.Mods&ui.Shift != 0
+		node := canvasAssetAt(boxes, point)
+		// React Flow allows middle drag over a node before checking pane modifiers.
+		pan := event.Button == 2 && node != 0 ||
+			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
+		if !pan && (event.Button != 0 || node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
+			return false
+		}
+		d.canvasPointer = canvasPointerGesture{
+			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, pan: pan,
+		}
+		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
+			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
+		}
+		return true
+	case ui.InputPointerMove:
+		if !active {
+			return false
+		}
+		d.canvasPointer.end = point
+		return true
+	case ui.InputPointerUp:
+		if !active || event.Button != g.button {
+			return false
+		}
+		d.canvasPointer = canvasPointerGesture{}
+		if event.Canceled {
+			return true
+		}
+		g.end = point
+		if g.pan {
+			if next := g.previewViewport(); next != scope.viewport && validViewport(next) {
+				d.changeCameraOnUI(next)
+			}
+		} else if g.marqueeStarted() {
+			d.setCanvasSelectionOnUI(g.marqueeSelection(boxes))
+		} else if g.node != 0 {
+			if !g.moved() && canvasAssetAt(boxes, point) == g.node {
+				d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
+			}
+		} else {
+			d.selectCanvasAssetOnUI(0)
+		}
+		return true
+	case ui.InputScroll, ui.InputZoom:
+		if active {
+			return true
+		}
+		next := scope.viewport
+		if event.Kind == ui.InputZoom {
+			next = zoomCanvasAt(next, float64(event.Scale), point)
+		} else if spaceDown || event.Mods&(ui.Cmd|ui.Ctrl) != 0 {
+			// Wails' pinned React Flow uses 2^wheelDelta with 0.002 for
+			// pixel input. MyGo already reports DIPs, not DOM deltaMode.
+			exponent := -float64(event.DY) * 0.002
+			if runtime.GOOS == "darwin" && event.Mods&ui.Ctrl != 0 {
+				exponent *= 10
+			}
+			next = zoomCanvasAt(next, math.Exp2(exponent), point)
+		} else {
+			dx, dy := float64(event.DX), float64(event.DY)
+			if runtime.GOOS != "darwin" && event.Mods&ui.Shift != 0 {
+				dx, dy = dy, 0
+			}
+			// React Flow's panOnScrollSpeed default is 0.5. Its graph-space
+			// division by zoom cancels D3's translation back into pixels.
+			next.X -= dx * 0.5
+			next.Y -= dy * 0.5
+		}
+		if next != scope.viewport && validViewport(next) {
+			d.changeCameraOnUI(next)
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func (g canvasPointerGesture) previewViewport() service.Viewport {
+	viewport := g.scope.viewport
+	viewport.X += float64(g.end.X - g.start.X)
+	viewport.Y += float64(g.end.Y - g.start.Y)
+	return viewport
+}
+
+func (g canvasPointerGesture) marqueeStarted() bool {
+	return (g.node == 0 || g.shift) && g.moved()
+}
+
+func (g canvasPointerGesture) moved() bool {
+	return math.Hypot(float64(g.end.X-g.start.X), float64(g.end.Y-g.start.Y)) > 1
+}
+
+func (g canvasPointerGesture) rect() ui.Rect {
+	x, y := min(g.start.X, g.end.X), min(g.start.Y, g.end.Y)
+	return ui.Rect{X: x, Y: y, W: max(g.start.X, g.end.X) - x, H: max(g.start.Y, g.end.Y) - y}
+}
+
+func (g canvasPointerGesture) marqueeSelection(boxes []displayedCanvasBox) []int64 {
+	return append(slices.Clone(g.anchor), canvasMarqueeAssets(boxes, g.rect())...)
+}
+
+func canvasAssetAt(boxes []displayedCanvasBox, point ui.Point) int64 {
+	// Later cards are drawn over earlier ones.
+	for i := len(boxes) - 1; i >= 0; i-- {
+		box := boxes[i]
+		b := box.bounds
+		if b.X <= point.X && point.X < b.X+b.W && b.Y <= point.Y && point.Y < b.Y+b.H {
+			return box.item.ID
+		}
+	}
+	return 0
+}
+
+func canvasMarqueeAssets(boxes []displayedCanvasBox, rect ui.Rect) []int64 {
+	if rect.W <= 0 || rect.H <= 0 {
+		return nil
+	}
+	var ids []int64
+	for _, box := range boxes {
+		b := box.bounds
+		if b.X < rect.X+rect.W && b.X+b.W > rect.X && b.Y < rect.Y+rect.H && b.Y+b.H > rect.Y {
+			ids = append(ids, box.item.ID)
+		}
+	}
+	return ids
+}
+
+func (d *Desktop) selectModifiedCanvasAssetOnUI(id int64, mods ui.Modifiers) {
+	selected := d.selectedID == id || slices.Contains(d.selectedCanvasIDs, id)
+	if mods&ui.Shift != 0 {
+		ids := append([]int64{d.selectedID}, d.selectedCanvasIDs...)
+		if selected {
+			ids = slices.DeleteFunc(ids, func(current int64) bool { return current == id })
+		} else {
+			ids = append(ids, id)
+		}
+		d.setCanvasSelectionOnUI(ids)
+	} else if mods&(ui.Ctrl|ui.Super) == 0 || !selected {
+		// React Flow uses Shift alone to extend; Ctrl/Meta preserves a
+		// selected card but does not add an unselected card to the group.
+		d.selectCanvasAssetOnUI(id)
+	}
+}
+
+func (d *Desktop) setCanvasSelectionOnUI(ids []int64) {
+	selection := make([]int64, 0, len(ids))
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			selection = append(selection, id)
+		}
+	}
+	if len(selection) == 0 {
+		d.selectCanvasAssetOnUI(0)
+		return
+	}
+	// The first selected asset remains the details/relationship owner.
+	d.selectCanvasAssetOnUI(selection[0])
+	d.selectedCanvasIDs = selection[1:]
+}
+
+func (d *Desktop) pruneCanvasSelectionOnUI() {
+	if d.workspace == nil {
+		d.selectedCanvasIDs = nil
+		return
+	}
+	d.selectedCanvasIDs = slices.DeleteFunc(slices.Clone(d.selectedCanvasIDs), func(id int64) bool {
+		return !modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, id)
+	})
+}
+
+func zoomCanvasAt(viewport service.Viewport, factor float64, point ui.Point) service.Viewport {
+	if !validViewport(viewport) || factor <= 0 || !finiteCanvasValue(factor) {
+		return viewport
+	}
+	next := zoomViewport(viewport, factor)
+	x, y := float64(point.X), float64(point.Y)
+	scale := next.Zoom / viewport.Zoom
+	next.X = x - (x-viewport.X)*scale
+	next.Y = y - (y-viewport.Y)*scale
+	return next
+}

@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -32,11 +33,21 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	}
 	layoutWidth := workspaceCanvasLayoutWidth(data, fallbackWidth)
 	groupSpacing := workspaceCanvasGroupSpacing(data)
+	viewport := data.Viewport
+	if actions.CanvasGesture.pan {
+		viewport = actions.CanvasGesture.previewViewport()
+	}
 	displayed := displayedCanvasBoxesForMode(
-		canvas.Images, canvas.Relationships, data.Mode, data.Viewport, layoutWidth, groupSpacing,
+		canvas.Images, canvas.Relationships, data.Mode, viewport, layoutWidth, groupSpacing,
 	)
+	gesture := actions.CanvasGesture
+	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
+	primary, selected := selectedID, actions.SelectedCanvasIDs
+	if marquee {
+		primary, selected = 0, gesture.marqueeSelection(displayed)
+	}
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), data.Viewport.Zoom).
+		ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), viewport.Zoom).
 			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
 		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			host := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
@@ -44,8 +55,13 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			if actions.CanvasHost != nil {
 				host = host.Bind(actions.CanvasHost)
 			}
+			if actions.CanvasPointer != nil {
+				host = host.Focusable().Clip().HandleInput(func(event ui.InputEvent) bool {
+					return actions.CanvasPointer(event, displayed)
+				})
+			}
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
-				curves := drawCanvasEdges(p, bounds, displayed, canvas.Relationships, data.Viewport, theme.Border)
+				curves := drawCanvasEdges(p, bounds, displayed, canvas.Relationships, viewport, theme.Border)
 				if actions.RecordCanvasCurves != nil {
 					actions.RecordCanvasCurves(curves)
 				}
@@ -67,7 +83,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					})
 					return
 				}
-				zoom := float32(data.Viewport.Zoom)
+				zoom := float32(viewport.Zoom)
 				for _, box := range displayed {
 					if box.bounds.X > width || box.bounds.Y > height ||
 						box.bounds.X+box.bounds.W < 0 || box.bounds.Y+box.bounds.H < 0 {
@@ -75,7 +91,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 					item := box.item
 					label := fmt.Sprintf("%s · %d", item.FileName, item.ID)
-					node := ui.ButtonBase(c).Absolute().Left(box.bounds.X).Top(box.bounds.Y).
+					isSelected := item.ID == primary || slices.Contains(selected, item.ID)
+					node := ui.ButtonBase(c).Absolute().Left(box.bounds.X).Top(box.bounds.Y).Checked(isSelected).
 						Disabled(!actions.CanvasInteractive).
 						Width(box.bounds.W).Height(box.bounds.H).Padding(12*zoom).
 						Background(theme.Surface).Border(1, theme.Border).Clip().Label(label).Children(func() {
@@ -88,12 +105,19 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 								FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
 						})
 					})
-					if item.ID == selectedID {
+					if isSelected {
 						node.Border(1, theme.Accent)
+					}
+					if node.DoubleClicked() && actions.CanvasInteractive && actions.OpenLightbox != nil {
+						actions.OpenLightbox(item.ID)
 					}
 					if node.Clicked() && actions.CanvasInteractive && actions.SelectAsset != nil {
 						actions.SelectAsset(item.ID)
 					}
+				}
+				if marquee {
+					box := gesture.rect()
+					ui.Box(c).Absolute().Left(box.X).Top(box.Y).Width(box.W).Height(box.H).Border(1, theme.Accent)
 				}
 			})
 			relationships := ui.Scroll(c).Width(300).MinHeight(0).FillHeight().Padding(12).Background(theme.Surface)

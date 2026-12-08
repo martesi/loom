@@ -1,0 +1,275 @@
+package nativeui
+
+import (
+	"cmp"
+	"path/filepath"
+	"slices"
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+	"loom/internal/store"
+	"loom/native-ui/chronolayout"
+)
+
+type lightboxPosition struct {
+	deck []int64
+	id   int64
+}
+
+type lightboxState struct {
+	repository *WorkspaceData
+	position   lightboxPosition
+	back       []lightboxPosition
+	forward    []lightboxPosition
+	bitmap     *ui.Bitmap
+	status     string
+	info       bool
+	camera     lightboxCamera
+}
+
+func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil {
+		return nil
+	}
+	workspace, page, version := d.workspace, d.page, d.assetStatusVersion
+	return func(id int64) {
+		if d.closed || d.loading || d.workspace != workspace || d.page != page || d.assetStatusVersion != version {
+			return
+		}
+		d.openLightboxOnUI(id)
+	}
+}
+
+func (d *Desktop) openLightboxOnUI(id int64) bool {
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil {
+		return false
+	}
+	asset, ok := lightboxAsset(d.workspace, id)
+	if !ok {
+		return false
+	}
+	deck := canvasLightboxDeck(d.workspace, id)
+	if d.page == assetsPage {
+		deck = d.folderLightboxDeck(asset)
+	}
+	if !slices.Contains(deck, id) {
+		return false
+	}
+	if d.lightboxPreview == nil {
+		d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI)
+	}
+	d.canvasPointer = canvasPointerGesture{}
+	d.lightbox = &lightboxState{repository: d.workspace}
+	d.deferUIEffect(d.lightboxPreview.setRepository(d.workspace.Repository.Path))
+	d.showLightboxPositionOnUI(lightboxPosition{deck, id})
+	return true
+}
+
+func lightboxAsset(workspace *WorkspaceData, id int64) (service.LibraryRow, bool) {
+	if asset, ok := workspace.relations.active[id]; ok && !asset.Trashed {
+		return asset, true
+	}
+	for _, assets := range [][]service.LibraryRow{workspace.Assets, workspace.ArchivedAssets} {
+		for _, asset := range assets {
+			if asset.ID == id && !asset.Trashed {
+				return asset, true
+			}
+		}
+	}
+	return service.LibraryRow{}, false
+}
+
+func canvasLightboxDeck(workspace *WorkspaceData, id int64) []int64 {
+	seen := map[int64]bool{id: true}
+	queue := []int64{id}
+	for len(queue) > 0 {
+		node := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, relation := range workspace.relations.sources[node] {
+			next := relation.SourceImageID
+			if !seen[next] {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+		for _, relation := range workspace.relations.derived[node] {
+			next := relation.DerivedImageID
+			if !seen[next] {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	if workspace.Canvas == nil {
+		return []int64{id}
+	}
+	deck := make([]int64, 0, len(seen))
+	for _, asset := range workspace.Canvas.Images {
+		if seen[asset.ID] && !asset.Trashed {
+			deck = append(deck, asset.ID)
+		}
+	}
+	if len(deck) > 1 && (workspace.Mode == string(workspaceToolbarView) || workspace.Mode == string(workspaceToolbarEdit)) {
+		sortLightboxByGraphOrder(workspace.Canvas, deck)
+	}
+	return deck
+}
+
+// Match the Wails connected-component carousel's projection order. Only its
+// own component is needed; placement of unrelated components does not affect it.
+func sortLightboxByGraphOrder(canvas *service.CanvasData, deck []int64) {
+	inDeck := make(map[int64]bool, len(deck))
+	for _, id := range deck {
+		inDeck[id] = true
+	}
+	input := chronolayout.Input{}
+	for _, image := range canvas.Images {
+		if inDeck[image.ID] {
+			w, h := displayedCanvasSize(image)
+			input.Nodes = append(input.Nodes, chronolayout.Node{ID: strconv.FormatInt(image.ID, 10), Width: w, Height: h})
+		}
+	}
+	for _, relation := range canvas.Relationships {
+		if inDeck[relation.SourceImageID] && inDeck[relation.DerivedImageID] {
+			input.Edges = append(input.Edges, chronolayout.Edge{
+				ID: strconv.FormatInt(relation.ID, 10), Source: strconv.FormatInt(relation.SourceImageID, 10),
+				Target: strconv.FormatInt(relation.DerivedImageID, 10), PairingOrder: float64(relation.PairingOrder),
+			})
+		}
+	}
+	rank := make(map[int64]int, len(deck))
+	if projection, err := chronolayout.LayoutChronologicalGraph(input); err == nil {
+		for _, component := range projection.Components {
+			for _, box := range component.Boxes {
+				id, _ := strconv.ParseInt(box.ID, 10, 64)
+				rank[id] = len(rank)
+			}
+		}
+	}
+	slices.SortFunc(deck, func(a, b int64) int {
+		left, foundLeft := rank[a]
+		right, foundRight := rank[b]
+		if foundLeft != foundRight {
+			if foundLeft {
+				return -1
+			}
+			return 1
+		}
+		if foundLeft {
+			return cmp.Compare(left, right)
+		}
+		return cmp.Compare(a, b)
+	})
+}
+
+func (d *Desktop) folderLightboxDeck(origin service.LibraryRow) []int64 {
+	folder := filepath.Dir(origin.FilePath)
+	assets := d.workspace.assetSnapshot(d.assetStatus)
+	catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
+	deck := make([]int64, 0)
+	for position := range assets {
+		i := position
+		if len(d.assetOrder) == len(assets) && d.assetOrderStatus == d.assetStatus {
+			i = d.assetOrder[position]
+		}
+		asset := assets[i]
+		if !asset.Trashed && filepath.Dir(asset.FilePath) == folder && d.pairingFilter.matches(asset) &&
+			d.availabilityFilter.matches(asset) && catalog.matches(asset, key) {
+			deck = append(deck, asset.ID)
+		}
+	}
+	return deck
+}
+
+func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
+	s := d.lightbox
+	asset, ok := lightboxAsset(s.repository, pos.id)
+	if !ok {
+		return
+	}
+	s.position = pos
+	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
+	s.bitmap = nil
+	s.status = "Loading cached preview…"
+	d.deferUIEffect(d.lightboxPreview.setSelectionForSnapshot(pos.id, store.IsVideoFile(asset.FilePath), true, d.assetStatusVersion))
+}
+
+func (d *Desktop) stepLightboxOnUI(step int) {
+	s := d.lightbox
+	deck := s.position.deck
+	if len(deck) < 2 {
+		return
+	}
+	index := slices.Index(deck, s.position.id)
+	s.forward = nil
+	d.showLightboxPositionOnUI(lightboxPosition{deck, deck[(index+step+len(deck))%len(deck)]})
+}
+
+func (d *Desktop) jumpLightboxOnUI(id int64) {
+	s := d.lightbox
+	if id == s.position.id {
+		return
+	}
+	if _, ok := lightboxAsset(s.repository, id); !ok {
+		return
+	}
+	deck := s.position.deck
+	if !slices.Contains(deck, id) {
+		deck = canvasLightboxDeck(s.repository, id)
+		if !slices.Contains(deck, id) {
+			deck = []int64{id}
+		}
+	}
+	s.back = append(s.back, s.position)
+	s.forward = nil
+	d.showLightboxPositionOnUI(lightboxPosition{deck, id})
+}
+
+func (d *Desktop) lightboxHistoryOnUI(back bool) {
+	s := d.lightbox
+	from, to := &s.forward, &s.back
+	if back {
+		from, to = &s.back, &s.forward
+	}
+	if len(*from) == 0 {
+		return
+	}
+	pos := (*from)[len(*from)-1]
+	*from = (*from)[:len(*from)-1]
+	*to = append(*to, s.position)
+	d.showLightboxPositionOnUI(pos)
+}
+
+func (d *Desktop) dismissLightboxOnUI() {
+	if d.lightbox == nil {
+		return
+	}
+	d.lightbox = nil
+	d.deferUIEffect(d.lightboxPreview.setRepository(""))
+}
+
+func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result service.PreviewResult, _ error, state previewViewKind) {
+	s := d.lightbox
+	if d.closed || s == nil || d.workspace != s.repository || identity.imageID != s.position.id ||
+		identity.assetStatusVersion != d.assetStatusVersion || !d.lightboxPreview.matches(identity) {
+		return
+	}
+	switch {
+	case state == previewViewReady && result.Image != nil:
+		s.bitmap = ui.NewBitmap(result.Image)
+		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
+			s.camera.sourceW, s.camera.sourceH = s.bitmap.Size()
+		}
+		s.status = ""
+	case state == previewViewMiss:
+		s.status = "No cached preview is available."
+	case state == previewViewUnsupported:
+		s.status = "Cached previews are unavailable on this platform."
+	case state == previewViewBusy:
+		s.status = "Preview is busy. Close and reopen to retry."
+	default:
+		s.status = "The cached preview could not be read."
+	}
+}
