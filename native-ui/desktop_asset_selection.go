@@ -27,18 +27,27 @@ func (d *Desktop) clickAssetListRowActionOnUI() func(int64, ui.Modifiers) {
 
 func (d *Desktop) clickAssetListRowOnUI(id int64, mods ui.Modifiers) {
 	visible := d.currentVisibleAssetIDsOnUI()
+	var current []int64
+	if mods&(ui.Ctrl|ui.Super) != 0 {
+		current = d.visibleAssetListSelectionOnUI(visible)
+	}
+	selection, anchor, valid := assetRowSelection(visible, current, d.assetSelectionAnchor, id, mods)
+	if valid {
+		d.setAssetListSelectionOnUI(selection, anchor)
+	}
+}
+
+func assetRowSelection(visible, current []int64, anchor, id int64, mods ui.Modifiers) ([]int64, int64, bool) {
 	index := slices.Index(visible, id)
 	if index < 0 {
-		return
+		return nil, anchor, false
 	}
-	anchor := d.assetSelectionAnchor
 	shift := mods&ui.Shift != 0
-	toggle := mods&(ui.Ctrl|ui.Super) != 0
 	selection := []int64{id}
 	if a := slices.Index(visible, anchor); shift && a >= 0 {
-		selection = visible[min(a, index) : max(a, index)+1]
-	} else if toggle {
-		current := d.visibleAssetListSelectionOnUI(visible)
+		selection = slices.Clone(visible[min(a, index) : max(a, index)+1])
+	} else if mods&(ui.Ctrl|ui.Super) != 0 {
+		current = slices.Clone(current)
 		if i := slices.Index(current, id); i >= 0 {
 			selection = slices.Delete(current, i, i+1)
 		} else {
@@ -48,7 +57,7 @@ func (d *Desktop) clickAssetListRowOnUI(id int64, mods ui.Modifiers) {
 	if !shift {
 		anchor = id
 	}
-	d.setAssetListSelectionOnUI(selection, anchor)
+	return selection, anchor, true
 }
 
 func (d *Desktop) setAssetListSelectionOnUI(ids []int64, anchor int64) {
@@ -145,6 +154,7 @@ func (d *Desktop) changePage(page workspacePage) {
 func (d *Desktop) changePageOnUI(page workspacePage) {
 	if d.page != page {
 		d.resetAssetListSelectionOnUI()
+		d.canvasAssetsShelf = nil
 		d.clearPostersOnUI()
 		d.selectedCanvasEdges = nil
 		d.canvasPointer = canvasPointerGesture{}

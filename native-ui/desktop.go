@@ -55,6 +55,7 @@ type Desktop struct {
 	selectedAssetIDs             []int64
 	assetSelectionAnchor         int64
 	canvasPointer                canvasPointerGesture
+	canvasAssetsShelf            *canvasAssetsShelfState
 	assetFolder                  *assetFolderView
 	folderCreate                 *assetFolderCreate
 	assetFolderFocus             *assetFolderView
@@ -267,6 +268,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		d.clearPostersOnUI()
 	}
 	if d.workspace == nil {
+		d.canvasAssetsShelf = nil
 		d.folderCreate = nil
 		d.assetFolderFocus = nil
 		d.inspector = nil
@@ -382,6 +384,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			CanvasPoster:           d.canvasPosterOnUI,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
+			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
+			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),
 			CanvasGeneration:       d.generation,
 			CanvasGesture:          d.canvasPointer,

@@ -171,6 +171,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				}
 				renderRelationshipPanel(c, data, selectedID, actions, theme)
 			})
+			if shelf := actions.CanvasAssetsShelf; shelf != nil {
+				renderCanvasAssetsShelf(c, data.Assets, shelf, theme)
+			}
 		})
 	})
 }

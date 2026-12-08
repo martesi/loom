@@ -145,6 +145,11 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				modeControls(c, WorkspaceToolbarData{
 					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
 				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
+				if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) {
+					if ui.Button(c, "Assets shelf").Checked(actions.CanvasAssetsShelf != nil).Disabled(actions.ToggleCanvasAssets == nil).Clicked() && actions.ToggleCanvasAssets != nil {
+						actions.ToggleCanvasAssets()
+					}
+				}
 			}
 			repositoryActions(c, WorkspaceToolbarActions{
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
@@ -194,6 +199,8 @@ type workspaceActions struct {
 	CanvasPoster           func(canvasPosterKey) *ui.Bitmap
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
+	CanvasAssetsShelf      *canvasAssetsShelfView
+	ToggleCanvasAssets     func()
 	CanvasDrop             func(*ui.Context, []string)
 	CanvasGeneration       uint64
 	CanvasGesture          canvasPointerGesture
