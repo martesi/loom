@@ -161,3 +161,97 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 		t.Fatal("leaving Folders did not restore All assets filters")
 	}
 }
+
+func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
+	isolateConfigDir(t)
+	path := t.TempDir()
+	album := filepath.Join(path, "album")
+	if err := os.Mkdir(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const first = "a-added.png"
+	const keep = "b-kept.png"
+	const removed = "c-removed.png"
+	pixel := color.RGBA{R: 80, A: 255}
+	writePNG(t, filepath.Join(album, keep), pixel)
+	writePNG(t, filepath.Join(album, removed), pixel)
+
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	desktop.openRepository(path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester.Frame()
+
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v; texts=%q", label, err, tester.Texts())
+		}
+		tester.Frame()
+	}
+	awaitFolder := func(want string) *assetFolderView {
+		t.Helper()
+		for desktop.assetFolder != nil && desktop.assetFolder.pending {
+			awaitUpdate(t, dispatcher)()
+			tester.Frame()
+		}
+		folder := desktop.assetFolder
+		if folder == nil || folder.failed || folder.path != want {
+			t.Fatalf("folder = %+v; want loaded %q", folder, want)
+		}
+		return folder
+	}
+	click("Folders")
+	awaitFolder("")
+	click("Folder: album")
+	oldFolder := awaitFolder("album")
+	var keptID int64
+	for _, row := range oldFolder.rows {
+		if row.FileName == keep {
+			keptID = row.ID
+		}
+	}
+	if keptID == 0 || len(oldFolder.rows) != 2 {
+		t.Fatalf("initial album rows = %+v", oldFolder.rows)
+	}
+	keepLabel := assetListItemLabel(keptID, keep)
+	click(keepLabel)
+
+	writePNG(t, filepath.Join(album, first), pixel)
+	if err := os.Remove(filepath.Join(album, removed)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(album, "new-subfolder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	click("Repository")
+	click("Rescan repository")
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	if !tester.HasText("Repository rescanned.") {
+		t.Fatalf("missing success feedback: %q", tester.Texts())
+	}
+	refreshed := awaitFolder("album")
+	click("Close settings")
+	keptRow, found := tester.AccessByRole(ui.RoleButton, keepLabel)
+	if refreshed == oldFolder || !tester.HasText(first) || tester.HasText(removed) ||
+		!tester.HasText("new-subfolder") || !found || !keptRow.Checked {
+		t.Fatalf("rescan did not refresh album contents and retain the selected row: %q", tester.Texts())
+	}
+	click("Open image preview")
+	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); !found || desktop.lightbox.position.id != keptID {
+		t.Fatalf("rescan lost the selected slide: %q", tester.Texts())
+	}
+	click("Next image")
+	if !tester.HasText(first) || desktop.lightbox.position.id == keptID {
+		t.Fatalf("carousel did not wrap to the new filename: %q", tester.Texts())
+	}
+	click("Next image")
+	if desktop.lightbox.position.id != keptID {
+		t.Fatalf("carousel retained a removed slide: %q", tester.Texts())
+	}
+}

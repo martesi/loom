@@ -20,6 +20,7 @@ type lightboxPosition struct {
 
 type lightboxState struct {
 	repository *WorkspaceData
+	folder     *assetFolderView
 	position   lightboxPosition
 	back       []lightboxPosition
 	forward    []lightboxPosition
@@ -34,8 +35,10 @@ func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
 		return nil
 	}
 	workspace, page, version := d.workspace, d.page, d.assetStatusVersion
+	folder := d.assetFolder
 	return func(id int64) {
-		if d.closed || d.loading || d.workspace != workspace || d.page != page || d.assetStatusVersion != version {
+		if d.closed || d.loading || d.workspace != workspace || d.page != page || d.assetStatusVersion != version ||
+			page == assetsPage && d.assetFolder != folder {
 			return
 		}
 		d.openLightboxOnUI(id)
@@ -46,16 +49,20 @@ func (d *Desktop) openLightboxOnUI(id int64) bool {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil {
 		return false
 	}
-	asset, ok := d.lightboxAssetOnUI(d.workspace, id)
+	s := &lightboxState{repository: d.workspace}
+	if d.page == assetsPage {
+		s.folder = d.assetFolder
+	}
+	asset, ok := s.asset(id)
 	if !ok {
 		return false
 	}
 	deck := canvasLightboxDeck(d.workspace, id)
 	if d.page == assetsPage {
-		if d.assetFolder == nil {
+		if s.folder == nil {
 			deck = d.folderLightboxDeck(asset)
 		} else {
-			deck = d.assetFolder.deck
+			deck = s.folder.deck
 		}
 	}
 	if !slices.Contains(deck, id) {
@@ -65,21 +72,21 @@ func (d *Desktop) openLightboxOnUI(id int64) bool {
 		d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI)
 	}
 	d.canvasPointer = canvasPointerGesture{}
-	d.lightbox = &lightboxState{repository: d.workspace}
+	d.lightbox = s
 	d.deferUIEffect(d.lightboxPreview.setRepository(d.workspace.Repository.Path))
 	d.showLightboxPositionOnUI(lightboxPosition{deck, id})
 	return true
 }
 
-func (d *Desktop) lightboxAssetOnUI(workspace *WorkspaceData, id int64) (service.LibraryRow, bool) {
-	if d.page == assetsPage && d.assetFolder != nil {
-		for _, asset := range d.assetFolder.rows {
+func (s *lightboxState) asset(id int64) (service.LibraryRow, bool) {
+	if s.folder != nil {
+		for _, asset := range s.folder.rows {
 			if asset.ID == id {
 				return asset, true
 			}
 		}
 	}
-	return lightboxAsset(workspace, id)
+	return lightboxAsset(s.repository, id)
 }
 
 func lightboxAsset(workspace *WorkspaceData, id int64) (service.LibraryRow, bool) {
@@ -200,7 +207,7 @@ func (d *Desktop) folderLightboxDeck(origin service.LibraryRow) []int64 {
 
 func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s := d.lightbox
-	asset, ok := d.lightboxAssetOnUI(s.repository, pos.id)
+	asset, ok := s.asset(pos.id)
 	if !ok {
 		return
 	}

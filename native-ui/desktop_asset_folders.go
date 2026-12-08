@@ -25,15 +25,20 @@ func (d *Desktop) changeAssetFolderOnUI(path string) {
 	if d.closed || d.loading || d.page != assetsPage || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil {
 		return
 	}
+	if d.loadAssetFolderOnUI(path) {
+		d.selectAssetOnUI(0)
+	}
+}
+
+func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 	done := d.trackNoOwnerWork()
 	if done == nil {
-		return
+		return false
 	}
 	d.resetAssetFolderOnUI()
 	ctx, cancel := context.WithCancel(context.Background())
 	folder := &assetFolderView{path: path, pending: true, cancel: cancel}
 	d.assetFolder = folder
-	d.selectAssetOnUI(0)
 	repo, generation := d.workspace.Repository.Path, d.generation
 	go func() {
 		defer done()
@@ -50,6 +55,9 @@ func (d *Desktop) changeAssetFolderOnUI(path string) {
 			folder.failed = err != nil
 			if err != nil {
 				log.Printf("loom: load asset folder: %v", err)
+				if d.page == assetsPage {
+					d.selectAssetOnUI(0)
+				}
 				return
 			}
 			folder.path, folder.dirs, folder.rows = listing.RelPath, listing.Dirs, rows
@@ -62,8 +70,12 @@ func (d *Desktop) changeAssetFolderOnUI(path string) {
 					folder.deck = append(folder.deck, asset.ID)
 				}
 			}
+			if d.page == assetsPage && d.selectedID > 0 && !shown[d.selectedID] {
+				d.selectAssetOnUI(0)
+			}
 		})
 	}()
+	return true
 }
 
 func loadAssetFolder(ctx context.Context, repo, path string) (*service.DirListing, []service.LibraryRow, error) {

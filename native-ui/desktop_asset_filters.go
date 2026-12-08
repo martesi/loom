@@ -123,6 +123,7 @@ func (d *Desktop) selectAssetActionOnUI() func(int64) {
 		return nil
 	}
 	generation, workspace, page := d.generation, d.workspace, d.page
+	folder := d.assetFolder
 	status, statusVersion := d.assetStatus, d.assetStatusVersion
 	return func(id int64) {
 		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace || d.lightbox != nil ||
@@ -141,8 +142,11 @@ func (d *Desktop) selectAssetActionOnUI() func(int64) {
 			}
 			return
 		}
-		if d.assetFolder != nil {
-			for _, asset := range d.assetFolder.rows {
+		if d.assetFolder != folder {
+			return
+		}
+		if folder != nil {
+			for _, asset := range folder.rows {
 				if asset.ID == id {
 					d.selectAssetOnUIWithStatus(id, false)
 					return
