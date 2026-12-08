@@ -242,6 +242,8 @@ type workspaceActions struct {
 	ArrangeEnabled         bool
 	ArrangeStatus          string
 	CanvasHistory          func(string)
+	SelectedCanvasEdge     int64
+	NavigateCanvasEdge     func(*ui.Context, int64)
 	RecordCanvasCurves     func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)

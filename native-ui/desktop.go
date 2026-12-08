@@ -44,6 +44,7 @@ type Desktop struct {
 	assetTagFilterKey            int
 	assetTagFilterCatalog        assetTagFilterCatalog
 	selectedID                   int64
+	selectedCanvasEdge           int64
 	selectedCanvasIDs            []int64
 	canvasPointer                canvasPointerGesture
 	assetFolder                  *assetFolderView
@@ -342,6 +343,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ArrangeEnabled:         arrangeEnabled,
 			ArrangeStatus:          d.arrangeStatus,
 			CanvasHistory:          d.canvasHistoryActionOnUI(),
+			SelectedCanvasEdge:     d.selectedCanvasEdge,
+			NavigateCanvasEdge:     d.canvasEdgeNavigationActionOnUI(),
 			RecordCanvasCurves:     d.recordCanvasDrawnCurves,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
@@ -385,6 +388,7 @@ func (d *Desktop) changePage(page workspacePage) {
 
 func (d *Desktop) changePageOnUI(page workspacePage) {
 	if d.page != page {
+		d.selectedCanvasEdge = 0
 		d.canvasPointer = canvasPointerGesture{}
 		d.bumpPaletteContextOnUI()
 	}

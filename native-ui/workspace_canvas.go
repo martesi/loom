@@ -34,10 +34,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	}
 	layoutWidth := workspaceCanvasLayoutWidth(data, fallbackWidth)
 	groupSpacing := workspaceCanvasGroupSpacing(data)
-	viewport := data.Viewport
-	if actions.CanvasGesture.pan {
-		viewport = actions.CanvasGesture.previewViewport()
-	}
+	viewport := actions.CanvasGesture.displayedViewport(data.Viewport)
 	displayed := displayedCanvasBoxesForMode(
 		canvas.Images, canvas.Relationships, data.Mode, viewport, layoutWidth, groupSpacing,
 	)
@@ -46,8 +43,10 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	gesture.previewCanvasResize(displayed)
 	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
 	primary, selected := selectedID, actions.SelectedCanvasIDs
+	selectedEdge := actions.SelectedCanvasEdge
 	if marquee {
 		primary, selected = 0, gesture.marqueeSelection(displayed)
+		selectedEdge = 0
 	}
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
 		ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), viewport.Zoom).
@@ -67,7 +66,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				if actions.SetCanvasPosters != nil {
 					actions.SetCanvasPosters(source, visibleCanvasPosterKeys(displayed, bounds.W, bounds.H))
 				}
-				curves := drawCanvasEdges(p, bounds, displayed, canvas.Relationships, viewport, theme.Border)
+				curves := canvasDrawnCurves(bounds, displayed, canvas.Relationships, viewport)
+				drawCanvasEdges(p, bounds, curves, selectedEdge, theme)
 				if actions.RecordCanvasCurves != nil {
 					actions.RecordCanvasCurves(curves)
 				}
@@ -143,8 +143,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				relationships = relationships.TrackScroll(actions.CanvasRelScroll)
 			}
 			relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
+				if edge, ok := canvasRelationship(canvas, selectedEdge); ok {
+					renderSelectedCanvasEdge(c, edge, displayed, actions.NavigateCanvasEdge)
+					return
+				}
 				if selectedID == 0 {
-					ui.Text(c, "Select an asset to inspect its relationships.").TextColor(theme.TextMuted)
+					ui.Text(c, "Select an asset or a relationship.").TextColor(theme.TextMuted)
 					return
 				}
 				renderRelationshipPanel(c, data, selectedID, actions, theme)

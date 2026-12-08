@@ -244,6 +244,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			}
 		}
 		if repositoryChanged {
+			d.selectedCanvasEdge = 0
 			d.filterNotice = ""
 			d.arrangeStatus = ""
 			d.modeStatus = ""
@@ -342,6 +343,7 @@ func (d *Desktop) rebindModeRetryAfterFailedNavigation(generation uint64) {
 }
 
 func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
+	d.selectedCanvasEdge = 0
 	d.pruneCanvasSelectionOnUI()
 	if d.selectedID <= 0 {
 		return
@@ -365,6 +367,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
+	d.selectedCanvasEdge = 0
 	if d.workspace != nil {
 		d.repositorySessionID++
 	}

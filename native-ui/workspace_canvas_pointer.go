@@ -33,7 +33,8 @@ type canvasPointerGesture struct {
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
 	if d.closed || d.loading || d.page != canvasPage || d.workspace == nil ||
-		d.modeReconciliationRequired || d.modeCommandID != 0 || d.palette.Open || d.settingsOpen || d.lightbox != nil {
+		d.modeReconciliationRequired || d.modeCommandID != 0 || d.palette.Open || d.settingsOpen ||
+		d.lightbox != nil || d.inspector != nil {
 		return canvasPointerScope{}
 	}
 	w := d.workspace
@@ -51,6 +52,8 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	// Wails reserves Space for canvas navigation only off interactive
 	// controls. Keep native buttons' Space activation when they have focus.
 	spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused(c) || d.pageFocus.Focused(c))
+	// Edge geometry stays with the displayed boxes until repaint.
+	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
 	return func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
 		handled := false
 		d.runOnUI(func() {
@@ -60,7 +63,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 				}
 				return
 			}
-			handled = d.handleCanvasPointerOnUI(scope, event, boxes, spaceDown)
+			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, spaceDown)
 			// A frame can receive several wheel/pinch events. Advance this
 			// callback's viewport after its own accepted event, but still
 			// reject external viewport, repository or mode changes.
@@ -73,7 +76,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	}
 }
 
-func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, spaceDown bool) bool {
+func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, spaceDown bool) bool {
 	point := ui.Point{X: event.X, Y: event.Y}
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
@@ -161,6 +164,10 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			}
 		} else {
 			d.selectCanvasAssetOnUI(0)
+			if !g.moved() && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 && scope.canvas != nil {
+				curves := canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, frameViewport)
+				d.selectedCanvasEdge = nearestCanvasEdge(curves, point, frameViewport.Zoom)
+			}
 		}
 		return true
 	case ui.InputScroll, ui.InputZoom:
@@ -195,6 +202,13 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 	default:
 		return false
 	}
+}
+
+func (g canvasPointerGesture) displayedViewport(viewport service.Viewport) service.Viewport {
+	if g.pan {
+		return g.previewViewport()
+	}
+	return viewport
 }
 
 func (g canvasPointerGesture) previewViewport() service.Viewport {
