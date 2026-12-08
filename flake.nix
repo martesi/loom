@@ -2,7 +2,7 @@
   description = "Loom dev environment";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
   };
 
@@ -94,6 +94,9 @@
           pkgs.gdk-pixbuf
           pkgs.cairo
           pkgs.pango
+          pkgs.stdenv.cc
+          pkgs.pkg-config
+          pkgs.libx11.dev
           pkgs.xvfb
           pkgs.xvfb-run
           pkgs.xdotool
@@ -109,7 +112,8 @@
           export DISPLAY="''${DISPLAY:-:99}"
           export GDK_BACKEND=x11
           export NO_AT_BRIDGE=1
-          export LD_LIBRARY_PATH="${pkgs.gtk3}/lib:${pkgs.glib.out}/lib:${pkgs.gdk-pixbuf}/lib:${pkgs.cairo}/lib:${pkgs.pango}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH="${pkgs.gtk3}/lib:${pkgs.glib.out}/lib:${pkgs.gdk-pixbuf}/lib:${pkgs.cairo}/lib:${pkgs.pango}/lib:${pkgs.libx11}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export PKG_CONFIG_PATH="${pkgs.libx11.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           export FONTCONFIG_FILE="${pkgs.makeFontsConf {
             fontDirectories = with pkgs; [ dejavu_fonts liberation_ttf ];
           }}"
