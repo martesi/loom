@@ -79,6 +79,7 @@ it('arranges the displayed Edit graph as one guarded batch, not stored coordinat
       setEdges,
       target: null,
       host: useRef(null),
+      repoPath: '/repo',
     })
     return { owner, nodes, setNodes, model }
   })
