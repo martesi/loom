@@ -52,7 +52,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), viewport.Zoom).
 			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
 		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-			host := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
+			// MyGo buffers native files until the next frame. A drop
+			// targeted at an old generation or mode must not reach this one.
+			host := ui.Box(c.Key(struct {
+				generation uint64
+				mode       string
+			}{actions.CanvasGeneration, data.Mode})).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
 				Role(ui.RoleRegion).Label("Canvas viewport")
 			if actions.CanvasHost != nil {
 				host = host.Bind(actions.CanvasHost)
@@ -61,6 +66,11 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				host = host.Focusable().Clip().HandleInput(func(event ui.InputEvent) bool {
 					return actions.CanvasPointer(event, displayed)
 				})
+			}
+			if actions.CanvasDrop != nil {
+				if files := host.DroppedFiles(); len(files) != 0 {
+					actions.CanvasDrop(c, files)
+				}
 			}
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				if actions.SetCanvasPosters != nil {

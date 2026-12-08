@@ -216,6 +216,8 @@ type workspaceActions struct {
 	CanvasPoster           func(canvasPosterKey) *ui.Bitmap
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
+	CanvasDrop             func(*ui.Context, []string)
+	CanvasGeneration       uint64
 	CanvasGesture          canvasPointerGesture
 	CanvasResize           bool
 	AssetStatus            assetStatusMode
