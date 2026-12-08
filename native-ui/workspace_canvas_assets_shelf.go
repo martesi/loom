@@ -13,12 +13,17 @@ type canvasAssetsShelfState struct {
 	generation uint64
 	selected   []int64
 	anchor     int64
+	press      *canvasShelfAssetPress
+	release    *canvasShelfPlacement
 }
 
 type canvasAssetsShelfView struct {
 	selected []int64
 	click    func(int64, ui.Modifiers)
 	close    func()
+	bindDrag func(ui.Element, service.LibraryRow)
+	observe  func(ui.InputEvent, service.Viewport)
+	drop     func(canvasShelfAssetSource)
 }
 
 func (d *Desktop) currentCanvasAssetsShelfOnUI() *canvasAssetsShelfState {
@@ -68,6 +73,11 @@ func (d *Desktop) canvasAssetsShelfViewOnUI() *canvasAssetsShelfView {
 	}
 	return &canvasAssetsShelfView{
 		selected: shelf.selected,
+		bindDrag: func(row ui.Element, asset service.LibraryRow) { d.bindCanvasShelfAssetDragOnUI(shelf, row, asset) },
+		observe: func(event ui.InputEvent, painted service.Viewport) {
+			d.captureCanvasShelfRelease(shelf, event, painted)
+		},
+		drop: func(source canvasShelfAssetSource) { d.dropCanvasShelfAssetsOnUI(shelf, source) },
 		close: func() {
 			if ready() {
 				d.canvasAssetsShelf = nil
@@ -107,7 +117,7 @@ func renderCanvasAssetsShelf(c *ui.Context, rows []service.LibraryRow, shelf *ca
 				ui.Column(c).FillWidth().Gap(4).Children(func() {
 					visible := visibleAssetIndices(rows, nil, func(service.LibraryRow) bool { return true })
 					renderAssetListRows(c, rows, visible, 0, workspaceActions{
-						SelectedAssetIDs: shelf.selected, ClickAssetListRow: shelf.click,
+						SelectedAssetIDs: shelf.selected, ClickAssetListRow: shelf.click, AssetRowDrag: shelf.bindDrag,
 					}, theme, previewPane{}, nil)
 				})
 			})

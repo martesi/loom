@@ -56,6 +56,7 @@ type Desktop struct {
 	assetSelectionAnchor         int64
 	canvasPointer                canvasPointerGesture
 	canvasAssetsShelf            *canvasAssetsShelfState
+	focusCanvasAfterDrop         bool
 	assetFolder                  *assetFolderView
 	folderCreate                 *assetFolderCreate
 	assetFolderFocus             *assetFolderView
@@ -445,6 +446,12 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			FilterNotice:           d.filterNotice,
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
+	if d.focusCanvasAfterDrop {
+		d.focusCanvasAfterDrop = false
+		if d.canvasPointerScopeOnUI().workspace != nil {
+			d.canvasHost.Focus(c)
+		}
+	}
 	d.renderCommandPalette(c)
 	d.renderPromptLibrary(c)
 	d.renderSettingsModal(c)

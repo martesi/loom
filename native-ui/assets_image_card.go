@@ -109,6 +109,9 @@ func renderAssetListRows(c *ui.Context, assets []service.LibraryRow, visible ite
 			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
 		}
 		row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
+		if actions.AssetRowDrag != nil {
+			actions.AssetRowDrag(row, asset)
+		}
 		if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
 			row.Focus()
 			row.ScrollIntoView()

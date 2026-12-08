@@ -18,6 +18,7 @@ type desktopArrangePayload struct {
 	RelationshipState      *canvasRelationshipState
 	GeometryLayout         *service.LayoutSnapshot
 	GeometryProjection     *workspaceProjection
+	ShelfPlacement         *canvasShelfPlacement
 	GeometryCommitted      bool
 	ReconciliationRequired bool
 	LayoutWidth            float64
@@ -48,6 +49,11 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	reconciliationRequired := false
 	if result := slot.Outcome.Arrange; result != nil {
+		var placedSelection []int64
+		if placement := result.ShelfPlacement; placement != nil && result.GeometryLayout != nil &&
+			slot.Outcome.Status == commandSucceeded && d.canvasShelfPressCurrentOnUI(placement.press) {
+			placedSelection = placement.press.ids
+		}
 		var err error
 		switch {
 		case result.RelationshipState != nil:
@@ -59,6 +65,10 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			reconciliationRequired = true
 			slot.Outcome.Status = commandFailed
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
+		} else if len(placedSelection) != 0 {
+			d.canvasAssetsShelf = nil
+			d.setCanvasSelectionOnUI(placedSelection)
+			d.focusCanvasAfterDrop = true
 		}
 	}
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)

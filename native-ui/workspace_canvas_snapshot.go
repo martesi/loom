@@ -65,6 +65,22 @@ func (d *Desktop) installCanvasGeometryOnUI(layout *service.LayoutSnapshot, proj
 		return err
 	}
 	w.Canvas = &next
+	placed := make(map[int64]bool, len(layout.Images))
+	for _, node := range layout.Images {
+		placed[node.ID] = node.Geometry.X != nil && node.Geometry.Y != nil
+	}
+	refreshPlacement := func(rows []service.LibraryRow) {
+		for i := range rows {
+			if onCanvas, found := placed[rows[i].ID]; found {
+				rows[i].Placed = onCanvas
+			}
+		}
+	}
+	refreshPlacement(w.Assets)
+	refreshPlacement(w.ArchivedAssets)
+	if d.assetFolder != nil {
+		refreshPlacement(d.assetFolder.rows)
+	}
 	w.relations = buildRelationshipIndex(&next, w.Assets)
 	if projection != nil {
 		w.Mode, w.LayoutWidthSetting = projection.mode, projection.layoutWidth

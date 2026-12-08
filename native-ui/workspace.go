@@ -189,6 +189,7 @@ type workspaceActions struct {
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
 	ClickAssetListRow      func(int64, ui.Modifiers)
+	AssetRowDrag           func(ui.Element, service.LibraryRow)
 	SelectedAssetIDs       []int64
 	OpenLightbox           func(int64)
 	PreviewSelectedAsset   func()
