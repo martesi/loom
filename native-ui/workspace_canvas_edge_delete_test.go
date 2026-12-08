@@ -10,7 +10,8 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
+func seedCanvasMultiEdgeFixture(t *testing.T) (nativeArrangeFixture, service.Viewport) {
+	t.Helper()
 	fixture := seedNativeArrangeFixture(t, "Canvas edge keys", chronolayout.Input{
 		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 110, Height: 85}, {ID: "c", Width: 120, Height: 95}},
 		Edges: []chronolayout.Edge{
@@ -32,6 +33,12 @@ func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return fixture, camera
+}
+
+func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
+	fixture, camera := seedCanvasMultiEdgeFixture(t)
+	path := fixture.path
 	d, dispatcher, tester := openNativeArrangeJourney(t, path, 1440, 960)
 	original := canvasRelationshipFixtureSnapshot(t, path)
 	history := countNativeArrangeHistory(t, path)
@@ -73,8 +80,8 @@ func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 		tester.Key(0, key)
 		awaitCanvasEdit(t, d, dispatcher, tester, "Unlink relationship complete.")
 		checkCanvasRelationshipState(t, d, path, original, []service.RelationshipInfo{survivor}, camera)
-		if got := countNativeArrangeHistory(t, path); got != history+1 || d.selectedCanvasEdge != 0 {
-			t.Fatalf("unlink should add one history entry and clear the removed edge: history=%d selected=%d", got, d.selectedCanvasEdge)
+		if got := countNativeArrangeHistory(t, path); got != history+1 || len(d.selectedCanvasEdges) != 0 {
+			t.Fatalf("unlink should add one history entry and clear the removed edge: history=%d selected=%v", got, d.selectedCanvasEdges)
 		}
 		clickCanvasRelationshipUndo(t, d, dispatcher, tester)
 		checkCanvasRelationshipState(t, d, path, original, original.Relationships, camera)

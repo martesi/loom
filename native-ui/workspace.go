@@ -218,7 +218,7 @@ type workspaceActions struct {
 	ArrangeStatus          string
 	CanvasHistory          func(string)
 	EditCanvasSelection    func(string)
-	SelectedCanvasEdge     int64
+	SelectedCanvasEdges    []int64
 	NavigateCanvasEdge     func(*ui.Context, int64)
 	EditCanvasEdge         func(canvasRelationshipEdit)
 	RecordCanvasCurves     func([]canvasDrawnCurve)

@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"loom/internal/service"
 )
@@ -36,7 +37,7 @@ func (d *Desktop) selectedCanvasRelationshipOnUI(scope canvasPointerScope) (serv
 	if !d.canEditCanvasRelationshipsOnUI(scope) {
 		return service.RelationshipInfo{}, false
 	}
-	return canvasRelationship(scope.canvas, d.selectedCanvasEdge)
+	return canvasRelationship(scope.canvas, d.singleCanvasEdgeIDOnUI())
 }
 
 func (d *Desktop) canvasEdgeEditActionOnUI() func(canvasRelationshipEdit) {
@@ -46,7 +47,7 @@ func (d *Desktop) canvasEdgeEditActionOnUI() func(canvasRelationshipEdit) {
 		return nil
 	}
 	return func(operation canvasRelationshipEdit) {
-		if scope != d.canvasPointerScopeOnUI() || d.selectedCanvasEdge != edge.ID ||
+		if scope != d.canvasPointerScopeOnUI() || d.singleCanvasEdgeIDOnUI() != edge.ID ||
 			(operation != reverseCanvasRelationship && operation != unlinkCanvasRelationship) {
 			return
 		}
@@ -103,9 +104,10 @@ func (d *Desktop) installCanvasRelationshipStateOnUI(state *canvasRelationshipSt
 	if d.assetFolder != nil {
 		update(d.assetFolder.rows)
 	}
-	if _, exists := canvasRelationship(d.workspace.Canvas, d.selectedCanvasEdge); !exists {
-		d.selectedCanvasEdge = 0
-	}
+	d.selectedCanvasEdges = slices.DeleteFunc(slices.Clone(d.selectedCanvasEdges), func(id int64) bool {
+		_, exists := canvasRelationship(&next, id)
+		return !exists
+	})
 	d.workspace.relations = buildRelationshipIndex(&next, d.workspace.Assets)
 	d.bumpPaletteContextOnUI()
 	return nil

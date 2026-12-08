@@ -42,7 +42,7 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 	openPaletteCommand(t, tester, "remove relationship")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Unlink relationship complete.")
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{}, camera)
-	if d.selectedCanvasEdge != 0 || rowForName(d.workspace.Assets, "a.png").Paired {
+	if len(d.selectedCanvasEdges) != 0 || rowForName(d.workspace.Assets, "a.png").Paired {
 		t.Fatal("unlink retained the edge selection or stale Assets pairing")
 	}
 	clickCanvasRelationshipUndo(t, d, dispatcher, tester)
@@ -170,12 +170,12 @@ func selectPaintedRelationship(t *testing.T, d *Desktop, tester *ui.Tester, id i
 				continue
 			}
 			tester.ClickAt(point.X, point.Y)
-			if d.selectedCanvasEdge == id {
+			if d.singleCanvasEdgeIDOnUI() == id {
 				return
 			}
 		}
 	}
-	t.Fatalf("could not select rendered relationship %d, selection=%d, curves=%+v", id, d.selectedCanvasEdge, curves)
+	t.Fatalf("could not select rendered relationship %d, selection=%v, curves=%+v", id, d.selectedCanvasEdges, curves)
 }
 
 func clickCanvasRelationshipUndo(t *testing.T, d *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester) {

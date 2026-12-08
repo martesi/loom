@@ -51,13 +51,16 @@ func canvasDrawnCurves(
 	return curves
 }
 
-func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurve, selectedID int64, theme *ui.Theme) {
-	selected := strconv.FormatInt(selectedID, 10)
+func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurve, selectedIDs []int64, theme *ui.Theme) {
+	selected := make(map[string]bool, len(selectedIDs))
+	for _, id := range selectedIDs {
+		selected[strconv.FormatInt(id, 10)] = true
+	}
 	painter.Clip(host, 0, func() {
 		for _, curve := range curves {
 			points := curve.Points
 			width, color := float32(canvasEdgeStrokeWidth), theme.Border
-			if curve.EdgeID == selected {
+			if selected[curve.EdgeID] {
 				width, color = 3, theme.Accent
 			}
 			var path ui.Path
