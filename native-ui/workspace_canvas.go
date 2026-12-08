@@ -23,7 +23,8 @@ type displayedCanvasBox struct {
 }
 
 func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
-	canvas := data.Canvas
+	source := data.Canvas
+	canvas := source
 	if canvas == nil {
 		canvas = &service.CanvasData{}
 	}
@@ -62,6 +63,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				})
 			}
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
+				if actions.SetCanvasPosters != nil {
+					actions.SetCanvasPosters(source, visibleCanvasPosterKeys(displayed, bounds.W, bounds.H))
+				}
 				curves := drawCanvasEdges(p, bounds, displayed, canvas.Relationships, viewport, theme.Border)
 				if actions.RecordCanvasCurves != nil {
 					actions.RecordCanvasCurves(curves)
@@ -97,6 +101,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						Disabled(!actions.CanvasInteractive).
 						Width(box.bounds.W).Height(box.bounds.H).Padding(12*zoom).
 						Background(theme.Surface).Border(1, theme.Border).Clip().Label(label).Children(func() {
+						if !item.Missing && actions.CanvasPoster != nil {
+							if bitmap := actions.CanvasPoster(posterKey(item)); bitmap != nil {
+								canvasPosterCard(c, box, bitmap, zoom, theme)
+								return
+							}
+						}
 						ui.Column(c).FillWidth().MinWidth(0).Gap(6 * zoom).Children(func() {
 							ui.Text(c, item.FileName).FillWidth().SingleLine().Ellipsis("…").
 								FontSize(max(12*zoom, float32(1))).FontWeight(600).TextColor(theme.Text)
@@ -106,6 +116,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 								FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
 						})
 					})
+					if item.Missing {
+						node.Description("Missing source")
+					}
 					if isSelected {
 						node.Border(1, theme.Accent)
 					}

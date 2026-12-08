@@ -22,54 +22,7 @@ import (
 
 func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	isolateConfigDir(t)
-	repoPath := t.TempDir()
-	name := "first.png"
-	file, err := os.Create(filepath.Join(repoPath, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(png.Encode(file, image.NewRGBA(image.Rect(0, 0, 1600, 800))), file.Close()); err != nil {
-		t.Fatal(err)
-	}
-	folder := filepath.Join(repoPath, "other")
-	if err := os.Mkdir(folder, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writePNG(t, filepath.Join(repoPath, "second.png"), color.RGBA{G: 200, A: 255})
-	writePNG(t, filepath.Join(folder, "outside.png"), color.RGBA{B: 200, A: 255})
-	repo, err := store.Bootstrap(repoPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	images, err := repo.ListImages()
-	if err != nil || len(images) != 3 {
-		t.Fatalf("three registered fixture images required: %v %v", images, err)
-	}
-	var first, second, outside store.Image
-	for _, asset := range images {
-		switch filepath.Base(asset.FilePath) {
-		case name:
-			first = asset
-		case "second.png":
-			second = asset
-		case "outside.png":
-			outside = asset
-		}
-	}
-	if err := repo.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if first.ID == 0 || second.ID == 0 || outside.ID == 0 {
-		t.Fatal("missing fixture assets")
-	}
-	if err := (&service.ImageService{}).LinkSource(repoPath, first.ID, outside.ID); err != nil {
-		t.Fatal(err)
-	}
-	seedPreviewCache(t, repoPath, first, previewTier)
-	seedPreviewCache(t, repoPath, second, previewTier)
+	repoPath, first, second, outside := seedLightboxFixture(t)
 	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +113,215 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	if desktop.lightbox != nil || desktop.selectedID != first.ID {
 		t.Fatal("Escape did not close the lightbox with the underlying selection intact")
 	}
+}
+
+func seedLightboxFixture(t *testing.T) (string, store.Image, store.Image, store.Image) {
+	t.Helper()
+	repoPath := t.TempDir()
+	name := "first.png"
+	file, err := os.Create(filepath.Join(repoPath, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(png.Encode(file, image.NewRGBA(image.Rect(0, 0, 1600, 800))), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(repoPath, "other")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePNG(t, filepath.Join(repoPath, "second.png"), color.RGBA{G: 200, A: 255})
+	writePNG(t, filepath.Join(folder, "outside.png"), color.RGBA{B: 200, A: 255})
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoPath = repo.Path
+	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	images, err := repo.ListImages()
+	if err != nil || len(images) != 3 {
+		t.Fatalf("three registered fixture images required: %v %v", images, err)
+	}
+	var first, second, outside store.Image
+	for _, asset := range images {
+		switch filepath.Base(asset.FilePath) {
+		case name:
+			first = asset
+		case "second.png":
+			second = asset
+		case "outside.png":
+			outside = asset
+		}
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == 0 || second.ID == 0 || outside.ID == 0 {
+		t.Fatal("missing fixture assets")
+	}
+	if err := (&service.ImageService{}).LinkSource(repoPath, first.ID, outside.ID); err != nil {
+		t.Fatal(err)
+	}
+	seedPreviewCache(t, repoPath, first, previewTier)
+	seedPreviewCache(t, repoPath, second, previewTier)
+	return repoPath, first, second, outside
+}
+
+func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
+	isolateConfigDir(t)
+	repoPath, first, second, outside := seedLightboxFixture(t)
+	if err := (&service.SettingsService{}).Set(repoPath, canvasModeSetting, "edit"); err != nil {
+		t.Fatal(err)
+	}
+	updates := make([]service.GeometryUpdate, 0, 3)
+	for i, asset := range []store.Image{first, second, outside} {
+		x, y, width, height := 40+float64(i)*205, 50.0, 160.0, 100.0
+		updates = append(updates, service.GeometryUpdate{ImageID: asset.ID, X: &x, Y: &y, W: &width, H: &height})
+	}
+	if err := (&service.ImageService{}).SetGeometry(repoPath, updates); err != nil {
+		t.Fatal(err)
+	}
+	const width, height = 1200, 800
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, repoPath, width, height)
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		tester.Frame()
+	}
+	button := func(label string) ui.AccessInfo {
+		t.Helper()
+		b, ok := tester.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing button %q: %q", label, tester.Texts())
+		}
+		return b
+	}
+	hasInfo := func(want bool) {
+		t.Helper()
+		if _, got := tester.AccessByRole(ui.RoleRegion, "Image information"); got != want {
+			t.Fatalf("image information visible = %t, want %t", got, want)
+		}
+	}
+	assertImage := func(asset store.Image) {
+		t.Helper()
+		if desktop.lightbox == nil || desktop.lightbox.position.id != asset.ID ||
+			!slices.Contains(tester.Texts(), filepath.Base(asset.FilePath)) {
+			t.Fatalf("preview did not show %q: %q", asset.FilePath, tester.Texts())
+		}
+	}
+	for _, asset := range []store.Image{first, second, outside} {
+		button(canvasAssetLabel(asset.ID, filepath.Base(asset.FilePath)))
+	}
+	label := canvasAssetLabel(outside.ID, filepath.Base(outside.FilePath))
+	click(label)
+	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); found || desktop.selectedID != outside.ID {
+		t.Fatal("single Canvas click did not select without preview")
+	}
+	click(label)
+	assertImage(outside)
+	dialog, found := tester.AccessByRole(ui.RoleDialog, "Image preview")
+	if !found {
+		t.Fatal("double-click did not open the accessible preview dialog")
+	}
+	close := button("Close preview").Bounds
+	info := button("Image info").Bounds
+	if middle := float32(width / 2); close.X+close.W >= middle || info.X <= middle || close.Y != info.Y {
+		t.Fatalf("top controls do not span the window: dialog=%+v close=%+v info=%+v", dialog.Bounds, close, info)
+	}
+	hasInfo(false)
+	click("Image info")
+	hasInfo(true)
+	if !slices.Contains(tester.Texts(), "Derived from") || !button("Preview back").Disabled || !button("Preview forward").Disabled {
+		t.Fatal("initial image info/history state is incorrect")
+	}
+	click(filepath.Base(first.FilePath))
+	assertImage(first)
+	if button("Preview back").Disabled || !button("Preview forward").Disabled {
+		t.Fatal("related jump did not enable only Back")
+	}
+	click("Preview back")
+	assertImage(outside)
+	if !button("Preview back").Disabled || button("Preview forward").Disabled {
+		t.Fatal("Back did not enable only Forward")
+	}
+	click("Preview forward")
+	assertImage(first)
+	for _, step := range []struct {
+		button string
+		asset  store.Image
+	}{
+		{"Previous image", outside},
+		{"Next image", first},
+		{"Next image", outside},
+		{"Previous image", first},
+	} {
+		click(step.button)
+		assertImage(step.asset)
+	}
+	if !slices.Contains(tester.Texts(), "1 / 2") && !slices.Contains(tester.Texts(), "2 / 2") {
+		t.Fatal("unrelated Canvas image entered the two-item carousel")
+	}
+	tester.Key(0, ui.KeyI)
+	tester.Frame()
+	hasInfo(false)
+	tester.Key(0, ui.KeyI)
+	tester.Frame()
+	hasInfo(true)
+
+	if runtime.GOOS == "linux" {
+		waitLightboxBitmap(t, desktop.lightbox, dispatcher, tester)
+		stage, ok := tester.AccessByRole(ui.RoleRegion, "Preview image")
+		if !ok {
+			t.Fatal("preview stage missing")
+		}
+		before := previewFixtureColorPixels(tester.Image(), stage.Bounds)
+		tester.Wheel(stage.Bounds.X+stage.Bounds.W/2, stage.Bounds.Y+stage.Bounds.H/2, 0, -600)
+		tester.Frame()
+		after := previewFixtureColorPixels(tester.Image(), stage.Bounds)
+		if before == 0 || after <= before || !slices.Contains(tester.Texts(), "200%") {
+			t.Fatalf("wheel did not enlarge the painted fixture: fixture pixels %d → %d; %q", before, after, tester.Texts())
+		}
+	} else {
+		const fallback = "Cached previews are unavailable on this platform."
+		deadline := time.After(4 * time.Second)
+		for !slices.Contains(tester.Texts(), fallback) {
+			select {
+			case update := <-dispatcher.updates:
+				update()
+				tester.Frame()
+			case <-deadline:
+				t.Fatalf("missing unsupported preview status: %q", tester.Texts())
+			}
+		}
+		if !button("Zoom in image").Disabled || !button("Zoom out image").Disabled {
+			t.Fatal("zoom is available without preview pixels")
+		}
+	}
+	click("Close preview")
+	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); found || desktop.selectedID != outside.ID {
+		t.Fatal("Close did not restore the Canvas selection")
+	}
+	for _, asset := range []store.Image{first, second, outside} {
+		button(canvasAssetLabel(asset.ID, filepath.Base(asset.FilePath)))
+	}
+}
+
+func previewFixtureColorPixels(frame *image.RGBA, stage ui.Rect) int {
+	bounds := image.Rect(int(stage.X), int(stage.Y), int(stage.X+stage.W), int(stage.Y+stage.H)).Intersect(frame.Bounds())
+	count := 0
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			pixel := frame.RGBAAt(x, y)
+			if pixel.B < 45 && ((pixel.R > 180 && pixel.G < 45) || (pixel.G > 180 && pixel.R < 45)) {
+				count++
+			}
+		}
+	}
+	return count
 }
 
 func waitLightboxBitmap(t *testing.T, s *lightboxState, dispatcher *queuedDispatcher, tester *ui.Tester) {

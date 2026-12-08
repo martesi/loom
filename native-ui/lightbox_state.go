@@ -73,6 +73,7 @@ func (d *Desktop) openLightboxOnUI(id int64) bool {
 	}
 	d.canvasPointer = canvasPointerGesture{}
 	d.lightbox = s
+	d.setCanvasPostersOnUI(nil, nil)
 	d.deferUIEffect(d.lightboxPreview.setRepository(d.workspace.Repository.Path))
 	d.showLightboxPositionOnUI(lightboxPosition{deck, id})
 	return true

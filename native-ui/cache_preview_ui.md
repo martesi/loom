@@ -10,10 +10,17 @@ observe some source changes. The service does not upload source files.
 
 The inspector and selected Assets card share the same cached bitmap. Other
 cards show the media type and availability without requesting a preview.
-The UI requests one selected image at a time. It admits one active lookup and
-keeps at most one completed lookup waiting for UI dispatch. The service limits
+The selected asset and Canvas posters share one preview session and worker.
+Canvas requests up to 12 intersecting placed cards, reads only cached 320px
+posters, and shrinks accepted pixels off the UI thread to at most 160px on the
+long side. Missing, offscreen, and unsupported-platform cards keep their text.
+A changed Canvas snapshot, another page, or Lightbox opening cancels Canvas
+demand; stale results cannot publish.
+
+The worker admits one active lookup and keeps at most one completed lookup
+waiting for UI dispatch. The service limits
 encoded cache reads to its existing cap and decoded RGBA pixels to its existing
-dimension and byte limits. The UI retains one fixed 384×384 RGBA bitmap buffer
+dimension and byte limits. The selected preview retains one fixed 384×384 RGBA bitmap buffer
 (589,824 bytes) for the window and copies each accepted image into that buffer
 on the UI thread. Results are fit inside the buffer without changing bitmap
 dimensions. Session close cancels work and drains it after the UI loop; a

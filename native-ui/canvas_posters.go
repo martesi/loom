@@ -1,0 +1,301 @@
+package nativeui
+
+import (
+	"context"
+	"image"
+	"image/draw"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+	xdraw "golang.org/x/image/draw"
+
+	"loom/internal/service"
+	"loom/internal/store"
+)
+
+const (
+	canvasPosterTier    = 320
+	canvasPosterLimit   = 12
+	canvasPosterMaxSide = 160
+)
+
+type canvasPosterKey struct {
+	id      int64
+	isVideo bool
+}
+
+func posterKey(item service.ImageInfo) canvasPosterKey {
+	return canvasPosterKey{item.ID, store.IsVideoFile(item.FilePath)}
+}
+
+func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32) []canvasPosterKey {
+	if width <= 0 || height <= 0 || !finiteCanvasBound(width) || !finiteCanvasBound(height) {
+		return nil
+	}
+	var keys []canvasPosterKey
+	for _, box := range boxes {
+		b := box.bounds
+		if !box.item.Placed || box.item.Missing || box.item.Trashed || box.item.ID <= 0 ||
+			!finiteCanvasBound(b.X) || !finiteCanvasBound(b.Y) || !finiteCanvasBound(b.W) || !finiteCanvasBound(b.H) ||
+			b.W <= 0 || b.H <= 0 || b.X >= width || b.Y >= height || b.X+b.W <= 0 || b.Y+b.H <= 0 {
+			continue
+		}
+		key := posterKey(box.item)
+		if !slices.Contains(keys, key) {
+			keys = append(keys, key)
+			if len(keys) == canvasPosterLimit {
+				break
+			}
+		}
+	}
+	return keys
+}
+
+type canvasPosterBatch struct {
+	canvas *service.CanvasData
+	epoch  uint64
+	keys   []canvasPosterKey
+	done   map[canvasPosterKey]bool
+	active canvasPosterKey
+	cancel context.CancelFunc
+}
+
+type canvasPosterWork struct {
+	key        canvasPosterKey
+	repository string
+	repoGen    uint64
+	epoch      uint64
+}
+
+func (p *desktopPreview) setCanvasPosterDemand(canvas *service.CanvasData, keys []canvasPosterKey) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	batch := &p.canvasPosters
+	if canvas == nil {
+		keys = nil
+	} else {
+		keys = keys[:min(canvasPosterLimit, len(keys))]
+	}
+	if p.closed || (batch.canvas == canvas && slices.Equal(batch.keys, keys)) {
+		return nil
+	}
+	var cancel context.CancelFunc
+	if batch.canvas != canvas {
+		cancel = batch.cancel
+		*batch = canvasPosterBatch{canvas: canvas, epoch: batch.epoch + 1}
+	} else {
+		if !slices.Contains(keys, batch.active) {
+			cancel = batch.cancel
+		}
+		for key := range batch.done {
+			if !slices.Contains(keys, key) {
+				delete(batch.done, key)
+			}
+		}
+	}
+	batch.keys = slices.Clone(keys)
+	return func() {
+		if cancel != nil {
+			cancel()
+		}
+		p.signal()
+	}
+}
+
+// clearCanvasPostersLocked invalidates even an in-flight result from the same
+// path after a repository lifetime change. The worker owns and drains lookup.
+func (p *desktopPreview) clearCanvasPostersLocked() context.CancelFunc {
+	cancel := p.canvasPosters.cancel
+	p.canvasPosters = canvasPosterBatch{epoch: p.canvasPosters.epoch + 1}
+	return cancel
+}
+
+func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSession, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	batch := &p.canvasPosters
+	if p.closed || p.repository == "" || batch.canvas == nil ||
+		(p.visible && p.selectedID > 0 && p.requestID != p.completedID) {
+		return canvasPosterWork{}, nil, false
+	}
+	for _, key := range batch.keys {
+		if !batch.done[key] {
+			return canvasPosterWork{key, p.repository, p.repoGen, batch.epoch}, p.session, true
+		}
+	}
+	return canvasPosterWork{}, nil, false
+}
+
+func (p *desktopPreview) matchesCanvasPosterLocked(work canvasPosterWork) bool {
+	batch := &p.canvasPosters
+	return !p.closed && work.repository == p.repository && work.repoGen == p.repoGen &&
+		work.epoch == batch.epoch && slices.Contains(batch.keys, work.key)
+}
+
+func (p *desktopPreview) finishCanvasPosterLocked(work canvasPosterWork) {
+	if p.matchesCanvasPosterLocked(work) {
+		if p.canvasPosters.done == nil {
+			p.canvasPosters.done = make(map[canvasPosterKey]bool, canvasPosterLimit)
+		}
+		p.canvasPosters.done[work.key] = true
+	}
+}
+
+// runCanvasPoster runs on the existing inspector worker, never on the UI
+// thread. A selected preview therefore keeps first claim on this session.
+func (p *desktopPreview) runCanvasPoster() bool {
+	work, session, found := p.nextCanvasPoster()
+	if !found {
+		return false
+	}
+	if _, supported := p.platformState(); !supported {
+		p.mu.Lock()
+		p.finishCanvasPosterLocked(work)
+		p.mu.Unlock()
+		return true
+	}
+	if session == nil {
+		opened, err := p.openSession(work.repository)
+		p.mu.Lock()
+		keep := err == nil && p.matchesCanvasPosterLocked(work) && p.session == nil
+		if keep {
+			p.session = opened
+		}
+		if err != nil {
+			p.finishCanvasPosterLocked(work)
+		}
+		p.mu.Unlock()
+		switch {
+		case err != nil:
+			p.recordDiagnostic(previewDiagnosticOpen, err, false)
+		case !keep:
+			if err := p.closeSession(opened); err != nil {
+				p.recordDiagnostic(previewDiagnosticSessionClose, err, true)
+			}
+		}
+		return true
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p.mu.Lock()
+	if !p.matchesCanvasPosterLocked(work) || p.session != session ||
+		(p.visible && p.selectedID > 0 && p.requestID != p.completedID) {
+		p.mu.Unlock()
+		return true
+	}
+	p.canvasPosters.active, p.canvasPosters.cancel = work.key, cancel
+	p.mu.Unlock()
+	req := service.PreviewRequest{ImageID: work.key.id, Tier: canvasPosterTier, IsVideo: work.key.isVideo, RequestID: work.epoch, Version: work.repoGen}
+	var result service.PreviewResult
+	var err error
+	if p.canvasPosterLookup != nil {
+		result, err = p.canvasPosterLookup(ctx, session, req)
+	} else {
+		result, err = session.Lookup(ctx, req)
+	}
+	var pixels *image.RGBA
+	if err == nil && ctx.Err() == nil && result.Outcome == service.PreviewReady && result.Image != nil &&
+		result.ImageID == req.ImageID && result.Tier == req.Tier && result.IsVideo == req.IsVideo &&
+		result.RequestID == req.RequestID && result.Version == req.Version {
+		pixels = scaleCanvasPoster(result.Image)
+	}
+	result.Image = nil
+	if result.CleanupFailed {
+		p.recordDiagnostic(previewDiagnosticLookup, err, true)
+	}
+	p.mu.Lock()
+	current := ctx.Err() == nil && p.matchesCanvasPosterLocked(work)
+	if p.canvasPosters.epoch == work.epoch {
+		p.canvasPosters.active, p.canvasPosters.cancel = canvasPosterKey{}, nil
+	}
+	if current {
+		p.finishCanvasPosterLocked(work)
+	}
+	p.mu.Unlock()
+	if current && pixels != nil {
+		p.dispatchPreviewOnUI(func() {
+			p.desktop.commitCanvasPosterOnUI(p, work, pixels)
+		})
+	}
+	return true
+}
+
+func scaleCanvasPoster(src image.Image) *image.RGBA {
+	b := src.Bounds()
+	if b.Empty() {
+		return nil
+	}
+	side := max(b.Dx(), b.Dy())
+	w, h := b.Dx(), b.Dy()
+	if side > canvasPosterMaxSide {
+		w = max(1, w*canvasPosterMaxSide/side)
+		h = max(1, h*canvasPosterMaxSide/side)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.BiLinear.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
+	return dst
+}
+
+// Draw runs after View, when the host's current layout is known.
+func (d *Desktop) setDrawnCanvasPosters(canvas *service.CanvasData, keys []canvasPosterKey) {
+	d.runOnUI(func() {
+		if d.workspace != nil && d.workspace.Canvas == canvas {
+			d.setCanvasPostersOnUI(canvas, keys)
+		}
+	})
+}
+
+func (d *Desktop) setCanvasPostersOnUI(canvas *service.CanvasData, keys []canvasPosterKey) {
+	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage || d.lightbox != nil {
+		canvas, keys = nil, nil
+	}
+	if d.canvasPosterSource != canvas {
+		d.canvasPosterSource, d.canvasPosterBitmaps = canvas, nil
+	}
+	for key := range d.canvasPosterBitmaps {
+		if !slices.Contains(keys, key) {
+			delete(d.canvasPosterBitmaps, key)
+		}
+	}
+	if d.preview != nil {
+		d.deferUIEffect(d.preview.setCanvasPosterDemand(canvas, keys))
+	}
+}
+
+func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
+	if d.workspace == nil || d.workspace.Canvas != d.canvasPosterSource {
+		return nil
+	}
+	return d.canvasPosterBitmaps[key]
+}
+
+func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels *image.RGBA) {
+	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage || d.lightbox != nil ||
+		d.workspace.Repository.Path != work.repository || d.workspace.Canvas != d.canvasPosterSource {
+		return
+	}
+	p.mu.Lock()
+	current := p.matchesCanvasPosterLocked(work) && p.canvasPosters.canvas == d.canvasPosterSource
+	p.mu.Unlock()
+	if !current {
+		return
+	}
+	if d.canvasPosterBitmaps == nil {
+		d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
+	}
+	d.canvasPosterBitmaps[work.key] = ui.NewBitmap(pixels)
+	if d.dispatcher != nil {
+		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}
+
+func canvasPosterCard(c *ui.Context, box displayedCanvasBox, bitmap *ui.Bitmap, zoom float32, theme *ui.Theme) {
+	ui.Image(c, bitmap).Absolute().Left(1).Top(1).
+		Width(max(1, box.bounds.W-2)).Height(max(1, box.bounds.H-2)).Fit(ui.Cover)
+	ui.Row(c).Absolute().Left(1).Right(1).Bottom(1).Padding(4 * zoom).
+		Background(theme.Surface).Children(func() {
+		ui.Text(c, box.item.FileName).FillWidth().SingleLine().Ellipsis("…").
+			FontSize(max(11*zoom, float32(1))).TextColor(theme.Text)
+	})
+}

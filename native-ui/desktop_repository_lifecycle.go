@@ -82,6 +82,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	d.resetCommandPalette()
 	ctx, generation := d.beginOperation()
 	d.loading = true
+	d.setCanvasPostersOnUI(nil, nil)
 	d.errorText = ""
 	if d.dispatcher == nil {
 		workDone := d.trackNoOwnerWork()
@@ -174,6 +175,7 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 	d.filterNotice = ""
 	d.resetCommandPalette()
 	d.loading = true
+	d.setCanvasPostersOnUI(nil, nil)
 	d.errorText = ""
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)

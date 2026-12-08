@@ -137,6 +137,8 @@ type Desktop struct {
 	previewBitmap                *ui.Bitmap
 	previewPixels                *image.RGBA
 	previewStatus                previewViewState
+	canvasPosterSource           *service.CanvasData
+	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
 	stateMu                      sync.Mutex
 	uiMu                         sync.Mutex
 	uiEffects                    []func()
@@ -227,6 +229,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		})
 	})
 	errorText := d.displayErrorText()
+	if d.page != canvasPage || d.loading || d.workspace == nil || d.lightbox != nil {
+		d.setCanvasPostersOnUI(nil, nil)
+	}
 	if d.workspace == nil {
 		d.inspector = nil
 		d.canvasPointer = canvasPointerGesture{}
@@ -307,6 +312,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectAsset:            selectAsset,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
 			OpenInspector:          d.inspectorActionOnUI(),
+			SetCanvasPosters:       d.setDrawnCanvasPosters,
+			CanvasPoster:           d.canvasPosterOnUI,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
 			CanvasGesture:          d.canvasPointer,
@@ -381,6 +388,9 @@ func (d *Desktop) changePageOnUI(page workspacePage) {
 		d.bumpPaletteContextOnUI()
 	}
 	d.page = page
+	if page != canvasPage {
+		d.setCanvasPostersOnUI(nil, nil)
+	}
 	if page == assetsPage && d.selectedID > 0 {
 		if !d.selectedAssetMatchesFilters() {
 			d.selectAssetOnUI(0)
