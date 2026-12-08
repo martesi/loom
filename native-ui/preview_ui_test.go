@@ -52,7 +52,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 			t.Fatalf("miss message missing: %q", tester.Texts())
 		}
 	}
-	if kind, supported := previewPlatformState("windows"); supported || kind != previewViewUnsupported {
+	if kind, supported := previewPlatformState("darwin"); supported || kind != previewViewUnsupported {
 		t.Fatalf("unsupported platform state = %d, %t", kind, supported)
 	}
 	identity, _, _, _ := desktop.preview.current()
@@ -68,7 +68,7 @@ func TestDesktopPreviewUnsupportedDoesNotOpenSession(t *testing.T) {
 	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, []service.LibraryRow{{
 		ID: asset.ID, FileName: filepath.Base(asset.FilePath), FilePath: asset.FilePath,
 	}})
-	desktop.preview.platformState = func() (previewViewKind, bool) { return previewPlatformState("windows") }
+	desktop.preview.platformState = func() (previewViewKind, bool) { return previewPlatformState("darwin") }
 	var opened atomic.Int32
 	desktop.preview.openSession = func(string) (desktopPreviewSession, error) {
 		opened.Add(1)

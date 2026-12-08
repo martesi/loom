@@ -3,7 +3,6 @@ package nativeui
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -31,7 +30,7 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 		t.Fatalf("preseeded cache missing: %v", err)
 	}
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	if runtime.GOOS != "linux" {
+	if !cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
 		if !tester.HasText("Cached previews are unavailable on this platform.") {
 			t.Fatal("unsupported preview message missing")
@@ -79,7 +78,7 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 		t.Fatalf("preseeded video WebP missing: %v", err)
 	}
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	if runtime.GOOS != "linux" {
+	if !cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
 		if !tester.HasText("Cached previews are unavailable on this platform.") {
 			t.Fatal("unsupported preview message missing")
@@ -120,7 +119,7 @@ func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
 	tester.Frame()
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	want, message := previewViewMiss, "No cached preview is available. This view does not generate previews."
-	if runtime.GOOS != "linux" {
+	if !cachedPreviewFixtureSupported() {
 		want, message = previewViewUnsupported, "Cached previews are unavailable on this platform."
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, want)

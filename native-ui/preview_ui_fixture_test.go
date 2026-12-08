@@ -11,6 +11,7 @@ import (
 	"image/draw"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	xdraw "golang.org/x/image/draw"
@@ -19,6 +20,11 @@ import (
 )
 
 const uiPreviewFixture = "UklGRnYAAABXRUJQVlA4WAoAAAAQAAAADwAABwAAQUxQSBIAAAABDzD/ERFCLJjMX7ozhYj+Rw5WUDggPgAAALABAJ0BKhAACAABIDQnsAJ0R/+CQAAA/vVq//8Fh//rT/+sB7/057AsP/+OewLDNP+nwt7g6B//T4W9vgAA"
+
+// Keep the fixture expectation independent of the production platform gate.
+func cachedPreviewFixtureSupported() bool {
+	return runtime.GOOS == "linux" || runtime.GOOS == "windows"
+}
 
 func seedCachedPreviewRepository(t *testing.T, name string) (string, store.Image, string) {
 	t.Helper()
@@ -36,6 +42,7 @@ func seedCachedPreviewRepositoryAt(t *testing.T, repoPath string) (string, store
 	if err != nil {
 		t.Fatal(err)
 	}
+	repoPath = repo.Path
 	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
 		_ = repo.Close()
 		t.Fatal(err)
@@ -67,6 +74,7 @@ func seedCachedVideoRepository(t *testing.T, name string) (string, store.Image, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	repoPath = repo.Path
 	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
 		_ = repo.Close()
 		t.Fatal(err)

@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -59,7 +58,7 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		t.Fatal("Lightbox permitted an underlying selection or global palette shortcut")
 	}
 
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		waitLightboxBitmap(t, s, dispatcher, tester)
 		click("Zoom in image")
 		if s.camera.zoom <= 1 {
@@ -272,7 +271,7 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 	tester.Frame()
 	hasInfo(true)
 
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		waitLightboxBitmap(t, desktop.lightbox, dispatcher, tester)
 		stage, ok := tester.AccessByRole(ui.RoleRegion, "Preview image")
 		if !ok {

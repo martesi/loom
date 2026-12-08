@@ -3,7 +3,6 @@ package nativeui
 import (
 	"image"
 	"math"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -39,7 +38,7 @@ func TestAssetsCardsShowSelectionAndBoundCachedPreview(t *testing.T) {
 
 	clickAssetListItem(t, tester, desktop, available.ID, "active-plain.png")
 	want := previewViewUnsupported
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		want = previewViewReady
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, want)

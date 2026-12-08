@@ -6,7 +6,6 @@ import (
 	"image/draw"
 	"math"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -76,7 +75,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	tieA := images["tie-a.png"]
 	clickAssetListItem(t, tester, desktop, tieA.ID, filepath.Base(tieA.FilePath))
 	previewKind := previewViewReady
-	if runtime.GOOS != "linux" {
+	if !cachedPreviewFixtureSupported() {
 		previewKind = previewViewUnsupported
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewKind)
@@ -84,7 +83,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 		t.Fatalf("seeded preview was not active before popup test: selected=%d want=%d status=%+v bitmap=%t pixels=%t",
 			desktop.selectedID, tieA.ID, desktop.previewStatus, desktop.previewBitmap != nil, desktop.previewPixels != nil)
 	}
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
 			t.Fatal("seeded cached preview did not produce the expected visible bitmap")
 		}
@@ -153,7 +152,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 			previewRequestID(desktop.preview), desktop.previewStatus, desktop.previewBitmap == previewBitmapBefore,
 			previewPixelsSame, bytes.Equal(previewRegionAfter, previewRegionBefore))
 	}
-	if runtime.GOOS == "linux" && !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
+	if cachedPreviewFixtureSupported() && !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
 		t.Fatal("outside popup dismissal changed the visible cached-preview colors")
 	}
 }
@@ -163,7 +162,7 @@ func snapshotTagFilterPreviewRegion(t *testing.T, tester *ui.Tester, bitmap *ima
 	t.Helper()
 	screenshot := tester.Image()
 	var region image.Rectangle
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		geometry, ok := locatePreviewScreenshotGeometry(screenshot, bitmap)
 		if !ok {
 			t.Fatal("could not locate the rendered preview fixture for the popup-preservation snapshot")

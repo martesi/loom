@@ -5,7 +5,6 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -177,7 +176,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	assertAssetNamesInOrder(t, tester, "oldest.png", tieFirst, tieSecond, "newest.png", "undated.png")
 	selected := images["tie-a.png"]
 	clickAssetListItem(t, tester, desktop, selected.ID, "tie-a.png")
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	}
 	selectedID := desktop.selectedID

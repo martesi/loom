@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"sort"
 	"sync"
 	"testing"
@@ -175,7 +174,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["outside.png"], "outside.png")); found {
 		t.Fatal("offscreen card was rendered")
 	}
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 2)
 		hitRect = canvasPointerCard(t, tester, fixture, "hit.png", false)
 		if !canvasPosterHasFixturePixels(tester.Image(), hitRect) {
@@ -195,7 +194,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	got := append([]int64(nil), attempted...)
 	mu.Unlock()
 	var want []int64
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		want = []int64{fixture.ids["hit.png"], fixture.ids["miss.png"]}
 		sort.Slice(want, func(i, j int) bool { return want[i] < want[j] })
 	}
@@ -204,7 +203,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	}
 
 	tester.SetSize(1720, height)
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 3)
 		card := canvasPointerCard(t, tester, fixture, "under-rail.png", false)
 		if !canvasPosterHasFixturePixels(tester.Image(), card) {
