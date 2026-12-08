@@ -91,6 +91,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					if item.ID == selectedID {
 						node.Border(1, theme.Accent)
 					}
+					if node.DoubleClicked() && actions.CanvasInteractive && actions.OpenLightbox != nil {
+						actions.OpenLightbox(item.ID)
+					}
 					if node.Clicked() && actions.CanvasInteractive && actions.SelectAsset != nil {
 						actions.SelectAsset(item.ID)
 					}

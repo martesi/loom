@@ -205,6 +205,7 @@ type workspaceActions struct {
 	CommandPaletteFocus    *ui.Handle
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
+	OpenLightbox           func(int64)
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)
 	PairingFilter          assetPairingFilter
@@ -371,6 +372,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						selected = &assets[i]
 					}
 					row := assetImageCard(c, asset, asset.ID == selectedID, preview, theme)
+					if row.DoubleClicked() && actions.OpenLightbox != nil {
+						actions.OpenLightbox(asset.ID)
+					}
 					if row.Clicked() && actions.SelectAsset != nil {
 						actions.SelectAsset(asset.ID)
 					}
@@ -389,6 +393,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				if selected == nil {
 					ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
 					return
+				}
+				if actions.OpenLightbox != nil && ui.Button(c, "Open image preview").Clicked() {
+					actions.OpenLightbox(selected.ID)
 				}
 				ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
 					if preview.Bitmap != nil {

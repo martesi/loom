@@ -245,6 +245,10 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		previous := d.arrangeCommandID
 		d.arrangeCanvasOnUI(c)
 		d.trackPaletteArrangeCommandOnUI(previous, id)
+	case "preview-selection":
+		if d.openLightboxOnUI(d.selectedID) {
+			d.recordPaletteRecentOnUI(id)
+		}
 	case "clear-selection":
 		d.selectCanvasAssetOnUI(0)
 		d.canvasHost.Focus(c)

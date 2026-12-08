@@ -126,6 +126,8 @@ type Desktop struct {
 	shutdownReady                chan struct{}
 	noOwnerWork                  sync.WaitGroup
 	noOwnerWorkDone              <-chan struct{}
+	lightbox                     *lightboxState
+	lightboxPreview              *desktopPreview
 	preview                      *desktopPreview
 	previewBitmap                *ui.Bitmap
 	previewPixels                *image.RGBA
@@ -282,6 +284,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			CommandPaletteFocus:    &d.commandButtonFocus,
 			SetPage:                d.changePageOnUI,
 			SelectAsset:            selectAsset,
+			OpenLightbox:           d.lightboxOpenActionOnUI(),
 			AssetStatus:            d.assetStatus,
 			SetAssetStatus:         setAssetStatus,
 			PairingFilter:          d.pairingFilter,
@@ -324,6 +327,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.renderCommandPalette(c)
 	d.renderPromptLibrary(c)
 	d.renderSettingsModal(c)
+	d.renderLightbox(c)
 }
 
 func (d *Desktop) switchRecentRepository(path string) {

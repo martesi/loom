@@ -56,6 +56,7 @@ type desktopPreviewSession interface {
 
 type desktopPreview struct {
 	desktop *Desktop
+	present func(previewIdentity, service.PreviewResult, error, previewViewKind)
 
 	mu                 sync.Mutex
 	repository         string
@@ -84,8 +85,13 @@ type desktopPreview struct {
 }
 
 func newDesktopPreview(desktop *Desktop) *desktopPreview {
+	return newDesktopPreviewWithPresentation(desktop, desktop.applyPreviewOnUI)
+}
+
+func newDesktopPreviewWithPresentation(desktop *Desktop, present func(previewIdentity, service.PreviewResult, error, previewViewKind)) *desktopPreview {
 	p := &desktopPreview{
 		desktop:       desktop,
+		present:       present,
 		wake:          make(chan struct{}, 1),
 		stop:          make(chan struct{}),
 		done:          make(chan struct{}),
@@ -359,7 +365,7 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 		if result.ImageID != 0 && (result.ImageID != identity.imageID || result.Tier != identity.tier || result.IsVideo != identity.isVideo || result.RequestID != identity.requestID || result.Version != identity.version) {
 			return
 		}
-		p.desktop.applyPreviewOnUI(identity, result, err, state)
+		p.present(identity, result, err, state)
 	}
 	p.desktop.stateMu.Lock()
 	closed, dispatcher := p.desktop.closed, p.desktop.dispatcher
