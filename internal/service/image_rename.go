@@ -13,13 +13,15 @@ import (
 )
 
 var (
-	ErrInvalidImageName = errors.New("enter one valid media file name")
-	ErrStaleImagePath   = errors.New("the selected file changed or is unavailable")
+	ErrInvalidImageName       = errors.New("enter one valid media file name")
+	ErrStaleImagePath         = errors.New("the selected file changed or is unavailable")
+	ErrImageRenameUnconfirmed = errors.New("rename could not be confirmed")
 )
 
 // RenameImageFile keeps the selected media in its current folder, using the
 // normal move history and collision policy. It verifies the Inspector source
-// under the same repository lock as the move.
+// under the same repository lock as the move. An unconfirmed result can
+// include a verified current path for reconciliation, not a successful rename.
 func RenameImageFile(repoPath string, imageID int64, expectedPath, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if !filepath.IsLocal(name) || name == "." || name == ".." ||
@@ -43,12 +45,25 @@ func RenameImageFile(repoPath string, imageID int64, expectedPath, name string) 
 	if image.FilePath != expectedPath || image.Trashed || image.ImportUndone {
 		return "", ErrStaleImagePath
 	}
-	source, err := os.Stat(expectedPath)
-	if errors.Is(err, os.ErrNotExist) || err == nil && !source.Mode().IsRegular() {
+	source, err := os.Lstat(expectedPath)
+	if errors.Is(err, os.ErrNotExist) {
 		return "", ErrStaleImagePath
 	}
 	if err != nil {
 		return "", err
+	}
+	sourceIdentity := store.FileIdentityAt(expectedPath, source)
+	if source.Mode()&os.ModeSymlink != 0 {
+		source, err = os.Stat(expectedPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return "", ErrStaleImagePath
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	if !source.Mode().IsRegular() {
+		return "", ErrStaleImagePath
 	}
 	if name == filepath.Base(expectedPath) {
 		return "", nil
@@ -63,5 +78,20 @@ func RenameImageFile(repoPath string, imageID int64, expectedPath, name string) 
 		return "", ErrStaleImagePath
 	}
 	_, movedPath, err := moveFileAndRecord(repo.Path, repo, imageID, filepath.Join(rel, name))
-	return movedPath, err
+	if err == nil {
+		return movedPath, nil
+	}
+	// The history writer attempts the inverse on failure. Only reconcile
+	// the catalog if the persisted row still names the same file on disk.
+	current, readErr := repo.GetFilePath(imageID)
+	if readErr == nil && (current == expectedPath || filepath.Dir(current) == dir) {
+		observed, statErr := os.Lstat(current)
+		if statErr == nil && sourceIdentity != "" && sourceIdentity == store.FileIdentityAt(current, observed) {
+			if current == expectedPath {
+				return "", err
+			}
+			return current, errors.Join(ErrImageRenameUnconfirmed, err)
+		}
+	}
+	return "", errors.Join(ErrImageRenameUnconfirmed, err)
 }

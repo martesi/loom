@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"bytes"
+	"database/sql"
 	"fmt"
 	"image/color"
 	"os"
@@ -69,6 +70,13 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	untracked := filepath.Join(album, "not-discovered.png")
 	writePNG(t, untracked, color.RGBA{G: 177, A: 255})
 	click(assetListItemLabel(bID, "b.png"))
+	previewRequest := func() (uint64, bool) {
+		desktop.preview.mu.Lock()
+		defer desktop.preview.mu.Unlock()
+		return desktop.preview.requestID, desktop.preview.isVideo
+	}
+	oldRequest, _ := previewRequest()
+	oldThumb := desktop.workspace.relations.active[bID].ThumbURL
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("rename file")
 	tester.Key(0, ui.KeyEnter)
@@ -90,6 +98,38 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 		!bytes.Equal(read("b.png"), bData) {
 		t.Fatalf("invalid name changed the source or lacked feedback: %q", tester.Texts())
 	}
+	fixtureDB, err := sql.Open("sqlite", sqliteFileURI(filepath.Join(fixture.path, ".loom", "db.sqlite"), "rw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fixtureDB.Close()
+	if _, err := fixtureDB.Exec(`CREATE TRIGGER reject_rename_history BEFORE INSERT ON operation_log
+		BEGIN SELECT RAISE(ABORT, 'forced history failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	setName("failed.png")
+	if !tester.HasText("Rename failed. Check the file and try again.") || tester.HasText("Renamed to failed.png.") ||
+		desktop.inspector.records[0].image.FileName != "b.png" || !bytes.Equal(read("b.png"), bData) {
+		t.Fatalf("failed history did not restore the original file: %q", tester.Texts())
+	}
+	if _, err := os.Stat(filepath.Join(album, "failed.png")); !os.IsNotExist(err) {
+		t.Fatalf("failed rename left the new file behind: %v", err)
+	}
+	var persisted string
+	if err := fixtureDB.QueryRow("SELECT file_path FROM images WHERE id = ?", bID).Scan(&persisted); err != nil ||
+		persisted != filepath.Join(album, "b.png") {
+		t.Fatalf("failed rename changed the persisted path: %q, %v", persisted, err)
+	}
+	click("Close Inspector")
+	if desktop.selectedID != bID || desktop.assetFolder != folder || !slices.Equal(folder.deck, []int64{aID, bID}) ||
+		!tester.HasText(filepath.Join(album, "b.png")) || tester.HasText(filepath.Join(album, "failed.png")) {
+		t.Fatalf("failed rename changed the mounted selection: %q", tester.Texts())
+	}
+	if _, err := fixtureDB.Exec("DROP TRIGGER reject_rename_history"); err != nil {
+		t.Fatal(err)
+	}
+	click("Edit metadata")
+	awaitInspectorReady(t, desktop, dispatcher, tester)
 	setName(" a.png ")
 	const renamed = "a (1).png"
 	if !tester.HasText("Renamed to " + renamed + ".") {
@@ -106,8 +146,12 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 		!tester.HasText(renamed) || !tester.HasText(filepath.Join(album, renamed)) {
 		t.Fatalf("rename did not refresh the mounted selection and deck: selected=%d deck=%v texts=%q", desktop.selectedID, folder.deck, tester.Texts())
 	}
-	if len(folder.rows) != 2 || len(desktop.workspace.Assets) != 2 || desktop.workspace.relations.active[bID].FileName != renamed {
+	renamedRow := desktop.workspace.relations.active[bID]
+	if len(folder.rows) != 2 || len(desktop.workspace.Assets) != 2 || renamedRow.FileName != renamed {
 		t.Fatal("rename did not update the existing catalog and relationship rows in place")
+	}
+	if request, video := previewRequest(); request <= oldRequest || video || renamedRow.ThumbURL == oldThumb {
+		t.Fatal("same-extension rename retained the old cached preview identity or URL")
 	}
 	rows, err := (&service.LibraryService{}).ListImages(fixture.path, service.LibraryQuery{Status: "all"})
 	if err != nil || len(rows) != 2 {
@@ -140,5 +184,20 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	image, err := api.GetImage(fixture.path, bID)
 	if err != nil || image.FilePath != filepath.Join(album, renamed) || image.ID != bID {
 		t.Fatalf("SQLite did not retain renamed asset identity: %+v err=%v", image, err)
+	}
+
+	oldRequest, _ = previewRequest()
+	click("Edit metadata")
+	awaitInspectorReady(t, desktop, dispatcher, tester)
+	// A filename change does not transcode the bytes. The preview still needs
+	// the new media-kind identity, rather than remaining on its image tier.
+	setName("labelled-video.mp4")
+	if request, video := previewRequest(); request <= oldRequest || !video || !desktop.selectedAssetIsVideo() {
+		t.Fatalf("media kind change retained the old preview request: request=%d video=%v", request, video)
+	}
+	renamedImage := desktop.inspector.records[0].image
+	if renamedImage.ID != bID || renamedImage.ThumbURL == image.ThumbURL ||
+		image.PreviewURL == "" || renamedImage.PreviewURL != "" {
+		t.Fatalf("media kind change retained stale rendition URLs: %+v", renamedImage)
 	}
 }

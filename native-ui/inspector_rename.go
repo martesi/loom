@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"log"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -50,29 +49,41 @@ func (d *Desktop) submitInspectorRenameOnUI(s *inspectorState, image service.Ima
 	go func() {
 		defer done()
 		path, err := service.RenameImageFile(scope.path, image.ID, image.FilePath, name)
+		var updated *service.ImageInfo
+		if path != "" {
+			var readErr error
+			updated, readErr = (&service.ImageService{}).GetImage(scope.path, image.ID)
+			if readErr != nil || updated == nil || updated.FilePath != path || updated.Missing || updated.Trashed {
+				updated = nil
+				err = errors.Join(err, service.ErrImageRenameUnconfirmed, readErr)
+			}
+		}
 		d.dispatch(scope.generation, func() {
-			d.finishInspectorRenameOnUI(s, image, path, err)
+			d.finishInspectorRenameOnUI(s, image.FilePath, updated, err)
 		})
 	}()
 }
 
-func (d *Desktop) finishInspectorRenameOnUI(s *inspectorState, image service.ImageInfo, path string, err error) {
+func (d *Desktop) finishInspectorRenameOnUI(s *inspectorState, oldPath string, updated *service.ImageInfo, err error) {
 	message := "No change to the file name."
-	if path != "" && d.workspace != nil && d.workspace.Repository.Path == s.scope.path {
-		d.updateRenamedAssetOnUI(image.ID, image.FilePath, path)
-		message = "Renamed to " + filepath.Base(path) + "."
+	reconcile := errors.Is(err, service.ErrImageRenameUnconfirmed)
+	if updated != nil && (err == nil || reconcile) && d.workspace != nil && d.workspace.Repository.Path == s.scope.path {
+		d.updateRenamedAssetOnUI(oldPath, *updated)
 	}
-	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrInvalidImageName):
-			message = "Enter a valid media file name without a folder path."
-		case errors.Is(err, service.ErrStaleImagePath):
-			message = "The selected file changed or is unavailable. Reopen Inspector."
-		default:
-			log.Printf("native inspector operation=rename cause_type=%T: %v", err, err)
-			message = "Rename failed. Check the file and try again."
-			if path != "" {
-				message = "File renamed. Undo history could not be saved."
+	switch {
+	case err == nil && updated != nil:
+		message = "Renamed to " + updated.FileName + "."
+	case errors.Is(err, service.ErrInvalidImageName):
+		message = "Enter a valid media file name without a folder path."
+	case errors.Is(err, service.ErrStaleImagePath):
+		message = "The selected file changed or is unavailable. Reopen Inspector."
+	case err != nil:
+		log.Printf("native inspector operation=rename cause_type=%T: %v", err, err)
+		message = "Rename failed. Check the file and try again."
+		if reconcile {
+			message = "Rename could not be confirmed. Reopen the repository before retrying."
+			if updated != nil {
+				message = "Rename could not be confirmed. The file location was refreshed."
 			}
 		}
 	}
@@ -80,18 +91,18 @@ func (d *Desktop) finishInspectorRenameOnUI(s *inspectorState, image service.Ima
 		return
 	}
 	s.busy, s.message = false, message
-	if path != "" {
-		s.records[0].image.FileName, s.records[0].image.FilePath = filepath.Base(path), path
-		s.draftName = s.records[0].image.FileName
+	if updated != nil && (err == nil || reconcile) {
+		s.records[0].image = *updated
+		s.draftName = updated.FileName
 	}
 }
 
-func (d *Desktop) updateRenamedAssetOnUI(id int64, oldPath, newPath string) {
-	name := filepath.Base(newPath)
+func (d *Desktop) updateRenamedAssetOnUI(oldPath string, renamed service.ImageInfo) {
+	id := renamed.ID
 	update := func(rows []service.LibraryRow) {
 		for i := range rows {
 			if rows[i].ID == id && rows[i].FilePath == oldPath {
-				rows[i].FileName, rows[i].FilePath = name, newPath
+				rows[i].FileName, rows[i].FilePath, rows[i].ThumbURL = renamed.FileName, renamed.FilePath, renamed.ThumbURL
 				break
 			}
 		}
@@ -99,13 +110,15 @@ func (d *Desktop) updateRenamedAssetOnUI(id int64, oldPath, newPath string) {
 	update(d.workspace.Assets)
 	update(d.workspace.ArchivedAssets)
 	if row, ok := d.workspace.relations.active[id]; ok && row.FilePath == oldPath {
-		row.FileName, row.FilePath = name, newPath
+		row.FileName, row.FilePath, row.ThumbURL = renamed.FileName, renamed.FilePath, renamed.ThumbURL
 		d.workspace.relations.active[id] = row
 	}
 	if canvas := d.workspace.Canvas; canvas != nil {
 		for i := range canvas.Images {
 			if canvas.Images[i].ID == id && canvas.Images[i].FilePath == oldPath {
-				canvas.Images[i].FileName, canvas.Images[i].FilePath = name, newPath
+				image := &canvas.Images[i]
+				image.FileName, image.FilePath, image.ThumbURL = renamed.FileName, renamed.FilePath, renamed.ThumbURL
+				image.PreviewURL, image.FullURL = renamed.PreviewURL, renamed.FullURL
 				break
 			}
 		}
@@ -117,6 +130,13 @@ func (d *Desktop) updateRenamedAssetOnUI(id int64, oldPath, newPath string) {
 			paths[row.ID] = row.FilePath
 		}
 		slices.SortFunc(folder.deck, func(a, b int64) int { return cmp.Compare(paths[a], paths[b]) })
+	}
+	if d.selectedID == id && d.page == assetsPage && d.preview != nil {
+		// The rendition token includes the source path, even at the same tier.
+		d.previewStatus = previewViewState{Kind: previewViewLoading}
+		d.clearPreviewBitmap()
+		d.deferUIEffect(d.preview.cancelSelection())
+		d.deferUIEffect(d.preview.setSelectionForSnapshot(id, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
 	}
 	d.rebuildAssetOrder()
 	d.cancelPaletteAssetSearchOnUI(true)
