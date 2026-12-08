@@ -100,9 +100,10 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	}
 
 	// The fixed native landing layout places the first full-width recent row
-	// below its safety notice, header, and RECENT label. This sends a real X11
-	// pointer click; the config write below, not a screenshot, proves handling.
-	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--sync", "--window", windowID, "500", "200", "click", "1"); err != nil {
+	// directly below the header (~73px), RECENT label (~36px), and scroll padding
+	// (~8px), spanning roughly y=117..185. This sends a real X11 pointer click;
+	// the config write below, not a screenshot, proves handling.
+	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--sync", "--window", windowID, "500", "148", "click", "1"); err != nil {
 		t.Fatalf("click synthetic recent row: %v", err)
 	}
 	openedAt := waitForNativeSmokeRecentTouch(t, process, repoPath, oldOpenedAt)
