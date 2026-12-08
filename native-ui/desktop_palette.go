@@ -213,6 +213,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		}
 		d.openInspectorOnUI(d.inspectorScopeOnUI(), focus)
 		d.recordPaletteRecentOnUI(id)
+	case "import-media":
+		d.importMediaOnUI()
 	case "copy-original":
 		d.copyFilesOnUI()
 	case "paste-media":

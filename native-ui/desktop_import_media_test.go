@@ -1,0 +1,244 @@
+package nativeui
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+)
+
+func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	original, err := os.ReadFile(filepath.Join(fixture.path, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceDirectory := t.TempDir()
+	source := func(name string) string {
+		t.Helper()
+		path := filepath.Join(sourceDirectory, name)
+		if err := os.WriteFile(path, original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	copyPath, linkPath := source("Picked copy.png"), source("Picked link.png")
+	secondCopy := source("Second picked copy.png")
+	album := filepath.Join(fixture.path, "Album")
+	if err := os.Mkdir(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var picked []string
+	var title string
+	desktop.runOnUI(func() {
+		desktop.mediaPicker = func(prompt string) ([]string, error) {
+			title = prompt
+			return picked, nil
+		}
+	})
+	tester.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
+		}
+		tester.Frame()
+	}
+	awaitFolder := func(label string) {
+		t.Helper()
+		timer := time.NewTimer(4 * time.Second)
+		defer timer.Stop()
+		for !slices.Contains(tester.Texts(), label) {
+			select {
+			case update := <-dispatcher.updates:
+				update()
+				tester.Frame()
+			case <-timer.C:
+				t.Fatalf("folder did not show %q: %q", label, tester.Texts())
+			}
+		}
+	}
+	assertImport := func(path string, linked bool) {
+		t.Helper()
+		awaitDesktopLoad(t, desktop, dispatcher)
+		tester.Frame()
+		result, err := (&service.ImageService{}).GetImage(fixture.path, desktop.selectedID)
+		wantPath := filepath.Join(fixture.path, filepath.Base(path))
+		if err != nil || result.FilePath != wantPath || result.Placed || desktop.page != assetsPage || desktop.assetFolder != nil {
+			t.Fatalf("import did not reveal an unplaced repository-root file: %+v (%v)", result, err)
+		}
+		row, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(result.ID, result.FileName))
+		if !found || !row.Checked {
+			t.Fatalf("imported asset is not selected: %+v (%v)", row, found)
+		}
+		before, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.Stat(wantPath)
+		if err != nil || os.SameFile(before, after) != linked {
+			t.Fatalf("import did not apply the requested link setting (linked=%t): %v", linked, err)
+		}
+		for _, file := range []string{path, wantPath} {
+			if data, err := os.ReadFile(file); err != nil || !bytes.Equal(data, original) {
+				t.Fatalf("import did not preserve bytes for %q: %v", file, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(album, filepath.Base(path))); !os.IsNotExist(err) {
+			t.Fatalf("unexpected import into the mounted album: %v", err)
+		}
+	}
+
+	click("Assets")
+	click("Folders")
+	awaitFolder("Folder: Album")
+	click("Folder: Album")
+	awaitFolder("No image assets in this folder.")
+	unselected := filepath.Join(fixture.path, "Unselected picker media.png")
+	if err := os.WriteFile(unselected, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	picked = []string{copyPath, secondCopy}
+	click("Repository actions")
+	click("Import media")
+	if title != "Import media to "+desktop.workspace.Repository.Name {
+		t.Fatalf("picker did not identify the destination: %q", title)
+	}
+	assertImport(copyPath, false)
+	if len(desktop.selectedCanvasIDs) != 1 {
+		t.Fatalf("picker did not select both files: %v", desktop.selectedCanvasIDs)
+	}
+	if slices.ContainsFunc(desktop.workspace.Assets, func(row service.LibraryRow) bool { return row.FilePath == unselected }) {
+		t.Fatal("picker discovered an unselected file")
+	}
+	second, err := (&service.ImageService{}).GetImage(fixture.path, desktop.selectedCanvasIDs[0])
+	if err != nil || second.FilePath != filepath.Join(fixture.path, filepath.Base(secondCopy)) {
+		t.Fatalf("second picked file was not included in the selection: %+v (%v)", second, err)
+	}
+
+	if err := (&service.SettingsService{}).Set(fixture.path, settingsImportModeKey, "link"); err != nil {
+		t.Fatal(err)
+	}
+	picked = []string{linkPath}
+	runPickerPaletteAction(tester)
+	assertImport(linkPath, true)
+
+	unsupported := source("Not media.txt")
+	valid := source("No partial import.png")
+	picked = []string{valid, unsupported}
+	runPickerPaletteAction(tester)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.errorText == "" {
+		t.Fatal("unsupported picker media did not report an error")
+	}
+	if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(valid))); !os.IsNotExist(err) {
+		t.Fatalf("invalid picker batch wrote a valid prefix: %v", err)
+	}
+
+	if err := (&service.SettingsService{}).Set(fixture.path, settingsImportModeKey, "move"); err != nil {
+		t.Fatal(err)
+	}
+	picked = []string{valid}
+	runPickerPaletteAction(tester)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if !strings.Contains(desktop.errorText, "Choose Copy or Link") {
+		t.Fatalf("saved Move did not fail explicitly: %q", desktop.errorText)
+	}
+	if data, err := os.ReadFile(valid); err != nil || !bytes.Equal(data, original) {
+		t.Fatalf("rejected Move changed its source: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(valid))); !os.IsNotExist(err) {
+		t.Fatalf("rejected Move silently imported a copy: %v", err)
+	}
+}
+
+func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
+	for _, transition := range []string{"folder", "repository", "Inspector", "Trash confirmation", "Rescan", "cancel"} {
+		t.Run(transition, func(t *testing.T) {
+			desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+			source := filepath.Join(t.TempDir(), "Do not import.png")
+			if err := os.WriteFile(source, []byte("owned test source"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			other, _, _ := seedCachedPreviewRepositoryAt(t, filepath.Join(t.TempDir(), "Other repository"))
+			tester.Frame()
+			if err := tester.Click("Assets"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			clickAssetListItem(t, tester, desktop, fixture.ids["a.png"], "a.png")
+			called := false
+			generation := desktop.generation
+			desktop.runOnUI(func() {
+				desktop.mediaPicker = func(string) ([]string, error) {
+					called = true
+					switch transition {
+					case "folder":
+						desktop.runOnUI(func() { desktop.changeAssetFolderOnUI("") })
+					case "repository":
+						desktop.openRepository(other)
+					case "Inspector":
+						desktop.runOnUI(func() { desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "") })
+					case "Trash confirmation":
+						desktop.runOnUI(func() { desktop.requestTrashActionOnUI(trashAssetsAction) })
+					case "Rescan":
+						desktop.runOnUI(func() {
+							desktop.paletteRescan = func(ctx context.Context, _ string) (int, error) {
+								<-ctx.Done()
+								return 0, ctx.Err()
+							}
+							desktop.startPaletteRescanOnUI("rescan-repository")
+						})
+					case "cancel":
+						return nil, nil
+					}
+					return []string{source}, nil
+				}
+			})
+			tester.Frame()
+			runPickerPaletteAction(tester)
+			if !called || desktop.mediaPickerPending {
+				t.Fatal("picker did not complete its deferred return")
+			}
+			if transition == "repository" {
+				awaitDesktopLoad(t, desktop, dispatcher)
+				if desktop.workspace.Repository.Path != other {
+					t.Fatal("stale picker return replaced the newly selected repository")
+				}
+			} else if desktop.generation != generation || desktop.loading {
+				t.Fatalf("picker submitted a repository write on %s", transition)
+			}
+			if transition == "folder" && desktop.assetFolder == nil ||
+				transition == "Inspector" && desktop.inspector == nil ||
+				transition == "Trash confirmation" && desktop.trashConfirmation == nil ||
+				transition == "Rescan" && (!desktop.paletteRescanPending || desktop.paletteRescanCommandID == 0) {
+				t.Fatalf("picker interrupted the %s transition", transition)
+			}
+			if transition == "cancel" && (desktop.selectedID != fixture.ids["a.png"] || desktop.errorText != "") {
+				t.Fatal("cancel changed selection or reported an error")
+			}
+			for _, repo := range []string{fixture.path, other} {
+				if _, err := os.Stat(filepath.Join(repo, filepath.Base(source))); !os.IsNotExist(err) {
+					t.Fatalf("stale picker return wrote into a repository: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func runPickerPaletteAction(tester *ui.Tester) {
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Type("import media")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+}

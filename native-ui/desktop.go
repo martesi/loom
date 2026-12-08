@@ -23,6 +23,8 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
+	mediaPicker          mediaPicker
+	mediaPickerPending   bool
 	repositories         *repoapp.Application
 	dispatcher           uiDispatcher
 	owner                *repositoryCommandOwner
@@ -160,7 +162,7 @@ const (
 	navigationReplace navigationKind = iota
 	navigationSwitch
 	navigationBackToRecent
-	navigationClipboardImport
+	navigationNativeMediaImport
 )
 
 type navigationTransition struct {
@@ -195,6 +197,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 // AttachWindow enables background database and native-dialog work to publish
 // state on MyGo's UI thread. Preview work requires a dispatcher.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
+	d.mediaPicker = windowMediaPicker(window)
 	d.fileClipboard = mygoFileClipboard{}
 	d.clipboardStageDir = clipboardStageDirectory()
 	d.attachDispatcher(windowDispatcher{window: window})
@@ -267,6 +270,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	}
 	d.installCanvasHistoryShortcuts(c)
 	d.ensurePreviewBitmap()
+	var importMedia func()
+	if !d.mediaPickerPending && d.mediaPickerReadyOnUI() {
+		importMedia = d.importMediaOnUI
+	}
 	d.registerFileClipboardShortcuts(c)
 	var selectRepository func(string)
 	var openRecentRepositories func()
@@ -372,6 +379,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,
 			OpenPromptLibrary:      openPromptLibrary,
+			ImportMedia:            importMedia,
 			AssetFolder:            d.assetFolder,
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
 			ShowAllAssets:          d.showAllAssetsOnUI,

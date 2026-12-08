@@ -150,7 +150,10 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 	case "toggle-focus-canvas":
 		return false, "Focus Canvas chrome is not available in the native preview."
 	case "import-media":
-		return false, "Media import is not available in the native preview."
+		if d.mediaPickerPending || !d.mediaPickerReadyOnUI() {
+			return false, "The native file picker is not ready."
+		}
+		return true, ""
 	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search":
 		return false, "The native Assets page does not have this navigator control."
 	case "select-all", "select-all-canvas":

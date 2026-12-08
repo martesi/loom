@@ -152,7 +152,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
 				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
 			}
-			repositoryActions(c, WorkspaceToolbarActions{OpenPromptLibrary: actions.OpenPromptLibrary}, theme)
+			repositoryActions(c, WorkspaceToolbarActions{OpenPromptLibrary: actions.OpenPromptLibrary, ImportMedia: actions.ImportMedia}, theme)
 			ui.Spacer(c).Grow(1)
 			if page == canvasPage {
 				if actions.ReconciliationRequired {
@@ -249,6 +249,7 @@ type workspaceActions struct {
 	SelectRepository       func(string)
 	OpenRecentRepositories func()
 	OpenPromptLibrary      func()
+	ImportMedia            func()
 	AssetFolder            *assetFolderView
 	ChangeAssetFolder      func(string)
 	ShowAllAssets          func()
