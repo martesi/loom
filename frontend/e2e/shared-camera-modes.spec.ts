@@ -38,6 +38,47 @@ async function cameraValues(page: Page) {
   })
 }
 
+type CameraValues = Awaited<ReturnType<typeof cameraValues>>
+
+function requestCameraValues(value: unknown): CameraValues | null {
+  if (value === null || typeof value !== 'object') return null
+  const candidate = value as Record<string, unknown>
+  if (
+    typeof candidate.x === 'number' &&
+    typeof candidate.y === 'number' &&
+    typeof candidate.zoom === 'number'
+  )
+    return { x: candidate.x, y: candidate.y, zoom: candidate.zoom }
+  for (const nested of Object.values(candidate)) {
+    const found = requestCameraValues(nested)
+    if (found) return found
+  }
+  return null
+}
+
+function sameCamera(a: CameraValues, b: CameraValues) {
+  return (
+    Math.abs(a.x - b.x) < 0.05 &&
+    Math.abs(a.y - b.y) < 0.05 &&
+    Math.abs(a.zoom - b.zoom) < 0.001
+  )
+}
+
+function waitForCameraSaveMatchingVisibleCamera(page: Page) {
+  return page.waitForResponse(async (response) => {
+    if (
+      !response.url().endsWith('/wails/runtime') ||
+      !response
+        .request()
+        .postData()
+        ?.includes(`"methodID":${setViewportMethodID}`)
+    )
+      return false
+    const saved = requestCameraValues(response.request().postDataJSON())
+    return saved !== null && sameCamera(saved, await cameraValues(page))
+  })
+}
+
 function waitForViewportTransformChange(page: Page, initial: string) {
   return page.locator('.react-flow__viewport').evaluate(
     (element, before) =>
@@ -405,13 +446,30 @@ test('Fit interrupts a mode recenter and the later mode interrupts Fit', async (
     (element) => (element as HTMLElement).style.transform
   )
   const recenterStarted = waitForViewportTransformChange(page, initialTransform)
+  const projectionCommitted = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/wails/runtime') &&
+      response
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`) === true
+  )
   await view.click()
   await modeCommitStarted
+  const recenterCameraSaved = waitForCameraSaveMatchingVisibleCamera(page)
   releaseModeCommit()
+  await projectionCommitted
   await expect(view).toHaveAttribute('aria-pressed', 'true')
   await expect(imageNodes(page)).toHaveCount(2)
   const recenterTransform = await recenterStarted
   expect(recenterTransform).not.toBe(initialTransform)
+  const savedCameraResponse = await recenterCameraSaved
+  const savedCamera = requestCameraValues(
+    savedCameraResponse.request().postDataJSON()
+  )
+  const settledCamera = await cameraValues(page)
+  if (!savedCamera) throw new Error('camera save omitted its viewport')
+  expect(sameCamera(savedCamera, settledCamera)).toBe(true)
   await page.unroute('**/wails/runtime')
   await page.locator('main').focus()
   saved = waitForCameraSave(page)

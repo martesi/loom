@@ -8,6 +8,7 @@ import {
 } from '../../../bindings/loom/internal/service'
 import { GROUP_SPACING_KEY } from '../../lib/group-spacing'
 import { createCanvasBoardOwner } from './canvas-board-owner'
+import { useCanvasCamera } from './use-canvas-camera'
 import { useCanvasProjectionController } from './use-canvas-projection-controller'
 
 afterEach(() => {
@@ -118,84 +119,100 @@ for (const explicit of [false, true])
   })
 
 async function setupPublicController(report: (error: unknown) => void) {
+  spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+    queueMicrotask(() => callback(performance.now() + 300))
+    return 1
+  })
   const owner = setupOwner()
   const board = await owner.refresh()
   if (!board) throw new Error('missing board')
   const commit = spyOn(owner, 'commitDisplayedLayout').mockResolvedValue(
     undefined as never
   )
+  let viewport: Viewport = { x: 0, y: 0, zoom: 1 }
+  const setViewport = mock(async (next: Viewport) => {
+    viewport = next
+    return true
+  })
   const flow = {
-    getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
-    setViewport: async () => true,
+    getViewport: () => viewport,
+    setViewport,
   }
-  const camera = {
-    layoutPending: () => false,
-    trackLayout: () => {},
-    camera: {
-      move: async (target: () => Promise<Viewport>) => target(),
-    },
+  const host = {
+    current: { clientWidth: 1000, clientHeight: 700 } as HTMLDivElement,
   }
   const hook = renderHook(() => {
     const [display, setNodes] = useState<Node[]>([])
+    const camera = useCanvasCamera('/repo', flow as never, host, report)
     const controller = useCanvasProjectionController({
       owner,
       nodes: display,
       setNodes,
       setEdges: () => {},
-      host: {
-        current: { clientWidth: 1000, clientHeight: 700 } as HTMLDivElement,
-      },
+      host,
       flow,
-      camera: camera as never,
+      camera,
       repoPath: '/repo',
       report,
       reconcileSelection: mock(),
     })
-    return controller
+    return { controller, camera }
   })
   act(() =>
-    hook.result.current.reconcile(
+    hook.result.current.controller.reconcile(
       board,
       { nodes, edges: initialEdges, pairingOrders: orders },
       []
     )
   )
-  return { owner, hook, commit }
+  return { owner, hook, commit, flow, setViewport }
 }
 
-it('aborts a mode transition when the required View width setting cannot be read', async () => {
-  const error = new Error('layout width unavailable')
-  const report = mock()
-  const { owner, hook, commit } = await setupPublicController(report)
-  spyOn(SettingsService, 'Get').mockImplementation((_path, key) =>
-    key === 'canvas_layout_width' ? Promise.reject(error) : Promise.resolve('')
-  )
+for (const failedKey of ['canvas_layout_width', GROUP_SPACING_KEY]) {
+  it(`keeps camera and mode intact after ${failedKey} fails, then retries through the owner queue`, async () => {
+    const error = new Error(`${failedKey} unavailable`)
+    const report = mock()
+    const { owner, hook, commit, flow, setViewport } =
+      await setupPublicController(report)
+    const persistViewport = spyOn(
+      ImageService,
+      'SetViewport'
+    ).mockResolvedValue(undefined as never)
+    let failRead = true
+    spyOn(SettingsService, 'Get').mockImplementation((_path, key) => {
+      if (key === failedKey && failRead) {
+        failRead = false
+        return Promise.reject(error)
+      }
+      if (key === 'canvas_layout_width') return Promise.resolve('1800')
+      if (key === GROUP_SPACING_KEY) return Promise.resolve('180')
+      return Promise.resolve('')
+    })
 
-  await expect(hook.result.current.transitionMode('view')).rejects.toThrow(
-    error
-  )
+    await expect(
+      hook.result.current.controller.transitionMode('view')
+    ).rejects.toThrow(error)
 
-  expect(report).toHaveBeenCalledWith(error)
-  expect(commit).not.toHaveBeenCalled()
-  expect(owner.getMode()).toBe('legacy')
-})
+    expect(report).toHaveBeenCalledWith(error)
+    expect(commit).not.toHaveBeenCalled()
+    expect(owner.getMode()).toBe('legacy')
+    expect(flow.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
+    expect(setViewport).not.toHaveBeenCalled()
+    expect(persistViewport).not.toHaveBeenCalled()
+    expect(hook.result.current.camera.layoutPending()).toBe(false)
 
-it('aborts a mode transition when the required group spacing setting cannot be read', async () => {
-  const error = new Error('group spacing unavailable')
-  const report = mock()
-  const { owner, hook, commit } = await setupPublicController(report)
-  spyOn(SettingsService, 'Get').mockImplementation((_path, key) =>
-    key === GROUP_SPACING_KEY ? Promise.reject(error) : Promise.resolve('1800')
-  )
+    await act(async () => {
+      await hook.result.current.controller.transitionMode('view')
+      await hook.result.current.camera.camera.drain()
+    })
 
-  await expect(hook.result.current.transitionMode('view')).rejects.toThrow(
-    error
-  )
-
-  expect(report).toHaveBeenCalledWith(error)
-  expect(commit).not.toHaveBeenCalled()
-  expect(owner.getMode()).toBe('legacy')
-})
+    expect(owner.getMode()).toBe('view')
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(setViewport).toHaveBeenCalledTimes(1)
+    expect(persistViewport).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.camera.layoutPending()).toBe(false)
+  })
+}
 
 for (const ending of ['unmount', 'owner change'] as const) {
   for (const strict of [false, true]) {

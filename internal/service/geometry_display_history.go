@@ -175,12 +175,13 @@ func (s *ImageService) setGeometryFromDisplay(
 	if err != nil {
 		return err
 	}
+	recordHistory := visibleChanged || len(after) > 0 && len(forwardProjectionSettings) > 0
 	if writeStoredGeometry {
 		if err := applyGeometryTx(tx, after); err != nil {
 			return err
 		}
 	}
-	if visibleChanged || (len(after) > 0 && len(forwardProjectionSettings) > 0) {
+	if recordHistory {
 		historyAfter, historyBefore := after, before
 		if !visibleChanged {
 			historyAfter, historyBefore = nil, nil
@@ -209,7 +210,7 @@ func (s *ImageService) setGeometryFromDisplay(
 			return fmt.Errorf("clear legacy projection setting %q: %w", baselineKey, err)
 		}
 	}
-	if visibleChanged {
+	if recordHistory {
 		return repo.CommitOperationLogTx(tx)
 	}
 	return tx.Commit()

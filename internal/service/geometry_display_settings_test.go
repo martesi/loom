@@ -1,6 +1,8 @@
 package service
 
 import (
+	"os"
+	"os/exec"
 	"reflect"
 	"testing"
 )
@@ -210,6 +212,109 @@ func TestProjectionMetadataUndoRedoRestoresAndClearsLegacyBaselines(t *testing.T
 		CanvasLegacyViewLayoutWidthSetting:  "",
 		CanvasLegacyGroupSpacingSetting:     "",
 	})
+}
+
+func TestProjectionMetadataBranchReplacesRedoTailAcrossSessions(t *testing.T) {
+	path, repo, ids := graphFixture(t)
+	for key, value := range map[string]string{
+		canvasViewLayoutWidthSetting:        "1800",
+		canvasProjectionGroupSpacingSetting: "120",
+	} {
+		if err := repo.SetSetting(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	images := &ImageService{}
+	if err := images.SetGeometry(path, []GeometryUpdate{rect(ids[0], 10, 20, 30, 40)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := images.SetGeometry(path, []GeometryUpdate{rect(ids[1], 50, 60, 30, 40)}); err != nil {
+		t.Fatal(err)
+	}
+	undo := &UndoService{}
+	mustUndo(t, undo, path, false)
+	state, err := undo.State(path)
+	if err != nil || !state.CanRedo {
+		t.Fatalf("seed redo tail: state=%+v err=%v", state, err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestProjectionMetadataBranchNewSessionHelper$")
+	cmd.Env = append(os.Environ(), "LOOM_PROJECTION_BRANCH_REPO="+path)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("metadata branch in a fresh session failed: %v\n%s", err, output)
+	}
+}
+
+func TestProjectionMetadataBranchNewSessionHelper(t *testing.T) {
+	path := os.Getenv("LOOM_PROJECTION_BRANCH_REPO")
+	if path == "" {
+		return
+	}
+	undo := &UndoService{}
+	state, err := undo.State(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.CanUndo || state.CanRedo {
+		t.Fatalf("fresh session exposed prior history before branching: %+v", state)
+	}
+
+	images := &ImageService{}
+	snapshot := layoutSnapshot(t, images, path)
+	unchanged := make([]GeometryUpdate, 0, len(snapshot.Images))
+	for _, image := range snapshot.Images {
+		unchanged = append(unchanged, image.Geometry)
+	}
+	if len(unchanged) == 0 {
+		t.Fatal("fixture has no images")
+	}
+	if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
+		path, snapshot.Revision, unchanged, unchanged, unchanged,
+		map[string]string{
+			"canvas_mode":                       "edit",
+			canvasViewLayoutWidthSetting:        "2400",
+			canvasProjectionGroupSpacingSetting: "240",
+		},
+	); err != nil {
+		t.Fatalf("commit metadata-only branch: %v", err)
+	}
+	state, err = undo.State(path)
+	if err != nil || !state.CanUndo || state.CanRedo {
+		t.Fatalf("new branch history state = %+v, %v; want undo only", state, err)
+	}
+	geometryBeforeReplay := layoutSnapshot(t, images, path)
+	mustUndo(t, undo, path, false)
+	settings := &SettingsService{}
+	for key, want := range map[string]string{
+		canvasViewLayoutWidthSetting:        "1800",
+		canvasProjectionGroupSpacingSetting: "120",
+	} {
+		if got, err := settings.Get(path, key); err != nil || got != want {
+			t.Fatalf("undo restored %s = %q, %v; want %q", key, got, err, want)
+		}
+	}
+	if got := layoutSnapshot(t, images, path); !reflect.DeepEqual(got.Images, geometryBeforeReplay.Images) {
+		t.Fatalf("metadata undo changed geometry: got=%+v want=%+v", got.Images, geometryBeforeReplay.Images)
+	}
+	state, err = undo.State(path)
+	if err != nil || state.CanUndo || !state.CanRedo {
+		t.Fatalf("metadata undo state = %+v, %v; want redo only", state, err)
+	}
+	mustUndo(t, undo, path, true)
+	for key, want := range map[string]string{
+		canvasViewLayoutWidthSetting:        "2400",
+		canvasProjectionGroupSpacingSetting: "240",
+	} {
+		if got, err := settings.Get(path, key); err != nil || got != want {
+			t.Fatalf("redo restored %s = %q, %v; want %q", key, got, err, want)
+		}
+	}
+	if got := layoutSnapshot(t, images, path); !reflect.DeepEqual(got.Images, geometryBeforeReplay.Images) {
+		t.Fatalf("metadata redo changed geometry: got=%+v want=%+v", got.Images, geometryBeforeReplay.Images)
+	}
 }
 
 func TestSettingsCommitStoresChangedGeometryWithoutVisibleHistory(t *testing.T) {
