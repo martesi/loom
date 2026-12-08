@@ -74,6 +74,27 @@ jobs:
             exit 1
           }
 
+  native-window-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: nix-community/cache-nix-action@v6
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-native-window-smoke-${{ runner.os }}-${{ hashFiles('native-ui/go.sum') }}
+          restore-keys: go-native-window-smoke-${{ runner.os }}-
+      - run: nix develop .#native-smoke --command task test:native-window-smoke
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -86,6 +86,43 @@
           pkgs.imagemagick
         ];
 
+        nativeSmokePackages = [
+          pkgs.go
+          pkgs.go-task
+          pkgs.gtk3
+          pkgs.glib
+          pkgs.gdk-pixbuf
+          pkgs.cairo
+          pkgs.pango
+          pkgs.stdenv.cc
+          pkgs.pkg-config
+          pkgs.libx11.dev
+          pkgs.xvfb
+          pkgs.xvfb-run
+          pkgs.xdotool
+          pkgs.xprop
+          pkgs.gsettings-desktop-schemas
+          pkgs.dejavu_fonts
+          pkgs.liberation_ttf
+        ];
+
+        nativeSmokeHook = ''
+          export GOBIN="$PWD/.bin"
+          export PATH="$GOBIN:$PATH"
+          export DISPLAY="''${DISPLAY:-:99}"
+          export GDK_BACKEND=x11
+          export NO_AT_BRIDGE=1
+          export LD_LIBRARY_PATH="${pkgs.gtk3}/lib:${pkgs.glib.out}/lib:${pkgs.gdk-pixbuf}/lib:${pkgs.cairo}/lib:${pkgs.pango}/lib:${pkgs.libx11}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export PKG_CONFIG_PATH="${pkgs.libx11.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          export FONTCONFIG_FILE="${pkgs.makeFontsConf {
+            fontDirectories = with pkgs; [ dejavu_fonts liberation_ttf ];
+          }}"
+
+          if [ -n "''${GSETTINGS_SCHEMAS_PATH:-}" ]; then
+            export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          fi
+        '';
+
         wslGpuChromium = pkgs.writeShellScript "chromium-wsl-gpu" ''
           exec ${pkgs.chromium}/bin/chromium --ozone-platform=x11 --use-gl=angle --use-angle=gl "$@"
         '';
@@ -153,6 +190,13 @@
             export DISPLAY="''${DISPLAY:-:99}"
             export CHROMIUM_BIN="${pkgs.chromium}/bin/chromium"
           '';
+        };
+
+        # The opt-in MyGo window uses GTK3 and X11 directly. Keep this smoke
+        # shell independent from Chromium and the browser E2E environment.
+        devShells.native-smoke = pkgs.mkShell {
+          packages = nativeSmokePackages;
+          shellHook = nativeSmokeHook;
         };
 
         devShells.e2e-wsl-gpu = pkgs.mkShell {
