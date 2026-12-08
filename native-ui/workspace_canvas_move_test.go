@@ -145,8 +145,8 @@ func TestCanvasEditRelationshipModifierDragDoesNotWrite(t *testing.T) {
 			if !found {
 				t.Fatal("first asset has no projected Canvas card")
 			}
-			if d.arrangeCommandID != 0 || d.selectedID != 0 {
-				t.Fatalf("modifier drag entered geometry move: command=%d selected=%d", d.arrangeCommandID, d.selectedID)
+			if d.arrangeCommandID != 0 || d.selectedID != fixture.ids["a.png"] {
+				t.Fatalf("modifier drag to the background did not leave only its source selected: command=%d selected=%d", d.arrangeCommandID, d.selectedID)
 			}
 			assertCanvasMovePositions(t, api, fixture.path, ids, before, 0, 0)
 			afterHistory, err := history.State(fixture.path)
@@ -157,7 +157,8 @@ func TestCanvasEditRelationshipModifierDragDoesNotWrite(t *testing.T) {
 				t.Fatalf("modifier drag changed history: before=%+v after=%+v", beforeHistory, afterHistory)
 			}
 
-			a := canvasPointerCard(t, tester, fixture, "a.png", false)
+			tester.Frame() // Publish the source selection made by the held-event adapter.
+			a := canvasPointerCard(t, tester, fixture, "a.png", true)
 			tester.ClickAtWith(modifier.key, a.X+a.W/2, a.Y+a.H/2)
 			canvasPointerCard(t, tester, fixture, "a.png", true)
 			if d.arrangeCommandID != 0 {

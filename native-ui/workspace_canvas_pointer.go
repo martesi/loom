@@ -29,6 +29,9 @@ type canvasPointerGesture struct {
 	move       *canvasMove
 	resize     *canvasResize
 	anchor     []int64
+	link       bool
+	linkTarget int64
+	linkError  string
 }
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
@@ -41,7 +44,7 @@ func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
 func (d *Desktop) canvasWorkspaceScopeOnUI() canvasPointerScope {
 	if d.closed || d.loading || d.page != canvasPage || d.workspace == nil ||
 		d.modeReconciliationRequired || d.modeCommandID != 0 || d.settingsOpen ||
-		d.lightbox != nil || d.inspector != nil {
+		d.lightbox != nil || d.inspector != nil || d.promptLibrary.open {
 		return canvasPointerScope{}
 	}
 	w := d.workspace
@@ -61,6 +64,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused(c) || d.pageFocus.Focused(c))
 	// Hit testing stays aligned to the displayed boxes until repaint.
 	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
+	frameBounds := d.canvasHost.Bounds(c)
 	return func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
 		handled := false
 		d.runOnUI(func() {
@@ -70,7 +74,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 				}
 				return
 			}
-			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, spaceDown)
+			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown)
 			// A frame can receive several wheel/pinch events. Advance this
 			// callback's viewport after its own accepted event, but still
 			// reject external viewport, repository or mode changes.
@@ -83,7 +87,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	}
 }
 
-func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, spaceDown bool) bool {
+func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown bool) bool {
 	point := ui.Point{X: event.X, Y: event.Y}
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
@@ -114,11 +118,14 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			}
 		}
 		mayMove := geometry && node != 0
+		link := !pan && !shift && event.Button == 0 && node != 0 &&
+			event.Mods&(ui.Ctrl|ui.Super) != 0 && frameViewport == scope.viewport &&
+			d.canEditCanvasRelationshipsOnUI(scope)
 		if !pan && (event.Button != 0 || !mayMove && node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
 			return false
 		}
 		d.canvasPointer = canvasPointerGesture{
-			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, pan: pan, mayMove: mayMove,
+			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, pan: pan, mayMove: mayMove, link: link,
 		}
 		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
@@ -129,6 +136,15 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return false
 		}
 		g.end = point
+		if g.linkStarted() {
+			target := d.canvasLinkTargetOnUI(scope, boxes, frameViewport.Zoom, point, frameBounds)
+			if target != g.linkTarget {
+				g.linkTarget = target
+				g.linkError = canvasLinkRejection(scope.canvas, g.node, target)
+			}
+		} else if g.linkTarget != 0 {
+			g.linkTarget, g.linkError = 0, ""
+		}
 		if g.mayMove && g.move == nil && g.moved() {
 			// The first move beyond React Flow's 1-pixel threshold fixes
 			// the grab offset; only later moves translate the rectangles.
@@ -157,6 +173,11 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return true
 		}
 		g.end = point
+		if g.linkStarted() {
+			target := d.canvasLinkTargetOnUI(scope, boxes, frameViewport.Zoom, point, frameBounds)
+			d.finishCanvasLinkOnUI(g, target)
+			return true
+		}
 		if g.pan {
 			if next := g.previewViewport(); next != scope.viewport && validViewport(next) {
 				d.changeCameraOnUI(next)
@@ -165,7 +186,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			d.setCanvasSelectionOnUI(g.marqueeSelection(boxes))
 		} else if g.node != 0 {
 			node, _, _ := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
-			if !g.moved() && node == g.node {
+			if (!g.moved() || g.link) && node == g.node {
 				if event.Clicks == 2 && d.openLightboxOnUI(g.node) {
 					return true
 				}
