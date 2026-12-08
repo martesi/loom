@@ -43,6 +43,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	)
 	gesture := actions.CanvasGesture
 	gesture.previewCanvasMove(displayed)
+	gesture.previewCanvasResize(displayed)
 	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
 	primary, selected := selectedID, actions.SelectedCanvasIDs
 	if marquee {
@@ -127,6 +128,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 					if node.Clicked() && actions.CanvasInteractive && actions.SelectAsset != nil {
 						actions.SelectAsset(item.ID)
+					}
+					if isSelected && !marquee && actions.CanvasResize && gesture.move == nil && !gesture.pan {
+						drawCanvasResizeControls(c, box.bounds, zoom, theme)
 					}
 				}
 				if marquee {

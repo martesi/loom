@@ -317,6 +317,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
 			CanvasGesture:          d.canvasPointer,
+			CanvasResize:           d.canvasGeometryReadyOnUI(d.canvasPointerScopeOnUI()),
 			AssetStatus:            d.assetStatus,
 			SetAssetStatus:         setAssetStatus,
 			PairingFilter:          d.pairingFilter,

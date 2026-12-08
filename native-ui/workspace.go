@@ -217,6 +217,7 @@ type workspaceActions struct {
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
 	CanvasGesture          canvasPointerGesture
+	CanvasResize           bool
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)
 	PairingFilter          assetPairingFilter

@@ -1,0 +1,144 @@
+package nativeui
+
+import (
+	"math"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+	"loom/native-ui/chronolayout"
+)
+
+const canvasResizeMinWidth, canvasResizeMinHeight = 100, 80
+
+type canvasResizeControl struct {
+	rect   ui.Rect
+	x, y   int // -1 moves the leading edge; 1 moves the trailing edge.
+	cursor ui.Cursor
+}
+
+type canvasResize struct {
+	control  canvasResizeControl
+	expected service.GeometryUpdate
+	before   chronolayout.Box
+}
+
+func canvasResizeControls(bounds ui.Rect, zoom float32) [8]canvasResizeControl {
+	x0, y0, x1, y1 := bounds.X, bounds.Y, bounds.X+bounds.W, bounds.Y+bounds.H
+	line := zoom              // React Flow scales a one-unit edge line with the board.
+	grip := 10 * max(zoom, 1) // Corners autoscale to at least 10 display pixels.
+	corner := func(x, y float32) ui.Rect {
+		return ui.Rect{X: x - grip/2, Y: y - grip/2, W: grip, H: grip}
+	}
+	return [8]canvasResizeControl{
+		{ui.Rect{X: x0, Y: y0 - line/2, W: bounds.W, H: line}, 0, -1, ui.CursorResizeNS},
+		{ui.Rect{X: x1 - line/2, Y: y0, W: line, H: bounds.H}, 1, 0, ui.CursorResizeEW},
+		{ui.Rect{X: x0, Y: y1 - line/2, W: bounds.W, H: line}, 0, 1, ui.CursorResizeNS},
+		{ui.Rect{X: x0 - line/2, Y: y0, W: line, H: bounds.H}, -1, 0, ui.CursorResizeEW},
+		{corner(x0, y0), -1, -1, ui.CursorResizeNWSE},
+		{corner(x1, y0), 1, -1, ui.CursorResizeNESW},
+		{corner(x0, y1), -1, 1, ui.CursorResizeNESW},
+		{corner(x1, y1), 1, 1, ui.CursorResizeNWSE},
+	}
+}
+
+func drawCanvasResizeControls(c *ui.Context, bounds ui.Rect, zoom float32, theme *ui.Theme) {
+	for _, control := range canvasResizeControls(bounds, zoom) {
+		r := control.rect
+		grip := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
+			Role(ui.RoleNone).Cursor(control.cursor)
+		if control.x != 0 && control.y != 0 {
+			grip.Background(ui.RGB(255, 255, 255)).Border(1, theme.Accent)
+		} else {
+			grip.Background(theme.Accent)
+		}
+	}
+}
+
+// A resize control is part of its card even where the control extends
+// outside the card. Classify the hit before choosing a modifier gesture.
+func (d *Desktop) canvasPointerHitOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, point ui.Point) (int64, displayedCanvasBox, *canvasResizeControl) {
+	if !d.canvasGeometryReadyOnUI(scope) {
+		return canvasAssetAt(boxes, point), displayedCanvasBox{}, nil
+	}
+	for i := len(boxes) - 1; i >= 0; i-- {
+		box := boxes[i]
+		id := box.item.ID
+		if id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id) {
+			controls := canvasResizeControls(box.bounds, float32(scope.viewport.Zoom))
+			// Corners are painted above the lines and take precedence.
+			for j := len(controls) - 1; j >= 0; j-- {
+				control := controls[j]
+				if pointInsideCanvasRect(control.rect, point) {
+					return id, box, &control
+				}
+			}
+		}
+		// A card in front occludes any lower card and its controls.
+		if pointInsideCanvasRect(box.bounds, point) {
+			return id, box, nil
+		}
+	}
+	return 0, displayedCanvasBox{}, nil
+}
+
+func beginCanvasResize(scope canvasPointerScope, box displayedCanvasBox, control canvasResizeControl) *canvasResize {
+	for _, image := range scope.canvas.Layout.Images {
+		if image.ID == box.item.ID {
+			return &canvasResize{control: control, expected: image.Geometry, before: box.layoutBox}
+		}
+	}
+	return nil
+}
+
+func (g canvasPointerGesture) resizedBox() chronolayout.Box {
+	next := g.resize.before
+	dx := math.Floor(float64(g.end.X-g.start.X) / g.scope.viewport.Zoom)
+	dy := math.Floor(float64(g.end.Y-g.start.Y) / g.scope.viewport.Zoom)
+	next.X, next.Width = resizeCanvasAxis(next.X, next.Width, dx, canvasResizeMinWidth, g.resize.control.x)
+	next.Y, next.Height = resizeCanvasAxis(next.Y, next.Height, dy, canvasResizeMinHeight, g.resize.control.y)
+	return next
+}
+
+func resizeCanvasAxis(origin, size, delta, minimum float64, edge int) (float64, float64) {
+	if edge == 0 || delta == 0 {
+		return origin, size
+	}
+	next := max(minimum, size+float64(edge)*delta)
+	if edge < 0 {
+		origin += size - next
+	}
+	return origin, next
+}
+
+func (g canvasPointerGesture) resizeRequest() (canvasEditRequest, bool) {
+	before, after := g.resize.before, g.resizedBox()
+	if before == after {
+		return canvasEditRequest{}, false
+	}
+	id := g.resize.expected.ImageID
+	return canvasEditRequest{
+		resize: true, revision: g.scope.canvas.Layout.Revision,
+		expected: []service.GeometryUpdate{g.resize.expected},
+		before:   []service.GeometryUpdate{{ImageID: id, X: &before.X, Y: &before.Y, W: &before.Width, H: &before.Height}},
+		after:    []service.GeometryUpdate{{ImageID: id, X: &after.X, Y: &after.Y, W: &after.Width, H: &after.Height}},
+	}, true
+}
+
+func (g canvasPointerGesture) previewCanvasResize(boxes []displayedCanvasBox) {
+	if g.resize == nil {
+		return
+	}
+	v := g.scope.viewport
+	for i := range boxes {
+		box := &boxes[i]
+		if box.item.ID != g.resize.expected.ImageID {
+			continue
+		}
+		next := g.resizedBox()
+		box.layoutBox = next
+		box.bounds = canvasFloatRect(next.X*v.Zoom+v.X, next.Y*v.Zoom+v.Y, next.Width*v.Zoom, next.Height*v.Zoom)
+		return
+	}
+}
