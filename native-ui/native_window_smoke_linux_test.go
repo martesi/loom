@@ -32,6 +32,7 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 		t.Fatalf("locate native UI module root: %v", err)
 	}
 	binaryPath := buildNativeDevBinary(t, moduleRoot)
+	closeSenderPath := buildNativeSmokeCloseSender(t, moduleRoot)
 	root := t.TempDir()
 	paths := map[string]string{
 		"HOME":            filepath.Join(root, "home"),
@@ -58,20 +59,34 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 		t.Fatalf("seeded recent timestamp = %s; want %s", got, oldOpenedAt)
 	}
 
+	// Startup and the exercised recent-row action use Loom's in-process
+	// repository/config APIs; they do not invoke dialogs or helper processes.
+	// Launch the binary directly, not through a shell or `go run`, so failure
+	// cleanup signals its retained process handle, not a reusable group ID.
 	command := exec.Command(binaryPath)
 	command.Env = nativeSmokeEnvironment(paths)
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Stdout = nil
-	command.Stderr = nil
+	process := &nativeSmokeProcess{command: command, done: make(chan struct{}), output: &lockedOutput{}}
+	command.Stdout = process.output
+	command.Stderr = process.output
 	if err := command.Start(); err != nil {
 		t.Fatalf("start synthetic native app: %v", err)
 	}
-	process := &nativeSmokeProcess{command: command, done: make(chan struct{})}
 	go func() {
 		process.err = command.Wait()
 		close(process.done)
 	}()
-	t.Cleanup(func() { process.stopAndReap(t) })
+	t.Cleanup(func() {
+		process.stopAndReap(t)
+		select {
+		case <-process.done:
+			if !t.Failed() {
+				return
+			}
+			t.Logf("synthetic native app stdout/stderr:\n%s", strings.TrimSpace(process.output.String()))
+		default:
+			t.Errorf("native app was not reaped; stdout/stderr were not read concurrently")
+		}
+	})
 
 	windowID := waitForNativeSmokeWindow(t, process)
 	if err := verifyNativeSmokeWindowProcess(windowID, command.Process.Pid, binaryPath); err != nil {
@@ -109,10 +124,9 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 		t.Fatalf("verify close target: %v", err)
 	}
 
-	// xdotool windowclose sends WM_PROTOCOLS/WM_DELETE_WINDOW when the target
-	// advertises it. We verify that property above, then require RunApp to
-	// return successfully; process termination by signal is cleanup only.
-	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "windowclose", windowID); err != nil {
+	// The helper sends one ICCCM WM_PROTOCOLS/WM_DELETE_WINDOW ClientMessage
+	// directly to this window. It never destroys the X11 window.
+	if _, err := runNativeSmokeCommand(3*time.Second, closeSenderPath, windowID); err != nil {
 		t.Fatalf("send WM_DELETE_WINDOW to mapped native window: %v", err)
 	}
 	closeTimeout := time.NewTimer(20 * time.Second)
@@ -134,13 +148,6 @@ func buildNativeDevBinary(t *testing.T, moduleRoot string) string {
 	defer cancel()
 	command := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-tags", "purego", "-o", binaryPath, "./cmd/loom-native-dev")
 	command.Dir = moduleRoot
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Cancel = func() error {
-		if command.Process == nil {
-			return nil
-		}
-		return syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-	}
 	output, err := command.CombinedOutput()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -149,6 +156,28 @@ func buildNativeDevBinary(t *testing.T, moduleRoot string) string {
 		t.Fatalf("build actual purego native command: %v\n%s", err, strings.TrimSpace(string(output)))
 	}
 	return binaryPath
+}
+
+func buildNativeSmokeCloseSender(t *testing.T, moduleRoot string) string {
+	t.Helper()
+	sourcePath := filepath.Join(moduleRoot, "testdata", "send_wm_delete.c")
+	flags, err := runNativeSmokeCommand(3*time.Second, "pkg-config", "--cflags", "--libs", "x11")
+	if err != nil {
+		t.Fatalf("read synthetic X11 helper build flags: %v", err)
+	}
+	helperPath := filepath.Join(t.TempDir(), "send-wm-delete")
+	args := append([]string{"-O2", "-Wall", "-Wextra", "-Werror", "-o", helperPath, sourcePath}, strings.Fields(string(flags))...)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	command := exec.CommandContext(ctx, "cc", args...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		if ctx.Err() != nil {
+			t.Fatalf("build WM_DELETE_WINDOW sender timed out: %v", ctx.Err())
+		}
+		t.Fatalf("build WM_DELETE_WINDOW sender: %v\n%s", err, strings.TrimSpace(string(output)))
+	}
+	return helperPath
 }
 
 func seedNativeSmokeRecent(t *testing.T, root string) (string, time.Time) {
@@ -291,17 +320,24 @@ func waitForNativeSmokeRecentTouch(t *testing.T, process *nativeSmokeProcess, re
 	defer ticker.Stop()
 	timeout := time.NewTimer(15 * time.Second)
 	defer timeout.Stop()
+	var lastReadErr error
+	var lastObservedOpenedAt time.Time
 	for {
 		if !process.alive() {
 			t.Fatalf("native app exited before recent config changed: %v", process.err)
 		}
 		config, err := repoconfig.Load()
 		if err != nil {
-			t.Fatalf("read synthetic recent config after input: %v", err)
-		}
-		for _, recent := range config.Recent {
-			if recent.Path == repoPath && recent.OpenedAt.After(oldOpenedAt) {
-				return recent.OpenedAt
+			lastReadErr = err
+		} else {
+			for _, recent := range config.Recent {
+				if recent.Path == repoPath {
+					lastObservedOpenedAt = recent.OpenedAt
+					if recent.OpenedAt.After(oldOpenedAt) {
+						return recent.OpenedAt
+					}
+					break
+				}
 			}
 		}
 		select {
@@ -309,7 +345,10 @@ func waitForNativeSmokeRecentTouch(t *testing.T, process *nativeSmokeProcess, re
 			t.Fatalf("native app exited before recent config changed: %v", process.err)
 		case <-ticker.C:
 		case <-timeout.C:
-			t.Fatal("recent-row click did not update the synthetic canonical recent openedAt value")
+			if lastReadErr != nil {
+				t.Fatalf("recent-row click did not update synthetic openedAt before timeout; last valid openedAt %s; last config read error: %v", lastObservedOpenedAt, lastReadErr)
+			}
+			t.Fatalf("recent-row click did not update the synthetic canonical recent openedAt value before timeout; last observed openedAt %s", lastObservedOpenedAt)
 		}
 	}
 }
@@ -347,6 +386,7 @@ type nativeSmokeProcess struct {
 	command *exec.Cmd
 	done    chan struct{}
 	err     error
+	output  *lockedOutput
 }
 
 func (p *nativeSmokeProcess) alive() bool {
@@ -363,17 +403,16 @@ func (p *nativeSmokeProcess) stopAndReap(t *testing.T) {
 	if !p.alive() {
 		return
 	}
-	pid := p.command.Process.Pid
-	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("stop failed native smoke process group: %v", err)
+	if err := p.command.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("stop failed native smoke process: %v", err)
 	}
 	select {
 	case <-p.done:
 		return
 	case <-time.After(2 * time.Second):
 	}
-	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("force-stop failed native smoke process group: %v", err)
+	if err := p.command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("force-stop failed native smoke process: %v", err)
 	}
 	select {
 	case <-p.done:
