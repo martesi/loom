@@ -246,10 +246,17 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
 		})
 	})
-	if d.folderCreate == nil && !d.palette.Open && d.inspector == nil && !d.promptLibrary.open && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {
+	if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {
 		c.OnWindowShortcut(0, ui.KeyDelete, func() {
 			d.runOnUI(func() { d.requestTrashActionOnUI(trashAssetsAction) })
 		})
+	}
+	if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && len(d.trashTargetsOnUI(purgeAssetsAction)) != 0 {
+		for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
+			c.OnWindowShortcut(ui.Shift, key, func() {
+				d.runOnUI(func() { d.requestTrashActionOnUI(purgeAssetsAction) })
+			})
+		}
 	}
 	errorText := d.displayErrorText()
 	if !d.posterScopeCurrentOnUI(d.posterSource) {
@@ -346,6 +353,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		if len(d.trashTargetsOnUI(trashAction)) > 0 {
 			updateTrash = func() { d.requestTrashActionOnUI(trashAction) }
 		}
+		var purgeTrash func()
+		if len(d.trashTargetsOnUI(purgeAssetsAction)) > 0 {
+			purgeTrash = func() { d.requestTrashActionOnUI(purgeAssetsAction) }
+		}
+		var retryTrashCleanup func()
+		if d.assetLifecycleReadyOnUI() && len(d.workspace.PendingTrashCleanup) > 0 {
+			retryTrashCleanup = d.requestTrashCleanupOnUI
+		}
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecentOnUI,
 			OpenCommandPalette:     openCommandPalette,
@@ -404,6 +419,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			NewAssetFolder:         d.newAssetFolderActionOnUI(),
 			ShowAllAssets:          d.showAllAssetsOnUI,
 			UpdateTrash:            updateTrash,
+			PurgeTrash:             purgeTrash,
+			RetryTrashCleanup:      retryTrashCleanup,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,

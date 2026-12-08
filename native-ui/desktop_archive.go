@@ -15,6 +15,7 @@ type assetLifecycleRequest struct {
 	action         string
 	ids            []int64
 	knownCanvasIDs map[int64]bool
+	purgeTargets   []service.TrashPurgeTarget
 }
 
 func (d *Desktop) assetLifecycleReadyOnUI() bool {
@@ -95,16 +96,24 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 	images := &service.ImageService{}
 	var failures []error
 	var canvasChange *canvasAssetChange
+	var purgeCommitted bool
 	switch request.action {
-	case trashAssetsAction, restoreAssetsAction:
-		if request.action == trashAssetsAction {
+	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
+		switch request.action {
+		case trashAssetsAction:
 			failures = append(failures, images.TrashImages(command.targetPath, request.ids))
-		} else {
+		case restoreAssetsAction:
 			failures = append(failures, images.RestoreImages(command.targetPath, request.ids))
+		case purgeAssetsAction:
+			var err error
+			purgeCommitted, err = service.PurgeConfirmedTrash(command.targetPath, request.purgeTargets)
+			failures = append(failures, err)
 		}
 		var err error
 		canvasChange, err = readCanvasAssetChange(images, command.targetPath, request.ids, request.knownCanvasIDs)
 		failures = append(failures, err)
+	case retryTrashCleanupAction:
+		failures = append(failures, service.RetryConfirmedTrashCleanup(command.targetPath, request.ids))
 	default:
 		for _, id := range request.ids {
 			if err := images.SetArchived(command.targetPath, id, request.action == "archive-selection"); err != nil {
@@ -118,7 +127,7 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 	if err != nil {
 		failures = append(failures, err)
 	}
-	result := &desktopRescanPayload{lifecycle: request, lifecycleCatalog: catalog, trashCanvas: canvasChange, err: errors.Join(failures...)}
+	result := &desktopRescanPayload{lifecycle: request, lifecycleCatalog: catalog, trashCanvas: canvasChange, purgeCommitted: purgeCommitted, err: errors.Join(failures...)}
 	d.owner.setRescanResult(command.id, result)
 	if result.err != nil {
 		return commandFailed, result.err
@@ -128,6 +137,7 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 
 type assetLifecycleCatalog struct {
 	active, archived, trashed []service.LibraryRow
+	pendingCleanup            []int64
 }
 
 func readAssetLifecycleCatalog(path string) (*assetLifecycleCatalog, error) {
@@ -140,11 +150,15 @@ func readAssetLifecycleCatalog(path string) (*assetLifecycleCatalog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("refresh archived assets: %w", err)
 	}
-	trashed, err := service.ListImagesContext(ctx, path, service.LibraryQuery{Status: "trashed"})
+	trashed, err := service.ListImagesContext(ctx, path, service.LibraryQuery{Status: "trashed", IncludeTrashPurgeTargets: true})
 	if err != nil {
 		return nil, fmt.Errorf("refresh Trash: %w", err)
 	}
-	return &assetLifecycleCatalog{active: active, archived: archived, trashed: trashed}, nil
+	pendingCleanup, err := service.PendingTrashCleanup(ctx, path)
+	if err != nil {
+		return nil, fmt.Errorf("refresh pending Trash cleanup: %w", err)
+	}
+	return &assetLifecycleCatalog{active: active, archived: archived, trashed: trashed, pendingCleanup: pendingCleanup}, nil
 }
 
 func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
@@ -159,7 +173,7 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 	if result != nil {
 		if result.trashCanvas != nil {
 			reconciliationErr = d.installTrashCanvasOnUI(result.trashCanvas)
-		} else if result.lifecycle.action == trashAssetsAction || result.lifecycle.action == restoreAssetsAction {
+		} else if result.lifecycle.action == trashAssetsAction || result.lifecycle.action == restoreAssetsAction || result.lifecycle.action == purgeAssetsAction {
 			reconciliationErr = errors.New("Trash update has no authoritative layout")
 		}
 		if result.lifecycleCatalog != nil {
@@ -171,9 +185,23 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 		d.modeReconciliationRequired = true
 	}
 	if slot.Outcome.Status == commandSucceeded && result != nil && reconciliationErr == nil {
-		d.recordPaletteRecentOnUI(result.lifecycle.action)
+		if result.lifecycle.action != retryTrashCleanupAction {
+			d.recordPaletteRecentOnUI(result.lifecycle.action)
+		}
 	} else {
 		d.errorText = "Asset update failed. Check the asset state before trying again."
+		if result != nil && result.lifecycle.action == purgeAssetsAction {
+			switch {
+			case result.purgeCommitted:
+				d.errorText = "Assets removed from Loom. File cleanup or refresh did not finish."
+			case errors.Is(slot.Outcome.Err, service.ErrTrashPurgeScopeChanged):
+				d.errorText = "Nothing deleted. Trash changed. Select the assets and confirm again."
+			default:
+				d.errorText = "Purge did not commit. Check Trash before trying again."
+			}
+		} else if result != nil && result.lifecycle.action == retryTrashCleanupAction {
+			d.errorText = "Cleanup is incomplete. Loom leaves changed files untouched."
+		}
 		log.Printf("native assets failure operation=update_lifecycle status=%s cause=%v", slot.Outcome.Status, errors.Join(slot.Outcome.Err, reconciliationErr))
 	}
 	d.bumpPaletteContextOnUI()
@@ -182,6 +210,7 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 
 func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalog) {
 	d.workspace.Assets, d.workspace.ArchivedAssets, d.workspace.TrashedAssets = catalog.active, catalog.archived, catalog.trashed
+	d.workspace.PendingTrashCleanup = catalog.pendingCleanup
 	if d.workspace.Canvas != nil {
 		// Keep geometry, topology and camera from the current Canvas. A newer
 		// layout write can finish before the UI receives this archive notice.

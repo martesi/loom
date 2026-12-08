@@ -77,7 +77,7 @@ func LocateAssetFolder(ctx context.Context, repoPath string, id int64, expectedP
 	if err != nil {
 		return out, err
 	}
-	rows, err := libraryRowsForImages(ctx, repoPath, repo, images, func(path string) error {
+	rows, err := libraryRowsForImages(ctx, repoPath, repo, images, nil, func(path string) error {
 		entry, err := mount.Stat(filepath.Base(path))
 		if err == nil && !entry.Mode().IsRegular() {
 			return ErrStaleImagePath

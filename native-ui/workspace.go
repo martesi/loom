@@ -261,6 +261,8 @@ type workspaceActions struct {
 	NewAssetFolder         func()
 	ShowAllAssets          func()
 	UpdateTrash            func()
+	PurgeTrash             func()
+	RetryTrashCleanup      func()
 	AssetSort              assetSortOrder
 	AssetOrder             []int
 	AssetOrderStatus       assetStatusMode
@@ -302,6 +304,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		list.Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				renderAssetFolderNavigation(c, actions, theme)
+				renderPendingTrashCleanup(c, len(data.PendingTrashCleanup), actions, theme)
 				if actions.SetAssetStatus != nil {
 					value := actions.AssetStatus.label()
 					control := ui.Select(c, &value, []string{"Active", "Archived", "Trash"}).
@@ -475,28 +478,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					} else if preview.Status.Kind == previewViewLoading {
 						ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
 					}
-					if actions.OpenInspector != nil {
-						edit := ui.Button(c, "Edit metadata").Absolute().Top(8).Left(8)
-						if edit.Clicked() {
-							actions.OpenInspector()
-						}
-					}
-					if actions.OpenLightbox != nil && !selected.Trashed {
-						open := ui.Button(c, "Open image preview").Absolute().Top(8).Right(8)
-						if open.Clicked() {
-							actions.OpenLightbox(selected.ID)
-						}
-					}
-					if actions.UpdateTrash != nil {
-						label := "Move to trash"
-						if selected.Trashed {
-							label = "Restore from trash"
-						}
-						if ui.Button(c, label).Absolute().Bottom(8).Right(8).Clicked() {
-							actions.UpdateTrash()
-						}
-					}
+					renderAssetPreviewActions(c, selected, actions)
 				})
+				renderAssetTrashNotice(c, selected, theme)
 				ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
 				ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
 				ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)

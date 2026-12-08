@@ -10,3 +10,11 @@ func FileIdentityAt(path string, info os.FileInfo) string {
 	}
 	return fileIdentityAt(path, info)
 }
+
+// RootFileIdentity verifies identity from a single entry in an open directory.
+func RootFileIdentity(parent *os.Root, name string, info os.FileInfo) string {
+	if info == nil || (!info.IsDir() && !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) {
+		return ""
+	}
+	return rootFileIdentity(parent, name, info)
+}

@@ -56,6 +56,8 @@ jobs:
           go-version-file: native-ui/go.mod
       - name: Test Windows Trash file moves and rollback
         run: go test ./internal/store -run '^Test(MoveFilesWithoutReplacePreservesIdentityAcrossRenameAndRollback|RollbackLeavesExternalReplacementUntouched)$' -count=1 -v
+      - name: Test Windows confirmed Trash purge safety
+        run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
       - name: Test Windows confined preview cache and replacement
         run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG)' -count=1 -v
       - run: go test ./...
