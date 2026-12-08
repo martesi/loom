@@ -39,14 +39,11 @@ func TestNativeModeProjectionUndoRedoRestoresLegacyBaselines(t *testing.T) {
 		t.Fatalf("projection transition history = %d; want %d", got, initialHistory+1)
 	}
 
-	undo := &service.UndoService{}
-	if result, err := undo.Undo(fixture.path); err != nil || result == nil || !result.Applied {
-		t.Fatalf("undo native projection transition = %#v, %v", result, err)
+	if err := tester.Click("Undo"); err != nil {
+		t.Fatal(err)
 	}
-	loaded, err := LoadWorkspace(desktop.workspace.Repository)
-	if err != nil {
-		t.Fatalf("reload native workspace after undo: %v", err)
-	}
+	awaitCanvasEdit(t, desktop, dispatcher, tester, "Undo complete.")
+	loaded := desktop.workspace
 	if loaded.Mode != string(workspaceToolbarView) || loaded.CanvasLayoutWidth != 1800 || loaded.GroupSpacing != 120 {
 		t.Fatalf("undone projection = mode %q width %g spacing %g; want view/1800/120",
 			loaded.Mode, loaded.CanvasLayoutWidth, loaded.GroupSpacing)
@@ -59,13 +56,11 @@ func TestNativeModeProjectionUndoRedoRestoresLegacyBaselines(t *testing.T) {
 		canvasLegacyGroupSpacingSetting:     "120",
 	})
 
-	if result, err := undo.Redo(fixture.path); err != nil || result == nil || !result.Applied {
-		t.Fatalf("redo native projection transition = %#v, %v", result, err)
+	if err := tester.Click("Redo"); err != nil {
+		t.Fatal(err)
 	}
-	loaded, err = LoadWorkspace(desktop.workspace.Repository)
-	if err != nil {
-		t.Fatalf("reload native workspace after redo: %v", err)
-	}
+	awaitCanvasEdit(t, desktop, dispatcher, tester, "Redo complete.")
+	loaded = desktop.workspace
 	if loaded.Mode != string(workspaceToolbarView) || loaded.CanvasLayoutWidth != 2400 || loaded.GroupSpacing != 240 {
 		t.Fatalf("redone projection = mode %q width %g spacing %g; want view/2400/240",
 			loaded.Mode, loaded.CanvasLayoutWidth, loaded.GroupSpacing)

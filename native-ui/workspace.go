@@ -104,10 +104,6 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 	}
 }
 
-func assetListItemLabel(id int64, fileName string) string {
-	return fmt.Sprintf("Asset list item %d: %s", id, fileName)
-}
-
 func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
 	theme := c.Theme()
 	ui.Column(c).Fill().Background(theme.Background).Children(func() {
@@ -164,6 +160,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				cameraControls(c, data.Viewport, actions, theme)
 				arrangeControl(c, actions, theme)
 				canvasHistoryControls(c, actions.CanvasHistory)
+				if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) && len(actions.SelectedCanvasIDs) > 0 {
+					canvasAlignControls(c, actions.AlignCanvas)
+				}
 			}
 		})
 		if page == canvasPage {
@@ -246,6 +245,7 @@ type workspaceActions struct {
 	ArrangeEnabled         bool
 	ArrangeStatus          string
 	CanvasHistory          func(string)
+	AlignCanvas            func(string)
 	SelectedCanvasEdge     int64
 	NavigateCanvasEdge     func(*ui.Context, int64)
 	EditCanvasEdge         func(canvasRelationshipEdit)
@@ -498,15 +498,4 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			})
 		})
 	})
-}
-
-func joinTags(tags []string) string {
-	if len(tags) == 0 {
-		return "None"
-	}
-	result := tags[0]
-	for _, tag := range tags[1:] {
-		result += ", " + tag
-	}
-	return result
 }

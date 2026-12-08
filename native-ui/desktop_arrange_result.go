@@ -16,6 +16,8 @@ type desktopArrangePayload struct {
 	Generation             uint64
 	Canvas                 *service.CanvasData
 	RelationshipState      *canvasRelationshipState
+	GeometryLayout         *service.LayoutSnapshot
+	GeometryProjection     *workspaceProjection
 	GeometryCommitted      bool
 	ReconciliationRequired bool
 	LayoutWidth            float64
@@ -44,12 +46,19 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if result := slot.Outcome.Arrange; result != nil && result.SourceWorkspace != nil && result.SourceWorkspace != d.workspace {
 		return
 	}
-	reconcileRelationship := false
-	if result := slot.Outcome.Arrange; result != nil && result.RelationshipState != nil {
-		if err := d.installCanvasRelationshipStateOnUI(result.RelationshipState); err != nil {
+	reconciliationRequired := false
+	if result := slot.Outcome.Arrange; result != nil {
+		var err error
+		switch {
+		case result.RelationshipState != nil:
+			err = d.installCanvasRelationshipStateOnUI(result.RelationshipState)
+		case result.GeometryLayout != nil:
+			err = d.installCanvasGeometryOnUI(result.GeometryLayout, result.GeometryProjection)
+		}
+		if err != nil {
+			reconciliationRequired = true
 			slot.Outcome.Status = commandFailed
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
-			reconcileRelationship = true
 		}
 	}
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)
@@ -72,7 +81,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
 	}
-	if result := slot.Outcome.Arrange; reconcileRelationship || result != nil && result.ReconciliationRequired {
+	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true
 		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
 	}

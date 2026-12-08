@@ -160,7 +160,12 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		return false, "Multi-selection is not available in the native preview."
 	case "fit-selection":
 		return false, "Selection framing is not available in the native preview."
-	case "auto-arrange-selection", "align-horizontal", "align-vertical":
+	case alignCanvasHorizontal, alignCanvasVertical:
+		if !d.canvasAlignmentReadyOnUI() {
+			return false, "Select at least two Canvas items in Edit mode."
+		}
+		return true, ""
+	case "auto-arrange-selection":
 		return false, "Multi-selection geometry is not available in the native preview."
 	case "preview-selection":
 		if d.dispatcher == nil || d.selectedID <= 0 || canvasOpen && !selectedCanvas {
