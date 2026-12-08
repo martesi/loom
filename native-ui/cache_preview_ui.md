@@ -2,9 +2,9 @@
 
 Assets, Canvas, and Lightbox read existing private WebP cache entries on Linux
 and Windows. After Rescan, the selected Assets card can display an uncached
-local PNG with FFmpeg. It does not write a cache entry. Other cards and
-Lightbox never read original image content. Linked paths and picker-owned
-files are outside this fallback.
+local still PNG with FFmpeg. This excludes compressed text, embedded profiles,
+linked paths, and picker-owned files. The fallback writes no cache entry.
+Other cards and Lightbox never read original image content.
 Unsupported platforms show a placeholder. Windows rejects reparse paths and
 ambiguous file entries. Opening a repository can migrate SQLite. The selected
 repository is trusted when it opens; Linux also trusts mounts and procfs.

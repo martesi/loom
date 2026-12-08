@@ -19,8 +19,18 @@ func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
 	if os.Getenv("LOOM_TEST_COLD_PNG") != "1" {
 		t.Skip("set LOOM_TEST_COLD_PNG=1 to require the real FFmpeg encoder")
 	}
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
 		t.Fatalf("the required FFmpeg/libwebp build is missing: %v", err)
+	}
+	report := filepath.Join(t.TempDir(), "loom-encoder-report.log")
+	t.Setenv("FFREPORT", "file='"+filepath.ToSlash(report)+"':level=32")
+	// Establish that this exact installed executable accepts the reporting knob.
+	if output, err := exec.CommandContext(t.Context(), ffmpeg, "-version").CombinedOutput(); err != nil {
+		t.Fatalf("FFmpeg report control failed: %v: %s", err, output)
+	}
+	if err := os.Remove(report); err != nil {
+		t.Fatalf("FFmpeg report control did not create the disposable report: %v", err)
 	}
 	if !cachedPreviewFixtureSupported() {
 		t.Fatal("cold PNG preview fixture requires a supported Linux or Windows host")
@@ -79,6 +89,9 @@ func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
 	well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
 	if !canvasPosterHasFixturePixels(tester.Image(), well) {
 		t.Fatal("selected card did not display pixels produced by FFmpeg")
+	}
+	if _, err := os.Lstat(report); !os.IsNotExist(err) {
+		t.Fatalf("preview retained inherited FFREPORT: %v", err)
 	}
 	if items, err := os.ReadDir(thumbs); err != nil || len(items) != 0 {
 		t.Fatalf("ephemeral preview wrote a cache entry: %v, %v", items, err)

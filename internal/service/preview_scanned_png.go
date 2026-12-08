@@ -65,6 +65,9 @@ func (s *PreviewSession) lookupScannedPNG(ctx context.Context, r PreviewRequest,
 	if err != nil {
 		return scannedPNGError(result, err)
 	}
+	if !admitScannedPNGChunks(data) {
+		return scannedPNGError(result, errPreviewSnapshotInvalid)
+	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || !validPreviewDimensions(config.Width, config.Height) {
 		return scannedPNGError(result, errPreviewSnapshotInvalid)

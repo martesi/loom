@@ -4,8 +4,11 @@ package service
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -36,6 +39,59 @@ func TestScannedPNGExistingCacheNeverStartsEncoder(t *testing.T) {
 	if err != nil || readErr != nil || result.Outcome != PreviewReady || result.Image == nil || !bytes.Equal(warm, after) {
 		t.Fatalf("warm lookup changed behavior: %+v, %v, %v", result, err, readErr)
 	}
+}
+
+func TestScannedPNGRejectsCompressedAncillaryBeforeEncoder(t *testing.T) {
+	var small bytes.Buffer
+	writer := zlib.NewWriter(&small)
+	if _, err := writer.Write([]byte("ordinary note")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct{ name, header string }{
+		{"zTXt", "Note\x00\x00"},
+		{"iTXt", "Note\x00\x01\x00\x00\x00"},
+		{"iCCP", "Profile\x00\x00"},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			s, r, path, input := scannedPNGTestSession(t)
+			chunk := scannedPNGChunk(fixture.name, append([]byte(fixture.header), small.Bytes()...))
+			// Check after IDAT too: validation cannot stop after DecodeConfig.
+			tail := len(input) - 12
+			updated := append(append(bytes.Clone(input[:tail]), chunk...), input[tail:]...)
+			if err := os.WriteFile(path, updated, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.inner.repo.ScanAndRegisterImages(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.lookupScannedPNG(t.Context(), r, func(context.Context, []byte, int, int) ([]byte, error) {
+				t.Fatal("compressed ancillary chunk reached the encoder")
+				return nil, nil
+			})
+			if err != errPreviewSnapshotInvalid || result.Outcome != PreviewFailed || result.Image != nil {
+				t.Fatalf("compressed ancillary chunk was not refused: %+v, %v", result, err)
+			}
+		})
+	}
+}
+
+func TestScannedPNGAcceptsOrdinaryUncompressedMetadata(t *testing.T) {
+	input := scannedPNGPixel(t, color.RGBA{G: 240, A: 255})
+	const afterIHDR = 33
+	withMetadata := append(append(bytes.Clone(input[:afterIHDR]), scannedPNGChunk("tEXt", []byte("Note\x00ordinary note"))...), input[afterIHDR:]...)
+	if !admitScannedPNGChunks(withMetadata) || admitScannedPNGChunks(append(withMetadata, 0)) {
+		t.Fatal("PNG admission did not distinguish an ordinary complete still from trailing data")
+	}
+}
+
+func scannedPNGChunk(name string, data []byte) []byte {
+	chunk := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
+	chunk = append(chunk, name...)
+	chunk = append(chunk, data...)
+	return binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(chunk[4:]))
 }
 
 func TestScannedPNGRefusesManagedImport(t *testing.T) {

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,6 +20,7 @@ func (FFmpegProcessor) PreviewPNG(ctx context.Context, png []byte, width, output
 		"-protocol_whitelist", "pipe", "-f", "png_pipe", "-threads", "1", "-i", "pipe:0",
 		"-filter_threads", "1", "-vf", previewScale(width), "-frames:v", "1",
 		"-c:v", "libwebp", "-quality", "70", "-threads", "1", "-f", "webp", "pipe:1")
+	cmd.Env = previewPNGEnv(cmd.Environ())
 	cmd.Stdin = bytes.NewReader(png)
 	cmd.WaitDelay = time.Second
 	var output previewOutput
@@ -30,6 +33,14 @@ func (FFmpegProcessor) PreviewPNG(ctx context.Context, png []byte, width, output
 		return nil, err
 	}
 	return output.buffer.Bytes(), nil
+}
+
+// FFmpeg treats FFREPORT like a request to write a report even without -report.
+func previewPNGEnv(env []string) []string {
+	return slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(name, "FFREPORT")
+	})
 }
 
 type previewOutput struct {
