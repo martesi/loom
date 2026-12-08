@@ -52,3 +52,26 @@ func joinCanvasLayout(canvas *service.CanvasData, layout *service.LayoutSnapshot
 	canvas.Layout = layout
 	return nil
 }
+
+// Geometry replay needs persisted rectangles and projection settings, not
+// discovery. Apply them to the currently mounted Canvas metadata and camera.
+func (d *Desktop) installCanvasGeometryOnUI(layout *service.LayoutSnapshot, projection *workspaceProjection) error {
+	w := d.workspace
+	if w.Canvas == nil {
+		return fmt.Errorf("canvas is unavailable; reload canvas")
+	}
+	next := *w.Canvas
+	if err := joinCanvasLayout(&next, layout); err != nil {
+		return err
+	}
+	w.Canvas = &next
+	w.relations = buildRelationshipIndex(&next, w.Assets)
+	if projection != nil {
+		w.Mode, w.LayoutWidthSetting = projection.mode, projection.layoutWidth
+		w.CanvasLayoutWidth = projection.canvasLayoutWidth
+		w.ConfiguredGroupSpacing, w.GroupSpacing = projection.configuredGroupSpacing, projection.groupSpacing
+		d.reconcileSelectionAfterReload(w)
+	}
+	d.bumpPaletteContextOnUI()
+	return nil
+}

@@ -98,7 +98,7 @@ func openArchivedAssetBrowser(t *testing.T, repositoryPath string) (*Desktop, *q
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	desktop.openRepository(repositoryPath)
-	awaitDesktopLoad(t, desktop, dispatcher)
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.loading }, nil, "repository startup")
 	tester.Frame()
 	return desktop, dispatcher, tester
 }

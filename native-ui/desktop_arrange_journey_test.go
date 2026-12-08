@@ -253,13 +253,13 @@ func clickNativeArrange(t *testing.T, desktop *Desktop, dispatcher *queuedDispat
 	if id == 0 {
 		t.Fatalf("Arrange did not submit a serialized repository command: status=%q", desktop.arrangeStatus)
 	}
-	awaitCommand(t, desktop.owner, id)
-	for attempts := 0; attempts < 4 && desktop.arrangeCommandID == id; attempts++ {
-		awaitUpdate(t, dispatcher)()
-		tester.Frame()
-	}
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.arrangeCommandID == id },
+		func() { tester.Frame() }, "Arrange result")
 	if desktop.arrangeCommandID != 0 {
-		t.Fatalf("Arrange command %d did not reconcile its terminal result", id)
+		t.Fatalf("Arrange command %d was replaced by command %d", id, desktop.arrangeCommandID)
+	}
+	if _, terminal := desktop.owner.Outcome(id); !terminal {
+		t.Fatalf("Arrange command %d did not retain a terminal outcome", id)
 	}
 	tester.Frame()
 	return id
