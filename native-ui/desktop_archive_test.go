@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"bytes"
+	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -103,17 +104,15 @@ func TestNativeArchiveRefreshDoesNotPurgeOrDiscover(t *testing.T) {
 	fixture := seedNativeArchiveFixture(t)
 	api := &service.ImageService{}
 	trashedID := fixture.ids["b.png"]
-	if err := api.TrashImages(fixture.path, []int64{trashedID}); err != nil {
-		t.Fatal(err)
-	}
-	d, dispatch, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
-
-	// Age the unrelated trash only after initial discovery has completed.
 	repo, err := store.Bootstrap(fixture.path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer repo.Close()
+	seedPersistedArchiveTrash(t, repo, trashedID)
+	d, dispatch, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+
+	// Age the unrelated trash only after initial discovery has completed.
 	const old = "2000-01-01T00:00:00.000Z"
 	if _, err := repo.DB.Exec("UPDATE images SET trashed_at = ? WHERE id = ?", old, trashedID); err != nil {
 		t.Fatal(err)
@@ -166,6 +165,34 @@ func TestNativeArchiveRefreshDoesNotPurgeOrDiscover(t *testing.T) {
 	if rowForName(d.workspace.ArchivedAssets, "a.png").ID != fixture.ids["a.png"] ||
 		rowForName(d.workspace.Assets, "not-discovered.png").ID != 0 {
 		t.Fatal("catalog did not reflect only the requested archive mutation")
+	}
+}
+
+// Archive opens an existing repository with trash. Seed the persisted legacy
+// trash state and history directly so this test does not exercise Trash moves.
+func seedPersistedArchiveTrash(t *testing.T, repo *store.Repo, id int64) {
+	t.Helper()
+	source, err := repo.GetFilePath(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(repo.Path, ".loom", "trash", filepath.Base(source))
+	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(source, destination); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.Exec(`UPDATE images SET file_path = ?, trashed = 1,
+		trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`, destination, id); err != nil {
+		t.Fatal(err)
+	}
+	const kind = "set_trashed"
+	step := func(trashed bool) string {
+		return fmt.Sprintf(`{"kind":"set_trashed","payload":{"imageId":%d,"trashed":%t}}`, id, trashed)
+	}
+	if err := repo.RecordOperation(kind, step(true), step(false)); err != nil {
+		t.Fatal(err)
 	}
 }
 
