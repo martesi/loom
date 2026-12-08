@@ -135,7 +135,12 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		return true, ""
 	case "toggle-assets", "close-assets", "pin-assets", "unpin-assets":
 		return false, "The native preview has an Assets page, not an Assets drawer."
-	case "open-inspector", "toggle-inspector", "close-inspector", "pin-inspector", "unpin-inspector":
+	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt":
+		if d.inspectorScopeOnUI().path == "" {
+			return false, "Select available assets."
+		}
+		return true, ""
+	case "close-inspector", "pin-inspector", "unpin-inspector":
 		return false, "The native preview does not have an Inspector drawer."
 	case "toggle-focus-canvas":
 		return false, "Focus Canvas chrome is not available in the native preview."
@@ -157,7 +162,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 			return true, ""
 		}
 		return false, "Select one available image."
-	case "move-rename-file", "add-tag", "save-prompt":
+	case "move-rename-file":
 		return false, "Asset metadata editing is not available in the native preview."
 	case "compress-selection":
 		return false, "Asset compression is not available in the native preview."

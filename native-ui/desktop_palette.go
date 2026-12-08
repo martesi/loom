@@ -23,7 +23,7 @@ func (d *Desktop) openCommandPaletteOnUI() {
 }
 
 func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
-	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil {
+	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspector != nil {
 		return
 	}
 	d.palette.Open = true
@@ -200,6 +200,16 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.focusLanding = true
 		d.palettePendingSwitchRecent = id
 		d.backToRecentOnUI()
+	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt":
+		focus := ""
+		switch id {
+		case "add-tag":
+			focus = "tag"
+		case "save-prompt":
+			focus = "prompt"
+		}
+		d.openInspectorOnUI(d.inspectorScopeOnUI(), focus)
+		d.recordPaletteRecentOnUI(id)
 	case "open-prompt-library":
 		d.palettePendingPromptRecent = true
 		d.promptLibraryReturnToCommand = d.paletteDismissedFromHeader
