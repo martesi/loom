@@ -28,6 +28,9 @@ type LibraryRow struct {
 	Missing     bool              `json:"missing"`
 	GroupID     int64             `json:"groupId"`
 	PurgeTarget *TrashPurgeTarget `json:"-"`
+
+	SourceRevision int64  `json:"-"`
+	TrashedAt      string `json:"-"`
 }
 
 type LibraryQuery struct {
@@ -165,6 +168,9 @@ func libraryRowsForImages(ctx context.Context, repoPath string, repo *store.Repo
 			Trashed:    img.Trashed,
 			Missing:    statErr != nil,
 			GroupID:    img.GroupID,
+
+			SourceRevision: img.SourceRevision,
+			TrashedAt:      img.TrashedAt,
 		}
 		if token, eligible := purgeTokens[img.ID]; eligible {
 			rows[i].PurgeTarget, _ = observeTrashPurgeTarget(repo.Path, img.ID, img.FilePath, token)

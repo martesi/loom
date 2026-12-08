@@ -1,9 +1,12 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strconv"
+
+	"loom/internal/store"
 )
 
 // LayoutImage contains the persisted inputs for one active layout node.
@@ -61,6 +64,21 @@ func (s *ImageService) GetLayoutSnapshot(path string) (*LayoutSnapshot, error) {
 	}
 	defer unlock()
 	defer repo.Close()
+	return readLayoutSnapshot(repo)
+}
+
+// ReadLayoutSnapshot reads existing layout state without recovering unrelated
+// operations. A single SQLite read transaction keeps geometry and edges together.
+func ReadLayoutSnapshot(path string) (*LayoutSnapshot, error) {
+	repo, err := store.OpenReadOnly(context.Background(), path)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+	return readLayoutSnapshot(repo)
+}
+
+func readLayoutSnapshot(repo *store.Repo) (*LayoutSnapshot, error) {
 	tx, err := repo.DB.Begin()
 	if err != nil {
 		return nil, err

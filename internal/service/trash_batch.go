@@ -31,25 +31,63 @@ type trashedBatchPayload struct {
 // TrashImages atomically trashes all requested active images as one history
 // entry. Already-trashed targets are preflighted but do not enter the entry.
 func (s *ImageService) TrashImages(repoPath string, imageIDs []int64) error {
-	return s.setImagesTrashed(repoPath, imageIDs, true)
+	return s.setImagesTrashed(repoPath, imageIDs, true, nil)
 }
 
 // RestoreImages atomically restores all requested trashed images as one
 // history entry. Already-active targets are preflighted but do not enter it.
 func (s *ImageService) RestoreImages(repoPath string, imageIDs []int64) error {
-	return s.setImagesTrashed(repoPath, imageIDs, false)
+	return s.setImagesTrashed(repoPath, imageIDs, false, nil)
 }
 
-func (s *ImageService) setImagesTrashed(repoPath string, imageIDs []int64, trashed bool) error {
+var ErrTrashBatchScopeChanged = errors.New("selected Assets changed")
+
+type TrashBatchTarget struct {
+	ID              int64
+	Path, TrashedAt string
+	SourceRevision  int64
+	Archived        bool
+}
+
+// SetSelectedAssetsTrashed applies an explicit native Assets batch, or rejects all
+// targets before moving any file if an exact catalog row no longer matches.
+func SetSelectedAssetsTrashed(repoPath string, targets []TrashBatchTarget, trashed bool) error {
+	if len(targets) < 2 {
+		return ErrTrashBatchScopeChanged
+	}
+	ids := make([]int64, 0, len(targets))
+	expected := make(map[int64]TrashBatchTarget, len(targets))
+	for _, target := range targets {
+		if _, duplicate := expected[target.ID]; target.ID <= 0 || target.Path == "" || duplicate {
+			return ErrTrashBatchScopeChanged
+		}
+		ids = append(ids, target.ID)
+		expected[target.ID] = target
+	}
+	return (&ImageService{}).setImagesTrashed(repoPath, ids, trashed, expected)
+}
+
+func (s *ImageService) setImagesTrashed(repoPath string, imageIDs []int64, trashed bool, expected map[int64]TrashBatchTarget) error {
 	ids := uniqueImageIDs(imageIDs)
 	if len(ids) == 0 {
 		return nil
 	}
-	repo, unlock, err := openOperationRepo(repoPath)
+	var repo *store.Repo
+	var unlock func()
+	var err error
+	if expected != nil {
+		// Do not recover or clean unrelated import intents on this native route.
+		unlock = store.LockRepoOperations(repoPath)
+		repo, err = store.Bootstrap(repoPath)
+	} else {
+		repo, unlock, err = openOperationRepo(repoPath)
+	}
+	if unlock != nil {
+		defer unlock()
+	}
 	if err != nil {
 		return err
 	}
-	defer unlock()
 	defer repo.Close()
 
 	if err := repo.PrepareOperationLog(); err != nil {
@@ -64,7 +102,7 @@ func (s *ImageService) setImagesTrashed(repoPath string, imageIDs []int64, trash
 	if _, err := tx.Exec(`UPDATE images SET id = id WHERE 0`); err != nil {
 		return abortTrashedBatch(tx, nil, fmt.Errorf("lock batch trash transaction: %w", err))
 	}
-	entries, err := planTrashedBatch(tx, repo.Path, ids, trashed)
+	entries, err := planTrashedBatch(tx, repo.Path, ids, trashed, expected)
 	if err != nil {
 		return abortTrashedBatch(tx, nil, err)
 	}
@@ -97,14 +135,19 @@ func (s *ImageService) setImagesTrashed(repoPath string, imageIDs []int64, trash
 	return nil
 }
 
-func planTrashedBatch(tx *sql.Tx, repoPath string, ids []int64, target bool) ([]trashedBatchEntry, error) {
+func planTrashedBatch(tx *sql.Tx, repoPath string, ids []int64, target bool, expected map[int64]TrashBatchTarget) ([]trashedBatchEntry, error) {
 	entries := make([]trashedBatchEntry, 0, len(ids))
 	reserved := make(map[string]int64, len(ids))
 	for _, id := range ids {
 		var entry trashedBatchEntry
 		var timestamp sql.NullString
-		if err := tx.QueryRow(`SELECT file_path, trashed, trashed_at FROM images WHERE id = ?`, id).
-			Scan(&entry.FromPath, &entry.FromTrashed, &timestamp); err != nil {
+		var archived, importUndone bool
+		var revision int64
+		if err := tx.QueryRow(`SELECT file_path, trashed, trashed_at, archived, import_undone, source_revision FROM images WHERE id = ?`, id).
+			Scan(&entry.FromPath, &entry.FromTrashed, &timestamp, &archived, &importUndone, &revision); err != nil {
+			if expected != nil && errors.Is(err, sql.ErrNoRows) {
+				return nil, fmt.Errorf("%w: asset %d is no longer registered", ErrTrashBatchScopeChanged, id)
+			}
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, fmt.Errorf("image %d does not exist", id)
 			}
@@ -113,6 +156,21 @@ func planTrashedBatch(tx *sql.Tx, repoPath string, ids []int64, target bool) ([]
 		if timestamp.Valid {
 			value := timestamp.String
 			entry.FromTrashedAt = &value
+		}
+		if snapshot, checked := expected[id]; checked &&
+			(importUndone || entry.FromTrashed == target || entry.FromPath != snapshot.Path || archived != snapshot.Archived ||
+				revision != snapshot.SourceRevision || timestamp.String != snapshot.TrashedAt) {
+			return nil, fmt.Errorf("%w: asset %d no longer matches", ErrTrashBatchScopeChanged, id)
+		}
+		if expected != nil {
+			var pending bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM import_batch_intent_files f JOIN import_batch_intents i
+     ON i.batch_id = f.batch_id WHERE f.target_path = ?)`, entry.FromPath).Scan(&pending); err != nil {
+				return nil, fmt.Errorf("check pending import for asset %d: %w", id, err)
+			}
+			if pending {
+				return nil, fmt.Errorf("%w: asset %d has a pending import", ErrTrashBatchScopeChanged, id)
+			}
 		}
 		entry.ImageID = id
 		entry.ToPath = targetBasePath(repoPath, entry.FromPath, target)
