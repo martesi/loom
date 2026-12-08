@@ -11,7 +11,7 @@ import (
 )
 
 func TestPurgeConfirmedTrashRefusesEquivalentLiveSourceClaim(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestPurgeConfirmedTrashRefusesEquivalentLiveSourceClaim(t *testing.T) {
 }
 
 func TestPurgeConfirmedTrashKeepsClaimedPreviewInSwappedAndOriginalCache(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestPurgeConfirmedTrashKeepsClaimedPreviewInSwappedAndOriginalCache(t *test
 }
 
 func TestPurgeConfirmedTrashNeverRemovesDirectoryAtTrackedFilePath(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestPurgeConfirmedTrashNeverRemovesDirectoryAtTrackedFilePath(t *testing.T)
 }
 
 func TestPurgeTrashTokenNativeOnlyAndRevalidated(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}

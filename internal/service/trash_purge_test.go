@@ -16,7 +16,7 @@ import (
 func TestPurgeConfirmedTrashRejectsWholeBatchAfterRestoreOrReplacement(t *testing.T) {
 	for _, change := range []string{"restore", "replace"} {
 		t.Run(change, func(t *testing.T) {
-			path, repo, ids := graphFixture(t)
+			path, repo, ids := purgeFixture(t)
 			api := &ImageService{}
 			if err := api.TrashImages(path, ids[:2]); err != nil {
 				t.Fatal(err)
@@ -53,7 +53,7 @@ func TestPurgeConfirmedTrashRejectsWholeBatchAfterRestoreOrReplacement(t *testin
 }
 
 func TestPurgeConfirmedTrashRollsBackFilesOnDatabaseError(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:2]); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestPurgeConfirmedTrashRollsBackFilesOnDatabaseError(t *testing.T) {
 }
 
 func TestPurgeConfirmedTrashRetryRetainsReplacementThenRemovesReturnedOriginal(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
@@ -123,23 +123,65 @@ func assertPurgePending(t *testing.T, path string, ids []int64) {
 	}
 }
 
+// Register media with the same canonical path used by normal discovery.
+// On Windows t.TempDir can contain an 8.3 spelling of a parent directory.
+func purgeFixture(t *testing.T) (string, *store.Repo, []int64) {
+	t.Helper()
+	repo, err := store.Bootstrap(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { repo.Close() })
+	for i := range 4 {
+		path := filepath.Join(repo.Path, fmt.Sprintf("%d.png", i))
+		if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count, err := repo.RegisterImages(t.Context()); err != nil || count != 4 {
+		t.Fatalf("register disposable purge media: count=%d err=%v", count, err)
+	}
+	images, err := repo.ListImages()
+	if err != nil || len(images) != 4 {
+		t.Fatalf("read disposable purge catalog: rows=%d err=%v", len(images), err)
+	}
+	slices.SortFunc(images, func(a, b store.Image) int { return strings.Compare(a.FilePath, b.FilePath) })
+	ids := make([]int64, len(images))
+	for i, image := range images {
+		ids[i] = image.ID
+	}
+	return repo.Path, repo, ids
+}
+
 func purgeTargetsForTest(t *testing.T, path string, ids []int64) []TrashPurgeTarget {
 	t.Helper()
 	rows, err := ListImagesContext(t.Context(), path, LibraryQuery{Status: "trashed", IncludeTrashPurgeTargets: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
 	var targets []TrashPurgeTarget
 	for _, id := range ids {
-		found := false
+		var found bool
 		for _, row := range rows {
-			if row.ID == id && row.PurgeTarget != nil {
-				targets = append(targets, *row.PurgeTarget)
-				found = true
+			if row.ID != id {
+				continue
 			}
+			found = true
+			if row.PurgeTarget == nil || row.PurgeTarget.entryIdentity == "" {
+				_, reason := observeTrashPurgeTarget(repo.Path, id, row.FilePath, "")
+				t.Fatalf("purge fixture %d lacks a verified file at %q (canonical root %q, missing=%v): %v",
+					id, row.FilePath, repo.Path, row.Missing, reason)
+			}
+			targets = append(targets, *row.PurgeTarget)
+			break
 		}
 		if !found {
-			t.Fatalf("missing purge authorization for fixture %d", id)
+			t.Fatalf("purge fixture %d is absent from the Trash catalog", id)
 		}
 	}
 	return targets
@@ -147,7 +189,12 @@ func purgeTargetsForTest(t *testing.T, path string, ids []int64) []TrashPurgeTar
 
 func TestPurgeConfirmedTrashKeepsSiblingPreviewAndUnownedReplacementStash(t *testing.T) {
 	parent := t.TempDir()
-	repo, err := store.Bootstrap(filepath.Join(parent, "[ab]"))
+	root := filepath.Join(parent, "[ab]")
+	// Normal repository selection points to an existing directory.
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +248,7 @@ func TestPurgeConfirmedTrashKeepsSiblingPreviewAndUnownedReplacementStash(t *tes
 }
 
 func TestPurgeConfirmedTrashRetryRefusesCurrentCatalogClaim(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +276,7 @@ func TestPurgeConfirmedTrashRetryRefusesCurrentCatalogClaim(t *testing.T) {
 }
 
 func TestPurgeConfirmedTrashRetryRejectsSwappedParentWithSameFile(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +320,7 @@ func TestPurgeConfirmedTrashRetryRejectsSwappedParentWithSameFile(t *testing.T) 
 }
 
 func TestPurgeConfirmedTrashRejectsLinkedParentsAndKeepsLinkTarget(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ func TestPurgeDigestRejectsChangedNonregularDescriptor(t *testing.T) {
 }
 
 func TestPurgeConfirmedTrashNeverRemovesTrackedFIFO(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
