@@ -97,6 +97,7 @@ type Desktop struct {
 	arrangeStatus                string
 	arrangeCommit                arrangeGeometryCommit // Optional pre-commit test hook; it does not replace the atomic write.
 	arrangeCalculate             arrangeInputCalculator
+	arrangeReload                func(string) (*service.CanvasData, error)
 	viewLayoutWidthSet           func(string, float64) error // Optional pre-commit test hook; the atomic write remains authoritative.
 	modeCommandID                uint64
 	modeCommandPath              string

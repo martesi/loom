@@ -184,11 +184,6 @@ func clickNativeCanvasMode(t *testing.T, desktop *Desktop, dispatcher *queuedDis
 	return waitForNativeCanvasMode(t, desktop, dispatcher, tester, startNativeCanvasMode(t, desktop, tester, target))
 }
 
-func clickNativeCanvasModeByKeyboard(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, target string) uint64 {
-	t.Helper()
-	return waitForNativeCanvasMode(t, desktop, dispatcher, tester, startNativeCanvasModeWithKeyboard(t, desktop, tester, target))
-}
-
 func waitForNativeCanvasMode(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, id uint64) uint64 {
 	t.Helper()
 	awaitCommand(t, desktop.owner, id)
@@ -243,14 +238,6 @@ func clickNativeCanvasReload(t *testing.T, desktop *Desktop, dispatcher *queuedD
 }
 
 func startNativeCanvasMode(t *testing.T, desktop *Desktop, tester *ui.Tester, target string) uint64 {
-	return startNativeCanvasModeWithInput(t, desktop, tester, target, false)
-}
-
-func startNativeCanvasModeWithKeyboard(t *testing.T, desktop *Desktop, tester *ui.Tester, target string) uint64 {
-	return startNativeCanvasModeWithInput(t, desktop, tester, target, true)
-}
-
-func startNativeCanvasModeWithInput(t *testing.T, desktop *Desktop, tester *ui.Tester, target string, keyboard bool) uint64 {
 	t.Helper()
 	tester.Move(4, 4)
 	var buttonBounds ui.Rect
@@ -304,18 +291,7 @@ func startNativeCanvasModeWithInput(t *testing.T, desktop *Desktop, tester *ui.T
 		}
 		return previousExecutor(command)
 	})
-	if keyboard {
-		name := strings.Title(target)
-		for attempts := 0; attempts < 128 && !tester.Focused(name); attempts++ {
-			tester.Key(0, ui.KeyTab)
-		}
-		if !tester.Focused(name) {
-			t.Fatalf("could not focus %s mode control: texts=%q", name, tester.Texts())
-		}
-		tester.Key(0, ui.KeyEnter)
-	} else {
-		tester.ClickAt(buttonBounds.X+buttonBounds.W/2, buttonBounds.Y+buttonBounds.H/2)
-	}
+	tester.ClickAt(buttonBounds.X+buttonBounds.W/2, buttonBounds.Y+buttonBounds.H/2)
 	tester.Frame()
 	id := desktop.modeCommandID
 	afterID := uint64(0)

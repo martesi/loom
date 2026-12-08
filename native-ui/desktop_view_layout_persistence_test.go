@@ -209,8 +209,8 @@ func TestWorkspaceLoadsPersistedLayoutWidthOnlyForView(t *testing.T) {
 	}
 	settings[arrangeLayoutWidthSetting] = "360"
 	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarView), getSetting)
-	if err != nil || configured != "360" || width != 0 {
-		t.Fatalf("pending View width became active without a committed projection: configured=%q width=%g err=%v", configured, width, err)
+	if err != nil || configured != "360" || width != 360 {
+		t.Fatalf("legacy View projection width = configured %q width %g err=%v, want 360", configured, width, err)
 	}
 }
 

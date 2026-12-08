@@ -42,7 +42,7 @@ func TestNativeModeFailureSurvivesFailedRepositoryNavigation(t *testing.T) {
 		t.Fatalf("failed navigation created retry state: %#v generation=%d", desktop.modeRetry, desktop.generation)
 	}
 	desktop.modeSettingsSet = nil
-	retry := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
+	retry := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
 	if outcome, ok := desktop.owner.Outcome(retry); !ok || outcome.Status != commandSucceeded || desktop.workspace.Mode != string(workspaceToolbarEdit) {
 		t.Fatalf("mode retry after failed navigation = %#v found=%t mode=%q", outcome, ok, desktop.workspace.Mode)
 	}

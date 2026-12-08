@@ -12,6 +12,37 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
+func TestNativeModeReloadReconcilesPersistedProjectionMetadata(t *testing.T) {
+	fixture := seedNativeModeFixture(t, "Native mode projection metadata reload")
+	settings := &service.SettingsService{}
+	for key, value := range map[string]string{
+		canvasViewLayoutWidthSetting:        "1800",
+		canvasProjectionGroupSpacingSetting: "60",
+	} {
+		if err := settings.Set(fixture.path, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	desktop.runOnUI(func() {
+		desktop.workspace.CanvasLayoutWidth = 900
+		desktop.workspace.GroupSpacing = 240
+		desktop.modeReconciliationRequired = true
+		desktop.modeStatus = "Canvas state is out of sync."
+		dispatcher.Invalidate()
+	})
+	tester.Frame()
+
+	result := clickNativeCanvasReload(t, desktop, dispatcher, tester)
+	if result.Status != commandSucceeded || desktop.modeReconciliationRequired || desktop.workspace.Mode != string(workspaceToolbarView) {
+		t.Fatalf("authoritative mode reload = %#v gate=%t mode=%q", result, desktop.modeReconciliationRequired, desktop.workspace.Mode)
+	}
+	if desktop.workspace.CanvasLayoutWidth != 1800 || desktop.workspace.GroupSpacing != 60 {
+		t.Fatalf("reloaded projection metadata = %g/%g, want 1800/60",
+			desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+}
+
 func TestNativeModeFailureReconcilesSourceAndAllowsRetry(t *testing.T) {
 	fixture := seedNativeModeFixture(t, "Native Mode Retry Reconciliation")
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
@@ -201,7 +232,7 @@ func TestNativeModeProjectionFailureRollsBackTransactionAndRetries(t *testing.T)
 	if _, err := repo.DB.Exec(`DROP TRIGGER fail_mode_projection_spacing`); err != nil {
 		t.Fatal(err)
 	}
-	retry := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
+	retry := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
 	if outcome, ok := desktop.owner.Outcome(retry); !ok || outcome.Status != commandSucceeded ||
 		desktop.workspace.Mode != string(workspaceToolbarEdit) || desktop.workspace.GroupSpacing != 240 {
 		t.Fatalf("retry after transactional rollback = %#v found=%t mode=%q spacing=%g", outcome, ok, desktop.workspace.Mode, desktop.workspace.GroupSpacing)

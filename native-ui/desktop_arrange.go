@@ -83,8 +83,13 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	payload := &desktopArrangePayload{Path: command.targetPath, Generation: command.generation}
 	defer func() {
 		if command.targetPath != "" {
-			canvas, reloadErr := (&service.ImageService{}).LoadCanvas(command.targetPath)
+			reload := d.arrangeReload
+			if reload == nil {
+				reload = (&service.ImageService{}).LoadCanvas
+			}
+			canvas, reloadErr := reload(command.targetPath)
 			if reloadErr != nil {
+				payload.ReconciliationRequired = true
 				reloadErr = fmt.Errorf("reload canvas after arrange: %w", reloadErr)
 				if resultErr == nil {
 					resultErr = reloadErr
@@ -213,11 +218,18 @@ func parseArrangeGroupSpacing(configured string) float64 {
 }
 
 func persistedCanvasProjectionGroupSpacing(persisted string) float64 {
+	if !validPersistedCanvasProjectionGroupSpacing(persisted) {
+		return arrangeDefaultGroupSpacing
+	}
+	return parseArrangeGroupSpacing(persisted)
+}
+
+func validPersistedCanvasProjectionGroupSpacing(persisted string) bool {
 	switch persisted {
 	case "60", "120", "180", "240":
-		return parseArrangeGroupSpacing(persisted)
+		return true
 	default:
-		return arrangeDefaultGroupSpacing
+		return false
 	}
 }
 

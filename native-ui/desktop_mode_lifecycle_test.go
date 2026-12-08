@@ -47,7 +47,7 @@ func TestNativeModeStaleRevisionReloadsAuthoritativeCanvasAndAllowsRetry(t *test
 		t.Fatal("stale mode wrote an extra geometry history step")
 	}
 	desktop.modeCommit = nil
-	retry := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, "edit")
+	retry := clickNativeCanvasMode(t, desktop, dispatcher, tester, "edit")
 	if result, ok := desktop.owner.Outcome(retry); !ok || result.Status != commandSucceeded || desktop.workspace.Mode != "edit" {
 		t.Fatalf("mode retry after stale reload = %#v found=%t state=%q", result, ok, desktop.workspace.Mode)
 	}
@@ -84,7 +84,7 @@ func TestNativeModeSettingFailureKeepsGeometryAndSettingsAtomicAndRetries(t *tes
 		t.Fatal("mode setting failure changed geometry history")
 	}
 	desktop.modeSettingsSet = nil
-	retry := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, "edit")
+	retry := clickNativeCanvasMode(t, desktop, dispatcher, tester, "edit")
 	result, ok := desktop.owner.Outcome(retry)
 	if !ok || result.Status != commandSucceeded || desktop.workspace.Mode != "edit" {
 		t.Fatalf("mode retry after partial commit = %#v found=%t mode=%q", result, ok, desktop.workspace.Mode)

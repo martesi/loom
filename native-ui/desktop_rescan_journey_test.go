@@ -124,6 +124,30 @@ func TestNativeRescanPreservesSettingsSettledWhileReplacementLoads(t *testing.T)
 	}
 }
 
+func TestNativeRescanKeepsNewProjectionWhenModeChangesDuringLoad(t *testing.T) {
+	current, _ := loadPaletteWorkspace(t, "Rescan mode race", []paletteWorkspaceAsset{{name: "existing.png"}})
+	current.Mode = string(workspaceToolbarView)
+	current.CanvasLayoutWidth = 900
+	current.GroupSpacing = 120
+	replacement := *current
+	replacement.Mode = string(workspaceToolbarEdit)
+	replacement.CanvasLayoutWidth = 0
+	replacement.GroupSpacing = 240
+	desktop := &Desktop{
+		workspace: current, page: canvasPage, generation: 4,
+		paletteRescanPending: true, paletteRescanRequest: 8,
+	}
+	desktop.runOnUI(func() {
+		desktop.finishPaletteRescanOnUI(
+			8, "rescan-repository", current.Repository, 4, &replacement, nil,
+		)
+	})
+	if desktop.workspace != &replacement || desktop.workspace.Mode != string(workspaceToolbarEdit) ||
+		desktop.workspace.CanvasLayoutWidth != 0 || desktop.workspace.GroupSpacing != 240 {
+		t.Fatalf("same-repository rescan restored stale View projection: workspace=%#v", desktop.workspace)
+	}
+}
+
 func TestNativeRescanKeepsCommittedProjectionUntilArrangeOrViewTransition(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Rescan committed projection", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{
 		layoutWidth: "1800", groupSpacing: "120",
@@ -187,6 +211,51 @@ func TestNativeRescanKeepsCommittedProjectionUntilArrangeOrViewTransition(t *tes
 		if got, err := settings.Get(fixture.path, key); err != nil || got != want {
 			t.Fatalf("View transition did not persist active projection setting %s: %q, %v; want %q", key, got, err, want)
 		}
+	}
+}
+
+func TestNativeRescanKeepsLegacyWidthFallbackFromChangingActiveProjection(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Legacy View width rescan", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
+	settings := &service.SettingsService{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	if desktop.workspace.CanvasLayoutWidth != 0 {
+		t.Fatalf("fresh workspace has an active committed width: %g", desktop.workspace.CanvasLayoutWidth)
+	}
+	sampledWidth := desktop.workspace.SampledCanvasLayoutWidth
+	if err := settings.Set(fixture.path, arrangeLayoutWidthSetting, "1800"); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadWorkspace(desktop.workspace.Repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.CanvasLayoutWidth != 1800 {
+		t.Fatalf("legacy View width fallback = %g, want 1800", loaded.CanvasLayoutWidth)
+	}
+	desktop.runOnUI(func() { desktop.startPaletteRescanOnUI("rescan-repository") })
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	if desktop.workspace.LayoutWidthSetting != "1800" || desktop.workspace.CanvasLayoutWidth != 0 ||
+		desktop.workspace.SampledCanvasLayoutWidth != sampledWidth {
+		t.Fatalf("rescan activated the legacy fallback: configured=%q committed=%g sampled=%g want=%q/0/%g",
+			desktop.workspace.LayoutWidthSetting, desktop.workspace.CanvasLayoutWidth,
+			desktop.workspace.SampledCanvasLayoutWidth, "1800", sampledWidth)
+	}
+}
+
+func TestNativeRescanPreservesAlreadyActiveLegacyViewWidthFallback(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Active legacy View width rescan", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{
+		layoutWidth: "1800",
+	})
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	if desktop.workspace.Mode != string(workspaceToolbarView) || desktop.workspace.CanvasLayoutWidth != 1800 {
+		t.Fatalf("legacy View projection before rescan = mode %q width %g, want view/1800",
+			desktop.workspace.Mode, desktop.workspace.CanvasLayoutWidth)
+	}
+	desktop.runOnUI(func() { desktop.startPaletteRescanOnUI("rescan-repository") })
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	if desktop.workspace.Mode != string(workspaceToolbarView) || desktop.workspace.CanvasLayoutWidth != 1800 {
+		t.Fatalf("rescan changed active legacy View projection = mode %q width %g, want view/1800",
+			desktop.workspace.Mode, desktop.workspace.CanvasLayoutWidth)
 	}
 }
 

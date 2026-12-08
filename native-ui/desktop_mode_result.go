@@ -12,7 +12,6 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	path, generation, target := d.modeCommandPath, d.modeCommandGen, d.modeTarget
 	confirmedRetry := d.modeCommandRetry
-	previousRetry := d.modeRetry
 	d.modeCommandID = 0
 	d.modeCommandPath = ""
 	d.modeCommandGen = 0
@@ -26,6 +25,7 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		return
 	}
 	payload := slot.Outcome.Mode
+	previousMode := normalizeCanvasMode(d.workspace.Mode)
 	if payload != nil {
 		if payload.Path != path || payload.Generation != generation {
 			return
@@ -46,21 +46,15 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		}
 	}
 	if payload != nil && payload.Canvas != nil {
-		if payload.ReloadOnly {
+		if payload.ReloadOnly || payload.AuthoritativeReload &&
+			(previousMode != normalizeCanvasMode(payload.Mode) || payload.GeometryCommitted) {
 			d.workspace.CanvasLayoutWidth = payload.CanvasLayoutWidth
-		}
-		if payload.ReloadOnly && previousRetry.appliesTo(path, generation) &&
-			payload.Mode == previousRetry.Target && validModeLayoutWidth(previousRetry.LayoutWidth) {
-			d.workspace.CanvasLayoutWidth = previousRetry.LayoutWidth
 			d.workspace.SampledCanvasLayoutWidth = 0
-			if finiteCanvasValue(previousRetry.GroupSpacing) && previousRetry.GroupSpacing > 0 {
-				d.workspace.GroupSpacing = previousRetry.GroupSpacing
-			}
 		} else if !payload.ReloadOnly && payload.Mode == target && validModeLayoutWidth(payload.LayoutWidth) {
 			d.workspace.CanvasLayoutWidth = payload.LayoutWidth
 			d.workspace.SampledCanvasLayoutWidth = 0
 		}
-		if !payload.ReloadOnly && payload.GeometryCommitted && payload.Mode == target &&
+		if (payload.ReloadOnly || payload.AuthoritativeReload || payload.GeometryCommitted) &&
 			finiteCanvasValue(payload.GroupSpacing) && payload.GroupSpacing > 0 {
 			d.workspace.GroupSpacing = payload.GroupSpacing
 		}
@@ -77,6 +71,9 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		d.cameraStatus = "Camera ready."
 		if payload.ViewportSaved {
 			d.cameraStatus = "Camera saved."
+		}
+		if strings.HasPrefix(d.arrangeStatus, "Arrange failed: reload canvas after arrange:") {
+			d.arrangeStatus = "Arrange complete."
 		}
 		d.modeStatus = "Canvas reloaded. Mutations are available."
 	} else if slot.Outcome.Status == commandSucceeded && payload != nil && payload.Mode == target {
@@ -131,8 +128,7 @@ func (d *Desktop) updateModeGeometryRetry(
 			d.modeRetry = modeGeometryRetryState{}
 		} else {
 			d.modeRetry = modeGeometryRetryState{
-				Path: path, Generation: generation, Target: target, LayoutWidth: payload.LayoutWidth,
-				GroupSpacing: payload.GroupSpacing,
+				Path: path, Generation: generation, Target: target,
 			}
 		}
 		return

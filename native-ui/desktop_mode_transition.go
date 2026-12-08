@@ -30,15 +30,14 @@ type desktopModePayload struct {
 	Viewport               service.Viewport
 	ViewportSaved          bool
 	ReloadOnly             bool
+	AuthoritativeReload    bool
 	ReconciliationRequired bool
 }
 
 type modeGeometryRetryState struct {
-	Path         string
-	Generation   uint64
-	Target       string
-	LayoutWidth  float64 // Width of the committed target layout, reused if reconciliation confirms it.
-	GroupSpacing float64 // Spacing of the committed target layout, reused if reconciliation confirms it.
+	Path       string
+	Generation uint64
+	Target     string
 }
 
 func (state modeGeometryRetryState) matches(path string, generation uint64, target string) bool {
@@ -155,13 +154,15 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 			payload.ReconciliationRequired = true
 			return commandFailed, errors.New("authoritative canvas reload is missing its repository identity")
 		}
-		canvas, mode, viewport, saved, canvasLayoutWidth, err := d.reloadCanvasMode(command.targetPath)
+		canvas, mode, viewport, saved, canvasLayoutWidth, groupSpacing, err := d.reloadCanvasMode(command.targetPath)
 		if err != nil {
 			payload.ReconciliationRequired = true
 			return commandFailed, fmt.Errorf("reload authoritative canvas mode: %w", err)
 		}
 		payload.Canvas, payload.Mode, payload.Viewport, payload.ViewportSaved = canvas, mode, viewport, saved
 		payload.CanvasLayoutWidth = canvasLayoutWidth
+		payload.GroupSpacing = groupSpacing
+		payload.AuthoritativeReload = true
 		return commandSucceeded, nil
 	}
 	if command.targetPath == "" || (command.mode != string(workspaceToolbarView) && command.mode != string(workspaceToolbarEdit)) {
@@ -236,13 +237,14 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode and projection: %w", err))
 	}
 	payload.GeometryCommitted = true
-	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, err := d.reloadCanvasMode(command.targetPath)
+	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, groupSpacing, err := d.reloadCanvasMode(command.targetPath)
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("reload workspace after canvas mode change: %w", err))
 	}
 	payload.Canvas, payload.Mode, payload.Boxes = canvas, mode, boxes
-	payload.CanvasLayoutWidth = canvasLayoutWidth
+	payload.CanvasLayoutWidth, payload.GroupSpacing = canvasLayoutWidth, groupSpacing
 	payload.Viewport, payload.ViewportSaved = viewport, viewportSaved
+	payload.AuthoritativeReload = true
 	centerBoxes := modeCenterBoxes(snapshot, command.mode, boxes)
 	payload.Center, err = centeredViewportForBoxes(centerBoxes, command.modeViewport, command.modeWidth, command.modeHeight)
 	if err != nil {
@@ -252,11 +254,12 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 }
 
 func (d *Desktop) failModeTransition(command repositoryCommand, payload *desktopModePayload, cause error) (commandStatus, error) {
-	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, reloadErr := d.reloadCanvasMode(command.targetPath)
+	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, groupSpacing, reloadErr := d.reloadCanvasMode(command.targetPath)
 	if reloadErr == nil {
 		payload.Canvas, payload.Mode = canvas, mode
 		payload.Viewport, payload.ViewportSaved = viewport, viewportSaved
-		payload.CanvasLayoutWidth = canvasLayoutWidth
+		payload.CanvasLayoutWidth, payload.GroupSpacing = canvasLayoutWidth, groupSpacing
+		payload.AuthoritativeReload = true
 	}
 	if reloadErr != nil {
 		payload.ReconciliationRequired = true
@@ -265,7 +268,7 @@ func (d *Desktop) failModeTransition(command repositoryCommand, payload *desktop
 	return commandFailed, cause
 }
 
-func (d *Desktop) reloadCanvasMode(path string) (*service.CanvasData, string, service.Viewport, bool, float64, error) {
+func (d *Desktop) reloadCanvasMode(path string) (*service.CanvasData, string, service.Viewport, bool, float64, float64, error) {
 	var canvas *service.CanvasData
 	var mode string
 	var viewport service.Viewport
@@ -274,7 +277,7 @@ func (d *Desktop) reloadCanvasMode(path string) (*service.CanvasData, string, se
 		var err error
 		canvas, mode, viewport, saved, err = d.modeReload(path)
 		if err != nil {
-			return nil, "", service.Viewport{}, false, 0, err
+			return nil, "", service.Viewport{}, false, 0, 0, err
 		}
 		if !validViewport(viewport) {
 			viewport, saved = service.Viewport{Zoom: 1}, false
@@ -283,15 +286,15 @@ func (d *Desktop) reloadCanvasMode(path string) (*service.CanvasData, string, se
 		var err error
 		canvas, err = (&service.ImageService{}).LoadCanvas(path)
 		if err != nil {
-			return nil, "", service.Viewport{}, false, 0, fmt.Errorf("load canvas: %w", err)
+			return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load canvas: %w", err)
 		}
 		mode, err = (&service.SettingsService{}).Get(path, canvasModeSetting)
 		if err != nil {
-			return nil, "", service.Viewport{}, false, 0, fmt.Errorf("load canvas mode: %w", err)
+			return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load canvas mode: %w", err)
 		}
 		viewportValue, err := (&service.ImageService{}).GetViewport(path)
 		if err != nil {
-			return nil, "", service.Viewport{}, false, 0, fmt.Errorf("load canvas camera: %w", err)
+			return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load canvas camera: %w", err)
 		}
 		saved = viewportValue != nil && validViewport(*viewportValue)
 		if saved {
@@ -302,9 +305,13 @@ func (d *Desktop) reloadCanvasMode(path string) (*service.CanvasData, string, se
 	}
 	_, canvasLayoutWidth, err := loadWorkspaceCanvasLayoutWidth(path, mode, (&service.SettingsService{}).Get)
 	if err != nil {
-		return nil, "", service.Viewport{}, false, 0, fmt.Errorf("load canvas layout width: %w", err)
+		return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load canvas layout width: %w", err)
 	}
-	return canvas, normalizeCanvasMode(mode), viewport, saved, canvasLayoutWidth, nil
+	projectionSpacing, err := (&service.SettingsService{}).Get(path, canvasProjectionGroupSpacingSetting)
+	if err != nil {
+		return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load canvas projection group spacing: %w", err)
+	}
+	return canvas, normalizeCanvasMode(mode), viewport, saved, canvasLayoutWidth, persistedCanvasProjectionGroupSpacing(projectionSpacing), nil
 }
 
 func modeGeometrySnapshots(

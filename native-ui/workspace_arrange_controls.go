@@ -13,6 +13,9 @@ func arrangeControl(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
 	if button.Clicked() && actions.ArrangeEnabled && actions.Arrange != nil {
 		actions.Arrange()
 	}
+}
+
+func arrangeStatus(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
 	if actions.ArrangeStatus == "" {
 		return
 	}

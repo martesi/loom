@@ -117,7 +117,9 @@ func loadWorkspaceContextWithSettings(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	layoutWidth, canvasLayoutWidth, err := loadWorkspaceCanvasLayoutWidth(repository.Path, normalizeCanvasMode(modeValue), getSetting)
+	layoutWidth, canvasLayoutWidth, err := loadWorkspaceCanvasLayoutWidth(
+		repository.Path, normalizeCanvasMode(modeValue), getSetting,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas layout width: %w", err)
 	}
@@ -168,7 +170,14 @@ func loadWorkspaceCanvasLayoutWidth(
 	if err != nil {
 		return "", 0, err
 	}
-	return configured, parseCanvasLayoutWidth(persisted), nil
+	width = parseCanvasLayoutWidth(persisted)
+	if width == 0 {
+		// Older repositories stored the active View projection in the configured
+		// layout-width setting. Keep that layout readable until a new projection
+		// width is committed separately.
+		width = parseCanvasLayoutWidth(configured)
+	}
+	return configured, width, nil
 }
 
 func normalizeCanvasMode(value string) string {

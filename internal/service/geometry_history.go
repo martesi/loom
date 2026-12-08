@@ -101,7 +101,7 @@ func (s *ImageService) SetGeometry(path string, updates []GeometryUpdate) error 
 	if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{updates}), step(stepGeometry, geometryPayload{before})); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return repo.CommitOperationLogTx(tx)
 }
 
 func replayGeometry(repo *store.Repo, raw json.RawMessage) error {

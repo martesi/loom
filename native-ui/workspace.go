@@ -157,18 +157,29 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 						actions.ReloadCanvas()
 					}
 				}
-				if actions.ModeStatus != "" {
-					color := theme.TextMuted
-					if actions.ReconciliationRequired || strings.HasPrefix(actions.ModeStatus, "Mode change failed:") ||
-						strings.HasPrefix(actions.ModeStatus, "Canvas reload failed:") {
-						color = theme.Danger
-					}
-					ui.Text(c, actions.ModeStatus).FontSize(11).TextColor(color)
-				}
 				cameraControls(c, data.Viewport, actions, theme)
 				arrangeControl(c, actions, theme)
 			}
 		})
+		if page == canvasPage {
+			// Reserve a stable status region so a newly visible success/error line
+			// does not move the canvas and invalidate the camera center or pointer
+			// targets while a gesture is completing.
+			ui.Box(c).FillWidth().Height(48).Padding(0, 16).Children(func() {
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					if actions.ModeStatus != "" {
+						color := theme.TextMuted
+						if actions.ReconciliationRequired || strings.HasPrefix(actions.ModeStatus, "Mode change failed:") ||
+							strings.HasPrefix(actions.ModeStatus, "Canvas reload failed:") {
+							color = theme.Danger
+						}
+						ui.Text(c, actions.ModeStatus).FontSize(11).TextColor(color)
+					}
+					cameraStatus(c, actions, theme)
+					arrangeStatus(c, actions, theme)
+				})
+			})
+		}
 		if errorText != "" {
 			ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
 		}

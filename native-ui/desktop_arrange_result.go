@@ -7,12 +7,13 @@ import (
 )
 
 type desktopArrangePayload struct {
-	Path              string
-	Generation        uint64
-	Canvas            *service.CanvasData
-	GeometryCommitted bool
-	LayoutWidth       float64
-	GroupSpacing      float64
+	Path                   string
+	Generation             uint64
+	Canvas                 *service.CanvasData
+	GeometryCommitted      bool
+	ReconciliationRequired bool
+	LayoutWidth            float64
+	GroupSpacing           float64
 }
 
 func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
@@ -45,6 +46,10 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
+	}
+	if result := slot.Outcome.Arrange; result != nil && result.ReconciliationRequired {
+		d.modeReconciliationRequired = true
+		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
 	}
 	if slot.Outcome.Status == commandSucceeded {
 		d.arrangeStatus = "Arrange complete."

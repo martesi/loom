@@ -53,3 +53,28 @@ func TestDisplayedGeometryAndSettingsRollbackTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsCommitStoresChangedGeometryWithoutVisibleHistory(t *testing.T) {
+	path, repo, _ := graphFixture(t)
+	images := &ImageService{}
+	initial := layoutSnapshot(t, images, path)
+	if len(initial.Images) == 0 {
+		t.Fatal("fixture has no images")
+	}
+	imageID := initial.Images[0].ID
+	expected := []GeometryUpdate{initial.Images[0].Geometry}
+	visible := []GeometryUpdate{rect(imageID, 80, 90, 100, 70)}
+	history := snapshotGraph(t, repo)
+	if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
+		path, initial.Revision, expected, visible, visible,
+		map[string]string{"canvas_mode": "edit"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := geometrySnapshot(t, images, path, imageID); !reflect.DeepEqual(got, visible) {
+		t.Fatalf("settings commit did not store active geometry: got=%+v want=%+v", got, visible)
+	}
+	if got := snapshotGraph(t, repo); !reflect.DeepEqual(got, history) {
+		t.Fatalf("storage-only projection update added history: got=%+v want=%+v", got, history)
+	}
+}

@@ -53,9 +53,12 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 		}
 	}
 	ui.Textf(c, "%.0f%%", viewport.Zoom*100).FontSize(11).TextColor(theme.TextMuted)
-	status := "Camera ready."
-	if actions.CameraStatus != "" {
-		status = actions.CameraStatus
+}
+
+func cameraStatus(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
+	status := actions.CameraStatus
+	if status == "" {
+		status = "Camera ready."
 	}
 	statusColor := theme.TextMuted
 	if strings.HasPrefix(status, "Camera not saved:") {

@@ -202,7 +202,7 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 	if got := countNativeArrangeHistory(t, fixture.path); got != history {
 		t.Fatalf("failed atomic transition history = %d, want unchanged %d", got, history)
 	}
-	retryID := clickNativeCanvasModeByKeyboard(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
+	retryID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
 	if outcome, ok := desktop.owner.Outcome(retryID); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("confirmed Edit retry = %#v found=%t", outcome, ok)
 	}

@@ -88,16 +88,17 @@ func (r *Repo) RecordOperation(kind, forward, inverse string) error {
 	if err := r.RecordOperationInTx(tx, kind, forward, inverse); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return r.CommitOperationLogTx(tx)
 }
 
 // RecordOperationInTx appends an operation in the caller's transaction.
+// Commit that transaction with CommitOperationLogTx so the process-local
+// session boundary advances only after the append commits successfully.
 func (r *Repo) RecordOperationInTx(tx *sql.Tx, kind, forward, inverse string) error {
 	cursor, err := undoCursorTx(tx)
 	if err != nil {
 		return err
 	}
-	capUndoSessionBoundaryValue(r.Path, cursor)
 	if err := r.retireImportRedoTailTx(tx, cursor); err != nil {
 		return err
 	}
@@ -120,6 +121,25 @@ func (r *Repo) RecordOperationInTx(tx *sql.Tx, kind, forward, inverse string) er
 		strconv.FormatInt(newSeq, 10)); err != nil {
 		return err
 	}
+	return nil
+}
+
+// CommitOperationLogTx commits a transaction that appended an operation and
+// only then caps the process-local boundary at the previous cursor. A failed
+// transaction must leave the boundary intact so a rolled-back branch cannot
+// expose a stale redo entry from an earlier session.
+func (r *Repo) CommitOperationLogTx(tx *sql.Tx) error {
+	cursor, err := undoCursorTx(tx)
+	if err != nil {
+		return err
+	}
+	if cursor <= 0 {
+		return fmt.Errorf("cannot commit operation log transaction without an operation")
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	capUndoSessionBoundaryValue(r.Path, cursor-1)
 	return nil
 }
 

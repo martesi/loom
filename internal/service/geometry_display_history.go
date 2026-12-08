@@ -56,8 +56,11 @@ func equalGeometry(a, b GeometryUpdate) bool {
 // exact stored snapshot, before is the complete rectangle displayed at gesture
 // start, and after is the complete rectangle at gesture end. Each coordinate
 // and size pair may be null to clear that pair. The inverse is before, not
-// expected. A wholly unchanged batch creates no entry and is not stored. A
-// changed batch stores every supplied after rectangle, even unchanged entries.
+// expected. A visible change creates one history entry whose inverse is before.
+// The legacy no-settings path treats a visible no-op as a no-op even when before
+// differs from stored geometry. A settings-bearing commit also stores changed
+// geometry when the visible layout itself did not change, without adding a
+// visible-history entry.
 //
 // Capture expected before deriving the display, update it after successful
 // edits or history replay, and reload on a stale error. The check protects
@@ -80,7 +83,8 @@ func (s *ImageService) SetGeometryFromDisplayAtRevision(path, revision string, e
 // SetGeometryFromDisplayAtRevisionWithSettings commits displayed geometry,
 // its undo entry, and related repository settings in one SQLite transaction.
 // A settings-only change still checks the layout revision and expected
-// geometry, but does not create a geometry history entry.
+// geometry, and may persist changed stored geometry without creating a history
+// entry when the displayed rectangle is unchanged.
 func (s *ImageService) SetGeometryFromDisplayAtRevisionWithSettings(
 	path, revision string,
 	expected, before, after []GeometryUpdate,
@@ -110,7 +114,8 @@ func (s *ImageService) setGeometryFromDisplay(
 	}
 	sort.Strings(settingKeys)
 	seen := make(map[int64]bool, len(after))
-	changed := false
+	visibleChanged := false
+	storedChanged := false
 	for i, g := range after {
 		if g.ImageID <= 0 || seen[g.ImageID] || expected[i].ImageID != g.ImageID || before[i].ImageID != g.ImageID {
 			return fmt.Errorf("invalid, duplicate or mismatched geometry image %d", g.ImageID)
@@ -121,7 +126,8 @@ func (s *ImageService) setGeometryFromDisplay(
 				return fmt.Errorf("image %d: %w", g.ImageID, err)
 			}
 		}
-		changed = changed || !equalGeometry(before[i], g)
+		visibleChanged = visibleChanged || !equalGeometry(before[i], g)
+		storedChanged = storedChanged || !equalGeometry(expected[i], g)
 	}
 	repo, unlock, err := openOperationRepo(path)
 	if err != nil {
@@ -160,13 +166,16 @@ func (s *ImageService) setGeometryFromDisplay(
 			return fmt.Errorf("stale geometry for image %d; reload canvas", want.ImageID)
 		}
 	}
-	if !changed && len(settingKeys) == 0 {
+	writeStoredGeometry := visibleChanged || len(settingKeys) > 0 && storedChanged
+	if !writeStoredGeometry && len(settingKeys) == 0 {
 		return nil
 	}
-	if changed {
+	if writeStoredGeometry {
 		if err := applyGeometryTx(tx, after); err != nil {
 			return err
 		}
+	}
+	if visibleChanged {
 		if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{after}), step(stepGeometry, geometryPayload{before})); err != nil {
 			return err
 		}
@@ -177,6 +186,9 @@ func (s *ImageService) setGeometryFromDisplay(
 			ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value`, key, settings[key]); err != nil {
 			return fmt.Errorf("save setting %q: %w", key, err)
 		}
+	}
+	if visibleChanged {
+		return repo.CommitOperationLogTx(tx)
 	}
 	return tx.Commit()
 }

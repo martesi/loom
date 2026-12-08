@@ -147,6 +147,34 @@ func TestDisplayedGeometryNoopPreservesRedoAndNullPairs(t *testing.T) {
 	}
 }
 
+func TestFourArgumentDisplayedGeometryNoopPreservesStoredGeometryAndRedo(t *testing.T) {
+	path, repo, ids := graphFixture(t)
+	s, u := &ImageService{}, &UndoService{}
+	initial := geometrySnapshot(t, s, path, ids[0])
+	firstBefore := []GeometryUpdate{rect(ids[0], 10, 20, 30, 40)}
+	firstAfter := []GeometryUpdate{rect(ids[0], 50, 60, 30, 40)}
+	if err := s.SetGeometryFromDisplay(path, initial, firstBefore, firstAfter); err != nil {
+		t.Fatal(err)
+	}
+	mustUndo(t, u, path, false)
+	stored := geometrySnapshot(t, s, path, ids[0])
+	history := snapshotGraph(t, repo)
+	visible := []GeometryUpdate{rect(ids[0], 500, 600, 70, 80)}
+	if err := s.SetGeometryFromDisplay(path, stored, visible, visible); err != nil {
+		t.Fatal(err)
+	}
+	if got := geometrySnapshot(t, s, path, ids[0]); !reflect.DeepEqual(got, stored) {
+		t.Fatalf("legacy no-op stored visible geometry: got=%+v want=%+v", got, stored)
+	}
+	if got := snapshotGraph(t, repo); !reflect.DeepEqual(got, history) {
+		t.Fatalf("legacy no-op changed redo history: got=%+v want=%+v", got, history)
+	}
+	mustUndo(t, u, path, true)
+	if got := geometrySnapshot(t, s, path, ids[0]); !reflect.DeepEqual(got, firstAfter) {
+		t.Fatalf("redo after legacy no-op = %+v, want %+v", got, firstAfter)
+	}
+}
+
 func TestDisplayedGeometryConcurrentStaleBatch(t *testing.T) {
 	path, repo, ids := graphFixture(t)
 	s, u := &ImageService{}, &UndoService{}

@@ -50,30 +50,10 @@ func (r *Repo) undoSessionBoundary() (int64, error) {
 	return boundary, nil
 }
 
-// capUndoSessionBoundary lowers the cached session boundary for this repo to
-// at most cursor, priming it first via undoSessionBoundary if this is the
-// first time the path has been touched this process.
-//
-// Why this is needed: undoSessionBoundary's MAX(seq) can capture rows that
-// are actually a stale redo tail — operations from a *previous* run that
-// were undone (cursor moved back) but never truncated, because truncation
-// only happens on the next RecordOperation, not on undo itself. If that
-// next RecordOperation happens in a new process, seq numbers above the
-// persisted cursor are about to be deleted (`DELETE FROM operation_log
-// WHERE seq > cursor`) and reused for a brand-new, definitely-current-
-// session operation. A boundary based on the pre-truncation MAX(seq) would
-// then wrongly treat that brand-new operation's reused seq as pre-session
-// history and block it from ever being undone. Once a truncation to `cursor`
-// is about to happen, nothing above `cursor` can legitimately count toward
-// the boundary anymore, so the cached value must never exceed it.
-func (r *Repo) capUndoSessionBoundary(cursor int64) error {
-	if _, err := r.undoSessionBoundary(); err != nil {
-		return err
-	}
-	capUndoSessionBoundaryValue(r.Path, cursor)
-	return nil
-}
-
+// capUndoSessionBoundaryValue lowers the cached session boundary after a
+// successful branch commit. The caller must not invoke it before commit:
+// rollback would otherwise expose the stale redo tail that the branch was
+// meant to replace.
 func capUndoSessionBoundaryValue(path string, cursor int64) {
 	undoSessionBoundariesMu.Lock()
 	if boundary, ok := undoSessionBoundaries[path]; ok && boundary > cursor {

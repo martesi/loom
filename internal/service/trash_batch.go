@@ -91,7 +91,7 @@ func (s *ImageService) setImagesTrashed(repoPath string, imageIDs []int64, trash
 	if err := repo.RecordOperationInTx(tx, stepSetTrashedBatch, string(forwardJSON), string(inverseJSON)); err != nil {
 		return abortTrashedBatch(tx, moves, fmt.Errorf("record batch trash history: %w", err))
 	}
-	if err := tx.Commit(); err != nil {
+	if err := repo.CommitOperationLogTx(tx); err != nil {
 		return compensateTrashedBatch(moves, fmt.Errorf("commit batch trash transaction: %w", err))
 	}
 	return nil

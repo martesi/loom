@@ -61,6 +61,47 @@ func TestNativeArrangeRejectsStaleRevisionReloadsAndAllowsRetry(t *testing.T) {
 	}
 }
 
+func TestNativeArrangeReloadFailureFencesCanvasAndRecovers(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native Arrange Reload Failure", readNativeArrangeGolden(t, "refinement-b.json"), nativeArrangeFixtureOptions{})
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	desktop.arrangeReload = func(string) (*service.CanvasData, error) {
+		return nil, errors.New("injected Arrange reload failure")
+	}
+	history := countNativeArrangeHistory(t, fixture.path)
+	id := clickNativeArrange(t, desktop, dispatcher, tester)
+	outcome, found := desktop.owner.Outcome(id)
+	if !found || outcome.Status != commandFailed || outcome.Err == nil || outcome.Arrange == nil || !outcome.Arrange.GeometryCommitted ||
+		!outcome.Arrange.ReconciliationRequired || !strings.Contains(outcome.Err.Error(), "injected Arrange reload failure") {
+		t.Fatalf("Arrange reload failure = %#v found=%t", outcome, found)
+	}
+	if !desktop.modeReconciliationRequired || !strings.Contains(desktop.modeStatus, "Mutations are disabled") ||
+		!tester.HasText(desktop.modeStatus) || countNativeArrangeHistory(t, fixture.path) != history+1 {
+		t.Fatalf("committed Arrange left a stale interactive canvas: gate=%t status=%q history=%d",
+			desktop.modeReconciliationRequired, desktop.modeStatus, countNativeArrangeHistory(t, fixture.path))
+	}
+	if fit, ok := tester.Access("Fit"); !ok || !fit.Disabled {
+		t.Fatalf("Fit remained enabled while canvas reload was required: %#v found=%t", fit, ok)
+	}
+	if arrange, ok := tester.Access("Arrange"); !ok || !arrange.Disabled {
+		t.Fatalf("Arrange remained enabled while canvas reload was required: %#v found=%t", arrange, ok)
+	}
+	if reload, ok := tester.Access("Reload canvas"); !ok || reload.Disabled {
+		t.Fatalf("canvas recovery control is unavailable: %#v found=%t", reload, ok)
+	}
+
+	desktop.arrangeReload = nil
+	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded || desktop.modeReconciliationRequired {
+		t.Fatalf("authoritative canvas recovery = %#v gate=%t", result, desktop.modeReconciliationRequired)
+	}
+	if desktop.arrangeStatus != "Arrange complete." {
+		t.Fatalf("recovered Arrange status = %q", desktop.arrangeStatus)
+	}
+	assertNativeArrangePositions(t, fixture, fixture.input, outcome.Arrange.LayoutWidth, outcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
+	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
+		t.Fatalf("recovery changed Arrange history: got=%d want=%d", got, history+1)
+	}
+}
+
 func TestNativeArrangeCompletionCannotReplaceNavigatedWorkspace(t *testing.T) {
 	first := seedNativeArrangeFixture(t, "Native Arrange Navigation Source", readNativeArrangeGolden(t, "refinement-b.json"), nativeArrangeFixtureOptions{})
 	second := seedNativeArrangeFixture(t, "Native Arrange Navigation Target", chronolayout.Input{}, nativeArrangeFixtureOptions{})
