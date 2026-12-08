@@ -92,6 +92,18 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
 	switch event.Kind {
+	case ui.InputKeyDown:
+		// Only the focused Canvas host receives these keys. Keep text,
+		// toolbars, and the separate Assets Trash shortcut out of this path.
+		if active || d.trashConfirmation != nil || event.Mods != 0 || event.Repeat ||
+			(event.Key != ui.KeyDelete && event.Key != ui.KeyBackspace) {
+			return false
+		}
+		if edit := d.canvasEdgeEditActionOnUI(); edit != nil {
+			edit(unlinkCanvasRelationship)
+			return true
+		}
+		return false
 	case ui.InputPointerDown:
 		if active {
 			// A second press can replace capture. Cancel rather than leave the
