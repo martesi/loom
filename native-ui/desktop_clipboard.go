@@ -64,6 +64,7 @@ type clipboardScope struct {
 	generation uint64
 	page       workspacePage
 	mode       string
+	folder     *assetFolderView
 	ids        []int64
 }
 
@@ -79,10 +80,18 @@ type clipboardImportResult struct {
 
 func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 	if d.closed || d.loading || d.dispatcher == nil || d.workspace == nil || d.fileClipboard == nil ||
-		d.lightbox != nil || d.promptLibrary.open || d.settingsOpen || d.modeReconciliationRequired {
+		d.lightbox != nil || d.inspector != nil || d.promptLibrary.open || d.settingsOpen || d.modeReconciliationRequired {
 		return clipboardScope{}
 	}
 	scope := clipboardScope{path: d.workspace.Repository.Path, generation: d.generation, page: d.page, mode: d.currentCanvasMode()}
+	// Paste advances the repository generation. Let an in-flight folder
+	// listing finish first so it cannot be stranded in its loading state.
+	if !copySelection && d.assetFolder != nil && d.assetFolder.pending {
+		return clipboardScope{}
+	}
+	if scope.page == assetsPage {
+		scope.folder = d.assetFolder
+	}
 	if copySelection {
 		if d.selectedID <= 0 {
 			return clipboardScope{}
@@ -100,7 +109,7 @@ func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 func (d *Desktop) clipboardScopeCurrentOnUI(want clipboardScope) bool {
 	got := d.currentClipboardScopeOnUI(len(want.ids) > 0)
 	return want.path != "" && want.path == got.path && want.generation == got.generation &&
-		want.page == got.page && want.mode == got.mode && slices.Equal(want.ids, got.ids)
+		want.page == got.page && want.mode == got.mode && want.folder == got.folder && slices.Equal(want.ids, got.ids)
 }
 
 func (d *Desktop) registerFileClipboardShortcuts(c *ui.Context) {
@@ -256,7 +265,7 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				d.clipboardFailureOnUI("paste", transfer.ErrFormat)
 				return
 			}
-			d.startLoadOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
+			d.startNavigationOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 				if err := ctx.Err(); err != nil {
 					return nil, nil, err
 				}
@@ -270,7 +279,7 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				}
 				workspace.clipboardImport = &clipboardImportResult{ids: ids, place: position.place}
 				return workspace, nil, nil
-			})
+			}, navigationTransition{kind: navigationClipboardImport})
 		})
 	})
 }

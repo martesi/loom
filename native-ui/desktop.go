@@ -159,6 +159,7 @@ const (
 	navigationReplace navigationKind = iota
 	navigationSwitch
 	navigationBackToRecent
+	navigationClipboardImport
 )
 
 type navigationTransition struct {

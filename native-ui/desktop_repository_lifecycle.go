@@ -52,7 +52,9 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
-	d.resetAssetFolderOnUI()
+	if transition.kind != navigationClipboardImport {
+		d.resetAssetFolderOnUI()
+	}
 	d.trashConfirmation = nil
 	d.filterNotice = ""
 	d.arrangeStatus = ""

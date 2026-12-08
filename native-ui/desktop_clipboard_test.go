@@ -219,3 +219,98 @@ func TestNativeClipboardCloseDiscardsUndeliveredStage(t *testing.T) {
 		t.Fatal("stale callback wrote to the clipboard after Close")
 	}
 }
+
+func TestNativeClipboardPasteFromFolderRevealsRepositoryImport(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	album := filepath.Join(fixture.path, "Album")
+	if err := os.Mkdir(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(filepath.Join(fixture.path, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sibling = "Album photo.png"
+	if err := os.WriteFile(filepath.Join(album, sibling), original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const name = "Clipboard photo.png"
+	source := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(source, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	clipboard := &fixtureFileClipboard{}
+	if err := clipboard.WriteFiles(source); err != nil {
+		t.Fatal(err)
+	}
+	desktop.runOnUI(func() { desktop.fileClipboard = clipboard })
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
+		}
+		tester.Frame()
+	}
+	awaitText := func(label string) {
+		t.Helper()
+		timer := time.NewTimer(4 * time.Second)
+		defer timer.Stop()
+		for !slices.Contains(tester.Texts(), label) {
+			select {
+			case update := <-dispatcher.updates:
+				update()
+				tester.Frame()
+			case <-timer.C:
+				t.Fatalf("folder did not show %q: %q", label, tester.Texts())
+			}
+		}
+	}
+	tester.Frame()
+	click("Assets")
+	click("Folders")
+	awaitText("Folder: Album")
+	click("Folder: Album")
+	awaitText(sibling)
+	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" {
+		t.Fatal("fixture did not mount the album")
+	}
+
+	ignored := filepath.Join(t.TempDir(), "Not media.txt")
+	if err := os.WriteFile(ignored, []byte("not media"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := clipboard.WriteFiles(ignored); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" ||
+		!slices.Contains(tester.Texts(), sibling) || desktop.errorText == "" {
+		t.Fatalf("rejected paste changed the mounted folder or hid the error: %q", tester.Texts())
+	}
+	if err := clipboard.WriteFiles(source); err != nil {
+		t.Fatal(err)
+	}
+	// Wails imports into the repository and reveals the result in All Assets;
+	// the mounted navigator folder is not an import destination.
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	imported, err := (&service.ImageService{}).GetImage(fixture.path, desktop.selectedID)
+	if err != nil || filepath.Clean(imported.FilePath) != filepath.Join(fixture.path, name) || imported.Placed {
+		t.Fatalf("folder paste did not select a new root-level import: %+v (%v)", imported, err)
+	}
+	row, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(imported.ID, name))
+	if desktop.assetFolder != nil || !found || !row.Checked {
+		t.Fatalf("pasted asset was not revealed and selected in All Assets: %+v (%v)", row, found)
+	}
+	if _, err := os.Stat(filepath.Join(album, name)); !os.IsNotExist(err) {
+		t.Fatalf("paste wrote to the mounted folder: %v", err)
+	}
+	for _, path := range []string{source, filepath.Join(album, sibling), imported.FilePath} {
+		if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, original) {
+			t.Fatalf("clipboard paste did not preserve fixture bytes: %v", err)
+		}
+	}
+}
