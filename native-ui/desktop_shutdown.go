@@ -64,7 +64,7 @@ func (d *Desktop) closeOnUI() {
 	d.assetOrderStatus = assetStatusActive
 	d.undatedAssetCount = false
 	d.resetCommandPalette()
-	d.setCanvasPostersOnUI(nil, nil)
+	d.clearPostersOnUI()
 	var previewEffect func()
 	if preview != nil {
 		previewEffect = preview.close()

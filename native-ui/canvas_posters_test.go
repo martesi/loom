@@ -59,7 +59,7 @@ func TestCanvasPosterScopeChangeCancelsAndRejectsLateResult(t *testing.T) {
 	worker := &desktopPreview{repository: t.TempDir(), repoGen: 1, wake: make(chan struct{}, 1)}
 	canvas := &service.CanvasData{}
 	first := canvasPosterKey{id: 42}
-	worker.setCanvasPosterDemand(canvas, []canvasPosterKey{first})()
+	worker.setPosterDemand(posterScope{canvas: canvas}, []canvasPosterKey{first})()
 	work, _, ok := worker.nextCanvasPoster()
 	if !ok {
 		t.Fatal("the initial visible card did not get a cache lookup")
@@ -67,14 +67,14 @@ func TestCanvasPosterScopeChangeCancelsAndRejectsLateResult(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	worker.canvasPosters.active, worker.canvasPosters.cancel = first, cancel
-	worker.setCanvasPosterDemand(&service.CanvasData{}, []canvasPosterKey{first})()
+	worker.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, []canvasPosterKey{first})()
 	if ctx.Err() != context.Canceled {
 		t.Fatal("replacing the Canvas snapshot did not cancel the old lookup")
 	}
 	if worker.matchesCanvasPosterLocked(work) {
 		t.Fatal("a late result matched a replacement Canvas snapshot with the same ID")
 	}
-	worker.setCanvasPosterDemand(nil, nil)()
+	worker.setPosterDemand(posterScope{}, nil)()
 	if _, _, ok := worker.nextCanvasPoster(); ok {
 		t.Fatal("a hidden Canvas kept admitting cache reads")
 	}
@@ -130,9 +130,15 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	var mu sync.Mutex
 	var attempted []int64
 	desktop.preview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
-		mu.Lock()
-		attempted = append(attempted, request.ImageID)
-		mu.Unlock()
+		desktop.preview.mu.Lock()
+		batch := desktop.preview.canvasPosters
+		isCanvas := batch.scope.canvas != nil && batch.epoch == request.RequestID
+		desktop.preview.mu.Unlock()
+		if isCanvas {
+			mu.Lock()
+			attempted = append(attempted, request.ImageID)
+			mu.Unlock()
+		}
 		return session.Lookup(ctx, request)
 	}
 	desktop.openRepository(fixture.path)
@@ -224,7 +230,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if len(desktop.canvasPosterBitmaps) != 0 || desktop.canvasPosterSource != nil {
+	if desktop.canvasPosterOnUI(canvasPosterKey{id: fixture.ids["hit.png"]}) != nil || desktop.posterSource.canvas != nil {
 		t.Fatal("leaving Canvas retained its uploaded poster slots")
 	}
 }

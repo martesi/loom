@@ -70,7 +70,7 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 	}
 	desktop.preview.mu.Lock()
 	oldMatches := desktop.preview.matchesCanvasPosterLocked(oldWork)
-	currentDemand := desktop.preview.canvasPosters.canvas
+	currentDemand := desktop.preview.canvasPosters.scope.canvas
 	desktop.preview.mu.Unlock()
 	if currentDemand != next || oldMatches || desktop.canvasPosterOnUI(key) != nil {
 		t.Fatal("renamed card reused a poster from the old path")
