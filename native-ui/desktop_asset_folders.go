@@ -3,16 +3,19 @@ package nativeui
 import (
 	"context"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 type assetFolderView struct {
 	path            string
+	mount           *os.Root
 	dirs            []string
 	rows            []service.LibraryRow
 	deck            []int64
@@ -44,10 +47,21 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 	repo, generation := d.workspace.Repository.Path, d.generation
 	go func() {
 		defer done()
-		defer cancel()
+		// Keep the mount pinned until folder cancellation, even if a
+		// queued UI callback is dropped. A replaced directory cannot reuse
+		// the identity of an object that still has an open handle.
+		mount, _ := store.OpenMountedDirectory(repo, path)
+		if mount != nil {
+			pinned := mount
+			context.AfterFunc(ctx, func() { _ = pinned.Close() })
+		}
 		listing, rows, err := loadAssetFolder(ctx, repo, path)
 		if ctx.Err() != nil {
 			return
+		}
+		if err != nil {
+			cancel()
+			mount = nil
 		}
 		d.dispatch(generation, func() {
 			if d.assetFolder != folder {
@@ -65,6 +79,7 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 				return
 			}
 			folder.path, folder.dirs, folder.rows = listing.RelPath, listing.Dirs, rows
+			folder.mount = mount
 			shown := make(map[int64]bool, len(rows))
 			for _, row := range rows {
 				shown[row.ID] = true
@@ -164,6 +179,9 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 			actions.ChangeAssetFolder(folder.path)
 		}
 	default:
+		if actions.NewAssetFolder != nil && ui.Button(c, "New folder").Clicked() {
+			actions.NewAssetFolder()
+		}
 		for _, dir := range folder.dirs {
 			if ui.Button(c.Key(dir), dir).Label("Folder: " + dir).FillWidth().Clicked() {
 				actions.ChangeAssetFolder(filepath.Join(folder.path, dir))

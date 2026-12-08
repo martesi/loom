@@ -40,7 +40,7 @@ func (d *Desktop) trashTargetsOnUI(action string) []int64 {
 }
 
 func (d *Desktop) requestTrashActionOnUI(action string) {
-	if d.trashConfirmation != nil || d.palette.Open || d.promptLibrary.open || d.inspector != nil {
+	if d.folderCreate != nil || d.trashConfirmation != nil || d.palette.Open || d.promptLibrary.open || d.inspector != nil {
 		return
 	}
 	ids := d.trashTargetsOnUI(action)

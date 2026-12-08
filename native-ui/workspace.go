@@ -257,6 +257,7 @@ type workspaceActions struct {
 	ImportMedia            func()
 	AssetFolder            *assetFolderView
 	ChangeAssetFolder      func(string)
+	NewAssetFolder         func()
 	ShowAllAssets          func()
 	UpdateTrash            func()
 	AssetSort              assetSortOrder
