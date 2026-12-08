@@ -65,15 +65,16 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 
 func TestDesktopPreviewUnsupportedDoesNotOpenSession(t *testing.T) {
 	repoPath, asset, _ := seedCachedPreviewRepository(t, "unsupported preview")
+	var opened atomic.Int32
 	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, []service.LibraryRow{{
 		ID: asset.ID, FileName: filepath.Base(asset.FilePath), FilePath: asset.FilePath,
-	}})
-	desktop.preview.platformState = func() (previewViewKind, bool) { return previewPlatformState("darwin") }
-	var opened atomic.Int32
-	desktop.preview.openSession = func(string) (desktopPreviewSession, error) {
-		opened.Add(1)
-		return nil, errors.New("unexpected session open")
-	}
+	}}, func(p *desktopPreview) {
+		p.platformState = func() (previewViewKind, bool) { return previewPlatformState("darwin") }
+		p.openSession = func(string) (desktopPreviewSession, error) {
+			opened.Add(1)
+			return nil, errors.New("unexpected session open")
+		}
+	})
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
 	if opened.Load() != 0 || !tester.HasText("Cached previews are unavailable on this platform.") {
@@ -373,7 +374,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	}
 }
 
-func newPreviewPaneHarness(t *testing.T, repoPath string, assets []service.LibraryRow) (*Desktop, *ui.Tester, *queuedDispatcher) {
+func newPreviewPaneHarness(t *testing.T, repoPath string, assets []service.LibraryRow, configure ...func(*desktopPreview)) (*Desktop, *ui.Tester, *queuedDispatcher) {
 	t.Helper()
 	desktop := NewDesktop(nil)
 	desktop.workspace = &WorkspaceData{Repository: repoapp.Repository{Path: repoPath}, Assets: assets, Canvas: &service.CanvasData{}, Viewport: service.Viewport{Zoom: 1}}
@@ -381,6 +382,9 @@ func newPreviewPaneHarness(t *testing.T, repoPath string, assets []service.Libra
 	desktop.attachDispatcher(dispatcher)
 	desktop.preview.platformState = func() (previewViewKind, bool) { return previewViewLoading, true }
 	desktop.preview.openSession = func(string) (desktopPreviewSession, error) { return newFakePreviewSession(nil), nil }
+	for _, setup := range configure {
+		setup(desktop.preview)
+	}
 	desktop.preview.setRepository(repoPath)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)

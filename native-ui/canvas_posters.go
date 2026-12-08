@@ -51,8 +51,14 @@ func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32) 
 	return keys
 }
 
-type canvasPosterBatch struct {
+// A zero scope has no demand. At most one surface owns the worker and bitmaps.
+type posterScope struct {
 	canvas *service.CanvasData
+	assets assetPosterScope
+}
+
+type canvasPosterBatch struct {
+	scope  posterScope
 	epoch  uint64
 	keys   []canvasPosterKey
 	done   map[canvasPosterKey]bool
@@ -67,22 +73,22 @@ type canvasPosterWork struct {
 	epoch      uint64
 }
 
-func (p *desktopPreview) setCanvasPosterDemand(canvas *service.CanvasData, keys []canvasPosterKey) func() {
+func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey) func() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	batch := &p.canvasPosters
-	if canvas == nil {
+	if scope == (posterScope{}) {
 		keys = nil
 	} else {
 		keys = keys[:min(canvasPosterLimit, len(keys))]
 	}
-	if p.closed || (batch.canvas == canvas && slices.Equal(batch.keys, keys)) {
+	if p.closed || (batch.scope == scope && slices.Equal(batch.keys, keys)) {
 		return nil
 	}
 	var cancel context.CancelFunc
-	if batch.canvas != canvas {
+	if batch.scope != scope {
 		cancel = batch.cancel
-		*batch = canvasPosterBatch{canvas: canvas, epoch: batch.epoch + 1}
+		*batch = canvasPosterBatch{scope: scope, epoch: batch.epoch + 1}
 	} else {
 		if !slices.Contains(keys, batch.active) {
 			cancel = batch.cancel
@@ -114,7 +120,7 @@ func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSes
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	batch := &p.canvasPosters
-	if p.closed || p.repository == "" || batch.canvas == nil ||
+	if p.closed || p.repository == "" || batch.scope == (posterScope{}) ||
 		(p.visible && p.selectedID > 0 && p.requestID != p.completedID) {
 		return canvasPosterWork{}, nil, false
 	}
@@ -240,18 +246,24 @@ func scaleCanvasPoster(src image.Image) *image.RGBA {
 // Draw runs after View, when the host's current layout is known.
 func (d *Desktop) setDrawnCanvasPosters(canvas *service.CanvasData, keys []canvasPosterKey) {
 	d.runOnUI(func() {
-		if d.workspace != nil && d.workspace.Canvas == canvas {
-			d.setCanvasPostersOnUI(canvas, keys)
+		scope := posterScope{canvas: canvas}
+		if d.posterScopeCurrentOnUI(scope) {
+			d.setPosterScopeOnUI(scope, keys)
 		}
 	})
 }
 
-func (d *Desktop) setCanvasPostersOnUI(canvas *service.CanvasData, keys []canvasPosterKey) {
-	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage || d.lightbox != nil {
-		canvas, keys = nil, nil
+func (d *Desktop) clearPostersOnUI() {
+	d.setPosterScopeOnUI(posterScope{}, nil)
+}
+
+func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) {
+	if !d.posterScopeCurrentOnUI(scope) {
+		scope, keys = posterScope{}, nil
 	}
-	if d.canvasPosterSource != canvas {
-		d.canvasPosterSource, d.canvasPosterBitmaps = canvas, nil
+	keys = keys[:min(canvasPosterLimit, len(keys))]
+	if d.posterSource != scope {
+		d.posterSource, d.canvasPosterBitmaps = scope, nil
 	}
 	for key := range d.canvasPosterBitmaps {
 		if !slices.Contains(keys, key) {
@@ -259,24 +271,23 @@ func (d *Desktop) setCanvasPostersOnUI(canvas *service.CanvasData, keys []canvas
 		}
 	}
 	if d.preview != nil {
-		d.deferUIEffect(d.preview.setCanvasPosterDemand(canvas, keys))
+		d.deferUIEffect(d.preview.setPosterDemand(scope, keys))
 	}
 }
 
 func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
-	if d.workspace == nil || d.workspace.Canvas != d.canvasPosterSource {
+	if d.posterSource.canvas == nil || !d.posterScopeCurrentOnUI(d.posterSource) {
 		return nil
 	}
 	return d.canvasPosterBitmaps[key]
 }
 
 func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels *image.RGBA) {
-	if d.closed || d.loading || d.workspace == nil || d.page != canvasPage || d.lightbox != nil ||
-		d.workspace.Repository.Path != work.repository || d.workspace.Canvas != d.canvasPosterSource {
+	if !d.posterScopeCurrentOnUI(d.posterSource) || d.workspace.Repository.Path != work.repository {
 		return
 	}
 	p.mu.Lock()
-	current := p.matchesCanvasPosterLocked(work) && p.canvasPosters.canvas == d.canvasPosterSource
+	current := p.matchesCanvasPosterLocked(work) && p.canvasPosters.scope == d.posterSource
 	p.mu.Unlock()
 	if !current {
 		return

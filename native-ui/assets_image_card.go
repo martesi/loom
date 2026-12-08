@@ -9,9 +9,8 @@ import (
 	"loom/internal/store"
 )
 
-// assetImageCard reuses the inspector's selected bitmap. Reading or generating
-// previews for the rest of the filtered shelf is not a render-time operation.
-func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, theme *ui.Theme) ui.Element {
+// assetImageCard reuses the inspector's selected bitmap; other rows use cached posters.
+func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme) ui.Element {
 	kind := "Image"
 	if store.IsVideoFile(asset.FilePath) {
 		kind = "Video"
@@ -36,9 +35,17 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		Border(1, border).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
 		Description(description).Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(50, 36).Shrink(0).Radius(4).Background(theme.Background).Clip().Children(func() {
+			well := ui.Box(c).Size(50, 36).Shrink(0).Radius(4).Background(theme.Background).Clip()
+			if observe != nil {
+				well.Draw(observe)
+			}
+			well.Children(func() {
 				if !asset.Missing && selected && preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
 					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+					return
+				}
+				if poster != nil {
+					ui.Image(c, poster).Fill().Fit(ui.Cover)
 					return
 				}
 				ui.Row(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {

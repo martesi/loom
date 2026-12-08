@@ -213,6 +213,8 @@ type workspaceActions struct {
 	OpenLightbox           func(int64)
 	OpenInspector          func()
 	SetCanvasPosters       func(*service.CanvasData, []canvasPosterKey)
+	SetAssetsPosters       func([]canvasPosterKey)
+	AssetsPoster           func(canvasPosterKey) *ui.Bitmap
 	CanvasPoster           func(canvasPosterKey) *ui.Bitmap
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
@@ -288,8 +290,16 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		}
 	}
 	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).
-			Role(ui.RoleRegion).Label("Asset list").Children(func() {
+		list := ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).
+			Role(ui.RoleRegion).Label("Asset list")
+		var paint *assetPosterPaint
+		if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
+			paint = &assetPosterPaint{}
+			// Child wells collect only pixels inside the scroll clip. Submit once per paint.
+			list.Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).
+				DrawOver(func(_ *ui.Painter, _ ui.Rect) { actions.SetAssetsPosters(paint.keys[:paint.len]) })
+		}
+		list.Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				renderAssetFolderNavigation(c, actions, theme)
 				renderPendingTrashCleanup(c, len(data.PendingTrashCleanup), actions, theme)
@@ -423,7 +433,14 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					if primary {
 						cardPreview = preview
 					}
-					row := assetImageCard(c, asset, isSelected, cardPreview, theme).Checked(isSelected)
+					var poster *ui.Bitmap
+					var observe func(*ui.Painter, ui.Rect)
+					if paint != nil && !primary && asset.ID > 0 && !asset.Missing && !asset.Trashed {
+						key := assetPosterKey(asset)
+						poster = actions.AssetsPoster(key)
+						observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
+					}
+					row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
 					if row.DoubleClicked() && actions.OpenLightbox != nil {
 						actions.OpenLightbox(asset.ID)
 					}

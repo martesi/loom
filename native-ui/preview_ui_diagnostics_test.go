@@ -25,9 +25,16 @@ func TestDesktopPreviewBoundsFailureDiagnosticsAcrossStaleAndClose(t *testing.T)
 		name := fmt.Sprintf("asset-%02d.png", id)
 		assets[index] = service.LibraryRow{ID: id, FileName: name, FilePath: filepath.Join(repoPath, name)}
 	}
-	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, assets)
 	releaseStale := make(chan struct{})
 	releaseClose := make(chan struct{})
+	started := make(chan int64, len(assets))
+	privatePath := filepath.Join(t.TempDir(), "private-board", "secret.png")
+	pathErr := errors.Join(os.ErrPermission, fmt.Errorf("open %s: permission denied", privatePath))
+	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, assets, func(p *desktopPreview) {
+		p.openSession = func(string) (desktopPreviewSession, error) {
+			return newFakePreviewSession(pathErr), nil
+		}
+	})
 	t.Cleanup(func() {
 		select {
 		case <-releaseStale:
@@ -40,12 +47,6 @@ func TestDesktopPreviewBoundsFailureDiagnosticsAcrossStaleAndClose(t *testing.T)
 			close(releaseClose)
 		}
 	})
-	started := make(chan int64, len(assets))
-	privatePath := filepath.Join(t.TempDir(), "private-board", "secret.png")
-	pathErr := errors.Join(os.ErrPermission, fmt.Errorf("open %s: permission denied", privatePath))
-	desktop.preview.openSession = func(string) (desktopPreviewSession, error) {
-		return newFakePreviewSession(pathErr), nil
-	}
 	desktop.preview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		started <- request.ImageID
 		err := pathErr

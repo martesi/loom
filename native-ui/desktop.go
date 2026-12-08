@@ -145,7 +145,7 @@ type Desktop struct {
 	previewBitmap                *ui.Bitmap
 	previewPixels                *image.RGBA
 	previewStatus                previewViewState
-	canvasPosterSource           *service.CanvasData
+	posterSource                 posterScope
 	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
 	stateMu                      sync.Mutex
 	uiMu                         sync.Mutex
@@ -253,8 +253,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		}
 	}
 	errorText := d.displayErrorText()
-	if d.page != canvasPage || d.loading || d.workspace == nil || d.lightbox != nil {
-		d.setCanvasPostersOnUI(nil, nil)
+	if !d.posterScopeCurrentOnUI(d.posterSource) {
+		d.clearPostersOnUI()
 	}
 	if d.workspace == nil {
 		d.inspector = nil
@@ -358,6 +358,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
 			OpenInspector:          d.inspectorActionOnUI(),
 			SetCanvasPosters:       d.setDrawnCanvasPosters,
+			SetAssetsPosters:       d.assetsPosterDemandActionOnUI(),
+			AssetsPoster:           d.assetPosterOnUI,
 			CanvasPoster:           d.canvasPosterOnUI,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
@@ -440,14 +442,12 @@ func (d *Desktop) changePage(page workspacePage) {
 
 func (d *Desktop) changePageOnUI(page workspacePage) {
 	if d.page != page {
+		d.clearPostersOnUI()
 		d.selectedCanvasEdge = 0
 		d.canvasPointer = canvasPointerGesture{}
 		d.bumpPaletteContextOnUI()
 	}
 	d.page = page
-	if page != canvasPage {
-		d.setCanvasPostersOnUI(nil, nil)
-	}
 	if page == assetsPage && d.selectedID > 0 {
 		if !d.selectedAssetMatchesFilters() {
 			d.selectAssetOnUI(0)

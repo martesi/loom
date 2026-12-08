@@ -36,6 +36,7 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 	if done == nil {
 		return false
 	}
+	d.clearAssetsPostersOnUI()
 	d.resetAssetFolderOnUI()
 	ctx, cancel := context.WithCancel(context.Background())
 	folder := &assetFolderView{path: path, pending: true, cancel: cancel}
@@ -108,6 +109,7 @@ func loadAssetFolder(ctx context.Context, repo, path string) (*service.DirListin
 
 func (d *Desktop) resetAssetFolderOnUI() {
 	if d.assetFolder != nil {
+		d.clearAssetsPostersOnUI()
 		d.deferUIEffect(d.assetFolder.cancel)
 		d.assetFolder = nil
 	}

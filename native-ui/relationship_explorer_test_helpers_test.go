@@ -24,7 +24,8 @@ func openReadOnlyDataVersion(t *testing.T, path string) readOnlyDataVersion {
 	// PRAGMA data_version on this dedicated observer connection detects commits
 	// made by other connections after its baseline. It does not detect filesystem
 	// changes or writes made before the observer was opened.
-	dsn := readOnlySQLiteFileURI(path)
+	// Match the app's bounded wait if a preview session is recovering the WAL.
+	dsn := readOnlySQLiteFileURI(path) + "&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
