@@ -335,3 +335,56 @@ func awaitFixtureClipboardWrite(t *testing.T, dispatcher *queuedDispatcher, test
 		}
 	}
 }
+
+func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
+	for _, owner := range []string{"Inspector", "Trash confirmation", "Trash command"} {
+		t.Run(owner, func(t *testing.T) {
+			desktop, _, tester, fixture := openCanvasPointerFixture(t)
+			source := filepath.Join(t.TempDir(), "Do not import.png")
+			if err := os.WriteFile(source, []byte("owned clipboard fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			clipboard := &fixtureFileClipboard{}
+			if err := clipboard.WriteFiles(source); err != nil {
+				t.Fatal(err)
+			}
+			if err := tester.Click("Assets"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			clickAssetListItem(t, tester, desktop, fixture.ids["a.png"], "a.png")
+			var entered bool
+			clipboard.onRead = func() {
+				// Native reads may pump an event that claims the workspace.
+				desktop.runOnUI(func() {
+					switch owner {
+					case "Inspector":
+						desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "")
+						entered = desktop.inspector != nil
+					case "Trash confirmation":
+						desktop.requestTrashActionOnUI(trashAssetsAction)
+						entered = desktop.trashConfirmation != nil
+					case "Trash command":
+						desktop.requestTrashActionOnUI(trashAssetsAction)
+						if confirm := desktop.trashConfirmation; confirm != nil {
+							desktop.trashConfirmation = nil
+							desktop.submitAssetLifecycleOnUI(confirm.request)
+						}
+						entered = desktop.assetLifecycleCommandID != 0 && desktop.trashConfirmation == nil
+					}
+				})
+			}
+			desktop.runOnUI(func() { desktop.fileClipboard = clipboard })
+			tester.Frame()
+			generation := desktop.generation
+			tester.Key(ui.Cmd, ui.KeyV)
+			tester.Frame()
+			if !entered || desktop.loading || desktop.generation != generation {
+				t.Fatalf("paste did not yield to %s: owner=%t loading=%t", owner, entered, desktop.loading)
+			}
+			if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(source))); !os.IsNotExist(err) {
+				t.Fatalf("paste wrote a file while %s owned the workspace: %v", owner, err)
+			}
+		})
+	}
+}
