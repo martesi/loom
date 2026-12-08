@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"time"
 )
 
@@ -115,7 +116,14 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	}
 	if noOwnerWorkDrained {
 		d.settingsQueueMu.Lock()
-		shutdownErrors = append(shutdownErrors, d.settingsShutdownErrors...)
+		sequences := make([]uint64, 0, len(d.settingsShutdownErrors))
+		for sequence := range d.settingsShutdownErrors {
+			sequences = append(sequences, sequence)
+		}
+		sort.Slice(sequences, func(i, j int) bool { return sequences[i] < sequences[j] })
+		for _, sequence := range sequences {
+			shutdownErrors = append(shutdownErrors, d.settingsShutdownErrors[sequence])
+		}
 		d.settingsQueueMu.Unlock()
 	}
 	if owner != nil {

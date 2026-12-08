@@ -190,8 +190,8 @@ func TestWorkspaceLoadsPersistedLayoutWidthOnlyForView(t *testing.T) {
 	}
 	settings[arrangeLayoutWidthSetting] = "360"
 	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarView), getSetting)
-	if err != nil || configured != "360" || width != 360 {
-		t.Fatalf("configured View layout width = configured %q width %g err=%v, want 360", configured, width, err)
+	if err != nil || configured != "360" || width != 640 {
+		t.Fatalf("committed View width = configured %q width %g err=%v, want configured 360 and committed 640", configured, width, err)
 	}
 	settings[arrangeLayoutWidthSetting] = "invalid"
 	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarView), getSetting)
@@ -201,6 +201,11 @@ func TestWorkspaceLoadsPersistedLayoutWidthOnlyForView(t *testing.T) {
 	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarEdit), getSetting)
 	if err != nil || configured != "invalid" || width != 0 {
 		t.Fatalf("Edit layout width used configured View width as its active width: configured=%q width=%g err=%v", configured, width, err)
+	}
+	delete(settings, canvasViewLayoutWidthSetting)
+	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarView), getSetting)
+	if err != nil || configured != "invalid" || width != 0 {
+		t.Fatalf("View width without a committed projection = configured %q width %g err=%v", configured, width, err)
 	}
 }
 

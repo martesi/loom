@@ -73,10 +73,18 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 
 func TestNativeRescanPreservesSettingsSettledWhileReplacementLoads(t *testing.T) {
 	current, _ := loadPaletteWorkspace(t, "Rescan settings race", []paletteWorkspaceAsset{{name: "existing.png"}})
-	current.LayoutWidthSetting = "2400"
+	current.LayoutWidthSetting = "1400"
 	current.ConfiguredGroupSpacing = 240
 	current.CanvasLayoutWidth = 1800
-	current.GroupSpacing = 120
+	current.GroupSpacing = 60
+	settings := &service.SettingsService{}
+	for key, value := range map[string]string{
+		arrangeLayoutWidthSetting: "1400", arrangeGroupSpacingSetting: "240",
+	} {
+		if err := settings.Set(current.Repository.Path, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
 	replacement := *current
 	replacement.LayoutWidthSetting = "1200"
 	replacement.ConfiguredGroupSpacing = 120
@@ -97,15 +105,88 @@ func TestNativeRescanPreservesSettingsSettledWhileReplacementLoads(t *testing.T)
 			7, "rescan-repository", current.Repository, 4, &replacement, nil,
 		)
 	})
-	if desktop.workspace != &replacement || desktop.workspace.LayoutWidthSetting != "2400" ||
+	if desktop.workspace != &replacement || desktop.workspace.LayoutWidthSetting != "1400" ||
 		desktop.workspace.ConfiguredGroupSpacing != 240 {
 		t.Fatalf("rescan lost Settings settled during its load: workspace=%#v", desktop.workspace)
 	}
-	if desktop.workspace.CanvasLayoutWidth != 1400 || desktop.workspace.GroupSpacing != 120 {
+	if desktop.workspace.CanvasLayoutWidth != 1800 || desktop.workspace.GroupSpacing != 60 {
 		t.Fatalf("rescan applied configured settings to the active projection before transition: width=%g spacing=%g", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+	for key, want := range map[string]string{
+		arrangeLayoutWidthSetting: "1400", arrangeGroupSpacingSetting: "240",
+	} {
+		if got, err := settings.Get(current.Repository.Path, key); err != nil || got != want {
+			t.Fatalf("rescanned setting %s = %q, %v; want %q", key, got, err, want)
+		}
 	}
 	if desktop.repositorySessionID != 2 {
 		t.Fatalf("same-repository rescan changed repository session: got %d, want 2", desktop.repositorySessionID)
+	}
+}
+
+func TestNativeRescanKeepsCommittedProjectionUntilArrangeOrViewTransition(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Rescan committed projection", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{
+		layoutWidth: "1800", groupSpacing: "120",
+	})
+	settings := &service.SettingsService{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	initialArrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
+	initialArrange, found := desktop.owner.Outcome(initialArrangeID)
+	if !found || initialArrange.Status != commandSucceeded || initialArrange.Arrange == nil ||
+		initialArrange.Arrange.LayoutWidth != 1800 || initialArrange.Arrange.GroupSpacing != 120 {
+		t.Fatalf("initial committed layout = %#v, found=%t", initialArrange, found)
+	}
+	if err := settings.Set(fixture.path, arrangeLayoutWidthSetting, "1400"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(fixture.path, arrangeGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
+	desktop.runOnUI(func() { desktop.startPaletteRescanOnUI("rescan-repository") })
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	if desktop.workspace.LayoutWidthSetting != "1400" || desktop.workspace.ConfiguredGroupSpacing != 240 {
+		t.Fatalf("rescan did not load configured settings for the next operation: width=%q spacing=%g", desktop.workspace.LayoutWidthSetting, desktop.workspace.ConfiguredGroupSpacing)
+	}
+	if desktop.workspace.CanvasLayoutWidth != 1800 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("rescan changed the active projection before a transition: width=%g spacing=%g", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+	for key, want := range map[string]string{
+		arrangeLayoutWidthSetting: "1400", arrangeGroupSpacingSetting: "240",
+		canvasViewLayoutWidthSetting: "1800", canvasProjectionGroupSpacingSetting: "120",
+	} {
+		if got, err := settings.Get(fixture.path, key); err != nil || got != want {
+			t.Fatalf("setting %s after rescan = %q, %v; want %q", key, got, err, want)
+		}
+	}
+
+	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
+	arrange, found := desktop.owner.Outcome(arrangeID)
+	if !found || arrange.Status != commandSucceeded || arrange.Arrange == nil ||
+		arrange.Arrange.LayoutWidth != 1400 || arrange.Arrange.GroupSpacing != 240 {
+		t.Fatalf("Arrange did not apply pending configured settings: %#v found=%t", arrange, found)
+	}
+	if desktop.workspace.CanvasLayoutWidth != 1400 || desktop.workspace.GroupSpacing != 240 {
+		t.Fatalf("Arrange did not update the active projection: width=%g spacing=%g", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+	if spacing, err := settings.Get(fixture.path, canvasProjectionGroupSpacingSetting); err != nil || spacing != "240" {
+		t.Fatalf("Arrange did not persist projection group spacing: %q, %v", spacing, err)
+	}
+	editID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
+	edit, found := desktop.owner.Outcome(editID)
+	if !found || edit.Status != commandSucceeded || edit.Mode == nil || edit.Mode.GroupSpacing != 240 {
+		t.Fatalf("Edit transition did not apply configured group spacing: %#v found=%t", edit, found)
+	}
+	viewID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarView))
+	view, found := desktop.owner.Outcome(viewID)
+	if !found || view.Status != commandSucceeded || view.Mode == nil || view.Mode.LayoutWidth != 1400 || view.Mode.GroupSpacing != 240 {
+		t.Fatalf("View transition did not apply pending configured settings: %#v found=%t", view, found)
+	}
+	for key, want := range map[string]string{
+		canvasViewLayoutWidthSetting: "1400", canvasProjectionGroupSpacingSetting: "240",
+	} {
+		if got, err := settings.Get(fixture.path, key); err != nil || got != want {
+			t.Fatalf("View transition did not persist active projection setting %s: %q, %v; want %q", key, got, err, want)
+		}
 	}
 }
 

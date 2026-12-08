@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	arrangeLayoutWidthSetting    = "canvas_layout_width"
-	arrangeGroupSpacingSetting   = "canvas_group_spacing"
-	canvasViewLayoutWidthSetting = "canvas_view_layout_width"
-	arrangeDefaultGroupSpacing   = 120.0
+	arrangeLayoutWidthSetting           = "canvas_layout_width"
+	arrangeGroupSpacingSetting          = "canvas_group_spacing"
+	canvasViewLayoutWidthSetting        = "canvas_view_layout_width"
+	canvasProjectionGroupSpacingSetting = "canvas_projection_group_spacing"
+	arrangeDefaultGroupSpacing          = 120.0
 )
 
 type arrangeGeometryCommit func(string, string, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate) error
@@ -142,6 +143,9 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if err := d.saveCanvasViewLayoutWidth(command.targetPath, layoutWidth); err != nil {
 		return commandFailed, fmt.Errorf("save View layout width: %w", err)
 	}
+	if err := d.saveCanvasProjectionGroupSpacing(command.targetPath, groupSpacing); err != nil {
+		return commandFailed, fmt.Errorf("save canvas projection group spacing: %w", err)
+	}
 	status = commandSucceeded
 	return status, nil
 }
@@ -172,6 +176,19 @@ func (d *Desktop) saveCanvasViewLayoutWidth(path string, layoutWidth float64) er
 	return persistCanvasViewLayoutWidth(path, layoutWidth)
 }
 
+func persistCanvasProjectionGroupSpacing(path string, groupSpacing float64) error {
+	if path == "" || !finiteCanvasValue(groupSpacing) || groupSpacing <= 0 {
+		return errors.New("cannot persist invalid canvas projection group spacing")
+	}
+	return (&service.SettingsService{}).Set(
+		path, canvasProjectionGroupSpacingSetting, strconv.FormatFloat(groupSpacing, 'g', -1, 64),
+	)
+}
+
+func (d *Desktop) saveCanvasProjectionGroupSpacing(path string, groupSpacing float64) error {
+	return persistCanvasProjectionGroupSpacing(path, groupSpacing)
+}
+
 func parseArrangeGroupSpacing(configured string) float64 {
 	switch configured {
 	case "60":
@@ -184,6 +201,15 @@ func parseArrangeGroupSpacing(configured string) float64 {
 		return 240
 	default:
 		return arrangeDefaultGroupSpacing
+	}
+}
+
+func persistedCanvasProjectionGroupSpacing(configured, persisted string) float64 {
+	switch persisted {
+	case "60", "120", "180", "240":
+		return parseArrangeGroupSpacing(persisted)
+	default:
+		return parseArrangeGroupSpacing(configured)
 	}
 }
 

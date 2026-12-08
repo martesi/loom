@@ -123,9 +123,16 @@ func loadWorkspaceContextWithSettings(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	groupSpacing, err := getSetting(repository.Path, arrangeGroupSpacingSetting)
+	configuredGroupSpacing, err := getSetting(repository.Path, arrangeGroupSpacingSetting)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas group spacing: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	persistedGroupSpacing, err := getSetting(repository.Path, canvasProjectionGroupSpacingSetting)
+	if err != nil {
+		return nil, fmt.Errorf("load canvas projection group spacing: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -134,8 +141,8 @@ func loadWorkspaceContextWithSettings(
 		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
 		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
 		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
-		ConfiguredGroupSpacing: parseArrangeGroupSpacing(groupSpacing),
-		GroupSpacing:           parseArrangeGroupSpacing(groupSpacing),
+		ConfiguredGroupSpacing: parseArrangeGroupSpacing(configuredGroupSpacing),
+		GroupSpacing:           persistedCanvasProjectionGroupSpacing(configuredGroupSpacing, persistedGroupSpacing),
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {
@@ -157,14 +164,17 @@ func loadWorkspaceCanvasLayoutWidth(
 	if normalizeCanvasMode(mode) != string(workspaceToolbarView) {
 		return configured, 0, nil
 	}
-	if configuredOK {
-		return configured, configuredWidth, nil
-	}
 	persisted, err := getSetting(path, canvasViewLayoutWidthSetting)
 	if err != nil {
 		return "", 0, err
 	}
-	return configured, parseCanvasLayoutWidth(persisted), nil
+	if persistedWidth, ok := parsePositiveCanvasWidth(persisted); ok {
+		return configured, persistedWidth, nil
+	}
+	if configuredOK {
+		return configured, configuredWidth, nil
+	}
+	return configured, 0, nil
 }
 
 func normalizeCanvasMode(value string) string {

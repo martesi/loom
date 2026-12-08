@@ -83,7 +83,7 @@ type Desktop struct {
 	settingsQueue                []settingsQueueOperation
 	settingsQueueRunning         bool
 	settingsQueueSequence        uint64
-	settingsShutdownErrors       []error
+	settingsShutdownErrors       map[uint64]error
 	settingsWorkspaceSequence    map[SettingKey]uint64
 	settingsReturnToCommand      bool
 	settingsPaletteRecentID      string

@@ -399,6 +399,30 @@ func TestNativeSettingsSaveFailureDuringShutdownIsReported(t *testing.T) {
 	}
 }
 
+func TestNativeSettingsSaveFailureQueuedBeforeCloseIsReported(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings queued shutdown failure", []paletteWorkspaceAsset{{name: "settings.png"}})
+	wantErr := errors.New("injected pre-close settings failure")
+	desktop := &Desktop{
+		workspace: workspace, page: assetsPage, generation: 1, settingsOpen: true, settingsSession: 1,
+		settingsSnapshot: SettingsSnapshot{Availability: map[SettingKey]SettingAvailability{
+			SettingImportMode: {},
+		}},
+		settingsSet: func(string, string, string) error { return wantErr },
+	}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	desktop.runOnUI(func() {
+		desktop.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, "move")
+	})
+	queuedFinish := awaitUpdate(t, dispatcher)
+	desktop.Close()
+	queuedFinish()
+
+	err := desktop.WaitForShutdown(context.Background())
+	if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), "native settings save failed during shutdown") {
+		t.Fatalf("shutdown lost the pre-close Settings failure while its UI callback was queued: %v", err)
+	}
+}
+
 func openPaletteCommand(t *testing.T, tester *ui.Tester, query string) {
 	t.Helper()
 	if !tester.HasText("Command palette") {

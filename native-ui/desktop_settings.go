@@ -264,15 +264,13 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 			request := *operation.save
 			err := request.set(request.path, request.storeKey, request.value)
 			if err != nil {
-				d.stateMu.Lock()
-				closing := d.closed
-				d.stateMu.Unlock()
-				if closing {
-					d.settingsQueueMu.Lock()
-					d.settingsShutdownErrors = append(d.settingsShutdownErrors,
-						fmt.Errorf("native settings save failed during shutdown for %s: %w", request.key, err))
-					d.settingsQueueMu.Unlock()
+				d.settingsQueueMu.Lock()
+				if d.settingsShutdownErrors == nil {
+					d.settingsShutdownErrors = make(map[uint64]error)
 				}
+				d.settingsShutdownErrors[request.sequence] =
+					fmt.Errorf("native settings save failed during shutdown for %s: %w", request.key, err)
+				d.settingsQueueMu.Unlock()
 			}
 			d.dispatcher.Dispatch(func() {
 				d.runOnUI(func() { d.finishSettingsSaveOnUI(request, err) })
@@ -307,6 +305,9 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 	if d.closed {
 		return
 	}
+	d.settingsQueueMu.Lock()
+	delete(d.settingsShutdownErrors, request.sequence)
+	d.settingsQueueMu.Unlock()
 	workspaceCurrent := d.workspace != nil && d.repositorySessionID == request.repositorySessionID &&
 		d.workspace.Repository.Path == request.path
 	if err == nil && workspaceCurrent {

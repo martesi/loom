@@ -220,6 +220,9 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 			return d.failModeTransition(command, payload, fmt.Errorf("save View layout width: %w", err))
 		}
 	}
+	if err := d.saveCanvasProjectionGroupSpacing(command.targetPath, spacing); err != nil {
+		return d.failModeTransition(command, payload, fmt.Errorf("save canvas projection group spacing: %w", err))
+	}
 	setMode := d.modeSettingsSet
 	if setMode == nil {
 		setMode = settings.Set
