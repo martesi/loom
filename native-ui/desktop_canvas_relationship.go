@@ -12,19 +12,28 @@ type canvasRelationshipEdit uint8
 const (
 	reverseCanvasRelationship canvasRelationshipEdit = iota + 1
 	unlinkCanvasRelationship
+	linkCanvasRelationship
 )
 
 func (op canvasRelationshipEdit) label() string {
-	if op == reverseCanvasRelationship {
+	switch op {
+	case reverseCanvasRelationship:
 		return "Reverse relationship"
+	case unlinkCanvasRelationship:
+		return "Unlink relationship"
+	default:
+		return "Link relationship"
 	}
-	return "Unlink relationship"
+}
+
+func (d *Desktop) canEditCanvasRelationshipsOnUI(scope canvasPointerScope) bool {
+	return scope.canvas != nil && scope.canvas.Layout != nil &&
+		normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) &&
+		d.arrangeCommandID == 0 && d.paletteRescanCommandID == 0 && d.assetLifecycleCommandID == 0 && d.owner != nil && d.dispatcher != nil
 }
 
 func (d *Desktop) selectedCanvasRelationshipOnUI(scope canvasPointerScope) (service.RelationshipInfo, bool) {
-	if scope.canvas == nil || scope.canvas.Layout == nil ||
-		normalizeCanvasMode(scope.mode) != string(workspaceToolbarEdit) ||
-		d.arrangeCommandID != 0 || d.paletteRescanCommandID != 0 || d.assetLifecycleCommandID != 0 || d.owner == nil || d.dispatcher == nil {
+	if !d.canEditCanvasRelationshipsOnUI(scope) {
 		return service.RelationshipInfo{}, false
 	}
 	return canvasRelationship(scope.canvas, d.selectedCanvasEdge)

@@ -16,6 +16,7 @@ type canvasEditRequest struct {
 	resize                  bool
 	relationship            canvasRelationshipEdit
 	edgeID                  int64
+	linkSource, linkTarget  int64
 	repository              repoapp.Repository
 	workspace               *WorkspaceData
 }
@@ -81,6 +82,8 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 			operationErr = images.ReverseRelationshipAtRevision(path, request.edgeID, request.revision)
 		case unlinkCanvasRelationship:
 			operationErr = images.UnlinkSourcesAtRevision(path, []int64{request.edgeID}, request.revision)
+		case linkCanvasRelationship:
+			operationErr = images.LinkSourceAtRevision(path, request.linkSource, request.linkTarget, request.revision)
 		default:
 			operationErr = images.SetGeometryFromDisplayAtRevisionWithSettings(
 				path, request.revision, request.expected, request.before, request.after, nil,

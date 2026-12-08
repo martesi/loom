@@ -71,6 +71,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				if actions.RecordCanvasCurves != nil {
 					actions.RecordCanvasCurves(curves)
 				}
+			}).DrawOver(func(p *ui.Painter, bounds ui.Rect) {
+				drawCanvasLinkPreview(p, bounds, gesture, theme)
 			}).Children(func() {
 				width, height := c.Size()
 				if len(displayed) == 0 {

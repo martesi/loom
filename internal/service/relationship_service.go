@@ -10,7 +10,12 @@ import (
 )
 
 func (s *ImageService) LinkSource(repoPath string, sourceID, derivedID int64) error {
-	return s.createRelationship(repoPath, sourceID, derivedID)
+	return s.createRelationship(repoPath, sourceID, derivedID, nil)
+}
+
+// LinkSourceAtRevision creates one undoable link against the displayed graph.
+func (s *ImageService) LinkSourceAtRevision(path string, source, derived int64, revision string) error {
+	return s.createRelationship(path, source, derived, &revision)
 }
 
 // LinkSourceToGroup fans out a source->member edge to every member of a

@@ -138,24 +138,31 @@ func TestCanvasEditExposedResizeControlsKeepModifierGestures(t *testing.T) {
 		{item: service.ImageInfo{ID: aID}, bounds: ui.Rect{X: 0, Y: 0, W: 100, H: 90}},
 		{item: service.ImageInfo{ID: bID}, bounds: ui.Rect{X: 140, Y: 130, W: 30, H: 40}},
 	}
-	drag := func(start ui.Point, mods ui.Modifiers) {
+	drag := func(start ui.Point, mods ui.Modifiers, cancel bool) {
 		t.Helper()
 		if !action(ui.InputEvent{Kind: ui.InputPointerDown, Mods: mods, X: start.X, Y: start.Y}, boxes) ||
-			!action(ui.InputEvent{Kind: ui.InputPointerMove, Mods: mods, X: 165, Y: 158}, boxes) ||
-			!action(ui.InputEvent{Kind: ui.InputPointerUp, Mods: mods, X: 165, Y: 158}, boxes) {
+			!action(ui.InputEvent{Kind: ui.InputPointerMove, Mods: mods, X: 165, Y: 158}, boxes) {
 			t.Fatalf("modified grip gesture was not routed: start=%+v mods=%v", start, mods)
+		}
+		if cancel && (!d.canvasPointer.linkStarted() || d.canvasPointer.linkTarget != bID || d.canvasPointer.marqueeStarted()) {
+			t.Fatalf("modified grip was not a relationship drag: start=%+v mods=%v gesture=%+v", start, mods, d.canvasPointer)
+		}
+		if !action(ui.InputEvent{Kind: ui.InputPointerUp, Mods: mods, X: 165, Y: 158, Canceled: cancel}, boxes) {
+			t.Fatal("modified grip capture did not receive release")
 		}
 	}
 	for _, start := range []ui.Point{{X: 100.25, Y: 40}, {X: 45, Y: 90.25}, {X: 102, Y: 92}} {
 		for _, mods := range []ui.Modifiers{ui.Ctrl, ui.Super} {
-			drag(start, mods)
+			// The exposed grip belongs to the card's link gesture, not a
+			// pane marquee. Cancel before an otherwise valid drop.
+			drag(start, mods, true)
 			if d.selectedID != aID || len(d.selectedCanvasIDs) != 0 || d.arrangeCommandID != 0 {
 				t.Fatalf("modified card gesture selected or changed geometry: start=%+v mods=%v primary=%d secondary=%v pending=%d",
 					start, mods, d.selectedID, d.selectedCanvasIDs, d.arrangeCommandID)
 			}
 		}
 	}
-	drag(ui.Point{X: 102, Y: 92}, ui.Shift)
+	drag(ui.Point{X: 102, Y: 92}, ui.Shift, false)
 	if d.selectedID != aID || len(d.selectedCanvasIDs) != 1 || d.selectedCanvasIDs[0] != bID || d.arrangeCommandID != 0 {
 		t.Fatalf("Shift grip drag did not extend selection: primary=%d secondary=%v pending=%d", d.selectedID, d.selectedCanvasIDs, d.arrangeCommandID)
 	}

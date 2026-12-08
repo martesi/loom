@@ -84,7 +84,7 @@ func relationshipTx(tx *sql.Tx, id int64) (store.Relationship, error) {
 	return r, err
 }
 
-func (s *ImageService) createRelationship(path string, source, derived int64) error {
+func (s *ImageService) createRelationship(path string, source, derived int64, revision *string) error {
 	repo, unlock, err := openOperationRepo(path)
 	if err != nil {
 		return err
@@ -99,6 +99,9 @@ func (s *ImageService) createRelationship(path string, source, derived int64) er
 		return err
 	}
 	defer tx.Rollback()
+	if err := requireLayoutRevision(tx, revision); err != nil {
+		return err
+	}
 	if err := validateRelationship(tx, source, derived, 0); err != nil {
 		return err
 	}
