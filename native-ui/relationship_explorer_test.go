@@ -134,10 +134,13 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if err := tester.Click(filepath.Base(repoPath)); err != nil {
 		t.Fatalf("open synthetic repository from Recent: %v; texts=%q", err, tester.Texts())
 	}
-	awaitDesktopWorkspace(t, desktop, dispatcher)
+	if !desktop.loading || desktop.activeID == 0 {
+		t.Fatal("Recent did not submit a repository navigation command")
+	}
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.loading }, nil, "Relationship Explorer repository load")
 	tester.Frame()
 	if desktop.workspace == nil {
-		t.Fatal("repository did not load")
+		t.Fatalf("repository did not load: %q", desktop.errorText)
 	}
 	observer := openReadOnlyDataVersion(t, filepath.Join(repoPath, ".loom", "db.sqlite"))
 	baselineVersion := observer.dataVersion(t)
