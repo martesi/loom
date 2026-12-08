@@ -93,6 +93,80 @@ func TestCanvasEditRejectsStaleRevisionAndReloads(t *testing.T) {
 	}
 }
 
+func TestCanvasEditRelationshipModifierDragDoesNotWrite(t *testing.T) {
+	for _, modifier := range []struct {
+		name string
+		key  ui.Modifiers
+	}{{"Ctrl", ui.Ctrl}, {"Meta", ui.Super}} {
+		t.Run(modifier.name, func(t *testing.T) {
+			d, _, tester, fixture := openCanvasPointerFixture(t)
+			api := &service.ImageService{}
+			history := &service.UndoService{}
+			ids := []int64{fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]}
+			before, err := api.GetGeometry(fixture.path, ids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeHistory, err := history.State(fixture.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// The Tester cannot send a drag with modifiers. Use the same
+			// pointer callback with the real root and its projected cards.
+			var action func(ui.InputEvent, []displayedCanvasBox) bool
+			adapter := ui.NewTester(func(c *ui.Context) {
+				d.runOnUI(func() { action = d.canvasPointerActionOnUI(c) })
+				ui.Box(c).Fill()
+			}, 300, 300)
+			adapter.Frame()
+			w := d.workspace
+			boxes := displayedCanvasBoxesForMode(w.Canvas.Images, w.Canvas.Relationships, w.Mode,
+				w.Viewport, workspaceCanvasLayoutWidth(w, 0), workspaceCanvasGroupSpacing(w))
+			found := false
+			for _, box := range boxes {
+				if box.item.ID != ids[0] {
+					continue
+				}
+				found = true
+				x, y := box.bounds.X+box.bounds.W/2, box.bounds.Y+box.bounds.H/2
+				for _, event := range []ui.InputEvent{
+					{Kind: ui.InputPointerDown, X: x, Y: y, Mods: modifier.key},
+					{Kind: ui.InputPointerMove, X: x + 6, Y: y + 3, Mods: modifier.key},
+					{Kind: ui.InputPointerMove, X: x + 66, Y: y + 33, Mods: modifier.key},
+					{Kind: ui.InputPointerUp, X: x + 66, Y: y + 33, Mods: modifier.key},
+				} {
+					if !action(event, boxes) {
+						t.Fatalf("Canvas did not handle modifier input: %+v", event)
+					}
+				}
+				break
+			}
+			if !found {
+				t.Fatal("first asset has no projected Canvas card")
+			}
+			if d.arrangeCommandID != 0 || d.selectedID != 0 {
+				t.Fatalf("modifier drag entered geometry move: command=%d selected=%d", d.arrangeCommandID, d.selectedID)
+			}
+			assertCanvasMovePositions(t, api, fixture.path, ids, before, 0, 0)
+			afterHistory, err := history.State(fixture.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if *afterHistory != *beforeHistory {
+				t.Fatalf("modifier drag changed history: before=%+v after=%+v", beforeHistory, afterHistory)
+			}
+
+			a := canvasPointerCard(t, tester, fixture, "a.png", false)
+			tester.ClickAtWith(modifier.key, a.X+a.W/2, a.Y+a.H/2)
+			canvasPointerCard(t, tester, fixture, "a.png", true)
+			if d.arrangeCommandID != 0 {
+				t.Fatal("modifier click queued a geometry edit")
+			}
+		})
+	}
+}
+
 func awaitCanvasEdit(t *testing.T, d *Desktop, dispatch *queuedDispatcher, tester *ui.Tester, text string) {
 	t.Helper()
 	tester.Frame()

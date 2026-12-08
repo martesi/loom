@@ -89,7 +89,8 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		// React Flow allows middle drag over a node before checking pane modifiers.
 		pan := event.Button == 2 && node != 0 ||
 			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
-		mayMove := !pan && node != 0 && !shift && event.Mods&ui.Ctrl == 0 &&
+		// Wails reserves Ctrl/Meta drags on cards for relationship editing.
+		mayMove := !pan && node != 0 && !shift && event.Mods&(ui.Ctrl|ui.Super) == 0 &&
 			normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) &&
 			scope.canvas != nil && scope.canvas.Layout != nil && d.canvasEditReadyOnUI()
 		if !pan && (event.Button != 0 || !mayMove && node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
