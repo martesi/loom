@@ -57,7 +57,7 @@ func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
 }
 
 func (d *Desktop) inspectorScopeOnUI() inspectorScope {
-	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.selectedID <= 0 ||
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() ||
 		d.lightbox != nil || d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.modeReconciliationRequired {
 		return inspectorScope{}
 	}

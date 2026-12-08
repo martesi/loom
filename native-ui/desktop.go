@@ -52,6 +52,8 @@ type Desktop struct {
 	selectedID                   int64
 	selectedCanvasEdges          []int64
 	selectedCanvasIDs            []int64
+	selectedAssetIDs             []int64
+	assetSelectionAnchor         int64
 	canvasPointer                canvasPointerGesture
 	assetFolder                  *assetFolderView
 	folderCreate                 *assetFolderCreate
@@ -367,7 +369,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			CommandPaletteFocus:    &d.commandButtonFocus,
 			SetPage:                d.changePageOnUI,
 			SelectAsset:            selectAsset,
+			ClickAssetListRow:      d.clickAssetListRowActionOnUI(),
+			SelectedAssetIDs:       d.selectedAssetIDs,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
+			PreviewSelectedAsset:   d.previewSelectedAssetActionOnUI(),
 			OpenInspector:          d.inspectorActionOnUI(),
 			SetCanvasPosters:       d.setDrawnCanvasPosters,
 			SetAssetsPosters:       d.assetsPosterDemandActionOnUI(),
@@ -451,30 +456,6 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 		return
 	}
 	d.openRepositoryForSwitchOnUI(path)
-}
-
-func (d *Desktop) changePage(page workspacePage) {
-	d.runOnUI(func() { d.changePageOnUI(page) })
-}
-
-func (d *Desktop) changePageOnUI(page workspacePage) {
-	if d.page != page {
-		d.clearPostersOnUI()
-		d.selectedCanvasEdges = nil
-		d.canvasPointer = canvasPointerGesture{}
-		d.bumpPaletteContextOnUI()
-	}
-	d.page = page
-	if page == assetsPage && d.selectedID > 0 {
-		if !d.selectedAssetMatchesFilters() {
-			d.selectAssetOnUI(0)
-		} else {
-			d.previewStatus = previewViewState{Kind: previewViewLoading}
-		}
-	}
-	if d.preview != nil {
-		d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), page == assetsPage, d.assetStatusVersion))
-	}
 }
 
 func (d *Desktop) setError(err error) {

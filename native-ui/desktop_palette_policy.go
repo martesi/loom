@@ -171,7 +171,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		}
 		return true, ""
 	case "preview-selection":
-		if d.dispatcher == nil || d.selectedID <= 0 || canvasOpen && !selectedCanvas {
+		if d.dispatcher == nil || d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() || canvasOpen && !selectedCanvas {
 			return false, "Select one available image."
 		}
 		if _, exists := lightboxAsset(d.workspace, d.selectedID); exists {

@@ -45,6 +45,19 @@ func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
 	}
 }
 
+func (d *Desktop) previewSelectedAssetActionOnUI() func() {
+	open := d.lightboxOpenActionOnUI()
+	id := d.selectedID
+	if open == nil || id <= 0 || d.hasMultipleAssetListRowsOnUI() {
+		return nil
+	}
+	return func() {
+		if d.selectedID == id && !d.hasMultipleAssetListRowsOnUI() {
+			open(id)
+		}
+	}
+}
+
 func (d *Desktop) openLightboxOnUI(id int64) bool {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil ||
 		d.assetLifecycleCommandID != 0 || d.trashConfirmation != nil {

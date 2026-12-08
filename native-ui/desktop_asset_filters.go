@@ -103,6 +103,7 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 		return
 	}
 	d.assetStatus = status
+	d.resetAssetListSelectionOnUI()
 	d.bumpPaletteContextOnUI()
 	d.assetStatusVersion++
 	d.filterNotice = ""
@@ -208,6 +209,7 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 		}
 	}
 	d.filterNotice = ""
+	d.resetAssetListSelectionOnUI()
 	hadEdges := len(d.selectedCanvasEdges) != 0
 	d.selectedCanvasEdges = nil
 	d.selectedCanvasIDs = nil
@@ -253,6 +255,7 @@ func (d *Desktop) pairingFilterActionOnUI() func(assetPairingFilter) {
 			d.filterNotice = ""
 		}
 		d.pairingFilter = filter
+		d.pruneAssetListSelectionOnUI()
 		d.bumpPaletteContextOnUI()
 		if d.selectedID == 0 {
 			return
@@ -295,6 +298,7 @@ func (d *Desktop) availabilityFilterActionOnUI() func(assetAvailabilityFilter) {
 			d.filterNotice = ""
 		}
 		d.availabilityFilter = filter
+		d.pruneAssetListSelectionOnUI()
 		d.bumpPaletteContextOnUI()
 		if d.selectedID == 0 {
 			return
@@ -337,10 +341,11 @@ func (d *Desktop) tagFilterActionOnUI() func(int) {
 		}
 		d.filterNotice = ""
 		d.assetTagFilterKey = key
-		d.bumpPaletteContextOnUI()
 		if status == assetStatusActive {
 			d.tagFilterKey = key
 		}
+		d.pruneAssetListSelectionOnUI()
+		d.bumpPaletteContextOnUI()
 		if d.selectedID == 0 {
 			return
 		}
