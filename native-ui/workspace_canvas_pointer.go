@@ -25,6 +25,8 @@ type canvasPointerGesture struct {
 	node       int64
 	shift      bool
 	pan        bool
+	mayMove    bool
+	move       *canvasMove
 	anchor     []int64
 }
 
@@ -87,11 +89,14 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		// React Flow allows middle drag over a node before checking pane modifiers.
 		pan := event.Button == 2 && node != 0 ||
 			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
-		if !pan && (event.Button != 0 || node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
+		mayMove := !pan && node != 0 && !shift && event.Mods&ui.Ctrl == 0 &&
+			normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) &&
+			scope.canvas != nil && scope.canvas.Layout != nil && d.canvasEditReadyOnUI()
+		if !pan && (event.Button != 0 || !mayMove && node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
 			return false
 		}
 		d.canvasPointer = canvasPointerGesture{
-			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, pan: pan,
+			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, pan: pan, mayMove: mayMove,
 		}
 		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
@@ -101,7 +106,13 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		if !active {
 			return false
 		}
-		d.canvasPointer.end = point
+		g.end = point
+		if g.mayMove && g.move == nil && g.moved() {
+			// The first move beyond React Flow's 1-pixel threshold fixes
+			// the grab offset; only later moves translate the rectangles.
+			g.move = d.beginCanvasMoveOnUI(g, boxes)
+		}
+		d.canvasPointer = g
 		return true
 	case ui.InputPointerUp:
 		if !active || event.Button != g.button {
@@ -109,6 +120,12 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		}
 		d.canvasPointer = canvasPointerGesture{}
 		if event.Canceled {
+			return true
+		}
+		if g.move != nil {
+			if request, changed := g.moveRequest(); changed {
+				d.queueCanvasEditOnUI(request)
+			}
 			return true
 		}
 		g.end = point
@@ -120,6 +137,9 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			d.setCanvasSelectionOnUI(g.marqueeSelection(boxes))
 		} else if g.node != 0 {
 			if !g.moved() && canvasAssetAt(boxes, point) == g.node {
+				if event.Clicks == 2 && d.openLightboxOnUI(g.node) {
+					return true
+				}
 				d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
 			}
 		} else {

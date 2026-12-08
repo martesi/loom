@@ -90,7 +90,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 2 || len(desktop.workspace.Canvas.Images) != 2 {
 		t.Fatalf("workspace state = %#v", desktop.workspace)
 	}
-	if !tester.HasText("Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days.") {
+	if !tester.HasText("Opening may register images, repair dimensions, or permanently purge trash older than 30 days.") {
 		t.Fatalf("missing workspace side-effect disclosure: %q", tester.Texts())
 	}
 	clickAssetListItem(t, tester, desktop, placedID, "portrait.png")

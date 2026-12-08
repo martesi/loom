@@ -293,7 +293,7 @@ func (d *Desktop) reloadCanvasMode(
 		}
 	} else {
 		var err error
-		canvas, err = (&service.ImageService{}).LoadCanvas(path)
+		canvas, err = loadCanvasWithLayout(path)
 		if err != nil {
 			return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load canvas: %w", err)
 		}

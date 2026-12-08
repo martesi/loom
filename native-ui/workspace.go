@@ -160,6 +160,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				}
 				cameraControls(c, data.Viewport, actions, theme)
 				arrangeControl(c, actions, theme)
+				canvasHistoryControls(c, actions.CanvasHistory)
 			}
 		})
 		if page == canvasPage {
@@ -187,7 +188,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		if page != canvasPage && strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
 			ui.Text(c, actions.CameraStatus).Padding(10, 16).TextColor(theme.Danger)
 		}
-		ui.Text(c, "Non-editable preview. Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
+		ui.Text(c, "Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
 			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
 		if loading {
 			ui.Text(c, "Loading repository data…").Padding(10, 16).TextColor(theme.TextMuted)
@@ -234,6 +235,7 @@ type workspaceActions struct {
 	Arrange                func()
 	ArrangeEnabled         bool
 	ArrangeStatus          string
+	CanvasHistory          func(string)
 	RecordCanvasCurves     func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)

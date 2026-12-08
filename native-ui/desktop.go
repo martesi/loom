@@ -244,6 +244,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		d.renderSettingsModal(c)
 		return
 	}
+	d.installCanvasHistoryShortcuts(c)
 	d.ensurePreviewBitmap()
 	var selectRepository func(string)
 	var openRecentRepositories func()
@@ -330,6 +331,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			Arrange:                arrange,
 			ArrangeEnabled:         arrangeEnabled,
 			ArrangeStatus:          d.arrangeStatus,
+			CanvasHistory:          d.canvasHistoryActionOnUI(),
 			RecordCanvasCurves:     d.recordCanvasDrawnCurves,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
