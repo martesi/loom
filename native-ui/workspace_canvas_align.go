@@ -3,6 +3,7 @@ package nativeui
 import (
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -14,7 +15,7 @@ const (
 	alignCanvasVertical   = "align-vertical"
 )
 
-func (d *Desktop) canvasAlignmentReadyOnUI() bool {
+func (d *Desktop) canvasSelectionGeometryReadyOnUI() bool {
 	if !d.assetLifecycleReadyOnUI() || d.page != canvasPage || d.inspector != nil ||
 		d.paletteRescanPending || d.trashConfirmation != nil || d.promptLibrary.open {
 		return false
@@ -22,11 +23,16 @@ func (d *Desktop) canvasAlignmentReadyOnUI() bool {
 	canvas := d.workspace.Canvas
 	return canvas != nil && canvas.Layout != nil &&
 		normalizeCanvasMode(d.workspace.Mode) == string(workspaceToolbarEdit) &&
-		d.selectedID > 0 && len(d.selectedCanvasIDs) > 0
+		modeCanvasContains(canvas, d.workspace.Mode, d.selectedID)
 }
 
-func (d *Desktop) alignCanvasOnUI(c *ui.Context, action string) {
-	if c == nil || !d.canvasAlignmentReadyOnUI() || d.palette.Open || !validViewport(d.workspace.Viewport) {
+func (d *Desktop) canvasSelectionGeometryOnUI(c *ui.Context, action string) {
+	if c == nil || !d.canvasSelectionGeometryReadyOnUI() || d.palette.Open || !validViewport(d.workspace.Viewport) {
+		return
+	}
+	// Wails advertises Arrange Subgraph in the palette for one card but
+	// the Edit projection leaves that selection unchanged.
+	if len(d.selectedCanvasIDs) == 0 {
 		return
 	}
 	w := d.workspace
@@ -34,18 +40,20 @@ func (d *Desktop) alignCanvasOnUI(c *ui.Context, action string) {
 	boxes := displayedCanvasBoxesForMode(w.Canvas.Images, w.Canvas.Relationships, w.Mode,
 		w.Viewport, width, workspaceCanvasGroupSpacing(w))
 	selected := append([]int64{d.selectedID}, d.selectedCanvasIDs...)
-	request, changed := canvasAlignmentRequest(w.Canvas.Layout, boxes, selected, action)
-	if changed {
-		d.canvasPointer = canvasPointerGesture{}
-		d.queueCanvasEditOnUI(request)
+	request, valid := canvasSelectedGeometry(w.Canvas.Layout, boxes, selected)
+	if !valid {
+		return
 	}
+	if action == arrangeCanvasSelected {
+		configureCanvasSubgraph(&request, boxes, w.Canvas.Relationships)
+	} else if !request.alignSelection(action) {
+		return
+	}
+	d.canvasPointer = canvasPointerGesture{}
+	d.queueCanvasEditOnUI(request)
 }
 
-func canvasAlignmentRequest(layout *service.LayoutSnapshot, boxes []displayedCanvasBox, selected []int64, action string) (canvasEditRequest, bool) {
-	horizontal := action == alignCanvasHorizontal
-	if !horizontal && action != alignCanvasVertical {
-		return canvasEditRequest{}, false
-	}
+func canvasSelectedGeometry(layout *service.LayoutSnapshot, boxes []displayedCanvasBox, selected []int64) (canvasEditRequest, bool) {
 	stored := make(map[int64]service.GeometryUpdate, len(selected))
 	for _, id := range selected {
 		stored[id] = service.GeometryUpdate{}
@@ -55,8 +63,7 @@ func canvasAlignmentRequest(layout *service.LayoutSnapshot, boxes []displayedCan
 			stored[node.ID] = node.Geometry
 		}
 	}
-	request := canvasEditRequest{revision: layout.Revision, alignment: action}
-	var sum float64
+	request := canvasEditRequest{revision: layout.Revision}
 	for _, box := range boxes {
 		baseline, ok := stored[box.item.ID]
 		if !ok {
@@ -70,14 +77,23 @@ func canvasAlignmentRequest(layout *service.LayoutSnapshot, boxes []displayedCan
 		before.X, before.Y = &x, &y
 		request.expected = append(request.expected, baseline)
 		request.before = append(request.before, before)
-		if horizontal {
-			sum += y
-		} else {
-			sum += x
-		}
 	}
-	if len(request.before) < 2 || len(request.before) != len(selected) {
-		return canvasEditRequest{}, false
+	return request, len(request.before) >= 2 && len(request.before) == len(selected)
+}
+
+func (request *canvasEditRequest) alignSelection(action string) bool {
+	horizontal := action == alignCanvasHorizontal
+	if !horizontal && action != alignCanvasVertical {
+		return false
+	}
+	request.alignment = action
+	var sum float64
+	for _, before := range request.before {
+		if horizontal {
+			sum += *before.Y
+		} else {
+			sum += *before.X
+		}
 	}
 
 	// Wails uses Math.round on the mean top-left coordinate, including
@@ -88,7 +104,7 @@ func canvasAlignmentRequest(layout *service.LayoutSnapshot, boxes []displayedCan
 		target++
 	}
 	if !finiteCanvasValue(target) {
-		return canvasEditRequest{}, false
+		return false
 	}
 	var changed bool
 	request.after = slices.Clone(request.before)
@@ -100,14 +116,54 @@ func canvasAlignmentRequest(layout *service.LayoutSnapshot, boxes []displayedCan
 		changed = changed || **coord != target
 		*coord = &target
 	}
-	return request, changed
+	return changed
 }
 
-func canvasAlignControls(c *ui.Context, align func(string)) {
-	if ui.Button(c, "Align horizontally").Disabled(align == nil).Clicked() && align != nil {
-		align(alignCanvasHorizontal)
+func canvasSelectionGeometryControls(c *ui.Context, action func(string)) {
+	for _, button := range []struct{ label, command string }{
+		{"Align horizontally", alignCanvasHorizontal},
+		{"Align vertically", alignCanvasVertical},
+		{"Arrange Subgraph", arrangeCanvasSelected},
+	} {
+		if ui.Button(c, button.label).Disabled(action == nil).Clicked() && action != nil {
+			action(button.command)
+		}
 	}
-	if ui.Button(c, "Align vertically").Disabled(align == nil).Clicked() && align != nil {
-		align(alignCanvasVertical)
+}
+
+func workspaceFeedback(c *ui.Context, page workspacePage, mode, errorText string, actions workspaceActions, theme *ui.Theme) {
+	if page == canvasPage {
+		canvasFeedbackBar(c, mode, actions, theme)
 	}
+	if errorText != "" {
+		ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
+	}
+	if page != canvasPage && strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
+		ui.Text(c, actions.CameraStatus).Padding(10, 16).TextColor(theme.Danger)
+	}
+}
+
+func canvasFeedbackBar(c *ui.Context, mode string, actions workspaceActions, theme *ui.Theme) {
+	// Reserve a stable status region so a newly visible success/error line
+	// does not move the canvas and invalidate the camera center or pointer
+	// targets while a gesture is completing.
+	ui.Box(c).FillWidth().Height(48).Padding(0, 16).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				if actions.ModeStatus != "" {
+					color := theme.TextMuted
+					if actions.ReconciliationRequired || strings.HasPrefix(actions.ModeStatus, "Mode change failed:") ||
+						strings.HasPrefix(actions.ModeStatus, "Canvas reload failed:") {
+						color = theme.Danger
+					}
+					ui.Text(c, actions.ModeStatus).FontSize(11).TextColor(color)
+				}
+				cameraStatus(c, actions, theme)
+				arrangeStatus(c, actions, theme)
+			})
+			if normalizeCanvasMode(mode) == string(workspaceToolbarEdit) && len(actions.SelectedCanvasIDs) > 0 {
+				canvasSelectionGeometryControls(c, actions.EditCanvasSelection)
+			}
+		})
+	})
 }

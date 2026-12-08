@@ -277,9 +277,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		return
 	}
 	d.installCanvasHistoryShortcuts(c)
-	var alignCanvas func(string)
-	if d.canvasAlignmentReadyOnUI() {
-		alignCanvas = func(action string) { d.alignCanvasOnUI(c, action) }
+	var selectionGeometry func(string)
+	if d.canvasSelectionGeometryReadyOnUI() {
+		selectionGeometry = func(action string) { d.canvasSelectionGeometryOnUI(c, action) }
 	}
 	d.ensurePreviewBitmap()
 	var importMedia func()
@@ -388,7 +388,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ArrangeEnabled:         arrangeEnabled,
 			ArrangeStatus:          d.arrangeStatus,
 			CanvasHistory:          d.canvasHistoryActionOnUI(),
-			AlignCanvas:            alignCanvas,
+			EditCanvasSelection:    selectionGeometry,
 			SelectedCanvasEdge:     d.selectedCanvasEdge,
 			NavigateCanvasEdge:     d.canvasEdgeNavigationActionOnUI(),
 			EditCanvasEdge:         d.canvasEdgeEditActionOnUI(),
