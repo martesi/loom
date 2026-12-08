@@ -70,6 +70,7 @@ type desktopPreview struct {
 	completedID        uint64
 	session            desktopPreviewSession
 	activeCancel       context.CancelFunc
+	canvasPosters      canvasPosterBatch
 	closed             bool
 	retired            []desktopPreviewSession
 	diagnostics        previewDiagnostics
@@ -82,6 +83,8 @@ type desktopPreview struct {
 	lookup             func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
 	// afterLookup observes the identity decision; nil in the application.
 	afterLookup func(previewIdentity, bool)
+	// canvasPosterLookup overrides only Canvas demand in lifecycle tests.
+	canvasPosterLookup func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
 }
 
 func newDesktopPreview(desktop *Desktop) *desktopPreview {
@@ -125,6 +128,7 @@ func (p *desktopPreview) setRepository(path string) func() {
 	p.requestID++
 	p.version++
 	p.completedID = 0
+	cancelCanvas := p.clearCanvasPostersLocked()
 	cancel := p.activeCancel
 	p.activeCancel = nil
 	var retired desktopPreviewSession
@@ -135,6 +139,9 @@ func (p *desktopPreview) setRepository(path string) func() {
 	}
 	p.mu.Unlock()
 	return func() {
+		if cancelCanvas != nil {
+			cancelCanvas()
+		}
 		if cancel != nil {
 			cancel()
 		}
@@ -213,6 +220,7 @@ func (p *desktopPreview) close() func() {
 	p.repoGen++
 	p.requestID++
 	p.version++
+	cancelCanvas := p.clearCanvasPostersLocked()
 	cancel := p.activeCancel
 	p.activeCancel = nil
 	var retired desktopPreviewSession
@@ -224,6 +232,9 @@ func (p *desktopPreview) close() func() {
 	close(p.stop)
 	p.mu.Unlock()
 	return func() {
+		if cancelCanvas != nil {
+			cancelCanvas()
+		}
 		if cancel != nil {
 			cancel()
 		}
@@ -288,6 +299,9 @@ func (p *desktopPreview) run() {
 		}
 		if !requested {
 			p.drainRetiredSessions()
+			if p.runCanvasPoster() {
+				continue
+			}
 			<-p.wake
 			continue
 		}
@@ -359,14 +373,16 @@ func (p *desktopPreview) markCompleted(requestID uint64) {
 }
 
 func (p *desktopPreview) publish(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
-	ack := make(chan struct{})
-	update := func() {
-		defer close(ack)
+	p.dispatchPreviewOnUI(func() {
 		if result.ImageID != 0 && (result.ImageID != identity.imageID || result.Tier != identity.tier || result.IsVideo != identity.isVideo || result.RequestID != identity.requestID || result.Version != identity.version) {
 			return
 		}
 		p.present(identity, result, err, state)
-	}
+	})
+}
+
+func (p *desktopPreview) dispatchPreviewOnUI(update func()) {
+	ack := make(chan struct{})
 	p.desktop.stateMu.Lock()
 	closed, dispatcher := p.desktop.closed, p.desktop.dispatcher
 	p.desktop.stateMu.Unlock()
@@ -376,7 +392,12 @@ func (p *desktopPreview) publish(identity previewIdentity, result service.Previe
 	if dispatcher == nil {
 		return
 	}
-	dispatcher.Dispatch(func() { p.desktop.runOnUI(update) })
+	dispatcher.Dispatch(func() {
+		p.desktop.runOnUI(func() {
+			defer close(ack)
+			update()
+		})
+	})
 	select {
 	case <-ack:
 	case <-p.stop:

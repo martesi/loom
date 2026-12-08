@@ -1,0 +1,218 @@
+package nativeui
+
+import (
+	"context"
+	"image"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"sort"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+	"loom/internal/store"
+	"loom/native-ui/chronolayout"
+)
+
+func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T) {
+	makeBox := func(id int64, bounds ui.Rect) displayedCanvasBox {
+		return displayedCanvasBox{item: service.ImageInfo{ID: id, Placed: true}, bounds: bounds}
+	}
+	visible := ui.Rect{X: -10, Y: 3, W: 30, H: 20}
+	boxes := []displayedCanvasBox{
+		makeBox(1, ui.Rect{X: 100, W: 10, H: 10}),
+		makeBox(2, ui.Rect{X: -10, W: 10, H: 10}),
+		makeBox(3, ui.Rect{Y: float32(math.NaN()), W: 10, H: 10}),
+		makeBox(4, visible),
+		makeBox(5, visible),
+		makeBox(6, ui.Rect{X: 40, Y: 20, H: 15}),
+	}
+	boxes[3].item.Missing = true
+	boxes[4].item.Placed = false
+	for id := int64(10); id < 40; id++ {
+		box := makeBox(id, visible)
+		if id == 10 {
+			box.item.FilePath = "poster.mp4"
+		}
+		boxes = append(boxes, box, box)
+	}
+	keys := visibleCanvasPosterKeys(boxes, 100, 100)
+	if len(keys) != canvasPosterLimit || keys[0] != (canvasPosterKey{10, true}) {
+		t.Fatalf("bounded visible keys = %#v", keys)
+	}
+	for i, key := range keys {
+		if key.id != int64(i+10) {
+			t.Fatalf("demand order after culling and deduplication = %#v", keys)
+		}
+	}
+	if keys := visibleCanvasPosterKeys(boxes, 0, 100); len(keys) != 0 {
+		t.Fatalf("zero-size canvas demanded posters %v", keys)
+	}
+}
+
+func TestCanvasPosterScopeChangeCancelsAndRejectsLateResult(t *testing.T) {
+	worker := &desktopPreview{repository: t.TempDir(), repoGen: 1, wake: make(chan struct{}, 1)}
+	canvas := &service.CanvasData{}
+	first := canvasPosterKey{id: 42}
+	worker.setCanvasPosterDemand(canvas, []canvasPosterKey{first})()
+	work, _, ok := worker.nextCanvasPoster()
+	if !ok {
+		t.Fatal("the initial visible card did not get a cache lookup")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	worker.canvasPosters.active, worker.canvasPosters.cancel = first, cancel
+	worker.setCanvasPosterDemand(&service.CanvasData{}, []canvasPosterKey{first})()
+	if ctx.Err() != context.Canceled {
+		t.Fatal("replacing the Canvas snapshot did not cancel the old lookup")
+	}
+	if worker.matchesCanvasPosterLocked(work) {
+		t.Fatal("a late result matched a replacement Canvas snapshot with the same ID")
+	}
+	worker.setCanvasPosterDemand(nil, nil)()
+	if _, _, ok := worker.nextCanvasPoster(); ok {
+		t.Fatal("a hidden Canvas kept admitting cache reads")
+	}
+}
+
+func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
+	input := chronolayout.Input{Nodes: []chronolayout.Node{
+		{ID: "hit", Width: 120, Height: 90}, {ID: "miss", Width: 120, Height: 90},
+		{ID: "outside", Width: 120, Height: 90}, {ID: "unavailable", Width: 120, Height: 90},
+	}}
+	fixture := seedNativeArrangeFixture(t, "visible Canvas posters", input, nativeArrangeFixtureOptions{})
+	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: 1}); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.ListImages()
+	if err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
+	if err := repo.SetCanvasPosition(fixture.ids["outside.png"], 5000, 5000); err != nil {
+		_ = repo.Close()
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		switch filepath.Base(row.FilePath) {
+		case "hit.png", "outside.png", "unavailable.png":
+			seedPreviewCache(t, fixture.path, row, canvasPosterTier)
+		}
+	}
+	if err := os.Remove(filepath.Join(fixture.path, "unavailable.png")); err != nil {
+		t.Fatal(err)
+	}
+
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	var mu sync.Mutex
+	var attempted []int64
+	desktop.preview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		mu.Lock()
+		attempted = append(attempted, request.ImageID)
+		mu.Unlock()
+		return session.Lookup(ctx, request)
+	}
+	desktop.openRepository(fixture.path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester := ui.NewTester(desktop.View, 1440, 960)
+	tester.Frame()
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	hitRect := canvasPointerCard(t, tester, fixture, "hit.png", false)
+	missRect := canvasPointerCard(t, tester, fixture, "miss.png", false)
+	if card, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["unavailable.png"], "unavailable.png")); !found ||
+		card.Description != "Missing source" {
+		t.Fatalf("visible missing card does not expose its fallback: %+v found=%t", card, found)
+	}
+	if _, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["outside.png"], "outside.png")); found {
+		t.Fatal("offscreen card was rendered")
+	}
+	if runtime.GOOS == "linux" {
+		awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 2)
+		hitRect = canvasPointerCard(t, tester, fixture, "hit.png", false)
+		if !canvasPosterHasFixturePixels(tester.Image(), hitRect) {
+			t.Fatal("real cached WebP pixels were not painted in the visible nonselected Canvas card")
+		}
+	} else {
+		awaitCanvasPosters(t, desktop, dispatcher, tester, 0, 2)
+		if canvasPosterHasFixturePixels(tester.Image(), hitRect) {
+			t.Fatal("unsupported platform painted pixels without a confined reader")
+		}
+	}
+	if desktop.selectedID != 0 || canvasPosterHasFixturePixels(tester.Image(), missRect) {
+		t.Fatal("Canvas poster lookup changed selection or painted a cache miss")
+	}
+	mu.Lock()
+	sort.Slice(attempted, func(i, j int) bool { return attempted[i] < attempted[j] })
+	got := append([]int64(nil), attempted...)
+	mu.Unlock()
+	var want []int64
+	if runtime.GOOS == "linux" {
+		want = []int64{fixture.ids["hit.png"], fixture.ids["miss.png"]}
+		sort.Slice(want, func(i, j int) bool { return want[i] < want[j] })
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("cache lookup IDs = %v, want only the two visible nonmissing IDs %v", got, want)
+	}
+
+	if err := tester.Click("Assets"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if len(desktop.canvasPosterBitmaps) != 0 || desktop.canvasPosterSource != nil {
+		t.Fatal("leaving Canvas retained its uploaded poster slots")
+	}
+}
+
+func awaitCanvasPosters(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, bitmaps, done int) {
+	t.Helper()
+	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
+		drainQueuedUpdates(dispatcher)
+		tester.Frame()
+		desktop.preview.mu.Lock()
+		completed := len(desktop.preview.canvasPosters.done)
+		desktop.preview.mu.Unlock()
+		if completed == done && len(desktop.canvasPosterBitmaps) == bitmaps {
+			return
+		}
+	}
+	desktop.preview.mu.Lock()
+	defer desktop.preview.mu.Unlock()
+	t.Fatalf("Canvas posters did not settle: have %d bitmaps and %d completed, want %d/%d",
+		len(desktop.canvasPosterBitmaps), len(desktop.preview.canvasPosters.done), bitmaps, done)
+}
+
+func canvasPosterHasFixturePixels(shot *image.RGBA, bounds ui.Rect) bool {
+	card := image.Rect(int(math.Ceil(float64(bounds.X)))+2, int(math.Ceil(float64(bounds.Y)))+2,
+		int(math.Floor(float64(bounds.X+bounds.W)))-2, int(math.Floor(float64(bounds.Y+bounds.H)))-2).Intersect(shot.Bounds())
+	for y := card.Min.Y; y < card.Max.Y; y++ {
+		for x := card.Min.X; x < card.Max.X; x++ {
+			pixel := shot.RGBAAt(x, y)
+			if pixel.G >= 205 && pixel.R <= 90 && pixel.B <= 90 && pixel.A == 255 {
+				return true
+			}
+		}
+	}
+	return false
+}

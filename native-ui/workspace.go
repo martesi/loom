@@ -212,6 +212,8 @@ type workspaceActions struct {
 	SelectAsset            func(int64)
 	OpenLightbox           func(int64)
 	OpenInspector          func()
+	SetCanvasPosters       func(*service.CanvasData, []canvasPosterKey)
+	CanvasPoster           func(canvasPosterKey) *ui.Bitmap
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
 	CanvasGesture          canvasPointerGesture
