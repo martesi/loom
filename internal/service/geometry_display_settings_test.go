@@ -54,6 +54,90 @@ func TestDisplayedGeometryAndSettingsRollbackTogether(t *testing.T) {
 	}
 }
 
+func TestWailsProjectionCommitReplacesLegacyAndNativeSettings(t *testing.T) {
+	testCases := []struct {
+		name             string
+		nativeProjection bool
+	}{
+		{name: "legacy baselines"},
+		{name: "previous native projection", nativeProjection: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			path, repo, _ := graphFixture(t)
+			initial := map[string]string{
+				"canvas_mode":             "view",
+				canvasLayoutWidthSetting:  "1800",
+				canvasGroupSpacingSetting: "180",
+			}
+			if testCase.nativeProjection {
+				initial[canvasViewLayoutWidthSetting] = "1800"
+				initial[canvasProjectionGroupSpacingSetting] = "180"
+			}
+			for key, value := range initial {
+				if err := repo.SetSetting(key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			settings := &SettingsService{}
+			for key, value := range map[string]string{
+				canvasLayoutWidthSetting:  "2400",
+				canvasGroupSpacingSetting: "240",
+			} {
+				if err := settings.Set(path, key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			baseline := map[string]string{
+				CanvasLegacyViewLayoutWidthSetting: "1800",
+				CanvasLegacyGroupSpacingSetting:    "180",
+			}
+			if testCase.nativeProjection {
+				baseline[CanvasLegacyViewLayoutWidthSetting] = ""
+				baseline[CanvasLegacyGroupSpacingSetting] = ""
+			}
+			for key, want := range baseline {
+				if got, err := settings.Get(path, key); err != nil || got != want {
+					t.Fatalf("pre-commit baseline %s = %q, %v; want %q", key, got, err, want)
+				}
+			}
+
+			images := &ImageService{}
+			snapshot := layoutSnapshot(t, images, path)
+			if len(snapshot.Images) == 0 {
+				t.Fatal("fixture has no image geometry")
+			}
+			unchanged := []GeometryUpdate{snapshot.Images[0].Geometry}
+			if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
+				path,
+				snapshot.Revision,
+				unchanged,
+				unchanged,
+				unchanged,
+				map[string]string{
+					"canvas_mode":                       "view",
+					canvasViewLayoutWidthSetting:        "2400",
+					canvasProjectionGroupSpacingSetting: "240",
+				},
+			); err != nil {
+				t.Fatalf("commit unchanged Wails layout with projection settings: %v", err)
+			}
+			for key, want := range map[string]string{
+				"canvas_mode":                       "view",
+				canvasViewLayoutWidthSetting:        "2400",
+				canvasProjectionGroupSpacingSetting: "240",
+				CanvasLegacyViewLayoutWidthSetting:  "",
+				CanvasLegacyGroupSpacingSetting:     "",
+			} {
+				if got, err := settings.Get(path, key); err != nil || got != want {
+					t.Fatalf("post-commit setting %s = %q, %v; want %q", key, got, err, want)
+				}
+			}
+		})
+	}
+}
+
 func TestSettingsCommitStoresChangedGeometryWithoutVisibleHistory(t *testing.T) {
 	path, repo, _ := graphFixture(t)
 	images := &ImageService{}

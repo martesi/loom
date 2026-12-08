@@ -8,9 +8,9 @@ import {
   openFixtureRepo,
 } from './test-helpers'
 
-const geometryMethodID = runtimeMethodID(
+const projectionCommitMethodID = runtimeMethodID(
   'imageservice.ts',
-  'SetGeometryFromDisplayAtRevision'
+  'SetGeometryFromDisplayAtRevisionWithSettings'
 )
 
 function waitForCameraSave(page: Page) {
@@ -112,7 +112,7 @@ test('Edit whole-canvas arrange reads group spacing without moving on setting ch
         response
           .request()
           .postData()
-          ?.includes(`"methodID":${geometryMethodID}`) === true
+          ?.includes(`"methodID":${projectionCommitMethodID}`) === true
     )
     await page.keyboard.press('Shift+A')
     await saved
@@ -207,7 +207,10 @@ test('View width changes arrangement, samples on demand, and queues later mode c
   await page.route('**/wails/runtime', async (route) => {
     if (
       delayed ||
-      !route.request().postData()?.includes(`"methodID":${geometryMethodID}`)
+      !route
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`)
     ) {
       await route.continue()
       return

@@ -12,9 +12,9 @@ import {
   waitForStableNodePositions,
 } from './test-helpers'
 
-const setGeometryMethodID = runtimeMethodID(
+const projectionCommitMethodID = runtimeMethodID(
   'imageservice.ts',
-  'SetGeometryFromDisplayAtRevision'
+  'SetGeometryFromDisplayAtRevisionWithSettings'
 )
 
 function waitForCameraSave(page: Page) {
@@ -88,7 +88,7 @@ test('modes keep one camera and persist the linked and loose layouts', async ({
   page.on('request', (request) => {
     if (
       request.url().endsWith('/wails/runtime') &&
-      request.postData()?.includes(`"methodID":${setGeometryMethodID}`)
+      request.postData()?.includes(`"methodID":${projectionCommitMethodID}`)
     )
       reloadLayouts++
   })
@@ -301,7 +301,10 @@ test('Fit accepted during a pending mode layout waits for its committed nodes', 
   })
   await page.route('**/wails/runtime', async (route) => {
     if (
-      !route.request().postData()?.includes(`"methodID":${setGeometryMethodID}`)
+      !route
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`)
     )
       return route.continue()
     const response = await route.fetch()
@@ -589,7 +592,10 @@ test('a later mode command follows an earlier pending layout', async ({
   await page.route('**/wails/runtime', async (route) => {
     if (
       delayed ||
-      !route.request().postData()?.includes(`"methodID":${setGeometryMethodID}`)
+      !route
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`)
     )
       return route.continue()
     delayed = true

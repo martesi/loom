@@ -241,11 +241,27 @@ it('samples the queued transition viewport when layout starts', async () => {
   const owner = setupOwner()
   const board = await owner.refresh()
   if (!board) throw new Error('missing board')
+  const commits: Array<{
+    modeTransition?: boolean
+    projectionSettings?: Record<string, string>
+  }> = []
   spyOn(owner, 'commitDisplayedLayout').mockImplementation(
-    async (_board, _before, _after, accept) => accept()
+    async (
+      _board,
+      _before,
+      _after,
+      accept,
+      modeTransition,
+      projectionSettings
+    ) => {
+      commits.push({ modeTransition, projectionSettings })
+      accept()
+    }
   )
   spyOn(SettingsService, 'Get').mockResolvedValue('' as never)
-  spyOn(SettingsService, 'Set').mockResolvedValue(undefined as never)
+  const saveSetting = spyOn(SettingsService, 'Set').mockResolvedValue(
+    undefined as never
+  )
   let viewport: Viewport = { x: 0, y: 0, zoom: 1 }
   let release = () => {}
   const blocker = owner.execute(
@@ -311,4 +327,36 @@ it('samples the queued transition viewport when layout starts', async () => {
   expect(movedTo?.zoom).toBe(1.75)
   expect(movedTo?.x).toBe(335)
   expect(movedTo?.y).toBe(-148.75)
+
+  expect(commits[0]).toEqual({
+    modeTransition: true,
+    projectionSettings: {
+      canvas_mode: 'view',
+      canvas_projection_group_spacing: '120',
+      canvas_view_layout_width: String(
+        host.current.clientWidth / viewport.zoom
+      ),
+    },
+  })
+  await act(async () => {
+    await hook.result.current.controller.transitionMode('edit')
+  })
+  expect(commits[1]).toEqual({
+    modeTransition: true,
+    projectionSettings: {
+      canvas_mode: 'edit',
+      canvas_projection_group_spacing: '120',
+    },
+  })
+  await act(async () => {
+    await hook.result.current.controller.arrangeEdit()
+  })
+  expect(commits[2]?.projectionSettings).toEqual({
+    canvas_projection_group_spacing: '120',
+  })
+  await act(async () => {
+    await hook.result.current.controller.arrangeEdit(['1', '2'])
+  })
+  expect(commits[3]?.projectionSettings).toBeUndefined()
+  expect(saveSetting).not.toHaveBeenCalled()
 })

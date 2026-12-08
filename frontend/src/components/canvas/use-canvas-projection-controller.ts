@@ -24,6 +24,10 @@ import {
 import { applyProjectionUndo } from './canvas-projection-geometry'
 import type { useCanvasCamera } from './use-canvas-camera'
 
+const canvasModeSetting = 'canvas_mode'
+const canvasProjectionGroupSpacingSetting = 'canvas_projection_group_spacing'
+const canvasViewLayoutWidthSetting = 'canvas_view_layout_width'
+
 export interface CanvasProjectionViewport {
   getViewport(): Viewport
   setViewport(viewport: Viewport): Promise<boolean>
@@ -147,6 +151,12 @@ export function useCanvasProjectionController(props: Props) {
         w: node.width ?? node.measured?.width ?? 150,
         h: node.height ?? node.measured?.height ?? 110,
       }))
+    const projectionSettings =
+      groupSpacing === undefined
+        ? undefined
+        : {
+            [canvasProjectionGroupSpacingSetting]: String(groupSpacing),
+          }
     await owner.commitDisplayedLayout(
       input.board,
       geometry(before.editNodes),
@@ -173,7 +183,9 @@ export function useCanvasProjectionController(props: Props) {
             })
           )
         )
-      }
+      },
+      false,
+      projectionSettings
     )
   }
   async function transitionMode(target: 'view' | 'edit') {
@@ -328,12 +340,24 @@ export function useCanvasProjectionController(props: Props) {
         w: node.width ?? node.measured?.width ?? 150,
         h: node.height ?? node.measured?.height ?? 110,
       })
+      const projectionSettings: Record<string, string> = {
+        [canvasModeSetting]: target,
+        [canvasProjectionGroupSpacingSetting]: String(groupSpacing),
+      }
+      if (
+        target === 'view' &&
+        layoutWidth !== undefined &&
+        Number.isFinite(layoutWidth) &&
+        layoutWidth > 0
+      )
+        projectionSettings[canvasViewLayoutWidthSetting] = String(layoutWidth)
       await owner.commitDisplayedLayout(
         input.board,
         arranged.map((node) => toGeometry(beforeById.get(node.id) ?? node)),
         arranged.map(toGeometry),
         () => {},
-        true
+        true,
+        projectionSettings
       )
       const updated = owner.getSnapshot()
       if (updated && updated !== input.board) {
@@ -351,7 +375,6 @@ export function useCanvasProjectionController(props: Props) {
           },
         }
       }
-      await SettingsService.Set(repoPath, 'canvas_mode', target)
       if (lifetime.current !== active || current.current.owner !== owner)
         return []
       const next: CanvasProjectionState = {

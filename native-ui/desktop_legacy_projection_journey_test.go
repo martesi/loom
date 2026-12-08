@@ -153,6 +153,99 @@ func TestNativeAuthoritativeReloadPreservesActiveLegacySpacingWithoutBaseline(t 
 	assertNativeActiveProjection(t, desktop, 0, 180)
 }
 
+func TestNativeWailsCommitReplacesLegacyAndPreviousProjectionOnLoad(t *testing.T) {
+	testCases := []struct {
+		name             string
+		nativeProjection bool
+	}{
+		{name: "legacy baselines"},
+		{name: "previous native projection", nativeProjection: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := seedNativeArrangeFixture(t, "Wails projection commit", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
+			initial := map[string]string{
+				canvasModeSetting:          string(workspaceToolbarView),
+				arrangeLayoutWidthSetting:  "1800",
+				arrangeGroupSpacingSetting: "180",
+			}
+			if testCase.nativeProjection {
+				initial[canvasViewLayoutWidthSetting] = "1800"
+				initial[canvasProjectionGroupSpacingSetting] = "180"
+			}
+			seedNativeRepositorySettings(t, fixture.path, initial)
+			desktop, _, _ := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+			assertNativeActiveProjection(t, desktop, 1800, 180)
+
+			settings := &service.SettingsService{}
+			for key, value := range map[string]string{
+				arrangeLayoutWidthSetting:  "2400",
+				arrangeGroupSpacingSetting: "240",
+			} {
+				if err := settings.Set(fixture.path, key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantBaseline := map[string]string{
+				canvasLegacyViewLayoutWidthSetting: "1800",
+				canvasLegacyGroupSpacingSetting:    "180",
+			}
+			if testCase.nativeProjection {
+				wantBaseline[canvasLegacyViewLayoutWidthSetting] = ""
+				wantBaseline[canvasLegacyGroupSpacingSetting] = ""
+			}
+			for key, want := range wantBaseline {
+				if got, err := settings.Get(fixture.path, key); err != nil || got != want {
+					t.Fatalf("Wails pending-setting baseline %s = %q, %v; want %q", key, got, err, want)
+				}
+			}
+
+			images := &service.ImageService{}
+			snapshot, err := images.GetLayoutSnapshot(fixture.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(snapshot.Images) == 0 {
+				t.Fatal("fixture has no image geometry")
+			}
+			unchanged := []service.GeometryUpdate{snapshot.Images[0].Geometry}
+			if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
+				fixture.path,
+				snapshot.Revision,
+				unchanged,
+				unchanged,
+				unchanged,
+				map[string]string{
+					canvasModeSetting:                   string(workspaceToolbarView),
+					canvasViewLayoutWidthSetting:        "2400",
+					canvasProjectionGroupSpacingSetting: "240",
+				},
+			); err != nil {
+				t.Fatalf("commit Wails projection with unchanged geometry: %v", err)
+			}
+
+			loaded, err := LoadWorkspace(desktop.workspace.Repository)
+			if err != nil {
+				t.Fatalf("load workspace after Wails projection commit: %v", err)
+			}
+			if loaded.Mode != string(workspaceToolbarView) || loaded.CanvasLayoutWidth != 2400 || loaded.GroupSpacing != 240 {
+				t.Fatalf("reopened Wails projection = mode %q width %g spacing %g; want view/2400/240",
+					loaded.Mode, loaded.CanvasLayoutWidth, loaded.GroupSpacing)
+			}
+			for key, want := range map[string]string{
+				canvasViewLayoutWidthSetting:        "2400",
+				canvasProjectionGroupSpacingSetting: "240",
+				canvasLegacyViewLayoutWidthSetting:  "",
+				canvasLegacyGroupSpacingSetting:     "",
+			} {
+				if got, err := settings.Get(fixture.path, key); err != nil || got != want {
+					t.Fatalf("committed projection setting %s = %q, %v; want %q", key, got, err, want)
+				}
+			}
+		})
+	}
+}
+
 func seedNativeRepositorySettings(t *testing.T, path string, values map[string]string) {
 	t.Helper()
 	repository, err := store.Bootstrap(path)

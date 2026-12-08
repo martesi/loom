@@ -47,14 +47,15 @@ it('merges committed positions into the latest graph, not the graph used for lay
         })),
       }) as never
   )
-  spyOn(ImageService, 'SetGeometryFromDisplayAtRevision').mockImplementation(
-    async (_path, _revision, _expected, _before, after) => {
-      geometry = after
-      started()
-      await gate
-      return undefined as never
-    }
-  )
+  spyOn(
+    ImageService,
+    'SetGeometryFromDisplayAtRevisionWithSettings'
+  ).mockImplementation(async (_path, _revision, _expected, _before, after) => {
+    geometry = after
+    started()
+    await gate
+    return undefined as never
+  })
   const { result } = renderHook(() => {
     const owner = useCanvasBoardOwner('/repo')
     const board = useSyncExternalStore(owner.subscribe, owner.getSnapshot)
