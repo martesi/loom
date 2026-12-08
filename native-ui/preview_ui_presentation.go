@@ -16,7 +16,7 @@ func (d *Desktop) selectedAssetIsVideo() bool {
 	if d.workspace == nil || d.selectedID <= 0 {
 		return false
 	}
-	for _, asset := range d.workspace.assetSnapshot(d.assetStatus) {
+	for _, asset := range d.assetSelectionRowsOnUI() {
 		if asset.ID == d.selectedID {
 			return store.IsVideoFile(asset.FilePath)
 		}

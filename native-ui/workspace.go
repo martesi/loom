@@ -134,6 +134,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			assetCount := len(data.Assets)
 			if page == assetsPage {
 				assetCount = len(data.assetSnapshot(actions.AssetStatus))
+				if actions.AssetFolder != nil {
+					assetCount = len(actions.AssetFolder.rows)
+				}
 			}
 			ui.Textf(c, "%d assets", assetCount).FontSize(12).TextColor(theme.TextMuted)
 		})
@@ -241,6 +244,9 @@ type workspaceActions struct {
 	SelectRepository       func(string)
 	OpenRecentRepositories func()
 	OpenPromptLibrary      func()
+	AssetFolder            *assetFolderView
+	ChangeAssetFolder      func(string)
+	ShowAllAssets          func()
 	AssetSort              assetSortOrder
 	AssetOrder             []int
 	AssetOrderStatus       assetStatusMode
@@ -254,6 +260,13 @@ type workspaceActions struct {
 
 func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
 	assets := data.assetSnapshot(actions.AssetStatus)
+	if folder := actions.AssetFolder; folder != nil {
+		assets = folder.rows
+		actions.AssetOrder = nil
+		actions.PairingFilter, actions.AvailabilityFilter, actions.TagFilterKey = pairingAll, availabilityAllActive, 0
+		actions.SetAssetStatus, actions.SetAssetSort = nil, nil
+		actions.SetPairingFilter, actions.SetAvailabilityFilter, actions.SetTagFilter, actions.ClearAssetFilters = nil, nil, nil, nil
+	}
 	var selected *service.LibraryRow
 	visibleCount := 0
 	for i := range assets {
@@ -266,6 +279,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).
 			Role(ui.RoleRegion).Label("Asset list").Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
+				renderAssetFolderNavigation(c, actions, theme)
 				if actions.SetAssetStatus != nil {
 					value := actions.AssetStatus.label()
 					control := ui.Select(c, &value, []string{"Active", "Archived"}).
@@ -299,8 +313,10 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						}
 					}
 				}
-				ui.Text(c, "Availability uses the snapshot from the last repository load. File access errors count as missing.").
-					FontSize(11).TextColor(theme.TextMuted)
+				if actions.AssetFolder == nil {
+					ui.Text(c, "Availability uses the snapshot from the last repository load. File access errors count as missing.").
+						FontSize(11).TextColor(theme.TextMuted)
+				}
 				if actions.SetTagFilter != nil {
 					value := actions.TagFilterCatalog.labelForKey(actions.TagFilterKey)
 					control := ui.Select(c, &value, actions.TagFilterCatalog.labels).
@@ -317,7 +333,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						actions.ClearAssetFilters()
 					}
 				}
-				ui.Text(c, actions.TagFilterCatalog.noticeForSnapshot(actions.AssetStatus)).FontSize(11).TextColor(theme.TextMuted)
+				if actions.AssetFolder == nil {
+					ui.Text(c, actions.TagFilterCatalog.noticeForSnapshot(actions.AssetStatus)).FontSize(11).TextColor(theme.TextMuted)
+				}
 				if actions.SetAssetSort != nil {
 					value := actions.AssetSort.label()
 					control := ui.Select(c, &value, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
@@ -328,13 +346,19 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						}
 					}
 				}
-				if actions.UndatedAssetCount && actions.AssetSort <= assetsOldestFirst {
+				if actions.AssetFolder == nil && actions.UndatedAssetCount && actions.AssetSort <= assetsOldestFirst {
 					ui.Text(c, "Some timestamps are not canonical UTC values; those assets remain after dated assets in loaded order.").
 						FontSize(11).TextColor(theme.TextMuted)
 				}
-				ui.Textf(c, "%d shown of %d %s", visibleCount, len(assets), actions.AssetStatus.labelLower()).
-					FontSize(11).TextColor(theme.TextMuted)
-				if visibleCount == 0 && len(assets) == 0 {
+				if actions.AssetFolder == nil {
+					ui.Textf(c, "%d shown of %d %s", visibleCount, len(assets), actions.AssetStatus.labelLower()).
+						FontSize(11).TextColor(theme.TextMuted)
+				}
+				if actions.AssetFolder != nil {
+					if !actions.AssetFolder.pending && !actions.AssetFolder.failed && len(assets) == 0 {
+						ui.Text(c, "No image assets in this folder.").TextColor(theme.TextMuted)
+					}
+				} else if visibleCount == 0 && len(assets) == 0 {
 					if actions.AssetStatus == assetStatusArchived {
 						ui.Text(c, "No archived assets in this repository.").Padding(12).TextColor(theme.TextMuted)
 					} else {

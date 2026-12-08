@@ -158,6 +158,9 @@ func (d *Desktop) finishPaletteRescanOnUI(
 		if cancel != nil {
 			d.deferUIEffect(cancel)
 		}
+		if folder := d.assetFolder; folder != nil {
+			d.loadAssetFolderOnUI(folder.path)
+		}
 		d.recordPaletteRecentOnUI(actionID)
 		d.settingsSnapshot.Feedback = "Repository rescanned."
 		d.bumpPaletteContextOnUI()

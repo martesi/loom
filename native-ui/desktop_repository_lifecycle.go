@@ -52,6 +52,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
+	d.resetAssetFolderOnUI()
 	d.filterNotice = ""
 	d.arrangeStatus = ""
 	if d.owner != nil && d.workspace != nil {

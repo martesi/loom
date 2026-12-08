@@ -52,6 +52,7 @@ func (d *Desktop) relationshipNavigationActionOnUI() func(int64) {
 		}
 		// Cancel any preview inherited from the previous Assets selection before
 		// switching the page. A late result must not briefly restore that image.
+		d.resetAssetFolderOnUI()
 		d.selectAssetOnUI(0)
 		d.changePageOnUI(assetsPage)
 		d.selectAssetOnUI(id)

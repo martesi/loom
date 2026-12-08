@@ -81,7 +81,7 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 						s.info = !s.info
 					}
 				})
-				asset, _ := lightboxAsset(s.repository, s.position.id)
+				asset, _ := s.asset(s.position.id)
 				ui.Row(c).FillWidth().Padding(10, 12).AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Text(c, asset.FileName).SingleLine().TruncateMiddle().MinWidth(0)
 					ui.Textf(c, "%d / %d", slices.Index(s.position.deck, s.position.id)+1, len(s.position.deck)).
