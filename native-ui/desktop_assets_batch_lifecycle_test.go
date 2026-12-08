@@ -29,7 +29,7 @@ func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 	loose := filepath.Join(repo.Path, "not-discovered.png")
 	writePNG(t, loose, color.RGBA{R: 241, A: 255})
 	clickNativeBatchTrashControl(t, tester, "Assets")
-	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl)
+	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
 	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
@@ -72,7 +72,7 @@ func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 	tester.Key(0, ui.KeyEnd)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	selectNativeAssetsBatch(t, d, tester, fixture, ui.Shift)
+	selectNativeAssetsBatch(t, d, tester, fixture, ui.Shift, "a.png", "b.png")
 	tester.Key(ui.Shift, ui.KeyDelete)
 	tester.Frame()
 	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || tester.HasText("Permanently delete…") {
@@ -109,7 +109,7 @@ func TestNativeAssetsBatchTrashRejectsStaleRowsAndRollsBack(t *testing.T) {
 	repo, before, files := readNativeBatchTrashFixture(t, fixture)
 	canvasBefore := d.workspace.Canvas.Layout
 	clickNativeBatchTrashControl(t, tester, "Assets")
-	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl)
+	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	openNativeAssetsBatchTrash(t, tester)
 
 	// This independent SQLite writer changes only the second selected row
@@ -155,7 +155,7 @@ func TestNativeAssetsBatchTrashRejectsOldRepositoryAction(t *testing.T) {
 	d, dispatch, tester, first := openCanvasPointerFixture(t)
 	firstRepo, firstHistory, firstFiles := readNativeBatchTrashFixture(t, first)
 	clickNativeBatchTrashControl(t, tester, "Assets")
-	selectNativeAssetsBatch(t, d, tester, first, ui.Ctrl)
+	selectNativeAssetsBatch(t, d, tester, first, ui.Ctrl, "a.png", "b.png")
 	stale := d.assetListTrashActionOnUI(trashAssetsAction)
 	if stale.run == nil {
 		t.Fatal("fixture did not capture an enabled Assets action")
@@ -166,14 +166,25 @@ func TestNativeAssetsBatchTrashRejectsOldRepositoryAction(t *testing.T) {
 		{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 110, Height: 85}, {ID: "c", Width: 100, Height: 80},
 	}}, nativeArrangeFixtureOptions{})
 	otherRepo, otherHistory, otherFiles := readNativeBatchTrashFixture(t, other)
-	if first.ids["a.png"] != other.ids["a.png"] || first.ids["b.png"] != other.ids["b.png"] {
-		t.Fatal("fixture requires matching IDs across repositories")
+	// Parallel discovery assigns row IDs independently of filename order.
+	// Select the exact same ID pair in both repos, regardless of its names.
+	var sameIDNames [2]string
+	for i, id := range []int64{first.ids["a.png"], first.ids["b.png"]} {
+		for name, otherID := range other.ids {
+			if otherID == id {
+				sameIDNames[i] = name
+				break
+			}
+		}
+		if sameIDNames[i] == "" {
+			t.Fatalf("fixture has no destination row for matching ID %d", id)
+		}
 	}
 	d.openRepository(other.path)
 	awaitDesktopLoad(t, d, dispatch)
 	tester.Frame()
 	clickNativeBatchTrashControl(t, tester, "Assets")
-	selectNativeAssetsBatch(t, d, tester, other, ui.Ctrl)
+	selectNativeAssetsBatch(t, d, tester, other, ui.Ctrl, sameIDNames[0], sameIDNames[1])
 	d.runOnUI(func() {
 		if d.trashConfirmationValidOnUI(staleConfirm) {
 			t.Error("prior repository confirmation remained valid")
@@ -192,9 +203,9 @@ func TestNativeAssetsBatchTrashRejectsOldRepositoryAction(t *testing.T) {
 	}
 }
 
-func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixture nativeArrangeFixture, mods ui.Modifiers) {
+func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixture nativeArrangeFixture, mods ui.Modifiers, first, second string) {
 	t.Helper()
-	for i, name := range []string{"a.png", "b.png"} {
+	for i, name := range []string{first, second} {
 		tester.Advance(time.Second)
 		row := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(fixture.ids[name], name))
 		var mod ui.Modifiers
@@ -207,7 +218,7 @@ func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixtur
 	if len(d.selectedAssetIDs) != 1 || len(d.selectedCanvasIDs) != 0 {
 		t.Fatalf("fixture did not select two dedicated Assets rows: primary=%d Assets=%v Canvas=%v", d.selectedID, d.selectedAssetIDs, d.selectedCanvasIDs)
 	}
-	for _, name := range []string{"a.png", "b.png"} {
+	for _, name := range []string{first, second} {
 		if row := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(fixture.ids[name], name)); !row.Checked {
 			t.Fatalf("mounted asset %q was not checked", name)
 		}
