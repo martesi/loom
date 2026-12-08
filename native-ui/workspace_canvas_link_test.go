@@ -205,9 +205,9 @@ func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T)
 	if action(ui.InputEvent{Kind: ui.InputPointerUp, X: b.X, Y: b.Y, Mods: ui.Ctrl}) {
 		t.Fatal("old Canvas callback accepted a release behind Prompt Library")
 	}
-	if d.arrangeCommandID != 0 || d.selectedID != 0 || d.selectedCanvasEdge != 0 || !d.promptLibrary.open {
-		t.Fatalf("captured release changed modal or selection: pending=%d asset=%d edge=%d modal=%v",
-			d.arrangeCommandID, d.selectedID, d.selectedCanvasEdge, d.promptLibrary.open)
+	if d.arrangeCommandID != 0 || d.selectedID != 0 || len(d.selectedCanvasEdges) != 0 || !d.promptLibrary.open {
+		t.Fatalf("captured release changed modal or selection: pending=%d asset=%d edges=%v modal=%v",
+			d.arrangeCommandID, d.selectedID, d.selectedCanvasEdges, d.promptLibrary.open)
 	}
 	if got := canvasRelationshipFixtureSnapshot(t, fixture.path); !reflect.DeepEqual(got, before) {
 		t.Fatal("captured release changed persisted Canvas behind modal")

@@ -43,10 +43,10 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	gesture.previewCanvasResize(displayed)
 	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
 	primary, selected := selectedID, actions.SelectedCanvasIDs
-	selectedEdge := actions.SelectedCanvasEdge
+	selectedEdges := actions.SelectedCanvasEdges
 	if marquee {
 		primary, selected = 0, gesture.marqueeSelection(displayed)
-		selectedEdge = 0
+		selectedEdges = nil
 	}
 	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
 		ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), viewport.Zoom).
@@ -77,7 +77,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					actions.SetCanvasPosters(source, visibleCanvasPosterKeys(displayed, bounds.W, bounds.H))
 				}
 				curves := canvasDrawnCurves(bounds, displayed, canvas.Relationships, viewport)
-				drawCanvasEdges(p, bounds, curves, selectedEdge, theme)
+				drawCanvasEdges(p, bounds, curves, selectedEdges, theme)
 				if actions.RecordCanvasCurves != nil {
 					actions.RecordCanvasCurves(curves)
 				}
@@ -155,8 +155,14 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				relationships = relationships.TrackScroll(actions.CanvasRelScroll)
 			}
 			relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
-				if edge, ok := canvasRelationship(canvas, selectedEdge); ok {
-					renderSelectedCanvasEdge(c, edge, displayed, actions.NavigateCanvasEdge, actions.EditCanvasEdge)
+				edges := selectedCanvasRelationships(canvas, selectedEdges)
+				switch len(edges) {
+				case 0:
+				case 1:
+					renderSelectedCanvasEdge(c, edges[0], displayed, actions.NavigateCanvasEdge, actions.EditCanvasEdge)
+					return
+				default:
+					renderSelectedCanvasEdges(c, edges, displayed)
 					return
 				}
 				if selectedID == 0 {

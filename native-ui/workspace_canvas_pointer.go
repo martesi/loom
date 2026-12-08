@@ -95,13 +95,20 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 	case ui.InputKeyDown:
 		// Only the focused Canvas host receives these keys. Keep text,
 		// toolbars, and the separate Assets Trash shortcut out of this path.
-		if active || d.trashConfirmation != nil || event.Mods != 0 || event.Repeat ||
-			(event.Key != ui.KeyDelete && event.Key != ui.KeyBackspace) {
+		if active || d.trashConfirmation != nil || event.Mods != 0 || event.Repeat {
 			return false
 		}
-		if edit := d.canvasEdgeEditActionOnUI(); edit != nil {
-			edit(unlinkCanvasRelationship)
-			return true
+		switch event.Key {
+		case ui.KeyEscape:
+			if len(d.selectedCanvasEdges) != 0 {
+				d.selectCanvasAssetOnUI(0)
+				return true
+			}
+		case ui.KeyDelete, ui.KeyBackspace:
+			if edit := d.canvasEdgeEditActionOnUI(); edit != nil {
+				edit(unlinkCanvasRelationship)
+				return true
+			}
 		}
 		return false
 	case ui.InputPointerDown:
@@ -205,11 +212,14 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
 			}
 		} else {
-			d.selectCanvasAssetOnUI(0)
-			if !g.moved() && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 && scope.canvas != nil {
+			if !g.moved() && scope.canvas != nil {
 				curves := canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, frameViewport)
-				d.selectedCanvasEdge = nearestCanvasEdge(curves, point, frameViewport.Zoom)
+				if id := nearestCanvasEdge(curves, point, frameViewport.Zoom); id != 0 {
+					d.selectCanvasEdgeOnUI(id, event.Mods&ui.Shift != 0)
+					return true
+				}
 			}
+			d.selectCanvasAssetOnUI(0)
 		}
 		return true
 	case ui.InputScroll, ui.InputZoom:
