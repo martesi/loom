@@ -16,6 +16,8 @@ type assetLifecycleRequest struct {
 	ids            []int64
 	knownCanvasIDs map[int64]bool
 	purgeTargets   []service.TrashPurgeTarget
+	batchTargets   []service.TrashBatchTarget
+	batchRevision  uint64
 }
 
 func (d *Desktop) assetLifecycleReadyOnUI() bool {
@@ -103,17 +105,25 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 	switch request.action {
 	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
 		switch request.action {
-		case trashAssetsAction:
-			failures = append(failures, images.TrashImages(command.targetPath, request.ids))
-		case restoreAssetsAction:
-			failures = append(failures, images.RestoreImages(command.targetPath, request.ids))
+		case trashAssetsAction, restoreAssetsAction:
+			if request.batchTargets != nil {
+				failures = append(failures, service.SetSelectedAssetsTrashed(command.targetPath, request.batchTargets, request.action == trashAssetsAction))
+			} else if request.action == trashAssetsAction {
+				failures = append(failures, images.TrashImages(command.targetPath, request.ids))
+			} else {
+				failures = append(failures, images.RestoreImages(command.targetPath, request.ids))
+			}
 		case purgeAssetsAction:
 			var err error
 			purgeCommitted, err = service.PurgeConfirmedTrash(command.targetPath, request.purgeTargets)
 			failures = append(failures, err)
 		}
 		var err error
-		canvasChange, err = readCanvasAssetChange(images, command.targetPath, request.ids, request.knownCanvasIDs)
+		readLayout := images.GetLayoutSnapshot
+		if request.batchTargets != nil {
+			readLayout = service.ReadLayoutSnapshot
+		}
+		canvasChange, err = readCanvasAssetChange(images, command.targetPath, request.ids, request.knownCanvasIDs, readLayout)
 		failures = append(failures, err)
 	case retryTrashCleanupAction:
 		failures = append(failures, service.RetryConfirmedTrashCleanup(command.targetPath, request.ids))
@@ -193,6 +203,12 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 		}
 	} else {
 		d.errorText = "Asset update failed. Check the asset state before trying again."
+		switch {
+		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchScopeChanged):
+			d.errorText = "No assets changed. Select the current assets and try again."
+		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchImportPending):
+			d.errorText = "No assets changed. Reopen the repository to resolve the pending import."
+		}
 		if result != nil && result.lifecycle.action == purgeAssetsAction {
 			switch {
 			case result.purgeCommitted:

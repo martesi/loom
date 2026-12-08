@@ -241,6 +241,7 @@ type workspaceActions struct {
 	NewAssetFolder         func()
 	ShowAllAssets          func()
 	UpdateTrash            func()
+	BatchTrash             assetListTrashAction
 	PurgeTrash             func()
 	RetryTrashCleanup      func()
 	AssetSort              assetSortOrder
@@ -428,6 +429,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 					renderAssetPreviewActions(c, selected, actions)
 				})
+				if batch := actions.BatchTrash; batch.run != nil && ui.Button(c, batch.label).Clicked() {
+					batch.run()
+				}
 				renderAssetTrashNotice(c, selected, theme)
 				ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
 				ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)

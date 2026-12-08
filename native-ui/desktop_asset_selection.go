@@ -72,8 +72,7 @@ func (d *Desktop) resetAssetListSelectionOnUI() {
 	d.assetSelectionAnchor = 0
 }
 
-// Assets range/toggle selection stays visual until its batch commands are
-// implemented. Never let a single-target command act on just its first row.
+// Single-target commands must not act on the first row of an Assets set.
 func (d *Desktop) hasMultipleAssetListRowsOnUI() bool {
 	return d.page == assetsPage && len(d.selectedAssetIDs) > 0
 }

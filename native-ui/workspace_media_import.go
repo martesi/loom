@@ -16,7 +16,7 @@ func loadWorkspaceAfterMediaImport(ctx context.Context, repository repoapp.Repos
 		for _, image := range canvas.Images {
 			known[image.ID] = true
 		}
-		change, err := readCanvasAssetChange(images, path, ids, known)
+		change, err := readCanvasAssetChange(images, path, ids, known, images.GetLayoutSnapshot)
 		if err != nil {
 			return nil, err
 		}

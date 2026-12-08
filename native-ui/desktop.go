@@ -430,6 +430,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			NewAssetFolder:         d.newAssetFolderActionOnUI(),
 			ShowAllAssets:          d.showAllAssetsOnUI,
 			UpdateTrash:            updateTrash,
+			BatchTrash:             d.assetListTrashActionOnUI(trashAction),
 			PurgeTrash:             purgeTrash,
 			RetryTrashCleanup:      retryTrashCleanup,
 			AssetSort:              d.assetSort,

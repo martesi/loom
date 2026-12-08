@@ -80,13 +80,17 @@ func (d *Desktop) requestTrashActionOnUI(action string) {
 	if action == purgeAssetsAction {
 		request.purgeTargets = d.confirmedPurgeTargetsOnUI(ids)
 	}
+	d.startTrashRequestOnUI(request)
+}
+
+func (d *Desktop) startTrashRequestOnUI(request *assetLifecycleRequest) {
 	if canvas := d.workspace.Canvas; canvas != nil {
 		request.knownCanvasIDs = make(map[int64]bool, len(canvas.Images))
 		for _, image := range canvas.Images {
 			request.knownCanvasIDs[image.ID] = true
 		}
 	}
-	if action == restoreAssetsAction {
+	if request.action == restoreAssetsAction {
 		d.submitAssetLifecycleOnUI(request)
 		return
 	}
@@ -113,6 +117,10 @@ func (d *Desktop) trashConfirmationValidOnUI(confirm *assetTrashConfirmation) bo
 	if confirm.request.action == retryTrashCleanupAction {
 		return d.assetLifecycleReadyOnUI() && d.page == assetsPage && d.trashViewOnUI() &&
 			slices.Equal(confirm.request.ids, d.workspace.PendingTrashCleanup)
+	}
+	if confirm.request.batchTargets != nil {
+		return confirm.request.batchRevision == d.paletteContextRevision &&
+			slices.Equal(confirm.request.batchTargets, d.assetListTrashTargetsOnUI(confirm.request.action))
 	}
 	if !slices.Equal(confirm.request.ids, d.trashTargetsOnUI(confirm.request.action)) {
 		return false
@@ -177,8 +185,8 @@ type canvasAssetChange struct {
 
 // Read the authoritative layout once without LoadCanvas's discovery or
 // retention. Fetch metadata for changed and previously unknown images only.
-func readCanvasAssetChange(api *service.ImageService, path string, ids []int64, known map[int64]bool) (*canvasAssetChange, error) {
-	layout, err := api.GetLayoutSnapshot(path)
+func readCanvasAssetChange(api *service.ImageService, path string, ids []int64, known map[int64]bool, readLayout func(string) (*service.LayoutSnapshot, error)) (*canvasAssetChange, error) {
+	layout, err := readLayout(path)
 	if err != nil {
 		return nil, fmt.Errorf("refresh canvas placement: %w", err)
 	}
