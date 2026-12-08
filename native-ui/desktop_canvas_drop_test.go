@@ -138,7 +138,8 @@ func TestNativeExternalFileDropYieldsToSurfaceAndRepositoryChanges(t *testing.T)
 			}
 			if transition == "Repository" {
 				awaitDesktopLoad(t, desktop, dispatcher)
-				if desktop.workspace.Repository.Path != other || desktop.generation != generation+1 {
+				assertRepositoryPathSameFile(t, other, desktop.workspace.Repository.Path)
+				if desktop.generation != generation+1 {
 					t.Fatal("a stale file drop submitted a second repository navigation")
 				}
 				if _, err := os.Stat(filepath.Join(other, filepath.Base(source))); !os.IsNotExist(err) {
