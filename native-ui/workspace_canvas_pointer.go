@@ -44,7 +44,7 @@ func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
 func (d *Desktop) canvasWorkspaceScopeOnUI() canvasPointerScope {
 	if d.closed || d.loading || d.page != canvasPage || d.workspace == nil ||
 		d.modeReconciliationRequired || d.modeCommandID != 0 || d.settingsOpen ||
-		d.lightbox != nil || d.inspector != nil {
+		d.lightbox != nil || d.inspector != nil || d.promptLibrary.open {
 		return canvasPointerScope{}
 	}
 	w := d.workspace

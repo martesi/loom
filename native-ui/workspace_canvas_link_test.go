@@ -162,6 +162,61 @@ func TestCanvasLinkDragRejectsFileLostAfterPreview(t *testing.T) {
 	}
 }
 
+func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	a := canvasLinkFixturePoint(t, tester, fixture, "a.png", false)
+	b := canvasLinkFixturePoint(t, tester, fixture, "b.png", false)
+	repo, err := store.Bootstrap(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	cursor, err := repo.UndoCursor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := canvasRelationshipFixtureSnapshot(t, fixture.path)
+	action := canvasLinkFixtureAction(t, d, tester)
+	if !action(ui.InputEvent{Kind: ui.InputPointerDown, X: a.X, Y: a.Y, Mods: ui.Ctrl}) ||
+		!action(ui.InputEvent{Kind: ui.InputPointerMove, X: b.X, Y: b.Y, Mods: ui.Ctrl}) ||
+		!d.canvasPointer.linkStarted() || d.canvasPointer.linkTarget != fixture.ids["b.png"] {
+		t.Fatal("fixture did not capture an eligible link before opening the modal")
+	}
+	// Use the mounted Repository popup by keyboard so no new pointer
+	// press overwrites the capture before this independent modal opens.
+	for attempts := 0; !tester.Focused("Repository actions") && attempts < 40; attempts++ {
+		tester.Key(0, ui.KeyTab)
+	}
+	if !tester.Focused("Repository actions") {
+		t.Fatalf("keyboard did not reach Repository actions: %q", tester.Texts())
+	}
+	tester.Key(0, ui.KeyEnter)
+	for attempts := 0; !tester.Focused("Prompt library…") && attempts < 4; attempts++ {
+		tester.Key(0, ui.KeyDown)
+	}
+	if !tester.Focused("Prompt library…") {
+		t.Fatal("keyboard did not reach the standalone Prompt Library")
+	}
+	tester.Key(0, ui.KeyEnter)
+	awaitPromptLibraryLoaded(t, d, dispatcher, tester)
+	if _, open := tester.AccessByRole(ui.RoleDialog, "Prompt library"); !open || d.inspector != nil {
+		t.Fatal("standalone Prompt Library did not mount")
+	}
+	if action(ui.InputEvent{Kind: ui.InputPointerUp, X: b.X, Y: b.Y, Mods: ui.Ctrl}) {
+		t.Fatal("old Canvas callback accepted a release behind Prompt Library")
+	}
+	if d.arrangeCommandID != 0 || d.selectedID != 0 || d.selectedCanvasEdge != 0 || !d.promptLibrary.open {
+		t.Fatalf("captured release changed modal or selection: pending=%d asset=%d edge=%d modal=%v",
+			d.arrangeCommandID, d.selectedID, d.selectedCanvasEdge, d.promptLibrary.open)
+	}
+	if got := canvasRelationshipFixtureSnapshot(t, fixture.path); !reflect.DeepEqual(got, before) {
+		t.Fatal("captured release changed persisted Canvas behind modal")
+	}
+	if got, err := repo.UndoCursor(); err != nil || got != cursor {
+		t.Fatalf("captured release changed history: %d, %v; want %d", got, err, cursor)
+	}
+}
+
 func canvasLinkFixturePoint(t *testing.T, window *ui.Tester, fixture nativeArrangeFixture, name string, selected bool) ui.Point {
 	t.Helper()
 	card := canvasPointerCard(t, window, fixture, name, selected)
@@ -170,6 +225,17 @@ func canvasLinkFixturePoint(t *testing.T, window *ui.Tester, fixture nativeArran
 }
 
 func canvasLinkFixtureInput(t *testing.T, d *Desktop, window *ui.Tester) func(ui.InputKind, ui.Point, ui.Modifiers, bool) {
+	t.Helper()
+	action := canvasLinkFixtureAction(t, d, window)
+	return func(kind ui.InputKind, point ui.Point, mods ui.Modifiers, cancel bool) {
+		t.Helper()
+		if !action(ui.InputEvent{Kind: kind, X: point.X, Y: point.Y, Mods: mods, Canceled: cancel}) {
+			t.Fatalf("production Canvas did not route link event: kind=%v point=%+v mods=%v", kind, point, mods)
+		}
+	}
+}
+
+func canvasLinkFixtureAction(t *testing.T, d *Desktop, window *ui.Tester) func(ui.InputEvent) bool {
 	t.Helper()
 	// MyGo Tester's held Press/Move methods send events with zero modifiers.
 	// Capture the exact native host callback on a Tester frame and send the
@@ -185,11 +251,9 @@ func canvasLinkFixtureInput(t *testing.T, d *Desktop, window *ui.Tester) func(ui
 	width := workspaceCanvasLayoutWidth(workspace, float64(host.W)/workspace.Viewport.Zoom)
 	boxes := displayedCanvasBoxesForMode(workspace.Canvas.Images, workspace.Canvas.Relationships, workspace.Mode,
 		workspace.Viewport, width, workspaceCanvasGroupSpacing(workspace))
-	return func(kind ui.InputKind, point ui.Point, mods ui.Modifiers, cancel bool) {
-		t.Helper()
-		if action == nil || !action(ui.InputEvent{Kind: kind, X: point.X, Y: point.Y, Mods: mods, Canceled: cancel}, boxes) {
-			t.Fatalf("production Canvas did not route link event: kind=%v point=%+v mods=%v", kind, point, mods)
-		}
+	return func(event ui.InputEvent) bool {
+		accepted := action != nil && action(event, boxes)
 		window.Frame()
+		return accepted
 	}
 }
