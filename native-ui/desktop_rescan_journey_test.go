@@ -214,7 +214,7 @@ func TestNativeRescanKeepsCommittedProjectionUntilArrangeOrViewTransition(t *tes
 	}
 }
 
-func TestNativeRescanKeepsLegacyWidthFallbackFromChangingActiveProjection(t *testing.T) {
+func TestNativeRescanKeepsNewViewWidthPendingUntilCommit(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Legacy View width rescan", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
 	settings := &service.SettingsService{}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
@@ -229,8 +229,8 @@ func TestNativeRescanKeepsLegacyWidthFallbackFromChangingActiveProjection(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.CanvasLayoutWidth != 1800 {
-		t.Fatalf("legacy View width fallback = %g, want 1800", loaded.CanvasLayoutWidth)
+	if loaded.CanvasLayoutWidth != 0 {
+		t.Fatalf("pending View width became active on reload: %g, want automatic width", loaded.CanvasLayoutWidth)
 	}
 	desktop.runOnUI(func() { desktop.startPaletteRescanOnUI("rescan-repository") })
 	awaitPaletteRescan(t, desktop, tester, dispatcher)
@@ -243,9 +243,8 @@ func TestNativeRescanKeepsLegacyWidthFallbackFromChangingActiveProjection(t *tes
 }
 
 func TestNativeRescanPreservesAlreadyActiveLegacyViewWidthFallback(t *testing.T) {
-	fixture := seedNativeArrangeFixture(t, "Active legacy View width rescan", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{
-		layoutWidth: "1800",
-	})
+	fixture := seedNativeArrangeFixture(t, "Active legacy View width rescan", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
+	seedNativeRepositorySettings(t, fixture.path, map[string]string{arrangeLayoutWidthSetting: "1800"})
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
 	if desktop.workspace.Mode != string(workspaceToolbarView) || desktop.workspace.CanvasLayoutWidth != 1800 {
 		t.Fatalf("legacy View projection before rescan = mode %q width %g, want view/1800",

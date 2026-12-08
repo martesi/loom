@@ -123,7 +123,7 @@ func (d *Desktop) reloadCanvasModeOnUI() {
 	d.stateMu.Unlock()
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: canvasModeCommand, generation: generation, session: fmt.Sprintf("%s#%d", path, generation),
-		targetPath: path, modeReloadOnly: true,
+		targetPath: path, modeReloadOnly: true, modeSourceSpacing: d.workspace.GroupSpacing,
 	})
 	if !accepted {
 		d.modeStatus = "Canvas reconciliation failed: command queue is unavailable. Mutations remain disabled."
@@ -154,7 +154,9 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 			payload.ReconciliationRequired = true
 			return commandFailed, errors.New("authoritative canvas reload is missing its repository identity")
 		}
-		canvas, mode, viewport, saved, canvasLayoutWidth, groupSpacing, err := d.reloadCanvasMode(command.targetPath)
+		canvas, mode, viewport, saved, canvasLayoutWidth, groupSpacing, err := d.reloadCanvasMode(
+			command.targetPath, command.modeSourceSpacing,
+		)
 		if err != nil {
 			payload.ReconciliationRequired = true
 			return commandFailed, fmt.Errorf("reload authoritative canvas mode: %w", err)
@@ -237,7 +239,9 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode and projection: %w", err))
 	}
 	payload.GeometryCommitted = true
-	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, groupSpacing, err := d.reloadCanvasMode(command.targetPath)
+	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, groupSpacing, err := d.reloadCanvasMode(
+		command.targetPath, command.modeSourceSpacing,
+	)
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("reload workspace after canvas mode change: %w", err))
 	}
@@ -254,7 +258,9 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 }
 
 func (d *Desktop) failModeTransition(command repositoryCommand, payload *desktopModePayload, cause error) (commandStatus, error) {
-	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, groupSpacing, reloadErr := d.reloadCanvasMode(command.targetPath)
+	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, groupSpacing, reloadErr := d.reloadCanvasMode(
+		command.targetPath, command.modeSourceSpacing,
+	)
 	if reloadErr == nil {
 		payload.Canvas, payload.Mode = canvas, mode
 		payload.Viewport, payload.ViewportSaved = viewport, viewportSaved
@@ -268,7 +274,10 @@ func (d *Desktop) failModeTransition(command repositoryCommand, payload *desktop
 	return commandFailed, cause
 }
 
-func (d *Desktop) reloadCanvasMode(path string) (*service.CanvasData, string, service.Viewport, bool, float64, float64, error) {
+func (d *Desktop) reloadCanvasMode(
+	path string,
+	fallbackGroupSpacing float64,
+) (*service.CanvasData, string, service.Viewport, bool, float64, float64, error) {
 	var canvas *service.CanvasData
 	var mode string
 	var viewport service.Viewport
@@ -311,7 +320,22 @@ func (d *Desktop) reloadCanvasMode(path string) (*service.CanvasData, string, se
 	if err != nil {
 		return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load canvas projection group spacing: %w", err)
 	}
-	return canvas, normalizeCanvasMode(mode), viewport, saved, canvasLayoutWidth, persistedCanvasProjectionGroupSpacing(projectionSpacing), nil
+	groupSpacing := fallbackGroupSpacing
+	if validPersistedCanvasProjectionGroupSpacing(projectionSpacing) {
+		groupSpacing = persistedCanvasProjectionGroupSpacing(projectionSpacing)
+	} else {
+		legacySpacing, err := (&service.SettingsService{}).Get(path, canvasLegacyGroupSpacingSetting)
+		if err != nil {
+			return nil, "", service.Viewport{}, false, 0, 0, fmt.Errorf("load legacy canvas group spacing: %w", err)
+		}
+		if legacySpacing != "" {
+			groupSpacing = parseArrangeGroupSpacing(legacySpacing)
+		}
+	}
+	if !finiteCanvasValue(groupSpacing) || groupSpacing <= 0 {
+		groupSpacing = arrangeDefaultGroupSpacing
+	}
+	return canvas, normalizeCanvasMode(mode), viewport, saved, canvasLayoutWidth, groupSpacing, nil
 }
 
 func modeGeometrySnapshots(

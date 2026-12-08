@@ -18,6 +18,8 @@ const (
 	arrangeGroupSpacingSetting          = "canvas_group_spacing"
 	canvasViewLayoutWidthSetting        = "canvas_view_layout_width"
 	canvasProjectionGroupSpacingSetting = "canvas_projection_group_spacing"
+	canvasLegacyGroupSpacingSetting     = service.CanvasLegacyGroupSpacingSetting
+	canvasLegacyViewLayoutWidthSetting  = service.CanvasLegacyViewLayoutWidthSetting
 	arrangeDefaultGroupSpacing          = 120.0
 )
 

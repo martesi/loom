@@ -187,6 +187,17 @@ func (s *ImageService) setGeometryFromDisplay(
 			return fmt.Errorf("save setting %q: %w", key, err)
 		}
 	}
+	for projectionKey, baselineKey := range map[string]string{
+		canvasProjectionGroupSpacingSetting: CanvasLegacyGroupSpacingSetting,
+		canvasViewLayoutWidthSetting:        CanvasLegacyViewLayoutWidthSetting,
+	} {
+		if _, committed := settings[projectionKey]; !committed {
+			continue
+		}
+		if _, err := tx.Exec(`DELETE FROM settings WHERE scope = 'repo' AND key = ?`, baselineKey); err != nil {
+			return fmt.Errorf("clear legacy projection setting %q: %w", baselineKey, err)
+		}
+	}
 	if visibleChanged {
 		return repo.CommitOperationLogTx(tx)
 	}

@@ -140,12 +140,25 @@ func loadWorkspaceContextWithSettings(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	legacyGroupSpacing, err := getSetting(repository.Path, canvasLegacyGroupSpacingSetting)
+	if err != nil {
+		return nil, fmt.Errorf("load legacy canvas group spacing: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	groupSpacing := parseArrangeGroupSpacing(configuredGroupSpacing)
+	if validPersistedCanvasProjectionGroupSpacing(persistedGroupSpacing) {
+		groupSpacing = persistedCanvasProjectionGroupSpacing(persistedGroupSpacing)
+	} else if legacyGroupSpacing != "" {
+		groupSpacing = parseArrangeGroupSpacing(legacyGroupSpacing)
+	}
 	data := &WorkspaceData{
 		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
 		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
 		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
 		ConfiguredGroupSpacing: parseArrangeGroupSpacing(configuredGroupSpacing),
-		GroupSpacing:           persistedCanvasProjectionGroupSpacing(persistedGroupSpacing),
+		GroupSpacing:           groupSpacing,
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {
@@ -172,10 +185,18 @@ func loadWorkspaceCanvasLayoutWidth(
 	}
 	width = parseCanvasLayoutWidth(persisted)
 	if width == 0 {
-		// Older repositories stored the active View projection in the configured
-		// layout-width setting. Keep that layout readable until a new projection
-		// width is committed separately.
-		width = parseCanvasLayoutWidth(configured)
+		legacy, err := getSetting(path, canvasLegacyViewLayoutWidthSetting)
+		if err != nil {
+			return "", 0, err
+		}
+		if legacy != "" {
+			width = parseCanvasLayoutWidth(legacy)
+		} else {
+			// Older repositories stored the active View projection in the
+			// configured layout-width setting. Keep it readable until a new
+			// projection width is committed separately.
+			width = parseCanvasLayoutWidth(configured)
+		}
 	}
 	return configured, width, nil
 }
