@@ -13,7 +13,7 @@ import (
 )
 
 func TestSelectedRestorePreservesPendingImportPublication(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	if err := (&ImageService{}).TrashImages(path, ids[:2]); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestSelectedRestorePreservesPendingImportPublication(t *testing.T) {
 }
 
 func TestSelectedTrashPreservesPendingImportRedoHistory(t *testing.T) {
-	path, repo, ids := graphFixture(t)
+	path, repo, ids := purgeFixture(t)
 	const name, content, batch = "pending-redo.png", "imported bytes", "interrupted-redo"
 	media := ClipboardMedia{Name: name, Data: base64.StdEncoding.EncodeToString([]byte(content))}
 	imported, err := (&ImageService{}).ImportMedia(path, []ClipboardMedia{media}, false, 0, 0)
