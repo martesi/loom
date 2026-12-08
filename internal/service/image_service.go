@@ -438,6 +438,10 @@ func (s *ImageService) MoveFile(repoPath string, imageID int64, newRelPath strin
 	defer unlock()
 	defer repo.Close()
 
+	return moveFileAndRecord(repoPath, repo, imageID, newRelPath)
+}
+
+func moveFileAndRecord(repoPath string, repo *store.Repo, imageID int64, newRelPath string) (oldPath, newPath string, err error) {
 	oldPath, newPath, err = repo.MoveFile(imageID, newRelPath)
 	if err != nil {
 		return "", "", err

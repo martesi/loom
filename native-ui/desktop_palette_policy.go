@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 )
 
 func (d *Desktop) currentCanvasMode() string {
@@ -166,7 +168,25 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		}
 		return false, "Select one available image."
 	case "move-rename-file":
-		return false, "Asset metadata editing is not available in the native preview."
+		scope := d.inspectorScopeOnUI()
+		if len(scope.ids) != 1 || !d.inspectorRenameReadyOnUI() {
+			return false, "Select one available file."
+		}
+		var asset service.LibraryRow
+		if scope.folder != nil {
+			for _, row := range scope.folder.rows {
+				if row.ID == scope.ids[0] {
+					asset = row
+					break
+				}
+			}
+		} else {
+			asset, _ = lightboxAsset(d.workspace, scope.ids[0])
+		}
+		if asset.Missing || asset.FilePath == "" {
+			return false, "Select one available file."
+		}
+		return true, ""
 	case "compress-selection":
 		return false, "Asset compression is not available in the native preview."
 	case "archive-selection", "unarchive-selection":
