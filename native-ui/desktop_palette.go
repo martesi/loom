@@ -156,6 +156,7 @@ func (d *Desktop) revealPaletteAssetOnUI(id int64) {
 	if archived {
 		status = assetStatusArchived
 	}
+	d.resetAssetFolderOnUI()
 	if d.assetStatus != status {
 		d.setAssetStatusOnUI(status)
 	}

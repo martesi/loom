@@ -46,6 +46,7 @@ type Desktop struct {
 	selectedID                   int64
 	selectedCanvasIDs            []int64
 	canvasPointer                canvasPointerGesture
+	assetFolder                  *assetFolderView
 	assetSort                    assetSortOrder
 	assetOrder                   []int
 	assetOrderStatus             assetStatusMode
@@ -335,6 +336,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,
 			OpenPromptLibrary:      openPromptLibrary,
+			AssetFolder:            d.assetFolder,
+			ChangeAssetFolder:      d.changeAssetFolderOnUI,
+			ShowAllAssets:          d.showAllAssetsOnUI,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,

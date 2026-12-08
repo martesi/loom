@@ -1,0 +1,156 @@
+package nativeui
+
+import (
+	"context"
+	"log"
+	"path/filepath"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+)
+
+type assetFolderView struct {
+	path    string
+	dirs    []string
+	rows    []service.LibraryRow
+	deck    []int64
+	pending bool
+	failed  bool
+	cancel  context.CancelFunc
+}
+
+func (d *Desktop) changeAssetFolderOnUI(path string) {
+	if d.closed || d.loading || d.page != assetsPage || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil {
+		return
+	}
+	done := d.trackNoOwnerWork()
+	if done == nil {
+		return
+	}
+	d.resetAssetFolderOnUI()
+	ctx, cancel := context.WithCancel(context.Background())
+	folder := &assetFolderView{path: path, pending: true, cancel: cancel}
+	d.assetFolder = folder
+	d.selectAssetOnUI(0)
+	repo, generation := d.workspace.Repository.Path, d.generation
+	go func() {
+		defer done()
+		defer cancel()
+		listing, rows, err := loadAssetFolder(ctx, repo, path)
+		if ctx.Err() != nil {
+			return
+		}
+		d.dispatch(generation, func() {
+			if d.assetFolder != folder {
+				return
+			}
+			folder.pending = false
+			folder.failed = err != nil
+			if err != nil {
+				log.Printf("loom: load asset folder: %v", err)
+				return
+			}
+			folder.path, folder.dirs, folder.rows = listing.RelPath, listing.Dirs, rows
+			shown := make(map[int64]bool, len(rows))
+			for _, row := range rows {
+				shown[row.ID] = true
+			}
+			for _, asset := range listing.Files {
+				if shown[asset.ID] {
+					folder.deck = append(folder.deck, asset.ID)
+				}
+			}
+		})
+	}()
+}
+
+func loadAssetFolder(ctx context.Context, repo, path string) (*service.DirListing, []service.LibraryRow, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	listing, err := (&service.ImageService{}).ListDirectory(repo, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(listing.Files) == 0 {
+		return listing, nil, ctx.Err()
+	}
+	// The listing can register new media, so fetch rows after it returns.
+	rows, err := service.ListImagesContext(ctx, repo, service.LibraryQuery{Status: "all"})
+	if err != nil {
+		return nil, nil, err
+	}
+	inFolder := make(map[int64]bool, len(listing.Files))
+	for _, asset := range listing.Files {
+		inFolder[asset.ID] = true
+	}
+	return listing, slices.DeleteFunc(rows, func(row service.LibraryRow) bool {
+		return row.Trashed || !inFolder[row.ID]
+	}), nil
+}
+
+func (d *Desktop) resetAssetFolderOnUI() {
+	if d.assetFolder != nil {
+		d.deferUIEffect(d.assetFolder.cancel)
+		d.assetFolder = nil
+	}
+}
+
+func (d *Desktop) showAllAssetsOnUI() {
+	if d.assetFolder != nil {
+		d.resetAssetFolderOnUI()
+		d.selectAssetOnUI(0)
+	}
+}
+
+func (d *Desktop) assetSelectionRowsOnUI() []service.LibraryRow {
+	if d.page == assetsPage && d.assetFolder != nil {
+		return d.assetFolder.rows
+	}
+	return d.workspace.assetSnapshot(d.assetStatus)
+}
+
+func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
+	folder := actions.AssetFolder
+	if actions.ChangeAssetFolder == nil || actions.ShowAllAssets == nil {
+		return
+	}
+	if folder == nil {
+		if ui.Button(c, "Folders").Clicked() {
+			actions.ChangeAssetFolder("")
+		}
+		return
+	}
+	if ui.Button(c, "All assets").Clicked() {
+		actions.ShowAllAssets()
+	}
+	if folder.path == "" {
+		ui.Text(c, "Repository root").FontWeight(650)
+	} else {
+		ui.Text(c, filepath.ToSlash(folder.path)).FontWeight(650).SingleLine().TruncateMiddle()
+		if ui.Button(c, "Parent folder").Clicked() {
+			parent := filepath.Dir(folder.path)
+			if parent == "." {
+				parent = ""
+			}
+			actions.ChangeAssetFolder(parent)
+		}
+	}
+	switch {
+	case folder.pending:
+		ui.Text(c, "Loading folder…").TextColor(theme.TextMuted)
+	case folder.failed:
+		ui.Text(c, "Folder could not be opened.").TextColor(theme.TextMuted)
+		if ui.Button(c, "Retry folder").Clicked() {
+			actions.ChangeAssetFolder(folder.path)
+		}
+	default:
+		for _, dir := range folder.dirs {
+			if ui.Button(c.Key(dir), dir).Label("Folder: " + dir).FillWidth().Clicked() {
+				actions.ChangeAssetFolder(filepath.Join(folder.path, dir))
+			}
+		}
+	}
+}

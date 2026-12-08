@@ -39,6 +39,7 @@ func (d *Desktop) closeOnUI() {
 	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
+	d.resetAssetFolderOnUI()
 	if d.lightboxPreview != nil {
 		d.deferUIEffect(d.lightboxPreview.close())
 	}

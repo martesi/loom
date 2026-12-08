@@ -478,7 +478,8 @@ func (r *Repo) CreateDirectory(parentRelPath, name string) error {
 }
 
 // imagesByFilePaths returns the image rows matching the given file_path
-// values, in no particular order — the ListDirectory backing query, mirrors
+// values in filename order. Paths share a parent so sorting paths matches
+// os.ReadDir filename order. The ListDirectory backing query mirrors
 // ListImagesByIDs' shape but keyed by path instead of id since a freshly
 // discovered file has a path before its assigned id is known to the caller.
 func (r *Repo) imagesByFilePaths(paths []string) ([]Image, error) {
@@ -492,7 +493,7 @@ func (r *Repo) imagesByFilePaths(paths []string) ([]Image, error) {
 		args[i] = p
 	}
 	query := `SELECT ` + imageSelectCols + ` FROM images WHERE file_path IN (` +
-		strings.Join(placeholders, ",") + `)`
+		strings.Join(placeholders, ",") + `) ORDER BY file_path COLLATE BINARY`
 	rows, err := r.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
