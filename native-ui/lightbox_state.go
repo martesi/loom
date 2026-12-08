@@ -60,6 +60,7 @@ func (d *Desktop) openLightboxOnUI(id int64) bool {
 	if d.lightboxPreview == nil {
 		d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI)
 	}
+	d.canvasPointer = canvasPointerGesture{}
 	d.lightbox = &lightboxState{repository: d.workspace}
 	d.deferUIEffect(d.lightboxPreview.setRepository(d.workspace.Repository.Path))
 	d.showLightboxPositionOnUI(lightboxPosition{deck, id})

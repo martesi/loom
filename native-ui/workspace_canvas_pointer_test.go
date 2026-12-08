@@ -160,6 +160,36 @@ func assertCanvasPointerAnchor(t *testing.T, before, after service.Viewport, x, 
 	}
 }
 
+func TestCanvasPointerReleaseCannotChangeSelectionBehindLightbox(t *testing.T) {
+	desktop, _, tester, fixture := openCanvasPointerFixture(t)
+	first, second := fixture.ids["a.png"], fixture.ids["b.png"]
+	if err := tester.Click(fmt.Sprintf("a.png · %d", first)); err != nil {
+		t.Fatal(err)
+	}
+
+	var action func(ui.InputEvent, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func(c *ui.Context) {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
+		ui.Box(c).Fill()
+	}, 300, 300)
+	adapter.Frame()
+	boxes := []displayedCanvasBox{{item: service.ImageInfo{ID: second}, bounds: ui.Rect{X: 48, Y: 50, W: 30, H: 40}}}
+	if !action(ui.InputEvent{Kind: ui.InputPointerDown, X: 20, Y: 30}, boxes) {
+		t.Fatal("Canvas gesture did not start")
+	}
+	desktop.runOnUI(func() {
+		if !desktop.openLightboxOnUI(first) {
+			t.Fatal("Lightbox did not open for the placed image")
+		}
+	})
+	if action(ui.InputEvent{Kind: ui.InputPointerUp, X: 70, Y: 70}, boxes) {
+		t.Fatal("Canvas handled a release behind the Lightbox")
+	}
+	if desktop.canvasPointer.scope.workspace != nil || desktop.selectedID != first || len(desktop.selectedCanvasIDs) != 0 {
+		t.Fatalf("modal open/release changed the Canvas selection: id=%d ids=%v", desktop.selectedID, desktop.selectedCanvasIDs)
+	}
+}
+
 func TestCanvasPointerModifiedMarqueeAndStaleScope(t *testing.T) {
 	desktop, _, tester, fixture := openCanvasPointerFixture(t)
 	if err := tester.Click(fmt.Sprintf("a.png · %d", fixture.ids["a.png"])); err != nil {
