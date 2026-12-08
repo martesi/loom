@@ -7,14 +7,14 @@ ambiguous file entries. Opening a repository can migrate SQLite. The selected
 repository is trusted when it opens; Linux also trusts mounts and procfs.
 Rescan to detect source changes that preserve size and modification time.
 
-The inspector and selected Assets card share the same cached bitmap. Other
-cards show the media type and availability without requesting a preview.
-The selected asset and Canvas posters share one preview session and worker.
-Canvas requests up to 12 intersecting placed cards, reads only cached 320px
-posters, and shrinks accepted pixels off the UI thread to at most 160px on the
-long side. Missing, offscreen, and unsupported-platform cards keep their text.
-A changed Canvas snapshot, another page, or Lightbox opening cancels Canvas
-demand; stale results cannot publish.
+The inspector and selected Assets card share the same cached bitmap.
+Unselected Assets cards and placed Canvas cards share up to 12 visible poster
+slots, one surface at a time. The selected asset gets priority on the same
+worker. Cards read only cached 320px posters and resize them off the UI
+thread to at most 160px on the long side. Missing, offscreen, and
+unsupported-platform cards keep their text. Scrolling or panning removes
+hidden cards. Catalog, filter, folder, page, or Lightbox changes cancel
+obsolete lookups and discard their results.
 
 The worker admits one active lookup and keeps at most one completed lookup
 waiting for UI dispatch. The service limits

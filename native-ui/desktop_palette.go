@@ -8,6 +8,7 @@ import (
 )
 
 func (d *Desktop) bumpPaletteContextOnUI() {
+	d.clearAssetsPostersOnUI()
 	d.paletteContextRevision++
 	if d.paletteContextRevision == 0 {
 		d.paletteContextRevision = 1
