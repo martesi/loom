@@ -10,17 +10,18 @@ import (
 )
 
 type WorkspaceData struct {
-	Repository         repoapp.Repository
-	Assets             []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
-	ArchivedAssets     []service.LibraryRow
-	Canvas             *service.CanvasData
-	Viewport           service.Viewport
-	ViewportSaved      bool
-	Mode               string
-	LayoutWidthSetting string
-	CanvasLayoutWidth  float64
-	GroupSpacing       float64
-	relations          relationshipIndex
+	Repository             repoapp.Repository
+	Assets                 []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
+	ArchivedAssets         []service.LibraryRow
+	Canvas                 *service.CanvasData
+	Viewport               service.Viewport
+	ViewportSaved          bool
+	Mode                   string
+	LayoutWidthSetting     string  // Persisted setting for future View layouts.
+	CanvasLayoutWidth      float64 // Width used by the currently loaded projection.
+	ConfiguredGroupSpacing float64 // Persisted setting for future Arrange or View operations.
+	GroupSpacing           float64 // Spacing used by the currently loaded projection.
+	relations              relationshipIndex
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
@@ -133,7 +134,8 @@ func loadWorkspaceContextWithSettings(
 		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
 		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
 		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
-		GroupSpacing: parseArrangeGroupSpacing(groupSpacing),
+		ConfiguredGroupSpacing: parseArrangeGroupSpacing(groupSpacing),
+		GroupSpacing:           parseArrangeGroupSpacing(groupSpacing),
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {

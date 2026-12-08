@@ -227,13 +227,17 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		viewport := d.workspace.Viewport
 		switch id {
 		case "reset-zoom":
-			viewport.Zoom = 1
+			var ok bool
+			viewport, ok = resetCameraViewport(viewport, d.canvasHost.Bounds(c))
+			if !ok {
+				return
+			}
 		case "zoom-in":
-			viewport.Zoom *= 1.2
+			viewport = zoomViewport(viewport, 1.2)
 		case "zoom-out":
-			viewport.Zoom /= 1.2
+			viewport = zoomViewport(viewport, 1/1.2)
 		}
-		if validViewport(viewport) && viewport.Zoom >= 0.05 && viewport.Zoom <= 20 {
+		if validViewport(viewport) {
 			d.changeCameraOnUI(viewport)
 			d.trackPaletteCameraCommandOnUI(previous, id)
 		}

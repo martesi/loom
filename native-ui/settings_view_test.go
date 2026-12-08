@@ -223,8 +223,8 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	}
 	assertFound(t, tester, "Changes will not be saved on this device.")
 	assertFound(t, tester, "Could not save the Import files as setting.")
-	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "Import files as"); !ok || !access.Disabled {
-		t.Fatalf("save-failed import selector should be disabled: %#v found=%v", access, ok)
+	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "Import files as"); !ok || access.Disabled {
+		t.Fatalf("save-failed import selector should allow a retry: %#v found=%v", access, ok)
 	}
 	if err := tester.Click("Keyboard"); err != nil {
 		t.Fatal(err)
@@ -270,7 +270,6 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 		{name: "loading", state: SettingAvailability{Loading: true}},
 		{name: "saving", state: SettingAvailability{Saving: true}},
 		{name: "load failure", state: SettingAvailability{LoadFailed: true}},
-		{name: "save failure", state: SettingAvailability{SaveFailed: true}},
 	}
 	controls := []struct {
 		key  SettingKey

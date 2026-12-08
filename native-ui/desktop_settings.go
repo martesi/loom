@@ -21,15 +21,15 @@ const (
 )
 
 type settingsSaveRequest struct {
-	key        SettingKey
-	requestID  uint64
-	sequence   uint64
-	session    uint64
-	path       string
-	generation uint64
-	storeKey   string
-	value      string
-	set        func(string, string, string) error
+	key                 SettingKey
+	requestID           uint64
+	sequence            uint64
+	session             uint64
+	repositorySessionID uint64
+	path                string
+	storeKey            string
+	value               string
+	set                 func(string, string, string) error
 }
 
 type settingsLoadRequest struct {
@@ -145,7 +145,7 @@ func (d *Desktop) finishSettingsLoadOnUI(
 		}
 		d.settingsSnapshot.Availability[key] = availability
 		if errorsByKey[key] == nil {
-			d.reconcileSettingsWorkspaceOnUI(sequence, key, values[key], false)
+			d.reconcileSettingsWorkspaceOnUI(sequence, key, values[key])
 		}
 	}
 	d.settingsSnapshot.StorageFailed = failed
@@ -190,7 +190,7 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 	if availability.Unavailable || availability.Loading || availability.Saving {
 		return
 	}
-	path, generation := d.workspace.Repository.Path, d.generation
+	path := d.workspace.Repository.Path
 	session := d.settingsSession
 	if d.settingsSaving == nil {
 		d.settingsSaving = make(map[SettingKey]uint64)
@@ -205,7 +205,8 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 	}
 	request := settingsSaveRequest{
 		key: key, requestID: requestID, session: session,
-		path: path, generation: generation, storeKey: storeKey, value: value, set: set,
+		repositorySessionID: d.repositorySessionID,
+		path:                path, storeKey: storeKey, value: value, set: set,
 	}
 	if !d.enqueueSettingsOperationOnUI(settingsQueueOperation{save: &request}) {
 		availability.Saving, availability.SaveFailed = false, true
@@ -262,6 +263,17 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 		case operation.save != nil:
 			request := *operation.save
 			err := request.set(request.path, request.storeKey, request.value)
+			if err != nil {
+				d.stateMu.Lock()
+				closing := d.closed
+				d.stateMu.Unlock()
+				if closing {
+					d.settingsQueueMu.Lock()
+					d.settingsShutdownErrors = append(d.settingsShutdownErrors,
+						fmt.Errorf("native settings save failed during shutdown for %s: %w", request.key, err))
+					d.settingsQueueMu.Unlock()
+				}
+			}
 			d.dispatcher.Dispatch(func() {
 				d.runOnUI(func() { d.finishSettingsSaveOnUI(request, err) })
 			})
@@ -295,9 +307,10 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 	if d.closed {
 		return
 	}
-	workspaceCurrent := d.workspace != nil && d.generation == request.generation && d.workspace.Repository.Path == request.path
+	workspaceCurrent := d.workspace != nil && d.repositorySessionID == request.repositorySessionID &&
+		d.workspace.Repository.Path == request.path
 	if err == nil && workspaceCurrent {
-		d.reconcileSettingsWorkspaceOnUI(request.sequence, request.key, request.value, true)
+		d.reconcileSettingsWorkspaceOnUI(request.sequence, request.key, request.value)
 	}
 	if !d.settingsOpen || d.settingsSession != request.session || !workspaceCurrent ||
 		d.settingsSaving[request.key] != request.requestID {
@@ -326,7 +339,7 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 	}
 }
 
-func (d *Desktop) reconcileSettingsWorkspaceOnUI(sequence uint64, key SettingKey, value string, resetInvalidWidth bool) {
+func (d *Desktop) reconcileSettingsWorkspaceOnUI(sequence uint64, key SettingKey, value string) {
 	if d.workspace == nil || (key != SettingViewLayoutWidth && key != SettingGroupSpacing) {
 		return
 	}
@@ -340,15 +353,8 @@ func (d *Desktop) reconcileSettingsWorkspaceOnUI(sequence uint64, key SettingKey
 	switch key {
 	case SettingViewLayoutWidth:
 		d.workspace.LayoutWidthSetting = value
-		if normalizeCanvasMode(d.workspace.Mode) == string(workspaceToolbarView) {
-			if width, ok := parsePositiveCanvasWidth(value); ok {
-				d.workspace.CanvasLayoutWidth = width
-			} else if resetInvalidWidth {
-				d.workspace.CanvasLayoutWidth = 0
-			}
-		}
 	case SettingGroupSpacing:
-		d.workspace.GroupSpacing = parseArrangeGroupSpacing(value)
+		d.workspace.ConfiguredGroupSpacing = parseArrangeGroupSpacing(value)
 	}
 	d.bumpPaletteContextOnUI()
 }

@@ -144,11 +144,6 @@ func workspaceCanvasLayoutWidth(data *WorkspaceData, fallback float64) float64 {
 	if data == nil {
 		return 0
 	}
-	if normalizeCanvasMode(data.Mode) == string(workspaceToolbarView) {
-		if width, ok := parsePositiveCanvasWidth(data.LayoutWidthSetting); ok {
-			return width
-		}
-	}
 	if finiteCanvasValue(data.CanvasLayoutWidth) && data.CanvasLayoutWidth > 0 {
 		return data.CanvasLayoutWidth
 	}

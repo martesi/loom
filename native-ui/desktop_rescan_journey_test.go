@@ -71,6 +71,44 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 	}
 }
 
+func TestNativeRescanPreservesSettingsSettledWhileReplacementLoads(t *testing.T) {
+	current, _ := loadPaletteWorkspace(t, "Rescan settings race", []paletteWorkspaceAsset{{name: "existing.png"}})
+	current.LayoutWidthSetting = "2400"
+	current.ConfiguredGroupSpacing = 240
+	current.CanvasLayoutWidth = 1800
+	current.GroupSpacing = 120
+	replacement := *current
+	replacement.LayoutWidthSetting = "1200"
+	replacement.ConfiguredGroupSpacing = 120
+	replacement.CanvasLayoutWidth = 1400
+	replacement.GroupSpacing = 120
+	desktop := &Desktop{
+		workspace: current, page: canvasPage, generation: 4, repositorySessionID: 2,
+		paletteRescanPending: true, paletteRescanRequest: 7,
+		rescanSettingsSeq: map[SettingKey]uint64{
+			SettingViewLayoutWidth: 3, SettingGroupSpacing: 4,
+		},
+		settingsWorkspaceSequence: map[SettingKey]uint64{
+			SettingViewLayoutWidth: 4, SettingGroupSpacing: 5,
+		},
+	}
+	desktop.runOnUI(func() {
+		desktop.finishPaletteRescanOnUI(
+			7, "rescan-repository", current.Repository, 4, &replacement, nil,
+		)
+	})
+	if desktop.workspace != &replacement || desktop.workspace.LayoutWidthSetting != "2400" ||
+		desktop.workspace.ConfiguredGroupSpacing != 240 {
+		t.Fatalf("rescan lost Settings settled during its load: workspace=%#v", desktop.workspace)
+	}
+	if desktop.workspace.CanvasLayoutWidth != 1400 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("rescan applied configured settings to the active projection before transition: width=%g spacing=%g", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+	if desktop.repositorySessionID != 2 {
+		t.Fatalf("same-repository rescan changed repository session: got %d, want 2", desktop.repositorySessionID)
+	}
+}
+
 func TestNativeRescanInstallsWorkspaceBeforeLaterRepositoryCommands(t *testing.T) {
 	workspace, _ := loadPaletteWorkspace(t, "Rescan command ordering", []paletteWorkspaceAsset{{name: "existing.png"}})
 	desktop := &Desktop{workspace: workspace, page: assetsPage, generation: 1}

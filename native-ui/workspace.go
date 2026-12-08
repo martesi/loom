@@ -143,12 +143,14 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			if ui.Button(c, "Canvas").Clicked() && actions.SetPage != nil {
 				actions.SetPage(canvasPage)
 			}
-			repositoryActions(c, WorkspaceToolbarActions{OpenPromptLibrary: actions.OpenPromptLibrary}, theme)
-			ui.Spacer(c).Grow(1)
 			if page == canvasPage {
 				modeControls(c, WorkspaceToolbarData{
 					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
 				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
+			}
+			repositoryActions(c, WorkspaceToolbarActions{OpenPromptLibrary: actions.OpenPromptLibrary}, theme)
+			ui.Spacer(c).Grow(1)
+			if page == canvasPage {
 				if actions.ReconciliationRequired {
 					reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil)
 					if reload.Clicked() && actions.ReloadCanvas != nil {

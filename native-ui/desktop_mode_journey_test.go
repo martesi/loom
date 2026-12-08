@@ -253,10 +253,33 @@ func startNativeCanvasModeWithKeyboard(t *testing.T, desktop *Desktop, tester *u
 func startNativeCanvasModeWithInput(t *testing.T, desktop *Desktop, tester *ui.Tester, target string, keyboard bool) uint64 {
 	t.Helper()
 	tester.Move(4, 4)
-	tester.Frame()
-	button, ok := tester.AccessByRole(ui.RoleToggleButton, strings.Title(target))
-	if !ok || button.Disabled {
-		t.Fatalf("%s mode control is unavailable: %#v found=%t texts=%q", target, button, ok, tester.Texts())
+	var buttonBounds ui.Rect
+	var ok bool
+	buttonDisabled := true
+	visible := false
+	for attempt := 0; attempt < 8; attempt++ {
+		tester.Frame()
+		button, found := tester.AccessByRole(ui.RoleToggleButton, strings.Title(target))
+		ok = found
+		if !found {
+			continue
+		}
+		buttonBounds, buttonDisabled = button.Bounds, button.Disabled
+		if buttonDisabled {
+			continue
+		}
+		bounds := tester.Image().Bounds()
+		centerX := buttonBounds.X + buttonBounds.W/2
+		centerY := buttonBounds.Y + buttonBounds.H/2
+		visible = centerX >= float32(bounds.Min.X) && centerX < float32(bounds.Max.X) &&
+			centerY >= float32(bounds.Min.Y) && centerY < float32(bounds.Max.Y)
+		if visible {
+			break
+		}
+	}
+	if !ok || buttonDisabled || !visible {
+		t.Fatalf("%s mode control did not settle to an enabled visible state: bounds=%#v found=%t disabled=%t visible=%t loading=%t page=%d texts=%q",
+			target, buttonBounds, ok, buttonDisabled, visible, desktop.loading, desktop.page, tester.Texts())
 	}
 	desktop.owner.mu.Lock()
 	beforeID := desktop.owner.nextID
@@ -291,7 +314,7 @@ func startNativeCanvasModeWithInput(t *testing.T, desktop *Desktop, tester *ui.T
 		}
 		tester.Key(0, ui.KeyEnter)
 	} else {
-		tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tester.ClickAt(buttonBounds.X+buttonBounds.W/2, buttonBounds.Y+buttonBounds.H/2)
 	}
 	tester.Frame()
 	id := desktop.modeCommandID

@@ -26,6 +26,7 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 		return
 	}
 	path, generation := d.workspace.Repository.Path, d.generation
+	d.rescanSettingsSeq = copySettingSequences(d.settingsWorkspaceSequence)
 	repository := d.workspace.Repository
 	d.paletteRescanRequest++
 	requestID := d.paletteRescanRequest
@@ -129,6 +130,7 @@ func (d *Desktop) finishPaletteRescanOnUI(
 		d.workspace.Repository.Path != repository.Path || d.generation != generation {
 		return
 	}
+	defer func() { d.rescanSettingsSeq = nil }()
 	d.paletteRescanPending = false
 	d.paletteRescanCancel = nil
 	d.settingsSnapshot.BusyOperation = ""
@@ -142,6 +144,9 @@ func (d *Desktop) finishPaletteRescanOnUI(
 		d.bumpPaletteContextOnUI()
 	} else {
 		d.paletteRescanError = ""
+		preserveSettingsChangedDuringRescan(
+			workspace, d.workspace, d.rescanSettingsSeq, d.settingsWorkspaceSequence,
+		)
 		d.cancelPaletteAssetSearchOnUI(true)
 		cancel := d.finishNavigationResultOnUI(&desktopNavigationResult{
 			transition: navigationTransition{kind: navigationReplace},
@@ -161,6 +166,7 @@ func (d *Desktop) finishPaletteRescanOnUI(
 }
 
 func (d *Desktop) cancelPaletteRescanOnUI() {
+	d.rescanSettingsSeq = nil
 	if d.paletteRescanCancel != nil {
 		d.paletteRescanCancel()
 		d.paletteRescanCancel = nil
@@ -174,5 +180,31 @@ func (d *Desktop) cancelPaletteRescanOnUI() {
 		d.paletteRescanPending = false
 		d.settingsSnapshot.BusyOperation = ""
 		d.bumpPaletteContextOnUI()
+	}
+}
+
+func copySettingSequences(source map[SettingKey]uint64) map[SettingKey]uint64 {
+	snapshot := make(map[SettingKey]uint64, len(source))
+	for key, sequence := range source {
+		snapshot[key] = sequence
+	}
+	return snapshot
+}
+
+func preserveSettingsChangedDuringRescan(
+	replacement *WorkspaceData,
+	current *WorkspaceData,
+	started map[SettingKey]uint64,
+	settled map[SettingKey]uint64,
+) {
+	if replacement == nil || current == nil || replacement.Repository.Path != current.Repository.Path {
+		return
+	}
+	// Keep values whose Settings save settled after the replacement snapshot began loading.
+	if settled[SettingViewLayoutWidth] > started[SettingViewLayoutWidth] {
+		replacement.LayoutWidthSetting = current.LayoutWidthSetting
+	}
+	if settled[SettingGroupSpacing] > started[SettingGroupSpacing] {
+		replacement.ConfiguredGroupSpacing = current.ConfiguredGroupSpacing
 	}
 }

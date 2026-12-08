@@ -82,8 +82,9 @@ func (d *Desktop) closeOnUI() {
 }
 
 // WaitForShutdown waits for accepted repository operations and the close
-// barrier to reach terminal outcomes. It returns failures from active work and
-// accepted commands retained for shutdown that cannot publish after close.
+// barrier to reach terminal outcomes. It returns failures from active work,
+// accepted repository commands, and accepted Settings writes that fail during
+// the shutdown drain.
 // Call it after the app event loop.
 func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 	if ctx == nil {
@@ -103,12 +104,19 @@ func (d *Desktop) WaitForShutdown(ctx context.Context) error {
 		d.stateMu.Unlock()
 	}
 	var shutdownErrors []error
+	noOwnerWorkDrained := noOwnerWorkDone == nil
 	if noOwnerWorkDone != nil {
 		select {
 		case <-noOwnerWorkDone:
+			noOwnerWorkDrained = true
 		case <-ctx.Done():
 			shutdownErrors = append(shutdownErrors, fmt.Errorf("native desktop work may still be running: %w", ctx.Err()))
 		}
+	}
+	if noOwnerWorkDrained {
+		d.settingsQueueMu.Lock()
+		shutdownErrors = append(shutdownErrors, d.settingsShutdownErrors...)
+		d.settingsQueueMu.Unlock()
 	}
 	if owner != nil {
 		if done == nil {

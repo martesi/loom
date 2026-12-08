@@ -1,7 +1,9 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -55,6 +57,7 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if !found || viewWidthSelector.Disabled {
 		t.Fatalf("loaded View layout width selector is unavailable: %#v found=%t", viewWidthSelector, found)
 	}
+	activeWidthBeforeSave := desktop.workspace.CanvasLayoutWidth
 	tester.ClickAt(viewWidthSelector.Bounds.X+viewWidthSelector.Bounds.W/2, viewWidthSelector.Bounds.Y+viewWidthSelector.Bounds.H/2)
 	tester.Frame()
 	if err := tester.Click("2400"); err != nil {
@@ -64,8 +67,8 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if got, err := settings.Get(workspace.Repository.Path, settingsViewWidthKey); err != nil || got != "2400" {
 		t.Fatalf("saved configured View layout width = %q, %v; want 2400", got, err)
 	}
-	if desktop.workspace.LayoutWidthSetting != "2400" || desktop.workspace.CanvasLayoutWidth != 2400 {
-		t.Fatalf("saved View layout width did not reconcile workspace state: configured=%q width=%g", desktop.workspace.LayoutWidthSetting, desktop.workspace.CanvasLayoutWidth)
+	if desktop.workspace.LayoutWidthSetting != "2400" || desktop.workspace.CanvasLayoutWidth != activeWidthBeforeSave {
+		t.Fatalf("saved View width changed active projection before a View transition: configured=%q width=%g", desktop.workspace.LayoutWidthSetting, desktop.workspace.CanvasLayoutWidth)
 	}
 	importSelector, found := tester.AccessByRole(ui.RolePopUpButton, "Import files as")
 	if !found || importSelector.Disabled {
@@ -200,8 +203,8 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 	openFirstWrite()
 	awaitUpdate(t, dispatcher)() // stale Copy save callback
 	awaitUpdate(t, dispatcher)() // stale Group spacing save callback
-	if desktop.workspace.GroupSpacing != 240 {
-		t.Fatalf("closed-session Group spacing callback did not reconcile workspace: %g", desktop.workspace.GroupSpacing)
+	if desktop.workspace.ConfiguredGroupSpacing != 240 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("closed-session Group spacing callback changed active projection: configured=%g active=%g", desktop.workspace.ConfiguredGroupSpacing, desktop.workspace.GroupSpacing)
 	}
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if got := <-firstWriteStarted; got != "240" {
@@ -213,8 +216,8 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 	if !desktop.settingsOpen || desktop.settingsSnapshot.ImportMode != "copy" || desktop.settingsSnapshot.GroupSpacing != "240" {
 		t.Fatalf("reopened Settings did not reload completed saves: open=%t snapshot=%+v", desktop.settingsOpen, desktop.settingsSnapshot)
 	}
-	if desktop.workspace.GroupSpacing != 240 {
-		t.Fatalf("closed-session Group spacing save left stale workspace layout value %g", desktop.workspace.GroupSpacing)
+	if desktop.workspace.ConfiguredGroupSpacing != 240 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("closed-session Group spacing save changed active projection: configured=%g active=%g", desktop.workspace.ConfiguredGroupSpacing, desktop.workspace.GroupSpacing)
 	}
 	importControl, found := tester.AccessByRole(ui.RolePopUpButton, "Import files as")
 	if !found || importControl.Value != "Copy" {
@@ -238,8 +241,8 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "move" {
 		t.Fatalf("subsequent SQLite import mode = %q, %v; want Move", got, err)
 	}
-	if desktop.settingsSnapshot.ImportMode != "move" || desktop.workspace.GroupSpacing != 240 {
-		t.Fatalf("newer Settings edit or Group spacing was clobbered: snapshot=%+v groupSpacing=%g", desktop.settingsSnapshot, desktop.workspace.GroupSpacing)
+	if desktop.settingsSnapshot.ImportMode != "move" || desktop.workspace.ConfiguredGroupSpacing != 240 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("newer Settings edit or Group spacing was clobbered: snapshot=%+v configured=%g active=%g", desktop.settingsSnapshot, desktop.workspace.ConfiguredGroupSpacing, desktop.workspace.GroupSpacing)
 	}
 }
 
@@ -257,8 +260,8 @@ func TestNativeSettingsIgnoresSaveCallbackFromClosedModalSession(t *testing.T) {
 	}
 	desktop.runOnUI(func() {
 		desktop.finishSettingsSaveOnUI(settingsSaveRequest{
-			key: SettingImportMode, requestID: 1, session: 1,
-			path: workspace.Repository.Path, generation: 1, value: "copy",
+			key: SettingImportMode, requestID: 1, session: 1, repositorySessionID: 0,
+			path: workspace.Repository.Path, value: "copy",
 		}, nil)
 	})
 	availability := desktop.settingsSnapshot.Availability[SettingImportMode]
@@ -269,19 +272,130 @@ func TestNativeSettingsIgnoresSaveCallbackFromClosedModalSession(t *testing.T) {
 
 func TestNativeSettingsStaleSaveDoesNotOverwriteNewerWorkspaceSetting(t *testing.T) {
 	workspace, _ := loadPaletteWorkspace(t, "Settings stale workspace save", []paletteWorkspaceAsset{{name: "settings.png"}})
-	workspace.GroupSpacing = 360
+	workspace.ConfiguredGroupSpacing = 360
 	desktop := &Desktop{
 		workspace: workspace, generation: 4,
 		settingsWorkspaceSequence: map[SettingKey]uint64{SettingGroupSpacing: 2},
 	}
 	desktop.runOnUI(func() {
 		desktop.finishSettingsSaveOnUI(settingsSaveRequest{
-			key: SettingGroupSpacing, sequence: 1, session: 1,
-			path: workspace.Repository.Path, generation: 4, value: "240",
+			key: SettingGroupSpacing, sequence: 1, session: 1, repositorySessionID: 0,
+			path: workspace.Repository.Path, value: "240",
 		}, nil)
 	})
-	if workspace.GroupSpacing != 360 {
-		t.Fatalf("stale Group spacing callback overwrote newer workspace value: %g, want 360", workspace.GroupSpacing)
+	if workspace.ConfiguredGroupSpacing != 360 {
+		t.Fatalf("stale Group spacing callback overwrote newer configured value: %g, want 360", workspace.ConfiguredGroupSpacing)
+	}
+}
+
+func TestNativeSettingsSaveReconcilesAfterFailedNavigation(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings failed navigation", []paletteWorkspaceAsset{{name: "settings.png"}})
+	workspace.CanvasLayoutWidth = 1700
+	workspace.GroupSpacing = 120
+	desktop := &Desktop{
+		workspace: workspace, generation: 8, repositorySessionID: 3,
+		settingsOpen: true, settingsSession: 2, settingsSaving: map[SettingKey]uint64{SettingViewLayoutWidth: 1},
+		settingsSnapshot: SettingsSnapshot{Availability: map[SettingKey]SettingAvailability{
+			SettingViewLayoutWidth: {Saving: true},
+		}},
+	}
+	// Failed navigation advances the navigation generation but leaves the same
+	// repository session mounted.
+	desktop.generation++
+	desktop.runOnUI(func() {
+		desktop.finishSettingsSaveOnUI(settingsSaveRequest{
+			key: SettingViewLayoutWidth, requestID: 1, sequence: 1, session: 2,
+			repositorySessionID: 3, path: workspace.Repository.Path, value: "2400",
+		}, nil)
+	})
+	availability := desktop.settingsSnapshot.Availability[SettingViewLayoutWidth]
+	if workspace.LayoutWidthSetting != "2400" || workspace.CanvasLayoutWidth != 1700 {
+		t.Fatalf("save completion was lost or changed the active projection after failed navigation: configured=%q active=%g", workspace.LayoutWidthSetting, workspace.CanvasLayoutWidth)
+	}
+	if availability.Saving || availability.SaveFailed || desktop.settingsSnapshot.ViewLayoutWidth != "2400" {
+		t.Fatalf("failed-navigation save did not settle in the open Settings session: availability=%+v snapshot=%+v", availability, desktop.settingsSnapshot)
+	}
+}
+
+func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings save retry", []paletteWorkspaceAsset{{name: "settings.png"}})
+	settings := &service.SettingsService{}
+	writes := 0
+	desktop := &Desktop{
+		workspace: workspace, page: assetsPage, generation: 1,
+		settingsSet: func(path, key, value string) error {
+			writes++
+			if writes == 1 {
+				return errors.New("injected first save failure")
+			}
+			return settings.Set(path, key, value)
+		},
+	}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatalf("open repository settings: %v", err)
+	}
+	selectImportMode := func(value string) {
+		t.Helper()
+		control, found := tester.AccessByRole(ui.RolePopUpButton, "Import files as")
+		if !found || control.Disabled {
+			t.Fatalf("import selector unavailable for %s: %#v found=%t", value, control, found)
+		}
+		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.Frame()
+		if err := tester.Click(value); err != nil {
+			t.Fatalf("select import mode %s: %v; text=%q", value, err, tester.Texts())
+		}
+	}
+	selectImportMode("Move")
+	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
+	if !desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed ||
+		!strings.Contains(desktop.settingsSnapshot.Feedback, "injected first save failure") {
+		t.Fatalf("failed save feedback was not retained: %+v", desktop.settingsSnapshot)
+	}
+	selectImportMode("Link")
+	tester.Frame()
+	if !strings.Contains(desktop.settingsSnapshot.Feedback, "injected first save failure") ||
+		!tester.HasText("Could not save import_mode: injected first save failure") {
+		t.Fatalf("retry hid the previous save error before completion: %+v", desktop.settingsSnapshot)
+	}
+	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
+	if desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.ImportMode != "link" || writes != 2 {
+		t.Fatalf("same-session retry did not save successfully: availability=%+v snapshot=%+v writes=%d", desktop.settingsSnapshot.Availability[SettingImportMode], desktop.settingsSnapshot, writes)
+	}
+	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "link" {
+		t.Fatalf("retried import mode = %q, %v; want link", got, err)
+	}
+}
+
+func TestNativeSettingsSaveFailureDuringShutdownIsReported(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings shutdown failure", []paletteWorkspaceAsset{{name: "settings.png"}})
+	started, release := make(chan struct{}), make(chan struct{})
+	wantErr := errors.New("injected shutdown settings failure")
+	desktop := &Desktop{
+		workspace: workspace, page: assetsPage, generation: 1, settingsOpen: true, settingsSession: 1,
+		settingsSnapshot: SettingsSnapshot{Availability: map[SettingKey]SettingAvailability{
+			SettingImportMode: {},
+		}},
+		settingsSet: func(string, string, string) error {
+			close(started)
+			<-release
+			return wantErr
+		},
+	}
+	attachPaletteTestDispatcher(t, desktop)
+	desktop.runOnUI(func() {
+		desktop.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, "move")
+	})
+	awaitSignal(t, started, "accepted Settings write")
+	desktop.Close()
+	close(release)
+	err := desktop.WaitForShutdown(context.Background())
+	if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), "native settings save failed during shutdown") {
+		t.Fatalf("shutdown did not report the accepted Settings failure: %v", err)
 	}
 }
 

@@ -284,7 +284,7 @@ func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 
 func settingDisabled(data *SettingsSnapshot, key SettingKey) bool {
 	state := data.Availability[key]
-	return state.Loading || state.Saving || state.LoadFailed || state.SaveFailed || state.Unavailable
+	return state.Loading || state.Saving || state.LoadFailed || state.Unavailable
 }
 
 func normalizeGroupSpacing(value string) string {

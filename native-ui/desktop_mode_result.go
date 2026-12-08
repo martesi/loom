@@ -55,6 +55,10 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		} else if !payload.ReloadOnly && payload.Mode == target && validModeLayoutWidth(payload.LayoutWidth) {
 			d.workspace.CanvasLayoutWidth = payload.LayoutWidth
 		}
+		if !payload.ReloadOnly && payload.GeometryCommitted && payload.Mode == target &&
+			finiteCanvasValue(payload.GroupSpacing) && payload.GroupSpacing > 0 {
+			d.workspace.GroupSpacing = payload.GroupSpacing
+		}
 	}
 	d.updateModeGeometryRetry(path, generation, target, confirmedRetry, slot.Outcome.Status, payload)
 	if payload != nil && payload.ReconciliationRequired {

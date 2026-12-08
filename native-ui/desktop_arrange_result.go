@@ -42,6 +42,9 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		d.workspace.Canvas = result.Canvas
 		d.workspace.relations = buildRelationshipIndex(result.Canvas, d.workspace.Assets)
 	}
+	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
+		d.workspace.GroupSpacing = result.GroupSpacing
+	}
 	if slot.Outcome.Status == commandSucceeded {
 		d.arrangeStatus = "Arrange complete."
 	} else {

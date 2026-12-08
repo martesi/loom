@@ -217,6 +217,9 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.modeCommandRetry = false
 		d.modeStatus = ""
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
+		if repositoryChanged {
+			d.repositorySessionID++
+		}
 		pendingCameraID := uint64(0)
 		pendingCameraViewport := service.Viewport{}
 		pendingCameraStatus := ""
@@ -355,6 +358,9 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
+	if d.workspace != nil {
+		d.repositorySessionID++
+	}
 	d.filterNotice = ""
 	d.arrangeStatus = ""
 	d.modeStatus = ""

@@ -66,6 +66,7 @@ type Desktop struct {
 	paletteRescanCommandID       uint64
 	paletteRescanCancel          context.CancelFunc
 	paletteRescan                paletteRescanOperation
+	rescanSettingsSeq            map[SettingKey]uint64 // Settled setting sequences when the active rescan started.
 	palettePendingPromptRecent   bool
 	palettePendingSwitchRecent   string
 	paletteDismissedFromHeader   bool
@@ -82,6 +83,7 @@ type Desktop struct {
 	settingsQueue                []settingsQueueOperation
 	settingsQueueRunning         bool
 	settingsQueueSequence        uint64
+	settingsShutdownErrors       []error
 	settingsWorkspaceSequence    map[SettingKey]uint64
 	settingsReturnToCommand      bool
 	settingsPaletteRecentID      string
@@ -113,6 +115,7 @@ type Desktop struct {
 	paletteFromHeader            bool
 	focusLanding                 bool
 	generation                   uint64
+	repositorySessionID          uint64 // Advances when the mounted repository changes, not on failed navigation.
 	cancel                       context.CancelFunc
 	activeID                     uint64
 	cameraCommandID              uint64
