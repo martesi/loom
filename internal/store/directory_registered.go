@@ -30,13 +30,28 @@ func (r *Repo) ListRegisteredDirectory(ctx context.Context, parent string, mount
 				dirs = append(dirs, name)
 			}
 		} else if IsMediaFile(name) {
-			info, err := mount.Stat(name)
-			if err == nil && info.Mode().IsRegular() {
-				paths = append(paths, filepath.Join(r.Path, parent, name))
-			}
+			paths = append(paths, filepath.Join(r.Path, parent, name))
 		}
 	}
 	slices.Sort(dirs)
-	rows, err = r.imagesByFilePaths(paths)
-	return dirs, slices.DeleteFunc(rows, func(row Image) bool { return row.Trashed || row.ImportUndone }), err
+	images, err := r.imagesByFilePaths(paths)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, row := range images {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if row.Trashed || row.ImportUndone {
+			continue
+		}
+		pending, err := r.importPathPending(row.FilePath)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !pending {
+			rows = append(rows, row)
+		}
+	}
+	return dirs, rows, nil
 }

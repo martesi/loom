@@ -394,6 +394,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			OpenPromptLibrary:      openPromptLibrary,
 			ImportMedia:            importMedia,
 			AssetFolder:            d.assetFolder,
+			RevealAssetID:          d.assetFolderRevealFocusIDOnUI(),
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
 			NewAssetFolder:         d.newAssetFolderActionOnUI(),
 			ShowAllAssets:          d.showAllAssetsOnUI,

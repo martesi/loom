@@ -1,12 +1,15 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	_ "modernc.org/sqlite"
@@ -65,6 +68,25 @@ func Open(path string) (*sql.DB, error) {
 	if err := migrateOncePerPath(path, conn); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	return conn, nil
+}
+
+// OpenReadOnly opens an existing SQLite catalog without migration or journal configuration.
+func OpenReadOnly(ctx context.Context, path string) (*sql.DB, error) {
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}
+	conn, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, fmt.Errorf("open read-only sqlite: %w", err)
+	}
+	conn.SetMaxOpenConns(1)
+	if err := conn.PingContext(ctx); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("open read-only sqlite: %w", err)
 	}
 	return conn, nil
 }

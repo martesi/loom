@@ -25,11 +25,12 @@ func LocateAssetFolder(ctx context.Context, repoPath string, id int64, expectedP
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	repo, unlock, err := openOperationRepo(repoPath)
+	unlock := store.LockRepoOperations(repoPath)
+	defer unlock()
+	repo, err := store.OpenReadOnly(ctx, repoPath)
 	if err != nil {
 		return out, err
 	}
-	defer unlock()
 	defer repo.Close()
 
 	current, err := repo.GetImageByID(id)
@@ -76,14 +77,19 @@ func LocateAssetFolder(ctx context.Context, repoPath string, id int64, expectedP
 	if err != nil {
 		return out, err
 	}
-	rows, err := libraryRowsForImages(ctx, repoPath, repo, images, func(path string) (os.FileInfo, error) {
-		return mount.Stat(filepath.Base(path))
+	rows, err := libraryRowsForImages(ctx, repoPath, repo, images, func(path string) error {
+		entry, err := mount.Stat(filepath.Base(path))
+		if err == nil && !entry.Mode().IsRegular() {
+			return ErrStaleImagePath
+		}
+		return err
 	})
 	if err != nil {
 		return out, err
 	}
+	rows = slices.DeleteFunc(rows, func(row LibraryRow) bool { return row.Missing })
 	i := slices.IndexFunc(rows, func(row LibraryRow) bool {
-		return row.ID == id && row.FilePath == expectedPath && !row.Missing
+		return row.ID == id && row.FilePath == expectedPath
 	})
 	live, err := repo.GetImageByID(id)
 	if err != nil {

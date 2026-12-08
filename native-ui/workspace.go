@@ -256,6 +256,7 @@ type workspaceActions struct {
 	OpenPromptLibrary      func()
 	ImportMedia            func()
 	AssetFolder            *assetFolderView
+	RevealAssetID          int64
 	ChangeAssetFolder      func(string)
 	NewAssetFolder         func()
 	ShowAllAssets          func()
@@ -439,7 +440,8 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
 					}
 					row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
-					if folder := actions.AssetFolder; folder != nil && folder.revealID == asset.ID {
+					if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
+						row.Focus()
 						row.ScrollIntoView()
 					}
 					if row.DoubleClicked() && actions.OpenLightbox != nil {

@@ -58,6 +58,9 @@ func TestNativeShowInFoldersRevealsRegisteredNestedAssetWithoutDiscovery(t *test
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, d, dispatcher, tester)
+	if enabled, _ := d.paletteEligibilityOnUI(nil, "show-in-folders"); enabled {
+		t.Fatal("palette owns no reveal while Inspector owns the selection")
+	}
 	clickCreateFolderFixture(t, tester, "Show in Folders")
 	awaitAssetFolderRevealFixture(t, d, dispatcher, tester)
 	folder, id := d.assetFolder, fixture.ids["a.png"]
@@ -67,7 +70,7 @@ func TestNativeShowInFoldersRevealsRegisteredNestedAssetWithoutDiscovery(t *test
 	}
 	item, exists := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, "a.png"))
 	list, listVisible := tester.AccessByRole(ui.RoleRegion, "Asset list")
-	if !exists || !item.Checked || !tester.Focused("Workspace page") ||
+	if !exists || !item.Checked || !tester.Focused(assetListItemLabel(id, "a.png")) ||
 		!listVisible || !rectContainedBy(item.Bounds, list.Bounds) {
 		t.Fatalf("revealed row or workspace focus is absent: item=%+v texts=%q", item, tester.Texts())
 	}

@@ -123,12 +123,24 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	}
 }
 
+func (d *Desktop) assetFolderFocusCurrentOnUI() bool {
+	return d.assetFolderFocus != nil && d.assetFolder == d.assetFolderFocus &&
+		d.folderCreate == nil && d.assetFolderCreateReadyOnUI()
+}
+
+func (d *Desktop) assetFolderRevealFocusIDOnUI() int64 {
+	if d.assetFolderFocusCurrentOnUI() {
+		return d.assetFolderFocus.revealID
+	}
+	return 0
+}
+
 func (d *Desktop) restoreAssetFolderFocusOnUI(c *ui.Context) {
 	if folder := d.assetFolderFocus; folder != nil {
-		d.assetFolderFocus = nil
-		folder.revealID = 0
-		if d.folderCreate == nil && d.assetFolder == folder && d.assetFolderCreateReadyOnUI() {
+		if folder.revealID == 0 && d.assetFolderFocusCurrentOnUI() {
 			d.pageFocus.Focus(c)
 		}
+		folder.revealID = 0
+		d.assetFolderFocus = nil
 	}
 }

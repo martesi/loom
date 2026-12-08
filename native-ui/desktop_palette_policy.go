@@ -218,7 +218,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		return false, "Relationship editing is not available in the native preview."
 	case "show-in-folders":
 		_, path := d.assetFolderRevealTargetOnUI()
-		return path != "" && d.assetFolderReveal == nil, "Select one available file."
+		return path != "" && d.inspector == nil && d.assetFolderReveal == nil, "Select one available file outside Inspector."
 	case "copy-original":
 		if d.currentClipboardScopeOnUI(true).path == "" || d.clipboardStageDir == "" || d.clipboardCopyPending {
 			return false, "Select available files to copy."
