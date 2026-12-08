@@ -20,11 +20,12 @@ type confinedPreview struct {
 	path string
 	root *os.Root
 	// Per-instance coordination seam for tests; set only before use.
-	afterOpen      func()
-	openProc       func() (int, error)
-	cacheReader    func(*os.File) io.Reader
-	beforeReadlink func()
-	closeSymlink   func(*os.File) error
+	afterOpen         func()
+	beforeWindowsLeaf func()
+	openProc          func() (int, error)
+	cacheReader       func(*os.File) io.Reader
+	beforeReadlink    func()
+	closeSymlink      func(*os.File) error
 }
 
 func openConfinedPreview(path string) (*confinedPreview, error) {

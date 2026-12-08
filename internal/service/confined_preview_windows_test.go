@@ -101,6 +101,67 @@ func TestWindowsConfinedPreviewRejectsAmbiguousFiles(t *testing.T) {
 	}
 }
 
+func TestWindowsConfinedPreviewPinsCacheAncestorsUntilLeafOpen(t *testing.T) {
+	path := t.TempDir()
+	loom := filepath.Join(path, ".loom")
+	thumbs := filepath.Join(loom, "thumbs")
+	if err := os.MkdirAll(thumbs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name, err := previewCacheName(1, 640, "0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, name), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ancestors := []string{loom, thumbs}
+	requestDeleteAccess := func(path string) error {
+		p, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			return err
+		}
+		handle, err := windows.CreateFile(p, windows.DELETE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+			nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+		if err != nil {
+			return err
+		}
+		return windows.CloseHandle(handle)
+	}
+	for _, dir := range ancestors {
+		if err := requestDeleteAccess(dir); err != nil {
+			t.Fatalf("fixture does not normally grant directory delete access: %v", err)
+		}
+	}
+	root, err := openConfinedPreview(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	checked := false
+	root.beforeWindowsLeaf = func() {
+		for _, dir := range ancestors {
+			if err := requestDeleteAccess(dir); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+				t.Errorf("cache ancestor %q was not pinned through the leaf open: %v", dir, err)
+			}
+		}
+		checked = true
+	}
+	file, err := openPreviewFile(root, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if !checked {
+		t.Fatal("cache ancestor handles were not inspected during the real open")
+	}
+	for _, dir := range ancestors {
+		if err := requestDeleteAccess(dir); err != nil {
+			t.Fatalf("cache ancestor handle leaked after leaf open: %v", err)
+		}
+	}
+}
+
 // A directory junction does not need the Create Symbolic Links privilege.
 func previewJunction(t *testing.T, path, target string) {
 	t.Helper()

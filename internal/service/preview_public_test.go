@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestPublicPreviewHitMissAndIdentity(t *testing.T) {
@@ -180,6 +181,15 @@ func TestPublicPreviewBusyAndCloseDrain(t *testing.T) {
 	}
 	session.inner.slots = make(chan struct{}, 1)
 	started, resume := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	defer func() {
+		release()
+		select {
+		case <-session.Close():
+		case <-time.After(5 * time.Second):
+			t.Error("preview session did not close")
+		}
+	}()
 	var once sync.Once
 	session.inner.root.afterOpen = func() { once.Do(func() { close(started); <-resume }) }
 	type lookupResult struct {
@@ -191,20 +201,24 @@ func TestPublicPreviewBusyAndCloseDrain(t *testing.T) {
 		result, err := session.Lookup(context.Background(), PreviewRequest{ImageID: id, Tier: 640})
 		done <- lookupResult{result, err}
 	}()
-	<-started
+	select {
+	case <-started:
+	case result := <-done:
+		t.Fatalf("lookup returned before opening the fixture: %+v", result)
+	case <-time.After(5 * time.Second):
+		t.Fatal("lookup did not open the fixture")
+	}
 	busy, err := session.Lookup(context.Background(), PreviewRequest{ImageID: id, Tier: 640, RequestID: 4, Version: 9})
 	if busy.Outcome != PreviewBusy || busy.Image != nil || busy.RequestID != 4 || busy.Version != 9 || !errors.Is(err, errPreviewSessionBusy) {
-		close(resume)
 		t.Fatalf("busy: %+v %v", busy, err)
 	}
 	closed := session.Close()
 	select {
 	case <-closed:
-		close(resume)
 		t.Fatal("close returned before work drained")
 	default:
 	}
-	close(resume)
+	release()
 	result := <-done
 	if result.result.Outcome != PreviewCanceled || result.result.Image != nil || !errors.Is(result.err, context.Canceled) {
 		t.Fatalf("draining work: %+v %v", result.result, result.err)

@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"loom/internal/store"
 )
@@ -217,8 +219,8 @@ func TestPreviewSnapshotRevalidationFailures(t *testing.T) {
 			if action == "cancel" && !errors.Is(err, context.Canceled) {
 				t.Fatalf("cancel: %v", err)
 			}
-			if _, err := fd.Stat(); !errors.Is(err, os.ErrClosed) {
-				t.Fatalf("file not closed: %v", err)
+			if err := fd.Close(); !errors.Is(err, os.ErrClosed) {
+				t.Fatalf("validation did not close the file: second close returned %v", err)
 			}
 			if s.bytes != nil {
 				t.Fatal("bytes retained")
@@ -288,8 +290,18 @@ func TestPreviewSessionCacheReplacedDuringRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { <-s.Close() }()
+	defer func() {
+		select {
+		case <-s.Close():
+		case <-time.After(5 * time.Second):
+			t.Error("preview session did not close")
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	started, resume := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
 	s.root.cacheReader = func(file *os.File) io.Reader {
 		return &gatedPreviewReader{file: file, started: started, resume: resume}
 	}
@@ -299,16 +311,25 @@ func TestPreviewSessionCacheReplacedDuringRead(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		_, outcome, err := s.lookup(context.Background(), id, 640, token)
+		_, outcome, err := s.lookup(ctx, id, 640, token)
 		done <- result{outcome, err}
 	}()
-	<-started
-	func() {
-		defer close(resume)
-		replacePreviewCache(t, cache)
-	}()
-	if got := <-done; got.outcome != previewMiss || !errors.Is(got.err, errPreviewSnapshotStale) {
-		t.Fatalf("same-stat replacement did not return a stale miss: %+v", got)
+	select {
+	case <-started:
+	case got := <-done:
+		t.Fatalf("lookup returned before reading the fixture: %+v", got)
+	case <-ctx.Done():
+		t.Fatal("lookup did not reach the cache reader")
+	}
+	replacePreviewCache(t, cache)
+	release()
+	select {
+	case got := <-done:
+		if got.outcome != previewMiss || !errors.Is(got.err, errPreviewSnapshotStale) {
+			t.Fatalf("same-stat replacement did not return a stale miss: %+v", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("lookup did not finish after the cache reader was released")
 	}
 }
 

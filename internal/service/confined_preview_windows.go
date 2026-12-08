@@ -51,27 +51,30 @@ func openWindowsPreview(p *confinedPreview, path string, access uint32) (file *o
 	if err != nil {
 		return nil, err
 	}
+	dirs := []*os.File{dir}
 	defer func() {
-		if closeErr := dir.Close(); closeErr != nil {
-			if file != nil {
-				closeErr = errors.Join(closeErr, file.Close())
-				file = nil
+		for i := len(dirs) - 1; i >= 0; i-- {
+			if closeErr := dirs[i].Close(); closeErr != nil {
+				if file != nil {
+					closeErr = errors.Join(closeErr, file.Close())
+					file = nil
+				}
+				err = errors.Join(err, closeErr)
 			}
-			err = errors.Join(err, closeErr)
 		}
 	}()
-	// Open each single component without resolving a reparse point. Only an
-	// inspected directory handle can serve as the next lookup root.
+	// Keep each inspected directory attached to its ancestor until the leaf
+	// is opened. Subordinate directory handles deny rename/delete access.
 	for _, part := range parts[:len(parts)-1] {
 		next, err := openWindowsPreviewComponent(dir, part, true, windows.FILE_READ_ATTRIBUTES|windows.FILE_TRAVERSE)
 		if err != nil {
 			return nil, err
 		}
-		parent := dir
 		dir = next
-		if err := parent.Close(); err != nil {
-			return nil, err
-		}
+		dirs = append(dirs, dir)
+	}
+	if p.beforeWindowsLeaf != nil {
+		p.beforeWindowsLeaf()
 	}
 	return openWindowsPreviewComponent(dir, parts[len(parts)-1], false, access)
 }
@@ -87,10 +90,12 @@ func openWindowsPreviewComponent(parent *os.File, name string, directory bool, a
 	}
 	var handle windows.Handle
 	options := uint32(windows.FILE_OPEN_REPARSE_POINT | windows.FILE_SYNCHRONOUS_IO_NONALERT)
+	share := uint32(windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE)
 	if directory {
 		options |= windows.FILE_DIRECTORY_FILE
 	} else {
 		options |= windows.FILE_NON_DIRECTORY_FILE
+		share |= windows.FILE_SHARE_DELETE
 	}
 	var openErr error
 	if err := raw.Control(func(fd uintptr) {
@@ -101,8 +106,7 @@ func openWindowsPreviewComponent(parent *os.File, name string, directory bool, a
 		}
 		attrs.Length = uint32(unsafe.Sizeof(attrs))
 		openErr = windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, &attrs, &windows.IO_STATUS_BLOCK{}, nil,
-			0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-			windows.FILE_OPEN, options, 0, 0)
+			0, share, windows.FILE_OPEN, options, 0, 0)
 	}); err != nil {
 		return nil, err
 	}
