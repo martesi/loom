@@ -13,7 +13,17 @@ import (
 )
 
 func (d *Desktop) inspectorRenameReadyOnUI() bool {
-	return !d.paletteRescanPending && d.archiveCommandID == 0 && d.arrangeCommandID == 0
+	if !d.assetLifecycleReadyOnUI() || d.paletteRescanPending || d.trashConfirmation != nil {
+		return false
+	}
+	switch d.page {
+	case assetsPage:
+		return !d.trashViewOnUI() && d.selectedAssetMatchesFilters()
+	case canvasPage:
+		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
+	default:
+		return false
+	}
 }
 
 func (d *Desktop) renderInspectorRename(c *ui.Context, s *inspectorState) {

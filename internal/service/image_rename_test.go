@@ -19,9 +19,11 @@ func TestRenameImageFileRejectsStaleSource(t *testing.T) {
 	if err := os.WriteFile(actual, []byte("same asset"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	trashed := filepath.Join(root, "trashed.png")
 	_, err = repo.DB.Exec("INSERT INTO images(id, file_path) VALUES (1, ?)", actual)
-	if closeErr := repo.Close(); err != nil || closeErr != nil {
-		t.Fatal(errors.Join(err, closeErr))
+	_, trashErr := repo.DB.Exec("INSERT INTO images(id, file_path, trashed) VALUES (2, ?, 1)", trashed)
+	if err := errors.Join(err, trashErr, repo.Close()); err != nil {
+		t.Fatal(err)
 	}
 
 	path, err := RenameImageFile(root, 1, filepath.Join(root, "previous.png"), "unexpected.png")
@@ -34,6 +36,12 @@ func TestRenameImageFileRejectsStaleSource(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "unexpected.png")); !os.IsNotExist(err) {
 		t.Fatalf("stale rename created a file: %v", err)
+	}
+	if err := os.WriteFile(trashed, []byte("not available to rename"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := RenameImageFile(root, 2, trashed, "unexpected.png"); path != "" || !errors.Is(err, ErrStaleImagePath) {
+		t.Fatalf("trashed rename = %q, %v", path, err)
 	}
 }
 

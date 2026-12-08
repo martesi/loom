@@ -201,3 +201,46 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 		t.Fatalf("media kind change retained stale rendition URLs: %+v", renamedImage)
 	}
 }
+
+func TestNativeInspectorRenameRejectsStaleOrHiddenSelectionDuringAssetLifecycle(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Rename Scope", chronolayout.Input{
+		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 100, Height: 90}},
+	}, nativeArrangeFixtureOptions{})
+	desktop, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	id := fixture.ids["a.png"]
+	if err := tester.Click(assetListItemLabel(id, "a.png")); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(ui.Cmd, ui.KeyI)
+	awaitInspectorReady(t, desktop, dispatcher, tester)
+	s := desktop.inspector
+	image := s.records[0].image
+
+	// Deliver the old Inspector submission after each scope change, before
+	// the next frame removes or disables its control.
+	for _, change := range []struct {
+		name       string
+		set, reset func()
+	}{
+		{"hidden by filter", func() { desktop.pairingFilter = pairingPaired }, func() { desktop.pairingFilter = pairingAll }},
+		{"Trash view", func() { desktop.assetStatus = assetStatusTrashed }, func() { desktop.assetStatus = assetStatusActive }},
+		{"Trash confirmation", func() { desktop.trashConfirmation = &assetTrashConfirmation{} }, func() { desktop.trashConfirmation = nil }},
+		{"catalog write pending", func() { desktop.assetLifecycleCommandID = 1 }, func() { desktop.assetLifecycleCommandID = 0 }},
+		{"selection replaced", func() { desktop.selectedID = fixture.ids["b.png"] }, func() { desktop.selectedID = id }},
+	} {
+		admitted := false
+		desktop.runOnUI(func() {
+			change.set()
+			desktop.submitInspectorRenameOnUI(s, image, "must-not-rename.png")
+			admitted = s.busy
+			change.reset()
+		})
+		if admitted {
+			t.Fatalf("an obsolete Inspector callback admitted a rename: %s", change.name)
+		}
+	}
+	got, err := (&service.ImageService{}).GetImage(fixture.path, id)
+	if err != nil || got.FilePath != image.FilePath {
+		t.Fatalf("rejected drafts changed the original path: %+v, %v", got, err)
+	}
+}
