@@ -125,7 +125,7 @@ func TestNativeCreateFolderCancelInvalidConflictAndRoot(t *testing.T) {
 		{"Album", "A file or folder with that name already exists."},
 	}
 	if runtime.GOOS == "windows" {
-		for _, name := range []string{"New.", "New ", "Album.", "Album ", "NUL.txt", "COM1", "bad:name", "bad*name"} {
+		for _, name := range []string{"New.", "New ", "Album.", "Album ", "NUL.txt", "CoN .txt", "COM1", "bad:name", "bad*name"} {
 			rejected = append(rejected, rejection{name, invalid})
 		}
 	}
@@ -134,7 +134,7 @@ func TestNativeCreateFolderCancelInvalidConflictAndRoot(t *testing.T) {
 		clickCreateFolderFixture(t, tester, "Create folder")
 		awaitCreateFolderResult(t, d, dispatcher, tester)
 		if !tester.HasText(tc.message) || d.folderCreate == nil {
-			t.Fatalf("invalid name or conflict did not stay in the dialog: %q", tester.Texts())
+			t.Fatalf("invalid name or conflict %q did not stay in the dialog: %q", tc.name, tester.Texts())
 		}
 		clickCreateFolderFixture(t, tester, "Cancel")
 	}

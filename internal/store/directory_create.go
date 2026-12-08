@@ -73,10 +73,18 @@ func validDirectoryName(name string) bool {
 	if !filepath.IsLocal(name) || name == "." || strings.ContainsAny(name, `/\`) || strings.IndexByte(name, 0) >= 0 {
 		return false
 	}
-	// IsLocal also rejects reserved Windows device basenames. Reject names
-	// Windows might normalize, so a successful mkdir displays the real name.
-	return runtime.GOOS != "windows" || (strings.TrimRight(name, " .") == name &&
-		!strings.ContainsAny(name, `<>:"|?*`) && strings.IndexFunc(name, unicode.IsControl) < 0)
+	if runtime.GOOS != "windows" {
+		return true
+	}
+	if strings.TrimRight(name, " .") != name || strings.ContainsAny(name, `<>:"|?*`) ||
+		strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return false
+	}
+	// Windows 11 can allow a DOS device name when it has an extension.
+	// Check the stem too, so the reserved-name policy is stable across versions.
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.TrimRight(stem, " ")
+	return stem == "" || filepath.IsLocal(stem)
 }
 
 func openRepositoryDirectory(repoPath, relative string) (*os.Root, error) {
