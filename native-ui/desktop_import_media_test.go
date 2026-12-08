@@ -212,8 +212,9 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 			}
 			if transition == "repository" {
 				awaitDesktopLoad(t, desktop, dispatcher)
-				if desktop.workspace.Repository.Path != other {
-					t.Fatal("stale picker return replaced the newly selected repository")
+				assertRepositoryPathSameFile(t, other, desktop.workspace.Repository.Path)
+				if desktop.generation != generation+1 {
+					t.Fatal("stale picker return submitted a second repository navigation")
 				}
 			} else if desktop.generation != generation || desktop.loading {
 				t.Fatalf("picker submitted a repository write on %s", transition)
