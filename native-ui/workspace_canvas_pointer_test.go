@@ -214,6 +214,33 @@ func assertCanvasPointerAnchor(t *testing.T, before, after service.Viewport, x, 
 	}
 }
 
+func TestCanvasPointerPanModifiersRespectNodeAndPane(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	var action func(ui.InputEvent, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func(c *ui.Context) {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
+		ui.Box(c).Fill()
+	}, 300, 300)
+	adapter.Frame()
+	boxes := []displayedCanvasBox{{item: service.ImageInfo{ID: fixture.ids["a.png"]}, bounds: ui.Rect{X: 50, Y: 50, W: 30, H: 40}}}
+	for _, down := range []ui.InputEvent{
+		{Kind: ui.InputPointerDown, X: 20, Y: 30, Button: 2, Mods: ui.Shift},
+		{Kind: ui.InputPointerDown, X: 20, Y: 30, Button: 1, Mods: ui.Shift},
+		{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 1, Mods: ui.Shift},
+		{Kind: ui.InputPointerDown, X: 20, Y: 30, Button: 2, Mods: ui.Ctrl},
+	} {
+		if action(down, boxes) {
+			t.Fatalf("Canvas captured a blocked drag: %+v", down)
+		}
+	}
+	down := ui.InputEvent{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 2, Mods: ui.Shift}
+	up := ui.InputEvent{Kind: ui.InputPointerUp, X: 100, Y: 80, Button: 2, Mods: ui.Shift}
+	if !action(down, boxes) || !action(up, boxes) {
+		t.Fatal("Canvas did not accept Shift+middle drag over a node")
+	}
+	awaitCurrentCamera(t, desktop, dispatcher, tester, &service.ImageService{}, service.Viewport{X: 40, Y: 20, Zoom: 1})
+}
+
 func TestCanvasPointerBatchedWheelAccumulatesBeforeNextFrame(t *testing.T) {
 	desktop, dispatcher, tester, _ := openCanvasPointerFixture(t)
 	var action func(ui.InputEvent, []displayedCanvasBox) bool

@@ -83,8 +83,10 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return true
 		}
 		shift := event.Mods&ui.Shift != 0
-		pan := event.Button == 2 || !shift && (event.Button == 1 || spaceDown && event.Button == 0)
 		node := canvasAssetAt(boxes, point)
+		// React Flow allows middle drag over a node before checking pane modifiers.
+		pan := event.Button == 2 && node != 0 ||
+			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
 		if !pan && (event.Button != 0 || node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
 			return false
 		}
