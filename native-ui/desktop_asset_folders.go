@@ -16,6 +16,7 @@ import (
 type assetFolderView struct {
 	path            string
 	mount           *os.Root
+	revealID        int64
 	dirs            []string
 	rows            []service.LibraryRow
 	deck            []int64
@@ -123,6 +124,7 @@ func loadAssetFolder(ctx context.Context, repo, path string) (*service.DirListin
 }
 
 func (d *Desktop) resetAssetFolderOnUI() {
+	d.cancelAssetFolderRevealOnUI()
 	if d.assetFolder != nil {
 		d.clearAssetsPostersOnUI()
 		d.deferUIEffect(d.assetFolder.cancel)

@@ -118,7 +118,7 @@ func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	want, message := previewViewMiss, "No cached preview is available. This view does not generate previews."
+	want, message := previewViewMiss, "No cached preview is available. Rescan to try a local PNG preview."
 	if !cachedPreviewFixtureSupported() {
 		want, message = previewViewUnsupported, "Cached previews are unavailable on this platform."
 	}

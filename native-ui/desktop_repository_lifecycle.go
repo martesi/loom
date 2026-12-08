@@ -54,6 +54,8 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	d.dismissLightboxOnUI()
 	if transition.kind != navigationNativeMediaImport {
 		d.resetAssetFolderOnUI()
+	} else {
+		d.cancelAssetFolderRevealOnUI()
 	}
 	d.trashConfirmation = nil
 	d.filterNotice = ""

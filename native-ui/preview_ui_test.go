@@ -48,7 +48,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 		if want == previewViewFailed && !tester.HasText("The cached preview could not be read.") {
 			t.Fatalf("failure message missing: %q", tester.Texts())
 		}
-		if want == previewViewMiss && !tester.HasText("No cached preview is available. This view does not generate previews.") {
+		if want == previewViewMiss && !tester.HasText("No cached preview is available. Rescan to try a local PNG preview.") {
 			t.Fatalf("miss message missing: %q", tester.Texts())
 		}
 	}

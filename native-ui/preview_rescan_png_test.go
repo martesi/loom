@@ -1,0 +1,99 @@
+package nativeui
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/store"
+)
+
+func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
+	if os.Getenv("LOOM_TEST_COLD_PNG") != "1" {
+		t.Skip("set LOOM_TEST_COLD_PNG=1 to require the real FFmpeg encoder")
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatalf("the required FFmpeg/libwebp build is missing: %v", err)
+	}
+	report := filepath.Join(t.TempDir(), "loom-encoder-report.log")
+	t.Setenv("FFREPORT", "file='"+filepath.ToSlash(report)+"':level=32")
+	// Establish that this exact installed executable accepts the reporting knob.
+	if output, err := exec.CommandContext(t.Context(), ffmpeg, "-version").CombinedOutput(); err != nil {
+		t.Fatalf("FFmpeg report control failed: %v: %s", err, output)
+	}
+	if err := os.Remove(report); err != nil {
+		t.Fatalf("FFmpeg report control did not create the disposable report: %v", err)
+	}
+	if !cachedPreviewFixtureSupported() {
+		t.Fatal("cold PNG preview fixture requires a supported Linux or Windows host")
+	}
+	isolateConfigDir(t)
+	repoPath := t.TempDir()
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoPath = repo.Path
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	desktop.openRepository(repoPath)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester.Frame()
+
+	const name = "new-cold-scanned.png"
+	// Wider than the rendition tier so the original Wails scale takes effect.
+	source := image.NewRGBA(image.Rect(0, 0, 800, 400))
+	draw.Draw(source, source.Bounds(), image.NewUniform(color.RGBA{G: 245, A: 255}), image.Point{}, draw.Src)
+	file, err := os.Create(filepath.Join(repoPath, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err, closeErr := png.Encode(file, source), file.Close(); err != nil || closeErr != nil {
+		t.Fatalf("write scanned fixture PNG: %v / %v", err, closeErr)
+	}
+	openPaletteCommand(t, tester, "rescan repository")
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	row := rowForName(desktop.workspace.Assets, name)
+	if row.ID == 0 || desktop.paletteRescanError != "" {
+		t.Fatalf("mounted Rescan did not register the new PNG: %+v / %s", row, desktop.paletteRescanError)
+	}
+	repo, err = store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset, err := repo.GetImageByID(row.ID)
+	if closeErr := repo.Close(); err != nil || closeErr != nil || asset.SourceRevision <= 0 || asset.SourceFingerprint == "" {
+		t.Fatalf("Rescan did not persist the source fingerprint: %+v / %v / %v", asset, err, closeErr)
+	}
+	thumbs := filepath.Join(repoPath, ".loom", "thumbs")
+	if items, err := os.ReadDir(thumbs); err != nil || len(items) != 0 {
+		t.Fatalf("fixture must reach selection with a cold cache: %v, %v", items, err)
+	}
+	clickAssetListItem(t, tester, desktop, row.ID, name)
+	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
+	card := requirePageButton(t, tester, desktop, assetsPage, assetListItemLabel(row.ID, name))
+	well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
+	if !canvasPosterHasFixturePixels(tester.Image(), well) {
+		t.Fatal("selected card did not display pixels produced by FFmpeg")
+	}
+	if _, err := os.Lstat(report); !os.IsNotExist(err) {
+		t.Fatalf("preview retained inherited FFREPORT: %v", err)
+	}
+	if items, err := os.ReadDir(thumbs); err != nil || len(items) != 0 {
+		t.Fatalf("ephemeral preview wrote a cache entry: %v, %v", items, err)
+	}
+}

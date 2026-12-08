@@ -283,6 +283,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.revealPaletteAssetOnUI(d.selectedID)
 		d.pageFocus.Focus(c)
 		d.recordPaletteRecentOnUI(id)
+	case "show-in-folders":
+		d.showInAssetFolderOnUI(nil)
 	case "go-to-source", "go-to-derived":
 		target, reason := d.paletteRelationshipTarget(id, d.selectedID)
 		if reason != "" || target <= 0 {
