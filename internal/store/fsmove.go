@@ -136,7 +136,7 @@ func copyEntryAcrossDevice(src, dst string) error {
 type FileMove struct {
 	Source      string
 	Destination string
-	identity    os.FileInfo
+	identity    string
 }
 
 // MoveFilesWithoutReplace moves every file, or compensates completed moves if
@@ -164,16 +164,16 @@ func RollbackFileMoves(moves []FileMove) error {
 	var rollbackErr error
 	for i := len(moves) - 1; i >= 0; i-- {
 		move := moves[i]
-		if move.identity == nil {
+		if move.identity == "" {
 			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("compensate move %q to %q: source identity was not recorded", move.Destination, move.Source))
 			continue
 		}
-		current, err := os.Lstat(move.Destination)
+		current, err := moveEntryIdentity(move.Destination)
 		if err != nil {
 			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("verify compensation source %q: %w", move.Destination, err))
 			continue
 		}
-		if !os.SameFile(move.identity, current) {
+		if move.identity != current {
 			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("verify compensation source %q: file was replaced; leaving it untouched", move.Destination))
 			continue
 		}
@@ -192,23 +192,38 @@ func moveFileWithoutReplace(move *FileMove) error {
 	if err := os.MkdirAll(filepath.Dir(move.Destination), 0o755); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)
 	}
-	sourceInfo, err := os.Lstat(move.Source)
+	sourceIdentity, err := moveEntryIdentity(move.Source)
 	if err != nil {
 		return err
 	}
-	if move.identity != nil && !os.SameFile(move.identity, sourceInfo) {
+	if move.identity != "" && move.identity != sourceIdentity {
 		return fmt.Errorf("source %q changed before move; leaving it untouched", move.Source)
 	}
 	if err := RenameNoReplace(move.Source, move.Destination); err != nil {
 		return err
 	}
-	move.identity = sourceInfo
-	identity, err := os.Lstat(move.Destination)
+	move.identity = sourceIdentity
+	identity, err := moveEntryIdentity(move.Destination)
 	if err != nil {
 		return errors.Join(fmt.Errorf("inspect moved file %q: %w", move.Destination, err), RollbackFileMoves([]FileMove{*move}))
 	}
-	if !os.SameFile(sourceInfo, identity) {
+	if identity != sourceIdentity {
 		return errors.Join(fmt.Errorf("source %q changed while moving", move.Source), RollbackFileMoves([]FileMove{*move}))
 	}
 	return nil
+}
+
+// Capture the entry ID before its name changes. On Windows, Lstat's
+// os.FileInfo may defer reading the ID until SameFile and still need the old
+// path. fileIdentityAt obtains the ID directly from a no-follow handle there.
+func moveEntryIdentity(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	identity := fileIdentityAt(path, info)
+	if identity == "" {
+		return "", fmt.Errorf("cannot verify file identity for %q", path)
+	}
+	return identity, nil
 }
