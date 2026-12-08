@@ -91,7 +91,7 @@ func copyClipboardFile(root *os.Root, relative, destination string, limit int64)
 	if err != nil || !entry.Mode().IsRegular() {
 		return 0, errors.Join(err, errors.New("selected media is not a regular file"))
 	}
-	source, info, err := openClipboardSource(root, relative)
+	source, info, err := openRegularNativeSource(root, relative)
 	if err != nil {
 		return 0, err
 	}
@@ -113,18 +113,6 @@ func copyClipboardFile(root *os.Root, relative, destination string, limit int64)
 		return 0, errors.Join(err, errors.New("selected media changed during the copy"))
 	}
 	return written, nil
-}
-
-func openClipboardSource(root *os.Root, relative string) (*os.File, os.FileInfo, error) {
-	file, err := openClipboardDescriptor(root, relative)
-	if err != nil {
-		return nil, nil, err
-	}
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil, errors.Join(err, file.Close(), errors.New("selected media is not a regular file"))
-	}
-	return file, info, nil
 }
 
 // PruneClipboardCopies expires only staged directories from this app. Run

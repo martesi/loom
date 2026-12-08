@@ -7,6 +7,6 @@ import (
 	"os"
 )
 
-func openClipboardDescriptor(*os.Root, string) (*os.File, error) {
+func openNativeSourceDescriptor(*os.Root, string) (*os.File, error) {
 	return nil, errors.ErrUnsupported
 }
