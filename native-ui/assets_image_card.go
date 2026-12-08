@@ -2,6 +2,8 @@ package nativeui
 
 import (
 	"fmt"
+	"iter"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -79,4 +81,44 @@ func joinTags(tags []string) string {
 		result += ", " + tag
 	}
 	return result
+}
+
+func renderAssetListRows(c *ui.Context, assets []service.LibraryRow, visible iter.Seq[int], selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane, paint *assetPosterPaint) *service.LibraryRow {
+	var selected *service.LibraryRow
+	var extraSelection map[int64]bool
+	if len(actions.SelectedAssetIDs) != 0 {
+		extraSelection = make(map[int64]bool, len(actions.SelectedAssetIDs))
+		for _, id := range actions.SelectedAssetIDs {
+			extraSelection[id] = true
+		}
+	}
+	for i := range visible {
+		asset := assets[i]
+		primary := asset.ID == selectedID
+		isSelected := primary || extraSelection[asset.ID] || slices.Contains(actions.SelectedCanvasIDs, asset.ID)
+		cardPreview := previewPane{}
+		if primary {
+			selected = &assets[i]
+			cardPreview = preview
+		}
+		var poster *ui.Bitmap
+		var observe func(*ui.Painter, ui.Rect)
+		if paint != nil && !primary && asset.ID > 0 && !asset.Missing && !asset.Trashed {
+			key := assetPosterKey(asset)
+			poster = actions.AssetsPoster(key)
+			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
+		}
+		row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
+		if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
+			row.Focus()
+			row.ScrollIntoView()
+		}
+		if row.DoubleClicked() && actions.OpenLightbox != nil {
+			actions.OpenLightbox(asset.ID)
+		}
+		if row.Clicked() && actions.ClickAssetListRow != nil {
+			actions.ClickAssetListRow(asset.ID, row.ClickModifiers())
+		}
+	}
+	return selected
 }

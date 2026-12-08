@@ -25,10 +25,10 @@ func renderAssetPreviewActions(c *ui.Context, selected *service.LibraryRow, acti
 			actions.OpenInspector()
 		}
 	}
-	if actions.OpenLightbox != nil && !selected.Trashed {
+	if actions.PreviewSelectedAsset != nil && !selected.Trashed {
 		open := ui.Button(c, "Open image preview").Absolute().Top(8).Right(8)
 		if open.Clicked() {
-			actions.OpenLightbox(selected.ID)
+			actions.PreviewSelectedAsset()
 		}
 	}
 	if actions.PurgeTrash != nil && selected.Trashed {

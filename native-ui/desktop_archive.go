@@ -25,6 +25,9 @@ func (d *Desktop) assetLifecycleReadyOnUI() bool {
 }
 
 func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
+	if d.hasMultipleAssetListRowsOnUI() {
+		return nil
+	}
 	var targets []int64
 	for _, id := range append([]int64{d.selectedID}, d.selectedCanvasIDs...) {
 		if id <= 0 || slices.Contains(targets, id) {
@@ -243,13 +246,17 @@ func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalo
 	d.assetStatusVersion++
 	d.rebuildAssetOrder()
 	if d.page == assetsPage {
-		var visible []int64
-		for _, id := range append([]int64{d.selectedID}, d.selectedCanvasIDs...) {
-			if d.lifecycleAssetVisibleOnUI(id) {
-				visible = append(visible, id)
+		if d.hasAssetListSelectionOnUI() {
+			d.pruneAssetListSelectionOnUI()
+		} else {
+			var visible []int64
+			for _, id := range append([]int64{d.selectedID}, d.selectedCanvasIDs...) {
+				if d.lifecycleAssetVisibleOnUI(id) {
+					visible = append(visible, id)
+				}
 			}
+			d.setCanvasSelectionOnUI(visible)
 		}
-		d.setCanvasSelectionOnUI(visible)
 		if d.preview != nil {
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
 		}

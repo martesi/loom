@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -184,7 +183,10 @@ type workspaceActions struct {
 	CommandPaletteFocus    *ui.Handle
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
+	ClickAssetListRow      func(int64, ui.Modifiers)
+	SelectedAssetIDs       []int64
 	OpenLightbox           func(int64)
+	PreviewSelectedAsset   func()
 	OpenInspector          func()
 	SetCanvasPosters       func(*service.CanvasData, []canvasPosterKey)
 	SetAssetsPosters       func([]canvasPosterKey)
@@ -261,12 +263,17 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		actions.SetPairingFilter, actions.SetAvailabilityFilter, actions.SetTagFilter, actions.ClearAssetFilters = nil, nil, nil, nil
 	}
 	var selected *service.LibraryRow
+	order := actions.AssetOrder
+	if actions.AssetOrderStatus != actions.AssetStatus {
+		order = nil
+	}
+	visible := visibleAssetIndices(assets, order, func(row service.LibraryRow) bool {
+		return actions.PairingFilter.matches(row) && actions.AvailabilityFilter.matches(row) &&
+			actions.TagFilterCatalog.matches(row, actions.TagFilterKey)
+	})
 	visibleCount := 0
-	for i := range assets {
-		if actions.PairingFilter.matches(assets[i]) && actions.AvailabilityFilter.matches(assets[i]) &&
-			actions.TagFilterCatalog.matches(assets[i], actions.TagFilterKey) {
-			visibleCount++
-		}
+	for range visible {
+		visibleCount++
 	}
 	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
 		list := ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).
@@ -393,44 +400,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 					ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
 				}
-				for position := 0; position < len(assets); position++ {
-					i := position
-					if len(actions.AssetOrder) == len(assets) && actions.AssetOrderStatus == actions.AssetStatus {
-						i = actions.AssetOrder[position]
-					}
-					asset := assets[i]
-					if !actions.PairingFilter.matches(asset) || !actions.AvailabilityFilter.matches(asset) ||
-						!actions.TagFilterCatalog.matches(asset, actions.TagFilterKey) {
-						continue
-					}
-					if asset.ID == selectedID {
-						selected = &assets[i]
-					}
-					primary := asset.ID == selectedID
-					isSelected := primary || slices.Contains(actions.SelectedCanvasIDs, asset.ID)
-					cardPreview := previewPane{}
-					if primary {
-						cardPreview = preview
-					}
-					var poster *ui.Bitmap
-					var observe func(*ui.Painter, ui.Rect)
-					if paint != nil && !primary && asset.ID > 0 && !asset.Missing && !asset.Trashed {
-						key := assetPosterKey(asset)
-						poster = actions.AssetsPoster(key)
-						observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
-					}
-					row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
-					if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
-						row.Focus()
-						row.ScrollIntoView()
-					}
-					if row.DoubleClicked() && actions.OpenLightbox != nil {
-						actions.OpenLightbox(asset.ID)
-					}
-					if row.Clicked() && actions.SelectAsset != nil {
-						actions.SelectAsset(asset.ID)
-					}
-				}
+				selected = renderAssetListRows(c, assets, visible, selectedID, actions, theme, preview, paint)
 			})
 		})
 		details := ui.Scroll(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Padding(20).Background(theme.Surface)

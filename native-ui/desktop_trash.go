@@ -28,7 +28,7 @@ func (d *Desktop) trashViewOnUI() bool {
 }
 
 func (d *Desktop) trashTargetsOnUI(action string) []int64 {
-	if !d.assetLifecycleReadyOnUI() || d.page != assetsPage ||
+	if !d.assetLifecycleReadyOnUI() || d.page != assetsPage || d.hasMultipleAssetListRowsOnUI() ||
 		(action == restoreAssetsAction || action == purgeAssetsAction) != d.trashViewOnUI() {
 		return nil
 	}

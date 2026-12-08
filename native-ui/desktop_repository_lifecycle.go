@@ -249,6 +249,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			}
 		}
 		if repositoryChanged {
+			d.resetAssetListSelectionOnUI()
 			d.selectedCanvasEdges = nil
 			d.filterNotice = ""
 			d.arrangeStatus = ""
@@ -355,6 +356,7 @@ func (d *Desktop) rebindModeRetryAfterFailedNavigation(generation uint64) {
 func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 	d.selectedCanvasEdges = nil
 	d.pruneCanvasSelectionOnUI()
+	d.pruneAssetListSelectionOnUI()
 	if d.selectedID <= 0 {
 		return
 	}
@@ -377,6 +379,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
+	d.resetAssetListSelectionOnUI()
 	d.selectedCanvasEdges = nil
 	if d.workspace != nil {
 		d.repositorySessionID++

@@ -126,6 +126,7 @@ func loadAssetFolder(ctx context.Context, repo, path string) (*service.DirListin
 func (d *Desktop) resetAssetFolderOnUI() {
 	d.cancelAssetFolderRevealOnUI()
 	if d.assetFolder != nil {
+		d.resetAssetListSelectionOnUI()
 		d.clearAssetsPostersOnUI()
 		d.deferUIEffect(d.assetFolder.cancel)
 		d.assetFolder = nil

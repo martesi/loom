@@ -87,7 +87,7 @@ func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 		scope.folder = d.assetFolder
 	}
 	if copySelection {
-		if d.selectedID <= 0 {
+		if d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() {
 			return clipboardScope{}
 		}
 		scope.ids = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
