@@ -136,6 +136,7 @@ func seedLightboxFixture(t *testing.T) (string, store.Image, store.Image, store.
 	if err != nil {
 		t.Fatal(err)
 	}
+	repoPath = repo.Path
 	if _, err := repo.ScanAndRegisterImages(context.Background()); err != nil {
 		t.Fatal(err)
 	}
