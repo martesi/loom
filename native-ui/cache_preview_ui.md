@@ -8,6 +8,8 @@ procfs are trusted while the session opens. Cross-process mutation and
 same-size/same-mtime source freshness are not guaranteed; a rescan is needed to
 observe some source changes. The service does not upload source files.
 
+The inspector and selected Assets card share the same cached bitmap. Other
+cards show the media type and availability without requesting a preview.
 The UI requests one selected image at a time. It admits one active lookup and
 keeps at most one completed lookup waiting for UI dispatch. The service limits
 encoded cache reads to its existing cap and decoded RGBA pixels to its existing

@@ -370,20 +370,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					if asset.ID == selectedID {
 						selected = &assets[i]
 					}
-					label := assetListItemLabel(asset.ID, asset.FileName)
-					row := ui.ButtonBase(c).FillWidth().MinWidth(0).Padding(10).Label(label).Children(func() {
-						ui.Column(c).FillWidth().MinWidth(0).Gap(4).Children(func() {
-							ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
-							status := fmt.Sprintf("%d × %d", asset.Width, asset.Height)
-							if asset.Placed {
-								status += " · on canvas"
-							}
-							if asset.Missing {
-								status += " · missing"
-							}
-							ui.Text(c, status).FontSize(11).TextColor(theme.TextMuted)
-						})
-					})
+					row := assetImageCard(c, asset, asset.ID == selectedID, preview, theme)
 					if row.Clicked() && actions.SelectAsset != nil {
 						actions.SelectAsset(asset.ID)
 					}
