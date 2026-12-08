@@ -1,21 +1,20 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"slices"
 
-	"loom/internal/repoapp"
 	"loom/internal/service"
 )
 
 type archiveRequest struct {
-	source     *WorkspaceData // UI identity only; the worker never reads through it.
-	repository repoapp.Repository
-	action     string
-	ids        []int64
-	archive    bool
+	source  *WorkspaceData // UI identity only; the worker never reads through it.
+	action  string
+	ids     []int64
+	archive bool
 }
 
 func (d *Desktop) archiveReadyOnUI() bool {
@@ -71,11 +70,11 @@ func (d *Desktop) startArchiveOnUI(action string) {
 		return
 	}
 	request := &archiveRequest{
-		source: d.workspace, repository: d.workspace.Repository, action: action, ids: ids, archive: archive,
+		source: d.workspace, action: action, ids: ids, archive: archive,
 	}
 	id, ok := d.owner.Accept(repositoryCommand{
 		kind: rescanCommand, generation: d.generation, session: fmt.Sprintf("native-archive#%d", d.generation),
-		targetPath: request.repository.Path, archive: request,
+		targetPath: d.workspace.Repository.Path, archive: request,
 	})
 	if !ok {
 		d.errorText = "Archive update failed: repository queue is unavailable. Try again."
@@ -96,17 +95,35 @@ func (d *Desktop) executeArchiveCommand(command repositoryCommand) (commandStatu
 			failures = append(failures, fmt.Errorf("update archived state for asset %d: %w", id, err))
 		}
 	}
-	// Reconcile even if one asset failed after other rows committed.
-	snapshot, err := LoadWorkspace(request.repository)
+	// Reconcile partial writes with a read-only catalog query. LoadWorkspace
+	// would discover files and run unrelated trash retention during Archive.
+	catalog, err := readArchiveCatalog(command.targetPath)
 	if err != nil {
-		failures = append(failures, fmt.Errorf("refresh archived assets: %w", err))
+		failures = append(failures, err)
 	}
-	result := &desktopRescanPayload{archive: request, workspace: snapshot, err: errors.Join(failures...)}
+	result := &desktopRescanPayload{archive: request, archiveCatalog: catalog, err: errors.Join(failures...)}
 	d.owner.setRescanResult(command.id, result)
 	if result.err != nil {
 		return commandFailed, result.err
 	}
 	return commandSucceeded, nil
+}
+
+type archiveCatalog struct {
+	active, archived []service.LibraryRow
+}
+
+func readArchiveCatalog(path string) (*archiveCatalog, error) {
+	ctx := context.Background()
+	active, err := service.ListImagesContext(ctx, path, service.LibraryQuery{Status: "active"})
+	if err != nil {
+		return nil, fmt.Errorf("refresh active assets: %w", err)
+	}
+	archived, err := service.ListImagesContext(ctx, path, service.LibraryQuery{Status: "archived"})
+	if err != nil {
+		return nil, fmt.Errorf("refresh archived assets: %w", err)
+	}
+	return &archiveCatalog{active: active, archived: archived}, nil
 }
 
 func (d *Desktop) applyArchiveOutcomeOnUI(slot currentCommandOutcome) {
@@ -117,8 +134,8 @@ func (d *Desktop) applyArchiveOutcomeOnUI(slot currentCommandOutcome) {
 		result != nil && (result.archive == nil || result.archive.source != d.workspace) {
 		return
 	}
-	if result != nil && result.workspace != nil {
-		d.installArchiveMetadataOnUI(result.workspace)
+	if result != nil && result.archiveCatalog != nil {
+		d.installArchiveMetadataOnUI(result.archiveCatalog)
 	}
 	if slot.Outcome.Status == commandSucceeded && result != nil {
 		d.recordPaletteRecentOnUI(result.archive.action)
@@ -130,14 +147,17 @@ func (d *Desktop) applyArchiveOutcomeOnUI(slot currentCommandOutcome) {
 	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
-func (d *Desktop) installArchiveMetadataOnUI(snapshot *WorkspaceData) {
-	d.workspace.Assets, d.workspace.ArchivedAssets = snapshot.Assets, snapshot.ArchivedAssets
-	if d.workspace.Canvas != nil && snapshot.Canvas != nil {
+func (d *Desktop) installArchiveMetadataOnUI(catalog *archiveCatalog) {
+	d.workspace.Assets, d.workspace.ArchivedAssets = catalog.active, catalog.archived
+	if d.workspace.Canvas != nil {
 		// Keep geometry, topology and camera from the current Canvas. A newer
 		// layout write can finish before the UI receives this archive notice.
-		archived := make(map[int64]bool, len(snapshot.Canvas.Images))
-		for _, image := range snapshot.Canvas.Images {
-			archived[image.ID] = image.Archived
+		archived := make(map[int64]bool, len(catalog.active)+len(catalog.archived))
+		for _, image := range catalog.active {
+			archived[image.ID] = false
+		}
+		for _, image := range catalog.archived {
+			archived[image.ID] = true
 		}
 		canvas := *d.workspace.Canvas
 		canvas.Images = slices.Clone(canvas.Images)

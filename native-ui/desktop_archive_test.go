@@ -1,12 +1,17 @@
 package nativeui
 
 import (
+	"bytes"
+	"image/color"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 	"loom/native-ui/chronolayout"
 )
 
@@ -91,6 +96,76 @@ func TestNativeUnarchiveFromAssetsClearsHiddenSelection(t *testing.T) {
 	if d.assetStatus != assetStatusArchived || d.selectedID != 0 || len(d.workspace.ArchivedAssets) != 0 ||
 		rowForName(d.workspace.Assets, "b.png").ID != id {
 		t.Fatalf("unarchive did not update Assets and selection: mode=%v id=%d rows=%v", d.assetStatus, d.selectedID, d.workspace.ArchivedAssets)
+	}
+}
+
+func TestNativeArchiveRefreshDoesNotPurgeOrDiscover(t *testing.T) {
+	fixture := seedNativeArchiveFixture(t)
+	api := &service.ImageService{}
+	trashedID := fixture.ids["b.png"]
+	if err := api.TrashImages(fixture.path, []int64{trashedID}); err != nil {
+		t.Fatal(err)
+	}
+	d, dispatch, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+
+	// Age the unrelated trash only after initial discovery has completed.
+	repo, err := store.Bootstrap(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	const old = "2000-01-01T00:00:00.000Z"
+	if _, err := repo.DB.Exec("UPDATE images SET trashed_at = ? WHERE id = ?", old, trashedID); err != nil {
+		t.Fatal(err)
+	}
+	trashed, err := repo.GetImageByID(trashedID)
+	if err != nil || !trashed.Trashed {
+		t.Fatalf("invalid trash fixture: trashed=%t err=%v", trashed.Trashed, err)
+	}
+	oldBytes, err := os.ReadFile(trashed.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := repo.PeekUndo()
+	if err != nil || history == nil {
+		t.Fatalf("missing trash history: %+v %v", history, err)
+	}
+	before, err := api.GetLayoutSnapshot(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePNG(t, filepath.Join(fixture.path, "not-discovered.png"), color.RGBA{R: 92, G: 30, B: 150, A: 255})
+
+	card := canvasPointerCard(t, window, fixture, "a.png", false)
+	window.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	launchArchivePaletteAction(t, d, dispatch, window, "archive-selection", "Archive")
+
+	saved, err := repo.GetImageByID(trashedID)
+	if err != nil || !reflect.DeepEqual(saved, trashed) {
+		t.Fatalf("archive refresh changed unrelated trash row: before=%+v after=%+v err=%v", trashed, saved, err)
+	}
+	if got, err := os.ReadFile(saved.FilePath); err != nil || !bytes.Equal(got, oldBytes) {
+		t.Fatalf("archive refresh changed unrelated trash bytes: %v", err)
+	}
+	var timestamp string
+	if err := repo.DB.QueryRow("SELECT trashed_at FROM images WHERE id = ?", trashedID).Scan(&timestamp); err != nil || timestamp != old {
+		t.Fatalf("archive refresh changed trash timestamp: %q, %v", timestamp, err)
+	}
+	var retained store.Operation
+	if err := repo.DB.QueryRow("SELECT seq, kind, forward, inverse, created_at FROM operation_log WHERE seq = ?", history.Seq).
+		Scan(&retained.Seq, &retained.Kind, &retained.Forward, &retained.Inverse, &retained.CreatedAt); err != nil || retained != *history {
+		t.Fatalf("archive refresh changed unrelated history: before=%+v after=%+v err=%v", history, retained, err)
+	}
+	if top, err := repo.PeekUndo(); err != nil || top == nil || top.Seq != history.Seq+1 || top.Kind != "set_archived" {
+		t.Fatalf("archive did not append exactly one history entry: %+v, %v", top, err)
+	}
+	after, err := api.GetLayoutSnapshot(fixture.path)
+	if err != nil || !reflect.DeepEqual(after, before) {
+		t.Fatalf("archive refresh changed layout or discovered new files: before=%+v after=%+v err=%v", before, after, err)
+	}
+	if rowForName(d.workspace.ArchivedAssets, "a.png").ID != fixture.ids["a.png"] ||
+		rowForName(d.workspace.Assets, "not-discovered.png").ID != 0 {
+		t.Fatal("catalog did not reflect only the requested archive mutation")
 	}
 }
 

@@ -12,11 +12,12 @@ import (
 type paletteRescanOperation func(context.Context, string) (int, error)
 
 type desktopRescanPayload struct {
-	archive   *archiveRequest
-	requestID uint64
-	actionID  string
-	workspace *WorkspaceData
-	err       error
+	archive        *archiveRequest
+	archiveCatalog *archiveCatalog
+	requestID      uint64
+	actionID       string
+	workspace      *WorkspaceData
+	err            error
 }
 
 var errRepositoryRescanQueueUnavailable = errors.New("repository rescan queue is unavailable")
