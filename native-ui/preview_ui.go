@@ -449,7 +449,7 @@ func previewStateFor(outcome service.PreviewOutcome) previewViewKind {
 }
 
 func previewPlatformState(goos string) (previewViewKind, bool) {
-	if goos != "linux" {
+	if goos != "linux" && goos != "windows" {
 		return previewViewUnsupported, false
 	}
 	return previewViewLoading, true

@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"reflect"
-	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -31,7 +30,7 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 	oldImage := findCanvasImage(t, old, id)
 	key := posterKey(oldImage)
 	seen := 0
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		seen = 1
 	}
 	awaitCanvasPosters(t, desktop, dispatcher, tester, seen, 2)

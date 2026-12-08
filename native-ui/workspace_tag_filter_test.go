@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -190,7 +189,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		}
 	}
 	clickAssetListItem(t, tester, desktop, images["tie-a.png"].ID, "tie-a.png")
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	}
 	selectedID := desktop.selectedID
@@ -204,7 +203,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if desktop.selectedID != selectedID {
 		t.Fatal("selecting the current tag changed the selected asset")
 	}
-	if runtime.GOOS == "linux" &&
+	if cachedPreviewFixtureSupported() &&
 		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
 		t.Fatal("selecting the current tag requested another preview")
 	}
@@ -213,7 +212,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if desktop.selectedID != selectedID {
 		t.Fatal("changing to another matching tag changed selection")
 	}
-	if runtime.GOOS == "linux" &&
+	if cachedPreviewFixtureSupported() &&
 		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
 		t.Fatal("changing to another matching tag changed preview identity")
 	}

@@ -1,12 +1,11 @@
 # Native cached-preview UI boundary
 
-The Assets detail pane reads only an existing private WebP cache entry through
-`service.PreviewSession`. It does not call the rendition HTTP handlers or
-generate previews. Opening the selected repository can bootstrap or migrate
-SQLite and perform filesystem bookkeeping. The repository root, mounts, and
-procfs are trusted while the session opens. Cross-process mutation and
-same-size/same-mtime source freshness are not guaranteed; a rescan is needed to
-observe some source changes. The service does not upload source files.
+Assets, Canvas, and Lightbox read existing private WebP cache entries on Linux
+and Windows. They do not generate previews or read original image content.
+Unsupported platforms show a placeholder. Windows rejects reparse paths and
+ambiguous file entries. Opening a repository can migrate SQLite. The selected
+repository is trusted when it opens; Linux also trusts mounts and procfs.
+Rescan to detect source changes that preserve size and modification time.
 
 The inspector and selected Assets card share the same cached bitmap. Other
 cards show the media type and availability without requesting a preview.

@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -250,7 +249,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if desktop.selectedID != derivedID {
 		t.Fatalf("return to derived asset after scrolling check: selected=%d", desktop.selectedID)
 	}
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 		if !hasExpectedPreviewBitmap(desktop.previewPixels) {
 			t.Fatal("Assets navigation did not load the real cached preview")
@@ -308,7 +307,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if desktop.selectedID != derivedID {
 		t.Fatalf("duplicate derived endpoint selection = %d, want %d", desktop.selectedID, derivedID)
 	}
-	if runtime.GOOS == "linux" {
+	if cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
 	}
 	if !tester.HasText(fmt.Sprintf("missing-source.png · %d · missing file", missingID)) {
