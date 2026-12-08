@@ -42,6 +42,20 @@ type inspectorEdit struct {
 	prompt     string
 }
 
+func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
+	if !d.assetLifecycleReadyOnUI() || d.paletteRescanPending || d.trashConfirmation != nil {
+		return false
+	}
+	switch d.page {
+	case assetsPage:
+		return !d.trashViewOnUI() && d.selectedAssetMatchesFilters()
+	case canvasPage:
+		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
+	default:
+		return false
+	}
+}
+
 func (d *Desktop) inspectorScopeOnUI() inspectorScope {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.selectedID <= 0 ||
 		d.lightbox != nil || d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.modeReconciliationRequired {

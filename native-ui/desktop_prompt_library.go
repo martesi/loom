@@ -21,6 +21,7 @@ type promptLibraryState struct {
 	nextRequestID uint64
 	active        *promptLibraryRequest
 	pending       *promptLibraryRequest
+	attachment    *inspectorState
 }
 
 type promptLibraryRequest struct {
@@ -36,12 +37,18 @@ func (d *Desktop) openPromptLibrary() {
 }
 
 func (d *Desktop) openPromptLibraryOnUI() {
-	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.promptLibrary.open {
+	d.openPromptLibraryModeOnUI(nil)
+}
+
+func (d *Desktop) openPromptLibraryModeOnUI(attachment *inspectorState) {
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.promptLibrary.open ||
+		attachment != nil && (!d.inspectorPromptReuseReadyOnUI(attachment) || attachment.busy || attachment.confirm) {
 		return
 	}
 	d.promptLibrary.session++
 	d.bumpPaletteContextOnUI()
 	d.promptLibrary.open = true
+	d.promptLibrary.attachment = attachment
 	d.promptLibrary.repository = d.workspace.Repository.Path
 	d.promptLibrary.query = ""
 	d.promptLibrary.items = nil
@@ -203,6 +210,7 @@ func (d *Desktop) dismissPromptLibraryOnUI() {
 		return
 	}
 	d.promptLibrary.open = false
+	d.promptLibrary.attachment = nil
 	d.bumpPaletteContextOnUI()
 	d.palettePendingPromptRecent = false
 	d.promptLibrary.repository = ""
@@ -220,13 +228,35 @@ func (d *Desktop) dismissPromptLibraryOnUI() {
 }
 
 func (d *Desktop) renderPromptLibrary(c *ui.Context) {
+	attachment := d.promptLibrary.attachment
+	if attachment != nil && !d.inspectorPromptReuseReadyOnUI(attachment) {
+		d.dismissPromptLibraryOnUI()
+	}
 	open := d.promptLibrary.open
+	saving := open && attachment != nil && attachment.busy
 	modal := ui.Modal(c, &open, func() {
 		width, height := c.Size()
 		contentWidth := min(float32(700), max(float32(0), width-32))
 		contentHeight := min(float32(640), max(float32(0), height-32))
 		ui.Column(c).Width(contentWidth).MaxWidth(contentWidth).MaxHeight(contentHeight).
 			Background(c.Theme().Surface).Children(func() {
+			actions := PromptLibraryActions{
+				Search: func(query string) { d.promptLibrary.query = query },
+				Select: func(id int64) { d.promptLibrary.selectedID = id },
+				Retry:  d.retryPromptLibraryOnUI,
+			}
+			if saving {
+				ui.Text(c, "Attaching prompt…").Padding(8, 20)
+			} else {
+				actions.Use = d.inspectorPromptUseActionOnUI(c.Locale())
+				actions.Close = func() {
+					open = false
+					d.dismissPromptLibraryOnUI()
+					if attachment == nil {
+						d.restorePromptLibraryFocusOnUI(c)
+					}
+				}
+			}
 			PromptLibrary(PromptLibraryData{
 				Items:           d.promptLibrary.items,
 				Query:           d.promptLibrary.query,
@@ -234,22 +264,15 @@ func (d *Desktop) renderPromptLibrary(c *ui.Context) {
 				Loading:         d.promptLibrary.loading,
 				Error:           d.promptLibrary.errorText,
 				AutoFocusSearch: true,
-			}, PromptLibraryActions{
-				Search: func(query string) { d.promptLibrary.query = query },
-				Select: func(id int64) { d.promptLibrary.selectedID = id },
-				Retry:  d.retryPromptLibraryOnUI,
-				Close: func() {
-					open = false
-					d.dismissPromptLibraryOnUI()
-					d.restorePromptLibraryFocusOnUI(c)
-				},
-			})(c)
+			}, actions)(c)
 		})
 	})
 	modal.Label("Prompt library")
-	if modal.Dismissed() {
+	if modal.Dismissed() && !saving {
 		d.dismissPromptLibraryOnUI()
-		d.restorePromptLibraryFocusOnUI(c)
+		if attachment == nil {
+			d.restorePromptLibraryFocusOnUI(c)
+		}
 	}
 }
 
