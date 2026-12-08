@@ -97,6 +97,8 @@ test('View transition commits projection metadata and clears legacy baselines in
   page,
 }) => {
   const repo = await fixturePath('view-layout-fixtures')
+  await openFixtureRepo(page, 'view-layout-fixtures', { drawers: 'closed' })
+  await enterEdit(page)
   const dbPath = path.join(repo, '.loom', 'db.sqlite')
   const seed = new DatabaseSync(dbPath)
   const setSetting = seed.prepare(`
@@ -112,7 +114,6 @@ test('View transition commits projection metadata and clears legacy baselines in
     setSetting.run(key, value)
   seed.close()
 
-  await openFixtureRepo(page, 'view-layout-fixtures', { drawers: 'closed' })
   const edit = page.getByTestId('canvas-mode-edit')
   const view = page.getByTestId('canvas-mode-view')
   await expect(edit).toHaveAttribute('aria-pressed', 'true')

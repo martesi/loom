@@ -82,9 +82,10 @@ func (s *ImageService) SetGeometryFromDisplayAtRevision(path, revision string, e
 
 // SetGeometryFromDisplayAtRevisionWithSettings commits displayed geometry,
 // its undo entry, and related repository settings in one SQLite transaction.
-// A settings-only change still checks the layout revision and expected
-// geometry, and may persist changed stored geometry without creating a history
-// entry when the displayed rectangle is unchanged.
+// The commit still checks the layout revision and expected geometry when the
+// displayed rectangle is unchanged. Projection metadata changes are recorded
+// with geometry history for non-empty snapshots; an empty projection may
+// persist settings without creating a geometry history entry.
 func (s *ImageService) SetGeometryFromDisplayAtRevisionWithSettings(
 	path, revision string,
 	expected, before, after []GeometryUpdate,
@@ -179,7 +180,7 @@ func (s *ImageService) setGeometryFromDisplay(
 			return err
 		}
 	}
-	if visibleChanged || len(forwardProjectionSettings) > 0 {
+	if visibleChanged || (len(after) > 0 && len(forwardProjectionSettings) > 0) {
 		historyAfter, historyBefore := after, before
 		if !visibleChanged {
 			historyAfter, historyBefore = nil, nil
