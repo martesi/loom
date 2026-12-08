@@ -93,6 +93,45 @@ func TestCanvasPointerMarqueeSynchronizesWithAssets(t *testing.T) {
 	}
 }
 
+func TestCanvasPointerModifiedCardClicks(t *testing.T) {
+	desktop, _, tester, fixture := openCanvasPointerFixture(t)
+	click := func(mods ui.Modifiers, name string, checked bool) {
+		card := canvasPointerCard(t, tester, fixture, name, checked)
+		tester.ClickAtWith(mods, card.X+card.W/2, card.Y+card.H/2)
+	}
+	check := func(primary string, secondary ...string) {
+		t.Helper()
+		selected := map[string]bool{primary: true}
+		for _, name := range secondary {
+			selected[name] = true
+		}
+		for _, name := range []string{"a.png", "b.png", "c.png"} {
+			canvasPointerCard(t, tester, fixture, name, selected[name])
+		}
+		if desktop.selectedID != fixture.ids[primary] {
+			t.Fatalf("primary ID = %d, want %d (%s)", desktop.selectedID, fixture.ids[primary], primary)
+		}
+	}
+
+	click(0, "a.png", false)
+	click(ui.Shift, "b.png", false)
+	check("a.png", "b.png")
+	click(ui.Ctrl, "b.png", true)
+	click(ui.Super, "a.png", true)
+	check("a.png", "b.png")
+	click(ui.Shift|ui.Ctrl, "a.png", true)
+	check("b.png")
+	click(ui.Shift, "b.png", true)
+	check("")
+	click(ui.Shift, "a.png", false)
+	click(ui.Shift, "b.png", false)
+	click(ui.Ctrl, "c.png", false)
+	check("c.png")
+	click(ui.Shift, "a.png", false)
+	click(0, "a.png", true)
+	check("a.png")
+}
+
 func TestCanvasPointerPanAndAnchorPersistAcrossReopen(t *testing.T) {
 	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	api := &service.ImageService{}

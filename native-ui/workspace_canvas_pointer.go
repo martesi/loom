@@ -22,6 +22,8 @@ type canvasPointerGesture struct {
 	scope      canvasPointerScope
 	start, end ui.Point
 	button     int
+	node       int64
+	shift      bool
 	pan        bool
 	anchor     []int64
 }
@@ -82,11 +84,12 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		}
 		shift := event.Mods&ui.Shift != 0
 		pan := event.Button == 2 || !shift && (event.Button == 1 || spaceDown && event.Button == 0)
-		if !pan && (event.Button != 0 || !shift && canvasBoxAt(boxes, point)) {
+		node := canvasAssetAt(boxes, point)
+		if !pan && (event.Button != 0 || node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
 			return false
 		}
 		d.canvasPointer = canvasPointerGesture{
-			scope: scope, start: point, end: point, button: event.Button, pan: pan,
+			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, pan: pan,
 		}
 		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
@@ -112,7 +115,11 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				d.changeCameraOnUI(next)
 			}
 		} else if g.marqueeStarted() {
-			d.applyCanvasMarqueeOnUI(g.marqueeSelection(boxes))
+			d.setCanvasSelectionOnUI(g.marqueeSelection(boxes))
+		} else if g.node != 0 {
+			if !g.moved() && canvasAssetAt(boxes, point) == g.node {
+				d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
+			}
 		} else {
 			d.selectCanvasAssetOnUI(0)
 		}
@@ -159,6 +166,10 @@ func (g canvasPointerGesture) previewViewport() service.Viewport {
 }
 
 func (g canvasPointerGesture) marqueeStarted() bool {
+	return (g.node == 0 || g.shift) && g.moved()
+}
+
+func (g canvasPointerGesture) moved() bool {
 	return math.Hypot(float64(g.end.X-g.start.X), float64(g.end.Y-g.start.Y)) > 1
 }
 
@@ -171,14 +182,16 @@ func (g canvasPointerGesture) marqueeSelection(boxes []displayedCanvasBox) []int
 	return append(slices.Clone(g.anchor), canvasMarqueeAssets(boxes, g.rect())...)
 }
 
-func canvasBoxAt(boxes []displayedCanvasBox, point ui.Point) bool {
-	for _, box := range boxes {
+func canvasAssetAt(boxes []displayedCanvasBox, point ui.Point) int64 {
+	// Later cards are drawn over earlier ones.
+	for i := len(boxes) - 1; i >= 0; i-- {
+		box := boxes[i]
 		b := box.bounds
 		if b.X <= point.X && point.X < b.X+b.W && b.Y <= point.Y && point.Y < b.Y+b.H {
-			return true
+			return box.item.ID
 		}
 	}
-	return false
+	return 0
 }
 
 func canvasMarqueeAssets(boxes []displayedCanvasBox, rect ui.Rect) []int64 {
@@ -195,7 +208,24 @@ func canvasMarqueeAssets(boxes []displayedCanvasBox, rect ui.Rect) []int64 {
 	return ids
 }
 
-func (d *Desktop) applyCanvasMarqueeOnUI(ids []int64) {
+func (d *Desktop) selectModifiedCanvasAssetOnUI(id int64, mods ui.Modifiers) {
+	selected := d.selectedID == id || slices.Contains(d.selectedCanvasIDs, id)
+	if mods&ui.Shift != 0 {
+		ids := append([]int64{d.selectedID}, d.selectedCanvasIDs...)
+		if selected {
+			ids = slices.DeleteFunc(ids, func(current int64) bool { return current == id })
+		} else {
+			ids = append(ids, id)
+		}
+		d.setCanvasSelectionOnUI(ids)
+	} else if mods&(ui.Ctrl|ui.Super) == 0 || !selected {
+		// React Flow uses Shift alone to extend; Ctrl/Meta preserves a
+		// selected card but does not add an unselected card to the group.
+		d.selectCanvasAssetOnUI(id)
+	}
+}
+
+func (d *Desktop) setCanvasSelectionOnUI(ids []int64) {
 	selection := make([]int64, 0, len(ids))
 	seen := make(map[int64]bool, len(ids))
 	for _, id := range ids {
