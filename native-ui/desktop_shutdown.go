@@ -23,6 +23,7 @@ func (d *Desktop) closeOnUI() {
 	}
 	d.closed = true
 	d.generation++
+	clipboardStage := d.takeClipboardStageLocked()
 	cancel := d.cancel
 	d.cancel = nil
 	activeID := d.activeID
@@ -69,6 +70,7 @@ func (d *Desktop) closeOnUI() {
 		previewEffect = preview.close()
 	}
 	d.deferUIEffect(func() {
+		removeUnpublishedClipboard(clipboardStage)
 		if cancel != nil {
 			cancel()
 		}

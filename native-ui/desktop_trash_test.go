@@ -168,7 +168,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	assertNativeTrashLayoutCurrent(t, d, fixture.path)
 	newer := d.workspace.Canvas
 	d.runOnUI(func() {
-		if err := d.installTrashCanvasOnUI(&trashCanvasChange{layout: restoreLayout}); err != nil {
+		if err := d.installTrashCanvasOnUI(&canvasAssetChange{layout: restoreLayout}); err != nil {
 			t.Errorf("late prior layout: %v", err)
 		}
 	})

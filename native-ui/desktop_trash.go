@@ -100,36 +100,36 @@ func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
 	}
 }
 
-type trashCanvasChange struct {
+type canvasAssetChange struct {
 	layout *service.LayoutSnapshot
 	images []service.ImageInfo
 }
 
 // Read the authoritative layout once without LoadCanvas's discovery or
 // retention. Fetch metadata for changed and previously unknown images only.
-func readTrashCanvasChange(api *service.ImageService, path string, ids []int64, known map[int64]bool) (*trashCanvasChange, error) {
+func readCanvasAssetChange(api *service.ImageService, path string, ids []int64, known map[int64]bool) (*canvasAssetChange, error) {
 	layout, err := api.GetLayoutSnapshot(path)
 	if err != nil {
-		return nil, fmt.Errorf("refresh Trash placement: %w", err)
+		return nil, fmt.Errorf("refresh canvas placement: %w", err)
 	}
-	change := &trashCanvasChange{layout: layout}
+	change := &canvasAssetChange{layout: layout}
 	for _, node := range layout.Images {
 		if known[node.ID] && !slices.Contains(ids, node.ID) {
 			continue
 		}
 		current, err := api.GetImage(path, node.ID)
 		if err != nil {
-			return nil, fmt.Errorf("refresh Trash asset %d: %w", node.ID, err)
+			return nil, fmt.Errorf("refresh canvas asset %d: %w", node.ID, err)
 		}
 		if current.Trashed {
-			return nil, fmt.Errorf("Trash asset %d changed after the layout read", node.ID)
+			return nil, fmt.Errorf("Canvas asset %d changed after the layout read", node.ID)
 		}
 		change.images = append(change.images, *current)
 	}
 	return change, nil
 }
 
-func (d *Desktop) installTrashCanvasOnUI(change *trashCanvasChange) error {
+func (d *Desktop) installTrashCanvasOnUI(change *canvasAssetChange) error {
 	current := d.workspace.Canvas
 	if current == nil {
 		return nil

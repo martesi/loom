@@ -10,6 +10,7 @@ import (
 )
 
 type WorkspaceData struct {
+	clipboardImport          *clipboardImportResult
 	Repository               repoapp.Repository
 	Assets                   []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
 	ArchivedAssets           []service.LibraryRow
@@ -39,7 +40,7 @@ func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
 	return loadWorkspaceContextWithSettings(
 		ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport,
-		(&service.SettingsService{}).Get,
+		(&service.SettingsService{}).Get, loadCanvasWithLayout,
 	)
 }
 
@@ -66,7 +67,7 @@ func loadWorkspaceContext(
 	listAssets workspaceAssetLister,
 	getViewport workspaceViewportGetter,
 ) (*WorkspaceData, error) {
-	return loadWorkspaceContextWithSettings(ctx, repository, listAssets, getViewport, (&service.SettingsService{}).Get)
+	return loadWorkspaceContextWithSettings(ctx, repository, listAssets, getViewport, (&service.SettingsService{}).Get, loadCanvasWithLayout)
 }
 
 type workspaceSettingGetter func(string, string) (string, error)
@@ -77,11 +78,12 @@ func loadWorkspaceContextWithSettings(
 	listAssets workspaceAssetLister,
 	getViewport workspaceViewportGetter,
 	getSetting workspaceSettingGetter,
+	getCanvas func(string) (*service.CanvasData, error),
 ) (*WorkspaceData, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	canvas, err := loadCanvasWithLayout(repository.Path)
+	canvas, err := getCanvas(repository.Path)
 	if err != nil {
 		return nil, fmt.Errorf("load canvas: %w", err)
 	}

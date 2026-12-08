@@ -94,7 +94,7 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 	request := command.lifecycle
 	images := &service.ImageService{}
 	var failures []error
-	var canvasChange *trashCanvasChange
+	var canvasChange *canvasAssetChange
 	switch request.action {
 	case trashAssetsAction, restoreAssetsAction:
 		if request.action == trashAssetsAction {
@@ -103,7 +103,7 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 			failures = append(failures, images.RestoreImages(command.targetPath, request.ids))
 		}
 		var err error
-		canvasChange, err = readTrashCanvasChange(images, command.targetPath, request.ids, request.knownCanvasIDs)
+		canvasChange, err = readCanvasAssetChange(images, command.targetPath, request.ids, request.knownCanvasIDs)
 		failures = append(failures, err)
 	default:
 		for _, id := range request.ids {

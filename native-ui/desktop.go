@@ -23,9 +23,13 @@ func (d windowDispatcher) Invalidate()            { d.window.Invalidate() }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
-	repositories *repoapp.Application
-	dispatcher   uiDispatcher
-	owner        *repositoryCommandOwner
+	repositories         *repoapp.Application
+	dispatcher           uiDispatcher
+	owner                *repositoryCommandOwner
+	fileClipboard        fileClipboard
+	clipboardStageDir    string
+	clipboardCopyPending bool
+	clipboardStaged      service.ClipboardCopy // Protected by stateMu until the UI or Close takes it.
 	// workspaceLoader overrides the normal context-aware loader in focused tests.
 	workspaceLoader              func(context.Context, repoapp.Repository) (*WorkspaceData, error)
 	inspector                    *inspectorState
@@ -156,6 +160,7 @@ const (
 	navigationReplace navigationKind = iota
 	navigationSwitch
 	navigationBackToRecent
+	navigationClipboardImport
 )
 
 type navigationTransition struct {
@@ -190,6 +195,8 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 // AttachWindow enables background database and native-dialog work to publish
 // state on MyGo's UI thread. Preview work requires a dispatcher.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
+	d.fileClipboard = mygoFileClipboard{}
+	d.clipboardStageDir = clipboardStageDirectory()
 	d.attachDispatcher(windowDispatcher{window: window})
 	window.OnClosed(d.Close)
 }
@@ -260,6 +267,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	}
 	d.installCanvasHistoryShortcuts(c)
 	d.ensurePreviewBitmap()
+	d.registerFileClipboardShortcuts(c)
 	var selectRepository func(string)
 	var openRecentRepositories func()
 	var openCommandPalette func()

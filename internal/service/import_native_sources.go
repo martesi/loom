@@ -55,15 +55,19 @@ func importNativePaths(repoPath string, paths []string, mode string, place bool,
 }
 
 func readNativeImportSource(path string, limit int) ([]byte, string, error) {
-	f, err := os.Open(path)
+	if !filepath.IsAbs(path) {
+		return nil, "", fmt.Errorf("native import source must be an absolute path")
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return nil, "", err
 	}
-	defer f.Close()
-	before, err := f.Stat()
-	if err != nil || !before.Mode().IsRegular() {
-		return nil, "", errors.Join(err, fmt.Errorf("invalid native import file %q", filepath.Base(path)))
+	defer root.Close()
+	f, before, err := openRegularNativeSource(root, filepath.Base(path))
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid native import file %q: %w", filepath.Base(path), err)
 	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil {
 		return nil, "", err
@@ -76,4 +80,16 @@ func readNativeImportSource(path string, limit int) ([]byte, string, error) {
 		return nil, "", errors.Join(err, fmt.Errorf("native import source changed"))
 	}
 	return data, store.FileIdentityAt(path, now), nil
+}
+
+func openRegularNativeSource(root *os.Root, relative string) (*os.File, os.FileInfo, error) {
+	file, err := openNativeSourceDescriptor(root, relative)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, nil, errors.Join(err, file.Close(), errors.New("selected media is not a regular file"))
+	}
+	return file, info, nil
 }

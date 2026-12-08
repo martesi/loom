@@ -212,8 +212,18 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		return false, "Relationship editing is not available in the native preview."
 	case "show-in-folders":
 		return false, "Opening a physical folder is not available in the native preview."
-	case "copy-original", "copy-converted", "paste-media":
-		return false, "Media clipboard actions are not available in the native preview."
+	case "copy-original":
+		if d.currentClipboardScopeOnUI(true).path == "" || d.clipboardStageDir == "" || d.clipboardCopyPending {
+			return false, "Select available files to copy."
+		}
+		return true, ""
+	case "paste-media":
+		if _, allowed := d.clipboardPastePositionOnUI(c); !allowed {
+			return false, "Open Assets or an editable Canvas to paste files."
+		}
+		return true, ""
+	case "copy-converted":
+		return false, "No media converter is installed."
 	case "undo", "redo":
 		return false, "Repository history actions are not available in the native preview."
 	default:
