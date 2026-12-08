@@ -16,7 +16,7 @@ type canvasEditRequest struct {
 	history                 string
 	resize                  bool
 	relationship            canvasRelationshipEdit
-	edgeID                  int64
+	edgeIDs                 []int64
 	linkSource, linkTarget  int64
 	alignment               string
 	arrangeSelection        *canvasSubgraphArrangement
@@ -29,6 +29,9 @@ func (r canvasEditRequest) operation() string {
 		return r.history
 	}
 	if r.relationship != 0 {
+		if r.relationship == unlinkCanvasRelationship && len(r.edgeIDs) > 1 {
+			return "Unlink relationships"
+		}
 		return r.relationship.label()
 	}
 	switch r.alignment {
@@ -91,9 +94,13 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	case "":
 		switch request.relationship {
 		case reverseCanvasRelationship:
-			operationErr = images.ReverseRelationshipAtRevision(path, request.edgeID, request.revision)
+			if len(request.edgeIDs) != 1 {
+				operationErr = errors.New("select one Canvas relationship")
+			} else {
+				operationErr = images.ReverseRelationshipAtRevision(path, request.edgeIDs[0], request.revision)
+			}
 		case unlinkCanvasRelationship:
-			operationErr = images.UnlinkSourcesAtRevision(path, []int64{request.edgeID}, request.revision)
+			operationErr = images.UnlinkSourcesAtRevision(path, request.edgeIDs, request.revision)
 		case linkCanvasRelationship:
 			operationErr = images.LinkSourceAtRevision(path, request.linkSource, request.linkTarget, request.revision)
 		default:

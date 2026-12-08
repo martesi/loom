@@ -293,6 +293,11 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.selectCanvasAssetOnUI(target)
 		d.canvasHost.Focus(c)
 		d.recordPaletteRecentOnUI(id)
+	case "remove-selected-relationships":
+		previous := d.arrangeCommandID
+		if d.unlinkSelectedCanvasEdgesOnUI() {
+			d.trackPaletteArrangeCommandOnUI(previous, id)
+		}
 	case "reverse-relationship", "remove-relationship":
 		if edit := d.canvasEdgeEditActionOnUI(); edit != nil {
 			previous := d.arrangeCommandID

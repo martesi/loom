@@ -53,9 +53,26 @@ func (d *Desktop) canvasEdgeEditActionOnUI() func(canvasRelationshipEdit) {
 		}
 		d.canvasPointer = canvasPointerGesture{}
 		d.queueCanvasEditOnUI(canvasEditRequest{
-			relationship: operation, edgeID: edge.ID, revision: scope.canvas.Layout.Revision,
+			relationship: operation, edgeIDs: []int64{edge.ID}, revision: scope.canvas.Layout.Revision,
 		})
 	}
+}
+
+func (d *Desktop) canUnlinkSelectedCanvasEdgesOnUI(scope canvasPointerScope) bool {
+	ids := d.selectedCanvasEdges
+	return d.canEditCanvasRelationshipsOnUI(scope) && d.trashConfirmation == nil && d.canvasPointer.scope.workspace == nil &&
+		len(ids) > 0 && len(selectedCanvasRelationships(scope.canvas, ids)) == len(ids)
+}
+
+func (d *Desktop) unlinkSelectedCanvasEdgesOnUI() bool {
+	scope := d.canvasPointerScopeOnUI()
+	if !d.canUnlinkSelectedCanvasEdgesOnUI(scope) {
+		return false
+	}
+	d.queueCanvasEditOnUI(canvasEditRequest{
+		relationship: unlinkCanvasRelationship, edgeIDs: slices.Clone(d.selectedCanvasEdges), revision: scope.canvas.Layout.Revision,
+	})
+	return true
 }
 
 type canvasRelationshipState struct {
