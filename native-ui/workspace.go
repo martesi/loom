@@ -207,6 +207,7 @@ type workspaceActions struct {
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
 	OpenLightbox           func(int64)
+	OpenInspector          func()
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
 	CanvasGesture          canvasPointerGesture
@@ -412,6 +413,12 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
 					} else if preview.Status.Kind == previewViewLoading {
 						ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+					}
+					if actions.OpenInspector != nil {
+						edit := ui.Button(c, "Edit metadata").Absolute().Top(8).Left(8)
+						if edit.Clicked() {
+							actions.OpenInspector()
+						}
 					}
 					if actions.OpenLightbox != nil {
 						open := ui.Button(c, "Open image preview").Absolute().Top(8).Right(8)

@@ -28,6 +28,7 @@ type Desktop struct {
 	owner        *repositoryCommandOwner
 	// workspaceLoader overrides the normal context-aware loader in focused tests.
 	workspaceLoader              func(context.Context, repoapp.Repository) (*WorkspaceData, error)
+	inspector                    *inspectorState
 	promptLibraryList            func(string) ([]service.PromptInfo, error)
 	promptLibrary                promptLibraryState
 	recent                       []repoapp.Repository
@@ -211,8 +212,21 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.openCommandPaletteOnUI()
 		})
 	})
+	c.OnWindowShortcut(ui.Cmd, ui.KeyI, func() {
+		d.runOnUI(func() {
+			if d.palette.Open || d.settingsOpen || d.promptLibrary.open {
+				return
+			}
+			if d.inspector != nil && (!d.inspector.busy || len(d.inspector.records) == 0) {
+				d.inspector = nil
+				return
+			}
+			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+		})
+	})
 	errorText := d.displayErrorText()
 	if d.workspace == nil {
+		d.inspector = nil
 		d.canvasPointer = canvasPointerGesture{}
 		actions := LandingActions{
 			OpenFolder: d.openFolderOnUI,
@@ -289,6 +303,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetPage:                d.changePageOnUI,
 			SelectAsset:            selectAsset,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
+			OpenInspector:          d.inspectorActionOnUI(),
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
 			CanvasGesture:          d.canvasPointer,
@@ -335,6 +350,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.renderPromptLibrary(c)
 	d.renderSettingsModal(c)
 	d.renderLightbox(c)
+	d.renderInspector(c)
 }
 
 func (d *Desktop) switchRecentRepository(path string) {

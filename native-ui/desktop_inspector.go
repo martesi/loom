@@ -1,0 +1,299 @@
+package nativeui
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+)
+
+type inspectorScope struct {
+	path       string
+	generation uint64
+	page       workspacePage
+	ids        []int64
+}
+
+type inspectorRecord struct {
+	image service.ImageInfo
+	tags  []service.TagInfo
+}
+
+type inspectorState struct {
+	scope                          inspectorScope
+	records                        []inspectorRecord
+	busy, dirty, mixed, confirm    bool
+	message, draftTag, draftPrompt string
+	focusTarget                    string
+	tagField, promptField          ui.Handle
+}
+
+type inspectorEdit struct {
+	addTag     string
+	removeTag  int64
+	savePrompt bool
+	prompt     string
+}
+
+func (d *Desktop) inspectorScopeOnUI() inspectorScope {
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.selectedID <= 0 ||
+		d.lightbox != nil || d.modeReconciliationRequired {
+		return inspectorScope{}
+	}
+	scope := inspectorScope{
+		path: d.workspace.Repository.Path, generation: d.generation, page: d.page,
+		ids: append([]int64{d.selectedID}, d.selectedCanvasIDs...),
+	}
+	slices.Sort(scope.ids)
+	scope.ids = slices.Compact(scope.ids)
+	for _, id := range scope.ids {
+		if _, found := lightboxAsset(d.workspace, id); !found {
+			return inspectorScope{}
+		}
+	}
+	return scope
+}
+
+func (d *Desktop) inspectorScopeCurrentOnUI(want inspectorScope) bool {
+	current := d.inspectorScopeOnUI()
+	return want.path != "" && want.path == current.path && want.generation == current.generation &&
+		want.page == current.page && slices.Equal(want.ids, current.ids)
+}
+
+func (d *Desktop) inspectorActionOnUI() func() {
+	scope := d.inspectorScopeOnUI()
+	if scope.path == "" {
+		return nil
+	}
+	return func() {
+		if d.inspectorScopeCurrentOnUI(scope) {
+			d.openInspectorOnUI(scope, "")
+		}
+	}
+}
+
+func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
+	if !d.inspectorScopeCurrentOnUI(scope) {
+		return
+	}
+	if d.inspector != nil && d.inspectorScopeCurrentOnUI(d.inspector.scope) {
+		d.inspector.focusTarget = focus
+		return
+	}
+	s := &inspectorState{scope: scope, focusTarget: focus}
+	d.inspector = s
+	d.runInspectorWorkOnUI(s, inspectorEdit{})
+}
+
+func (d *Desktop) runInspectorWorkOnUI(s *inspectorState, edit inspectorEdit) {
+	if d.inspector != s || s.busy || !d.inspectorScopeCurrentOnUI(s.scope) {
+		return
+	}
+	done := d.trackNoOwnerWork()
+	if done == nil {
+		return
+	}
+	s.busy, s.message = true, ""
+	scope := s.scope
+	go func() {
+		defer done()
+		records, err := readInspectorRecords(scope)
+		d.dispatch(scope.generation, func() {
+			if d.inspector != s || !d.inspectorScopeCurrentOnUI(scope) {
+				return
+			}
+			if edit == (inspectorEdit{}) || err != nil {
+				d.finishInspectorWorkOnUI(s, inspectorEdit{}, records, nil, err)
+				return
+			}
+			// A repository or selection can change during the read. Only the
+			// UI owner can admit a write against this exact Inspector session.
+			d.writeInspectorEditOnUI(s, records, edit)
+		})
+	}()
+}
+
+func (d *Desktop) writeInspectorEditOnUI(s *inspectorState, before []inspectorRecord, edit inspectorEdit) {
+	done := d.trackNoOwnerWork()
+	if done == nil {
+		return
+	}
+	scope := s.scope
+	go func() {
+		defer done()
+		writeErr := writeInspectorEdit(scope, before, edit)
+		records, readErr := readInspectorRecords(scope)
+		d.dispatch(scope.generation, func() {
+			d.finishInspectorWorkOnUI(s, edit, records, writeErr, readErr)
+		})
+	}()
+}
+
+func (d *Desktop) finishInspectorWorkOnUI(s *inspectorState, edit inspectorEdit, records []inspectorRecord, writeErr, readErr error) {
+	if err := errors.Join(writeErr, readErr); err != nil {
+		log.Printf("native inspector operation=metadata cause_type=%T: %v", err, err)
+	}
+	if d.workspace == nil || d.workspace.Repository.Path != s.scope.path {
+		return
+	}
+	if edit != (inspectorEdit{}) && len(records) > 0 {
+		d.refreshInspectorMetadataOnUI(records)
+	}
+	if d.inspector != s || !d.inspectorScopeCurrentOnUI(s.scope) {
+		return
+	}
+	s.busy = false
+	switch {
+	case readErr != nil:
+		s.message = "Selected metadata could not be read. Close and try again."
+	case writeErr != nil:
+		s.message = "Some edits failed. Review the current metadata before retrying."
+	case edit != (inspectorEdit{}):
+		s.message = "Metadata saved."
+	}
+	s.records = records
+	if !s.dirty || edit.savePrompt && writeErr == nil && readErr == nil {
+		s.resetPrompt()
+	}
+	if edit.addTag != "" && writeErr == nil && readErr == nil {
+		s.draftTag = ""
+	}
+}
+
+func writeInspectorEdit(scope inspectorScope, before []inspectorRecord, edit inspectorEdit) (writeErr error) {
+	tags, prompts := &service.TagService{}, &service.PromptService{}
+	for _, record := range before {
+		id := record.image.ID
+		var err error
+		switch {
+		case edit.addTag != "":
+			_, err = tags.AddTag(scope.path, id, edit.addTag)
+		case edit.removeTag > 0:
+			err = tags.RemoveTag(scope.path, id, edit.removeTag)
+		case edit.savePrompt && edit.prompt == "":
+			err = prompts.DetachPrompt(scope.path, id)
+		case edit.savePrompt && record.image.PromptText == edit.prompt:
+			// Keep the name and negative text for an unchanged prompt.
+		case edit.savePrompt:
+			_, err = prompts.CreateAndAttachPrompt(scope.path, id, "", edit.prompt, record.image.PromptNegative)
+		}
+		if err != nil {
+			writeErr = errors.Join(writeErr, fmt.Errorf("update selected asset %d: %w", id, err))
+		}
+	}
+	return writeErr
+}
+
+func readInspectorRecords(scope inspectorScope) ([]inspectorRecord, error) {
+	records := make([]inspectorRecord, 0, len(scope.ids))
+	images, tags := &service.ImageService{}, &service.TagService{}
+	for _, id := range scope.ids {
+		image, err := images.GetImage(scope.path, id)
+		if err != nil {
+			return nil, err
+		}
+		if image == nil || image.Trashed {
+			return nil, fmt.Errorf("selected asset %d is unavailable", id)
+		}
+		assetTags, err := tags.TagsForImage(scope.path, id)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, inspectorRecord{image: *image, tags: assetTags})
+	}
+	return records, nil
+}
+
+func (s *inspectorState) resetPrompt() {
+	s.dirty, s.mixed, s.confirm = false, false, false
+	s.draftPrompt = ""
+	if len(s.records) == 0 {
+		return
+	}
+	value := s.records[0].image.PromptText
+	for _, record := range s.records[1:] {
+		if record.image.PromptText != value {
+			s.mixed = true
+			return
+		}
+	}
+	s.draftPrompt = value
+}
+
+func (s *inspectorState) promptChanged() bool {
+	for _, record := range s.records {
+		if record.image.PromptText != s.draftPrompt {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
+	byID := make(map[int64]inspectorRecord, len(records))
+	for _, record := range records {
+		byID[record.image.ID] = record
+	}
+	updateRows := func(rows []service.LibraryRow) {
+		for i := range rows {
+			record, found := byID[rows[i].ID]
+			if !found {
+				continue
+			}
+			rows[i].Tags = make([]string, len(record.tags))
+			for j, tag := range record.tags {
+				rows[i].Tags[j] = tag.Name
+			}
+			rows[i].PromptText = record.image.PromptText
+			if _, exists := d.workspace.relations.active[rows[i].ID]; exists {
+				d.workspace.relations.active[rows[i].ID] = rows[i]
+			}
+		}
+	}
+	filterName := func(catalog assetTagFilterCatalog, key int) string {
+		if key > 0 && key <= len(catalog.options) {
+			return catalog.options[key-1].name
+		}
+		return ""
+	}
+	findFilter := func(catalog assetTagFilterCatalog, name string) int {
+		for i, option := range catalog.options {
+			if option.name == name {
+				return i + 1
+			}
+		}
+		return 0
+	}
+	activeFilter := filterName(d.tagFilterCatalog, d.tagFilterKey)
+	assetFilter := filterName(d.currentAssetTagCatalog(), d.currentAssetTagKey())
+	updateRows(d.workspace.Assets)
+	updateRows(d.workspace.ArchivedAssets)
+	d.tagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.Assets)
+	d.assetTagFilterCatalog = d.tagFilterCatalog
+	if d.assetStatus == assetStatusArchived {
+		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.ArchivedAssets)
+	}
+	d.tagFilterKey = findFilter(d.tagFilterCatalog, activeFilter)
+	d.assetTagFilterKey = findFilter(d.assetTagFilterCatalog, assetFilter)
+	d.cancelPaletteAssetSearchOnUI(true)
+	d.bumpPaletteContextOnUI()
+}
+
+func (d *Desktop) confirmInspectorPromptOnUI(s *inspectorState) {
+	s.confirm = false
+	d.runInspectorWorkOnUI(s, inspectorEdit{savePrompt: true, prompt: s.draftPrompt})
+}
+
+func (d *Desktop) submitInspectorTagOnUI(s *inspectorState) {
+	tag := strings.TrimSpace(s.draftTag)
+	if tag == "" {
+		s.message = "Enter a tag name."
+		return
+	}
+	d.runInspectorWorkOnUI(s, inspectorEdit{addTag: tag})
+}
