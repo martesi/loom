@@ -46,6 +46,7 @@ type previewIdentity struct {
 	tier               int
 	requestID          uint64
 	version            uint64
+	scannedPNG         bool
 }
 
 type desktopPreviewSession interface {
@@ -63,6 +64,7 @@ type desktopPreview struct {
 	repoGen            uint64
 	assetStatusVersion uint64
 	selectedID         int64
+	scannedPNG         bool
 	isVideo            bool
 	visible            bool
 	requestID          uint64
@@ -122,6 +124,7 @@ func (p *desktopPreview) setRepository(path string) func() {
 		return nil
 	}
 	p.repository = path
+	p.scannedPNG = false
 	p.repoGen++
 	p.selectedID = 0
 	p.visible = false
@@ -150,6 +153,25 @@ func (p *desktopPreview) setRepository(path string) func() {
 		}
 		p.signal()
 	}
+}
+
+// Only this Assets/Inspector worker gets permission after a real Rescan.
+func (p *desktopPreview) enableScannedPNG(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.closed && p.repository == path {
+		p.scannedPNG = true
+	}
+}
+
+func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPreviewSession, identity previewIdentity) (service.PreviewResult, error) {
+	request := service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, IsVideo: identity.isVideo, RequestID: identity.requestID, Version: identity.version}
+	if identity.scannedPNG && !identity.isVideo {
+		if actual, ok := session.(*service.PreviewSession); ok {
+			return actual.LookupScannedPNG(ctx, request)
+		}
+	}
+	return p.lookup(ctx, session, request)
 }
 
 func (p *desktopPreview) setSelection(id int64, isVideo, visible bool) func() {
@@ -269,7 +291,7 @@ func (p *desktopPreview) current() (previewIdentity, desktopPreviewSession, bool
 	identity := previewIdentity{
 		repository: p.repository, repoGen: p.repoGen, assetStatusVersion: p.assetStatusVersion,
 		imageID: p.selectedID, isVideo: p.isVideo, tier: previewTierForMedia(p.isVideo),
-		requestID: p.requestID, version: p.version,
+		requestID: p.requestID, version: p.version, scannedPNG: p.scannedPNG,
 	}
 	return identity, p.session, p.visible && p.repository != "" && p.selectedID > 0 && p.requestID != p.completedID, p.closed
 }
@@ -341,7 +363,7 @@ func (p *desktopPreview) run() {
 		}
 		p.activeCancel = cancel
 		p.mu.Unlock()
-		result, err := p.lookup(ctx, session, service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, IsVideo: identity.isVideo, RequestID: identity.requestID, Version: identity.version})
+		result, err := p.lookupSelected(ctx, session, identity)
 		cancel()
 		p.mu.Lock()
 		p.activeCancel = nil
