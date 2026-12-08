@@ -164,16 +164,27 @@ func (d *Desktop) copyFilesOnUI() {
 	go func() {
 		defer done()
 		staged, err := service.StageClipboardCopy(scope.path, scope.ids, staging)
-		if !d.isCurrent(scope.generation) {
-			d.removeUnpublishedClipboard(staged)
-			dispatcher.Dispatch(func() { d.runOnUI(func() { d.clipboardCopyPending = false }) })
+		// Queueing a native callback does not guarantee that it runs. Close
+		// and the callback compete for the stage under the same state lock.
+		d.stateMu.Lock()
+		closed := d.closed
+		if !closed && d.generation == scope.generation {
+			d.clipboardStaged = staged
+			staged = service.ClipboardCopy{}
+		}
+		d.stateMu.Unlock()
+		removeUnpublishedClipboard(staged)
+		if closed {
 			return
 		}
 		dispatcher.Dispatch(func() {
 			d.runOnUI(func() {
 				d.clipboardCopyPending = false
+				d.stateMu.Lock()
+				staged := d.takeClipboardStageLocked()
+				d.stateMu.Unlock()
 				if !d.clipboardScopeCurrentOnUI(scope) {
-					d.deferUIEffect(func() { d.removeUnpublishedClipboard(staged) })
+					d.deferUIEffect(func() { removeUnpublishedClipboard(staged) })
 					return
 				}
 				if err != nil {
@@ -183,8 +194,16 @@ func (d *Desktop) copyFilesOnUI() {
 				d.deferUIEffect(func() {
 					// Native clipboard ownership can pump platform callbacks.
 					// Do not hold the Desktop UI boundary while publishing.
+					if !d.isCurrent(scope.generation) {
+						removeUnpublishedClipboard(staged)
+						return
+					}
+					// Never send an empty write: the host interprets it as Clear.
+					if len(staged.Files) == 0 {
+						return
+					}
 					if err := clipboard.WriteFiles(staged.Files...); err != nil {
-						d.removeUnpublishedClipboard(staged)
+						removeUnpublishedClipboard(staged)
 						d.runOnUI(func() {
 							if d.clipboardScopeCurrentOnUI(scope) {
 								d.clipboardFailureOnUI("copy", err)
@@ -203,7 +222,13 @@ func (d *Desktop) copyFilesOnUI() {
 	}()
 }
 
-func (d *Desktop) removeUnpublishedClipboard(staged service.ClipboardCopy) {
+func (d *Desktop) takeClipboardStageLocked() service.ClipboardCopy {
+	stage := d.clipboardStaged
+	d.clipboardStaged = service.ClipboardCopy{}
+	return stage
+}
+
+func removeUnpublishedClipboard(staged service.ClipboardCopy) {
 	if staged.Directory != "" {
 		if err := os.RemoveAll(staged.Directory); err != nil {
 			log.Printf("native clipboard operation=cleanup cause=%T: %v", err, err)

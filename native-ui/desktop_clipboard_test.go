@@ -180,3 +180,42 @@ func TestNativeClipboardPasteRejectsAStaleSurface(t *testing.T) {
 		t.Fatalf("stale paste left an imported file: %v", err)
 	}
 }
+
+func TestNativeClipboardCloseDiscardsUndeliveredStage(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	clipboard := &fixtureFileClipboard{}
+	staging := t.TempDir()
+	desktop.runOnUI(func() {
+		desktop.fileClipboard = clipboard
+		desktop.clipboardStageDir = staging
+	})
+	tester.Frame()
+	clickCanvasAsset(t, tester, desktop, fixture.ids["a.png"], "a.png")
+	tester.Key(ui.Cmd, ui.KeyC)
+	timer := time.NewTimer(4 * time.Second)
+	defer timer.Stop()
+	done := make(chan struct{})
+	go func() {
+		desktop.noOwnerWork.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-timer.C:
+		t.Fatal("copy did not finish staging")
+	}
+	entries, err := os.ReadDir(staging)
+	if err != nil || len(entries) != 1 || len(dispatcher.updates) == 0 || len(clipboard.data.Formats()) != 0 {
+		t.Fatalf("expected detached files and an undelivered clipboard callback: %v (%v)", entries, err)
+	}
+	closeDesktopAndWait(t, desktop)
+	if entries, err := os.ReadDir(staging); err != nil || len(entries) != 0 {
+		t.Fatalf("closing without delivering the callback leaked staged files: %v (%v)", entries, err)
+	}
+	for len(dispatcher.updates) != 0 {
+		(<-dispatcher.updates)()
+	}
+	if len(clipboard.data.Formats()) != 0 {
+		t.Fatal("stale callback wrote to the clipboard after Close")
+	}
+}
