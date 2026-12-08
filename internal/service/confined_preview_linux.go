@@ -78,7 +78,11 @@ func openPreviewFile(p *confinedPreview, path string) (result *os.File, err erro
 
 // Generation requires an unlinked regular file. Reject all symlinks and
 // subordinate mounts before obtaining any source content.
-func openScannedPNG(p *confinedPreview, path string) (file *os.File, err error) {
+func openScannedPNG(p *confinedPreview, path string) (*os.File, error) {
+	return openLinuxPreviewPinned(p, path, 1, true)
+}
+
+func openLinuxPreviewPinned(p *confinedPreview, path string, links uint64, read bool) (file *os.File, err error) {
 	dir, err := p.root.Open(".")
 	if err != nil {
 		return nil, err
@@ -101,6 +105,9 @@ func openScannedPNG(p *confinedPreview, path string) (file *os.File, err error) 
 	}
 	pinned := os.NewFile(uintptr(fd), "scanned PNG")
 	defer func() {
+		if pinned == file {
+			return
+		}
 		if closeErr := pinned.Close(); closeErr != nil {
 			if file != nil {
 				closeErr = errors.Join(closeErr, file.Close())
@@ -113,8 +120,11 @@ func openScannedPNG(p *confinedPreview, path string) (file *os.File, err error) 
 	if err := unix.Fstat(fd, &info); err != nil {
 		return nil, err
 	}
-	if info.Nlink != 1 {
+	if uint64(info.Nlink) != links || info.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, errInvalidPreviewFile
+	}
+	if !read {
+		return pinned, nil
 	}
 	return reopenPreviewFile(p, pinned)
 }

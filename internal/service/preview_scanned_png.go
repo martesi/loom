@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"image"
 	"image/png"
 	"io"
 	"os"
@@ -65,18 +66,7 @@ func (s *PreviewSession) lookupScannedPNG(ctx context.Context, r PreviewRequest,
 	if err != nil {
 		return scannedPNGError(result, err)
 	}
-	if !admitScannedPNGChunks(data) {
-		return scannedPNGError(result, errPreviewSnapshotInvalid)
-	}
-	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || !validPreviewDimensions(config.Width, config.Height) {
-		return scannedPNGError(result, errPreviewSnapshotInvalid)
-	}
-	encoded, err := encode(work, data, r.Tier, scannedPNGByteLimit)
-	if err != nil {
-		return scannedPNGError(result, err)
-	}
-	image, err := decodePreviewWebP(work, encoded)
+	image, err := encodeProvenPNG(work, data, r.Tier, encode)
 	if err != nil {
 		return scannedPNGError(result, err)
 	}
@@ -85,6 +75,21 @@ func (s *PreviewSession) lookupScannedPNG(ctx context.Context, r PreviewRequest,
 	}
 	result.Outcome, result.Image, result.Revision = PreviewReady, image, revision
 	return result, nil
+}
+
+func encodeProvenPNG(ctx context.Context, data []byte, tier int, encode encodeScannedPNG) (image.Image, error) {
+	if !admitScannedPNGChunks(data) {
+		return nil, errPreviewSnapshotInvalid
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || !validPreviewDimensions(config.Width, config.Height) {
+		return nil, errPreviewSnapshotInvalid
+	}
+	encoded, err := encode(ctx, data, tier, scannedPNGByteLimit)
+	if err != nil {
+		return nil, err
+	}
+	return decodePreviewWebP(ctx, encoded)
 }
 
 func scannedPNGError(result PreviewResult, err error) (PreviewResult, error) {

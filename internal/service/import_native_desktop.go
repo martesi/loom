@@ -20,7 +20,7 @@ func (s *ImageService) ImportNativePicker(repoPath string) ([]int64, error) {
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}
-	return importPickedMedia(repoPath, paths, true)
+	return importPickedMedia(repoPath, paths, false)
 }
 
 func (s *ImageService) PasteNativeFiles(repoPath string, place bool, x, y float64) ([]int64, error) {
