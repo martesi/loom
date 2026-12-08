@@ -439,6 +439,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
 					}
 					row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
+					if folder := actions.AssetFolder; folder != nil && folder.revealID == asset.ID {
+						row.ScrollIntoView()
+					}
 					if row.DoubleClicked() && actions.OpenLightbox != nil {
 						actions.OpenLightbox(asset.ID)
 					}

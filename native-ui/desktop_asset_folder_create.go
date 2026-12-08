@@ -87,7 +87,7 @@ func (d *Desktop) submitAssetFolderCreateOnUI(s *assetFolderCreate) {
 					slices.Sort(s.folder.dirs)
 				}
 				d.folderCreate = nil
-				d.folderCreateFocus = s.folder
+				d.assetFolderFocus = s.folder
 			case errors.Is(err, store.ErrInvalidDirectoryName):
 				s.message = "Enter a folder name without a folder path."
 			case errors.Is(err, store.ErrDirectoryParentChanged):
@@ -105,12 +105,6 @@ func (d *Desktop) submitAssetFolderCreateOnUI(s *assetFolderCreate) {
 }
 
 func (d *Desktop) renderAssetFolderCreate(c *ui.Context) {
-	if folder := d.folderCreateFocus; folder != nil {
-		d.folderCreateFocus = nil
-		if d.folderCreate == nil && d.assetFolder == folder && d.assetFolderCreateReadyOnUI() {
-			d.pageFocus.Focus(c)
-		}
-	}
 	s := d.folderCreate
 	if s == nil {
 		return
