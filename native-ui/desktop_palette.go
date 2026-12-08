@@ -298,7 +298,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		}
 	case "archive-selection", "unarchive-selection":
 		d.startArchiveOnUI(id)
-	case trashAssetsAction, restoreAssetsAction:
+	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
 		d.requestTrashActionOnUI(id)
 	case "rescan-repository":
 		d.startPaletteRescanOnUI(id)

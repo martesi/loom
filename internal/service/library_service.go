@@ -12,21 +12,22 @@ import (
 type LibraryService struct{}
 
 type LibraryRow struct {
-	ID         int64    `json:"id"`
-	FileName   string   `json:"fileName"`
-	FilePath   string   `json:"filePath"`
-	ThumbURL   string   `json:"thumbUrl"`
-	Width      int      `json:"width"`
-	Height     int      `json:"height"`
-	PromptText string   `json:"promptText"`
-	Tags       []string `json:"tags"`
-	Placed     bool     `json:"placed"`
-	Paired     bool     `json:"paired"`
-	CreatedAt  string   `json:"createdAt"`
-	Archived   bool     `json:"archived"`
-	Trashed    bool     `json:"trashed"`
-	Missing    bool     `json:"missing"`
-	GroupID    int64    `json:"groupId"`
+	ID          int64             `json:"id"`
+	FileName    string            `json:"fileName"`
+	FilePath    string            `json:"filePath"`
+	ThumbURL    string            `json:"thumbUrl"`
+	Width       int               `json:"width"`
+	Height      int               `json:"height"`
+	PromptText  string            `json:"promptText"`
+	Tags        []string          `json:"tags"`
+	Placed      bool              `json:"placed"`
+	Paired      bool              `json:"paired"`
+	CreatedAt   string            `json:"createdAt"`
+	Archived    bool              `json:"archived"`
+	Trashed     bool              `json:"trashed"`
+	Missing     bool              `json:"missing"`
+	GroupID     int64             `json:"groupId"`
+	PurgeTarget *TrashPurgeTarget `json:"-"`
 }
 
 type LibraryQuery struct {
@@ -34,6 +35,7 @@ type LibraryQuery struct {
 	Placement string `json:"placement"`
 	Status    string `json:"status"` // "" / "active" / "archived" / "trashed" / "all"
 	TagID     int64  `json:"tagId"`
+	IncludeTrashPurgeTargets bool `json:"-"`
 }
 
 // ListImages queries repository assets by prompt text, filename, tag, placement, and status.
@@ -76,9 +78,16 @@ func listImagesContext(
 		return nil, err
 	}
 
-	images, err := repo.ListImagesFilteredContext(ctx, store.LibraryQuery{
+	storeQuery := store.LibraryQuery{
 		Search: query.Search, Placement: query.Placement, Status: query.Status, TagID: query.TagID,
-	})
+	}
+	var images []store.Image
+	var purgeTokens map[int64]string
+	if query.Status == "trashed" && query.IncludeTrashPurgeTargets {
+		images, purgeTokens, err = repo.ListTrashImagesWithPurgeTokensContext(ctx, storeQuery)
+	} else {
+		images, err = repo.ListImagesFilteredContext(ctx, storeQuery)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +156,9 @@ func listImagesContext(
 			Trashed:    img.Trashed,
 			Missing:    statErr != nil,
 			GroupID:    img.GroupID,
+		}
+		if token, eligible := purgeTokens[img.ID]; eligible {
+			rows[i].PurgeTarget, _ = observeTrashPurgeTarget(repo.Path, img.ID, img.FilePath, token)
 		}
 	}
 	if err := ctx.Err(); err != nil {

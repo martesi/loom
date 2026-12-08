@@ -15,6 +15,7 @@ type desktopRescanPayload struct {
 	lifecycle        *assetLifecycleRequest
 	lifecycleCatalog *assetLifecycleCatalog
 	trashCanvas      *canvasAssetChange
+	purgeCommitted   bool
 	requestID        uint64
 	actionID         string
 	workspace        *WorkspaceData

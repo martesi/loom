@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 )
 
@@ -24,7 +25,47 @@ func (r *Repo) ListImagesFilteredContext(ctx context.Context, q LibraryQuery) ([
 	return r.listImagesFilteredContext(ctx, q, nil)
 }
 
+// ListTrashImagesWithPurgeTokensContext reads the displayed targets and
+// their Trash timestamps from one SQLite snapshot, only for native Purge.
+func (r *Repo) ListTrashImagesWithPurgeTokensContext(ctx context.Context, q LibraryQuery) ([]Image, map[int64]string, error) {
+	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	q.Status = "trashed"
+	images, err := queryLibraryImages(ctx, q, nil, tx.QueryContext)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(trashed_at, '') FROM images WHERE trashed = 1 AND import_undone = 0`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	tokens := make(map[int64]string, len(images))
+	for rows.Next() {
+		var id int64
+		var token string
+		if err := rows.Scan(&id, &token); err != nil {
+			return nil, nil, err
+		}
+		tokens[id] = token
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return images, tokens, tx.Commit()
+}
+
 func (r *Repo) listImagesFilteredContext(ctx context.Context, q LibraryQuery, afterScan func()) ([]Image, error) {
+	return queryLibraryImages(ctx, q, afterScan, r.DB.QueryContext)
+}
+
+func queryLibraryImages(
+	ctx context.Context, q LibraryQuery, afterScan func(),
+	queryRows func(context.Context, string, ...any) (*sql.Rows, error),
+) ([]Image, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -79,7 +120,7 @@ func (r *Repo) listImagesFilteredContext(ctx context.Context, q LibraryQuery, af
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	rows, err := r.DB.QueryContext(ctx, query, args...)
+	rows, err := queryRows(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,7 @@ type WorkspaceData struct {
 	Assets                   []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
 	ArchivedAssets           []service.LibraryRow
 	TrashedAssets            []service.LibraryRow
+	PendingTrashCleanup      []int64
 	Canvas                   *service.CanvasData
 	Viewport                 service.Viewport
 	ViewportSaved            bool
@@ -104,12 +105,16 @@ func loadWorkspaceContextWithSettings(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	trashedAssets, err := listAssets(ctx, repository.Path, service.LibraryQuery{Status: "trashed"})
+	trashedAssets, err := listAssets(ctx, repository.Path, service.LibraryQuery{Status: "trashed", IncludeTrashPurgeTargets: true})
 	if err != nil {
 		return nil, fmt.Errorf("load Trash: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	pendingCleanup, err := service.PendingTrashCleanup(ctx, repository.Path)
+	if err != nil {
+		return nil, fmt.Errorf("load pending Trash cleanup: %w", err)
 	}
 	viewport, err := getViewport(repository.Path)
 	if err != nil {
@@ -167,7 +172,7 @@ func loadWorkspaceContextWithSettings(
 	}
 	data := &WorkspaceData{
 		Repository: repository, Assets: assets, ArchivedAssets: archivedAssets,
-		TrashedAssets: trashedAssets, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
+		TrashedAssets: trashedAssets, PendingTrashCleanup: pendingCleanup, Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
 		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
 		ConfiguredGroupSpacing: parseArrangeGroupSpacing(configuredGroupSpacing),
 		GroupSpacing:           groupSpacing,

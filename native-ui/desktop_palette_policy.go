@@ -204,13 +204,14 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 			return false, "Select an unarchived Asset."
 		}
 		return false, "Select an archived Asset."
-	case trashAssetsAction, restoreAssetsAction:
+	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
 		if len(d.trashTargetsOnUI(id)) != 0 {
 			return true, ""
 		}
+		if id == purgeAssetsAction && len(d.trashTargetsOnUI(restoreAssetsAction)) != 0 {
+			return false, "Loom cannot verify every selected Trash file. Review them manually."
+		}
 		return false, "Select an applicable asset in Assets."
-	case "purge-selection":
-		return false, "Permanent deletion is not available in the native preview."
 	case "reverse-relationship", "remove-relationship":
 		_, ready := d.selectedCanvasRelationshipOnUI(d.canvasWorkspaceScopeOnUI())
 		return ready, "Select one Canvas relationship."

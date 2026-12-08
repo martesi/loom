@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	trashAssetsAction   = "trash-selection"
-	restoreAssetsAction = "restore-from-trash"
+	trashAssetsAction       = "trash-selection"
+	restoreAssetsAction     = "restore-from-trash"
+	purgeAssetsAction       = "purge-selection"
+	retryTrashCleanupAction = "retry-trash-cleanup"
 )
 
 type assetTrashConfirmation struct {
@@ -27,7 +29,7 @@ func (d *Desktop) trashViewOnUI() bool {
 
 func (d *Desktop) trashTargetsOnUI(action string) []int64 {
 	if !d.assetLifecycleReadyOnUI() || d.page != assetsPage ||
-		(action == restoreAssetsAction) != d.trashViewOnUI() {
+		(action == restoreAssetsAction || action == purgeAssetsAction) != d.trashViewOnUI() {
 		return nil
 	}
 	var ids []int64
@@ -36,11 +38,38 @@ func (d *Desktop) trashTargetsOnUI(action string) []int64 {
 			ids = append(ids, id)
 		}
 	}
+	if action == purgeAssetsAction && len(d.confirmedPurgeTargetsOnUI(ids)) != len(ids) {
+		return nil
+	}
 	return ids
 }
 
+func (d *Desktop) confirmedPurgeTargetsOnUI(ids []int64) []service.TrashPurgeTarget {
+	if !d.trashViewOnUI() {
+		return nil
+	}
+	found := make(map[int64]service.TrashPurgeTarget, len(ids))
+	for _, row := range d.workspace.TrashedAssets {
+		if row.PurgeTarget != nil && slices.Contains(ids, row.ID) {
+			found[row.ID] = *row.PurgeTarget
+		}
+	}
+	var targets []service.TrashPurgeTarget
+	for _, id := range ids {
+		if target, exists := found[id]; exists {
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+func (d *Desktop) competingTrashModalOnUI() bool {
+	return d.palette.Open || d.promptLibrary.open || d.inspector != nil ||
+		d.settingsOpen || d.lightbox != nil
+}
+
 func (d *Desktop) requestTrashActionOnUI(action string) {
-	if d.trashConfirmation != nil || d.palette.Open || d.promptLibrary.open || d.inspector != nil {
+	if d.trashConfirmation != nil || d.competingTrashModalOnUI() {
 		return
 	}
 	ids := d.trashTargetsOnUI(action)
@@ -48,6 +77,9 @@ func (d *Desktop) requestTrashActionOnUI(action string) {
 		return
 	}
 	request := &assetLifecycleRequest{source: d.workspace, action: action, ids: ids}
+	if action == purgeAssetsAction {
+		request.purgeTargets = d.confirmedPurgeTargetsOnUI(ids)
+	}
 	if canvas := d.workspace.Canvas; canvas != nil {
 		request.knownCanvasIDs = make(map[int64]bool, len(canvas.Images))
 		for _, image := range canvas.Images {
@@ -61,34 +93,72 @@ func (d *Desktop) requestTrashActionOnUI(action string) {
 	d.trashConfirmation = &assetTrashConfirmation{request, d.generation, d.assetStatusVersion, d.assetFolder}
 }
 
+func (d *Desktop) requestTrashCleanupOnUI() {
+	if d.trashConfirmation != nil || d.competingTrashModalOnUI() || !d.assetLifecycleReadyOnUI() || d.page != assetsPage ||
+		!d.trashViewOnUI() || len(d.workspace.PendingTrashCleanup) == 0 {
+		return
+	}
+	request := &assetLifecycleRequest{
+		source: d.workspace, action: retryTrashCleanupAction, ids: slices.Clone(d.workspace.PendingTrashCleanup),
+	}
+	d.trashConfirmation = &assetTrashConfirmation{request, d.generation, d.assetStatusVersion, nil}
+}
+
+func (d *Desktop) trashConfirmationValidOnUI(confirm *assetTrashConfirmation) bool {
+	if confirm == nil || confirm != d.trashConfirmation || d.competingTrashModalOnUI() ||
+		confirm.request.source != d.workspace || confirm.generation != d.generation ||
+		confirm.statusVersion != d.assetStatusVersion || confirm.folder != d.assetFolder {
+		return false
+	}
+	if confirm.request.action == retryTrashCleanupAction {
+		return d.assetLifecycleReadyOnUI() && d.page == assetsPage && d.trashViewOnUI() &&
+			slices.Equal(confirm.request.ids, d.workspace.PendingTrashCleanup)
+	}
+	if !slices.Equal(confirm.request.ids, d.trashTargetsOnUI(confirm.request.action)) {
+		return false
+	}
+	return confirm.request.action != purgeAssetsAction ||
+		slices.Equal(confirm.request.purgeTargets, d.confirmedPurgeTargetsOnUI(confirm.request.ids))
+}
+
 func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
 	confirm := d.trashConfirmation
 	if confirm == nil {
 		return
 	}
-	valid := confirm.request.source == d.workspace && confirm.generation == d.generation &&
-		confirm.statusVersion == d.assetStatusVersion && confirm.folder == d.assetFolder &&
-		slices.Equal(confirm.request.ids, d.trashTargetsOnUI(trashAssetsAction))
-	if !valid {
+	if !d.trashConfirmationValidOnUI(confirm) {
 		d.trashConfirmation = nil
 		return
 	}
-	title := "Move 1 asset to trash?"
-	if count := len(confirm.request.ids); count > 1 {
-		title = fmt.Sprintf("Move %d assets to trash?", count)
+	verb, suffix, label := "Move", " to trash", "Move to trash"
+	description := "You can restore these files from Trash."
+	if confirm.request.action == purgeAssetsAction {
+		verb, suffix, label = "Permanently delete", "", "Permanently delete"
+		description = "Selected items leave Trash without waiting for retention. File cleanup can remain pending. You cannot undo this."
+	} else if confirm.request.action == retryTrashCleanupAction {
+		verb, suffix, label = "Finish cleanup for", "", "Finish cleanup"
+		description = "Retry removal of files from the prior purge. Loom leaves changed files untouched."
 	}
+	count := len(confirm.request.ids)
+	noun := "assets"
+	if count == 1 {
+		noun = "asset"
+	}
+	title := fmt.Sprintf("%s %d %s%s?", verb, count, noun, suffix)
 	open := true
 	modal := ui.Modal(c, &open, func() {
 		ui.Column(c).Width(330).MaxWidth(330).Padding(16).Gap(12).Background(c.Theme().Surface).Children(func() {
 			ui.Text(c, title).FontSize(16).FontWeight(650)
-			ui.Text(c, "You can restore these files from Trash.").Wrap()
+			ui.Text(c, description).Wrap()
 			ui.Row(c).Gap(8).Children(func() {
 				if ui.Button(c, "Cancel").Clicked() {
 					open = false
 				}
-				if ui.Button(c, "Move to trash").Clicked() {
+				if ui.Button(c, label).Clicked() {
 					open = false
-					d.submitAssetLifecycleOnUI(confirm.request)
+					if d.trashConfirmationValidOnUI(confirm) {
+						d.submitAssetLifecycleOnUI(confirm.request)
+					}
 				}
 			})
 		})
