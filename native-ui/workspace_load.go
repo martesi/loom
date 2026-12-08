@@ -10,6 +10,7 @@ import (
 )
 
 type WorkspaceData struct {
+	clipboardImport          *clipboardImportResult
 	Repository               repoapp.Repository
 	Assets                   []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
 	ArchivedAssets           []service.LibraryRow

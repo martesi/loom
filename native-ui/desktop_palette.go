@@ -182,7 +182,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 			break
 		}
 	}
-	if action == nil || !action.Enabled || !paletteActionAllowedInMode(id, d.currentCanvasMode()) {
+	if action == nil || !action.Enabled || !d.paletteActionAllowedOnUI(id) {
 		return
 	}
 	switch id {
@@ -211,6 +211,12 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		}
 		d.openInspectorOnUI(d.inspectorScopeOnUI(), focus)
 		d.recordPaletteRecentOnUI(id)
+	case "copy-original":
+		d.copyFilesOnUI()
+	case "paste-media":
+		if position, allowed := d.clipboardPastePositionOnUI(c); allowed {
+			d.pasteFilesOnUI(position)
+		}
 	case "open-prompt-library":
 		d.palettePendingPromptRecent = true
 		d.promptLibraryReturnToCommand = d.paletteDismissedFromHeader

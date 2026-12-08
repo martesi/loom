@@ -13,7 +13,7 @@ func nativePaletteCatalog(d *Desktop, c *ui.Context) []CommandAction {
 	for index := range catalog {
 		action := &catalog[index]
 		action.Enabled, action.DisabledReason = d.paletteEligibilityOnUI(c, action.ID)
-		if action.Enabled && !paletteActionAllowedInMode(action.ID, d.currentCanvasMode()) {
+		if action.Enabled && !d.paletteActionAllowedOnUI(action.ID) {
 			action.Enabled = false
 			action.DisabledReason = paletteModeDisabledReason(action.ID)
 		}

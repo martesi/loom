@@ -259,6 +259,9 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
 		}
+		if workspace.clipboardImport != nil && !repositoryChanged {
+			preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
+		}
 		d.assetStatusVersion++
 		d.workspace = workspace
 		if pendingCameraID != 0 {
@@ -295,6 +298,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		if !repositoryChanged {
 			d.reconcileSelectionAfterReload(workspace)
 		}
+		d.installClipboardImportOnUI(workspace.clipboardImport)
+		workspace.clipboardImport = nil
 		if d.preview != nil {
 			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))

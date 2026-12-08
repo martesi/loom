@@ -1,0 +1,182 @@
+package nativeui
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+)
+
+type fixtureFileClipboard struct {
+	data   transfer.Data
+	onRead func()
+}
+
+func (c *fixtureFileClipboard) ReadFiles() ([]string, error) {
+	if c.onRead != nil {
+		c.onRead()
+	}
+	return filesFromClipboard(c.data)
+}
+
+func (c *fixtureFileClipboard) WriteFiles(paths ...string) error {
+	data, err := transfer.FileData(paths...)
+	if err == nil {
+		c.data = data
+	}
+	return err
+}
+
+func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	clipboard := &fixtureFileClipboard{}
+	staging := t.TempDir()
+	desktop.runOnUI(func() {
+		desktop.fileClipboard = clipboard
+		desktop.clipboardStageDir = staging
+	})
+	tester.Frame()
+	path, id := fixture.path, fixture.ids["a.png"]
+	assets, tags, prompts := &service.ImageService{}, &service.TagService{}, &service.PromptService{}
+	if _, err := tags.AddTag(path, id, "original tag"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prompts.CreateAndAttachPrompt(path, id, "Title", "original prompt", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&service.SettingsService{}).Set(path, settingsImportModeKey, "move"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(filepath.Join(path, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clickCanvasAsset(t, tester, desktop, id, "a.png")
+	tester.Key(ui.Cmd, ui.KeyC)
+	deadline := time.After(4 * time.Second)
+	for len(clipboard.data.Formats()) == 0 {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+			tester.Frame()
+		case <-deadline:
+			t.Fatalf("native file list was not written: %q", tester.Texts())
+		}
+	}
+	files, err := clipboard.ReadFiles()
+	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "a.png" || files[0] == filepath.Join(path, "a.png") {
+		t.Fatalf("expected one detached original file: %v (%v)", files, err)
+	}
+	staged, err := os.ReadFile(files[0])
+	if err != nil || !bytes.Equal(staged, original) {
+		t.Fatalf("clipboard file differs from the repository original: %v", err)
+	}
+	if err := tester.Click("Assets"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	pasted, err := assets.GetImage(path, desktop.selectedID)
+	if err != nil || pasted.ID == id || pasted.FilePath == filepath.Join(path, "a.png") || pasted.Placed || pasted.PromptText != "" {
+		t.Fatalf("Assets paste did not select a fresh unplaced identity: %+v (%v)", pasted, err)
+	}
+	pastedBytes, err := os.ReadFile(pasted.FilePath)
+	if err != nil || !bytes.Equal(pastedBytes, original) {
+		t.Fatalf("pasted media differs from the staged file: %v", err)
+	}
+	if actual, err := tags.TagsForImage(path, pasted.ID); err != nil || len(actual) != 0 {
+		t.Fatalf("paste inherited original tags: %+v (%v)", actual, err)
+	}
+	if b, err := os.ReadFile(files[0]); err != nil || !bytes.Equal(b, original) {
+		t.Fatalf("paste moved its clipboard source despite the Move picker setting: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(path, "a.png")); err != nil || !bytes.Equal(b, original) {
+		t.Fatalf("the original repository file changed: %v", err)
+	}
+
+	external := filepath.Join(t.TempDir(), "New media.png")
+	if err := os.WriteFile(external, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := clipboard.WriteFiles(external); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	bounds := committedCanvasBounds(t, tester)
+	view := desktop.workspace.Viewport
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	placed, err := assets.GetImage(path, desktop.selectedID)
+	if err != nil || !placed.Placed || placed.FileName != filepath.Base(external) ||
+		placed.CanvasX != (float64(bounds.W)/2-view.X)/view.Zoom ||
+		placed.CanvasY != (float64(bounds.H)/2-view.Y)/view.Zoom {
+		t.Fatalf("editable Canvas paste missed the visible center: %+v (%v)", placed, err)
+	}
+	if b, err := os.ReadFile(external); err != nil || !bytes.Equal(b, original) {
+		t.Fatalf("Canvas paste changed the external source: %v", err)
+	}
+
+	// A Windows Cut offer is rejected before import starts.
+	data, err := transfer.FileData(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clipboard.data = transfer.New(append(data.Items(), transfer.NewItem(
+		transfer.Bytes(windowsDropEffect, []byte{2, 0, 0, 0})))...)
+	selected := desktop.selectedID
+	tester.Key(ui.Cmd, ui.KeyV)
+	tester.Frame()
+	if !slices.Contains(tester.Texts(), errClipboardCut.Error()) || desktop.loading || desktop.selectedID != selected {
+		t.Fatalf("Cut did not have a non-destructive error: %q", tester.Texts())
+	}
+	if _, err := clipboard.ReadFiles(); !errors.Is(err, errClipboardCut) {
+		t.Fatalf("Cut clipboard envelope: %v", err)
+	}
+	if b, err := os.ReadFile(external); err != nil || !bytes.Equal(b, original) {
+		t.Fatalf("rejecting Cut changed its original: %v", err)
+	}
+}
+
+func TestNativeClipboardPasteRejectsAStaleSurface(t *testing.T) {
+	desktop, _, tester, _ := openCanvasPointerFixture(t)
+	clipboard := &fixtureFileClipboard{}
+	external := filepath.Join(t.TempDir(), "Do not import.png")
+	if err := os.WriteFile(external, []byte("clipboard bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := clipboard.WriteFiles(external); err != nil {
+		t.Fatal(err)
+	}
+	var read bool
+	clipboard.onRead = func() {
+		read = true
+		// Clipboard reads can reenter the main loop on native platforms.
+		desktop.runOnUI(func() { desktop.changePageOnUI(assetsPage) })
+	}
+	desktop.runOnUI(func() { desktop.fileClipboard = clipboard })
+	tester.Frame()
+	loadGeneration := desktop.generation
+	tester.Key(ui.Cmd, ui.KeyV)
+	tester.Frame()
+	if !read || desktop.page != assetsPage || desktop.loading || desktop.generation != loadGeneration {
+		t.Fatalf("paste submitted a write after the clipboard changed surfaces: read=%v page=%v loading=%v",
+			read, desktop.page, desktop.loading)
+	}
+	if _, err := os.Stat(filepath.Join(desktop.workspace.Repository.Path, filepath.Base(external))); !os.IsNotExist(err) {
+		t.Fatalf("stale paste left an imported file: %v", err)
+	}
+}
