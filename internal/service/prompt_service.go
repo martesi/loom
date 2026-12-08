@@ -55,7 +55,7 @@ func (s *PromptService) ListPrompts(repoPath string) ([]PromptInfo, error) {
 
 // attachPrompt shares the attachment and undo path for the browse picker and
 // create flow. The native picker supplies the exact source it confirmed.
-func attachPrompt(repo *store.Repo, imageID, promptID int64, before *ImageInfo) error {
+func attachPrompt(repo *store.Repo, imageID int64, before *ImageInfo, resolve func(*sql.Tx) (int64, error)) error {
 	if err := repo.PrepareOperationLog(); err != nil {
 		return err
 	}
@@ -78,6 +78,10 @@ func attachPrompt(repo *store.Repo, imageID, promptID int64, before *ImageInfo) 
 		err == nil && (trashed || undone || path != before.FilePath || prev.Int64 != before.PromptID)) {
 		return ErrPromptAttachScopeChanged
 	}
+	if err != nil {
+		return err
+	}
+	promptID, err := resolve(tx)
 	if err != nil {
 		return err
 	}
@@ -111,7 +115,7 @@ func (s *PromptService) AttachPrompt(repoPath string, imageID, promptID int64) e
 	defer unlock()
 	defer repo.Close()
 
-	return attachPrompt(repo, imageID, promptID, nil)
+	return attachPrompt(repo, imageID, nil, func(*sql.Tx) (int64, error) { return promptID, nil })
 }
 
 // ErrPromptAttachScopeChanged means the picker no longer names the current asset.
@@ -127,13 +131,26 @@ func AttachPromptIfCurrent(repoPath string, before ImageInfo, promptID int64) er
 	defer unlock()
 	defer repo.Close()
 
-	return attachPrompt(repo, before.ID, promptID, &before)
+	return attachPrompt(repo, before.ID, &before, func(*sql.Tx) (int64, error) { return promptID, nil })
 }
 
 // CreateAndAttachPrompt finds-or-creates a prompt by text+negative (dedup
 // key) and attaches it to imageID — the "manual attach" half of the
 // picker, for a prompt that isn't in the library yet.
 func (s *PromptService) CreateAndAttachPrompt(repoPath string, imageID int64, name, text, negative string) (*PromptInfo, error) {
+	return createAndAttachPrompt(repoPath, imageID, nil, name, text, negative)
+}
+
+// CreateAndAttachPromptIfCurrent verifies the confirmed asset before creating or attaching a prompt.
+func CreateAndAttachPromptIfCurrent(repoPath string, before ImageInfo, name, text, negative string) error {
+	if text == "" {
+		return errors.New("prompt text is required")
+	}
+	_, err := createAndAttachPrompt(repoPath, before.ID, &before, name, text, negative)
+	return err
+}
+
+func createAndAttachPrompt(repoPath string, imageID int64, before *ImageInfo, name, text, negative string) (*PromptInfo, error) {
 	repo, unlock, err := openOperationRepo(repoPath)
 	if err != nil {
 		return nil, err
@@ -141,11 +158,13 @@ func (s *PromptService) CreateAndAttachPrompt(repoPath string, imageID int64, na
 	defer unlock()
 	defer repo.Close()
 
-	promptID, err := repo.FindOrCreatePrompt(name, text, negative)
+	var promptID int64
+	err = attachPrompt(repo, imageID, before, func(tx *sql.Tx) (int64, error) {
+		var err error
+		promptID, err = store.FindOrCreatePromptInTx(tx, name, text, negative)
+		return promptID, err
+	})
 	if err != nil {
-		return nil, err
-	}
-	if err := attachPrompt(repo, imageID, promptID, nil); err != nil {
 		return nil, err
 	}
 	return &PromptInfo{ID: promptID, Name: name, Text: text, Negative: negative}, nil
