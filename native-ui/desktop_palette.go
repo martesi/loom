@@ -278,6 +278,16 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.selectCanvasAssetOnUI(target)
 		d.canvasHost.Focus(c)
 		d.recordPaletteRecentOnUI(id)
+	case "reverse-relationship", "remove-relationship":
+		if edit := d.canvasEdgeEditActionOnUI(); edit != nil {
+			previous := d.arrangeCommandID
+			operation := reverseCanvasRelationship
+			if id == "remove-relationship" {
+				operation = unlinkCanvasRelationship
+			}
+			edit(operation)
+			d.trackPaletteArrangeCommandOnUI(previous, id)
+		}
 	case "archive-selection", "unarchive-selection":
 		d.startArchiveOnUI(id)
 	case trashAssetsAction, restoreAssetsAction:

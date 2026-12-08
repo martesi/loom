@@ -32,8 +32,15 @@ type canvasPointerGesture struct {
 }
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
+	if d.palette.Open {
+		return canvasPointerScope{}
+	}
+	return d.canvasWorkspaceScopeOnUI()
+}
+
+func (d *Desktop) canvasWorkspaceScopeOnUI() canvasPointerScope {
 	if d.closed || d.loading || d.page != canvasPage || d.workspace == nil ||
-		d.modeReconciliationRequired || d.modeCommandID != 0 || d.palette.Open || d.settingsOpen ||
+		d.modeReconciliationRequired || d.modeCommandID != 0 || d.settingsOpen ||
 		d.lightbox != nil || d.inspector != nil {
 		return canvasPointerScope{}
 	}

@@ -359,6 +359,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			CanvasHistory:          d.canvasHistoryActionOnUI(),
 			SelectedCanvasEdge:     d.selectedCanvasEdge,
 			NavigateCanvasEdge:     d.canvasEdgeNavigationActionOnUI(),
+			EditCanvasEdge:         d.canvasEdgeEditActionOnUI(),
 			RecordCanvasCurves:     d.recordCanvasDrawnCurves,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,

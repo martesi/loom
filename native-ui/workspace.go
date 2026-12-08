@@ -244,6 +244,7 @@ type workspaceActions struct {
 	CanvasHistory          func(string)
 	SelectedCanvasEdge     int64
 	NavigateCanvasEdge     func(*ui.Context, int64)
+	EditCanvasEdge         func(canvasRelationshipEdit)
 	RecordCanvasCurves     func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
