@@ -301,9 +301,6 @@ func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
 	if d.posterSource.canvas == nil || !d.posterScopeCurrentOnUI(d.posterSource) {
 		return nil
 	}
-	if upgrade := d.canvasPosterPromotion; key == upgrade.key && d.selectedID == key.id && upgrade.bitmap != nil {
-		return upgrade.bitmap
-	}
 	return d.canvasPosterBitmaps[key]
 }
 
@@ -323,7 +320,9 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 			d.canvasPosterBitmaps[work.key] == nil {
 			return
 		}
-		upgrade.bitmap = ui.NewBitmap(pixels)
+		// A dispatch may run before MyGo paints a new window size/DPR.
+		// Stage the result; only the host Draw can admit it for display.
+		upgrade.bitmap, upgrade.pending = ui.NewBitmap(pixels), true
 	} else {
 		if d.canvasPosterBitmaps == nil {
 			d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
@@ -335,9 +334,19 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 	}
 }
 
-func canvasPosterCard(c *ui.Context, box displayedCanvasBox, bitmap *ui.Bitmap, zoom float32, theme *ui.Theme) {
-	ui.Image(c, bitmap).Absolute().Left(1).Top(1).
-		Width(max(1, box.bounds.W-2)).Height(max(1, box.bounds.H-2)).Fit(ui.Cover)
+func canvasPosterCard(c *ui.Context, box displayedCanvasBox, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap, zoom float32, theme *ui.Theme) {
+	width, height := max(1, box.bounds.W-2), max(1, box.bounds.H-2)
+	if promoted == nil {
+		ui.Image(c, bitmap).Absolute().Left(1).Top(1).Width(width).Height(height).Fit(ui.Cover)
+	} else {
+		ui.Box(c).Absolute().Left(1).Top(1).Width(width).Height(height).Draw(func(p *ui.Painter, bounds ui.Rect) {
+			current := promoted(p)
+			if current == nil {
+				current = bitmap
+			}
+			p.Image(current, bounds, ui.Cover)
+		})
+	}
 	ui.Row(c).Absolute().Left(1).Right(1).Bottom(1).Padding(4 * zoom).
 		Background(theme.Surface).Children(func() {
 		ui.Text(c, box.item.FileName).FillWidth().SingleLine().Ellipsis("…").

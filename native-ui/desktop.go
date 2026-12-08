@@ -381,6 +381,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetAssetsPosters:       d.assetsPosterDemandActionOnUI(),
 			AssetsPoster:           d.assetPosterOnUI,
 			CanvasPoster:           d.canvasPosterOnUI,
+			CanvasPromotedPoster:   d.canvasPosterForDraw,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),

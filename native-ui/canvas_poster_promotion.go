@@ -21,6 +21,7 @@ type canvasPosterProjection struct {
 	card     ui.Rect
 	host     ui.Rect
 	scale    float32
+	mode     string
 }
 
 type canvasPosterPromotion struct {
@@ -28,6 +29,8 @@ type canvasPosterPromotion struct {
 	projection canvasPosterProjection
 	since      time.Time
 	bitmap     *ui.Bitmap
+	pending    bool
+	paintedAt  time.Time
 }
 
 // The projected rect already includes camera zoom. Use Wails' object-cover
@@ -58,7 +61,7 @@ func projectedCanvasPoster(boxes []displayedCanvasBox, keys []canvasPosterKey, s
 	}
 	for _, box := range boxes {
 		if box.item.ID == selected && canvasWailsPreviewTier(box.bounds, box.item.Width, box.item.Height, scale) == canvasPromotedTier {
-			return canvasPosterProjection{key, viewport, box.bounds, host, scale}
+			return canvasPosterProjection{key: key, viewport: viewport, card: box.bounds, host: host, scale: scale}
 		}
 	}
 	return canvasPosterProjection{}
@@ -66,9 +69,10 @@ func projectedCanvasPoster(boxes []displayedCanvasBox, keys []canvasPosterKey, s
 
 func (d *Desktop) canvasPosterPromotionCurrentOnUI(projection canvasPosterProjection) bool {
 	return projection.key.id > 0 && projection.key.id == d.selectedID && d.workspace != nil &&
-		d.workspace.Viewport == projection.viewport && !d.canvasPointer.pan &&
-		d.canvasPointer.move == nil && d.canvasPointer.resize == nil &&
-		!d.modeReconciliationRequired && !d.competingTrashModalOnUI() && d.trashConfirmation == nil
+		d.workspace.Viewport == projection.viewport && d.workspace.Mode == projection.mode &&
+		!d.canvasPointer.pan && d.canvasPointer.move == nil && d.canvasPointer.resize == nil &&
+		d.assetLifecycleReadyOnUI() && !d.paletteRescanPending &&
+		!d.competingTrashModalOnUI() && d.trashConfirmation == nil
 }
 
 func (d *Desktop) resetCanvasPosterPromotionOnUI(keepBitmap bool) {
@@ -76,9 +80,12 @@ func (d *Desktop) resetCanvasPosterPromotionOnUI(keepBitmap bool) {
 	if upgrade.projection.key.id == 0 && (keepBitmap || upgrade.key.id == 0) {
 		return
 	}
-	upgrade.projection, upgrade.since = canvasPosterProjection{}, time.Time{}
+	upgrade.projection, upgrade.since, upgrade.paintedAt = canvasPosterProjection{}, time.Time{}, time.Time{}
 	if !keepBitmap {
-		upgrade.key, upgrade.bitmap = canvasPosterKey{}, nil
+		upgrade.key = canvasPosterKey{}
+	}
+	if !keepBitmap || upgrade.pending {
+		upgrade.bitmap, upgrade.pending = nil, false
 	}
 	if d.preview != nil {
 		d.deferUIEffect(d.preview.setCanvasPosterPromotion(d.posterSource, canvasPosterKey{}))
@@ -102,7 +109,7 @@ func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, scope posterSc
 		d.resetCanvasPosterPromotionOnUI(true)
 		return
 	}
-	if upgrade.bitmap != nil || d.preview == nil {
+	if d.preview == nil {
 		return
 	}
 	if upgrade.projection != projection {
@@ -115,9 +122,28 @@ func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, scope posterSc
 	}
 	// Never replace an empty card. The real baseline completion repaints and
 	// can admit this already settled upgrade on the next frame.
-	if d.canvasPosterBitmaps[key] != nil {
-		d.deferUIEffect(d.preview.setCanvasPosterPromotion(scope, key))
+	if d.canvasPosterBitmaps[key] == nil {
+		return
 	}
+	if upgrade.bitmap == nil {
+		d.deferUIEffect(d.preview.setCanvasPosterPromotion(scope, key))
+		return
+	}
+	upgrade.pending, upgrade.paintedAt = false, p.Now()
+}
+
+func (d *Desktop) canvasPosterForDraw(p *ui.Painter, canvas *service.CanvasData, projection canvasPosterProjection) *ui.Bitmap {
+	var bitmap *ui.Bitmap
+	d.runOnUI(func() {
+		scope := posterScope{canvas: canvas}
+		upgrade := d.canvasPosterPromotion
+		if scope == d.posterSource && d.posterScopeCurrentOnUI(scope) &&
+			projection == upgrade.projection && projection.scale == p.Scale() &&
+			upgrade.paintedAt == p.Now() && !upgrade.pending && d.canvasPosterPromotionCurrentOnUI(projection) {
+			bitmap = upgrade.bitmap
+		}
+	})
+	return bitmap
 }
 
 func (p *desktopPreview) setCanvasPosterPromotion(scope posterScope, key canvasPosterKey) func() {

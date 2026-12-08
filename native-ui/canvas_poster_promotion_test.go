@@ -47,7 +47,7 @@ func TestNativeCanvasPromotesOnlySettledSelectedCachedPoster(t *testing.T) {
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("confined cached previews require Linux or Windows")
 	}
-	for _, action := range []string{"ready", "miss", "stale viewport"} {
+	for _, action := range []string{"ready", "miss", "stale viewport", "stale DPR"} {
 		t.Run(action, func(t *testing.T) {
 			fixture := seedCanvasPromotionFixture(t, action != "miss")
 			id := fixture.ids["poster.png"]
@@ -129,6 +129,16 @@ func TestNativeCanvasPromotesOnlySettledSelectedCachedPoster(t *testing.T) {
 				tester.Frame()
 			}
 			close(release)
+			if action == "stale DPR" {
+				// Deliver the actual cached result before MyGo renders the
+				// new scale. A queued UI callback alone cannot publish it.
+				awaitCanvasPromotionStaged(t, desktop, dispatcher)
+				tester.SetScale(1)
+				tester.Frame()
+				if desktop.canvasPosterPromotion.bitmap != nil {
+					t.Fatal("the new Draw kept a staged result from the old device scale")
+				}
+			}
 			awaitCanvasPromotionOutcome(t, desktop, dispatcher, tester, action == "ready")
 			assertCanvasPromotionPixels(t, tester, fixture, action == "ready")
 			if action == "ready" {
@@ -136,6 +146,13 @@ func TestNativeCanvasPromotesOnlySettledSelectedCachedPoster(t *testing.T) {
 				if w != canvasPromotedMaxSide || h != canvasPromotedMaxSide/2 || len(desktop.canvasPosterBitmaps) != 2 {
 					t.Fatalf("promotion dimensions = %d×%d; retained baseline count = %d", w, h, len(desktop.canvasPosterBitmaps))
 				}
+				// A settled low tier uses the original 320 cache again, even
+				// after a successful higher rendition without a selection change.
+				tester.SetScale(1)
+				tester.Advance(canvasPromotionDelay)
+				tester.Frame()
+				assertCanvasPromotionPixels(t, tester, fixture, false)
+				assertNoCanvasPromotionDemand(t, desktop)
 			}
 			tester.Advance(time.Second)
 			select {
@@ -211,6 +228,17 @@ func assertNoCanvasPromotionDemand(t *testing.T, desktop *Desktop) {
 	if desktop.preview.canvasPosters.promotion.id != 0 {
 		t.Fatal("an unsettled or low-tier projection admitted an upgrade")
 	}
+}
+
+func awaitCanvasPromotionStaged(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher) {
+	t.Helper()
+	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
+		drainQueuedUpdates(dispatcher)
+		if desktop.canvasPosterPromotion.pending {
+			return
+		}
+	}
+	t.Fatal("real decoded cache result did not stage before the next Draw")
 }
 
 func awaitCanvasPromotionOutcome(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, promoted bool) {
