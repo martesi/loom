@@ -404,9 +404,6 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
 					return
 				}
-				if actions.OpenLightbox != nil && ui.Button(c, "Open image preview").Clicked() {
-					actions.OpenLightbox(selected.ID)
-				}
 				ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
 					if preview.Bitmap != nil {
 						ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
@@ -415,6 +412,12 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
 					} else if preview.Status.Kind == previewViewLoading {
 						ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+					}
+					if actions.OpenLightbox != nil {
+						open := ui.Button(c, "Open image preview").Absolute().Top(8).Right(8)
+						if open.Clicked() {
+							actions.OpenLightbox(selected.ID)
+						}
 					}
 				})
 				ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
