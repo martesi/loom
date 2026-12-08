@@ -10,18 +10,19 @@ import (
 )
 
 type WorkspaceData struct {
-	Repository             repoapp.Repository
-	Assets                 []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
-	ArchivedAssets         []service.LibraryRow
-	Canvas                 *service.CanvasData
-	Viewport               service.Viewport
-	ViewportSaved          bool
-	Mode                   string
-	LayoutWidthSetting     string  // Persisted setting for future View layouts.
-	CanvasLayoutWidth      float64 // Width used by the currently loaded projection.
-	ConfiguredGroupSpacing float64 // Persisted setting for future Arrange or View operations.
-	GroupSpacing           float64 // Spacing used by the currently loaded projection.
-	relations              relationshipIndex
+	Repository               repoapp.Repository
+	Assets                   []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
+	ArchivedAssets           []service.LibraryRow
+	Canvas                   *service.CanvasData
+	Viewport                 service.Viewport
+	ViewportSaved            bool
+	Mode                     string
+	LayoutWidthSetting       string  // Configured setting for future View layouts.
+	CanvasLayoutWidth        float64 // Committed width for the active projection; zero means auto.
+	SampledCanvasLayoutWidth float64 // Session-local auto width, not a committed projection setting.
+	ConfiguredGroupSpacing   float64 // Persisted setting for future Arrange or View operations.
+	GroupSpacing             float64 // Committed spacing used by the active projection.
+	relations                relationshipIndex
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
@@ -142,7 +143,7 @@ func loadWorkspaceContextWithSettings(
 		Canvas: canvas, Viewport: *viewport, ViewportSaved: viewportSaved,
 		Mode: normalizeCanvasMode(modeValue), LayoutWidthSetting: layoutWidth, CanvasLayoutWidth: canvasLayoutWidth,
 		ConfiguredGroupSpacing: parseArrangeGroupSpacing(configuredGroupSpacing),
-		GroupSpacing:           persistedCanvasProjectionGroupSpacing(configuredGroupSpacing, persistedGroupSpacing),
+		GroupSpacing:           persistedCanvasProjectionGroupSpacing(persistedGroupSpacing),
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {
@@ -160,7 +161,6 @@ func loadWorkspaceCanvasLayoutWidth(
 	if err != nil {
 		return "", 0, err
 	}
-	configuredWidth, configuredOK := parsePositiveCanvasWidth(configured)
 	if normalizeCanvasMode(mode) != string(workspaceToolbarView) {
 		return configured, 0, nil
 	}
@@ -168,13 +168,7 @@ func loadWorkspaceCanvasLayoutWidth(
 	if err != nil {
 		return "", 0, err
 	}
-	if persistedWidth, ok := parsePositiveCanvasWidth(persisted); ok {
-		return configured, persistedWidth, nil
-	}
-	if configuredOK {
-		return configured, configuredWidth, nil
-	}
-	return configured, 0, nil
+	return configured, parseCanvasLayoutWidth(persisted), nil
 }
 
 func normalizeCanvasMode(value string) string {

@@ -190,6 +190,81 @@ func TestNativeRescanKeepsCommittedProjectionUntilArrangeOrViewTransition(t *tes
 	}
 }
 
+func TestNativeFreshRepositoryKeepsSettingsPendingUntilViewTransition(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Fresh pending projection settings", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
+	settings := &service.SettingsService{}
+	if err := settings.Set(fixture.path, canvasModeSetting, string(workspaceToolbarEdit)); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	if desktop.workspace.CanvasLayoutWidth != 0 || desktop.workspace.GroupSpacing != arrangeDefaultGroupSpacing {
+		t.Fatalf("fresh repository has a committed projection without committed settings: width=%g spacing=%g", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatalf("open repository Settings: %v", err)
+	}
+	selectSetting := func(label, value string, key SettingKey) {
+		t.Helper()
+		control, found := tester.AccessByRole(ui.RolePopUpButton, label)
+		if !found || control.Disabled {
+			t.Fatalf("%s selector is unavailable: %#v found=%t", label, control, found)
+		}
+		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.Frame()
+		if err := tester.Click(value); err != nil {
+			t.Fatalf("select %s %s: %v; texts=%q", label, value, err, tester.Texts())
+		}
+		awaitSettingsSave(t, desktop, tester, dispatcher, key)
+	}
+	selectSetting("View layout width", "1800", SettingViewLayoutWidth)
+	selectSetting("Group spacing", "240", SettingGroupSpacing)
+	if desktop.workspace.LayoutWidthSetting != "1800" || desktop.workspace.ConfiguredGroupSpacing != 240 ||
+		desktop.workspace.CanvasLayoutWidth != 0 || desktop.workspace.GroupSpacing != arrangeDefaultGroupSpacing {
+		t.Fatalf("Settings changed the active projection before transition: configured=%q/%g active=%g/%g",
+			desktop.workspace.LayoutWidthSetting, desktop.workspace.ConfiguredGroupSpacing,
+			desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+	for key, want := range map[string]string{
+		canvasViewLayoutWidthSetting: "", canvasProjectionGroupSpacingSetting: "",
+	} {
+		if got, err := settings.Get(fixture.path, key); err != nil || got != want {
+			t.Fatalf("fresh committed projection setting %s = %q, %v; want empty", key, got, err)
+		}
+	}
+	if err := tester.Click("Close settings"); err != nil {
+		t.Fatalf("close repository Settings: %v", err)
+	}
+	desktop.runOnUI(func() { desktop.startPaletteRescanOnUI("rescan-repository") })
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	if desktop.workspace.CanvasLayoutWidth != 0 || desktop.workspace.GroupSpacing != arrangeDefaultGroupSpacing ||
+		desktop.workspace.LayoutWidthSetting != "1800" || desktop.workspace.ConfiguredGroupSpacing != 240 {
+		t.Fatalf("rescan activated pending Settings: workspace=%#v", desktop.workspace)
+	}
+
+	closeDesktopAndWait(t, desktop)
+	reopened, reopenedDispatcher, reopenedTester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	if reopened.workspace.Mode != string(workspaceToolbarEdit) || reopened.workspace.CanvasLayoutWidth != 0 ||
+		reopened.workspace.GroupSpacing != arrangeDefaultGroupSpacing || reopened.workspace.LayoutWidthSetting != "1800" ||
+		reopened.workspace.ConfiguredGroupSpacing != 240 {
+		t.Fatalf("reopened fresh projection state = mode %q configured %q/%g active %g/%g",
+			reopened.workspace.Mode, reopened.workspace.LayoutWidthSetting, reopened.workspace.ConfiguredGroupSpacing,
+			reopened.workspace.CanvasLayoutWidth, reopened.workspace.GroupSpacing)
+	}
+	history := countNativeArrangeHistory(t, fixture.path)
+	viewID := clickNativeCanvasMode(t, reopened, reopenedDispatcher, reopenedTester, string(workspaceToolbarView))
+	view, found := reopened.owner.Outcome(viewID)
+	if !found || view.Status != commandSucceeded || view.Mode == nil || view.Mode.LayoutWidth != 1800 ||
+		view.Mode.GroupSpacing != 240 {
+		t.Fatalf("direct View transition did not apply pending settings: %#v found=%t", view, found)
+	}
+	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
+		t.Fatalf("direct View transition history = %d, want %d; an Arrange must not be required", got, history+1)
+	}
+}
+
 func TestNativeRescanInstallsWorkspaceBeforeLaterRepositoryCommands(t *testing.T) {
 	workspace, _ := loadPaletteWorkspace(t, "Rescan command ordering", []paletteWorkspaceAsset{{name: "existing.png"}})
 	desktop := &Desktop{workspace: workspace, page: assetsPage, generation: 1}

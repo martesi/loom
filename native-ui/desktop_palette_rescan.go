@@ -202,6 +202,7 @@ func preserveSettingsChangedDuringRescan(
 	}
 	// A rescan refreshes repository data, not the committed layout projection.
 	replacement.CanvasLayoutWidth = current.CanvasLayoutWidth
+	replacement.SampledCanvasLayoutWidth = current.SampledCanvasLayoutWidth
 	replacement.GroupSpacing = current.GroupSpacing
 	// Keep values whose Settings save settled after the replacement snapshot began loading.
 	if settled[SettingViewLayoutWidth] > started[SettingViewLayoutWidth] {

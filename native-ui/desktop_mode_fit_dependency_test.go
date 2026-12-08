@@ -18,7 +18,8 @@ func TestNativeFitAfterViewTransitionUsesCommittedModeLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
-	initialWidth := desktop.workspace.CanvasLayoutWidth
+	initialHost := committedCanvasBounds(t, tester)
+	initialWidth := workspaceCanvasLayoutWidth(desktop.workspace, float64(initialHost.W)/desktop.workspace.Viewport.Zoom)
 	setNativeWorkspaceZoom(t, desktop, dispatcher, tester, 3)
 	host := committedCanvasBounds(t, tester)
 	transitionWidth := float64(host.W) / desktop.workspace.Viewport.Zoom
@@ -153,7 +154,8 @@ func TestNativeFitIsBlockedWhenPendingViewTransitionFails(t *testing.T) {
 func TestNativeFitAfterArrangeUsesCommittedLayout(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Native Fit Arrange Dependency", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
-	initialWidth := desktop.workspace.CanvasLayoutWidth
+	initialHost := committedCanvasBounds(t, tester)
+	initialWidth := workspaceCanvasLayoutWidth(desktop.workspace, float64(initialHost.W)/desktop.workspace.Viewport.Zoom)
 	setNativeWorkspaceZoom(t, desktop, dispatcher, tester, 3)
 	host := committedCanvasBounds(t, tester)
 	arrangedWidth := float64(host.W) / desktop.workspace.Viewport.Zoom

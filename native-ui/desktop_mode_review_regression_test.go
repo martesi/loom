@@ -87,8 +87,17 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 	const configuredViewWidth = 360.0
 	fixture := seedNativeArrangeFixture(t, "Native Mode Width Retry", input, nativeArrangeFixtureOptions{layoutWidth: "360"})
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
+	if outcome, ok := desktop.owner.Outcome(arrangeID); !ok || outcome.Status != commandSucceeded ||
+		outcome.Arrange == nil || outcome.Arrange.LayoutWidth != configuredViewWidth {
+		t.Fatalf("initial Arrange did not commit the configured View width: %#v found=%t", outcome, ok)
+	}
 	host := committedCanvasBounds(t, tester)
 	fallbackWidth := float64(host.W) / desktop.workspace.Viewport.Zoom
+	initialViewWidth := workspaceCanvasLayoutWidth(desktop.workspace, fallbackWidth)
+	if initialViewWidth != configuredViewWidth {
+		t.Fatalf("initial committed View width = %g, want %g", initialViewWidth, configuredViewWidth)
+	}
 	initial := nativeGeometrySnapshot(t, fixture.path)
 	editBoxes, err := layoutCanvasMode(initial, string(workspaceToolbarEdit), fallbackWidth, workspaceCanvasGroupSpacing(desktop.workspace))
 	if err != nil {
@@ -169,7 +178,7 @@ func TestNativeModeWidthsAndConfirmedRetryPreserveDisplayedHistory(t *testing.T)
 	if !reflect.DeepEqual(calculations[0].boxes, editBoxes) {
 		t.Fatalf("Edit mode layout did not use the live host width: got=%#v want=%#v", calculations[0].boxes, editBoxes)
 	}
-	viewSource, err := layoutCanvasMode(initial, string(workspaceToolbarView), configuredViewWidth, workspaceCanvasGroupSpacing(desktop.workspace))
+	viewSource, err := layoutCanvasMode(initial, string(workspaceToolbarView), initialViewWidth, workspaceCanvasGroupSpacing(desktop.workspace))
 	if err != nil {
 		t.Fatal(err)
 	}

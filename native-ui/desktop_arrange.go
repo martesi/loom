@@ -204,12 +204,12 @@ func parseArrangeGroupSpacing(configured string) float64 {
 	}
 }
 
-func persistedCanvasProjectionGroupSpacing(configured, persisted string) float64 {
+func persistedCanvasProjectionGroupSpacing(persisted string) float64 {
 	switch persisted {
 	case "60", "120", "180", "240":
 		return parseArrangeGroupSpacing(persisted)
 	default:
-		return parseArrangeGroupSpacing(configured)
+		return arrangeDefaultGroupSpacing
 	}
 }
 

@@ -34,10 +34,11 @@ type desktopModePayload struct {
 }
 
 type modeGeometryRetryState struct {
-	Path        string
-	Generation  uint64
-	Target      string
-	LayoutWidth float64 // Width of the committed target layout, reused if reconciliation confirms it.
+	Path         string
+	Generation   uint64
+	Target       string
+	LayoutWidth  float64 // Width of the committed target layout, reused if reconciliation confirms it.
+	GroupSpacing float64 // Spacing of the committed target layout, reused if reconciliation confirms it.
 }
 
 func (state modeGeometryRetryState) matches(path string, generation uint64, target string) bool {
@@ -78,11 +79,16 @@ func (d *Desktop) changeCanvasModeOnUI(target string, c *ui.Context) {
 	intent := d.cameraIntentSequence
 	sourceMode := normalizeCanvasMode(d.workspace.Mode)
 	sourceWidth := workspaceCanvasLayoutWidth(d.workspace, fallbackWidth)
+	sourceSpacing := d.workspace.GroupSpacing
+	if !finiteCanvasValue(sourceSpacing) || sourceSpacing <= 0 {
+		sourceSpacing = arrangeDefaultGroupSpacing
+	}
 	retry := d.modeRetry.matches(path, generation, target)
 	session := fmt.Sprintf("%s#%d", path, generation)
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: canvasModeCommand, generation: generation, session: session,
-		targetPath: path, mode: target, modeSource: sourceMode, modeSourceWidth: sourceWidth, modeRetry: retry,
+		targetPath: path, mode: target, modeSource: sourceMode, modeSourceWidth: sourceWidth,
+		modeSourceSpacing: sourceSpacing, modeRetry: retry,
 		modeLayoutWidth: fallbackWidth, modeViewport: viewport,
 		modeIntent: intent, modeWidth: float64(bounds.W), modeHeight: float64(bounds.H),
 	})
@@ -182,6 +188,10 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 	if !finiteCanvasValue(sourceWidth) || sourceWidth <= 0 {
 		return d.failModeTransition(command, payload, errors.New("invalid source canvas layout width"))
 	}
+	sourceSpacing := command.modeSourceSpacing
+	if !finiteCanvasValue(sourceSpacing) || sourceSpacing <= 0 {
+		return d.failModeTransition(command, payload, errors.New("invalid source canvas group spacing"))
+	}
 	configuredSpacing, err := settings.Get(command.targetPath, arrangeGroupSpacingSetting)
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("read canvas group spacing: %w", err))
@@ -202,7 +212,7 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 		return d.failModeTransition(command, payload, fmt.Errorf("build %s canvas layout: %w", command.mode, err))
 	}
 	expected, before, after, err := modeGeometrySnapshots(
-		snapshot, command.modeSource, command.mode, boxes, sourceWidth, spacing, command.modeRetry,
+		snapshot, command.modeSource, command.mode, boxes, sourceWidth, sourceSpacing, command.modeRetry,
 	)
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("build displayed canvas geometry: %w", err))
@@ -215,6 +225,13 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode geometry: %w", err))
 	}
 	payload.GeometryCommitted = true
+	setMode := d.modeSettingsSet
+	if setMode == nil {
+		setMode = settings.Set
+	}
+	if err := setMode(command.targetPath, canvasModeSetting, command.mode); err != nil {
+		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode: %w", err))
+	}
 	if command.mode == string(workspaceToolbarView) {
 		if err := d.saveCanvasViewLayoutWidth(command.targetPath, width); err != nil {
 			return d.failModeTransition(command, payload, fmt.Errorf("save View layout width: %w", err))
@@ -222,13 +239,6 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 	}
 	if err := d.saveCanvasProjectionGroupSpacing(command.targetPath, spacing); err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("save canvas projection group spacing: %w", err))
-	}
-	setMode := d.modeSettingsSet
-	if setMode == nil {
-		setMode = settings.Set
-	}
-	if err := setMode(command.targetPath, canvasModeSetting, command.mode); err != nil {
-		return d.failModeTransition(command, payload, fmt.Errorf("save canvas mode: %w", err))
 	}
 	canvas, mode, viewport, viewportSaved, canvasLayoutWidth, err := d.reloadCanvasMode(command.targetPath)
 	if err != nil {
@@ -306,7 +316,7 @@ func modeGeometrySnapshots(
 	sourceMode string,
 	targetMode string,
 	boxes []chronolayout.Box,
-	sourceLayoutWidth, groupSpacing float64,
+	sourceLayoutWidth, sourceGroupSpacing float64,
 	confirmedRetry bool,
 ) ([]service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate, error) {
 	if snapshot == nil {
@@ -316,7 +326,7 @@ func modeGeometrySnapshots(
 	for _, image := range snapshot.Images {
 		byID[image.ID] = image
 	}
-	previousBoxes, err := displayedModeBoxes(snapshot, sourceMode, sourceLayoutWidth, groupSpacing)
+	previousBoxes, err := displayedModeBoxes(snapshot, sourceMode, sourceLayoutWidth, sourceGroupSpacing)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("derive previous %s canvas display: %w", sourceMode, err)
 	}

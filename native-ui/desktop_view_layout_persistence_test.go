@@ -207,6 +207,23 @@ func TestWorkspaceLoadsPersistedLayoutWidthOnlyForView(t *testing.T) {
 	if err != nil || configured != "invalid" || width != 0 {
 		t.Fatalf("View width without a committed projection = configured %q width %g err=%v", configured, width, err)
 	}
+	settings[arrangeLayoutWidthSetting] = "360"
+	configured, width, err = loadWorkspaceCanvasLayoutWidth("repo", string(workspaceToolbarView), getSetting)
+	if err != nil || configured != "360" || width != 0 {
+		t.Fatalf("pending View width became active without a committed projection: configured=%q width=%g err=%v", configured, width, err)
+	}
+}
+
+func TestWorkspaceLoadsCommittedProjectionGroupSpacingWithoutSettingsFallback(t *testing.T) {
+	if got := persistedCanvasProjectionGroupSpacing(""); got != arrangeDefaultGroupSpacing {
+		t.Fatalf("missing committed projection spacing = %g, want default %g", got, arrangeDefaultGroupSpacing)
+	}
+	if got := persistedCanvasProjectionGroupSpacing("invalid"); got != arrangeDefaultGroupSpacing {
+		t.Fatalf("invalid committed projection spacing = %g, want default %g", got, arrangeDefaultGroupSpacing)
+	}
+	if got := persistedCanvasProjectionGroupSpacing("60"); got != 60 {
+		t.Fatalf("committed projection spacing = %g, want 60", got)
+	}
 }
 
 func TestNativeViewLayoutWidthSurvivesInvalidConfiguredWidthReopen(t *testing.T) {

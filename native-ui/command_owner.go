@@ -24,38 +24,39 @@ const (
 // never changes its payload. A queued camera may be replaced only by a newer
 // adjacent camera for the same session.
 type repositoryCommand struct {
-	id              uint64
-	generation      uint64
-	ctx             context.Context
-	load            desktopLoad
-	navigation      navigationTransition
-	rescan          paletteRescanOperation
-	rescanLoad      func(context.Context) (*WorkspaceData, error)
-	rescanRequestID uint64
-	rescanActionID  string
-	kind            repositoryCommandKind
-	session         string
-	dependsOn       uint64
-	camera          service.Viewport
-	cameraIntent    uint64
-	fitMode         string
-	fitWidth        float64
-	fitHeight       float64
-	fitLayoutWidth  float64
-	fitGroupSpacing float64
-	mode            string
-	modeSource      string
-	modeSourceWidth float64
-	modeRetry       bool
-	modeReloadOnly  bool
-	modeLayoutWidth float64
-	modeViewport    service.Viewport
-	modeIntent      uint64
-	modeWidth       float64
-	modeHeight      float64
-	imageID         int64
-	targetPath      string
-	layoutWidth     float64
+	id                uint64
+	generation        uint64
+	ctx               context.Context
+	load              desktopLoad
+	navigation        navigationTransition
+	rescan            paletteRescanOperation
+	rescanLoad        func(context.Context) (*WorkspaceData, error)
+	rescanRequestID   uint64
+	rescanActionID    string
+	kind              repositoryCommandKind
+	session           string
+	dependsOn         uint64
+	camera            service.Viewport
+	cameraIntent      uint64
+	fitMode           string
+	fitWidth          float64
+	fitHeight         float64
+	fitLayoutWidth    float64
+	fitGroupSpacing   float64
+	mode              string
+	modeSource        string
+	modeSourceWidth   float64
+	modeSourceSpacing float64
+	modeRetry         bool
+	modeReloadOnly    bool
+	modeLayoutWidth   float64
+	modeViewport      service.Viewport
+	modeIntent        uint64
+	modeWidth         float64
+	modeHeight        float64
+	imageID           int64
+	targetPath        string
+	layoutWidth       float64
 }
 
 type commandStatus uint8

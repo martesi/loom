@@ -52,8 +52,13 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		if payload.ReloadOnly && previousRetry.appliesTo(path, generation) &&
 			payload.Mode == previousRetry.Target && validModeLayoutWidth(previousRetry.LayoutWidth) {
 			d.workspace.CanvasLayoutWidth = previousRetry.LayoutWidth
+			d.workspace.SampledCanvasLayoutWidth = 0
+			if finiteCanvasValue(previousRetry.GroupSpacing) && previousRetry.GroupSpacing > 0 {
+				d.workspace.GroupSpacing = previousRetry.GroupSpacing
+			}
 		} else if !payload.ReloadOnly && payload.Mode == target && validModeLayoutWidth(payload.LayoutWidth) {
 			d.workspace.CanvasLayoutWidth = payload.LayoutWidth
+			d.workspace.SampledCanvasLayoutWidth = 0
 		}
 		if !payload.ReloadOnly && payload.GeometryCommitted && payload.Mode == target &&
 			finiteCanvasValue(payload.GroupSpacing) && payload.GroupSpacing > 0 {
@@ -127,6 +132,7 @@ func (d *Desktop) updateModeGeometryRetry(
 		} else {
 			d.modeRetry = modeGeometryRetryState{
 				Path: path, Generation: generation, Target: target, LayoutWidth: payload.LayoutWidth,
+				GroupSpacing: payload.GroupSpacing,
 			}
 		}
 		return

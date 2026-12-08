@@ -15,6 +15,9 @@ func TestNativeModeRetrySurvivesSourceModeReconciliation(t *testing.T) {
 	fixture := seedNativeModeFixture(t, "Native Mode Retry Reconciliation")
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
 	settings := &service.SettingsService{}
+	if err := settings.Set(fixture.path, arrangeGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
 	desktop.modeSettingsSet = func(path, key, value string) error {
 		if key == canvasModeSetting && value == string(workspaceToolbarEdit) {
 			return errors.New("injected mode setting failure")
@@ -38,6 +41,9 @@ func TestNativeModeRetrySurvivesSourceModeReconciliation(t *testing.T) {
 	if !desktop.modeRetry.matches(fixture.path, desktop.generation, string(workspaceToolbarEdit)) {
 		t.Fatalf("confirmed partial commit did not arm retry: %#v", desktop.modeRetry)
 	}
+	if desktop.modeRetry.GroupSpacing != 240 || desktop.workspace.GroupSpacing != arrangeDefaultGroupSpacing {
+		t.Fatalf("partial retry did not preserve target/source spacing: retry=%#v active=%g", desktop.modeRetry, desktop.workspace.GroupSpacing)
+	}
 
 	desktop.modeReload = nil
 	reload := clickNativeCanvasReload(t, desktop, dispatcher, tester)
@@ -47,10 +53,14 @@ func TestNativeModeRetrySurvivesSourceModeReconciliation(t *testing.T) {
 	if !desktop.modeRetry.matches(fixture.path, desktop.generation, string(workspaceToolbarEdit)) {
 		t.Fatalf("successful source-mode reconciliation erased confirmed retry: %#v", desktop.modeRetry)
 	}
+	if desktop.workspace.GroupSpacing != arrangeDefaultGroupSpacing {
+		t.Fatalf("source reconciliation applied pending target spacing: active=%g", desktop.workspace.GroupSpacing)
+	}
 
 	desktop.modeSettingsSet = nil
 	retry := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
-	if result, ok := desktop.owner.Outcome(retry); !ok || result.Status != commandSucceeded || desktop.workspace.Mode != string(workspaceToolbarEdit) {
+	if result, ok := desktop.owner.Outcome(retry); !ok || result.Status != commandSucceeded || result.Mode == nil ||
+		result.Mode.GroupSpacing != 240 || desktop.workspace.Mode != string(workspaceToolbarEdit) || desktop.workspace.GroupSpacing != 240 {
 		t.Fatalf("mode retry after source reconciliation = %#v found=%t mode=%q", result, ok, desktop.workspace.Mode)
 	}
 	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
@@ -58,6 +68,187 @@ func TestNativeModeRetrySurvivesSourceModeReconciliation(t *testing.T) {
 	}
 	if desktop.modeRetry != (modeGeometryRetryState{}) {
 		t.Fatalf("successful mode retry left stale retry state: %#v", desktop.modeRetry)
+	}
+}
+
+func TestNativeModeTransitionUsesCommittedSourceSpacingForUndo(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native Source Spacing History", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{
+		layoutWidth: "1800", groupSpacing: "120",
+	})
+	settings := &service.SettingsService{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
+	if outcome, ok := desktop.owner.Outcome(arrangeID); !ok || outcome.Status != commandSucceeded {
+		t.Fatalf("initial View Arrange = %#v found=%t", outcome, ok)
+	}
+	sourceWidth, sourceSpacing := desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing
+	if sourceWidth != 1800 || sourceSpacing != 120 {
+		t.Fatalf("initial committed projection = width %g spacing %g, want 1800/120", sourceWidth, sourceSpacing)
+	}
+	if err := settings.Set(fixture.path, arrangeGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := nativeGeometrySnapshot(t, fixture.path)
+	sourceBoxes, err := displayedModeBoxes(snapshot, string(workspaceToolbarView), sourceWidth, sourceSpacing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var targetBoxes []chronolayout.Box
+	var targetWidth float64
+	desktop.modeLayoutCalculate = func(snapshot *service.LayoutSnapshot, mode string, width, spacing float64) ([]chronolayout.Box, error) {
+		targetWidth = width
+		boxes, err := layoutCanvasMode(snapshot, mode, width, spacing)
+		if err == nil {
+			targetBoxes = append([]chronolayout.Box(nil), boxes...)
+		}
+		return boxes, err
+	}
+	var committedBefore, committedAfter []service.GeometryUpdate
+	commit := (&service.ImageService{}).SetGeometryFromDisplayAtRevision
+	desktop.modeCommit = func(path, revision string, expected, before, after []service.GeometryUpdate) error {
+		committedBefore = append([]service.GeometryUpdate(nil), before...)
+		committedAfter = append([]service.GeometryUpdate(nil), after...)
+		return commit(path, revision, expected, before, after)
+	}
+	editID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
+	outcome, found := desktop.owner.Outcome(editID)
+	if !found || outcome.Status != commandSucceeded || outcome.Mode == nil || outcome.Mode.GroupSpacing != 240 {
+		t.Fatalf("View-to-Edit transition = %#v found=%t, want target spacing 240", outcome, found)
+	}
+	if len(targetBoxes) == 0 || len(committedBefore) != len(targetBoxes) || len(committedAfter) != len(targetBoxes) {
+		t.Fatalf("transition geometry counts target/before/after = %d/%d/%d", len(targetBoxes), len(committedBefore), len(committedAfter))
+	}
+	targetAtOldSpacing, err := layoutCanvasMode(snapshot, string(workspaceToolbarEdit), targetWidth, sourceSpacing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(targetBoxes, targetAtOldSpacing) {
+		t.Fatal("fixture did not distinguish target geometry with spacing 120 from spacing 240")
+	}
+	for _, box := range sourceBoxes {
+		id := modeBoxImageID(t, box)
+		if got := geometryForID(t, committedBefore, id); !geometryMatchesBox(got, box) {
+			t.Errorf("undo before geometry for %q = %#v, want committed 120-spacing box %#v", box.ID, got, box)
+		}
+	}
+	for _, box := range targetBoxes {
+		id := modeBoxImageID(t, box)
+		if got := geometryForID(t, committedAfter, id); !geometryMatchesBox(got, box) {
+			t.Errorf("committed after geometry for %q = %#v, want target 240-spacing box %#v", box.ID, got, box)
+		}
+	}
+	undo := &service.UndoService{}
+	result, err := undo.Undo(fixture.path)
+	if err != nil || result == nil || !result.Applied {
+		t.Fatalf("undo spacing transition = %#v, %v", result, err)
+	}
+	restored := nativeGeometrySnapshot(t, fixture.path)
+	for _, box := range sourceBoxes {
+		id := modeBoxImageID(t, box)
+		if got := nativeImageByID(t, restored, id).Geometry; !geometryMatchesBox(got, box) {
+			t.Errorf("undo restored 240-spacing geometry for %q: got %#v, want 120-spacing box %#v", box.ID, got, box)
+		}
+	}
+}
+
+func TestNativeModeRetryReconciliationRestoresCommittedTargetSpacing(t *testing.T) {
+	fixture := seedNativeModeFixture(t, "Native Target Spacing Reconciliation")
+	settings := &service.SettingsService{}
+	if err := settings.Set(fixture.path, arrangeGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	desktop.modeSettingsSet = func(path, key, value string) error {
+		if key == canvasModeSetting && value == string(workspaceToolbarEdit) {
+			return errors.New("injected canvas mode write failure")
+		}
+		return settings.Set(path, key, value)
+	}
+	desktop.modeReload = func(string) (*service.CanvasData, string, service.Viewport, bool, error) {
+		return nil, "", service.Viewport{}, false, errors.New("injected authoritative reload failure")
+	}
+	editID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
+	if outcome, ok := desktop.owner.Outcome(editID); !ok || outcome.Status != commandFailed || !desktop.modeReconciliationRequired {
+		t.Fatalf("partial Edit transition = %#v found=%t reconciliation=%t", outcome, ok, desktop.modeReconciliationRequired)
+	}
+	if desktop.modeRetry.GroupSpacing != 240 || desktop.workspace.GroupSpacing != arrangeDefaultGroupSpacing {
+		t.Fatalf("partial transition retry/source spacing = %g/%g, want 240/120", desktop.modeRetry.GroupSpacing, desktop.workspace.GroupSpacing)
+	}
+	retryWidth := desktop.modeRetry.LayoutWidth
+	desktop.modeReload = func(path string) (*service.CanvasData, string, service.Viewport, bool, error) {
+		canvas, err := (&service.ImageService{}).LoadCanvas(path)
+		return canvas, string(workspaceToolbarEdit), service.Viewport{Zoom: 1}, false, err
+	}
+	reload := clickNativeCanvasReload(t, desktop, dispatcher, tester)
+	if reload.Status != commandSucceeded || desktop.workspace.Mode != string(workspaceToolbarEdit) ||
+		desktop.workspace.GroupSpacing != 240 || desktop.workspace.CanvasLayoutWidth != retryWidth {
+		t.Fatalf("target reconciliation lost committed projection: outcome=%#v mode=%q width=%g retry=%#v spacing=%g",
+			reload, desktop.workspace.Mode, desktop.workspace.CanvasLayoutWidth, desktop.modeRetry, desktop.workspace.GroupSpacing)
+	}
+	if desktop.modeRetry != (modeGeometryRetryState{}) {
+		t.Fatalf("confirmed target reconciliation retained retry state: %#v", desktop.modeRetry)
+	}
+}
+
+func TestNativeFailedModeWriteKeepsCommittedProjectionOnReopen(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native Failed Mode Projection", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{
+		layoutWidth: "1800", groupSpacing: "120",
+	})
+	settings := &service.SettingsService{}
+	if err := settings.Set(fixture.path, canvasModeSetting, string(workspaceToolbarEdit)); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
+	if outcome, ok := desktop.owner.Outcome(arrangeID); !ok || outcome.Status != commandSucceeded {
+		t.Fatalf("initial Edit Arrange = %#v found=%t", outcome, ok)
+	}
+	if desktop.workspace.CanvasLayoutWidth != 1800 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("initial committed projection = %g/%g, want 1800/120", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+	if err := settings.Set(fixture.path, arrangeLayoutWidthSetting, "1400"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(fixture.path, arrangeGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
+	wantErr := errors.New("injected canvas mode save failure")
+	desktop.modeSettingsSet = func(path, key, value string) error {
+		if key == canvasModeSetting && value == string(workspaceToolbarView) {
+			return wantErr
+		}
+		return settings.Set(path, key, value)
+	}
+	viewID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarView))
+	outcome, found := desktop.owner.Outcome(viewID)
+	if !found || outcome.Status != commandFailed || !errors.Is(outcome.Err, wantErr) {
+		t.Fatalf("failed View transition = %#v found=%t, want injected settings error", outcome, found)
+	}
+	if desktop.workspace.Mode != string(workspaceToolbarEdit) || desktop.workspace.CanvasLayoutWidth != 1800 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("failed transition changed live source projection: mode=%q width=%g spacing=%g",
+			desktop.workspace.Mode, desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	}
+	for key, want := range map[string]string{
+		canvasModeSetting:            string(workspaceToolbarEdit),
+		canvasViewLayoutWidthSetting: "1800", canvasProjectionGroupSpacingSetting: "120",
+	} {
+		if got, err := settings.Get(fixture.path, key); err != nil || got != want {
+			t.Fatalf("failed mode write persisted %s = %q, %v; want %q", key, got, err, want)
+		}
+	}
+	closeDesktopAndWait(t, desktop)
+
+	reopened, _, _ := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	if reopened.workspace.Mode != string(workspaceToolbarEdit) || reopened.workspace.CanvasLayoutWidth != 0 ||
+		reopened.workspace.GroupSpacing != 120 || reopened.workspace.LayoutWidthSetting != "1400" ||
+		reopened.workspace.ConfiguredGroupSpacing != 240 {
+		t.Fatalf("reopened source projection = mode %q configured %q/%g active %g/%g",
+			reopened.workspace.Mode, reopened.workspace.LayoutWidthSetting, reopened.workspace.ConfiguredGroupSpacing,
+			reopened.workspace.CanvasLayoutWidth, reopened.workspace.GroupSpacing)
+	}
+	configured, viewWidth, err := loadWorkspaceCanvasLayoutWidth(fixture.path, string(workspaceToolbarView), settings.Get)
+	if err != nil || configured != "1400" || viewWidth != 1800 {
+		t.Fatalf("reopened View projection width = configured %q active %g err=%v; want 1400/1800", configured, viewWidth, err)
 	}
 }
 
@@ -84,7 +275,7 @@ func TestNativeViewTransitionRendersCommittedSampledWidth(t *testing.T) {
 		t.Fatalf("fixture unexpectedly has a configured layout width: %q", desktop.workspace.LayoutWidthSetting)
 	}
 	initialHost := committedCanvasBounds(t, tester)
-	initialWidth := desktop.workspace.CanvasLayoutWidth
+	initialWidth := workspaceCanvasLayoutWidth(desktop.workspace, float64(initialHost.W)/desktop.workspace.Viewport.Zoom)
 	if initialWidth <= 0 {
 		t.Fatalf("initial render did not sample a fallback width: %g", initialWidth)
 	}
@@ -100,8 +291,8 @@ func TestNativeViewTransitionRendersCommittedSampledWidth(t *testing.T) {
 	if closeModeWidth(initialWidth, fallbackWidth) {
 		t.Fatalf("test resize did not change sampled layout width: old=%g new=%g", initialWidth, fallbackWidth)
 	}
-	if !closeModeWidth(desktop.workspace.CanvasLayoutWidth, initialWidth) {
-		t.Fatalf("renderer cache unexpectedly refreshed before transition: cached=%g initial=%g", desktop.workspace.CanvasLayoutWidth, initialWidth)
+	if desktop.workspace.CanvasLayoutWidth != 0 || !closeModeWidth(desktop.workspace.SampledCanvasLayoutWidth, initialWidth) {
+		t.Fatalf("auto width was treated as committed before transition: active=%g sampled=%g initial=%g", desktop.workspace.CanvasLayoutWidth, desktop.workspace.SampledCanvasLayoutWidth, initialWidth)
 	}
 
 	snapshot := nativeGeometrySnapshot(t, fixture.path)

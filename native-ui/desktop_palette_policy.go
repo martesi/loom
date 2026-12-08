@@ -186,6 +186,9 @@ func (d *Desktop) currentCanvasItemCount() int {
 	}
 	width := d.workspace.CanvasLayoutWidth
 	if width <= 0 {
+		width = d.workspace.SampledCanvasLayoutWidth
+	}
+	if width <= 0 {
 		width = 1200
 	}
 	return len(displayedCanvasBoxesForMode(

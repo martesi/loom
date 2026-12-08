@@ -37,6 +37,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted && validModeLayoutWidth(result.LayoutWidth) {
 		d.workspace.CanvasLayoutWidth = result.LayoutWidth
+		d.workspace.SampledCanvasLayoutWidth = 0
 	}
 	if result := slot.Outcome.Arrange; result != nil && result.Canvas != nil {
 		d.workspace.Canvas = result.Canvas

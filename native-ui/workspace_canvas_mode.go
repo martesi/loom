@@ -147,11 +147,14 @@ func workspaceCanvasLayoutWidth(data *WorkspaceData, fallback float64) float64 {
 	if finiteCanvasValue(data.CanvasLayoutWidth) && data.CanvasLayoutWidth > 0 {
 		return data.CanvasLayoutWidth
 	}
+	if finiteCanvasValue(data.SampledCanvasLayoutWidth) && data.SampledCanvasLayoutWidth > 0 {
+		return data.SampledCanvasLayoutWidth
+	}
 	width, err := resolveArrangeLayoutWidth("", fallback)
 	if err != nil {
 		return 0
 	}
-	data.CanvasLayoutWidth = width
+	data.SampledCanvasLayoutWidth = width
 	return width
 }
 
