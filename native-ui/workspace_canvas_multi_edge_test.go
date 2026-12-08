@@ -42,13 +42,6 @@ func TestCanvasShiftClickSelectsMultipleRelationshipsInInspectorOrder(t *testing
 			t.Fatalf("%s is unsafe with more than one selected edge", label)
 		}
 	}
-	tester.Key(0, ui.KeyDelete)
-	tester.Key(0, ui.KeyBackspace)
-	if d.arrangeCommandID != 0 || d.trashConfirmation != nil {
-		t.Fatal("multi-selection silently dispatched a single-edge mutation")
-	}
-	assertSelection(second, first)
-
 	clickCanvasEdgeWithModifiers(t, d, tester, second, ui.Shift)
 	assertSelection(first)
 	if button, ok := tester.AccessByRole(ui.RoleButton, "Reverse relationship"); !ok || button.Disabled {

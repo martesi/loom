@@ -224,7 +224,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		_, ready := d.selectedCanvasRelationshipOnUI(d.canvasWorkspaceScopeOnUI())
 		return ready, "Select one Canvas relationship."
 	case "remove-selected-relationships":
-		return false, "Relationship editing is not available in the native preview."
+		return d.canUnlinkSelectedCanvasEdgesOnUI(d.canvasWorkspaceScopeOnUI()), "Select Canvas relationships in Edit mode."
 	case "show-in-folders":
 		_, path := d.assetFolderRevealTargetOnUI()
 		return path != "" && d.inspector == nil && d.assetFolderReveal == nil, "Select one available file outside Inspector."

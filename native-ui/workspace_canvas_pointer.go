@@ -105,10 +105,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				return true
 			}
 		case ui.KeyDelete, ui.KeyBackspace:
-			if edit := d.canvasEdgeEditActionOnUI(); edit != nil {
-				edit(unlinkCanvasRelationship)
-				return true
-			}
+			return d.unlinkSelectedCanvasEdgesOnUI()
 		}
 		return false
 	case ui.InputPointerDown:
