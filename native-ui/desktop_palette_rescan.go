@@ -12,6 +12,7 @@ import (
 type paletteRescanOperation func(context.Context, string) (int, error)
 
 type desktopRescanPayload struct {
+	archive   *archiveRequest
 	requestID uint64
 	actionID  string
 	workspace *WorkspaceData
@@ -22,7 +23,7 @@ var errRepositoryRescanQueueUnavailable = errors.New("repository rescan queue is
 
 func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.owner == nil ||
-		d.paletteRescanPending || d.paletteRescanCommandID != 0 {
+		d.paletteRescanPending || d.paletteRescanCommandID != 0 || d.archiveCommandID != 0 {
 		return
 	}
 	path, generation := d.workspace.Repository.Path, d.generation

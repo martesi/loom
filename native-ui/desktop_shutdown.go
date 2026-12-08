@@ -28,6 +28,7 @@ func (d *Desktop) closeOnUI() {
 	activeID := d.activeID
 	d.activeID = 0
 	arrangeID := d.arrangeCommandID
+	archiveID := d.archiveCommandID
 	modeID := d.modeCommandID
 	owner := d.owner
 	preview := d.preview
@@ -70,7 +71,7 @@ func (d *Desktop) closeOnUI() {
 		}
 		var shutdownDone <-chan struct{}
 		if owner != nil {
-			shutdownDone = owner.Shutdown("native-window", activeID, arrangeID, modeID)
+			shutdownDone = owner.Shutdown("native-window", activeID, arrangeID, modeID, archiveID)
 		}
 		if previewEffect != nil {
 			previewEffect()

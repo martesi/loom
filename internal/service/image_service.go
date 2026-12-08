@@ -296,11 +296,18 @@ func (s *ImageService) SetArchived(repoPath string, imageID int64, archived bool
 	defer unlock()
 	defer repo.Close()
 
+	image, err := repo.GetImageByID(imageID)
+	if err != nil {
+		return err
+	}
+	if image.Archived == archived || image.Trashed || image.ImportUndone {
+		return nil
+	}
 	if err := repo.SetArchived(imageID, archived); err != nil {
 		return err
 	}
 	fwd := archivedStepPayload{ImageID: imageID, Archived: archived}
-	inv := archivedStepPayload{ImageID: imageID, Archived: !archived}
+	inv := archivedStepPayload{ImageID: imageID, Archived: image.Archived}
 	return recordOp(repo, stepSetArchived, step(stepSetArchived, fwd), step(stepSetArchived, inv))
 }
 
