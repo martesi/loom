@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 type fixtureFileClipboard struct {
@@ -337,7 +339,7 @@ func awaitFixtureClipboardWrite(t *testing.T, dispatcher *queuedDispatcher, test
 }
 
 func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
-	for _, owner := range []string{"Inspector", "Trash confirmation", "Trash command"} {
+	for _, owner := range []string{"Inspector", "Trash confirmation", "Trash command", "Rescan"} {
 		t.Run(owner, func(t *testing.T) {
 			desktop, _, tester, fixture := openCanvasPointerFixture(t)
 			source := filepath.Join(t.TempDir(), "Do not import.png")
@@ -364,6 +366,13 @@ func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
 					case "Trash confirmation":
 						desktop.requestTrashActionOnUI(trashAssetsAction)
 						entered = desktop.trashConfirmation != nil
+					case "Rescan":
+						desktop.paletteRescan = func(ctx context.Context, _ string) (int, error) {
+							<-ctx.Done()
+							return 0, ctx.Err()
+						}
+						desktop.startPaletteRescanOnUI("rescan-repository")
+						entered = desktop.paletteRescanPending && desktop.paletteRescanCommandID != 0
 					case "Trash command":
 						desktop.requestTrashActionOnUI(trashAssetsAction)
 						if confirm := desktop.trashConfirmation; confirm != nil {
@@ -382,9 +391,93 @@ func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
 			if !entered || desktop.loading || desktop.generation != generation {
 				t.Fatalf("paste did not yield to %s: owner=%t loading=%t", owner, entered, desktop.loading)
 			}
+			if owner == "Rescan" && (!desktop.paletteRescanPending || desktop.paletteRescanCommandID == 0) {
+				t.Fatal("paste canceled a rescan already admitted by the owner")
+			}
 			if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(source))); !os.IsNotExist(err) {
 				t.Fatalf("paste wrote a file while %s owned the workspace: %v", owner, err)
 			}
 		})
+	}
+}
+
+func TestNativeClipboardImportDoesNotRunRepositoryMaintenance(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	path := fixture.path
+	images := &service.ImageService{}
+	original, err := os.ReadFile(filepath.Join(path, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "Selected media.png")
+	unselected := filepath.Join(path, "Unselected media.png")
+	for _, file := range []string{source, unselected} {
+		if err := os.WriteFile(file, original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Age Trash only after the initial workspace has opened.
+	trashedID := fixture.ids["b.png"]
+	if err := images.TrashImage(path, trashedID); err != nil {
+		t.Fatal(err)
+	}
+	trashed, err := images.GetImage(path, trashedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if _, err := repo.DB.Exec("UPDATE images SET trashed_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", trashedID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.Exec("UPDATE images SET width = 0, height = 0 WHERE id = ?", fixture.ids["c.png"]); err != nil {
+		t.Fatal(err)
+	}
+	view := service.Viewport{X: 39, Y: 24, Zoom: 1.3}
+	if err := images.SetViewport(path, view); err != nil {
+		t.Fatal(err)
+	}
+	clipboard := &fixtureFileClipboard{}
+	if err := clipboard.WriteFiles(source); err != nil {
+		t.Fatal(err)
+	}
+	desktop.runOnUI(func() { desktop.fileClipboard = clipboard })
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+
+	imported, err := images.GetImage(path, desktop.selectedID)
+	if err != nil || imported.FilePath != filepath.Join(path, filepath.Base(source)) || !imported.Placed {
+		t.Fatalf("clipboard import was not selected and placed: %+v (%v)", imported, err)
+	}
+	if desktop.workspace.Viewport != view || !desktop.workspace.ViewportSaved {
+		t.Fatalf("import lost the saved camera: %+v", desktop.workspace.Viewport)
+	}
+	layout := desktop.workspace.Canvas.Layout
+	persisted, err := images.GetLayoutSnapshot(path)
+	if err != nil || layout.Revision != persisted.Revision || !slices.EqualFunc(layout.Images, persisted.Images, func(a, b service.LayoutImage) bool {
+		return a.ID == b.ID
+	}) {
+		t.Fatalf("import did not install the authoritative layout: %+v (%v)", layout, err)
+	}
+
+	if _, err := os.Stat(trashed.FilePath); err != nil {
+		t.Fatalf("import removed the expired Trash file: %v", err)
+	}
+	stillTrashed, err := images.GetImage(path, trashedID)
+	if err != nil || !stillTrashed.Trashed || !slices.ContainsFunc(desktop.workspace.TrashedAssets, func(row service.LibraryRow) bool { return row.ID == trashedID }) {
+		t.Fatalf("import removed the expired Trash row: %+v (%v)", stillTrashed, err)
+	}
+	var count int
+	if err := repo.DB.QueryRow("SELECT count(*) FROM images WHERE file_path = ?", unselected).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("import registered an unselected file: count=%d (%v)", count, err)
+	}
+	unprobed, err := images.GetImage(path, fixture.ids["c.png"])
+	if err != nil || unprobed.Width != 0 || unprobed.Height != 0 {
+		t.Fatalf("import repaired unrelated image dimensions: %+v (%v)", unprobed, err)
 	}
 }

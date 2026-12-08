@@ -87,7 +87,8 @@ func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 	scope := clipboardScope{path: d.workspace.Repository.Path, generation: d.generation, page: d.page, mode: d.currentCanvasMode()}
 	// Paste advances the repository generation. Let an in-flight folder
 	// listing finish first so it cannot be stranded in its loading state.
-	if !copySelection && d.assetFolder != nil && d.assetFolder.pending {
+	if !copySelection && (!d.assetLifecycleReadyOnUI() || d.workspace.Canvas == nil || d.paletteRescanPending ||
+		(d.assetFolder != nil && d.assetFolder.pending)) {
 		return clipboardScope{}
 	}
 	if scope.page == assetsPage {
@@ -270,15 +271,18 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				d.clipboardFailureOnUI("paste", transfer.ErrFormat)
 				return
 			}
+			canvas := *d.workspace.Canvas
+			canvas.Images = slices.Clone(canvas.Images)
+			selected := slices.Clone(paths)
 			d.startNavigationOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 				if err := ctx.Err(); err != nil {
 					return nil, nil, err
 				}
-				ids, err := service.ImportClipboardFiles(scope.path, paths, position.place, position.x, position.y)
+				ids, err := service.ImportClipboardFiles(scope.path, selected, position.place, position.x, position.y)
 				if err != nil {
 					return nil, nil, err
 				}
-				workspace, err := LoadWorkspaceContext(ctx, repository)
+				workspace, err := loadWorkspaceAfterMediaImport(ctx, repository, canvas, ids)
 				if err != nil {
 					return nil, nil, fmt.Errorf("files were imported, but the workspace could not refresh: %w", err)
 				}

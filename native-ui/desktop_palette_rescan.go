@@ -14,7 +14,7 @@ type paletteRescanOperation func(context.Context, string) (int, error)
 type desktopRescanPayload struct {
 	lifecycle        *assetLifecycleRequest
 	lifecycleCatalog *assetLifecycleCatalog
-	trashCanvas      *trashCanvasChange
+	trashCanvas      *canvasAssetChange
 	requestID        uint64
 	actionID         string
 	workspace        *WorkspaceData
