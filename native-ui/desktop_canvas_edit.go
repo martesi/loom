@@ -17,6 +17,7 @@ type canvasEditRequest struct {
 	relationship            canvasRelationshipEdit
 	edgeID                  int64
 	linkSource, linkTarget  int64
+	alignment               string
 	repository              repoapp.Repository
 	workspace               *WorkspaceData
 }
@@ -27,6 +28,12 @@ func (r canvasEditRequest) operation() string {
 	}
 	if r.relationship != 0 {
 		return r.relationship.label()
+	}
+	switch r.alignment {
+	case alignCanvasHorizontal:
+		return "Align horizontally"
+	case alignCanvasVertical:
+		return "Align vertically"
 	}
 	if r.resize {
 		return "Resize image"
@@ -114,6 +121,8 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	var reloadErr error
 	if reloadRelationship {
 		payload.RelationshipState, reloadErr = readCanvasRelationshipState(path)
+	} else if request.alignment != "" {
+		payload.AlignedLayout, reloadErr = (&service.ImageService{}).GetLayoutSnapshot(path)
 	} else if replayApplied {
 		// History can restore assets and projection settings as well as boxes.
 		// The UI retains the live camera instead of applying the loaded one.

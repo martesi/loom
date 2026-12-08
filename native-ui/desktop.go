@@ -269,6 +269,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		return
 	}
 	d.installCanvasHistoryShortcuts(c)
+	var alignCanvas func(string)
+	if d.canvasAlignmentReadyOnUI() {
+		alignCanvas = func(action string) { d.alignCanvasOnUI(c, action) }
+	}
 	d.ensurePreviewBitmap()
 	var importMedia func()
 	if !d.mediaPickerPending && d.mediaPickerReadyOnUI() {
@@ -376,6 +380,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ArrangeEnabled:         arrangeEnabled,
 			ArrangeStatus:          d.arrangeStatus,
 			CanvasHistory:          d.canvasHistoryActionOnUI(),
+			AlignCanvas:            alignCanvas,
 			SelectedCanvasEdge:     d.selectedCanvasEdge,
 			NavigateCanvasEdge:     d.canvasEdgeNavigationActionOnUI(),
 			EditCanvasEdge:         d.canvasEdgeEditActionOnUI(),

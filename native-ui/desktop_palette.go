@@ -263,6 +263,10 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 			d.changeCameraOnUI(viewport)
 			d.trackPaletteCameraCommandOnUI(previous, id)
 		}
+	case alignCanvasHorizontal, alignCanvasVertical:
+		previous := d.arrangeCommandID
+		d.alignCanvasOnUI(c, id)
+		d.trackPaletteArrangeCommandOnUI(previous, id)
 	case "auto-arrange-active":
 		previous := d.arrangeCommandID
 		d.arrangeCanvasOnUI(c)

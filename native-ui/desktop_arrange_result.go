@@ -16,6 +16,7 @@ type desktopArrangePayload struct {
 	Generation             uint64
 	Canvas                 *service.CanvasData
 	RelationshipState      *canvasRelationshipState
+	AlignedLayout          *service.LayoutSnapshot
 	GeometryCommitted      bool
 	ReconciliationRequired bool
 	LayoutWidth            float64
@@ -50,6 +51,18 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			slot.Outcome.Status = commandFailed
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
 			reconcileRelationship = true
+		}
+	}
+	if result := slot.Outcome.Arrange; result != nil && result.AlignedLayout != nil {
+		next := *d.workspace.Canvas
+		if err := joinCanvasLayout(&next, result.AlignedLayout); err != nil {
+			result.ReconciliationRequired = true
+			slot.Outcome.Status = commandFailed
+			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
+		} else {
+			d.workspace.Canvas = &next
+			d.workspace.relations = buildRelationshipIndex(&next, d.workspace.Assets)
+			d.bumpPaletteContextOnUI()
 		}
 	}
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)

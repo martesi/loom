@@ -65,3 +65,18 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		})
 	})
 }
+
+func assetListItemLabel(id int64, fileName string) string {
+	return fmt.Sprintf("Asset list item %d: %s", id, fileName)
+}
+
+func joinTags(tags []string) string {
+	if len(tags) == 0 {
+		return "None"
+	}
+	result := tags[0]
+	for _, tag := range tags[1:] {
+		result += ", " + tag
+	}
+	return result
+}
