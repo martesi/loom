@@ -17,7 +17,7 @@ func TestImportCopyStillWorksWithoutHardlinks(t *testing.T) {
 	target := filepath.Join(repoPath, "fallback.png")
 	media := []ClipboardMedia{{Name: "fallback.png", Data: base64.StdEncoding.EncodeToString([]byte("copy fallback"))}}
 	neverLink := func(_, _ string) error { return errors.ErrUnsupported }
-	ids, err := importPreparedBatch(repoPath, media, nil, importCopy, false, 0, 0, os.Symlink, neverLink)
+	ids, err := importPreparedBatch(repoPath, media, nil, importCopy, false, 0, 0, false, os.Symlink, neverLink)
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("copy without hard links: ids=%v err=%v", ids, err)
 	}
@@ -178,7 +178,7 @@ func TestOwnedHardlinkCanUndoAndPurgeAfterSourceEdit(t *testing.T) {
 	noSymlink := func(_, _ string) error { return errors.ErrUnsupported }
 	importHardLink := func() []int64 {
 		t.Helper()
-		ids, err := importPreparedBatch(repoPath, media, []nativeImportSource{{source, identity}}, importLink, false, 0, 0, noSymlink, os.Link)
+		ids, err := importPreparedBatch(repoPath, media, []nativeImportSource{{source, identity}}, importLink, false, 0, 0, false, noSymlink, os.Link)
 		if err != nil || len(ids) != 1 {
 			t.Fatalf("hard-link fallback: ids=%v err=%v", ids, err)
 		}
@@ -349,7 +349,7 @@ func submitHardlinkForLifecycleTest(t *testing.T, repoPath, source string) ([]in
 	}
 	media := []ClipboardMedia{{Name: filepath.Base(source), Data: base64.StdEncoding.EncodeToString(data)}}
 	noSymlink := func(_, _ string) error { return errors.ErrUnsupported }
-	return importPreparedBatch(repoPath, media, []nativeImportSource{{source, identity}}, importLink, false, 0, 0, noSymlink, os.Link)
+	return importPreparedBatch(repoPath, media, []nativeImportSource{{source, identity}}, importLink, false, 0, 0, false, noSymlink, os.Link)
 }
 
 func TestInterruptedNativeMoveRecoversOriginalFile(t *testing.T) {

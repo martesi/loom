@@ -20,10 +20,10 @@ type nativeImportSource struct {
 // importNativePaths consumes paths selected through a native picker or file
 // clipboard, not strings provided by the renderer.
 func importNativePaths(repoPath string, paths []string, mode string, place bool, x, y float64) ([]int64, error) {
-	return importNativePathBatch(repoPath, paths, mode, place, x, y, false)
+	return importNativePathBatch(repoPath, paths, mode, place, x, y, false, false)
 }
 
-func importNativePathBatch(repoPath string, paths []string, mode string, place bool, x, y float64, localDrop bool) ([]int64, error) {
+func importNativePathBatch(repoPath string, paths []string, mode string, place bool, x, y float64, localDrop, pickerCopy bool) ([]int64, error) {
 	if len(paths) == 0 || len(paths) > maxClipboardItems {
 		return nil, fmt.Errorf("import must contain 1 to %d files", maxClipboardItems)
 	}
@@ -56,7 +56,7 @@ func importNativePathBatch(repoPath string, paths []string, mode string, place b
 		media = append(media, ClipboardMedia{Name: filepath.Base(path), Data: base64.StdEncoding.EncodeToString(data)})
 		sources = append(sources, nativeImportSource{path, identity})
 	}
-	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, os.Symlink, os.Link)
+	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, pickerCopy, os.Symlink, os.Link)
 }
 
 // ImportDroppedMedia copies explicitly dropped local media, regardless of the
@@ -68,7 +68,7 @@ func ImportDroppedMedia(repoPath string, paths []string, place bool, x, y float6
 			return nil, err
 		}
 	}
-	return importNativePathBatch(repoPath, paths, importCopy, place, x, y, true)
+	return importNativePathBatch(repoPath, paths, importCopy, place, x, y, true, false)
 }
 
 func validateDroppedMediaPath(path string) error {
@@ -101,10 +101,10 @@ func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 			return nil, errors.New("picked media must have an absolute path")
 		}
 	}
-	return importPickedMedia(repoPath, paths, false)
+	return importPickedMedia(repoPath, paths, true)
 }
 
-func importPickedMedia(repoPath string, paths []string, allowMove bool) ([]int64, error) {
+func importPickedMedia(repoPath string, paths []string, mygoPicker bool) ([]int64, error) {
 	value, err := (&SettingsService{}).Get(repoPath, importModeSetting)
 	if err != nil {
 		return nil, err
@@ -113,10 +113,10 @@ func importPickedMedia(repoPath string, paths []string, allowMove bool) ([]int64
 	if err != nil {
 		return nil, err
 	}
-	if mode == importMove && !allowMove {
+	if mode == importMove && mygoPicker {
 		return nil, errors.New("Move import is not available here. Choose Copy or Link in Settings")
 	}
-	return importNativePaths(repoPath, paths, mode, false, 0, 0)
+	return importNativePathBatch(repoPath, paths, mode, false, 0, 0, false, mygoPicker && mode == importCopy)
 }
 
 func readNativeImportSource(path string, limit int) ([]byte, string, error) {

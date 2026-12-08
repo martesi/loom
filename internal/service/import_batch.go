@@ -29,10 +29,10 @@ type importBatchPayload struct {
 }
 
 func (s *ImageService) importMediaBatch(repoPath string, media []ClipboardMedia, place bool, x, y float64) ([]int64, error) {
-	return importPreparedBatch(repoPath, media, nil, importCopy, place, x, y, os.Symlink, os.Link)
+	return importPreparedBatch(repoPath, media, nil, importCopy, place, x, y, false, os.Symlink, os.Link)
 }
 
-func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nativeImportSource, mode string, place bool, x, y float64, symlink, hardlink func(string, string) error) ([]int64, error) {
+func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nativeImportSource, mode string, place bool, x, y float64, pickerCopy bool, symlink, hardlink func(string, string) error) ([]int64, error) {
 	if err := validateClipboardMedia(media); err != nil {
 		return nil, err
 	}
@@ -129,14 +129,14 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 			return nil, errors.Join(err, recoverImportIntents(repo))
 		}
 	}
-	ids, err := commitImportBatch(repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y)
+	ids, err := commitImportBatch(repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, pickerCopy && mode == importCopy)
 	if err != nil {
 		return nil, errors.Join(err, recoverImportIntents(repo))
 	}
 	return ids, nil
 }
 
-func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, identities, checksums []string, transfers []importTransfer, place bool, x, y float64) ([]int64, error) {
+func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, identities, checksums []string, transfers []importTransfer, place bool, x, y float64, pickerCopy bool) ([]int64, error) {
 	for i := range targets {
 		if !sameOwnedImportFile(targets[i], identities[i], checksums[i]) || (transfers[i].Kind == "" && !sameOwnedImportFile(anchors[i], identities[i], checksums[i])) {
 			return nil, fmt.Errorf("published import %q changed before commit", filepath.Base(targets[i]))
@@ -154,7 +154,14 @@ func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, ident
 		if place {
 			cx, cy = x+float64(i%6)*190, y+float64(i/6)*160
 		}
-		result, err := tx.Exec(`INSERT INTO images(file_path, canvas_x, canvas_y) VALUES (?, ?, ?)`, targets[i], cx, cy)
+		var fingerprint any
+		var revision int64
+		if pickerCopy {
+			// Reuse the digest verified during publication, not a new source read.
+			fingerprint, revision = checksums[i], 1
+		}
+		result, err := tx.Exec(`INSERT INTO images(file_path, canvas_x, canvas_y, source_fingerprint, source_revision) VALUES (?, ?, ?, ?, ?)`,
+			targets[i], cx, cy, fingerprint, revision)
 		if err != nil {
 			return nil, err
 		}
@@ -164,7 +171,8 @@ func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, ident
 		}
 		ids = append(ids, id)
 		entries = append(entries, importBatchEntry{importTransfer: transfers[i], ImageID: id, ActivePath: targets[i], AnchorPath: anchors[i], Identity: identities[i], SHA256: checksums[i]})
-		if _, err := tx.Exec(`INSERT INTO import_file_ownership(image_id, anchor_path, file_identity, sha256, active_file_identity, active_sha256) VALUES (?, ?, ?, ?, ?, ?)`, id, anchors[i], identities[i], checksums[i], identities[i], checksums[i]); err != nil {
+		if _, err := tx.Exec(`INSERT INTO import_file_ownership(image_id, anchor_path, file_identity, sha256, active_file_identity, active_sha256, picker_copy)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, anchors[i], identities[i], checksums[i], identities[i], checksums[i], pickerCopy); err != nil {
 			return nil, err
 		}
 	}

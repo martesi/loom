@@ -3,6 +3,8 @@ package nativeui
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
@@ -91,6 +94,22 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 			if data, err := os.ReadFile(file); err != nil || !bytes.Equal(data, original) {
 				t.Fatalf("import did not preserve bytes for %q: %v", file, err)
 			}
+		}
+		repo, err := store.Bootstrap(fixture.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pickerCopy bool
+		var fingerprint string
+		var revision int64
+		err = repo.DB.QueryRow(`SELECT o.picker_copy, COALESCE(i.source_fingerprint, ''), i.source_revision
+			FROM images i JOIN import_file_ownership o ON i.id = o.image_id WHERE i.id = ?`, result.ID).
+			Scan(&pickerCopy, &fingerprint, &revision)
+		if closeErr := repo.Close(); err != nil || closeErr != nil || pickerCopy == linked {
+			t.Fatalf("mounted picker provenance: Copy=%t linked=%t query=%v close=%v", pickerCopy, linked, err, closeErr)
+		}
+		if !linked && (fingerprint != fmt.Sprintf("%x", sha256.Sum256(original)) || revision != 1) {
+			t.Fatalf("mounted Picker Copy lacks its initial revision/fingerprint: %d / %q", revision, fingerprint)
 		}
 		if _, err := os.Stat(filepath.Join(album, filepath.Base(path))); !os.IsNotExist(err) {
 			t.Fatalf("unexpected import into the mounted album: %v", err)
