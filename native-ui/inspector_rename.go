@@ -116,9 +116,14 @@ func (d *Desktop) updateRenamedAssetOnUI(oldPath string, renamed service.ImageIn
 	if canvas := d.workspace.Canvas; canvas != nil {
 		for i := range canvas.Images {
 			if canvas.Images[i].ID == id && canvas.Images[i].FilePath == oldPath {
-				image := &canvas.Images[i]
+				// Canvas poster demand uses the snapshot pointer to reject old
+				// cache requests, including renames with an unchanged media kind.
+				next := *canvas
+				next.Images = slices.Clone(canvas.Images)
+				image := &next.Images[i]
 				image.FileName, image.FilePath, image.ThumbURL = renamed.FileName, renamed.FilePath, renamed.ThumbURL
 				image.PreviewURL, image.FullURL = renamed.PreviewURL, renamed.FullURL
+				d.workspace.Canvas = &next
 				break
 			}
 		}
