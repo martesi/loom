@@ -83,6 +83,18 @@ func listImagesContext(
 		return nil, err
 	}
 
+	return libraryRowsForImages(ctx, repoPath, repo, images, func(path string) error {
+		info, err := os.Stat(path)
+		if afterStat != nil {
+			afterStat(ctx, path, info, err)
+		}
+		return err
+	})
+}
+
+func libraryRowsForImages(ctx context.Context, repoPath string, repo *store.Repo, images []store.Image,
+	stat func(string) error,
+) ([]LibraryRow, error) {
 	ids := make([]int64, len(images))
 	for i, img := range images {
 		if err := ctx.Err(); err != nil {
@@ -124,10 +136,7 @@ func listImagesContext(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		info, statErr := os.Stat(img.FilePath)
-		if afterStat != nil {
-			afterStat(ctx, img.FilePath, info, statErr)
-		}
+		statErr := stat(img.FilePath)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

@@ -55,7 +55,8 @@ type Desktop struct {
 	canvasPointer                canvasPointerGesture
 	assetFolder                  *assetFolderView
 	folderCreate                 *assetFolderCreate
-	folderCreateFocus            *assetFolderView
+	assetFolderFocus             *assetFolderView
+	assetFolderReveal            *assetFolderReveal
 	assetSort                    assetSortOrder
 	assetOrder                   []int
 	assetOrderStatus             assetStatusMode
@@ -256,7 +257,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	}
 	if d.workspace == nil {
 		d.folderCreate = nil
-		d.folderCreateFocus = nil
+		d.assetFolderFocus = nil
 		d.inspector = nil
 		d.canvasPointer = canvasPointerGesture{}
 		actions := LandingActions{
@@ -398,6 +399,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			OpenPromptLibrary:      openPromptLibrary,
 			ImportMedia:            importMedia,
 			AssetFolder:            d.assetFolder,
+			RevealAssetID:          d.assetFolderRevealFocusIDOnUI(),
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
 			NewAssetFolder:         d.newAssetFolderActionOnUI(),
 			ShowAllAssets:          d.showAllAssetsOnUI,
@@ -420,6 +422,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.renderInspector(c)
 	d.renderTrashConfirmation(c)
 	d.renderAssetFolderCreate(c)
+	d.restoreAssetFolderFocusOnUI(c)
 }
 
 func (d *Desktop) switchRecentRepository(path string) {

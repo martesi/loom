@@ -39,6 +39,16 @@ func Bootstrap(rootPath string) (*Repo, error) {
 	return &Repo{Path: rootPath, DB: conn}, nil
 }
 
+// OpenReadOnly opens an existing managed catalog without creating or recovering it.
+func OpenReadOnly(ctx context.Context, rootPath string) (*Repo, error) {
+	rootPath = canonicalRepoPath(rootPath)
+	conn, err := db.OpenReadOnly(ctx, filepath.Join(rootPath, loomDirName, "db.sqlite"))
+	if err != nil {
+		return nil, err
+	}
+	return &Repo{Path: rootPath, DB: conn}, nil
+}
+
 func (r *Repo) Close() error {
 	return r.DB.Close()
 }
