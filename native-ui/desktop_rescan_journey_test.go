@@ -486,8 +486,6 @@ func TestNativeRescanPreservesCameraCommandQueuedBehindIt(t *testing.T) {
 
 func awaitPaletteRescan(t *testing.T, desktop *Desktop, tester *ui.Tester, dispatcher *queuedDispatcher) {
 	t.Helper()
-	for desktop.paletteRescanPending {
-		awaitUpdate(t, dispatcher)()
-		tester.Frame()
-	}
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.paletteRescanPending },
+		func() { tester.Frame() }, "repository rescan")
 }
