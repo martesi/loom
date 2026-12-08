@@ -213,6 +213,13 @@ test('batch trash and restore use one undoable operation each', async ({
   const initialOperations = operationCount()
   const trashMethodID = runtimeMethodID('imageservice.ts', 'TrashImages')
   const restoreMethodID = runtimeMethodID('imageservice.ts', 'RestoreImages')
+  const waitForLifecycleResponse = (methodID: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/wails/runtime') &&
+        response.request().postData()?.includes(`"methodID":${methodID}`) ===
+          true
+    )
   let trashRequests = 0
   let restoreRequests = 0
   page.on('request', (request) => {
@@ -237,7 +244,11 @@ test('batch trash and restore use one undoable operation each', async ({
   const trashDialog = page.getByRole('dialog', {
     name: 'Move 2 assets to trash?',
   })
+  const trashCommit = waitForLifecycleResponse(trashMethodID)
   await trashDialog.getByRole('button', { name: 'Move to trash' }).click()
+  expect((await trashCommit).ok()).toBe(true)
+  // An open modal hides the Assets rows from role queries before Trash commits.
+  await expect(trashDialog).toBeHidden()
   await expect(asset(page, 'root-alpha.png')).toHaveCount(0)
   await expect(asset(page, 'root-beta.png')).toHaveCount(0)
   expect(trashRequests).toBe(1)
@@ -288,7 +299,9 @@ test('batch trash and restore use one undoable operation each', async ({
   if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {
     await inspectorToggle.click()
   }
+  const restoreCommit = waitForLifecycleResponse(restoreMethodID)
   await inspector.getByRole('button', { name: 'Restore from trash' }).click()
+  expect((await restoreCommit).ok()).toBe(true)
   await expect(asset(page, 'root-alpha.png')).toHaveCount(0)
   expect(restoreRequests).toBe(1)
   expect(operationCount()).toBe(initialOperations + 2)
