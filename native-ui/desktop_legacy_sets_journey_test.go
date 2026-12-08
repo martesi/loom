@@ -17,7 +17,9 @@ import (
 func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 	isolateConfigDir(t)
 	names := []string{"group-alpha.png", "group-beta.png", "group-gamma.png"}
-	path := t.TempDir()
+	// Discovery uses the resolved repository path as its SQLite key. Seed
+	// the same spelling before the upgrade, including on Windows.
+	path := mustResolveRepositoryPath(t, t.TempDir())
 	dbPath := seedPreRetirementSet(t, path, names)
 
 	desktop := NewDesktop(legacyFolderPicker(path))
@@ -36,6 +38,9 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
 	requireDesktopPage(t, desktop, assetsPage)
+	if rows := desktop.workspace.Assets; len(rows) != len(names) {
+		t.Fatalf("opened legacy repository lists %d assets, want %d: %+v", len(rows), len(names), rows)
+	}
 	for i, name := range names {
 		label := assetListItemLabel(int64(i+1), name)
 		if row, ok := tester.AccessByRole(ui.RoleButton, label); !ok || row.Offscreen {
@@ -47,6 +52,9 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 		t.Helper()
 		click("Canvas")
 		fitProjectedCanvas(t, desktop, dispatcher, tester)
+		if rows := desktop.workspace.Canvas.Images; len(rows) != len(names) {
+			t.Fatalf("Canvas contains %d image rows, want %d: %+v", len(rows), len(names), rows)
+		}
 		for i := range names {
 			nativeCanvasCardBounds(t, tester, findCanvasImage(t, desktop.workspace.Canvas, int64(i+1)))
 		}
@@ -74,9 +82,15 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 		t.Fatalf("Landing after closing repository: workspace=%v recent=%+v", desktop.workspace != nil, desktop.recent)
 	}
 	recent := desktop.recent[0]
+	if recent.Path != path || recent.ImageCount != len(names) {
+		t.Fatalf("Recent repository = %+v, want path %q and exactly %d images", recent, path, len(names))
+	}
 	click(fmt.Sprintf("%s, %s, 3 images, %s", recent.Name, recent.Path, recent.OpenedAt))
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
+	if rows := desktop.workspace.Assets; len(rows) != len(names) {
+		t.Fatalf("reopened legacy repository lists %d assets, want %d: %+v", len(rows), len(names), rows)
+	}
 	assertIndividualCanvas()
 
 	observed, err := sql.Open("sqlite", readOnlySQLiteFileURI(dbPath))
@@ -84,7 +98,15 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer observed.Close()
+	for i, name := range names {
+		want := filepath.Join(path, name)
+		var got string
+		if err := observed.QueryRow("SELECT file_path FROM images WHERE id = ?", i+1).Scan(&got); err != nil || got != want {
+			t.Errorf("persisted image %d path = %q, %v; want %q", i+1, got, err, want)
+		}
+	}
 	for _, check := range []struct{ query, want string }{
+		{"SELECT count(*) FROM images", "3"},
 		{"SELECT count(*) FROM groups", "0"},
 		{"SELECT count(*) FROM images WHERE group_id IS NOT NULL", "0"},
 		{"SELECT id||':'||name FROM retired_sets", "11:Legacy pair"},
