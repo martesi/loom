@@ -71,9 +71,13 @@ func (FFmpegProcessor) Preview(ctx context.Context, srcPath, destPath string, ma
 		}
 		args = append(args, "-ss", fmt.Sprintf("%.3f", midpoint))
 	}
-	args = append(args, "-i", srcPath, "-vf", fmt.Sprintf("scale='min(iw,%d)':'min(ih,4096)':force_original_aspect_ratio=decrease", maxWidth),
+	args = append(args, "-i", srcPath, "-vf", previewScale(maxWidth),
 		"-frames:v", "1", "-c:v", "libwebp", "-quality", "70", destPath)
 	return runFFmpegContext(ctx, args...)
+}
+
+func previewScale(maxWidth int) string {
+	return fmt.Sprintf("scale='min(iw,%d)':'min(ih,4096)':force_original_aspect_ratio=decrease", maxWidth)
 }
 
 func (FFmpegProcessor) Transcode(srcPath, destPath string, options TranscodeOptions) error {

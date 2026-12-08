@@ -75,7 +75,7 @@ func (d *Desktop) applyPreviewOnUI(identity previewIdentity, result service.Prev
 		copyIntoPreview(d.previewPixels, result.Image)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewMiss:
-		d.previewStatus.Text = "No cached preview is available. This view does not generate previews."
+		d.previewStatus.Text = "No cached preview is available. Rescan to try a local PNG preview."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewBusy:

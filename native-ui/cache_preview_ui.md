@@ -1,7 +1,10 @@
 # Native cached-preview UI boundary
 
 Assets, Canvas, and Lightbox read existing private WebP cache entries on Linux
-and Windows. They do not generate previews or read original image content.
+and Windows. After Rescan, the selected Assets card can display an uncached
+local PNG with FFmpeg. It does not write a cache entry. Other cards and
+Lightbox never read original image content. Linked paths and picker-owned
+files are outside this fallback.
 Unsupported platforms show a placeholder. Windows rejects reparse paths and
 ambiguous file entries. Opening a repository can migrate SQLite. The selected
 repository is trusted when it opens; Linux also trusts mounts and procfs.

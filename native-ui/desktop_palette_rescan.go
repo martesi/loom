@@ -151,6 +151,9 @@ func (d *Desktop) finishPaletteRescanOnUI(
 			workspace, d.workspace, d.rescanSettingsSeq, d.settingsWorkspaceSequence,
 		)
 		d.cancelPaletteAssetSearchOnUI(true)
+		if d.preview != nil {
+			d.preview.enableScannedPNG(repository.Path)
+		}
 		cancel := d.finishNavigationResultOnUI(&desktopNavigationResult{
 			transition: navigationTransition{kind: navigationReplace},
 			generation: generation,
