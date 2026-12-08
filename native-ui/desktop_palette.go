@@ -275,6 +275,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.selectCanvasAssetOnUI(target)
 		d.canvasHost.Focus(c)
 		d.recordPaletteRecentOnUI(id)
+	case "archive-selection", "unarchive-selection":
+		d.startArchiveOnUI(id)
 	case "rescan-repository":
 		d.startPaletteRescanOnUI(id)
 	}

@@ -39,6 +39,9 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 	case canvasModeCommand:
 		return d.executeCanvasModeCommand(command)
 	case rescanCommand:
+		if command.archive != nil {
+			return d.executeArchiveCommand(command)
+		}
 		return d.executePaletteRescanCommand(command)
 	case closeCommand:
 		return commandSucceeded, nil
@@ -173,11 +176,13 @@ func (d *Desktop) applyCommandOutcomeOnUI(_ commandOutcome) {
 }
 
 func (d *Desktop) applyCurrentRescanOutcomeOnUI(owner *repositoryCommandOwner) {
-	if d.paletteRescanCommandID == 0 {
+	if d.archiveCommandID == 0 && d.paletteRescanCommandID == 0 {
 		return
 	}
 	slot := owner.CurrentRescanOutcome()
-	if slot.ID == d.paletteRescanCommandID && slot.Terminal {
+	if slot.Terminal && slot.ID == d.archiveCommandID {
+		d.applyArchiveOutcomeOnUI(slot)
+	} else if slot.Terminal && slot.ID == d.paletteRescanCommandID {
 		d.applyRescanOutcomeOnUI(slot)
 	}
 }

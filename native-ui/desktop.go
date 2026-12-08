@@ -95,6 +95,7 @@ type Desktop struct {
 	canvasDrawnMu                sync.RWMutex
 	canvasDrawnCurves            []canvasDrawnCurve
 	arrangeCommandID             uint64
+	archiveCommandID             uint64
 	arrangeCommandPath           string
 	arrangeCommandGen            uint64
 	arrangeStatus                string

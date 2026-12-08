@@ -33,6 +33,7 @@ type repositoryCommand struct {
 	rescanLoad        func(context.Context) (*WorkspaceData, error)
 	rescanRequestID   uint64
 	rescanActionID    string
+	archive           *archiveRequest
 	kind              repositoryCommandKind
 	session           string
 	dependsOn         uint64
