@@ -145,7 +145,11 @@ func openWindowsPreviewComponent(parent *os.File, name string, directory bool, a
 	isDirectory := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
 	if err != nil || kind != windows.FILE_TYPE_DISK || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
 		isDirectory != directory || (!directory && info.NumberOfLinks != links) {
-		return nil, errors.Join(errInvalidPreviewFile, err, windows.CloseHandle(handle))
+		closeErr := windows.CloseHandle(handle)
+		if err == nil && closeErr == nil {
+			return nil, errInvalidPreviewFile
+		}
+		return nil, errors.Join(errInvalidPreviewFile, err, closeErr)
 	}
 	return os.NewFile(uintptr(handle), name), nil
 }

@@ -70,7 +70,7 @@ func (d *Desktop) openLightboxOnUI(id int64) bool {
 		return false
 	}
 	if d.lightboxPreview == nil {
-		d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI)
+		d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI, false)
 	}
 	d.canvasPointer = canvasPointerGesture{}
 	d.lightbox = s

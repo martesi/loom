@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"image/color"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,7 +111,7 @@ func TestPickerCopySourceProofRejectsUnverifiedNamesAndState(t *testing.T) {
 func ownedPickerCopyFixture(t *testing.T) (repoPath string, id int64, path, anchor string) {
 	t.Helper()
 	source := filepath.Join(t.TempDir(), "Picked.png")
-	if err := os.WriteFile(source, []byte("picker copy"), 0o600); err != nil {
+	if err := os.WriteFile(source, scannedPNGPixel(t, color.RGBA{G: 240, A: 255}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	repo, err := store.Bootstrap(t.TempDir())

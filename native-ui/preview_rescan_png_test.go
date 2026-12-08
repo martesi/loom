@@ -16,25 +16,7 @@ import (
 )
 
 func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
-	if os.Getenv("LOOM_TEST_COLD_PNG") != "1" {
-		t.Skip("set LOOM_TEST_COLD_PNG=1 to require the real FFmpeg encoder")
-	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Fatalf("the required FFmpeg/libwebp build is missing: %v", err)
-	}
-	report := filepath.Join(t.TempDir(), "loom-encoder-report.log")
-	t.Setenv("FFREPORT", "file='"+filepath.ToSlash(report)+"':level=32")
-	// Establish that this exact installed executable accepts the reporting knob.
-	if output, err := exec.CommandContext(t.Context(), ffmpeg, "-version").CombinedOutput(); err != nil {
-		t.Fatalf("FFmpeg report control failed: %v: %s", err, output)
-	}
-	if err := os.Remove(report); err != nil {
-		t.Fatalf("FFmpeg report control did not create the disposable report: %v", err)
-	}
-	if !cachedPreviewFixtureSupported() {
-		t.Fatal("cold PNG preview fixture requires a supported Linux or Windows host")
-	}
+	report := requireColdPNGEncoder(t)
 	isolateConfigDir(t)
 	repoPath := t.TempDir()
 	repo, err := store.Bootstrap(repoPath)
@@ -55,16 +37,7 @@ func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
 	tester.Frame()
 
 	const name = "new-cold-scanned.png"
-	// Wider than the rendition tier so the original Wails scale takes effect.
-	source := image.NewRGBA(image.Rect(0, 0, 800, 400))
-	draw.Draw(source, source.Bounds(), image.NewUniform(color.RGBA{G: 245, A: 255}), image.Point{}, draw.Src)
-	file, err := os.Create(filepath.Join(repoPath, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err, closeErr := png.Encode(file, source), file.Close(); err != nil || closeErr != nil {
-		t.Fatalf("write scanned fixture PNG: %v / %v", err, closeErr)
-	}
+	writeColdFixturePNG(t, filepath.Join(repoPath, name))
 	openPaletteCommand(t, tester, "rescan repository")
 	awaitPaletteRescan(t, desktop, tester, dispatcher)
 	row := rowForName(desktop.workspace.Assets, name)
@@ -85,7 +58,51 @@ func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
 	}
 	clickAssetListItem(t, tester, desktop, row.ID, name)
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	card := requirePageButton(t, tester, desktop, assetsPage, assetListItemLabel(row.ID, name))
+	assertColdPNGVisible(t, desktop, tester, row.ID, name, repoPath, report)
+}
+
+func requireColdPNGEncoder(t *testing.T) string {
+	t.Helper()
+	if os.Getenv("LOOM_TEST_COLD_PNG") != "1" {
+		t.Skip("set LOOM_TEST_COLD_PNG=1 to require the real FFmpeg encoder")
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatalf("the required FFmpeg/libwebp build is missing: %v", err)
+	}
+	report := filepath.Join(t.TempDir(), "loom-encoder-report.log")
+	t.Setenv("FFREPORT", "file='"+filepath.ToSlash(report)+"':level=32")
+	// Establish that this exact installed executable accepts the reporting knob.
+	if output, err := exec.CommandContext(t.Context(), ffmpeg, "-version").CombinedOutput(); err != nil {
+		t.Fatalf("FFmpeg report control failed: %v: %s", err, output)
+	}
+	if err := os.Remove(report); err != nil {
+		t.Fatalf("FFmpeg report control did not create the disposable report: %v", err)
+	}
+	if !cachedPreviewFixtureSupported() {
+		t.Fatal("cold PNG preview fixture requires a supported Linux or Windows host")
+	}
+	return report
+}
+
+func writeColdFixturePNG(t *testing.T, path string) {
+	t.Helper()
+	// Wider than the rendition tier so the original Wails scale takes effect.
+	source := image.NewRGBA(image.Rect(0, 0, 800, 400))
+	draw.Draw(source, source.Bounds(), image.NewUniform(color.RGBA{G: 245, A: 255}), image.Point{}, draw.Src)
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err, closeErr := png.Encode(file, source), file.Close(); err != nil || closeErr != nil {
+		t.Fatalf("write cold fixture PNG: %v / %v", err, closeErr)
+	}
+}
+
+func assertColdPNGVisible(t *testing.T, desktop *Desktop, tester *ui.Tester, id int64, name, repoPath, report string) {
+	t.Helper()
+	thumbs := filepath.Join(repoPath, ".loom", "thumbs")
+	card := requirePageButton(t, tester, desktop, assetsPage, assetListItemLabel(id, name))
 	well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
 	if !canvasPosterHasFixturePixels(tester.Image(), well) {
 		t.Fatal("selected card did not display pixels produced by FFmpeg")

@@ -40,7 +40,10 @@ func markPreviewMissingPath(err error) error {
 // A snapshot has one owner and is not concurrent-safe. Its owner must Close it.
 // The pinned handle prevents inode reuse, not same-inode writes or changes
 // after validation. There is no cross-process or perpetual-freshness guarantee.
+type previewSourceCheck func(context.Context) (previewSnapshotRow, error)
+
 type previewSnapshot struct {
+	checkSource previewSourceCheck
 	repo        *store.Repo
 	root        *confinedPreview
 	id          int64
@@ -121,7 +124,13 @@ func currentPreviewRevision(ctx context.Context, repo *store.Repo, root *confine
 	return token, nil
 }
 
-func takePreviewSnapshot(ctx context.Context, repo *store.Repo, root *confinedPreview, id int64, tier int, expected string) (snapshot *previewSnapshot, err error) {
+func takePreviewSnapshot(ctx context.Context, repo *store.Repo, root *confinedPreview, id int64, tier int, expected string) (*previewSnapshot, error) {
+	return takePreviewSnapshotWithCheck(ctx, repo, root, id, tier, expected, func(ctx context.Context) (previewSnapshotRow, error) {
+		return previewSnapshotSource(ctx, repo, root, id, tier, expected)
+	})
+}
+
+func takePreviewSnapshotWithCheck(ctx context.Context, repo *store.Repo, root *confinedPreview, id int64, tier int, expected string, checkSource previewSourceCheck) (snapshot *previewSnapshot, err error) {
 	if repo == nil || root == nil || repo.DB == nil || repo.Path != root.path {
 		return nil, errPreviewSnapshotInvalid
 	}
@@ -137,7 +146,7 @@ func takePreviewSnapshot(ctx context.Context, repo *store.Repo, root *confinedPr
 		return nil, errPreviewSnapshotBusy
 	}
 	defer unlock()
-	row, err := previewSnapshotSource(ctx, repo, root, id, tier, expected)
+	row, err := checkSource(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +196,7 @@ func takePreviewSnapshot(ctx context.Context, repo *store.Repo, root *confinedPr
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &previewSnapshot{repo: repo, root: root, id: id, tier: tier, token: expected, name: name, row: row, file: file, info: after, bytes: data}, nil
+	return &previewSnapshot{checkSource: checkSource, repo: repo, root: root, id: id, tier: tier, token: expected, name: name, row: row, file: file, info: after, bytes: data}, nil
 }
 
 func samePreviewFileVersion(a, b os.FileInfo) bool {
@@ -213,7 +222,7 @@ func (s *previewSnapshot) validate(ctx context.Context) (err error) {
 		return errPreviewSnapshotBusy
 	}
 	defer unlock()
-	row, err := previewSnapshotSource(ctx, s.repo, s.root, s.id, s.tier, s.token)
+	row, err := s.checkSource(ctx)
 	if err != nil {
 		return err
 	}

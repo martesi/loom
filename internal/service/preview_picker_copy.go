@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -40,37 +41,56 @@ func (p *previewSession) pickerCopyRow(ctx context.Context, id int64) (pickerCop
 	return row, nil
 }
 
-// verifyPickerCopySource returns only the canonical revision, not source bytes.
-// The caller owns the admitted session operation. The repository lock and
-// held descriptors fence this proof, not later use.
-func (p *previewSession) verifyPickerCopySource(ctx context.Context, id int64) (revision string, err error) {
+type pickerSourceProof struct {
+	row      pickerCopyRow
+	info     os.FileInfo
+	revision string
+	data     []byte
+}
+
+func (a pickerSourceProof) matches(b pickerSourceProof) bool {
+	return a.row == b.row && a.revision == b.revision && samePreviewFileVersion(a.info, b.info)
+}
+
+func (p *previewSession) verifyPickerCopySource(ctx context.Context, id int64) (string, error) {
+	proof, err := p.provePickerCopy(ctx, id, false)
+	return proof.revision, err
+}
+
+// The caller owns the admitted session operation. Captured bytes are from
+// the same held file whose identities and digest were checked.
+func (p *previewSession) provePickerCopy(ctx context.Context, id int64, capture bool) (pickerSourceProof, error) {
 	if id <= 0 || p.repo == nil || p.root == nil || p.repo.DB == nil || p.repo.Path != p.root.path {
-		return "", errPreviewSnapshotInvalid
+		return pickerSourceProof{}, errPreviewSnapshotInvalid
 	}
 	unlock, ok := tryPreviewReadLocks(ctx, p.repo.Path, id)
 	if !ok {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return pickerSourceProof{}, ctx.Err()
 		}
-		return "", errPreviewSnapshotBusy
+		return pickerSourceProof{}, errPreviewSnapshotBusy
 	}
 	defer unlock()
+	return p.provePickerCopyLocked(ctx, id, capture)
+}
+
+func (p *previewSession) provePickerCopyLocked(ctx context.Context, id int64, capture bool) (proof pickerSourceProof, err error) {
 	row, err := p.pickerCopyRow(ctx, id)
 	if err != nil {
-		return "", err
+		return pickerSourceProof{}, err
 	}
 	active, err := filepath.Rel(p.root.path, row.path)
 	first, _, _ := strings.Cut(active, string(filepath.Separator))
 	if err != nil || !filepath.IsAbs(row.path) || filepath.Clean(row.path) != row.path ||
 		!filepath.IsLocal(active) || strings.EqualFold(first, ".loom") || !strings.EqualFold(filepath.Ext(active), ".png") {
-		return "", errPreviewSnapshotStale
+		return pickerSourceProof{}, errPreviewSnapshotStale
 	}
 	links := uint64(1)
 	var anchor string
 	if row.anchor != "" {
 		anchor, err = filepath.Rel(p.root.path, row.anchor)
 		if err != nil || !filepath.IsAbs(row.anchor) || filepath.Clean(row.anchor) != row.anchor || !validPickerCopyAnchor(anchor) {
-			return "", errPreviewSnapshotStale
+			return pickerSourceProof{}, errPreviewSnapshotStale
 		}
 		links = 2
 	}
@@ -78,7 +98,7 @@ func (p *previewSession) verifyPickerCopySource(ctx context.Context, id int64) (
 	defer func() {
 		for i := len(release) - 1; i >= 0; i-- {
 			if closeErr := release[i](); closeErr != nil {
-				revision, err = "", errors.Join(err, closeErr)
+				proof, err = pickerSourceProof{}, errors.Join(err, closeErr)
 			}
 		}
 	}()
@@ -100,44 +120,49 @@ func (p *previewSession) verifyPickerCopySource(ctx context.Context, id int64) (
 	}
 	if anchor != "" {
 		if _, _, err := pin(anchor, false); err != nil {
-			return "", err
+			return pickerSourceProof{}, err
 		}
 	}
 	file, before, err := pin(active, true)
 	if err != nil {
-		return "", err
+		return pickerSourceProof{}, err
 	}
 	if before.Size() <= 0 || before.Size() > scannedPNGByteLimit {
-		return "", errPreviewSnapshotInvalid
+		return pickerSourceProof{}, errPreviewSnapshotInvalid
 	}
 	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(pickerCopyReader{ctx, file}, scannedPNGByteLimit+1))
+	var data bytes.Buffer
+	var output io.Writer = hash
+	if capture {
+		output = io.MultiWriter(hash, &data)
+	}
+	n, err := io.Copy(output, io.LimitReader(pickerCopyReader{ctx, file}, scannedPNGByteLimit+1))
 	if err != nil {
-		return "", err
+		return pickerSourceProof{}, err
 	}
 	if n != before.Size() || hex.EncodeToString(hash.Sum(nil)) != row.fingerprint {
-		return "", errPreviewSnapshotStale
+		return pickerSourceProof{}, errPreviewSnapshotStale
 	}
 	if anchor != "" {
 		if _, _, err := pin(anchor, false); err != nil {
-			return "", err
+			return pickerSourceProof{}, err
 		}
 	}
 	_, after, err := pin(active, false)
 	if err != nil {
-		return "", err
+		return pickerSourceProof{}, err
 	}
 	current, err := p.pickerCopyRow(ctx, id)
 	if err != nil {
-		return "", err
+		return pickerSourceProof{}, err
 	}
 	if row != current || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-		return "", errPreviewSnapshotStale
+		return pickerSourceProof{}, errPreviewSnapshotStale
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return pickerSourceProof{}, err
 	}
-	return previewRevision(row.path, after.Size(), after.ModTime(), row.revision), nil
+	return pickerSourceProof{row, after, previewRevision(row.path, after.Size(), after.ModTime(), row.revision), data.Bytes()}, nil
 }
 
 func validPickerCopyAnchor(path string) bool {

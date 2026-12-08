@@ -56,8 +56,9 @@ type desktopPreviewSession interface {
 }
 
 type desktopPreview struct {
-	desktop *Desktop
-	present func(previewIdentity, service.PreviewResult, error, previewViewKind)
+	desktop    *Desktop
+	present    func(previewIdentity, service.PreviewResult, error, previewViewKind)
+	pickerCopy bool
 
 	mu                 sync.Mutex
 	repository         string
@@ -90,13 +91,14 @@ type desktopPreview struct {
 }
 
 func newDesktopPreview(desktop *Desktop) *desktopPreview {
-	return newDesktopPreviewWithPresentation(desktop, desktop.applyPreviewOnUI)
+	return newDesktopPreviewWithPresentation(desktop, desktop.applyPreviewOnUI, true)
 }
 
-func newDesktopPreviewWithPresentation(desktop *Desktop, present func(previewIdentity, service.PreviewResult, error, previewViewKind)) *desktopPreview {
+func newDesktopPreviewWithPresentation(desktop *Desktop, present func(previewIdentity, service.PreviewResult, error, previewViewKind), pickerCopy bool) *desktopPreview {
 	p := &desktopPreview{
 		desktop:       desktop,
 		present:       present,
+		pickerCopy:    pickerCopy,
 		wake:          make(chan struct{}, 1),
 		stop:          make(chan struct{}),
 		done:          make(chan struct{}),
@@ -166,8 +168,13 @@ func (p *desktopPreview) enableScannedPNG(path string) {
 
 func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPreviewSession, identity previewIdentity) (service.PreviewResult, error) {
 	request := service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, IsVideo: identity.isVideo, RequestID: identity.requestID, Version: identity.version}
-	if identity.scannedPNG && !identity.isVideo {
-		if actual, ok := session.(*service.PreviewSession); ok {
+	if actual, ok := session.(*service.PreviewSession); ok && !identity.isVideo {
+		if p.pickerCopy {
+			if result, handled, err := actual.LookupPickerCopyPNG(ctx, request); handled {
+				return result, err
+			}
+		}
+		if identity.scannedPNG {
 			return actual.LookupScannedPNG(ctx, request)
 		}
 	}

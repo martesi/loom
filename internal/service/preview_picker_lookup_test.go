@@ -1,0 +1,81 @@
+//go:build linux || windows
+
+package service
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image/color"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPickerCopyLookupKeepsVerifiedWarmCache(t *testing.T) {
+	root, id, path, _ := ownedPickerCopyFixture(t)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision := previewRevision(path, info.Size(), info.ModTime(), 1)
+	name, err := previewCacheName(id, 640, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := previewFixture(t)
+	cache := filepath.Join(root, name)
+	if err := os.WriteFile(cache, fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPreviewSession(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseError()
+	result, handled, err := s.lookupPickerCopyPNG(t.Context(), PreviewRequest{ImageID: id, Tier: 640}, func(context.Context, []byte, int, int) ([]byte, error) {
+		t.Fatal("Picker Copy reopened the encoder for a verified warm cache")
+		return nil, nil
+	})
+	current, readErr := os.ReadFile(cache)
+	if !handled || err != nil || readErr != nil || result.Outcome != PreviewReady ||
+		result.Image == nil || result.Revision != revision || !bytes.Equal(fixture, current) {
+		t.Fatalf("warm Picker Copy lookup: %+v handled=%t / %v / %v", result, handled, err, readErr)
+	}
+}
+
+func TestPickerCopyLookupRejectsChangedContentsAfterEncode(t *testing.T) {
+	root, id, path, _ := ownedPickerCopyFixture(t)
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPreviewSession(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseError()
+	result, handled, err := s.lookupPickerCopyPNG(t.Context(), PreviewRequest{ImageID: id, Tier: 640}, func(_ context.Context, input []byte, _, _ int) ([]byte, error) {
+		if !bytes.Equal(input, original) {
+			t.Fatal("encoder did not receive the exact bytes from the proven descriptor")
+		}
+		edited := scannedPNGPixel(t, color.RGBA{R: 240, A: 255})
+		if len(edited) != len(original) {
+			t.Fatal("edit fixture did not preserve the source size")
+		}
+		if err := os.WriteFile(path, edited, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		return previewFixture(t), nil
+	})
+	if !handled || !errors.Is(err, errPreviewSnapshotStale) || result.Outcome != PreviewMiss || result.Image != nil {
+		t.Fatalf("post-encode proof accepted changed Picker Copy: %+v handled=%t / %v", result, handled, err)
+	}
+}
