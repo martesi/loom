@@ -203,8 +203,11 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 		}
 	} else {
 		d.errorText = "Asset update failed. Check the asset state before trying again."
-		if errors.Is(slot.Outcome.Err, service.ErrTrashBatchScopeChanged) {
+		switch {
+		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchScopeChanged):
 			d.errorText = "No assets changed. Select the current assets and try again."
+		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchImportPending):
+			d.errorText = "No assets changed. Reopen the repository to resolve the pending import."
 		}
 		if result != nil && result.lifecycle.action == purgeAssetsAction {
 			switch {

@@ -40,7 +40,10 @@ func (s *ImageService) RestoreImages(repoPath string, imageIDs []int64) error {
 	return s.setImagesTrashed(repoPath, imageIDs, false, nil)
 }
 
-var ErrTrashBatchScopeChanged = errors.New("selected Assets changed")
+var (
+	ErrTrashBatchScopeChanged  = errors.New("selected Assets changed")
+	ErrTrashBatchImportPending = errors.New("import operation is pending")
+)
 
 type TrashBatchTarget struct {
 	ID              int64
@@ -102,6 +105,17 @@ func (s *ImageService) setImagesTrashed(repoPath string, imageIDs []int64, trash
 	if _, err := tx.Exec(`UPDATE images SET id = id WHERE 0`); err != nil {
 		return abortTrashedBatch(tx, nil, fmt.Errorf("lock batch trash transaction: %w", err))
 	}
+	if expected != nil {
+		// A refilled publication destination could strand the import, and an
+		// appended history entry could retire an unresolved import replay.
+		var pending bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM import_batch_intents)`).Scan(&pending); err != nil {
+			return abortTrashedBatch(tx, nil, fmt.Errorf("check pending imports: %w", err))
+		}
+		if pending {
+			return abortTrashedBatch(tx, nil, ErrTrashBatchImportPending)
+		}
+	}
 	entries, err := planTrashedBatch(tx, repo.Path, ids, trashed, expected)
 	if err != nil {
 		return abortTrashedBatch(tx, nil, err)
@@ -161,16 +175,6 @@ func planTrashedBatch(tx *sql.Tx, repoPath string, ids []int64, target bool, exp
 			(importUndone || entry.FromTrashed == target || entry.FromPath != snapshot.Path || archived != snapshot.Archived ||
 				revision != snapshot.SourceRevision || timestamp.String != snapshot.TrashedAt) {
 			return nil, fmt.Errorf("%w: asset %d no longer matches", ErrTrashBatchScopeChanged, id)
-		}
-		if expected != nil {
-			var pending bool
-			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM import_batch_intent_files f JOIN import_batch_intents i
-     ON i.batch_id = f.batch_id WHERE f.target_path = ?)`, entry.FromPath).Scan(&pending); err != nil {
-				return nil, fmt.Errorf("check pending import for asset %d: %w", id, err)
-			}
-			if pending {
-				return nil, fmt.Errorf("%w: asset %d has a pending import", ErrTrashBatchScopeChanged, id)
-			}
 		}
 		entry.ImageID = id
 		entry.ToPath = targetBasePath(repoPath, entry.FromPath, target)
