@@ -20,6 +20,7 @@ type canvasEditRequest struct {
 	linkSource, linkTarget  int64
 	alignment               string
 	arrangeSelection        *canvasSubgraphArrangement
+	placement               *canvasShelfPlacement
 	repository              repoapp.Repository
 	workspace               *WorkspaceData
 }
@@ -42,6 +43,9 @@ func (r canvasEditRequest) operation() string {
 	}
 	if r.arrangeSelection != nil {
 		return "Arrange selection"
+	}
+	if r.placement != nil {
+		return "Place assets on Canvas"
 	}
 	if r.resize {
 		return "Resize image"
@@ -85,6 +89,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	path := command.targetPath
 	payload := &desktopArrangePayload{
 		Path: path, Generation: command.generation, Operation: request.operation(), SourceWorkspace: request.workspace,
+		ShelfPlacement: request.placement,
 	}
 	var operationErr error
 	var replayApplied, replayGeometry bool
@@ -104,6 +109,10 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 		case linkCanvasRelationship:
 			operationErr = images.LinkSourceAtRevision(path, request.linkSource, request.linkTarget, request.revision)
 		default:
+			if placement := request.placement; placement != nil {
+				operationErr = images.PlaceImagesAtRevision(path, placement.press.ids, placement.x, placement.y, request.revision)
+				break
+			}
 			after := request.after
 			if request.arrangeSelection != nil {
 				after, operationErr = request.calculateCanvasSubgraph()
@@ -141,7 +150,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	var reloadErr error
 	if reloadRelationship {
 		payload.RelationshipState, reloadErr = readCanvasRelationshipState(path)
-	} else if request.alignment != "" || request.arrangeSelection != nil || replayGeometry {
+	} else if request.alignment != "" || request.arrangeSelection != nil || request.placement != nil || replayGeometry {
 		payload.GeometryLayout, reloadErr = images.GetLayoutSnapshot(path)
 		if reloadErr == nil && replayGeometry && replayApplied {
 			projection, err := loadWorkspaceProjection(context.Background(), path, (&service.SettingsService{}).Get)

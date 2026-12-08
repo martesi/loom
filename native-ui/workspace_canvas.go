@@ -68,6 +68,11 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					return actions.CanvasPointer(event, displayed)
 				})
 			}
+			if shelf := actions.CanvasAssetsShelf; shelf != nil {
+				host.ObserveInput(func(event ui.InputEvent) { shelf.observe(event, viewport) })
+				source, _ := ui.Drop[canvasShelfAssetSource](host)
+				shelf.drop(source)
+			}
 			if actions.CanvasDrop != nil {
 				if files := host.DroppedFiles(); len(files) != 0 {
 					actions.CanvasDrop(c, files)
@@ -185,6 +190,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				}
 				renderRelationshipPanel(c, data, selectedID, actions, theme)
 			})
+			if shelf := actions.CanvasAssetsShelf; shelf != nil {
+				renderCanvasAssetsShelf(c, data.Assets, shelf, theme)
+			}
 		})
 	})
 }
