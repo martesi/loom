@@ -64,9 +64,24 @@ function sameCamera(a: CameraValues, b: CameraValues) {
   )
 }
 
-function waitForCameraSaveMatchingVisibleCamera(page: Page) {
+function waitForProjectionCommit(page: Page) {
+  return page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/wails/runtime') &&
+      response
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`) === true
+  )
+}
+
+function waitForCameraSaveMatchingVisibleCamera(
+  page: Page,
+  ready: () => boolean = () => true
+) {
   return page.waitForResponse(async (response) => {
     if (
+      !ready() ||
       !response.url().endsWith('/wails/runtime') ||
       !response
         .request()
@@ -446,14 +461,7 @@ test('Fit interrupts a mode recenter and the later mode interrupts Fit', async (
     (element) => (element as HTMLElement).style.transform
   )
   const recenterStarted = waitForViewportTransformChange(page, initialTransform)
-  const projectionCommitted = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/wails/runtime') &&
-      response
-        .request()
-        .postData()
-        ?.includes(`"methodID":${projectionCommitMethodID}`) === true
-  )
+  const projectionCommitted = waitForProjectionCommit(page)
   await view.click()
   await modeCommitStarted
   const recenterCameraSaved = waitForCameraSaveMatchingVisibleCamera(page)
@@ -506,8 +514,13 @@ test('Fit interrupts a mode recenter and the later mode interrupts Fit', async (
       { once: true, capture: true }
     )
   )
-  saved = waitForCameraSave(page)
+  let projectionDone = false
+  const interruptedFitCommit = waitForProjectionCommit(page).then(() => {
+    projectionDone = true
+  })
+  saved = waitForCameraSaveMatchingVisibleCamera(page, () => projectionDone)
   await view.click()
+  await interruptedFitCommit
   await expect(view).toHaveAttribute('aria-pressed', 'true')
   await saved
   await expect(imageNodes(page)).toHaveCount(2)
