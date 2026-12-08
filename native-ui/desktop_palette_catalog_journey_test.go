@@ -114,10 +114,10 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 	tester.Frame()
 	tester.Type("import media")
 	if option, ok := tester.AccessByRole(ui.RoleListItem, "Import media"); !ok || !option.Disabled {
-		t.Fatalf("unsupported import action was not visible and disabled: %#v found=%t", option, ok)
+		t.Fatalf("import without a native picker was not visible and disabled: %#v found=%t", option, ok)
 	}
-	if !tester.HasText("Media import is not available in the native preview.") {
-		t.Fatalf("unsupported import reason is missing: %q", tester.Texts())
+	if !tester.HasText("The native file picker is not ready.") {
+		t.Fatalf("missing picker reason is not visible: %q", tester.Texts())
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()

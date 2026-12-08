@@ -54,6 +54,35 @@ func importNativePaths(repoPath string, paths []string, mode string, place bool,
 	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, os.Symlink, os.Link)
 }
 
+// ImportPickedMedia imports OS-picker selections into the repository root.
+// MyGo supports Copy and Link; never reinterpret a saved Move as Copy.
+func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) {
+			return nil, errors.New("picked media must have an absolute path")
+		}
+	}
+	return importPickedMedia(repoPath, paths, false)
+}
+
+func importPickedMedia(repoPath string, paths []string, allowMove bool) ([]int64, error) {
+	value, err := (&SettingsService{}).Get(repoPath, importModeSetting)
+	if err != nil {
+		return nil, err
+	}
+	mode, err := parseImportMode(value)
+	if err != nil {
+		return nil, err
+	}
+	if mode == importMove && !allowMove {
+		return nil, errors.New("Move import is not available here. Choose Copy or Link in Settings")
+	}
+	return importNativePaths(repoPath, paths, mode, false, 0, 0)
+}
+
 func readNativeImportSource(path string, limit int) ([]byte, string, error) {
 	if !filepath.IsAbs(path) {
 		return nil, "", fmt.Errorf("native import source must be an absolute path")

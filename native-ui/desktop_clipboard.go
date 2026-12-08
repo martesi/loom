@@ -1,10 +1,8 @@
 package nativeui
 
 import (
-	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -16,7 +14,6 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
-	"loom/internal/repoapp"
 	"loom/internal/service"
 )
 
@@ -73,15 +70,10 @@ type clipboardPastePosition struct {
 	x, y  float64
 }
 
-type clipboardImportResult struct {
-	ids   []int64
-	place bool
-}
-
 func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 	if d.closed || d.loading || d.dispatcher == nil || d.workspace == nil || d.fileClipboard == nil ||
 		d.lightbox != nil || d.inspector != nil || d.promptLibrary.open || d.settingsOpen ||
-		d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.modeReconciliationRequired {
+		d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.mediaPickerPending || d.modeReconciliationRequired {
 		return clipboardScope{}
 	}
 	scope := clipboardScope{path: d.workspace.Repository.Path, generation: d.generation, page: d.page, mode: d.currentCanvasMode()}
@@ -271,39 +263,12 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				d.clipboardFailureOnUI("paste", transfer.ErrFormat)
 				return
 			}
-			canvas := *d.workspace.Canvas
-			canvas.Images = slices.Clone(canvas.Images)
 			selected := slices.Clone(paths)
-			d.startNavigationOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
-				if err := ctx.Err(); err != nil {
-					return nil, nil, err
-				}
-				ids, err := service.ImportClipboardFiles(scope.path, selected, position.place, position.x, position.y)
-				if err != nil {
-					return nil, nil, err
-				}
-				workspace, err := loadWorkspaceAfterMediaImport(ctx, repository, canvas, ids)
-				if err != nil {
-					return nil, nil, fmt.Errorf("files were imported, but the workspace could not refresh: %w", err)
-				}
-				workspace.clipboardImport = &clipboardImportResult{ids: ids, place: position.place}
-				return workspace, nil, nil
-			}, navigationTransition{kind: navigationClipboardImport})
+			d.startNativeMediaImportOnUI(repository, position.place, func() ([]int64, error) {
+				return service.ImportClipboardFiles(scope.path, selected, position.place, position.x, position.y)
+			})
 		})
 	})
-}
-
-func (d *Desktop) installClipboardImportOnUI(result *clipboardImportResult) {
-	if result == nil || len(result.ids) == 0 {
-		return
-	}
-	if result.place {
-		d.changePageOnUI(canvasPage)
-		d.setCanvasSelectionOnUI(result.ids)
-		return
-	}
-	d.revealPaletteAssetOnUI(result.ids[0])
-	d.selectedCanvasIDs = slices.Clone(result.ids[1:])
 }
 
 func (d *Desktop) clipboardFailureOnUI(action string, err error) {

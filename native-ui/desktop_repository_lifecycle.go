@@ -52,7 +52,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
-	if transition.kind != navigationClipboardImport {
+	if transition.kind != navigationNativeMediaImport {
 		d.resetAssetFolderOnUI()
 	}
 	d.trashConfirmation = nil
@@ -262,7 +262,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
 		}
-		if workspace.clipboardImport != nil && !repositoryChanged {
+		if workspace.nativeMediaImport != nil && !repositoryChanged {
 			preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
 		}
 		d.assetStatusVersion++
@@ -301,8 +301,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		if !repositoryChanged {
 			d.reconcileSelectionAfterReload(workspace)
 		}
-		d.installClipboardImportOnUI(workspace.clipboardImport)
-		workspace.clipboardImport = nil
+		d.installNativeMediaImportOnUI(workspace.nativeMediaImport)
+		workspace.nativeMediaImport = nil
 		if d.preview != nil {
 			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
