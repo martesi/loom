@@ -245,6 +245,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.arrangeStatus = ""
 			d.modeStatus = ""
 			d.selectedID = 0
+			d.selectedCanvasIDs = nil
 			d.assetStatus = assetStatusActive
 			d.assetTagFilterKey = 0
 			d.pairingFilter = pairingAll
@@ -338,6 +339,7 @@ func (d *Desktop) rebindModeRetryAfterFailedNavigation(generation uint64) {
 }
 
 func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
+	d.pruneCanvasSelectionOnUI()
 	if d.selectedID <= 0 {
 		return
 	}
@@ -354,6 +356,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 		return
 	}
 	d.selectedID = 0
+	d.selectedCanvasIDs = nil
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
 	d.clearPreviewBitmap()
 }
@@ -382,6 +385,8 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	d.cameraStatus = ""
 	d.rebuildAssetOrder()
 	d.selectedID = 0
+	d.selectedCanvasIDs = nil
+	d.canvasPointer = canvasPointerGesture{}
 	d.pairingFilter = pairingAll
 	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0

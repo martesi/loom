@@ -106,6 +106,7 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 		d.assetTagFilterKey = 0
 	}
 	d.selectedID = 0
+	d.selectedCanvasIDs = nil
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
 	d.clearPreviewBitmap()
 	d.rebuildAssetOrder()
@@ -182,6 +183,7 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 		}
 	}
 	d.filterNotice = ""
+	d.selectedCanvasIDs = nil
 	if d.selectedID == id {
 		return
 	}

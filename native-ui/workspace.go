@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -206,6 +207,9 @@ type workspaceActions struct {
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
 	OpenLightbox           func(int64)
+	SelectedCanvasIDs      []int64
+	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
+	CanvasGesture          canvasPointerGesture
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)
 	PairingFilter          assetPairingFilter
@@ -371,7 +375,13 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					if asset.ID == selectedID {
 						selected = &assets[i]
 					}
-					row := assetImageCard(c, asset, asset.ID == selectedID, preview, theme)
+					primary := asset.ID == selectedID
+					isSelected := primary || slices.Contains(actions.SelectedCanvasIDs, asset.ID)
+					cardPreview := previewPane{}
+					if primary {
+						cardPreview = preview
+					}
+					row := assetImageCard(c, asset, isSelected, cardPreview, theme).Checked(isSelected)
 					if row.DoubleClicked() && actions.OpenLightbox != nil {
 						actions.OpenLightbox(asset.ID)
 					}

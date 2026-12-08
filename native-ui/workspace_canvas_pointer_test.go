@@ -1,0 +1,199 @@
+package nativeui
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+	"loom/native-ui/chronolayout"
+)
+
+func openCanvasPointerFixture(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tester, nativeArrangeFixture) {
+	t.Helper()
+	input := chronolayout.Input{Nodes: []chronolayout.Node{
+		{ID: "a", Width: 100, Height: 90},
+		{ID: "b", Width: 110, Height: 85},
+		{ID: "c", Width: 100, Height: 80},
+	}}
+	fixture := seedNativeArrangeFixture(t, "Native Pointer Fixture", input, nativeArrangeFixtureOptions{})
+	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: 1}); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	return desktop, dispatcher, tester, fixture
+}
+
+func canvasPointerCard(t *testing.T, tester *ui.Tester, fixture nativeArrangeFixture, fileName string, wantChecked bool) ui.Rect {
+	t.Helper()
+	name := fmt.Sprintf("%s · %d", fileName, fixture.ids[fileName])
+	card, ok := tester.AccessByRole(ui.RoleButton, name)
+	if !ok || card.Checked != wantChecked {
+		t.Fatalf("Canvas card %q found=%v checked=%v want checked=%v; texts=%q", name, ok, card.Checked, wantChecked, tester.Texts())
+	}
+	return card.Bounds
+}
+
+func TestCanvasPointerMarqueeSynchronizesWithAssets(t *testing.T) {
+	desktop, _, tester, fixture := openCanvasPointerFixture(t)
+	first := canvasPointerCard(t, tester, fixture, "a.png", false)
+	second := canvasPointerCard(t, tester, fixture, "b.png", false)
+	canvasPointerCard(t, tester, fixture, "c.png", false)
+
+	// Start on the background, cut through the lower half of the first
+	// card, and release inside the second. Both only partially intersect.
+	x0, y0 := first.X-8, first.Y+first.H/2
+	x1, y1 := second.X+second.W/2, second.Y+second.H/2+12
+	tester.Press(x0, y0)
+	tester.Move(x1, y1)
+	canvasPointerCard(t, tester, fixture, "a.png", true)
+	canvasPointerCard(t, tester, fixture, "b.png", true)
+	if desktop.selectedID != 0 {
+		t.Fatal("marquee preview committed before the pointer was released")
+	}
+	tester.Release(x1, y1)
+	canvasPointerCard(t, tester, fixture, "a.png", true)
+	canvasPointerCard(t, tester, fixture, "b.png", true)
+	canvasPointerCard(t, tester, fixture, "c.png", false)
+
+	if err := tester.Click("Assets"); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		name    string
+		checked bool
+	}{{"a.png", true}, {"b.png", true}, {"c.png", false}} {
+		row, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids[item.name], item.name))
+		if !ok || row.Checked != item.checked {
+			t.Fatalf("Assets selection for %s: %+v, found=%v, want selected=%v", item.name, row, ok, item.checked)
+		}
+	}
+	clickAssetListItem(t, tester, desktop, fixture.ids["c.png"], "c.png")
+	if err := tester.Click("Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	canvasPointerCard(t, tester, fixture, "a.png", false)
+	canvasPointerCard(t, tester, fixture, "b.png", false)
+	canvasPointerCard(t, tester, fixture, "c.png", true)
+
+	tester.Press(x0, y0)
+	tester.Move(x1, y1)
+	tester.CancelPress()
+	canvasPointerCard(t, tester, fixture, "c.png", true)
+	canvasPointerCard(t, tester, fixture, "b.png", false)
+	tester.ClickAt(x0, y0)
+	canvasPointerCard(t, tester, fixture, "c.png", false)
+	if desktop.selectedID != 0 || len(desktop.selectedCanvasIDs) != 0 {
+		t.Fatalf("blank click did not clear shared selection: %d + %v", desktop.selectedID, desktop.selectedCanvasIDs)
+	}
+}
+
+func TestCanvasPointerPanAndAnchorPersistAcrossReopen(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	api := &service.ImageService{}
+	host := committedCanvasBounds(t, tester)
+	x, y := host.X+80, host.Y+240
+	before := canvasPointerCard(t, tester, fixture, "a.png", false)
+	tester.PressButton(2, x, y)
+	tester.Move(x+72, y+30)
+	preview := canvasPointerCard(t, tester, fixture, "a.png", false)
+	if preview.X != before.X+72 || preview.Y != before.Y+30 || desktop.workspace.Viewport != (service.Viewport{Zoom: 1}) {
+		t.Fatalf("pan preview must move cards without mutating the saved camera: before=%+v preview=%+v viewport=%+v", before, preview, desktop.workspace.Viewport)
+	}
+	tester.ReleaseButton(2, x+72, y+30)
+	panned := service.Viewport{X: 72, Y: 30, Zoom: 1}
+	awaitCurrentCamera(t, desktop, dispatcher, tester, api, panned)
+
+	tester.Wheel(x, y, 0, 30)
+	scrolled := service.Viewport{X: 72, Y: 15, Zoom: 1}
+	awaitCurrentCamera(t, desktop, dispatcher, tester, api, scrolled)
+
+	tester.ClickAt(x, y)
+	tester.KeyDown(ui.KeySpace)
+	tester.Wheel(x, y, 0, -120)
+	tester.KeyUp(ui.KeySpace)
+	zoomed := desktop.workspace.Viewport
+	if math.Abs(zoomed.Zoom-math.Exp2(120*0.002)) > 1e-9 {
+		t.Fatalf("Space+wheel did not match Wails' wheel curve: before=%+v after=%+v", scrolled, zoomed)
+	}
+	assertCanvasPointerAnchor(t, scrolled, zoomed, x-host.X, y-host.Y)
+	awaitCurrentCamera(t, desktop, dispatcher, tester, api, zoomed)
+
+	tester.Pinch(x, y, 1.3)
+	pinched := desktop.workspace.Viewport
+	if pinched.Zoom <= zoomed.Zoom {
+		t.Fatalf("pinch did not zoom: before=%+v after=%+v", zoomed, pinched)
+	}
+	assertCanvasPointerAnchor(t, zoomed, pinched, x-host.X, y-host.Y)
+	awaitCurrentCamera(t, desktop, dispatcher, tester, api, pinched)
+
+	tester.KeyDown(ui.KeySpace)
+	tester.Press(x, y)
+	tester.Move(x+50, y+35)
+	tester.SetFocused(false)
+	tester.SetFocused(true)
+	tester.KeyUp(ui.KeySpace)
+	if desktop.workspace.Viewport != pinched || desktop.canvasPointer.scope.workspace != nil {
+		t.Fatalf("focus loss committed or retained the canceled pan: viewport=%+v gesture=%+v", desktop.workspace.Viewport, desktop.canvasPointer)
+	}
+
+	reopened, _, _ := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	if reopened.workspace.Viewport != pinched {
+		t.Fatalf("reopened viewport differs from committed camera: got=%+v want=%+v", reopened.workspace.Viewport, pinched)
+	}
+}
+
+func assertCanvasPointerAnchor(t *testing.T, before, after service.Viewport, x, y float32) {
+	t.Helper()
+	for _, axis := range []struct{ point, old, next float64 }{
+		{float64(x), before.X, after.X},
+		{float64(y), before.Y, after.Y},
+	} {
+		if delta := (axis.point-axis.old)/before.Zoom - (axis.point-axis.next)/after.Zoom; math.Abs(delta) > 1e-6 {
+			t.Fatalf("zoom moved world point under the pointer by %.8f: before=%+v after=%+v", delta, before, after)
+		}
+	}
+}
+
+func TestCanvasPointerModifiedMarqueeAndStaleScope(t *testing.T) {
+	desktop, _, tester, fixture := openCanvasPointerFixture(t)
+	if err := tester.Click(fmt.Sprintf("a.png · %d", fixture.ids["a.png"])); err != nil {
+		t.Fatal(err)
+	}
+	// MyGo Tester offers modified clicks but not a modified pointer-down
+	// held across moves. Exercise that input sequence through its canvas
+	// callback; plain pointer drags are covered by the Tester journey.
+	var action func(ui.InputEvent, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func(c *ui.Context) {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
+		ui.Box(c).Fill()
+	}, 300, 300)
+	adapter.Frame()
+	boxes := []displayedCanvasBox{
+		{item: service.ImageInfo{ID: fixture.ids["b.png"]}, bounds: ui.Rect{X: 48, Y: 50, W: 30, H: 40}},
+	}
+	down := ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, Mods: ui.Ctrl, X: 20, Y: 30}
+	up := ui.InputEvent{Kind: ui.InputPointerUp, Button: 0, Mods: ui.Ctrl, X: 70, Y: 70}
+	if !action(down, boxes) || !action(up, boxes) {
+		t.Fatal("modified background gesture was not captured")
+	}
+	tester.Frame()
+	canvasPointerCard(t, tester, fixture, "a.png", true)
+	canvasPointerCard(t, tester, fixture, "b.png", true)
+
+	if !action(down, boxes) {
+		t.Fatal("second gesture was not captured")
+	}
+	desktop.changePage(assetsPage)
+	if action(up, boxes) {
+		t.Fatal("an ended Canvas scope accepted a stale pointer release")
+	}
+	if desktop.selectedID != fixture.ids["a.png"] || len(desktop.selectedCanvasIDs) != 1 {
+		t.Fatalf("stale release rewrote selection: primary=%d secondary=%v", desktop.selectedID, desktop.selectedCanvasIDs)
+	}
+}

@@ -43,6 +43,8 @@ type Desktop struct {
 	assetTagFilterKey            int
 	assetTagFilterCatalog        assetTagFilterCatalog
 	selectedID                   int64
+	selectedCanvasIDs            []int64
+	canvasPointer                canvasPointerGesture
 	assetSort                    assetSortOrder
 	assetOrder                   []int
 	assetOrderStatus             assetStatusMode
@@ -211,6 +213,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	})
 	errorText := d.displayErrorText()
 	if d.workspace == nil {
+		d.canvasPointer = canvasPointerGesture{}
 		actions := LandingActions{
 			OpenFolder: d.openFolderOnUI,
 			CreateRepo: d.createRepoOnUI,
@@ -252,6 +255,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	setTagFilter := d.tagFilterActionOnUI()
 	setAssetStatus := d.assetStatusActionOnUI()
 	selectAsset := d.selectAssetActionOnUI()
+	canvasPointer := d.canvasPointerActionOnUI(c)
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
 	assetTagCatalog := d.currentAssetTagCatalog()
 	assetTagKey := d.currentAssetTagKey()
@@ -285,6 +289,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetPage:                d.changePageOnUI,
 			SelectAsset:            selectAsset,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
+			SelectedCanvasIDs:      d.selectedCanvasIDs,
+			CanvasPointer:          canvasPointer,
+			CanvasGesture:          d.canvasPointer,
 			AssetStatus:            d.assetStatus,
 			SetAssetStatus:         setAssetStatus,
 			PairingFilter:          d.pairingFilter,
@@ -347,6 +354,7 @@ func (d *Desktop) changePage(page workspacePage) {
 
 func (d *Desktop) changePageOnUI(page workspacePage) {
 	if d.page != page {
+		d.canvasPointer = canvasPointerGesture{}
 		d.bumpPaletteContextOnUI()
 	}
 	d.page = page
