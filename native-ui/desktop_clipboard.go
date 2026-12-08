@@ -142,7 +142,14 @@ func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosit
 	if d.page == assetsPage {
 		return clipboardPastePosition{}, true
 	}
-	if c == nil || !paletteActionAllowedInMode("paste-media", d.currentCanvasMode()) {
+	if !paletteActionAllowedInMode("paste-media", d.currentCanvasMode()) {
+		return clipboardPastePosition{}, false
+	}
+	return d.canvasMediaCenterOnUI(c)
+}
+
+func (d *Desktop) canvasMediaCenterOnUI(c *ui.Context) (clipboardPastePosition, bool) {
+	if c == nil {
 		return clipboardPastePosition{}, false
 	}
 	view, bounds := d.workspace.Viewport, d.canvasHost.Bounds(c)

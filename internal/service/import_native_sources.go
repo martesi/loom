@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"loom/internal/store"
 )
@@ -52,6 +53,19 @@ func importNativePaths(repoPath string, paths []string, mode string, place bool,
 		sources = append(sources, nativeImportSource{path, identity})
 	}
 	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, os.Symlink, os.Link)
+}
+
+// ImportDroppedMedia copies explicitly dropped local media, regardless of the
+// picker preference. URLs, network authorities, and mixed unsupported batches
+// fail before reaching the filesystem.
+func ImportDroppedMedia(repoPath string, paths []string, place bool, x, y float64) ([]int64, error) {
+	for _, path := range paths {
+		if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//") ||
+			!store.IsMediaFile(filepath.Base(path)) {
+			return nil, errors.New("drop contains a path that is not a local media file")
+		}
+	}
+	return importNativePaths(repoPath, paths, importCopy, place, x, y)
 }
 
 // ImportPickedMedia imports OS-picker selections into the repository root.
