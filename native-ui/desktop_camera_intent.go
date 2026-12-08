@@ -30,6 +30,7 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 		return
 	}
 	path := d.workspace.Repository.Path
+	d.resetCanvasPosterPromotionOnUI(true)
 	d.workspace.Viewport = viewport
 	d.cameraStatus = "Saving camera…"
 	if d.owner != nil {

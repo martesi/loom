@@ -38,7 +38,7 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 		t.Fatal("old Canvas card did not display its cached poster")
 	}
 	desktop.preview.mu.Lock()
-	oldWork := canvasPosterWork{key, desktop.preview.repository, desktop.preview.repoGen, desktop.preview.canvasPosters.epoch}
+	oldWork := canvasPosterWork{key: key, repository: desktop.preview.repository, repoGen: desktop.preview.repoGen, epoch: desktop.preview.canvasPosters.epoch}
 	desktop.preview.mu.Unlock()
 
 	click := func(label string) {

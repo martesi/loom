@@ -219,6 +219,7 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 		}
 		return
 	}
+	d.resetCanvasPosterPromotionOnUI(false)
 	d.selectedID = id
 	d.bumpPaletteContextOnUI()
 	kind := previewViewLoading

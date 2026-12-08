@@ -74,7 +74,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			}
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				if actions.SetCanvasPosters != nil {
-					actions.SetCanvasPosters(source, visibleCanvasPosterKeys(displayed, bounds.W, bounds.H))
+					keys := visibleCanvasPosterKeys(displayed, bounds.W, bounds.H)
+					var upgrade canvasPosterProjection
+					if !gesture.pan && gesture.move == nil && gesture.resize == nil && !marquee {
+						upgrade = projectedCanvasPoster(displayed, keys, primary, viewport, bounds, p.Scale())
+					}
+					actions.SetCanvasPosters(p, source, keys, upgrade)
 				}
 				curves := canvasDrawnCurves(bounds, displayed, canvas.Relationships, viewport)
 				drawCanvasEdges(p, bounds, curves, selectedEdges, theme)

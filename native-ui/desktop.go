@@ -153,6 +153,7 @@ type Desktop struct {
 	previewStatus                previewViewState
 	posterSource                 posterScope
 	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
+	canvasPosterPromotion        canvasPosterPromotion
 	stateMu                      sync.Mutex
 	uiMu                         sync.Mutex
 	uiEffects                    []func()
