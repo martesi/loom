@@ -1,16 +1,19 @@
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { runtimeMethodID, setViewportMethodID } from './bindings'
 import { expect, test } from './test-fixtures'
 import {
   ctrlDrag,
   enterEdit,
+  fixturePath,
   imageNodes,
   openFixtureRepo,
 } from './test-helpers'
 
-const geometryMethodID = runtimeMethodID(
+const projectionCommitMethodID = runtimeMethodID(
   'imageservice.ts',
-  'SetGeometryFromDisplayAtRevision'
+  'SetGeometryFromDisplayAtRevisionWithSettings'
 )
 
 function waitForCameraSave(page: Page) {
@@ -90,6 +93,68 @@ async function arrangeViewWithoutGeometryWrite(page: Page) {
   await camera
 }
 
+test('View transition commits projection metadata and clears legacy baselines in SQLite', async ({
+  page,
+}) => {
+  const repo = await fixturePath('view-layout-fixtures')
+  await openFixtureRepo(page, 'view-layout-fixtures', { drawers: 'closed' })
+  await enterEdit(page)
+  const dbPath = path.join(repo, '.loom', 'db.sqlite')
+  const seed = new DatabaseSync(dbPath)
+  const setSetting = seed.prepare(`
+    INSERT INTO settings (scope, key, value) VALUES ('repo', ?, ?)
+    ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value`)
+  for (const [key, value] of Object.entries({
+    canvas_mode: 'edit',
+    canvas_layout_width: '2400',
+    canvas_group_spacing: '240',
+    canvas_legacy_view_layout_width: '1800',
+    canvas_legacy_group_spacing: '120',
+  }))
+    setSetting.run(key, value)
+  seed.close()
+
+  const edit = page.getByTestId('canvas-mode-edit')
+  const view = page.getByTestId('canvas-mode-view')
+  await expect(edit).toHaveAttribute('aria-pressed', 'true')
+  const committed = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/wails/runtime') &&
+      response
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`) === true
+  )
+  await view.click()
+  await expect(view).toHaveAttribute('aria-pressed', 'true')
+  await committed
+
+  const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 5000 })
+  const setting = (key: string) =>
+    (
+      db
+        .prepare("SELECT value FROM settings WHERE scope = 'repo' AND key = ?")
+        .get(key) as { value: string } | undefined
+    )?.value ?? ''
+  const committedSettings = Object.fromEntries(
+    [
+      'canvas_mode',
+      'canvas_view_layout_width',
+      'canvas_projection_group_spacing',
+      'canvas_legacy_view_layout_width',
+      'canvas_legacy_group_spacing',
+    ].map((key) => [key, setting(key)])
+  )
+  db.close()
+  expect(committedSettings).toEqual({
+    canvas_mode: 'view',
+    canvas_view_layout_width: '2400',
+    canvas_projection_group_spacing: '240',
+    canvas_legacy_view_layout_width: '',
+    canvas_legacy_group_spacing: '',
+  })
+})
+
 test('Edit whole-canvas arrange reads group spacing without moving on setting change', async ({
   page,
 }) => {
@@ -112,7 +177,7 @@ test('Edit whole-canvas arrange reads group spacing without moving on setting ch
         response
           .request()
           .postData()
-          ?.includes(`"methodID":${geometryMethodID}`) === true
+          ?.includes(`"methodID":${projectionCommitMethodID}`) === true
     )
     await page.keyboard.press('Shift+A')
     await saved
@@ -207,7 +272,10 @@ test('View width changes arrangement, samples on demand, and queues later mode c
   await page.route('**/wails/runtime', async (route) => {
     if (
       delayed ||
-      !route.request().postData()?.includes(`"methodID":${geometryMethodID}`)
+      !route
+        .request()
+        .postData()
+        ?.includes(`"methodID":${projectionCommitMethodID}`)
     ) {
       await route.continue()
       return

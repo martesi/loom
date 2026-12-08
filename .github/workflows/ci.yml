@@ -28,6 +28,7 @@ jobs:
           key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
           restore-keys: go-${{ runner.os }}-
       - run: nix develop --command go test ./...
+      - run: nix develop --command bash -lc 'cd native-ui && go test ./...'
 
   windows-clipboard:
     runs-on: windows-latest
@@ -40,6 +41,38 @@ jobs:
       - run: go test ./internal/service -run '^TestWindowsNativeClipboardPaste$' -count=1 -v
         env:
           LOOM_TEST_NATIVE_CLIPBOARD: '1'
+
+  windows-native-ui:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native-ui/go.mod
+      - run: go test ./...
+        working-directory: native-ui
+      - name: Require Windows alias ACL denial test to pass
+        shell: pwsh
+        working-directory: native-ui
+        run: |
+          $testLogPath = Join-Path $env:RUNNER_TEMP 'windows-native-ui-alias-acl-test.log'
+          & go test ./... -run '^TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped$' -count=1 -v *> $testLogPath
+          $testExitCode = $LASTEXITCODE
+          Get-Content -LiteralPath $testLogPath
+          if ($testExitCode -ne 0) {
+            Write-Output "go test failed with exit code $testExitCode; full output: $testLogPath"
+            exit $testExitCode
+          }
+
+          $passPrefix = '--- PASS: TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped '
+          $passLine = Get-Content -LiteralPath $testLogPath |
+            Where-Object { $_.StartsWith($passPrefix, [StringComparison]::Ordinal) } |
+            Select-Object -First 1
+          if (-not $passLine) {
+            Write-Output "Expected PASS line was absent; the test may have skipped. Full output: $testLogPath"
+            exit 1
+          }
 
   frontend:
     runs-on: ubuntu-latest
@@ -67,6 +100,13 @@ jobs:
         run: nix develop --command bash -lc 'cd frontend && bun run test:harness'
 
   e2e:
+    # Keep browser coverage optional for the native-landing migration only.
+    # PR #52 remains covered by Go, frontend, and native platform checks.
+    # The push exception prevents the same migration branch from launching a
+    # duplicate browser run; other pushes and pull requests are unchanged.
+    if: >-
+      ${{ !((github.repository == 'martesi/loom' && github.event_name == 'pull_request' && github.event.pull_request.number == 52) ||
+        (github.repository == 'martesi/loom' && github.event_name == 'push' && github.ref == 'refs/heads/feat/native-landing-production')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

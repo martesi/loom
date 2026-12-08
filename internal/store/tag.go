@@ -1,6 +1,9 @@
 package store
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // Tag is deliberately free-form (no managed taxonomy) but still gets its
 // own row/id rather than living as a raw string on the join table, so a
@@ -100,6 +103,19 @@ func (r *Repo) TagsForImage(imageID int64) ([]Tag, error) {
 // TagsForImages batches TagsForImage across many images at once, for
 // list-view rendering where every row needs its tag chips.
 func (r *Repo) TagsForImages(imageIDs []int64) (map[int64][]Tag, error) {
+	return r.TagsForImagesContext(context.Background(), imageIDs)
+}
+
+// TagsForImagesContext batches tag reads across many images and stops between
+// rows when the owning list request is canceled.
+func (r *Repo) TagsForImagesContext(ctx context.Context, imageIDs []int64) (map[int64][]Tag, error) {
+	return r.tagsForImagesContext(ctx, imageIDs, nil)
+}
+
+func (r *Repo) tagsForImagesContext(ctx context.Context, imageIDs []int64, afterScan func()) (map[int64][]Tag, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	result := make(map[int64][]Tag, len(imageIDs))
 	if len(imageIDs) == 0 {
 		return result, nil
@@ -107,10 +123,16 @@ func (r *Repo) TagsForImages(imageIDs []int64) (map[int64][]Tag, error) {
 	placeholders := make([]string, len(imageIDs))
 	args := make([]any, len(imageIDs))
 	for i, id := range imageIDs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		placeholders[i] = "?"
 		args[i] = id
 	}
-	rows, err := r.DB.Query(`
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := r.DB.QueryContext(ctx, `
 		SELECT it.image_id, t.id, t.name
 		FROM image_tags it
 		JOIN tags t ON t.id = it.tag_id
@@ -121,13 +143,34 @@ func (r *Repo) TagsForImages(imageIDs []int64) (map[int64][]Tag, error) {
 	}
 	defer rows.Close()
 
-	for rows.Next() {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !rows.Next() {
+			break
+		}
 		var imageID int64
 		var t Tag
 		if err := rows.Scan(&imageID, &t.ID, &t.Name); err != nil {
 			return nil, err
 		}
+		if afterScan != nil {
+			afterScan()
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		result[imageID] = append(result[imageID], t)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return result, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
 }

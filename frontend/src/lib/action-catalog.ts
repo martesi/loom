@@ -163,7 +163,8 @@ export function searchActions(actions: CanvasAction[], query: string) {
       (left, right) =>
         right.match.score - left.match.score ||
         Number(right.action.enabled) - Number(left.action.enabled) ||
-        left.action.label.localeCompare(right.action.label)
+        left.action.label.localeCompare(right.action.label) ||
+        left.action.id.localeCompare(right.action.id)
     )
 }
 

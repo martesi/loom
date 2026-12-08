@@ -6,6 +6,7 @@ import {
   type CanvasData,
   type GeometryUpdate,
   ImageService,
+  SettingsService,
 } from '../../../bindings/loom/internal/service'
 import { emptySelection } from '../../lib/selection'
 import { useCanvasBoardOwner } from './canvas-board-owner'
@@ -37,6 +38,7 @@ it('arranges the displayed Edit graph as one guarded batch, not stored coordinat
   const gate = new Promise<void>((resolve) => {
     releaseWrite = resolve
   })
+  spyOn(SettingsService, 'Get').mockResolvedValue('240' as never)
   spyOn(ImageService, 'GetLayoutSnapshot').mockImplementation(
     () =>
       Promise.resolve({
@@ -52,7 +54,7 @@ it('arranges the displayed Edit graph as one guarded batch, not stored coordinat
   )
   const write = spyOn(
     ImageService,
-    'SetGeometryFromDisplayAtRevision'
+    'SetGeometryFromDisplayAtRevisionWithSettings'
   ).mockImplementation(async (_path, _revision, _expected, _before, after) => {
     writeStarted()
     await gate
@@ -77,6 +79,7 @@ it('arranges the displayed Edit graph as one guarded batch, not stored coordinat
       setEdges,
       target: null,
       host: useRef(null),
+      repoPath: '/repo',
     })
     return { owner, nodes, setNodes, model }
   })
@@ -133,6 +136,9 @@ it('arranges the displayed Edit graph as one guarded batch, not stored coordinat
   })
   expect(write.mock.calls[0][3]).toEqual(before)
   expect(write.mock.calls[0][4]).toHaveLength(3)
+  expect(write.mock.calls[0][5]).toEqual({
+    canvas_projection_group_spacing: '240',
+  })
   expect(result.current.nodes[0].position).not.toEqual({ x: 900, y: 800 })
   const arranged = result.current.nodes.map((node) => node.position)
   expect(arranged).toEqual(geometry.map(({ x, y }) => ({ x, y })))
@@ -140,7 +146,7 @@ it('arranges the displayed Edit graph as one guarded batch, not stored coordinat
   await act(async () => {
     await result.current.owner.execute(() => result.current.model.arrangeEdit())
   })
-  expect(write).toHaveBeenCalledTimes(1)
+  expect(write).toHaveBeenCalledTimes(2)
   expect(result.current.nodes.map((node) => node.position)).toEqual(arranged)
   const after = write.mock.calls[0][4]
   geometry = before
@@ -183,7 +189,7 @@ it('arranges the displayed Edit graph as one guarded batch, not stored coordinat
   await act(async () => {
     await result.current.owner.execute(() => result.current.model.arrangeEdit())
   })
-  expect(write).toHaveBeenCalledTimes(2)
+  expect(write).toHaveBeenCalledTimes(3)
 })
 
 it('uses accepted snapshots for internal View and Edit while preserving Edit geometry on refresh', async () => {

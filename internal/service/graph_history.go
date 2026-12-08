@@ -121,7 +121,7 @@ func (s *ImageService) createRelationship(path string, source, derived int64) er
 	if err := graphRecord(repo, tx, stepGraphInsert, step(stepGraphInsert, p), step(stepGraphDelete, p)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return repo.CommitOperationLogTx(tx)
 }
 
 // UnlinkSources removes all requested edges as one undoable operation.
@@ -157,7 +157,7 @@ func (s *ImageService) UnlinkSources(path string, ids []int64) error {
 	if err := graphRecord(repo, tx, stepGraphDelete, step(stepGraphDelete, p), step(stepGraphInsert, p)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return repo.CommitOperationLogTx(tx)
 }
 
 // ReverseRelationship reverses one edge without changing its identity or order.
@@ -192,7 +192,7 @@ func (s *ImageService) ReverseRelationship(path string, id int64) error {
 	if err := graphRecord(repo, tx, stepGraphReverse, step(stepGraphReverse, p), step(stepGraphReverse, graphPayload{Relationships: []store.Relationship{reversed}})); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return repo.CommitOperationLogTx(tx)
 }
 
 func applyGraphTx(tx *sql.Tx, kind string, p graphPayload) error {

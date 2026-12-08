@@ -4,6 +4,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -47,9 +48,21 @@ func (r *Repo) Name() string {
 }
 
 func (r *Repo) ImageCount() (int, error) {
+	return r.ImageCountContext(context.Background())
+}
+
+func (r *Repo) ImageCountContext(ctx context.Context) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	var count int
-	err := r.DB.QueryRow(`SELECT COUNT(*) FROM images WHERE trashed = 0 AND import_undone = 0`).Scan(&count)
-	return count, err
+	if err := r.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM images WHERE trashed = 0 AND import_undone = 0`).Scan(&count); err != nil {
+		return 0, err
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 // IsRepo reports whether rootPath already has a .loom/ folder, without

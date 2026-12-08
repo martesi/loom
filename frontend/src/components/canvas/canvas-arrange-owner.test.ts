@@ -101,3 +101,56 @@ it('rejects a graph change while a guarded layout write is pending', async () =>
   expect(owner.getSnapshot()?.snapshot.revision).toBe('changed graph')
   owner.dispose()
 })
+
+it('commits projection settings when displayed geometry is unchanged', async () => {
+  const geometry = { imageId: 1, x: 100, y: 200, w: 250, h: 180 }
+  spyOn(ImageService, 'LoadCanvas').mockResolvedValue({
+    images: [{ id: 1 }],
+    relationships: [],
+    groups: [],
+  } as never)
+  spyOn(ImageService, 'GetLayoutSnapshot').mockResolvedValue({
+    revision: 'revision',
+    relationships: [],
+    images: [{ id: 1, width: 640, height: 480, geometry }],
+  } as never)
+  const geometryWrite = spyOn(
+    ImageService,
+    'SetGeometryFromDisplayAtRevision'
+  ).mockResolvedValue(undefined as never)
+  const settingsWrite = spyOn(
+    ImageService,
+    'SetGeometryFromDisplayAtRevisionWithSettings'
+  ).mockResolvedValue(undefined as never)
+  const owner = createCanvasBoardOwner('/repo')
+  const board = await owner.refresh()
+  if (!board) throw new Error('missing board')
+  owner.setMode('edit')
+  const accept = mock()
+  const projectionSettings = {
+    canvas_projection_group_spacing: '240',
+  }
+
+  await owner.execute(() =>
+    owner.commitDisplayedLayout(
+      board,
+      [geometry],
+      [geometry],
+      accept,
+      false,
+      projectionSettings
+    )
+  )
+
+  expect(settingsWrite).toHaveBeenCalledWith(
+    '/repo',
+    'revision',
+    [geometry],
+    [geometry],
+    [geometry],
+    projectionSettings
+  )
+  expect(geometryWrite).not.toHaveBeenCalled()
+  expect(accept).toHaveBeenCalledTimes(1)
+  owner.dispose()
+})

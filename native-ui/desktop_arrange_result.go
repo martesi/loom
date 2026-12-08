@@ -1,0 +1,67 @@
+package nativeui
+
+import (
+	"log"
+
+	"loom/internal/service"
+)
+
+type desktopArrangePayload struct {
+	Path                   string
+	Generation             uint64
+	Canvas                 *service.CanvasData
+	GeometryCommitted      bool
+	ReconciliationRequired bool
+	LayoutWidth            float64
+	GroupSpacing           float64
+}
+
+func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
+	if slot.ID == 0 || slot.ID != d.arrangeCommandID {
+		return
+	}
+	path, generation := d.arrangeCommandPath, d.arrangeCommandGen
+	d.arrangeCommandID = 0
+	d.arrangeCommandPath = ""
+	d.arrangeCommandGen = 0
+	if d.owner != nil {
+		d.owner.AcknowledgeArrangeOutcome(slot.ID)
+	}
+	// Navigation advances the generation before its load succeeds. Keep a
+	// committed Arrange result when the old workspace is still mounted; a
+	// successful navigation will replace it, while a failed one must retain it.
+	if d.closed || d.workspace == nil ||
+		d.workspace.Repository.Path != path || slot.TargetPath != path || slot.Generation != generation {
+		d.arrangeStatus = ""
+		return
+	}
+	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)
+	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted && validModeLayoutWidth(result.LayoutWidth) {
+		d.workspace.CanvasLayoutWidth = result.LayoutWidth
+		d.workspace.SampledCanvasLayoutWidth = 0
+	}
+	if result := slot.Outcome.Arrange; result != nil && result.Canvas != nil {
+		d.workspace.Canvas = result.Canvas
+		d.workspace.relations = buildRelationshipIndex(result.Canvas, d.workspace.Assets)
+	}
+	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
+		d.workspace.GroupSpacing = result.GroupSpacing
+	}
+	if result := slot.Outcome.Arrange; result != nil && result.ReconciliationRequired {
+		d.modeReconciliationRequired = true
+		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
+	}
+	if slot.Outcome.Status == commandSucceeded {
+		d.arrangeStatus = "Arrange complete."
+	} else {
+		message := "operation did not complete"
+		if slot.Outcome.Err != nil {
+			message = slot.Outcome.Err.Error()
+		}
+		d.arrangeStatus = "Arrange failed: " + message
+		log.Printf("native canvas failure operation=canvas_arrange status=%s cause_type=%T", slot.Outcome.Status, slot.Outcome.Err)
+	}
+	if d.dispatcher != nil {
+		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}

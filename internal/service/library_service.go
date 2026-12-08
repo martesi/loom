@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 
@@ -37,13 +38,45 @@ type LibraryQuery struct {
 
 // ListImages queries repository assets by prompt text, filename, tag, placement, and status.
 func (s *LibraryService) ListImages(repoPath string, query LibraryQuery) ([]LibraryRow, error) {
+	return ListImagesContext(context.Background(), repoPath, query)
+}
+
+// ListImagesContext is the package-level context-aware Assets query. The
+// Wails-bound method above remains a Background-context compatibility wrapper.
+func ListImagesContext(ctx context.Context, repoPath string, query LibraryQuery) ([]LibraryRow, error) {
+	return listImagesContext(ctx, repoPath, query, nil)
+}
+
+// ListImagesContextWithAfterStat is a per-call test seam. It observes the
+// result of the real os.Stat call before cancellation is checked again.
+func ListImagesContextWithAfterStat(
+	ctx context.Context,
+	repoPath string,
+	query LibraryQuery,
+	afterStat func(context.Context, string, os.FileInfo, error),
+) ([]LibraryRow, error) {
+	return listImagesContext(ctx, repoPath, query, afterStat)
+}
+
+func listImagesContext(
+	ctx context.Context,
+	repoPath string,
+	query LibraryQuery,
+	afterStat func(context.Context, string, os.FileInfo, error),
+) ([]LibraryRow, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	repo, err := store.Bootstrap(repoPath)
 	if err != nil {
 		return nil, err
 	}
 	defer repo.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
-	images, err := repo.ListImagesFiltered(store.LibraryQuery{
+	images, err := repo.ListImagesFilteredContext(ctx, store.LibraryQuery{
 		Search: query.Search, Placement: query.Placement, Status: query.Status, TagID: query.TagID,
 	})
 	if err != nil {
@@ -52,31 +85,52 @@ func (s *LibraryService) ListImages(repoPath string, query LibraryQuery) ([]Libr
 
 	ids := make([]int64, len(images))
 	for i, img := range images {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		ids[i] = img.ID
 	}
-	tagsByImage, err := repo.TagsForImages(ids)
+	tagsByImage, err := repo.TagsForImagesContext(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 
-	relationships, err := repo.ListStoredRelationships()
+	relationships, err := repo.ListStoredRelationshipsContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	paired := make(map[int64]bool, len(relationships)*2)
 	for _, relationship := range relationships {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		paired[relationship.SourceImageID] = true
 		paired[relationship.DerivedImageID] = true
 	}
 
 	rows := make([]LibraryRow, len(images))
 	for i, img := range images {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		tagNames := make([]string, 0, len(tagsByImage[img.ID]))
 		for _, t := range tagsByImage[img.ID] {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			tagNames = append(tagNames, t.Name)
 		}
 
-		_, statErr := os.Stat(img.FilePath)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		info, statErr := os.Stat(img.FilePath)
+		if afterStat != nil {
+			afterStat(ctx, img.FilePath, info, statErr)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rows[i] = LibraryRow{
 			ID:         img.ID,
 			FileName:   filepath.Base(img.FilePath),
@@ -94,6 +148,9 @@ func (s *LibraryService) ListImages(repoPath string, query LibraryQuery) ([]Libr
 			Missing:    statErr != nil,
 			GroupID:    img.GroupID,
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return rows, nil
 }
