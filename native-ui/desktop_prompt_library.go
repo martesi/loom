@@ -22,6 +22,7 @@ type promptLibraryState struct {
 	active        *promptLibraryRequest
 	pending       *promptLibraryRequest
 	attachment    *inspectorState
+	createDraft   *promptCreateDraft
 }
 
 type promptLibraryRequest struct {
@@ -211,6 +212,7 @@ func (d *Desktop) dismissPromptLibraryOnUI() {
 	}
 	d.promptLibrary.open = false
 	d.promptLibrary.attachment = nil
+	d.promptLibrary.createDraft = nil
 	d.bumpPaletteContextOnUI()
 	d.palettePendingPromptRecent = false
 	d.promptLibrary.repository = ""
@@ -240,6 +242,10 @@ func (d *Desktop) renderPromptLibrary(c *ui.Context) {
 		contentHeight := min(float32(640), max(float32(0), height-32))
 		ui.Column(c).Width(contentWidth).MaxWidth(contentWidth).MaxHeight(contentHeight).
 			Background(c.Theme().Surface).Children(func() {
+			if draft := d.promptLibrary.createDraft; draft != nil {
+				d.renderPromptCreate(c, attachment, draft, saving, contentHeight)
+				return
+			}
 			actions := PromptLibraryActions{
 				Search: func(query string) { d.promptLibrary.query = query },
 				Select: func(id int64) { d.promptLibrary.selectedID = id },
@@ -249,6 +255,14 @@ func (d *Desktop) renderPromptLibrary(c *ui.Context) {
 				ui.Text(c, "Attaching prompt…").Padding(8, 20)
 			} else {
 				actions.Use = d.inspectorPromptUseActionOnUI(c.Locale())
+				owner, session := attachment, d.promptLibrary.session
+				if d.inspectorPromptPickerReadyOnUI(owner, session) {
+					actions.Create = func() {
+						if d.inspectorPromptPickerReadyOnUI(owner, session) && d.promptLibrary.createDraft == nil {
+							d.promptLibrary.createDraft = &promptCreateDraft{}
+						}
+					}
+				}
 				actions.Close = func() {
 					open = false
 					d.dismissPromptLibraryOnUI()

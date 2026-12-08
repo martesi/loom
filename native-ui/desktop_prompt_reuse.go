@@ -14,13 +14,12 @@ func (d *Desktop) inspectorPromptReuseReadyOnUI(s *inspectorState) bool {
 
 func (d *Desktop) inspectorPromptUseActionOnUI(locale string) func(int64) {
 	owner, session := d.promptLibrary.attachment, d.promptLibrary.session
-	if !d.promptLibrary.open || !d.inspectorPromptReuseReadyOnUI(owner) || owner.busy || d.promptLibrary.loading {
+	if !d.inspectorPromptPickerReadyOnUI(owner, session) || d.promptLibrary.createDraft != nil {
 		return nil
 	}
 	return func(id int64) {
 		// This callback belongs to one mounted picker and Inspector selection.
-		if !d.promptLibrary.open || d.promptLibrary.session != session || d.promptLibrary.attachment != owner ||
-			!d.inspectorPromptReuseReadyOnUI(owner) || owner.busy || d.promptLibrary.loading ||
+		if !d.inspectorPromptPickerReadyOnUI(owner, session) || d.promptLibrary.createDraft != nil ||
 			id <= 0 || id != d.promptLibrary.selectedID {
 			return
 		}
@@ -28,11 +27,18 @@ func (d *Desktop) inspectorPromptUseActionOnUI(locale string) func(int64) {
 		if _, found := findLibraryPrompt(visible, id); !found {
 			return
 		}
-		d.attachInspectorPromptOnUI(owner, session, id)
+		d.writeInspectorPromptOnUI(owner, session, func(path string, original service.ImageInfo) error {
+			return service.AttachPromptIfCurrent(path, original, id)
+		})
 	}
 }
 
-func (d *Desktop) attachInspectorPromptOnUI(owner *inspectorState, session uint64, id int64) {
+func (d *Desktop) inspectorPromptPickerReadyOnUI(owner *inspectorState, session uint64) bool {
+	return d.promptLibrary.open && d.promptLibrary.session == session && d.promptLibrary.attachment == owner &&
+		d.inspectorPromptReuseReadyOnUI(owner) && !owner.busy && !d.promptLibrary.loading
+}
+
+func (d *Desktop) writeInspectorPromptOnUI(owner *inspectorState, session uint64, write func(string, service.ImageInfo) error) {
 	done := d.trackNoOwnerWork()
 	if done == nil {
 		return
@@ -41,7 +47,7 @@ func (d *Desktop) attachInspectorPromptOnUI(owner *inspectorState, session uint6
 	scope, original := owner.scope, owner.records[0].image
 	go func() {
 		defer done()
-		writeErr := service.AttachPromptIfCurrent(scope.path, original, id)
+		writeErr := write(scope.path, original)
 		records, readErr := readInspectorRecords(scope)
 		d.dispatch(scope.generation, func() {
 			d.finishInspectorPromptAttachOnUI(owner, session, records, errors.Join(writeErr, readErr))
@@ -64,6 +70,8 @@ func (d *Desktop) finishInspectorPromptAttachOnUI(owner *inspectorState, session
 			d.dismissPromptLibraryOnUI()
 			d.inspector = nil
 			d.errorText = "The selected asset changed. Reopen Inspector."
+		} else if draft := d.promptLibrary.createDraft; draft != nil {
+			draft.errorText = "Could not create and attach the prompt. Try again."
 		} else {
 			d.promptLibrary.errorText = "Could not attach the prompt. Reload the library before retrying."
 		}

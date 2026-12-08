@@ -45,6 +45,8 @@ type PromptLibraryActions struct {
 	Close func()
 	// Use is optional and is shown only when the caller supports attach mode.
 	Use func(int64)
+	// Create is optional and opens the create form for the current attachment.
+	Create func()
 }
 
 // PromptLibrary renders a searchable, selectable prompt collection from injected data.
@@ -178,12 +180,15 @@ func PromptLibrary(data PromptLibraryData, actions PromptLibraryActions) func(*u
 			})
 		}
 		closeButton := func() {
-			if actions.Close == nil {
+			if actions.Close == nil && actions.Create == nil {
 				return
 			}
 			ui.Row(c).FillWidth().Padding(8, 20).Children(func() {
 				ui.Spacer(c).Grow(1)
-				if ui.Button(c, "Close").Label("Close prompt library").Clicked() && actions.Close != nil {
+				if actions.Create != nil && ui.Button(c, "New prompt").Clicked() {
+					actions.Create()
+				}
+				if actions.Close != nil && ui.Button(c, "Close").Label("Close prompt library").Clicked() {
 					actions.Close()
 				}
 			})

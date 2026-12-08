@@ -40,9 +40,21 @@ func promptHash(text, negative string) string {
 // it already has, since dedup and naming are deliberately independent (see
 // docs/init.md).
 func (r *Repo) FindOrCreatePrompt(name, text, negative string) (int64, error) {
+	return findOrCreatePrompt(r.DB, name, text, negative)
+}
+
+// FindOrCreatePromptInTx finds or creates the canonical record under the caller's writer transaction.
+func FindOrCreatePromptInTx(tx *sql.Tx, name, text, negative string) (int64, error) {
+	return findOrCreatePrompt(tx, name, text, negative)
+}
+
+func findOrCreatePrompt(db interface {
+	QueryRow(string, ...any) *sql.Row
+	Exec(string, ...any) (sql.Result, error)
+}, name, text, negative string) (int64, error) {
 	hash := promptHash(text, negative)
 	var id int64
-	err := r.DB.QueryRow(`SELECT id FROM prompts WHERE prompt_hash = ?`, hash).Scan(&id)
+	err := db.QueryRow(`SELECT id FROM prompts WHERE prompt_hash = ?`, hash).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
@@ -53,7 +65,7 @@ func (r *Repo) FindOrCreatePrompt(name, text, negative string) (int64, error) {
 	if name != "" {
 		nameArg = name
 	}
-	res, err := r.DB.Exec(
+	res, err := db.Exec(
 		`INSERT INTO prompts (name, prompt_hash, text, negative) VALUES (?, ?, ?, ?)`,
 		nameArg, hash, text, negative,
 	)
