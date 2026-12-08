@@ -58,7 +58,7 @@ func drawCanvasResizeControls(c *ui.Context, bounds ui.Rect, zoom float32, theme
 
 // A resize control is part of its card even where the control extends
 // outside the card. Classify the hit before choosing a modifier gesture.
-func (d *Desktop) canvasPointerHitOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, point ui.Point) (int64, displayedCanvasBox, *canvasResizeControl) {
+func (d *Desktop) canvasPointerHitOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, zoom float64, point ui.Point) (int64, displayedCanvasBox, *canvasResizeControl) {
 	if !d.canvasGeometryReadyOnUI(scope) {
 		return canvasAssetAt(boxes, point), displayedCanvasBox{}, nil
 	}
@@ -66,7 +66,7 @@ func (d *Desktop) canvasPointerHitOnUI(scope canvasPointerScope, boxes []display
 		box := boxes[i]
 		id := box.item.ID
 		if id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id) {
-			controls := canvasResizeControls(box.bounds, float32(scope.viewport.Zoom))
+			controls := canvasResizeControls(box.bounds, float32(zoom))
 			// Corners are painted above the lines and take precedence.
 			for j := len(controls) - 1; j >= 0; j-- {
 				control := controls[j]

@@ -52,7 +52,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	// Wails reserves Space for canvas navigation only off interactive
 	// controls. Keep native buttons' Space activation when they have focus.
 	spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused(c) || d.pageFocus.Focused(c))
-	// Edge geometry stays with the displayed boxes until repaint.
+	// Hit testing stays aligned to the displayed boxes until repaint.
 	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
 	return func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
 		handled := false
@@ -89,13 +89,15 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return true
 		}
 		shift := event.Mods&ui.Shift != 0
-		node, resizeBox, control := d.canvasPointerHitOnUI(scope, boxes, point)
+		node, resizeBox, control := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
 		// React Flow allows middle drag over a node before checking pane modifiers.
 		pan := event.Button == 2 && node != 0 ||
 			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
 		// Wails reserves Shift for marquee and Ctrl/Meta drags for relationship editing.
+		// A wheel event can advance the camera before this frame repaints.
+		// Selection may use the painted frame; edits need visible, current geometry.
 		geometry := !pan && event.Button == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
-			d.canvasGeometryReadyOnUI(scope)
+			frameViewport == scope.viewport && d.canvasGeometryReadyOnUI(scope)
 		if geometry && control != nil {
 			if resize := beginCanvasResize(scope, resizeBox, *control); resize != nil {
 				d.canvasPointer = canvasPointerGesture{
@@ -155,7 +157,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		} else if g.marqueeStarted() {
 			d.setCanvasSelectionOnUI(g.marqueeSelection(boxes))
 		} else if g.node != 0 {
-			node, _, _ := d.canvasPointerHitOnUI(scope, boxes, point)
+			node, _, _ := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
 			if !g.moved() && node == g.node {
 				if event.Clicks == 2 && d.openLightboxOnUI(g.node) {
 					return true

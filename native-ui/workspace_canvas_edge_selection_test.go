@@ -259,3 +259,32 @@ func TestCanvasEdgeReleaseCannotChangeSelectionBehindInspector(t *testing.T) {
 		t.Fatal("captured Canvas release dismissed Inspector")
 	}
 }
+
+func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindInspector(t *testing.T) {
+	fixture, viewport := seedCanvasEdgeSelectionFixture(t)
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	card := canvasPointerCard(t, tester, fixture, "a.png", false)
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	canvasPointerCard(t, tester, fixture, "a.png", true)
+	ids := []int64{fixture.ids["a.png"]}
+	api := &service.ImageService{}
+	before := readCanvasResizeGeometry(t, api, fixture.path, ids)
+
+	grip := ui.Point{X: card.X + card.W + 0.25, Y: card.Y + card.H/2}
+	if nearestCanvasEdge(d.canvasDrawnCurveSnapshot(), grip, viewport.Zoom) == 0 {
+		t.Fatal("fixture grip does not overlap the painted edge's hit stroke")
+	}
+	tester.Press(grip.X, grip.Y)
+	tester.Move(grip.X+30, grip.Y)
+	if got := canvasPointerCard(t, tester, fixture, "a.png", true); got.W != card.W+30 || d.selectedCanvasEdge != 0 {
+		t.Fatalf("painted edge intercepted the resize grip: width=%v selected edge=%d", got.W, d.selectedCanvasEdge)
+	}
+	tester.Key(ui.Cmd, ui.KeyI)
+	awaitInspectorReady(t, d, dispatcher, tester)
+	tester.Release(grip.X+30, grip.Y)
+	got := readCanvasResizeGeometry(t, api, fixture.path, ids)
+	checkResizeRectangle(t, got[0], *before[0].X, *before[0].Y, *before[0].W, *before[0].H)
+	if d.arrangeCommandID != 0 || d.selectedCanvasEdge != 0 || d.inspector == nil {
+		t.Fatalf("stale resize release changed modal state: pending=%d edge=%d inspector=%v", d.arrangeCommandID, d.selectedCanvasEdge, d.inspector != nil)
+	}
+}
