@@ -98,7 +98,11 @@ func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 		}
 		scope.ids = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 		for _, id := range scope.ids {
-			if _, found := lightboxAsset(d.workspace, id); !found {
+			if scope.folder != nil {
+				if !slices.ContainsFunc(scope.folder.rows, func(row service.LibraryRow) bool { return row.ID == id && !row.Trashed }) {
+					return clipboardScope{}
+				}
+			} else if _, found := lightboxAsset(d.workspace, id); !found {
 				return clipboardScope{}
 			}
 		}

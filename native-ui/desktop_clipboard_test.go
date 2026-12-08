@@ -61,16 +61,7 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 	}
 	clickCanvasAsset(t, tester, desktop, id, "a.png")
 	tester.Key(ui.Cmd, ui.KeyC)
-	deadline := time.After(4 * time.Second)
-	for len(clipboard.data.Formats()) == 0 {
-		select {
-		case update := <-dispatcher.updates:
-			update()
-			tester.Frame()
-		case <-deadline:
-			t.Fatalf("native file list was not written: %q", tester.Texts())
-		}
-	}
+	awaitFixtureClipboardWrite(t, dispatcher, tester, clipboard)
 	files, err := clipboard.ReadFiles()
 	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "a.png" || files[0] == filepath.Join(path, "a.png") {
 		t.Fatalf("expected one detached original file: %v (%v)", files, err)
@@ -220,7 +211,7 @@ func TestNativeClipboardCloseDiscardsUndeliveredStage(t *testing.T) {
 	}
 }
 
-func TestNativeClipboardPasteFromFolderRevealsRepositoryImport(t *testing.T) {
+func TestNativeClipboardCopiesFolderAssetAndRevealsRootPaste(t *testing.T) {
 	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	album := filepath.Join(fixture.path, "Album")
 	if err := os.Mkdir(album, 0o755); err != nil {
@@ -240,10 +231,11 @@ func TestNativeClipboardPasteFromFolderRevealsRepositoryImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	clipboard := &fixtureFileClipboard{}
-	if err := clipboard.WriteFiles(source); err != nil {
-		t.Fatal(err)
-	}
-	desktop.runOnUI(func() { desktop.fileClipboard = clipboard })
+	staging := t.TempDir()
+	desktop.runOnUI(func() {
+		desktop.fileClipboard = clipboard
+		desktop.clipboardStageDir = staging
+	})
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -271,8 +263,22 @@ func TestNativeClipboardPasteFromFolderRevealsRepositoryImport(t *testing.T) {
 	awaitText("Folder: Album")
 	click("Folder: Album")
 	awaitText(sibling)
-	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" {
+	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" || len(desktop.assetFolder.rows) != 1 {
 		t.Fatal("fixture did not mount the album")
+	}
+	folderAsset := desktop.assetFolder.rows[0]
+	if _, found := lightboxAsset(desktop.workspace, folderAsset.ID); found {
+		t.Fatal("fixture asset must be discovered only by the mounted folder")
+	}
+	click(assetListItemLabel(folderAsset.ID, sibling))
+	tester.Key(ui.Cmd, ui.KeyC)
+	awaitFixtureClipboardWrite(t, dispatcher, tester, clipboard)
+	files, err := clipboard.ReadFiles()
+	if err != nil || len(files) != 1 || filepath.Base(files[0]) != sibling || files[0] == folderAsset.FilePath {
+		t.Fatalf("folder-only selection did not produce a detached clipboard file: %v (%v)", files, err)
+	}
+	if copied, err := os.ReadFile(files[0]); err != nil || !bytes.Equal(copied, original) {
+		t.Fatalf("detached folder copy does not contain the original bytes: %v", err)
 	}
 
 	ignored := filepath.Join(t.TempDir(), "Not media.txt")
@@ -311,6 +317,21 @@ func TestNativeClipboardPasteFromFolderRevealsRepositoryImport(t *testing.T) {
 	for _, path := range []string{source, filepath.Join(album, sibling), imported.FilePath} {
 		if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, original) {
 			t.Fatalf("clipboard paste did not preserve fixture bytes: %v", err)
+		}
+	}
+}
+
+func awaitFixtureClipboardWrite(t *testing.T, dispatcher *queuedDispatcher, tester *ui.Tester, clipboard *fixtureFileClipboard) {
+	t.Helper()
+	timer := time.NewTimer(4 * time.Second)
+	defer timer.Stop()
+	for len(clipboard.data.Formats()) == 0 {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+			tester.Frame()
+		case <-timer.C:
+			t.Fatalf("native file list was not written: %q", tester.Texts())
 		}
 	}
 }
