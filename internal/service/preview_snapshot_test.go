@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package service
 
@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,12 +33,14 @@ func snapshotFixture(t *testing.T) (*store.Repo, *confinedPreview, int64, string
 	if err != nil || len(images) != 1 {
 		t.Fatalf("images: %v %v", images, err)
 	}
+	path = images[0].FilePath
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := previewRevision(path, info.Size(), info.ModTime(), images[0].SourceRevision)
-	cache := renditionCachePath(filepath.Join(dir, ".loom", "thumbs"), images[0].ID, 640, previewSource{path: path, size: info.Size(), modTime: info.ModTime(), revision: images[0].SourceRevision})
+	source := previewSource{path: path, size: info.Size(), modTime: info.ModTime(), revision: images[0].SourceRevision}
+	token := previewRevision(source.path, source.size, source.modTime, source.revision)
+	cache := renditionCachePath(filepath.Join(repo.Path, ".loom", "thumbs"), images[0].ID, 640, source)
 	if err := os.WriteFile(cache, previewFixture(t), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -92,13 +95,7 @@ func TestPreviewSnapshotInvalidationAndReplacement(t *testing.T) {
 					t.Fatalf("source token changed during cache invalidation: %v", err)
 				}
 			} else {
-				tmp := cache + ".replacement"
-				if err := os.WriteFile(tmp, previewFixture(t), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Rename(tmp, cache); err != nil {
-					t.Fatal(err)
-				}
+				replacePreviewCache(t, cache)
 			}
 			if err := s.validate(context.Background()); err == nil {
 				t.Fatal("accepted replaced cache")
@@ -257,4 +254,80 @@ func TestPreviewSnapshotSameStatUntilRescan(t *testing.T) {
 	if err := s.validate(context.Background()); err == nil {
 		t.Fatal("rescan did not invalidate changed source")
 	}
+}
+
+// Rename the live name aside before installing a same-stat replacement.
+// Windows refuses some over-the-name renames while the original is open.
+func replacePreviewCache(t *testing.T, cache string) {
+	t.Helper()
+	info, err := os.Stat(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := cache + ".replacement"
+	if err := os.WriteFile(replacement, previewFixture(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(replacement, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(cache, cache+".pinned"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, cache); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Stat(cache); err != nil || got.Size() != info.Size() || !got.ModTime().Equal(info.ModTime()) {
+		t.Fatalf("fixture replacement must preserve size and mtime: %v, %v", got, err)
+	}
+}
+
+func TestPreviewSessionCacheReplacedDuringRead(t *testing.T) {
+	repo, _, id, token, cache := snapshotFixture(t)
+	s, err := openPreviewSession(repo.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { <-s.Close() }()
+	started, resume := make(chan struct{}), make(chan struct{})
+	s.root.cacheReader = func(file *os.File) io.Reader {
+		return &gatedPreviewReader{file: file, started: started, resume: resume}
+	}
+	type result struct {
+		outcome previewOutcome
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		_, outcome, err := s.lookup(context.Background(), id, 640, token)
+		done <- result{outcome, err}
+	}()
+	<-started
+	func() {
+		defer close(resume)
+		replacePreviewCache(t, cache)
+	}()
+	if got := <-done; got.outcome != previewMiss || !errors.Is(got.err, errPreviewSnapshotStale) {
+		t.Fatalf("same-stat replacement did not return a stale miss: %+v", got)
+	}
+}
+
+type gatedPreviewReader struct {
+	file            *os.File
+	started, resume chan struct{}
+	gated           bool
+}
+
+func (r *gatedPreviewReader) Read(p []byte) (int, error) {
+	if !r.gated {
+		r.gated = true
+		if len(p) > 8 {
+			p = p[:8]
+		}
+		n, err := r.file.Read(p)
+		close(r.started)
+		<-r.resume
+		return n, err
+	}
+	return r.file.Read(p)
 }

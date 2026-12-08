@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -87,55 +86,6 @@ func TestPreviewSessionAdmissionAndCloseDrain(t *testing.T) {
 	if s.closeErr != nil {
 		t.Fatal(s.closeErr)
 	}
-}
-
-func TestPreviewSessionCacheReplacedDuringRead(t *testing.T) {
-	repo, _, id, token, cache := snapshotFixture(t)
-	s, err := openPreviewSession(repo.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { <-s.Close() }()
-	started, resume := make(chan struct{}), make(chan struct{})
-	s.root.cacheReader = func(file *os.File) io.Reader {
-		return &gatedPreviewReader{file: file, started: started, resume: resume}
-	}
-	result := make(chan error, 1)
-	go func() { _, _, err := s.lookup(context.Background(), id, 640, token); result <- err }()
-	<-started
-	tmp := cache + ".replacement"
-	if err := os.WriteFile(tmp, previewFixture(t), 0600); err != nil {
-		close(resume)
-		t.Fatal(err)
-	}
-	if err := os.Rename(tmp, cache); err != nil {
-		close(resume)
-		t.Fatal(err)
-	}
-	close(resume)
-	if err := <-result; err == nil {
-		t.Fatal("accepted replaced cache")
-	}
-}
-
-type gatedPreviewReader struct {
-	file            *os.File
-	started, resume chan struct{}
-	gated           bool
-}
-
-func (r *gatedPreviewReader) Read(p []byte) (int, error) {
-	if !r.gated {
-		r.gated = true
-		if len(p) > 8 {
-			p = p[:8]
-		}
-		n, err := r.file.Read(p)
-		close(r.started)
-		<-r.resume
-		return n, err
-	}
-	return r.file.Read(p)
 }
 
 func TestPreviewSessionRepositoryIdentityAndCancellation(t *testing.T) {

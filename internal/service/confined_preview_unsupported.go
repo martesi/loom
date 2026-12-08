@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package service
 
@@ -14,5 +14,9 @@ func openPreviewFile(*confinedPreview, string) (*os.File, error) {
 	return nil, errConfinedPreviewUnsupported
 }
 func openPreviewSource(*confinedPreview, string) (*os.File, error) {
+	return nil, errConfinedPreviewUnsupported
+}
+
+func statPreviewFile(*confinedPreview, string) (os.FileInfo, error) {
 	return nil, errConfinedPreviewUnsupported
 }

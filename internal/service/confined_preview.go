@@ -107,7 +107,7 @@ func (p *confinedPreview) cacheBytes(id int64, tier int, revision string, maxByt
 	if err != nil {
 		return nil, nil, err
 	}
-	current, err := p.root.Stat(name)
+	current, err := statPreviewFile(p, name)
 	if err != nil {
 		return nil, nil, err
 	}

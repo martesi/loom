@@ -177,7 +177,7 @@ func takePreviewSnapshot(ctx context.Context, repo *store.Repo, root *confinedPr
 	if err != nil {
 		return nil, err
 	}
-	current, err := root.root.Stat(name)
+	current, err := statPreviewFile(root, name)
 	if err != nil {
 		return nil, markPreviewMissingPath(err)
 	}
