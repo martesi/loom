@@ -11,15 +11,16 @@ import (
 )
 
 type assetLifecycleRequest struct {
-	source *WorkspaceData // UI identity only; the worker never reads through it.
-	action string
-	ids    []int64
+	source         *WorkspaceData // UI identity only; the worker never reads through it.
+	action         string
+	ids            []int64
+	knownCanvasIDs map[int64]bool
 }
 
 func (d *Desktop) assetLifecycleReadyOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.owner != nil && d.dispatcher != nil &&
 		d.lightbox == nil && !d.settingsOpen && d.assetLifecycleCommandID == 0 && d.paletteRescanCommandID == 0 &&
-		!d.modeReconciliationRequired
+		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && d.modeCommandID == 0
 }
 
 func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
@@ -51,8 +52,11 @@ func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
 
 func (d *Desktop) lifecycleAssetVisibleOnUI(id int64) bool {
 	catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
-	for _, row := range d.workspace.assetSnapshot(d.assetStatus) {
+	for _, row := range d.assetSelectionRowsOnUI() {
 		if row.ID == id {
+			if d.page == assetsPage && d.assetFolder != nil {
+				return true
+			}
 			return d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key)
 		}
 	}
@@ -99,7 +103,7 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 			failures = append(failures, images.RestoreImages(command.targetPath, request.ids))
 		}
 		var err error
-		canvasChange, err = readTrashCanvasChange(images, command.targetPath, request.ids)
+		canvasChange, err = readTrashCanvasChange(images, command.targetPath, request.ids, request.knownCanvasIDs)
 		failures = append(failures, err)
 	default:
 		for _, id := range request.ids {
@@ -151,19 +155,26 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 		result != nil && (result.lifecycle == nil || result.lifecycle.source != d.workspace) {
 		return
 	}
+	var reconciliationErr error
 	if result != nil {
 		if result.trashCanvas != nil {
-			d.installTrashCanvasOnUI(result.trashCanvas)
+			reconciliationErr = d.installTrashCanvasOnUI(result.trashCanvas)
+		} else if result.lifecycle.action == trashAssetsAction || result.lifecycle.action == restoreAssetsAction {
+			reconciliationErr = errors.New("Trash update has no authoritative layout")
 		}
 		if result.lifecycleCatalog != nil {
+			d.removeTrashedFolderRowsOnUI(result.lifecycleCatalog.trashed)
 			d.installAssetLifecycleCatalogOnUI(result.lifecycleCatalog)
 		}
 	}
-	if slot.Outcome.Status == commandSucceeded && result != nil {
+	if reconciliationErr != nil {
+		d.modeReconciliationRequired = true
+	}
+	if slot.Outcome.Status == commandSucceeded && result != nil && reconciliationErr == nil {
 		d.recordPaletteRecentOnUI(result.lifecycle.action)
 	} else {
 		d.errorText = "Asset update failed. Check the asset state before trying again."
-		log.Printf("native assets failure operation=update_lifecycle status=%s cause=%v", slot.Outcome.Status, slot.Outcome.Err)
+		log.Printf("native assets failure operation=update_lifecycle status=%s cause=%v", slot.Outcome.Status, errors.Join(slot.Outcome.Err, reconciliationErr))
 	}
 	d.bumpPaletteContextOnUI()
 	d.deferUIEffect(d.dispatcher.Invalidate)

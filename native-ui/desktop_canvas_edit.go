@@ -25,7 +25,7 @@ func (r canvasEditRequest) operation() string {
 }
 
 func (d *Desktop) canvasEditReadyOnUI() bool {
-	return d.canvasPointerScopeOnUI().workspace != nil && d.arrangeCommandID == 0 &&
+	return d.canvasPointerScopeOnUI().workspace != nil && d.arrangeCommandID == 0 && d.assetLifecycleCommandID == 0 &&
 		d.owner != nil && d.dispatcher != nil
 }
 

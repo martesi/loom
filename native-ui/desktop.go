@@ -217,7 +217,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	})
 	c.OnWindowShortcut(ui.Cmd, ui.KeyI, func() {
 		d.runOnUI(func() {
-			if d.palette.Open || d.settingsOpen || d.promptLibrary.open {
+			if d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
 			}
 			if d.inspector != nil && (!d.inspector.busy || len(d.inspector.records) == 0) {
@@ -227,7 +227,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
 		})
 	})
-	if !d.palette.Open && !d.promptLibrary.open && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {
+	if !d.palette.Open && d.inspector == nil && !d.promptLibrary.open && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {
 		c.OnWindowShortcut(0, ui.KeyDelete, func() {
 			d.runOnUI(func() { d.requestTrashActionOnUI(trashAssetsAction) })
 		})
@@ -306,7 +306,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	}
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
 		trashAction := trashAssetsAction
-		if d.assetStatus == assetStatusTrashed {
+		if d.trashViewOnUI() {
 			trashAction = restoreAssetsAction
 		}
 		var updateTrash func()

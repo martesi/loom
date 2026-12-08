@@ -31,7 +31,7 @@ type lightboxState struct {
 }
 
 func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
-	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil {
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.assetLifecycleCommandID != 0 || d.trashConfirmation != nil {
 		return nil
 	}
 	workspace, page, version := d.workspace, d.page, d.assetStatusVersion
@@ -46,7 +46,8 @@ func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
 }
 
 func (d *Desktop) openLightboxOnUI(id int64) bool {
-	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil {
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil ||
+		d.assetLifecycleCommandID != 0 || d.trashConfirmation != nil {
 		return false
 	}
 	s := &lightboxState{repository: d.workspace}

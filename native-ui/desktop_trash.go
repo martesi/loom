@@ -1,9 +1,9 @@
 package nativeui
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/egoist/mygo/ui"
 
@@ -18,11 +18,16 @@ const (
 type assetTrashConfirmation struct {
 	request                   *assetLifecycleRequest
 	generation, statusVersion uint64
+	folder                    *assetFolderView
+}
+
+func (d *Desktop) trashViewOnUI() bool {
+	return d.assetFolder == nil && d.assetStatus == assetStatusTrashed
 }
 
 func (d *Desktop) trashTargetsOnUI(action string) []int64 {
 	if !d.assetLifecycleReadyOnUI() || d.page != assetsPage ||
-		(action == restoreAssetsAction) != (d.assetStatus == assetStatusTrashed) {
+		(action == restoreAssetsAction) != d.trashViewOnUI() {
 		return nil
 	}
 	var ids []int64
@@ -35,7 +40,7 @@ func (d *Desktop) trashTargetsOnUI(action string) []int64 {
 }
 
 func (d *Desktop) requestTrashActionOnUI(action string) {
-	if d.trashConfirmation != nil || d.palette.Open || d.promptLibrary.open {
+	if d.trashConfirmation != nil || d.palette.Open || d.promptLibrary.open || d.inspector != nil {
 		return
 	}
 	ids := d.trashTargetsOnUI(action)
@@ -43,11 +48,17 @@ func (d *Desktop) requestTrashActionOnUI(action string) {
 		return
 	}
 	request := &assetLifecycleRequest{source: d.workspace, action: action, ids: ids}
+	if canvas := d.workspace.Canvas; canvas != nil {
+		request.knownCanvasIDs = make(map[int64]bool, len(canvas.Images))
+		for _, image := range canvas.Images {
+			request.knownCanvasIDs[image.ID] = true
+		}
+	}
 	if action == restoreAssetsAction {
 		d.submitAssetLifecycleOnUI(request)
 		return
 	}
-	d.trashConfirmation = &assetTrashConfirmation{request, d.generation, d.assetStatusVersion}
+	d.trashConfirmation = &assetTrashConfirmation{request, d.generation, d.assetStatusVersion, d.assetFolder}
 }
 
 func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
@@ -56,7 +67,7 @@ func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
 		return
 	}
 	valid := confirm.request.source == d.workspace && confirm.generation == d.generation &&
-		confirm.statusVersion == d.assetStatusVersion &&
+		confirm.statusVersion == d.assetStatusVersion && confirm.folder == d.assetFolder &&
 		slices.Equal(confirm.request.ids, d.trashTargetsOnUI(trashAssetsAction))
 	if !valid {
 		d.trashConfirmation = nil
@@ -90,85 +101,72 @@ func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
 }
 
 type trashCanvasChange struct {
-	targets map[int64]bool
-	images  []service.ImageInfo
-	edges   []service.RelationshipInfo
+	layout *service.LayoutSnapshot
+	images []service.ImageInfo
 }
 
-// Obtain the post-command rows and incident edges without LoadCanvas's
-// discovery, probing or trash retention. Keep unrelated live geometry intact.
-func readTrashCanvasChange(api *service.ImageService, path string, ids []int64) (*trashCanvasChange, error) {
-	change := &trashCanvasChange{targets: make(map[int64]bool, len(ids))}
-	for _, id := range ids {
-		change.targets[id] = true
-	}
-	snapshot, err := api.GetLayoutSnapshot(path)
+// Read the authoritative layout once without LoadCanvas's discovery or
+// retention. Fetch metadata for changed and previously unknown images only.
+func readTrashCanvasChange(api *service.ImageService, path string, ids []int64, known map[int64]bool) (*trashCanvasChange, error) {
+	layout, err := api.GetLayoutSnapshot(path)
 	if err != nil {
 		return nil, fmt.Errorf("refresh Trash placement: %w", err)
 	}
-	for _, image := range snapshot.Images {
-		if change.targets[image.ID] {
-			current, err := api.GetImage(path, image.ID)
-			if err != nil {
-				return nil, fmt.Errorf("refresh Trash asset %d: %w", image.ID, err)
-			}
-			if !current.Trashed {
-				change.images = append(change.images, *current)
-			}
+	change := &trashCanvasChange{layout: layout}
+	for _, node := range layout.Images {
+		if known[node.ID] && !slices.Contains(ids, node.ID) {
+			continue
 		}
-	}
-	for _, edge := range snapshot.Relationships {
-		if change.targets[edge.SourceImageID] || change.targets[edge.DerivedImageID] {
-			change.edges = append(change.edges, edge)
+		current, err := api.GetImage(path, node.ID)
+		if err != nil {
+			return nil, fmt.Errorf("refresh Trash asset %d: %w", node.ID, err)
 		}
+		if current.Trashed {
+			return nil, fmt.Errorf("Trash asset %d changed after the layout read", node.ID)
+		}
+		change.images = append(change.images, *current)
 	}
 	return change, nil
 }
 
-func (d *Desktop) installTrashCanvasOnUI(change *trashCanvasChange) {
-	if d.workspace.Canvas == nil {
-		return
+func (d *Desktop) installTrashCanvasOnUI(change *trashCanvasChange) error {
+	current := d.workspace.Canvas
+	if current == nil {
+		return nil
 	}
-	canvas := *d.workspace.Canvas
-	currentTargets := make(map[int64]service.ImageInfo, len(change.targets))
-	canvas.Images = slices.DeleteFunc(slices.Clone(canvas.Images), func(row service.ImageInfo) bool {
-		if !change.targets[row.ID] {
-			return false
-		}
-		currentTargets[row.ID] = row
-		return true
-	})
-	for _, row := range change.images {
-		if current, found := currentTargets[row.ID]; found {
-			// Trash never edits placement. Keep any newer geometry when a
-			// failed or no-op command leaves this asset present.
-			row.CanvasX, row.CanvasY = current.CanvasX, current.CanvasY
-			row.CanvasW, row.CanvasH, row.Placed = current.CanvasW, current.CanvasH, current.Placed
-		}
-		canvas.Images = append(canvas.Images, row)
-	}
-	slices.SortFunc(canvas.Images, func(a, b service.ImageInfo) int { return cmp.Compare(a.ID, b.ID) })
-	present := make(map[int64]bool, len(canvas.Images))
-	for _, row := range canvas.Images {
-		present[row.ID] = true
-	}
-	canvas.Relationships = slices.DeleteFunc(slices.Clone(canvas.Relationships), func(edge service.RelationshipInfo) bool {
-		return change.targets[edge.SourceImageID] || change.targets[edge.DerivedImageID]
-	})
-	for _, edge := range change.edges {
-		if present[edge.SourceImageID] && present[edge.DerivedImageID] {
-			canvas.Relationships = append(canvas.Relationships, edge)
+	if current.Layout != nil {
+		liveRevision, liveErr := strconv.ParseUint(current.Layout.Revision, 10, 64)
+		resultRevision, resultErr := strconv.ParseUint(change.layout.Revision, 10, 64)
+		if liveErr == nil && resultErr == nil && liveRevision > resultRevision {
+			// A newer edit already installed a complete authoritative view.
+			return nil
 		}
 	}
-	slices.SortFunc(canvas.Relationships, func(a, b service.RelationshipInfo) int {
-		if order := cmp.Compare(a.PairingOrder, b.PairingOrder); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
-	d.workspace.Canvas = &canvas
-	d.workspace.relations = buildRelationshipIndex(&canvas, d.workspace.Assets)
+	next := *current
+	next.Images = append(slices.Clone(current.Images), change.images...)
+	if err := joinCanvasLayout(&next, change.layout); err != nil {
+		return err
+	}
+	d.workspace.Canvas = &next
+	d.workspace.relations = buildRelationshipIndex(&next, d.workspace.Assets)
+	d.canvasPointer = canvasPointerGesture{}
 	if d.page == canvasPage {
 		d.reconcileSelectionAfterReload(d.workspace)
 	}
+	return nil
+}
+
+// Folder browsing only shows non-trashed rows. Remove confirmed Trash items
+// without discovering anything else or replacing the current folder request.
+func (d *Desktop) removeTrashedFolderRowsOnUI(rows []service.LibraryRow) {
+	folder := d.assetFolder
+	if folder == nil || len(rows) == 0 {
+		return
+	}
+	trashed := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		trashed[row.ID] = true
+	}
+	folder.rows = slices.DeleteFunc(slices.Clone(folder.rows), func(row service.LibraryRow) bool { return trashed[row.ID] })
+	folder.deck = slices.DeleteFunc(slices.Clone(folder.deck), func(id int64) bool { return trashed[id] })
 }
