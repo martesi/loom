@@ -119,3 +119,7 @@ func openPreviewFile(p *confinedPreview, path string) (result *os.File, err erro
 	}
 	return file, nil
 }
+
+func statPreviewFile(p *confinedPreview, path string) (os.FileInfo, error) {
+	return p.root.Stat(path)
+}
