@@ -25,6 +25,8 @@ func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 type Desktop struct {
 	mediaPicker          mediaPicker
 	mediaPickerPending   bool
+	lightboxSavePicker   lightboxSavePicker
+	lightboxSavePending  bool
 	repositories         *repoapp.Application
 	dispatcher           uiDispatcher
 	owner                *repositoryCommandOwner
@@ -207,6 +209,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 // state on MyGo's UI thread. Preview work requires a dispatcher.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
 	d.mediaPicker = windowMediaPicker(window)
+	d.lightboxSavePicker = windowLightboxSavePicker(window)
 	d.fileClipboard = mygoFileClipboard{}
 	d.clipboardStageDir = clipboardStageDirectory()
 	d.attachDispatcher(windowDispatcher{window: window})
