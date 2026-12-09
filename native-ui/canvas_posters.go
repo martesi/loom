@@ -336,8 +336,8 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 	}
 }
 
-func canvasPosterCard(c *ui.Context, box displayedCanvasBox, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap, zoom float32, theme *ui.Theme) {
-	width, height := max(1, box.bounds.W-2), max(1, box.bounds.H-2)
+func canvasPosterCard(c *ui.Context, bounds ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) {
+	width, height := max(1, bounds.W-2), max(1, bounds.H-2)
 	if promoted == nil {
 		ui.Image(c, bitmap).Absolute().Left(1).Top(1).Width(width).Height(height).Fit(ui.Cover)
 	} else {
@@ -349,9 +349,4 @@ func canvasPosterCard(c *ui.Context, box displayedCanvasBox, bitmap *ui.Bitmap, 
 			p.Image(current, bounds, ui.Cover)
 		})
 	}
-	ui.Row(c).Absolute().Left(1).Right(1).Bottom(1).Padding(4 * zoom).
-		Background(theme.Surface).Children(func() {
-		ui.Text(c, box.item.FileName).FillWidth().SingleLine().Ellipsis("…").
-			FontSize(max(11*zoom, float32(1))).TextColor(theme.Text)
-	})
 }

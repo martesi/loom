@@ -135,7 +135,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 										return actions.CanvasPromotedPoster(p, source, paintedPromotion)
 									}
 								}
-								canvasPosterCard(c, box, bitmap, promoted, zoom, theme)
+								canvasPosterCard(c, box.bounds, bitmap, promoted)
 								return
 							}
 						}
