@@ -111,6 +111,7 @@ type Desktop struct {
 	pageFocus                    ui.Handle
 	canvasHost                   ui.Handle
 	canvasCardFocus              ui.Handle
+	canvasEdgeFocus              canvasKeyboardEdgeFocus
 	assetRowFocus                ui.Handle
 	canvasContextMenu            *canvasContextMenu
 	canvasCurveObserver          func([]canvasDrawnCurve)
@@ -396,6 +397,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
 			RenderCanvasMenu:       d.renderCanvasContextMenu,
+			RenderCanvasEdgeKeys:   d.renderCanvasEdgeKeyboardOnUI,
 			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
 			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),

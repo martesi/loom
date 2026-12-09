@@ -42,6 +42,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	gesture := actions.CanvasGesture
 	gesture.previewCanvasMove(displayed)
 	gesture.previewCanvasResize(displayed)
+	curves := canvasDrawnCurves(ui.Rect{}, displayed, canvas.Relationships, viewport)
 	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
 	primary, selected := selectedID, actions.SelectedCanvasIDs
 	selectedEdges := actions.SelectedCanvasEdges
@@ -89,16 +90,23 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 					actions.SetCanvasPosters(p, source, keys, paintedPromotion)
 				}
-				curves := canvasDrawnCurves(bounds, displayed, canvas.Relationships, viewport)
 				drawCanvasEdges(p, bounds, curves, selectedEdges, theme)
 				if actions.ObserveCanvasCurves != nil {
-					actions.ObserveCanvasCurves(curves)
+					recorded := make([]canvasDrawnCurve, len(curves))
+					for i, curve := range curves {
+						recorded[i] = offsetCanvasCurve(curve, bounds)
+					}
+					actions.ObserveCanvasCurves(recorded)
 				}
 			}).DrawOver(func(p *ui.Painter, bounds ui.Rect) {
 				drawCanvasLinkPreview(p, bounds, gesture, theme)
 			}).Children(func() {
 				if actions.RenderCanvasMenu != nil {
 					actions.RenderCanvasMenu(c)
+				}
+				if actions.RenderCanvasEdgeKeys != nil {
+					// Paint the keyboard focus ring over cards where their geometry overlaps.
+					defer actions.RenderCanvasEdgeKeys(c, host, curves)
 				}
 				width, height := c.Size()
 				if len(displayed) == 0 {

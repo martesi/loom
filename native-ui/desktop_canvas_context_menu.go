@@ -23,13 +23,14 @@ type canvasContextTarget struct {
 }
 
 type canvasContextMenu struct {
-	scope    canvasPointerScope
-	target   canvasContextTarget
-	point    ui.Point
-	revision uint64
-	primary  int64
-	cards    []int64
-	edges    []int64
+	scope        canvasPointerScope
+	target       canvasContextTarget
+	point        ui.Point
+	revision     uint64
+	primary      int64
+	cards        []int64
+	edges        []int64
+	keyboardEdge bool
 }
 
 func (d *Desktop) canvasContextTargetOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, viewport service.Viewport, point ui.Point) (canvasContextTarget, bool) {
@@ -98,6 +99,12 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 	}
 	if !d.canvasContextMenuCurrentOnUI(menu) || d.trashConfirmation != nil {
 		d.canvasContextMenu = nil
+		// A live workspace can lose the focused edge during reconciliation.
+		if menu.keyboardEdge && menu.scope.workspace == d.workspace && d.canvasPointerScopeOnUI().workspace != nil {
+			if _, present := canvasRelationship(d.workspace.Canvas, menu.target.id); !present {
+				d.canvasHost.Focus(c)
+			}
+		}
 		return
 	}
 	anchor := ui.Box(c.Key(menu.point)).Absolute().Left(menu.point.X).Top(menu.point.Y).Size(1, 1)
@@ -131,7 +138,7 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 			item.Children(func() { ui.Text(c, action.Label).TextColor(textColor) })
 			if item.Clicked() && action.Enabled && d.canvasContextMenu == menu && d.canvasContextMenuCurrentOnUI(menu) {
 				d.canvasContextMenu = nil
-				d.canvasHost.Focus(c)
+				d.restoreCanvasContextMenuFocusOnUI(c, menu)
 				if id == trashAssetsAction {
 					d.requestCanvasContextTrashOnUI(menu)
 				} else {
@@ -142,8 +149,16 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 	})
 	if !open && d.canvasContextMenu == menu {
 		d.canvasContextMenu = nil
-		d.canvasHost.Focus(c)
+		d.restoreCanvasContextMenuFocusOnUI(c, menu)
 	}
+}
+
+func (d *Desktop) restoreCanvasContextMenuFocusOnUI(c *ui.Context, menu *canvasContextMenu) {
+	if menu.keyboardEdge {
+		d.canvasEdgeFocus.request(menu.scope, menu.target.id)
+		return
+	}
+	d.canvasHost.Focus(c)
 }
 
 func (d *Desktop) canvasContextTrashTargetOnUI(id int64) (service.TrashBatchTarget, bool) {

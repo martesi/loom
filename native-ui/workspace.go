@@ -202,6 +202,7 @@ type workspaceActions struct {
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
 	RenderCanvasMenu       func(*ui.Context)
+	RenderCanvasEdgeKeys   func(*ui.Context, ui.Element, []canvasDrawnCurve)
 	CanvasAssetsShelf      *canvasAssetsShelfView
 	ToggleCanvasAssets     func()
 	CanvasDrop             func(*ui.Context, []string)

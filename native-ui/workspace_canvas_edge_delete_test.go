@@ -61,8 +61,8 @@ func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 
 	selected, survivor := original.Relationships[0], original.Relationships[1]
 	selectPaintedRelationship(t, d, tester, recorder, selected.ID)
-	if !tester.Focused("Canvas viewport") {
-		t.Fatal("clicking the rendered edge did not focus the Canvas")
+	if edge, found := tester.AccessByRole(ui.RoleButton, "Relationship: a.png to b.png"); !found || !edge.Focused {
+		t.Fatal("clicking the rendered edge did not focus its relationship")
 	}
 	tester.Key(ui.Shift, ui.KeyDelete)
 	tester.KeyRepeat(0, ui.KeyDelete)
