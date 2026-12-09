@@ -51,13 +51,15 @@ func (d *Desktop) canvasWorkspaceScopeOnUI() canvasPointerScope {
 	return canvasPointerScope{w, w.Canvas, w.Mode, w.Viewport, d.generation}
 }
 
-func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []displayedCanvasBox) bool {
+func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
+	handle func(ui.InputEvent, []displayedCanvasBox) bool, observe func(ui.InputEvent),
+) {
 	scope := d.canvasPointerScopeOnUI()
 	if d.canvasPointer.scope != scope {
 		d.canvasPointer = canvasPointerGesture{}
 	}
 	if scope.workspace == nil {
-		return nil
+		return nil, nil
 	}
 	// Wails reserves Space for canvas navigation only off interactive
 	// controls. Keep native buttons' Space activation when they have focus.
@@ -65,13 +67,32 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 	// Hit testing stays aligned to the displayed boxes until repaint.
 	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
 	frameBounds := d.canvasHost.Bounds(c)
-	return func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
+	// A sibling can replace MyGo's capture without ending our press.
+	// Observe second presses before routing, even if they miss the Canvas.
+	interrupted := false
+	observe = func(event ui.InputEvent) {
+		if event.Kind != ui.InputPointerDown {
+			return
+		}
+		d.runOnUI(func() {
+			interrupted = d.canvasPointer.scope == scope && scope == d.canvasPointerScopeOnUI()
+			if interrupted {
+				d.canvasPointer = canvasPointerGesture{}
+			}
+		})
+	}
+	handle = func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
 		handled := false
 		d.runOnUI(func() {
 			if scope != d.canvasPointerScopeOnUI() {
 				if d.canvasPointer.scope == scope {
 					d.canvasPointer = canvasPointerGesture{}
 				}
+				return
+			}
+			if event.Kind == ui.InputPointerDown && interrupted {
+				// This second press must not start a new gesture either.
+				interrupted, handled = false, true
 				return
 			}
 			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown)
@@ -85,6 +106,7 @@ func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []d
 		})
 		return handled
 	}
+	return handle, observe
 }
 
 func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown bool) bool {

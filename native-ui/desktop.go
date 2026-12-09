@@ -326,7 +326,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	setTagFilter := d.tagFilterActionOnUI()
 	setAssetStatus := d.assetStatusActionOnUI()
 	selectAsset := d.selectAssetActionOnUI()
-	canvasPointer := d.canvasPointerActionOnUI(c)
+	canvasPointer, observeCanvasPointer := d.canvasPointerInputOnUI(c)
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
 	assetTagCatalog := d.currentAssetTagCatalog()
 	assetTagKey := d.currentAssetTagKey()
@@ -352,7 +352,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if d.canReloadCanvasModeOnUI() {
 		reloadCanvas = d.reloadCanvasModeOnUI
 	}
-	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).Children(func() {
+	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).ObserveInput(observeCanvasPointer).Children(func() {
 		trashAction := trashAssetsAction
 		if d.trashViewOnUI() {
 			trashAction = restoreAssetsAction
