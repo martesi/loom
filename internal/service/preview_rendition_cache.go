@@ -8,10 +8,11 @@ import (
 const renditionCacheBudget = 32 << 20
 
 type renditionKey struct {
-	id    int64
-	token string
-	tier  int
-	video bool
+	id          int64
+	token       string
+	fingerprint string
+	tier        int
+	video       bool
 }
 
 type renditionEntry struct {

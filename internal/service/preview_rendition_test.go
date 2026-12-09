@@ -63,6 +63,22 @@ func TestRenditionColdCacheReusesPixelsAndRejectsReplacement(t *testing.T) {
 	if result.Outcome != PreviewMiss || result.Image != nil || !errors.Is(err, errPreviewSnapshotStale) {
 		t.Fatalf("stale rendition escaped: outcome=%v err=%v", result.Outcome, err)
 	}
+
+	// Explicit refresh accepts the replacement without advancing the revision.
+	if _, err := repo.RefreshFingerprints(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	req.Tier = 640
+	result, err = s.lookupRendition(t.Context(), req, func(_ context.Context, src, dst string, _ int, _ bool) error {
+		data, err := os.ReadFile(src)
+		if err != nil || string(data) != "edited" {
+			t.Errorf("incorrect refreshed rendition input: %q / %v", data, err)
+		}
+		return os.WriteFile(dst, fixture, 0600)
+	})
+	if err != nil || result.Outcome != PreviewReady || result.Image == first.Image || result.Revision != first.Revision {
+		t.Fatalf("refresh reused stale decoded pixels or changed stat token: outcome=%v err=%v", result.Outcome, err)
+	}
 }
 
 func TestRenditionCloseCancelsColdEncode(t *testing.T) {

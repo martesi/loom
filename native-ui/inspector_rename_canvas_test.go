@@ -29,14 +29,15 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 	old := desktop.workspace.Canvas
 	oldImage := findCanvasImage(t, old, id)
 	key := posterKey(oldImage)
-	seen := 0
-	if cachedPreviewFixtureSupported() {
-		seen = 1
+	postersPending := func() bool {
+		desktop.preview.mu.Lock()
+		defer desktop.preview.mu.Unlock()
+		return len(desktop.preview.canvasPosters.done) != 2
 	}
-	awaitCanvasPosters(t, desktop, dispatcher, tester, seen, 2)
-	if seen == 1 && desktop.canvasPosterOnUI(key) == nil {
-		t.Fatal("old Canvas card did not display its cached poster")
-	}
+	awaitRepositoryPhase(t, dispatcher, func() bool {
+		return postersPending() || cachedPreviewFixtureSupported() && desktop.canvasPosterOnUI(key) == nil
+	}, tester.Frame, "old Canvas posters")
+	oldPoster := desktop.canvasPosterOnUI(key)
 	desktop.preview.mu.Lock()
 	oldWork := canvasPosterWork{key: key, repository: desktop.preview.repository, repoGen: desktop.preview.repoGen, epoch: desktop.preview.canvasPosters.epoch}
 	desktop.preview.mu.Unlock()
@@ -60,7 +61,7 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 		t.Fatalf("Canvas rename did not finish: %q", tester.Texts())
 	}
 	click("Close Inspector")
-	awaitCanvasPosters(t, desktop, dispatcher, tester, 0, 2)
+	awaitRepositoryPhase(t, dispatcher, postersPending, tester.Frame, "renamed Canvas posters")
 	next := desktop.workspace.Canvas
 	image := findCanvasImage(t, next, id)
 	if next == old || next.Layout != old.Layout || !reflect.DeepEqual(next.Relationships, old.Relationships) ||
@@ -72,7 +73,7 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 	oldMatches := desktop.preview.matchesCanvasPosterLocked(oldWork)
 	currentDemand := desktop.preview.canvasPosters.scope.canvas
 	desktop.preview.mu.Unlock()
-	if currentDemand != next || oldMatches || desktop.canvasPosterOnUI(key) != nil {
+	if currentDemand != next || oldMatches || oldPoster != nil && desktop.canvasPosterOnUI(key) == oldPoster {
 		t.Fatal("renamed card reused a poster from the old path")
 	}
 }

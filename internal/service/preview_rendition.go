@@ -36,6 +36,10 @@ func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, 
 			result.Outcome = PreviewCanceled
 			return result, err
 		}
+		if err == errPreviewSessionBusy {
+			result.Outcome = PreviewBusy
+			return result, err
+		}
 		return scannedPNGError(result, err)
 	}
 	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
@@ -52,13 +56,15 @@ func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, 
 	if err != nil {
 		return scannedPNGError(result, err)
 	}
-	key := renditionKey{r.ImageID, token, r.Tier, r.IsVideo}
+	key := renditionKey{r.ImageID, token, row.fingerprint, r.Tier, r.IsVideo}
 	p.mu.Lock()
 	pixels := p.renditions.get(key)
 	p.mu.Unlock()
 	if pixels == nil {
 		pixels, err = p.renderMissingRendition(work, r, row, token, encode)
 		if err != nil {
+			var cleanup *renditionCleanupError
+			result.CleanupFailed = errors.As(err, &cleanup)
 			if work.Err() == context.DeadlineExceeded && ctx.Err() == nil && p.ctx.Err() == nil {
 				result.Outcome = PreviewFailed
 				return result, err
@@ -110,7 +116,7 @@ func (p *previewSession) renderMissingRendition(ctx context.Context, r PreviewRe
 	}
 	defer func() {
 		if closeErr := source.Close(); closeErr != nil {
-			pixels, err = nil, errors.Join(err, closeErr)
+			pixels, err = nil, joinRenditionErrors(err, closeErr)
 		}
 	}()
 	before, err := source.Stat()
@@ -135,7 +141,7 @@ func (p *previewSession) renderMissingRendition(ctx context.Context, r PreviewRe
 	}
 	defer func() {
 		if removeErr := os.RemoveAll(dir); removeErr != nil {
-			pixels, err = nil, errors.Join(err, removeErr)
+			pixels, err = nil, joinRenditionErrors(err, removeErr)
 		}
 	}()
 	src := filepath.Join(dir, "source"+strings.ToLower(filepath.Ext(row.path)))
@@ -195,7 +201,7 @@ func decodeStagedRendition(ctx context.Context, path string) (pixels image.Image
 	}
 	defer func() {
 		if closeErr := f.Close(); closeErr != nil {
-			pixels, err = nil, errors.Join(err, closeErr)
+			pixels, err = nil, joinRenditionErrors(err, closeErr)
 		}
 	}()
 	info, err := f.Stat()
@@ -249,5 +255,9 @@ func joinRenditionErrors(err, cleanup error) error {
 	if cleanup == nil {
 		return err
 	}
-	return errors.Join(err, cleanup)
+	return errors.Join(err, &renditionCleanupError{cleanup})
 }
+
+type renditionCleanupError struct{ error }
+
+func (e *renditionCleanupError) Unwrap() error { return e.error }

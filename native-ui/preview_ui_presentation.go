@@ -79,19 +79,19 @@ func (d *Desktop) applyPreviewOnUI(identity previewIdentity, result service.Prev
 		copy(d.previewPixels.Pix, pixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewMiss:
-		d.previewStatus.Text = "No cached preview is available. Rescan to try a local PNG preview."
+		d.previewStatus.Text = "No preview is available. Rescan to refresh the source."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewBusy:
-		d.previewStatus.Text = "The cached preview is busy. Switch assets and return here to retry."
+		d.previewStatus.Text = "The preview is busy. Switch assets and return here to retry."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewUnsupported:
-		d.previewStatus.Text = "Cached previews are unavailable on this platform."
+		d.previewStatus.Text = "Previews are unavailable on this platform."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewFailed:
-		d.previewStatus.Text = "The cached preview could not be read."
+		d.previewStatus.Text = "The preview could not be opened."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewIdle:

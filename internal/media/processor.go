@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Dimensions struct {
@@ -90,7 +91,7 @@ func (FFmpegProcessor) PreviewStaged(ctx context.Context, srcPath, destPath stri
 	default:
 		return fmt.Errorf("unsupported rendition input")
 	}
-	input := []string{"-protocol_whitelist", "file", "-f", format, "-max_pixels", "67108864"}
+	input := []string{"-protocol_whitelist", "file", "-f", format, "-max_pixels", "67108864", "-threads", "1"}
 	if format == "mov" {
 		input = append(input, "-enable_drefs", "0")
 	}
@@ -111,11 +112,13 @@ func renderPreview(ctx context.Context, srcPath, destPath string, maxWidth int, 
 	}
 	args = append(args, input...)
 	args = append(args, "-i", srcPath, "-vf", previewScale(maxWidth),
-		"-frames:v", "1", "-c:v", "libwebp", "-quality", "70", destPath)
+		"-frames:v", "1", "-c:v", "libwebp", "-quality", "70")
 	if len(input) != 0 {
-		return runFFmpegCommand(exec.CommandContext(ctx, "ffmpeg", append([]string{"-nostdin", "-loglevel", "error"}, args...)...), previewPNGEnv(os.Environ()))
+		args = append([]string{"-nostdin", "-loglevel", "error", "-filter_threads", "1"}, args...)
+		args = append(args, "-threads", "1", destPath)
+		return runStagedRenditionCommand(exec.CommandContext(ctx, "ffmpeg", args...), nil)
 	}
-	return runFFmpegContext(ctx, args...)
+	return runFFmpegContext(ctx, append(args, destPath)...)
 }
 
 func previewScale(maxWidth int) string {
@@ -186,11 +189,7 @@ func runFFmpeg(args ...string) error {
 }
 
 func runFFmpegContext(ctx context.Context, args ...string) error {
-	return runFFmpegCommand(exec.CommandContext(ctx, "ffmpeg", args...), nil)
-}
-
-func runFFmpegCommand(cmd *exec.Cmd, env []string) error {
-	cmd.Env = env
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -239,16 +238,50 @@ func probeMidpointContext(ctx context.Context, path string, input ...string) (fl
 	args := append([]string{"-v", "error"}, input...)
 	args = append(args, "-show_entries", "format=duration", "-of", "csv=p=0", path)
 	cmd := exec.CommandContext(ctx, "ffprobe", args...)
-	if len(input) > 0 {
-		cmd.Env = previewPNGEnv(os.Environ())
+	var output []byte
+	if len(input) == 0 {
+		var err error
+		output, err = cmd.Output()
+		if err != nil {
+			return 0, err
+		}
+	} else {
+		var duration renditionLog
+		if err := runStagedRenditionCommand(cmd, &duration); err != nil {
+			return 0, err
+		}
+		if duration.truncated {
+			return 0, fmt.Errorf("rendition duration exceeds output limit")
+		}
+		output = duration.data
 	}
-	out, err := cmd.Output()
-	if err != nil {
-		return 0, err
-	}
-	duration, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	duration, err := strconv.ParseFloat(strings.TrimSpace(string(output)), 64)
 	if err != nil {
 		return 0, err
 	}
 	return duration / 2, nil
+}
+
+func runStagedRenditionCommand(cmd *exec.Cmd, stdout io.Writer) error {
+	var diagnostics renditionLog
+	cmd.Env = previewPNGEnv(cmd.Environ())
+	cmd.WaitDelay = time.Second
+	cmd.Stdout, cmd.Stderr = stdout, &diagnostics
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("rendition: %w: %s", err, diagnostics.data)
+	}
+	return nil
+}
+
+type renditionLog struct {
+	data      []byte
+	truncated bool
+}
+
+func (w *renditionLog) Write(p []byte) (int, error) {
+	const maxBytes = 8 << 10
+	n := min(len(p), maxBytes-len(w.data))
+	w.data = append(w.data, p[:n]...)
+	w.truncated = w.truncated || n < len(p)
+	return len(p), nil
 }
