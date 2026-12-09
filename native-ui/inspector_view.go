@@ -50,6 +50,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 				ui.Column(c).FillWidth().Gap(8).Children(func() {
 					d.renderInspectorRename(c, s)
 					d.renderInspectorMove(c, s)
+					d.renderInspectorCompression(c, s)
 					d.renderInspectorShowInFolders(c, s)
 					d.renderInspectorTags(c, s)
 					d.renderInspectorPrompt(c, s)

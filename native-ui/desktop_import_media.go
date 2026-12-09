@@ -79,13 +79,17 @@ func (d *Desktop) importMediaOnUI() {
 }
 
 func (d *Desktop) startNativeMediaImportOnUI(repository repoapp.Repository, place bool, run func() ([]int64, error)) {
+	d.startNativeMediaImportWithContextOnUI(repository, place, func(context.Context) ([]int64, error) { return run() })
+}
+
+func (d *Desktop) startNativeMediaImportWithContextOnUI(repository repoapp.Repository, place bool, run func(context.Context) ([]int64, error)) {
 	canvas := *d.workspace.Canvas
 	canvas.Images = slices.Clone(canvas.Images)
 	d.startNavigationOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		ids, err := run()
+		ids, err := run(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
