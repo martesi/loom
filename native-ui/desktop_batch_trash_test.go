@@ -16,6 +16,7 @@ import (
 
 func TestNativeBatchTrashFromCanvasSelectionUndoRedo(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
+	assertUnrelatedState := seedUnrelatedCanvasEditState(t, fixture.path)
 	repo, before, files := readNativeBatchTrashFixture(t, fixture)
 	openNativeBatchTrashConfirmation(t, tester, fixture)
 	assertNativeBatchTrashFiles(t, repo, files, false)
@@ -35,6 +36,7 @@ func TestNativeBatchTrashFromCanvasSelectionUndoRedo(t *testing.T) {
 	clickNativeBatchTrashControl(t, tester, "Canvas")
 	clickNativeBatchTrashControl(t, tester, "Undo")
 	awaitCanvasEdit(t, d, dispatch, tester, "Undo complete.")
+	assertUnrelatedState()
 	assertNativeBatchTrashFiles(t, repo, files, false)
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 	canvasPointerCard(t, tester, fixture, "b.png", false)
@@ -45,6 +47,7 @@ func TestNativeBatchTrashFromCanvasSelectionUndoRedo(t *testing.T) {
 
 	clickNativeBatchTrashControl(t, tester, "Redo")
 	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
+	assertUnrelatedState()
 	assertNativeBatchTrashFiles(t, repo, files, true)
 	if replayed := readNativeBatchTrashHistory(t, repo); !reflect.DeepEqual(replayed, after) {
 		t.Fatalf("Redo did not restore the same committed history: %+v", replayed)

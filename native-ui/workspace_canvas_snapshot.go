@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
 
 	"loom/internal/service"
@@ -17,6 +18,17 @@ func loadCanvasWithLayout(path string) (*service.CanvasData, error) {
 		return nil, fmt.Errorf("read canvas layout snapshot: %w", err)
 	}
 	if err := joinCanvasLayout(canvas, layout); err != nil {
+		return nil, err
+	}
+	return canvas, nil
+}
+
+func readCanvasWithLayout(ctx context.Context, path string) (*service.CanvasData, error) {
+	canvas, err := service.ReadCanvas(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if err := joinCanvasLayout(canvas, canvas.Layout); err != nil {
 		return nil, err
 	}
 	return canvas, nil

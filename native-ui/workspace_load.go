@@ -7,6 +7,7 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 type WorkspaceData struct {
@@ -42,6 +43,21 @@ func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*
 	return loadWorkspaceContextWithSettings(
 		ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport,
 		(&service.SettingsService{}).Get, loadCanvasWithLayout,
+	)
+}
+
+// Edit reconciliation reloads registered metadata without opening the repository for mutation.
+func readWorkspaceAfterEdit(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
+	repo, err := store.OpenReadOnly(ctx, repository.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+	return loadWorkspaceContextWithSettings(
+		ctx, repository, service.ReadLibraryImagesContext,
+		func(string) (*service.Viewport, error) { return nil, nil }, // The live camera is retained.
+		func(_, key string) (string, error) { return repo.GetSetting(key) },
+		func(path string) (*service.CanvasData, error) { return readCanvasWithLayout(ctx, path) },
 	)
 }
 

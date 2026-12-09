@@ -82,11 +82,29 @@ func listImagesContext(
 		return nil, err
 	}
 
+	return listLibraryRows(ctx, repoPath, repo, query, afterStat)
+}
+
+// ReadLibraryImagesContext lists existing rows without bootstrapping the catalog.
+func ReadLibraryImagesContext(ctx context.Context, repoPath string, query LibraryQuery) ([]LibraryRow, error) {
+	repo, err := store.OpenReadOnly(ctx, repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+	return listLibraryRows(ctx, repoPath, repo, query, nil)
+}
+
+func listLibraryRows(
+	ctx context.Context, repoPath string, repo *store.Repo, query LibraryQuery,
+	afterStat func(context.Context, string, os.FileInfo, error),
+) ([]LibraryRow, error) {
 	storeQuery := store.LibraryQuery{
 		Search: query.Search, Placement: query.Placement, Status: query.Status, TagID: query.TagID,
 	}
 	var images []store.Image
 	var purgeTokens map[int64]string
+	var err error
 	if query.Status == "trashed" && query.IncludeTrashPurgeTargets {
 		images, purgeTokens, err = repo.ListTrashImagesWithPurgeTokensContext(ctx, storeQuery)
 	} else {
