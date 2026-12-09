@@ -28,11 +28,12 @@ func posterKey(item service.ImageInfo) canvasPosterKey {
 	return canvasPosterKey{item.ID, store.IsVideoFile(item.FilePath)}
 }
 
-func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32) []canvasPosterKey {
+func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, selected int64) []canvasPosterKey {
 	if width <= 0 || height <= 0 || !finiteCanvasBound(width) || !finiteCanvasBound(height) {
 		return nil
 	}
 	var keys []canvasPosterKey
+	var focused canvasPosterKey
 	for _, box := range boxes {
 		b := box.bounds
 		if !box.item.Placed || box.item.Missing || box.item.Trashed || box.item.ID <= 0 ||
@@ -40,13 +41,20 @@ func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32) 
 			b.W <= 0 || b.H <= 0 || b.X >= width || b.Y >= height || b.X+b.W <= 0 || b.Y+b.H <= 0 {
 			continue
 		}
-		key := posterKey(box.item)
-		if !slices.Contains(keys, key) {
-			keys = append(keys, key)
-			if len(keys) == canvasPosterLimit {
-				break
+		if box.item.ID == selected {
+			focused = posterKey(box.item)
+		} else if len(keys) < canvasPosterLimit {
+			key := posterKey(box.item)
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
 			}
 		}
+		if focused.id > 0 && len(keys) >= canvasPosterLimit-1 || selected == 0 && len(keys) == canvasPosterLimit {
+			break
+		}
+	}
+	if focused.id > 0 {
+		keys = append([]canvasPosterKey{focused}, keys[:min(len(keys), canvasPosterLimit-1)]...)
 	}
 	return keys
 }

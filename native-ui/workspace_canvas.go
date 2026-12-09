@@ -80,7 +80,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			var paintedPromotions []canvasPosterProjection
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				if actions.SetCanvasPosters != nil {
-					keys := visibleCanvasPosterKeys(displayed, bounds.W, bounds.H)
+					keys := visibleCanvasPosterKeys(displayed, bounds.W, bounds.H, primary)
 					paintedPromotions = nil
 					if !gesture.pan && gesture.move == nil && gesture.resize == nil && !marquee {
 						paintedPromotions = projectedCanvasPosters(displayed, keys, primary, viewport, bounds, p.Scale(), frameMode)
