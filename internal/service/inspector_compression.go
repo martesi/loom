@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -27,6 +29,10 @@ func InspectorImageCompressionSupported(path string) bool {
 // CompressInspectorImageCopy stages a verified original and imports one new
 // asset. The normal import transaction owns its file, identity, and Undo.
 func CompressInspectorImageCopy(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest) ([]int64, error) {
+	return compressInspectorImageCopy(ctx, repoPath, asset, request, (media.FFmpegProcessor{}).TranscodeStillImage)
+}
+
+func compressInspectorImageCopy(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, encode func(context.Context, string, string, media.TranscodeOptions) error) ([]int64, error) {
 	if !InspectorImageCompressionSupported(asset.FilePath) {
 		return nil, errors.New("compression requires a supported still image")
 	}
@@ -46,7 +52,7 @@ func CompressInspectorImageCopy(ctx context.Context, repoPath string, asset Libr
 		return nil, err
 	}
 	dest := filepath.Join(dir, "compressed"+request.TargetExt)
-	if err := (media.FFmpegProcessor{}).TranscodeStillImage(ctx, source, dest, media.TranscodeOptions{
+	if err := encode(ctx, source, dest, media.TranscodeOptions{
 		Quality: request.Quality, MaxWidth: request.MaxWidth, MaxHeight: request.MaxHeight,
 	}); err != nil {
 		return nil, err
@@ -62,16 +68,8 @@ func CompressInspectorImageCopy(ctx context.Context, repoPath string, asset Libr
 	if len(data) == 0 || len(data) > maxClipboardItemBytes {
 		return nil, errors.New("compressed image is empty or exceeds the import size limit")
 	}
-	repo, err := store.OpenReadOnly(ctx, repoPath)
-	if err != nil {
+	if err := verifyCompressedCopySource(ctx, repoPath, asset); err != nil {
 		return nil, err
-	}
-	current, err := repo.GetImageByID(asset.ID)
-	if err := errors.Join(err, repo.Close()); err != nil {
-		return nil, err
-	}
-	if !exportMatchesSource(current, asset) {
-		return nil, ErrStaleImagePath
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -80,4 +78,61 @@ func CompressInspectorImageCopy(ctx context.Context, repoPath string, asset Libr
 	return (&ImageService{}).ImportMedia(repoPath, []ClipboardMedia{{
 		Name: name, Data: base64.StdEncoding.EncodeToString(data),
 	}}, false, 0, 0)
+}
+
+// verifyCompressedCopySource reopens the registered source under the same
+// confinement as export and verifies its bytes after the encoder has run.
+func verifyCompressedCopySource(ctx context.Context, repoPath string, asset LibraryRow) (err error) {
+	unlock, ready := store.TryLockRepoOperations(repoPath)
+	if !ready {
+		return errors.New("repository operation in progress")
+	}
+	defer unlock()
+	repo, err := store.OpenReadOnly(ctx, repoPath)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, repo.Close()) }()
+	current, err := repo.GetImageByID(asset.ID)
+	if err != nil {
+		return err
+	}
+	relative, err := filepath.Rel(repo.Path, asset.FilePath)
+	if err != nil || !filepath.IsLocal(relative) || exportPrivatePath(relative) || !exportMatchesSource(current, asset) {
+		return ErrStaleImagePath
+	}
+	root, err := os.OpenRoot(repo.Path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	dir, err := openExportDirectory(root, filepath.Dir(relative))
+	if err != nil {
+		return errors.Join(ErrStaleImagePath, err)
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	name := filepath.Base(relative)
+	source, before, err := openRegularNativeSource(dir, name)
+	if err != nil {
+		return errors.Join(ErrStaleImagePath, err)
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	digest := sha256.New()
+	written, err := io.Copy(digest, io.LimitReader(exportReader{ctx, source}, before.Size()))
+	if err != nil {
+		return err
+	}
+	fresh, err := openExportDirectory(root, filepath.Dir(relative))
+	if err != nil {
+		return errors.Join(ErrStaleImagePath, err)
+	}
+	after, statErr := fresh.Lstat(name)
+	if err := errors.Join(statErr, fresh.Close()); err != nil {
+		return errors.Join(ErrStaleImagePath, err)
+	}
+	if written != before.Size() || !samePreviewFileVersion(before, after) ||
+		asset.SourceFingerprint != hex.EncodeToString(digest.Sum(nil)) {
+		return ErrStaleImagePath
+	}
+	return ctx.Err()
 }
