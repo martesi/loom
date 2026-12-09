@@ -76,7 +76,7 @@ type desktopPreview struct {
 	completedID        uint64
 	session            desktopPreviewSession
 	activeCancel       context.CancelFunc
-	nearby             [2]service.PreviewRequest
+	nearby             [2]previewPrefetch
 	lastUpload         time.Time // worker-owned
 	canvasPosters      canvasPosterBatch
 	closed             bool
@@ -146,7 +146,7 @@ func (p *desktopPreview) setRepository(path string) func() {
 	p.requestID++
 	p.version++
 	p.completedID = 0
-	p.nearby = [2]service.PreviewRequest{}
+	p.nearby = [2]previewPrefetch{}
 	cancelCanvas := p.clearCanvasPostersLocked()
 	cancel := p.activeCancel
 	p.activeCancel = nil
@@ -232,7 +232,7 @@ func (p *desktopPreview) setSelectionForSource(id int64, isVideo, visible bool, 
 	p.requestID++
 	p.version++
 	p.completedID = 0
-	p.nearby = [2]service.PreviewRequest{}
+	p.nearby = [2]previewPrefetch{}
 	cancel := p.activeCancel
 	p.activeCancel = nil
 	var cancelPoster context.CancelFunc
@@ -263,7 +263,7 @@ func (p *desktopPreview) cancelSelection() func() {
 		p.requestID++
 		p.version++
 		p.completedID = 0
-		p.nearby = [2]service.PreviewRequest{}
+		p.nearby = [2]previewPrefetch{}
 		cancel = p.activeCancel
 		p.activeCancel = nil
 	}
