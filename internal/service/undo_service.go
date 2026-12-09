@@ -109,6 +109,8 @@ type representationStepPayload struct {
 	OutgoingStash string `json:"outgoingStash"`
 	IncomingPath  string `json:"incomingPath"`
 	ActivePath    string `json:"activePath"`
+	OutgoingHash  string `json:"outgoingHash,omitempty"`
+	IncomingHash  string `json:"incomingHash,omitempty"`
 }
 
 // groupExistenceStepPayload is shared by CreateGroup and Ungroup — see
@@ -383,7 +385,7 @@ func applyStep(repo *store.Repo, s OpStep) error {
 		} else if !ok {
 			return purgedErr(p.ImageID)
 		}
-		return repo.SwapRepresentation(p.ImageID, p.OutgoingStash, p.IncomingPath, p.ActivePath)
+		return swapRepresentation(repo, p)
 
 	case stepGroupExistence:
 		var p groupExistenceStepPayload

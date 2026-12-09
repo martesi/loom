@@ -16,6 +16,16 @@ import (
 )
 
 func TestInspectorCompressionRejectsOriginalChangedDuringEncode(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replace bool
+	}{{"copy", false}, {"replace", true}} {
+		t.Run(tc.name, func(t *testing.T) { testInspectorCompressionRejectsChangedSource(t, tc.replace) })
+	}
+}
+
+func testInspectorCompressionRejectsChangedSource(t *testing.T, replace bool) {
+	t.Helper()
 	repoPath, asset := lightboxExportFixture(t)
 	original, err := os.ReadFile(asset.FilePath)
 	if err != nil {
@@ -26,7 +36,7 @@ func TestInspectorCompressionRejectsOriginalChangedDuringEncode(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoded := false
-	ids, err := compressInspectorImageCopy(t.Context(), repoPath, asset, MediaTranscodeRequest{TargetExt: ".jpg"},
+	ids, err := compressInspectorMedia(t.Context(), repoPath, asset, MediaTranscodeRequest{TargetExt: ".jpg"}, replace,
 		func(_ context.Context, staged, output string, _ media.TranscodeOptions) error {
 			data, err := os.ReadFile(staged)
 			if err != nil || !bytes.Equal(data, original) {

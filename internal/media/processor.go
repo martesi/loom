@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -89,6 +90,35 @@ func (FFmpegProcessor) Transcode(srcPath, destPath string, options TranscodeOpti
 func (FFmpegProcessor) TranscodeStillImage(ctx context.Context, srcPath, destPath string, options TranscodeOptions) error {
 	input := []string{"-protocol_whitelist", "file", "-format_whitelist", "png_pipe,jpeg_pipe,webp_pipe"}
 	return transcode(ctx, srcPath, destPath, options, input)
+}
+
+// TranscodeVideo reads only staged, self-contained video containers. Ignore
+// external MOV data references and include only the primary video and audio.
+func (FFmpegProcessor) TranscodeVideo(ctx context.Context, srcPath, destPath string, options TranscodeOptions) error {
+	args := []string{"-y", "-protocol_whitelist", "file"}
+	switch strings.ToLower(filepath.Ext(srcPath)) {
+	case ".mp4", ".mov":
+		args = append(args, "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0")
+	case ".mkv", ".webm":
+		args = append(args, "-f", "matroska")
+	case ".avi":
+		args = append(args, "-f", "avi")
+	default:
+		return errors.New("unsupported video source")
+	}
+	args = append(args, "-i", srcPath, "-map", "0:V:0", "-map", "0:a:0?")
+	filter := "pad=ceil(iw/2)*2:ceil(ih/2)*2"
+	if scale := scaleFilter(options.MaxWidth, options.MaxHeight); scale != "" {
+		filter = scale + "," + filter
+	}
+	args = append(args, "-vf", filter)
+	quality := options.Quality
+	if quality <= 0 {
+		quality = 60
+	}
+	crf := 51 - min(quality, 100)*51/100
+	return runFFmpegContext(ctx, append(args, "-c:v", "libx264", "-crf", strconv.Itoa(crf),
+		"-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", destPath)...)
 }
 
 func transcode(ctx context.Context, srcPath, destPath string, options TranscodeOptions, input []string) error {
