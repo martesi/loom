@@ -38,6 +38,7 @@ type inspectorState struct {
 	draftMove                        string
 	moveField                        ui.Handle
 	move                             *inspectorMoveRequest
+	compressionFormat                string
 }
 
 type inspectorEdit struct {
@@ -114,7 +115,7 @@ func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 		return
 	}
 	d.closeInspectorOnUI()
-	s := &inspectorState{scope: scope, focusTarget: focus}
+	s := &inspectorState{scope: scope, focusTarget: focus, compressionFormat: "WebP"}
 	d.inspector = s
 	d.runInspectorWorkOnUI(s, inspectorEdit{})
 }

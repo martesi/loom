@@ -81,7 +81,19 @@ func previewScale(maxWidth int) string {
 }
 
 func (FFmpegProcessor) Transcode(srcPath, destPath string, options TranscodeOptions) error {
-	args := []string{"-y", "-i", srcPath, "-map_metadata", "0"}
+	return transcode(context.Background(), srcPath, destPath, options, nil)
+}
+
+// TranscodeStillImage accepts a staged PNG, JPEG, or WebP, not containers that
+// can reference other files or network URLs.
+func (FFmpegProcessor) TranscodeStillImage(ctx context.Context, srcPath, destPath string, options TranscodeOptions) error {
+	input := []string{"-protocol_whitelist", "file", "-format_whitelist", "png_pipe,jpeg_pipe,webp_pipe"}
+	return transcode(ctx, srcPath, destPath, options, input)
+}
+
+func transcode(ctx context.Context, srcPath, destPath string, options TranscodeOptions, input []string) error {
+	args := append([]string{"-y"}, input...)
+	args = append(args, "-i", srcPath, "-map_metadata", "0")
 	if filter := scaleFilter(options.MaxWidth, options.MaxHeight); filter != "" {
 		args = append(args, "-vf", filter)
 	}
@@ -111,7 +123,7 @@ func (FFmpegProcessor) Transcode(srcPath, destPath string, options TranscodeOpti
 		args = append(args, "-frames:v", "1", "-compression_level", "9")
 	}
 	args = append(args, destPath)
-	return runFFmpeg(args...)
+	return runFFmpegContext(ctx, args...)
 }
 
 func scaleFilter(maxWidth, maxHeight int) string {
