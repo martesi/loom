@@ -15,6 +15,9 @@ import (
 type lightboxSavePicker func(name string) (string, error)
 
 func windowLightboxSavePicker(window *mygo.Window) lightboxSavePicker {
+	if !service.LightboxExportSupported() {
+		return nil
+	}
 	return func(name string) (string, error) {
 		return mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent: window, Title: "Save original", DefaultPath: name, ButtonLabel: "Save",
@@ -34,7 +37,7 @@ type lightboxExport struct {
 }
 
 func (d *Desktop) lightboxExportReadyOnUI(s *lightboxState, asset service.LibraryRow) bool {
-	return !d.closed && !d.loading && d.lightbox == s && s.repository == d.workspace &&
+	return service.LightboxExportSupported() && !d.closed && !d.loading && d.lightbox == s && s.repository == d.workspace &&
 		d.lightboxSavePicker != nil && !d.mediaPickerPending &&
 		d.dispatcher != nil && d.assetLifecycleCommandID == 0 && !d.paletteRescanPending &&
 		asset.ID > 0 && asset.ID == s.position.id && !asset.Missing && !asset.Trashed && asset.FilePath != ""

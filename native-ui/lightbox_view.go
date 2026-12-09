@@ -4,6 +4,8 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 )
 
 func (d *Desktop) renderLightbox(c *ui.Context) {
@@ -90,7 +92,9 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 					ui.Textf(c, "%d / %d", slices.Index(s.position.deck, s.position.id)+1, len(s.position.deck)).
 						TextColor(c.Theme().TextMuted)
 					ui.Textf(c, "%.0f%%", s.camera.zoom*100).TextColor(c.Theme().TextMuted)
-					if s.exportStatus != "" {
+					if !service.LightboxExportSupported() {
+						ui.Text(c, "Saving originals is unavailable on this platform.").Wrap().TextColor(c.Theme().TextMuted)
+					} else if s.exportStatus != "" {
 						ui.Text(c, s.exportStatus).Wrap().TextColor(c.Theme().TextMuted)
 					}
 				})

@@ -8,11 +8,16 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"loom/internal/service"
 	"loom/internal/store"
 )
 
 func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
+	if !service.LightboxExportSupported() {
+		t.Skip("publishing from a held file requires Linux or Windows")
+	}
 	fixture := seedNativeArchiveFixture(t)
 	d, dispatch, tester := openArchivedAssetBrowser(t, fixture.path)
 	chosenDir := t.TempDir()
@@ -112,5 +117,33 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 	if cached, err := os.ReadDir(filepath.Join(fixture.path, ".loom", "thumbs")); err != nil || len(cached) != 0 ||
 		countNativeArrangeHistory(t, fixture.path) != before {
 		t.Fatalf("export changed the preview cache or history: %v / %v", cached, err)
+	}
+}
+
+func TestNativeLightboxSaveUnavailableOnUnsupportedHost(t *testing.T) {
+	if service.LightboxExportSupported() {
+		t.Skip("requires a host without held-file publication")
+	}
+	fixture := seedNativeArchiveFixture(t)
+	d, _, tester := openArchivedAssetBrowser(t, fixture.path)
+	if windowLightboxSavePicker(nil) != nil {
+		t.Fatal("the unsupported window adapter exposed a native save dialog")
+	}
+	d.lightboxSavePicker = func(string) (string, error) {
+		t.Fatal("unsupported Save reached a dialog")
+		return "", nil
+	}
+	clickAssetListItem(t, tester, d, fixture.ids["a.png"], "a.png")
+	if err := tester.Click("Open image preview"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	button, found := tester.AccessByRole(ui.RoleButton, "Save original")
+	if !found || !button.Disabled || !tester.HasText("Saving originals is unavailable on this platform.") {
+		t.Fatalf("unsupported Lightbox did not explain the disabled action: %q", tester.Texts())
+	}
+	d.runOnUI(func() { d.saveLightboxOriginalOnUI(d.lightbox) })
+	if d.lightbox.export != nil || d.lightboxSavePending {
+		t.Fatal("a direct call admitted unsupported export work")
 	}
 }

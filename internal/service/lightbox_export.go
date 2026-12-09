@@ -21,6 +21,11 @@ var (
 	ErrLightboxExportCleanup = errors.New("original saved, but export cleanup failed")
 )
 
+// LightboxExportSupported reports whether the host can publish from a held file.
+func LightboxExportSupported() bool {
+	return runtime.GOOS == "linux" || runtime.GOOS == "windows"
+}
+
 // SaveLightboxOriginal copies the current registered source without reading or
 // updating its preview cache. Publish only after the original is rechecked.
 func SaveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow, dest string) (err error) {
@@ -35,7 +40,7 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow
 		}
 	}()
 	ext := filepath.Ext(expected)
-	if (runtime.GOOS != "linux" && runtime.GOOS != "windows") || id <= 0 || !filepath.IsAbs(dest) || filepath.Clean(dest) != dest ||
+	if !LightboxExportSupported() || id <= 0 || !filepath.IsAbs(dest) || filepath.Clean(dest) != dest ||
 		!strings.EqualFold(ext, filepath.Ext(dest)) || !validExportName(filepath.Base(dest)) {
 		return ErrLightboxExportPath
 	}
