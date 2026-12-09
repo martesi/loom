@@ -58,7 +58,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			host := ui.Box(c.Key(struct {
 				generation uint64
 				mode       string
-			}{actions.CanvasGeneration, frameMode})).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
+			}{actions.WorkspaceGeneration, frameMode})).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Background(theme.Background).
 				Role(ui.RoleRegion).Label("Canvas viewport")
 			if actions.CanvasHost != nil {
 				host = host.Bind(actions.CanvasHost)
@@ -115,6 +115,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 							ui.Text(c, "Linked assets appear here when relationships exist.").FontSize(12).TextColor(theme.TextMuted)
 						}
 					})
+					restoreMissingAssetFocus(c, actions.CanvasCardFocus, host)
 					return
 				}
 				zoom := float32(viewport.Zoom)
@@ -126,7 +127,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					item := box.item
 					label := fmt.Sprintf("%s · %d", item.FileName, item.ID)
 					isSelected := item.ID == primary || slices.Contains(selected, item.ID)
-					node := ui.ButtonBase(c).Absolute().Left(box.bounds.X).Top(box.bounds.Y).Checked(isSelected).
+					node := ui.ButtonBase(c.Key(item.ID)).Absolute().Left(box.bounds.X).Top(box.bounds.Y).Checked(isSelected).
 						Disabled(!actions.CanvasInteractive).
 						Width(box.bounds.W).Height(box.bounds.H).Padding(12*zoom).
 						Background(theme.Surface).Border(1, theme.Border).Clip().Label(label).Children(func() {
@@ -151,6 +152,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 								FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
 						})
 					})
+					if actions.CanvasCardFocus != nil && node.Focused() {
+						node.Bind(actions.CanvasCardFocus)
+					}
 					if item.Missing {
 						node.Description("Missing source")
 					}
@@ -167,6 +171,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						drawCanvasResizeControls(c, box.bounds, zoom, theme)
 					}
 				}
+				restoreMissingAssetFocus(c, actions.CanvasCardFocus, host)
 				if marquee {
 					box := gesture.rect()
 					ui.Box(c).Absolute().Left(box.X).Top(box.Y).Width(box.W).Height(box.H).Border(1, theme.Accent)
