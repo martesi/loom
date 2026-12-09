@@ -259,6 +259,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				curves := canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, frameViewport)
 				if id := nearestCanvasEdge(curves, point, frameViewport.Zoom); id != 0 {
 					d.selectCanvasEdgeOnUI(id, event.Mods&ui.Shift != 0)
+					d.canvasEdgeFocus.request(scope, id)
 					return true
 				}
 			}

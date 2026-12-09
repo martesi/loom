@@ -23,13 +23,14 @@ type canvasContextTarget struct {
 }
 
 type canvasContextMenu struct {
-	scope    canvasPointerScope
-	target   canvasContextTarget
-	point    ui.Point
-	revision uint64
-	primary  int64
-	cards    []int64
-	edges    []int64
+	scope        canvasPointerScope
+	target       canvasContextTarget
+	point        ui.Point
+	revision     uint64
+	primary      int64
+	cards        []int64
+	edges        []int64
+	keyboardEdge bool
 }
 
 // Wails keeps a transparent group hit area after a marquee gesture.
@@ -137,13 +138,31 @@ func (d *Desktop) canvasContextActionIDsOnUI(target canvasContextTarget) []strin
 	}
 }
 
-func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
+func (d *Desktop) dismissStaleCanvasContextMenuOnUI(c *ui.Context) {
 	menu := d.canvasContextMenu
-	if menu == nil {
+	if menu == nil || d.canvasContextMenuCurrentOnUI(menu) && d.trashConfirmation == nil {
 		return
 	}
-	if !d.canvasContextMenuCurrentOnUI(menu) || d.trashConfirmation != nil {
-		d.canvasContextMenu = nil
+	d.canvasContextMenu = nil
+	if !menu.keyboardEdge {
+		return
+	}
+	// Reconciliation can remove the target while the popup owns focus.
+	// A different page, mode, repository or modal must keep its own focus.
+	scope := d.canvasPointerScopeOnUI()
+	if scope.workspace == nil || scope.workspace != menu.scope.workspace ||
+		scope.generation != menu.scope.generation || scope.mode != menu.scope.mode {
+		return
+	}
+	if _, present := canvasRelationship(scope.canvas, menu.target.id); !present {
+		d.canvasHost.Focus(c)
+	}
+}
+
+func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
+	d.dismissStaleCanvasContextMenuOnUI(c)
+	menu := d.canvasContextMenu
+	if menu == nil {
 		return
 	}
 	anchor := ui.Box(c.Key(menu.point)).Absolute().Left(menu.point.X).Top(menu.point.Y).Size(1, 1)
@@ -177,7 +196,7 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 			item.Children(func() { ui.Text(c, action.Label).TextColor(textColor) })
 			if item.Clicked() && action.Enabled && d.canvasContextMenu == menu && d.canvasContextMenuCurrentOnUI(menu) {
 				d.canvasContextMenu = nil
-				d.canvasHost.Focus(c)
+				d.restoreCanvasContextMenuFocusOnUI(c, menu)
 				if id == trashAssetsAction {
 					d.requestCanvasContextTrashOnUI(menu)
 				} else {
@@ -188,8 +207,16 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 	})
 	if !open && d.canvasContextMenu == menu {
 		d.canvasContextMenu = nil
-		d.canvasHost.Focus(c)
+		d.restoreCanvasContextMenuFocusOnUI(c, menu)
 	}
+}
+
+func (d *Desktop) restoreCanvasContextMenuFocusOnUI(c *ui.Context, menu *canvasContextMenu) {
+	if menu.keyboardEdge {
+		d.canvasEdgeFocus.request(menu.scope, menu.target.id)
+		return
+	}
+	d.canvasHost.Focus(c)
 }
 
 func (d *Desktop) canvasContextTrashTargetOnUI(id int64) (service.TrashBatchTarget, bool) {

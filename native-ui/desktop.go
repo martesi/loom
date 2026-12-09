@@ -112,6 +112,7 @@ type Desktop struct {
 	pageFocus                    ui.Handle
 	canvasHost                   ui.Handle
 	canvasCardFocus              ui.Handle
+	canvasEdgeFocus              canvasKeyboardEdgeFocus
 	assetRowFocus                ui.Handle
 	canvasContextMenu            *canvasContextMenu
 	canvasCurveObserver          func([]canvasDrawnCurve)
@@ -235,9 +236,7 @@ func (d *Desktop) View(c *ui.Context) {
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(c *ui.Context) {
-	if menu := d.canvasContextMenu; menu != nil && !d.canvasContextMenuCurrentOnUI(menu) {
-		d.canvasContextMenu = nil
-	}
+	d.dismissStaleCanvasContextMenuOnUI(c)
 	d.installWorkspaceSettingsShortcut(c)
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
 		d.runOnUI(func() {
@@ -397,6 +396,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
 			RenderCanvasMenu:       d.renderCanvasContextMenu,
+			RenderCanvasEdgeKeys:   d.renderCanvasEdgeKeyboardOnUI,
 			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
 			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),

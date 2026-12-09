@@ -16,12 +16,13 @@ type canvasDrawnPoint struct {
 	Y float32
 }
 
-// canvasDrawnCurve records the exact four points passed to MoveTo and CubeTo.
+// canvasDrawnCurve holds the four points of a Canvas relationship cubic.
 type canvasDrawnCurve struct {
-	EdgeID string
-	Source string
-	Target string
-	Points [4]canvasDrawnPoint
+	EdgeID                 string
+	Source                 string
+	Target                 string
+	sourceName, targetName string
+	Points                 [4]canvasDrawnPoint
 }
 
 func canvasDrawnCurves(
@@ -58,7 +59,7 @@ func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurv
 	}
 	painter.Clip(host, 0, func() {
 		for _, curve := range curves {
-			points := curve.Points
+			points := offsetCanvasCurve(curve, host).Points
 			width, color := float32(canvasEdgeStrokeWidth), theme.Border
 			if selected[curve.EdgeID] {
 				width, color = 3, theme.Accent
@@ -70,6 +71,15 @@ func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurv
 			drawCanvasEdgeArrow(painter, points, color)
 		}
 	})
+}
+
+// The shared frame curves use Canvas-local coordinates for keyboard anchors.
+func offsetCanvasCurve(curve canvasDrawnCurve, host ui.Rect) canvasDrawnCurve {
+	for i := range curve.Points {
+		curve.Points[i].X += host.X
+		curve.Points[i].Y += host.Y
+	}
+	return curve
 }
 
 func drawCanvasEdgeArrow(painter *ui.Painter, points [4]canvasDrawnPoint, color ui.Color) {
@@ -109,9 +119,11 @@ func canvasDrawnCurveFor(
 		}
 	}
 	return canvasDrawnCurve{
-		EdgeID: edgeID,
-		Source: from.layoutBox.ID,
-		Target: to.layoutBox.ID,
+		EdgeID:     edgeID,
+		Source:     from.layoutBox.ID,
+		Target:     to.layoutBox.ID,
+		sourceName: from.item.FileName,
+		targetName: to.item.FileName,
 		Points: [4]canvasDrawnPoint{
 			transform(startX, startY),
 			transform(startX+offset, startY),
