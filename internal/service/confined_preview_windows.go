@@ -155,6 +155,6 @@ func openWindowsPreviewComponent(parent *os.File, name string, directory bool, a
 }
 
 // openPreviewFile already rejects Windows reparse points and multi-link files.
-func openScannedPNG(p *confinedPreview, path string) (*os.File, error) {
+func openRenditionSource(p *confinedPreview, path string) (*os.File, error) {
 	return openPreviewFile(p, path)
 }

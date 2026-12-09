@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -75,6 +76,8 @@ type desktopPreview struct {
 	completedID        uint64
 	session            desktopPreviewSession
 	activeCancel       context.CancelFunc
+	nearby             [2]service.PreviewRequest
+	lastUpload         time.Time // worker-owned
 	canvasPosters      canvasPosterBatch
 	closed             bool
 	retired            []desktopPreviewSession
@@ -110,11 +113,18 @@ func newDesktopPreviewWithPresentation(desktop *Desktop, present func(previewIde
 			return session.CloseError()
 		},
 		lookup: func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
-			return session.Lookup(ctx, request)
+			return lookupNativeRendition(ctx, session, request)
 		},
 	}
 	go p.run()
 	return p
+}
+
+func lookupNativeRendition(ctx context.Context, session desktopPreviewSession, req service.PreviewRequest) (service.PreviewResult, error) {
+	if actual, ok := session.(*service.PreviewSession); ok {
+		return actual.LookupRendition(ctx, req)
+	}
+	return session.Lookup(ctx, req)
 }
 
 func (p *desktopPreview) setRepository(path string) func() {
@@ -136,6 +146,7 @@ func (p *desktopPreview) setRepository(path string) func() {
 	p.requestID++
 	p.version++
 	p.completedID = 0
+	p.nearby = [2]service.PreviewRequest{}
 	cancelCanvas := p.clearCanvasPostersLocked()
 	cancel := p.activeCancel
 	p.activeCancel = nil
@@ -183,7 +194,9 @@ func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPrev
 			}
 		}
 		if identity.scannedPNG {
-			return actual.LookupScannedPNG(ctx, request)
+			if result, err := actual.LookupScannedPNG(ctx, request); result.Outcome != service.PreviewMiss {
+				return result, err
+			}
 		}
 	}
 	return p.lookup(ctx, session, request)
@@ -218,12 +231,20 @@ func (p *desktopPreview) setSelectionForSource(id int64, isVideo, visible bool, 
 	p.requestID++
 	p.version++
 	p.completedID = 0
+	p.nearby = [2]service.PreviewRequest{}
 	cancel := p.activeCancel
 	p.activeCancel = nil
+	var cancelPoster context.CancelFunc
+	if visible {
+		cancelPoster = p.canvasPosters.cancel
+	}
 	p.mu.Unlock()
 	return func() {
 		if cancel != nil {
 			cancel()
+		}
+		if cancelPoster != nil {
+			cancelPoster()
 		}
 		p.signal()
 	}
@@ -241,6 +262,7 @@ func (p *desktopPreview) cancelSelection() func() {
 		p.requestID++
 		p.version++
 		p.completedID = 0
+		p.nearby = [2]service.PreviewRequest{}
 		cancel = p.activeCancel
 		p.activeCancel = nil
 	}
@@ -342,7 +364,7 @@ func (p *desktopPreview) run() {
 		}
 		if !requested {
 			p.drainRetiredSessions()
-			if p.runCanvasPoster() {
+			if p.runCanvasPoster() || p.runNearbyRendition() {
 				continue
 			}
 			<-p.wake
@@ -410,38 +432,6 @@ func (p *desktopPreview) markCompleted(requestID uint64) {
 		p.completedID = requestID
 	}
 	p.mu.Unlock()
-}
-
-func (p *desktopPreview) publish(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
-	p.dispatchPreviewOnUI(func() {
-		if result.ImageID != 0 && (result.ImageID != identity.imageID || result.Tier != identity.tier || result.IsVideo != identity.isVideo || result.RequestID != identity.requestID || result.Version != identity.version) {
-			return
-		}
-		p.present(identity, result, err, state)
-	})
-}
-
-func (p *desktopPreview) dispatchPreviewOnUI(update func()) {
-	ack := make(chan struct{})
-	p.desktop.stateMu.Lock()
-	closed, dispatcher := p.desktop.closed, p.desktop.dispatcher
-	p.desktop.stateMu.Unlock()
-	if closed {
-		return
-	}
-	if dispatcher == nil {
-		return
-	}
-	dispatcher.Dispatch(func() {
-		p.desktop.runOnUI(func() {
-			defer close(ack)
-			update()
-		})
-	})
-	select {
-	case <-ack:
-	case <-p.stop:
-	}
 }
 
 func (p *desktopPreview) drainSessions() {

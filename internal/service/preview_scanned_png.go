@@ -145,7 +145,7 @@ func (p *previewSession) scannedPNGSnapshot(ctx context.Context, r PreviewReques
 // The digest is over the exact detached bytes supplied to FFmpeg, not a later
 // raw pathname read. Reopening the name uses the same strict descriptor rules.
 func (p *previewSession) readScannedPNG(relative string, row previewSnapshotRow, token string, expected os.FileInfo) (data []byte, info os.FileInfo, err error) {
-	file, err := openScannedPNG(p.root, relative)
+	file, err := openRenditionSource(p.root, relative)
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
 	}
@@ -185,7 +185,7 @@ func (p *previewSession) readScannedPNG(relative string, row previewSnapshotRow,
 	if hex.EncodeToString(digest) != row.fingerprint {
 		return nil, nil, errPreviewSnapshotStale
 	}
-	current, err := openScannedPNG(p.root, relative)
+	current, err := openRenditionSource(p.root, relative)
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
 	}
