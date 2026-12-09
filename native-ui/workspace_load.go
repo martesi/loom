@@ -38,12 +38,9 @@ func LoadWorkspace(repository repoapp.Repository) (*WorkspaceData, error) {
 }
 
 // LoadWorkspaceContext loads canvas, active and archived Assets, and viewport
-// state while stopping between non-context service stages.
+// state. The same context bounds Canvas discovery and asset listing.
 func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
-	return loadWorkspaceContextWithSettings(
-		ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport,
-		(&service.SettingsService{}).Get, loadCanvasWithLayout,
-	)
+	return loadWorkspaceContext(ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport)
 }
 
 // Edit reconciliation reloads registered metadata without opening the repository for mutation.
@@ -84,7 +81,10 @@ func loadWorkspaceContext(
 	listAssets workspaceAssetLister,
 	getViewport workspaceViewportGetter,
 ) (*WorkspaceData, error) {
-	return loadWorkspaceContextWithSettings(ctx, repository, listAssets, getViewport, (&service.SettingsService{}).Get, loadCanvasWithLayout)
+	return loadWorkspaceContextWithSettings(ctx, repository, listAssets, getViewport, (&service.SettingsService{}).Get,
+		func(path string) (*service.CanvasData, error) {
+			return loadCanvasWithLayoutContext(ctx, path)
+		})
 }
 
 type workspaceSettingGetter func(string, string) (string, error)

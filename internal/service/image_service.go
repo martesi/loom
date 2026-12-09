@@ -102,14 +102,21 @@ func (s *ImageService) RescanRepository(repoPath string) (int, error) {
 }
 
 // RescanRepositoryContext permits callers that own a cancellation context to
-// stop the bounded source-fingerprinting pass.
+// stop source fingerprinting and dimension probing. Completed registrations
+// remain committed and count toward the result even if a later probe is canceled.
 func (s *ImageService) RescanRepositoryContext(ctx context.Context, repoPath string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	repo, unlock, err := openOperationRepo(repoPath)
 	if err != nil {
 		return 0, err
 	}
 	defer unlock()
 	defer repo.Close()
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	unlockRenditionRepository := lockRenditionRepository(repo.Path)
 	changed, err := repo.ScanAndRegisterImages(ctx)
 	clearRenditionMetadataLocked(repo.Path)
@@ -122,6 +129,9 @@ func (s *ImageService) RescanRepositoryContext(ctx context.Context, repoPath str
 		return changed, err
 	}
 	for _, image := range images {
+		if err := ctx.Err(); err != nil {
+			return changed, err
+		}
 		if image.Width > 0 && image.Height > 0 {
 			continue
 		}
@@ -129,7 +139,10 @@ func (s *ImageService) RescanRepositoryContext(ctx context.Context, repoPath str
 		if statErr != nil {
 			continue
 		}
-		dimensions, probeErr := s.probeSourceDimensions(image.FilePath)
+		dimensions, probeErr := s.probeSourceDimensions(ctx, image.FilePath)
+		if err := ctx.Err(); err != nil {
+			return changed, err
+		}
 		if probeErr != nil {
 			continue
 		}
@@ -138,11 +151,11 @@ func (s *ImageService) RescanRepositoryContext(ctx context.Context, repoPath str
 			continue
 		}
 		marker := fmt.Sprintf("stat:%d:%d", after.Size(), after.ModTime().UnixNano())
-		if _, err := repo.DB.Exec(`UPDATE images SET width = ?, height = ? WHERE id = ? AND file_path = ? AND file_size = ? AND content_hash = ? AND source_revision = ?`, dimensions.Width, dimensions.Height, image.ID, image.FilePath, after.Size(), marker, image.SourceRevision); err != nil {
+		if _, err := repo.DB.ExecContext(ctx, `UPDATE images SET width = ?, height = ? WHERE id = ? AND file_path = ? AND file_size = ? AND content_hash = ? AND source_revision = ?`, dimensions.Width, dimensions.Height, image.ID, image.FilePath, after.Size(), marker, image.SourceRevision); err != nil {
 			return changed, err
 		}
 	}
-	return changed, nil
+	return changed, ctx.Err()
 }
 
 type ImageInfo struct {
