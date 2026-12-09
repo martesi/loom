@@ -39,6 +39,7 @@ type inspectorState struct {
 	moveField                        ui.Handle
 	move                             *inspectorMoveRequest
 	compressionFormat                string
+	compressionButton                ui.Handle
 	confirmCompression               bool
 }
 

@@ -202,7 +202,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.focusLanding = true
 		d.palettePendingSwitchRecent = id
 		d.backToRecentOnUI()
-	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt", "move-rename-file", "move-file":
+	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt", "move-rename-file", "move-file", "compress-selection":
 		focus := ""
 		switch id {
 		case "add-tag":
@@ -213,6 +213,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 			focus = "rename"
 		case "move-file":
 			focus = "move"
+		case "compress-selection":
+			focus = "compression"
 		}
 		d.openInspectorOnUI(d.inspectorScopeOnUI(), focus)
 		d.recordPaletteRecentOnUI(id)
@@ -290,6 +292,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.recordPaletteRecentOnUI(id)
 	case "show-in-folders":
 		d.showInAssetFolderOnUI(nil)
+	case "show-in-file-manager":
+		d.showInFileManagerOnUI(nil)
 	case "go-to-source", "go-to-derived":
 		target, reason := d.paletteRelationshipTarget(id, d.selectedID)
 		if reason != "" || target <= 0 {

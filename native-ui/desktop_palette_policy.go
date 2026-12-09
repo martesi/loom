@@ -218,7 +218,19 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "compress-selection":
-		return false, "Asset compression is not available in the native preview."
+		scope, _ := d.assetFolderRevealTargetOnUI()
+		if _, ready := d.inspectorCompressionAssetOnUI(scope); !ready {
+			return false, "Select one available image or video that supports compression."
+		}
+		return true, ""
+	case "show-in-file-manager":
+		if d.revealInFileManager == nil {
+			return false, "The system file manager is unavailable in this window."
+		}
+		if _, path := d.assetFolderRevealTargetOnUI(); path == "" {
+			return false, "Select one available file."
+		}
+		return true, ""
 	case "archive-selection", "unarchive-selection":
 		archive := id == "archive-selection"
 		if !d.assetLifecycleReadyOnUI() {

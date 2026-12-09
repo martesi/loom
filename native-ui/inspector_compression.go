@@ -21,19 +21,27 @@ func (d *Desktop) inspectorCompressionSourceOnUI(s *inspectorState) (service.Lib
 		(d.assetFolder != nil && d.assetFolder.pending) {
 		return service.LibraryRow{}, false
 	}
+	asset, ready := d.inspectorCompressionAssetOnUI(s.scope)
 	image := s.records[0].image
+	return asset, ready && asset.FilePath == image.FilePath && !image.Missing
+}
+
+func (d *Desktop) inspectorCompressionAssetOnUI(scope inspectorScope) (service.LibraryRow, bool) {
+	if len(scope.ids) != 1 {
+		return service.LibraryRow{}, false
+	}
+	id := scope.ids[0]
 	var asset service.LibraryRow
-	if s.scope.folder != nil {
-		rows := s.scope.folder.rows
-		if index := slices.IndexFunc(rows, func(row service.LibraryRow) bool { return row.ID == image.ID }); index >= 0 {
+	if scope.folder != nil {
+		rows := scope.folder.rows
+		if index := slices.IndexFunc(rows, func(row service.LibraryRow) bool { return row.ID == id }); index >= 0 {
 			asset = rows[index]
 		}
 	} else {
-		asset, _ = lightboxAsset(d.workspace, image.ID)
+		asset, _ = lightboxAsset(d.workspace, id)
 	}
-	rel, err := filepath.Rel(s.scope.path, asset.FilePath)
-	return asset, err == nil && filepath.IsLocal(rel) && asset.ID == s.scope.ids[0] &&
-		asset.FilePath == image.FilePath && !asset.Missing && !image.Missing && !asset.Trashed &&
+	rel, err := filepath.Rel(scope.path, asset.FilePath)
+	return asset, err == nil && filepath.IsLocal(rel) && asset.ID == id && !asset.Missing && !asset.Trashed &&
 		asset.SourceRevision > 0 && asset.SourceFingerprint != "" &&
 		service.InspectorCompressionSupported(asset.FilePath)
 }
@@ -63,13 +71,17 @@ func (d *Desktop) renderInspectorCompression(c *ui.Context, s *inspectorState) {
 		} else {
 			ui.Select(c, &s.compressionFormat, options).Label("Compression format").Grow(1).Disabled(disabled)
 		}
-		if ui.Button(c, "Compress copy").Disabled(disabled).Clicked() {
+		if ui.Button(c, "Compress copy").Disabled(disabled).Bind(&s.compressionButton).Clicked() {
 			d.startInspectorCompressionOnUI(s, false)
 		}
 		if service.InspectorReplacementSupported() && ui.Button(c, "Replace original").Disabled(disabled).Clicked() {
 			s.confirmCompression = true
 		}
 	})
+	if s.focusTarget == "compression" && !s.busy && !s.confirm {
+		s.compressionButton.Focus(c)
+		s.focusTarget = ""
+	}
 }
 
 func (d *Desktop) startInspectorCompressionOnUI(s *inspectorState, replace bool) {
