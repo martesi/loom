@@ -31,6 +31,7 @@ type previewSession struct {
 	mu                    sync.Mutex
 	closing               bool
 	work                  sync.WaitGroup
+	renditions            decodedRenditions
 	done                  chan struct{}
 	closeErr              error
 	afterClose            func() error
@@ -79,6 +80,7 @@ func (s *previewSession) Close() <-chan struct{} {
 		s.cancel()
 		go func() {
 			s.work.Wait()
+			s.renditions = decodedRenditions{}
 			s.closeErr = errors.Join(s.repo.Close(), s.root.Close())
 			if s.afterClose != nil {
 				s.closeErr = errors.Join(s.closeErr, s.afterClose())

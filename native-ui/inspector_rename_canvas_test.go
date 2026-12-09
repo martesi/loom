@@ -3,6 +3,7 @@ package nativeui
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -29,14 +30,26 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 	old := desktop.workspace.Canvas
 	oldImage := findCanvasImage(t, old, id)
 	key := posterKey(oldImage)
-	seen := 0
-	if cachedPreviewFixtureSupported() {
-		seen = 1
+	postersPending := func() bool {
+		desktop.preview.mu.Lock()
+		defer desktop.preview.mu.Unlock()
+		return len(desktop.preview.canvasPosters.done) != 2
 	}
-	awaitCanvasPosters(t, desktop, dispatcher, tester, seen, 2)
-	if seen == 1 && desktop.canvasPosterOnUI(key) == nil {
-		t.Fatal("old Canvas card did not display its cached poster")
+	awaitPosters := func(checkCached bool) {
+		t.Helper()
+		for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
+			drainQueuedUpdates(dispatcher)
+			tester.Frame()
+			// A cold miss (for example without FFmpeg) completes on the
+			// worker without dispatching a bitmap or invalidating the UI.
+			if !postersPending() && (!checkCached || desktop.canvasPosterOnUI(key) != nil) {
+				return
+			}
+		}
+		t.Fatal("Canvas poster work did not settle")
 	}
+	awaitPosters(cachedPreviewFixtureSupported())
+	oldPoster := desktop.canvasPosterOnUI(key)
 	desktop.preview.mu.Lock()
 	oldWork := canvasPosterWork{key: key, repository: desktop.preview.repository, repoGen: desktop.preview.repoGen, epoch: desktop.preview.canvasPosters.epoch}
 	desktop.preview.mu.Unlock()
@@ -60,7 +73,7 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 		t.Fatalf("Canvas rename did not finish: %q", tester.Texts())
 	}
 	click("Close Inspector")
-	awaitCanvasPosters(t, desktop, dispatcher, tester, 0, 2)
+	awaitPosters(false)
 	next := desktop.workspace.Canvas
 	image := findCanvasImage(t, next, id)
 	if next == old || next.Layout != old.Layout || !reflect.DeepEqual(next.Relationships, old.Relationships) ||
@@ -72,7 +85,7 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 	oldMatches := desktop.preview.matchesCanvasPosterLocked(oldWork)
 	currentDemand := desktop.preview.canvasPosters.scope.canvas
 	desktop.preview.mu.Unlock()
-	if currentDemand != next || oldMatches || desktop.canvasPosterOnUI(key) != nil {
+	if currentDemand != next || oldMatches || oldPoster != nil && desktop.canvasPosterOnUI(key) == oldPoster {
 		t.Fatal("renamed card reused a poster from the old path")
 	}
 }

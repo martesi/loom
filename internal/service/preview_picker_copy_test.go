@@ -40,7 +40,7 @@ func TestPickerCopySourceProofPairAndRetiredSingleLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := openScannedPNG(s.inner.root, filepath.Base(active))
+	file, err := openRenditionSource(s.inner.root, filepath.Base(active))
 	if file != nil {
 		_ = file.Close()
 	}
