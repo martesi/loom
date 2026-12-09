@@ -87,8 +87,15 @@ func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 		scope.folder = d.assetFolder
 	}
 	if copySelection {
-		if d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() {
+		if d.selectedID <= 0 {
 			return clipboardScope{}
+		}
+		if d.hasMultipleAssetListRowsOnUI() {
+			scope.ids = d.assetListClipboardIDsOnUI()
+			if len(scope.ids) == 0 {
+				return clipboardScope{}
+			}
+			return scope
 		}
 		scope.ids = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 		for _, id := range scope.ids {
@@ -102,6 +109,30 @@ func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 		}
 	}
 	return scope
+}
+
+// A file offer must contain every selected row or none of them.
+func (d *Desktop) assetListClipboardIDsOnUI() []int64 {
+	if d.assetFolder != nil && (d.assetFolder.pending || d.assetFolder.failed) {
+		return nil
+	}
+	ids := d.visibleAssetListSelectionOnUI(d.currentVisibleAssetIDsOnUI())
+	if len(ids) != 1+len(d.selectedAssetIDs) {
+		return nil
+	}
+	remaining := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		remaining[id] = true
+	}
+	for _, row := range d.assetSelectionRowsOnUI() {
+		if !row.Trashed && !row.Missing && row.FilePath != "" {
+			delete(remaining, row.ID)
+		}
+	}
+	if len(remaining) != 0 {
+		return nil
+	}
+	return ids
 }
 
 func (d *Desktop) clipboardScopeCurrentOnUI(want clipboardScope) bool {
