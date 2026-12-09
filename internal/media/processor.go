@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -60,19 +61,60 @@ func (FFmpegProcessor) Thumbnail(srcPath, destPath string, isVideo bool) (Dimens
 }
 
 func (FFmpegProcessor) Preview(ctx context.Context, srcPath, destPath string, maxWidth int, isVideo bool) error {
+	return renderPreview(ctx, srcPath, destPath, maxWidth, isVideo, nil)
+}
+
+// PreviewStaged renders an isolated local copy. Exclude playlist and image
+// sequence demuxers, and never follow secondary inputs.
+func (FFmpegProcessor) PreviewStaged(ctx context.Context, srcPath, destPath string, maxWidth int, isVideo bool) error {
+	format := ""
+	switch strings.ToLower(filepath.Ext(srcPath)) {
+	case ".png":
+		format = "png_pipe"
+	case ".jpg", ".jpeg":
+		format = "jpeg_pipe"
+	case ".webp":
+		format = "webp_pipe"
+	case ".bmp":
+		format = "bmp_pipe"
+	case ".tif", ".tiff":
+		format = "tiff_pipe"
+	case ".gif":
+		format = "gif"
+	case ".avif", ".mp4", ".mov":
+		format = "mov"
+	case ".webm", ".mkv":
+		format = "matroska"
+	case ".avi":
+		format = "avi"
+	default:
+		return fmt.Errorf("unsupported rendition input")
+	}
+	input := []string{"-protocol_whitelist", "file", "-f", format, "-max_pixels", "67108864"}
+	if format == "mov" {
+		input = append(input, "-enable_drefs", "0")
+	}
+	return renderPreview(ctx, srcPath, destPath, maxWidth, isVideo, input)
+}
+
+func renderPreview(ctx context.Context, srcPath, destPath string, maxWidth int, isVideo bool, input []string) error {
 	if maxWidth != 320 && maxWidth != 640 && maxWidth != 1280 && maxWidth != 2048 {
 		return fmt.Errorf("unsupported preview width %d", maxWidth)
 	}
 	args := []string{"-y"}
 	if isVideo {
-		midpoint, err := probeMidpointContext(ctx, srcPath)
+		midpoint, err := probeMidpointContext(ctx, srcPath, input...)
 		if err != nil {
 			return fmt.Errorf("probe duration: %w", err)
 		}
 		args = append(args, "-ss", fmt.Sprintf("%.3f", midpoint))
 	}
+	args = append(args, input...)
 	args = append(args, "-i", srcPath, "-vf", previewScale(maxWidth),
 		"-frames:v", "1", "-c:v", "libwebp", "-quality", "70", destPath)
+	if len(input) != 0 {
+		return runFFmpegCommand(exec.CommandContext(ctx, "ffmpeg", append([]string{"-nostdin", "-loglevel", "error"}, args...)...), previewPNGEnv(os.Environ()))
+	}
 	return runFFmpegContext(ctx, args...)
 }
 
@@ -144,7 +186,11 @@ func runFFmpeg(args ...string) error {
 }
 
 func runFFmpegContext(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	return runFFmpegCommand(exec.CommandContext(ctx, "ffmpeg", args...), nil)
+}
+
+func runFFmpegCommand(cmd *exec.Cmd, env []string) error {
+	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -189,9 +235,14 @@ func probeMidpoint(path string) (float64, error) {
 	return probeMidpointContext(context.Background(), path)
 }
 
-func probeMidpointContext(ctx context.Context, path string) (float64, error) {
-	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration",
-		"-of", "csv=p=0", path).Output()
+func probeMidpointContext(ctx context.Context, path string, input ...string) (float64, error) {
+	args := append([]string{"-v", "error"}, input...)
+	args = append(args, "-show_entries", "format=duration", "-of", "csv=p=0", path)
+	cmd := exec.CommandContext(ctx, "ffprobe", args...)
+	if len(input) > 0 {
+		cmd.Env = previewPNGEnv(os.Environ())
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		return 0, err
 	}

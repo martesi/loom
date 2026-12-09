@@ -219,7 +219,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 	if p.canvasPosterLookup != nil {
 		result, err = p.canvasPosterLookup(ctx, session, req)
 	} else {
-		result, err = session.Lookup(ctx, req)
+		result, err = lookupNativeRendition(ctx, session, req)
 	}
 	var pixels *image.RGBA
 	if err == nil && ctx.Err() == nil && result.Outcome == service.PreviewReady && result.Image != nil &&

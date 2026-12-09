@@ -103,6 +103,9 @@ func (d *Desktop) openLightboxOnUI(id int64) bool {
 	d.canvasPointer = canvasPointerGesture{}
 	d.lightbox = s
 	d.clearPostersOnUI()
+	if d.preview != nil {
+		d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), false, d.assetStatusVersion))
+	}
 	d.deferUIEffect(d.lightboxPreview.setRepository(d.workspace.Repository.Path))
 	d.showLightboxPositionOnUI(lightboxPosition{deck, id})
 	return true
@@ -306,6 +309,9 @@ func (d *Desktop) dismissLightboxOnUI() {
 	d.cancelLightboxExportOnUI(d.lightbox)
 	d.lightbox = nil
 	d.deferUIEffect(d.lightboxPreview.setRepository(""))
+	if d.preview != nil && d.page == assetsPage && !d.closed && !d.loading {
+		d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
+	}
 }
 
 func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result service.PreviewResult, _ error, state previewViewKind) {
@@ -322,6 +328,7 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
 		s.copySource = result.Image
+		d.lightboxPreview.queueLightboxNeighbors(s)
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
 			s.camera.sourceW, s.camera.sourceH = s.bitmap.Size()
 		}

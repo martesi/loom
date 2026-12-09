@@ -1,0 +1,253 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"image"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"loom/internal/media"
+	"loom/internal/store"
+)
+
+const maxStagedRenditionBytes = 256 << 20
+
+type stagedRenditionEncoder func(context.Context, string, string, int, bool) error
+
+// LookupRendition is the native on-demand path. A disk cache miss can render
+// from a verified local copy; corrupt cache entries never trigger generation.
+func (s *PreviewSession) LookupRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
+	return s.lookupRendition(ctx, r, (media.FFmpegProcessor{}).PreviewStaged)
+}
+
+func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder) (result PreviewResult, err error) {
+	result, err = s.Lookup(ctx, r)
+	if result.Outcome != PreviewMiss || !errors.Is(err, os.ErrNotExist) {
+		return result, err
+	}
+	p := s.inner
+	if err = p.admit(ctx); err != nil {
+		if ctx.Err() != nil || p.ctx.Err() != nil {
+			result.Outcome = PreviewCanceled
+			return result, err
+		}
+		return scannedPNGError(result, err)
+	}
+	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
+	deadline := stillRenditionDeadline
+	if r.IsVideo {
+		deadline = videoRenditionDeadline
+	}
+	work, cancel := context.WithTimeout(ctx, deadline)
+	stop := context.AfterFunc(p.ctx, cancel)
+	defer cancel()
+	defer stop()
+
+	row, token, err := p.resolveRendition(work, r)
+	if err != nil {
+		return scannedPNGError(result, err)
+	}
+	key := renditionKey{r.ImageID, token, r.Tier, r.IsVideo}
+	p.mu.Lock()
+	pixels := p.renditions.get(key)
+	p.mu.Unlock()
+	if pixels == nil {
+		pixels, err = p.renderMissingRendition(work, r, row, token, encode)
+		if err != nil {
+			if work.Err() == context.DeadlineExceeded && ctx.Err() == nil && p.ctx.Err() == nil {
+				result.Outcome = PreviewFailed
+				return result, err
+			}
+			return scannedPNGError(result, err)
+		}
+	}
+	if err := errors.Join(work.Err(), p.ctx.Err()); err != nil {
+		result.Outcome = PreviewCanceled
+		return result, err
+	}
+	p.mu.Lock()
+	if p.closing || work.Err() != nil {
+		p.mu.Unlock()
+		result.Outcome = PreviewCanceled
+		return result, errors.Join(work.Err(), p.ctx.Err())
+	}
+	p.renditions.put(key, pixels)
+	p.mu.Unlock()
+	result.Outcome, result.Image, result.Revision = PreviewReady, pixels, token
+	return result, nil
+}
+
+func (p *previewSession) resolveRendition(ctx context.Context, r PreviewRequest) (previewSnapshotRow, string, error) {
+	unlock, ok := tryPreviewReadLocks(ctx, p.repo.Path, r.ImageID)
+	if !ok {
+		if err := ctx.Err(); err != nil {
+			return previewSnapshotRow{}, "", err
+		}
+		return previewSnapshotRow{}, "", errPreviewSnapshotBusy
+	}
+	defer unlock()
+	row, token, err := previewResolveSource(ctx, p.repo, p.root, r.ImageID, r.Tier)
+	if err == nil && (!store.IsMediaFile(row.path) || store.IsVideoFile(row.path) != r.IsVideo) {
+		err = errPreviewSnapshotInvalid
+	}
+	return row, token, err
+}
+
+func (p *previewSession) renderMissingRendition(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, encode stagedRenditionEncoder) (pixels image.Image, err error) {
+	rel, err := filepath.Rel(p.root.path, row.path)
+	head, _, _ := strings.Cut(rel, string(filepath.Separator))
+	if err != nil || !filepath.IsLocal(rel) || rel == "." || strings.EqualFold(head, ".loom") {
+		return nil, errPreviewSnapshotInvalid
+	}
+	source, err := openRenditionSource(p.root, rel)
+	if err != nil {
+		return nil, markPreviewMissingPath(err)
+	}
+	defer func() {
+		if closeErr := source.Close(); closeErr != nil {
+			pixels, err = nil, errors.Join(err, closeErr)
+		}
+	}()
+	before, err := source.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if previewRevision(row.path, before.Size(), before.ModTime(), row.revision) != token {
+		return nil, errPreviewSnapshotStale
+	}
+	if before.Size() > maxStagedRenditionBytes || before.Size() <= 0 {
+		return nil, errPreviewSnapshotStale
+	}
+
+	release, status := acquirePreviewSlot(ctx)
+	if status != 0 {
+		return nil, ctx.Err()
+	}
+	defer release()
+	dir, err := os.MkdirTemp("", "loom-rendition-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			pixels, err = nil, errors.Join(err, removeErr)
+		}
+	}()
+	src := filepath.Join(dir, "source"+strings.ToLower(filepath.Ext(row.path)))
+	dst := filepath.Join(dir, "preview.webp")
+	staged, err := os.OpenFile(src, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := joinRenditionErrors(copyVerifiedRenditionSource(ctx, staged, source, before, row.fingerprint), staged.Close()); err != nil {
+		return nil, err
+	}
+	if err := encode(ctx, src, dst, r.Tier, r.IsVideo); err != nil {
+		if canceled := ctx.Err(); canceled != nil {
+			return nil, canceled
+		}
+		return nil, err
+	}
+	pixels, err = decodeStagedRendition(ctx, dst)
+	if err != nil {
+		return nil, err
+	}
+
+	// FFmpeg only saw the exact copied bytes. Reopen the repository name with
+	// the same handle rules and verify the current bytes and catalog revision.
+	current, err := openRenditionSource(p.root, rel)
+	if err != nil {
+		return nil, markPreviewMissingPath(err)
+	}
+	if err := joinRenditionErrors(copyVerifiedRenditionSource(ctx, io.Discard, current, before, row.fingerprint), current.Close()); err != nil {
+		return nil, err
+	}
+	after, currentToken, err := p.resolveRendition(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if after != row || currentToken != token {
+		return nil, errPreviewSnapshotStale
+	}
+	named, err := openRenditionSource(p.root, rel)
+	if err != nil {
+		return nil, markPreviewMissingPath(err)
+	}
+	info, statErr := named.Stat()
+	if err := joinRenditionErrors(statErr, named.Close()); err != nil {
+		return nil, err
+	}
+	if !samePreviewFileVersion(before, info) {
+		return nil, errPreviewSnapshotStale
+	}
+	return pixels, ctx.Err()
+}
+
+func decodeStagedRendition(ctx context.Context, path string) (pixels image.Image, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			pixels, err = nil, errors.Join(err, closeErr)
+		}
+	}()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	data, err := readPreviewBytes(f, info.Size(), maxConfinedPreviewBytes)
+	if err != nil {
+		return nil, err
+	}
+	return decodePreviewWebP(ctx, data)
+}
+
+func copyVerifiedRenditionSource(ctx context.Context, dst io.Writer, src *os.File, expected os.FileInfo, fingerprint string) error {
+	info, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	if !samePreviewFileVersion(expected, info) {
+		return errPreviewSnapshotStale
+	}
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, hash), io.LimitReader(renditionSourceReader{ctx, src}, expected.Size()+1))
+	if err != nil {
+		return err
+	}
+	after, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	if n != expected.Size() || !samePreviewFileVersion(expected, after) || hex.EncodeToString(hash.Sum(nil)) != fingerprint {
+		return errPreviewSnapshotStale
+	}
+	return ctx.Err()
+}
+
+type renditionSourceReader struct {
+	ctx context.Context
+	src io.Reader
+}
+
+func (r renditionSourceReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.src.Read(p)
+}
+
+// Keep an expected stale/cancel error intact unless a cleanup error occurred.
+func joinRenditionErrors(err, cleanup error) error {
+	if cleanup == nil {
+		return err
+	}
+	return errors.Join(err, cleanup)
+}

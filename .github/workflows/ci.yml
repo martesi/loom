@@ -29,10 +29,10 @@ jobs:
           restore-keys: go-${{ runner.os }}-
       - run: nix develop --command go test ./...
       - run: nix develop --command bash -lc 'cd native-ui && go test ./...'
-      - name: Require real FFmpeg native PNG previews
+      - name: Require real FFmpeg native previews
         env:
           LOOM_TEST_COLD_PNG: '1'
-        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG)$" -count=1 -v'
+        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox)$" -count=1 -v'
 
   windows-clipboard:
     runs-on: windows-latest
@@ -61,10 +61,10 @@ jobs:
       - name: Test Windows confirmed Trash purge safety
         run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
       - name: Test Windows confined previews and export paths
-        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|WailsPickerCopy|SaveLightboxOriginal|LightboxPickerPNG)' -count=1 -v
+        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|WailsPickerCopy|SaveLightboxOriginal|LightboxPickerPNG|RenditionCold|RenditionClose)' -count=1 -v
       - run: go test ./...
         working-directory: native-ui
-      - name: Require real FFmpeg native PNG previews
+      - name: Require real FFmpeg native previews
         shell: pwsh
         working-directory: native-ui
         env:
@@ -83,7 +83,7 @@ jobs:
             throw 'The pinned FFmpeg executable is missing'
           }
           $env:PATH = "$bin;$env:PATH"
-          go test . -run '^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG)$' -count=1 -v
+          go test . -run '^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox)$' -count=1 -v
       - name: Require Windows alias ACL denial test to pass
         shell: pwsh
         working-directory: native-ui
