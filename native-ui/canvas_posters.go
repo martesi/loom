@@ -66,6 +66,7 @@ type canvasPosterBatch struct {
 	activePromotion  bool
 	cancel           context.CancelFunc
 	promotion        canvasPosterKey
+	promotionTier    int
 	promotionVersion uint64
 	promotionDone    bool
 }
@@ -76,6 +77,7 @@ type canvasPosterWork struct {
 	repoGen    uint64
 	epoch      uint64
 	promotion  uint64
+	tier       int
 }
 
 func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey) func() {
@@ -136,7 +138,7 @@ func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSes
 	}
 	if batch.promotion.id > 0 && !batch.promotionDone && slices.Contains(batch.keys, batch.promotion) {
 		return canvasPosterWork{key: batch.promotion, repository: p.repository, repoGen: p.repoGen,
-			epoch: batch.epoch, promotion: batch.promotionVersion}, p.session, true
+			epoch: batch.epoch, promotion: batch.promotionVersion, tier: batch.promotionTier}, p.session, true
 	}
 	return canvasPosterWork{}, nil, false
 }
@@ -145,7 +147,7 @@ func (p *desktopPreview) matchesCanvasPosterLocked(work canvasPosterWork) bool {
 	batch := &p.canvasPosters
 	return !p.closed && work.repository == p.repository && work.repoGen == p.repoGen &&
 		work.epoch == batch.epoch && slices.Contains(batch.keys, work.key) &&
-		(work.promotion == 0 || work.promotion == batch.promotionVersion && work.key == batch.promotion)
+		(work.promotion == 0 || work.promotion == batch.promotionVersion && work.key == batch.promotion && work.tier == batch.promotionTier)
 }
 
 func (p *desktopPreview) finishCanvasPosterLocked(work canvasPosterWork) {
@@ -209,7 +211,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 	p.mu.Unlock()
 	tier, side := canvasPosterTier, canvasPosterMaxSide
 	if work.promotion != 0 {
-		tier, side = canvasPromotedTier, canvasPromotedMaxSide
+		tier, side = work.tier, work.tier/2
 	}
 	req := service.PreviewRequest{ImageID: work.key.id, Tier: tier, IsVideo: work.key.isVideo, RequestID: work.epoch, Version: work.repoGen}
 	var result service.PreviewResult
@@ -316,13 +318,13 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 	}
 	if work.promotion != 0 {
 		upgrade := &d.canvasPosterPromotion
-		if !d.canvasPosterPromotionCurrentOnUI(upgrade.projection) || upgrade.key != work.key ||
+		if !d.canvasPosterPromotionCurrentOnUI(upgrade.projection) || upgrade.key != work.key || upgrade.projection.tier != work.tier ||
 			d.canvasPosterBitmaps[work.key] == nil {
 			return
 		}
 		// A dispatch may run before MyGo paints a new window size/DPR.
 		// Stage the result; only the host Draw can admit it for display.
-		upgrade.bitmap, upgrade.pending = ui.NewBitmap(pixels), true
+		upgrade.pending = pixels
 	} else {
 		if d.canvasPosterBitmaps == nil {
 			d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
