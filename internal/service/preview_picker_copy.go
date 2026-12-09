@@ -3,7 +3,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -74,10 +73,17 @@ func (p *previewSession) provePickerCopy(ctx context.Context, id int64, capture 
 	return p.provePickerCopyLocked(ctx, id, capture)
 }
 
-func (p *previewSession) provePickerCopyLocked(ctx context.Context, id int64, capture bool) (proof pickerSourceProof, err error) {
+func (p *previewSession) provePickerCopyLocked(ctx context.Context, id int64, capture bool) (pickerSourceProof, error) {
+	return p.proveExpectedPickerCopyLocked(ctx, id, capture, nil)
+}
+
+func (p *previewSession) proveExpectedPickerCopyLocked(ctx context.Context, id int64, capture bool, expected *pickerCopyRow) (proof pickerSourceProof, err error) {
 	row, err := p.pickerCopyRow(ctx, id)
 	if err != nil {
 		return pickerSourceProof{}, err
+	}
+	if expected != nil && row != *expected {
+		return pickerSourceProof{}, errPreviewSnapshotStale
 	}
 	active, err := filepath.Rel(p.root.path, row.path)
 	first, _, _ := strings.Cut(active, string(filepath.Separator))
@@ -130,17 +136,37 @@ func (p *previewSession) provePickerCopyLocked(ctx context.Context, id int64, ca
 	if before.Size() <= 0 || before.Size() > scannedPNGByteLimit {
 		return pickerSourceProof{}, errPreviewSnapshotInvalid
 	}
-	hash := sha256.New()
-	var data bytes.Buffer
-	var output io.Writer = hash
+	reader := pickerCopyReader{ctx, file}
+	var data []byte
+	var digest string
 	if capture {
-		output = io.MultiWriter(hash, &data)
+		// Allocate only the already-checked length. Read any extra byte
+		// separately so a changing source cannot grow the buffer.
+		data = make([]byte, int(before.Size()))
+		if _, err := io.ReadFull(reader, data); err != nil {
+			return pickerSourceProof{}, err
+		}
+		var extra [1]byte
+		if n, err := io.ReadFull(reader, extra[:]); n != 0 || err != io.EOF {
+			if err != nil {
+				return pickerSourceProof{}, err
+			}
+			return pickerSourceProof{}, errPreviewSnapshotStale
+		}
+		sum := sha256.Sum256(data)
+		digest = hex.EncodeToString(sum[:])
+	} else {
+		hash := sha256.New()
+		n, err := io.Copy(hash, io.LimitReader(reader, scannedPNGByteLimit+1))
+		if err != nil {
+			return pickerSourceProof{}, err
+		}
+		if n != before.Size() {
+			return pickerSourceProof{}, errPreviewSnapshotStale
+		}
+		digest = hex.EncodeToString(hash.Sum(nil))
 	}
-	n, err := io.Copy(output, io.LimitReader(pickerCopyReader{ctx, file}, scannedPNGByteLimit+1))
-	if err != nil {
-		return pickerSourceProof{}, err
-	}
-	if n != before.Size() || hex.EncodeToString(hash.Sum(nil)) != row.fingerprint {
+	if digest != row.fingerprint {
 		return pickerSourceProof{}, errPreviewSnapshotStale
 	}
 	if anchor != "" {
@@ -162,7 +188,7 @@ func (p *previewSession) provePickerCopyLocked(ctx context.Context, id int64, ca
 	if err := ctx.Err(); err != nil {
 		return pickerSourceProof{}, err
 	}
-	return pickerSourceProof{row, after, previewRevision(row.path, after.Size(), after.ModTime(), row.revision), data.Bytes()}, nil
+	return pickerSourceProof{row, after, previewRevision(row.path, after.Size(), after.ModTime(), row.revision), data}, nil
 }
 
 func validPickerCopyAnchor(path string) bool {

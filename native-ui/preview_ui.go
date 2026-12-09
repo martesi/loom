@@ -47,6 +47,7 @@ type previewIdentity struct {
 	requestID          uint64
 	version            uint64
 	scannedPNG         bool
+	lightboxSource     lightboxPreviewSource
 }
 
 type desktopPreviewSession interface {
@@ -65,6 +66,7 @@ type desktopPreview struct {
 	repoGen            uint64
 	assetStatusVersion uint64
 	selectedID         int64
+	lightboxSource     lightboxPreviewSource
 	scannedPNG         bool
 	isVideo            bool
 	visible            bool
@@ -127,6 +129,7 @@ func (p *desktopPreview) setRepository(path string) func() {
 	}
 	p.repository = path
 	p.scannedPNG = false
+	p.lightboxSource = lightboxPreviewSource{}
 	p.repoGen++
 	p.selectedID = 0
 	p.visible = false
@@ -169,6 +172,11 @@ func (p *desktopPreview) enableScannedPNG(path string) {
 func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPreviewSession, identity previewIdentity) (service.PreviewResult, error) {
 	request := service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, IsVideo: identity.isVideo, RequestID: identity.requestID, Version: identity.version}
 	if actual, ok := session.(*service.PreviewSession); ok && !identity.isVideo {
+		if source := identity.lightboxSource; source.path != "" {
+			if result, handled, err := actual.LookupLightboxPickerPNG(ctx, request, source.path, source.revision, source.fingerprint); handled {
+				return result, err
+			}
+		}
 		if p.pickerCopy {
 			if result, handled, err := actual.LookupPickerCopyPNG(ctx, request); handled {
 				return result, err
@@ -189,16 +197,21 @@ func (p *desktopPreview) setSelection(id int64, isVideo, visible bool) func() {
 }
 
 func (p *desktopPreview) setSelectionForSnapshot(id int64, isVideo, visible bool, statusVersion uint64) func() {
+	return p.setSelectionForSource(id, isVideo, visible, statusVersion, lightboxPreviewSource{})
+}
+
+func (p *desktopPreview) setSelectionForSource(id int64, isVideo, visible bool, statusVersion uint64, source lightboxPreviewSource) func() {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
 		return nil
 	}
-	if p.selectedID == id && p.isVideo == isVideo && p.visible == visible && p.assetStatusVersion == statusVersion {
+	if p.selectedID == id && p.isVideo == isVideo && p.visible == visible && p.assetStatusVersion == statusVersion && p.lightboxSource == source {
 		p.mu.Unlock()
 		return nil
 	}
 	p.selectedID = id
+	p.lightboxSource = source
 	p.isVideo = isVideo
 	p.visible = visible
 	p.assetStatusVersion = statusVersion
@@ -223,6 +236,7 @@ func (p *desktopPreview) cancelSelection() func() {
 	var cancel context.CancelFunc
 	if !p.closed {
 		p.selectedID = 0
+		p.lightboxSource = lightboxPreviewSource{}
 		p.visible = false
 		p.requestID++
 		p.version++
@@ -298,7 +312,7 @@ func (p *desktopPreview) current() (previewIdentity, desktopPreviewSession, bool
 	identity := previewIdentity{
 		repository: p.repository, repoGen: p.repoGen, assetStatusVersion: p.assetStatusVersion,
 		imageID: p.selectedID, isVideo: p.isVideo, tier: previewTierForMedia(p.isVideo),
-		requestID: p.requestID, version: p.version, scannedPNG: p.scannedPNG,
+		requestID: p.requestID, version: p.version, scannedPNG: p.scannedPNG, lightboxSource: p.lightboxSource,
 	}
 	return identity, p.session, p.visible && p.repository != "" && p.selectedID > 0 && p.requestID != p.completedID, p.closed
 }
@@ -315,7 +329,7 @@ func (p *desktopPreview) matchesLocked(identity previewIdentity) bool {
 	return !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen &&
 		p.assetStatusVersion == identity.assetStatusVersion && p.selectedID == identity.imageID &&
 		p.isVideo == identity.isVideo && p.visible && identity.tier == previewTierForMedia(identity.isVideo) &&
-		p.requestID == identity.requestID && p.version == identity.version
+		p.requestID == identity.requestID && p.version == identity.version && p.lightboxSource == identity.lightboxSource
 }
 
 func (p *desktopPreview) run() {
@@ -374,10 +388,7 @@ func (p *desktopPreview) run() {
 		cancel()
 		p.mu.Lock()
 		p.activeCancel = nil
-		current := !p.closed && p.repository == identity.repository && p.repoGen == identity.repoGen &&
-			p.assetStatusVersion == identity.assetStatusVersion && p.selectedID == identity.imageID &&
-			p.isVideo == identity.isVideo && p.visible && p.requestID == identity.requestID &&
-			p.version == identity.version
+		current := p.matchesLocked(identity)
 		if current {
 			p.completedID = identity.requestID
 		}
