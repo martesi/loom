@@ -36,9 +36,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	groupSpacing := workspaceCanvasGroupSpacing(data)
 	viewport := actions.CanvasGesture.displayedViewport(data.Viewport)
 	frameMode := data.Mode
-	displayed := displayedCanvasBoxesForMode(
-		canvas.Images, canvas.Relationships, frameMode, viewport, layoutWidth, groupSpacing,
-	)
+	displayed := displayCanvasWorld(data.canvasWorldBoxes(frameMode, layoutWidth, groupSpacing), viewport)
 	gesture := actions.CanvasGesture
 	gesture.previewCanvasMove(displayed)
 	gesture.previewCanvasResize(displayed)

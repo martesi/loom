@@ -98,10 +98,7 @@ func (d *Desktop) canFitCanvasOnUI(c *ui.Context) bool {
 	}
 	bounds := d.canvasHost.Bounds(c)
 	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, float64(bounds.W)/d.workspace.Viewport.Zoom)
-	return len(displayedCanvasBoxesForMode(
-		d.workspace.Canvas.Images, d.workspace.Canvas.Relationships, mode, d.workspace.Viewport,
-		layoutWidth, workspaceCanvasGroupSpacing(d.workspace),
-	)) > 0
+	return d.workspace.hasCanvasWorldBox(mode, layoutWidth, workspaceCanvasGroupSpacing(d.workspace))
 }
 
 func (d *Desktop) fitCanvasOnUI(c *ui.Context) {

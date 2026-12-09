@@ -67,16 +67,30 @@ func paletteActionAllowedInMode(id, mode string) bool {
 	return paletteCapabilityForAction(id) == paletteCapabilityNone
 }
 
-func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string) {
-	ready := !d.closed && !d.loading && d.workspace != nil
-	if !ready {
-		return false, "Open a repository first."
+type paletteEligibility struct {
+	ready                                                       bool
+	canvasOpen, canvasHostReady, canvasHasItems, selectedCanvas bool
+}
+
+func (d *Desktop) paletteEligibilityOnUI(c *ui.Context) paletteEligibility {
+	if d.closed || d.loading || d.workspace == nil {
+		return paletteEligibility{}
 	}
 	canvasOpen := d.page == canvasPage
-	canvasHostReady := canvasOpen && c != nil && d.canFitCanvasOnUI(c)
-	canvasHasItems := d.currentCanvasItemCount() > 0
-	selectedCanvas := canvasOpen && d.workspace.Canvas != nil && d.selectedID > 0 &&
-		modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
+	return paletteEligibility{
+		ready:           true,
+		canvasOpen:      canvasOpen,
+		canvasHostReady: canvasOpen && c != nil && d.canFitCanvasOnUI(c),
+		canvasHasItems:  d.paletteCanvasHasItems(),
+		selectedCanvas: canvasOpen && d.workspace.Canvas != nil && d.selectedID > 0 &&
+			modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID),
+	}
+}
+
+func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state paletteEligibility) (bool, string) {
+	if !state.ready {
+		return false, "Open a repository first."
+	}
 
 	switch id {
 	case "open-assets", "open-canvas", "recent-repositories", "switch-repository", "show-commands", "search-assets":
@@ -94,14 +108,14 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 	case "show-shortcuts":
 		return true, ""
 	case "fit-all":
-		return canvasHostReady, canvasUnavailableReason(canvasOpen, canvasHasItems)
+		return state.canvasHostReady, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "reset-zoom", "zoom-in", "zoom-out":
-		return canvasHostReady, canvasUnavailableReason(canvasOpen, canvasHasItems)
+		return state.canvasHostReady, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "auto-arrange-active":
-		if !canvasHasItems {
+		if !state.canvasHasItems {
 			return false, "There are no placed items."
 		}
-		if !canvasOpen {
+		if !state.canvasOpen {
 			return false, "Open Canvas first."
 		}
 		if !d.canArrangeOnUI(c) {
@@ -109,12 +123,12 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		}
 		return true, ""
 	case "clear-selection":
-		if !selectedCanvas {
+		if !state.selectedCanvas {
 			return false, "Select one Canvas item."
 		}
 		return true, ""
 	case "find-in-assets", "locate-selection":
-		if !selectedCanvas {
+		if !state.selectedCanvas {
 			return false, "Select one Canvas item."
 		}
 		if _, exists := d.paletteFindAsset(d.selectedID); !exists {
@@ -122,7 +136,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		}
 		return true, ""
 	case "go-to-source", "go-to-derived":
-		if !selectedCanvas {
+		if !state.selectedCanvas {
 			return false, "Select one Canvas item."
 		}
 		_, reason := d.paletteRelationshipTarget(id, d.selectedID)
@@ -157,7 +171,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search":
 		return false, "The native Assets page does not have this navigator control."
 	case "select-all-canvas":
-		return canvasOpen && canvasHasItems, canvasUnavailableReason(canvasOpen, canvasHasItems)
+		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "select-all":
 		return false, "Use Select all on Canvas."
 	case "fit-selection":
@@ -173,7 +187,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		}
 		return true, ""
 	case "preview-selection":
-		if d.dispatcher == nil || d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() || canvasOpen && !selectedCanvas {
+		if d.dispatcher == nil || d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() || state.canvasOpen && !state.selectedCanvas {
 			return false, "Select one available image."
 		}
 		if _, exists := lightboxAsset(d.workspace, d.selectedID); exists {
@@ -262,10 +276,7 @@ func canvasUnavailableReason(canvasOpen, canvasHasItems bool) string {
 	return "Canvas is not mounted or its bounds are invalid."
 }
 
-func (d *Desktop) currentCanvasItemCount() int {
-	if d.workspace == nil || d.workspace.Canvas == nil || !validViewport(d.workspace.Viewport) {
-		return 0
-	}
+func (d *Desktop) paletteCanvasHasItems() bool {
 	width := d.workspace.CanvasLayoutWidth
 	if width <= 0 {
 		width = d.workspace.SampledCanvasLayoutWidth
@@ -273,10 +284,7 @@ func (d *Desktop) currentCanvasItemCount() int {
 	if width <= 0 {
 		width = 1200
 	}
-	return len(displayedCanvasBoxesForMode(
-		d.workspace.Canvas.Images, d.workspace.Canvas.Relationships, d.workspace.Mode,
-		d.workspace.Viewport, width, workspaceCanvasGroupSpacing(d.workspace),
-	))
+	return d.workspace.hasCanvasWorldBox(d.workspace.Mode, width, workspaceCanvasGroupSpacing(d.workspace))
 }
 
 func (d *Desktop) paletteFindAsset(id int64) (bool, bool) {

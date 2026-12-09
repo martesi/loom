@@ -58,7 +58,7 @@ func TestNativeShowInFoldersRevealsRegisteredNestedAssetWithoutDiscovery(t *test
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, d, dispatcher, tester)
-	if enabled, _ := d.paletteEligibilityOnUI(nil, "show-in-folders"); enabled {
+	if enabled, _ := d.paletteActionEligibility(nil, "show-in-folders", d.paletteEligibilityOnUI(nil)); enabled {
 		t.Fatal("palette owns no reveal while Inspector owns the selection")
 	}
 	clickCreateFolderFixture(t, tester, "Show in Folders")
