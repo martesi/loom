@@ -39,18 +39,18 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	awaitFolder := func() {
+	awaitFolder := func(want string) {
 		t.Helper()
 		for desktop.assetFolder != nil && desktop.assetFolder.pending {
 			awaitUpdate(t, dispatcher)()
 			tester.Frame()
 		}
-		if desktop.assetFolder == nil || desktop.assetFolder.failed {
-			t.Fatalf("could not open folder: %q", tester.Texts())
+		if desktop.assetFolder == nil || desktop.assetFolder.failed || desktop.assetFolder.path != want {
+			t.Fatalf("did not mount folder %q: %q", want, tester.Texts())
 		}
 	}
 	click("Folders")
-	awaitFolder()
+	awaitFolder("")
 	click(assetListItemLabel(id, "a.png"))
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("move file")
@@ -96,10 +96,56 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 		t.Fatalf("move lost disk or catalog identity: %+v, %v", row, err)
 	}
 	click("Folder: album")
-	awaitFolder()
+	awaitFolder("album")
 	click(assetListItemLabel(id, "a.png"))
 	if desktop.selectedID != id || !tester.HasText(path) {
 		t.Fatalf("target folder did not expose the same item: %q", tester.Texts())
+	}
+}
+
+// A portable fixture supplies the post-move catalog and file. The Windows
+// journey above also exercises guarded preparation, confirmation and mutation.
+func TestNativeInspectorMoveReconciliationClosesOwnerBeforeNextFrame(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Move reconciliation", chronolayout.Input{
+		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}},
+	}, nativeArrangeFixtureOptions{})
+	if err := os.Mkdir(filepath.Join(fixture.path, "album"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	clickCreateFolderFixture(t, tester, "Folders")
+	awaitCreateFolderParent(t, d, dispatcher, tester)
+	id := fixture.ids["a.png"]
+	clickAssetListItem(t, tester, d, id, "a.png")
+	tester.Key(ui.Cmd, ui.KeyI)
+	awaitInspectorReady(t, d, dispatcher, tester)
+	inspector := d.inspector
+
+	api := &service.ImageService{}
+	oldPath, _, err := api.MoveFile(fixture.path, id, filepath.Join("album", "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := api.GetImage(fixture.path, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.runOnUI(func() { d.finishInspectorMoveOnUI(inspector, oldPath, updated, nil) })
+	if d.inspector != nil || d.selectedID != 0 || len(d.assetFolder.rows) != 0 {
+		t.Fatal("the Move result left the old Inspector or selection until render")
+	}
+	tester.Frame()
+	if !tester.HasText("New folder") {
+		t.Fatalf("first frame after Move did not restore all folder controls: %q", tester.Texts())
+	}
+	clickCreateFolderFixture(t, tester, "Folder: album")
+	awaitCreateFolderParent(t, d, dispatcher, tester)
+	if d.assetFolder.path != "album" {
+		t.Fatalf("first click did not mount the destination: %q", tester.Texts())
+	}
+	clickAssetListItem(t, tester, d, id, "a.png")
+	if d.selectedID != id || !tester.HasText(updated.FilePath) {
+		t.Fatalf("destination did not show the same asset: %q", tester.Texts())
 	}
 }
 

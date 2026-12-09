@@ -157,6 +157,10 @@ func (d *Desktop) finishInspectorMoveOnUI(s *inspectorState, oldPath string, upd
 		d.updateRenamedAssetOnUI(oldPath, *updated)
 	}
 	if !current || d.inspector != s || !d.inspectorScopeCurrentOnUI(s.scope) {
+		if updated != nil && d.inspector == s {
+			// Remove the old modal before Assets builds the next folder controls.
+			d.closeInspectorOnUI()
+		}
 		if current && errors.Is(err, store.ErrMoveUnconfirmed) {
 			d.errorText = message
 		}
