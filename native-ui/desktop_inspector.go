@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 type inspectorScope struct {
@@ -22,8 +23,9 @@ type inspectorScope struct {
 }
 
 type inspectorRecord struct {
-	image service.ImageInfo
-	tags  []service.TagInfo
+	image        service.ImageInfo
+	tags         []service.TagInfo
+	moveIdentity string
 }
 
 type inspectorState struct {
@@ -33,6 +35,8 @@ type inspectorState struct {
 	message, draftTag, draftPrompt   string
 	focusTarget, draftName           string
 	tagField, promptField, nameField ui.Handle
+	draftMove                        string
+	moveField                        ui.Handle
 }
 
 type inspectorEdit struct {
@@ -182,6 +186,10 @@ func (d *Desktop) finishInspectorWorkOnUI(s *inspectorState, edit inspectorEdit,
 	if len(records) == 1 && (len(s.records) != 1 || s.draftName == s.records[0].image.FileName) {
 		s.draftName = records[0].image.FileName
 	}
+	if len(records) == 1 && len(s.records) == 1 && records[0].image.FilePath == s.records[0].image.FilePath {
+		// A metadata refresh does not authorize a replacement at the same path.
+		records[0].moveIdentity = s.records[0].moveIdentity
+	}
 	s.records = records
 	if !s.dirty || edit.savePrompt && writeErr == nil && readErr == nil {
 		s.resetPrompt()
@@ -230,7 +238,11 @@ func readInspectorRecords(scope inspectorScope) ([]inspectorRecord, error) {
 		if err != nil {
 			return nil, err
 		}
-		records = append(records, inspectorRecord{image: *image, tags: assetTags})
+		record := inspectorRecord{image: *image, tags: assetTags}
+		if len(scope.ids) == 1 && !image.Missing {
+			record.moveIdentity = store.MoveFileIdentity(scope.path, image.FilePath)
+		}
+		records = append(records, record)
 	}
 	return records, nil
 }

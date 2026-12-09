@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -125,12 +126,21 @@ func (d *Desktop) updateRenamedAssetOnUI(oldPath string, renamed service.ImageIn
 		}
 	}
 	if folder := d.assetFolder; folder != nil && slices.Contains(folder.deck, id) {
-		update(folder.rows)
-		paths := make(map[int64]string, len(folder.rows))
-		for _, row := range folder.rows {
-			paths[row.ID] = row.FilePath
+		relative, err := filepath.Rel(filepath.Join(d.workspace.Repository.Path, folder.path), filepath.Dir(renamed.FilePath))
+		if err != nil || relative != "." {
+			folder.rows = slices.DeleteFunc(folder.rows, func(row service.LibraryRow) bool { return row.ID == id })
+			folder.deck = slices.DeleteFunc(folder.deck, func(member int64) bool { return member == id })
+			if d.page == assetsPage && d.selectedID == id {
+				d.selectAssetOnUI(0)
+			}
+		} else {
+			update(folder.rows)
+			paths := make(map[int64]string, len(folder.rows))
+			for _, row := range folder.rows {
+				paths[row.ID] = row.FilePath
+			}
+			slices.SortFunc(folder.deck, func(a, b int64) int { return cmp.Compare(paths[a], paths[b]) })
 		}
-		slices.SortFunc(folder.deck, func(a, b int64) int { return cmp.Compare(paths[a], paths[b]) })
 	}
 	if d.selectedID == id && d.page == assetsPage && d.preview != nil {
 		// The rendition token includes the source path, even at the same tier.

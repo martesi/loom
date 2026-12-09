@@ -202,7 +202,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.focusLanding = true
 		d.palettePendingSwitchRecent = id
 		d.backToRecentOnUI()
-	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt", "move-rename-file":
+	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt", "move-rename-file", "move-file":
 		focus := ""
 		switch id {
 		case "add-tag":
@@ -211,6 +211,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 			focus = "prompt"
 		case "move-rename-file":
 			focus = "rename"
+		case "move-file":
+			focus = "move"
 		}
 		d.openInspectorOnUI(d.inspectorScopeOnUI(), focus)
 		d.recordPaletteRecentOnUI(id)

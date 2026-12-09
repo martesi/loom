@@ -178,7 +178,7 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 			return true, ""
 		}
 		return false, "Select one available image."
-	case "move-rename-file":
+	case "move-rename-file", "move-file":
 		scope := d.inspectorScopeOnUI()
 		if len(scope.ids) != 1 || !d.inspectorFileSelectionReadyOnUI() {
 			return false, "Select one available file."
