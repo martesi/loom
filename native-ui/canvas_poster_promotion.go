@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"image"
 	"slices"
 	"time"
 
@@ -9,14 +10,11 @@ import (
 	"loom/internal/service"
 )
 
-const (
-	canvasPromotedTier    = 640
-	canvasPromotedMaxSide = 320
-	canvasPromotionDelay  = 120 * time.Millisecond
-)
+const canvasPromotionDelay = 120 * time.Millisecond
 
 type canvasPosterProjection struct {
 	key      canvasPosterKey
+	tier     int
 	viewport service.Viewport
 	card     ui.Rect
 	host     ui.Rect
@@ -29,12 +27,13 @@ type canvasPosterPromotion struct {
 	projection canvasPosterProjection
 	since      time.Time
 	bitmap     *ui.Bitmap
-	pending    bool
+	loadedTier int
+	pending    *image.RGBA
 	paintedAt  time.Time
 }
 
 // The projected rect already includes camera zoom. Use Wails' object-cover
-// width, backing scale and source width cap; only its exact 640 tier is in scope.
+// width, backing scale and source width cap.
 func canvasWailsPreviewTier(card ui.Rect, sourceWidth, sourceHeight int, scale float32) int {
 	if !finiteCanvasBound(card.W) || !finiteCanvasBound(card.H) || !finiteCanvasBound(scale) ||
 		card.W <= 0 || card.H <= 0 || scale <= 0 || sourceWidth <= 0 || sourceHeight <= 0 {
@@ -46,7 +45,7 @@ func canvasWailsPreviewTier(card ui.Rect, sourceWidth, sourceHeight int, scale f
 	case required <= 320:
 		return canvasPosterTier
 	case required <= 640:
-		return canvasPromotedTier
+		return 640
 	case required <= 1280:
 		return 1280
 	default:
@@ -60,8 +59,12 @@ func projectedCanvasPoster(boxes []displayedCanvasBox, keys []canvasPosterKey, s
 		return canvasPosterProjection{}
 	}
 	for _, box := range boxes {
-		if box.item.ID == selected && canvasWailsPreviewTier(box.bounds, box.item.Width, box.item.Height, scale) == canvasPromotedTier {
-			return canvasPosterProjection{key: key, viewport: viewport, card: box.bounds, host: host, scale: scale}
+		if box.item.ID == selected {
+			tier := canvasWailsPreviewTier(box.bounds, box.item.Width, box.item.Height, scale)
+			if tier > canvasPosterTier {
+				return canvasPosterProjection{key: key, tier: tier, viewport: viewport, card: box.bounds, host: host, scale: scale}
+			}
+			break
 		}
 	}
 	return canvasPosterProjection{}
@@ -81,14 +84,12 @@ func (d *Desktop) resetCanvasPosterPromotionOnUI(keepBitmap bool) {
 		return
 	}
 	upgrade.projection, upgrade.since, upgrade.paintedAt = canvasPosterProjection{}, time.Time{}, time.Time{}
+	upgrade.pending = nil
 	if !keepBitmap {
-		upgrade.key = canvasPosterKey{}
-	}
-	if !keepBitmap || upgrade.pending {
-		upgrade.bitmap, upgrade.pending = nil, false
+		upgrade.key, upgrade.bitmap, upgrade.loadedTier = canvasPosterKey{}, nil, 0
 	}
 	if d.preview != nil {
-		d.deferUIEffect(d.preview.setCanvasPosterPromotion(d.posterSource, canvasPosterKey{}))
+		d.deferUIEffect(d.preview.setCanvasPosterPromotion(d.posterSource, canvasPosterKey{}, 0))
 	}
 }
 
@@ -125,11 +126,17 @@ func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, scope posterSc
 	if d.canvasPosterBitmaps[key] == nil {
 		return
 	}
-	if upgrade.bitmap == nil {
-		d.deferUIEffect(d.preview.setCanvasPosterPromotion(scope, key))
-		return
+	if upgrade.pending != nil {
+		upgrade.bitmap, upgrade.loadedTier = ui.NewBitmap(upgrade.pending), projection.tier
+		upgrade.pending = nil
 	}
-	upgrade.pending, upgrade.paintedAt = false, p.Now()
+	if upgrade.loadedTier != projection.tier {
+		d.deferUIEffect(d.preview.setCanvasPosterPromotion(scope, key, projection.tier))
+	}
+	// Keep the last accepted rendition on a higher-tier miss, as Wails does.
+	if upgrade.bitmap != nil {
+		upgrade.paintedAt = p.Now()
+	}
 }
 
 func (d *Desktop) canvasPosterForDraw(p *ui.Painter, canvas *service.CanvasData, projection canvasPosterProjection) *ui.Bitmap {
@@ -137,20 +144,27 @@ func (d *Desktop) canvasPosterForDraw(p *ui.Painter, canvas *service.CanvasData,
 	d.runOnUI(func() {
 		scope := posterScope{canvas: canvas}
 		upgrade := d.canvasPosterPromotion
-		if scope == d.posterSource && d.posterScopeCurrentOnUI(scope) &&
-			projection == upgrade.projection && projection.scale == p.Scale() &&
-			upgrade.paintedAt == p.Now() && !upgrade.pending && d.canvasPosterPromotionCurrentOnUI(projection) {
+		if scope != d.posterSource || !d.posterScopeCurrentOnUI(scope) || upgrade.bitmap == nil ||
+			projection != upgrade.projection || projection.scale != p.Scale() || !d.canvasPosterPromotionCurrentOnUI(projection) {
+			return
+		}
+		now := p.Now()
+		if remaining := canvasPromotionDelay - now.Sub(upgrade.since); remaining > 0 {
+			// MyGo can repaint only the Draw callbacks that requested the
+			// deadline. The selected child must repaint as well as the host.
+			p.After(remaining)
+		} else if upgrade.paintedAt == now {
 			bitmap = upgrade.bitmap
 		}
 	})
 	return bitmap
 }
 
-func (p *desktopPreview) setCanvasPosterPromotion(scope posterScope, key canvasPosterKey) func() {
+func (p *desktopPreview) setCanvasPosterPromotion(scope posterScope, key canvasPosterKey, tier int) func() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	batch := &p.canvasPosters
-	if p.closed || batch.scope != scope || batch.promotion == key ||
+	if p.closed || batch.scope != scope || batch.promotion == key && batch.promotionTier == tier ||
 		(key.id > 0 && (scope.canvas == nil || !batch.done[key] || !slices.Contains(batch.keys, key))) {
 		return nil
 	}
@@ -158,7 +172,7 @@ func (p *desktopPreview) setCanvasPosterPromotion(scope posterScope, key canvasP
 	if batch.activePromotion {
 		cancel = batch.cancel
 	}
-	batch.promotion, batch.promotionDone = key, false
+	batch.promotion, batch.promotionTier, batch.promotionDone = key, tier, false
 	batch.promotionVersion++
 	return func() {
 		if cancel != nil {
