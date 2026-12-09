@@ -113,6 +113,7 @@ func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 		d.inspector.focusTarget = focus
 		return
 	}
+	d.closeInspectorOnUI()
 	s := &inspectorState{scope: scope, focusTarget: focus}
 	d.inspector = s
 	d.runInspectorWorkOnUI(s, inspectorEdit{})

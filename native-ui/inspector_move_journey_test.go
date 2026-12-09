@@ -1,10 +1,10 @@
 package nativeui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
-
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -100,5 +100,72 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 	click(assetListItemLabel(id, "a.png"))
 	if desktop.selectedID != id || !tester.HasText(path) {
 		t.Fatalf("target folder did not expose the same item: %q", tester.Texts())
+	}
+}
+
+func TestNativeInspectorReplacementCancelsPreviousMountedMoveOwner(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Inspector owner replacement", chronolayout.Input{
+		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 100, Height: 90}},
+	}, nativeArrangeFixtureOptions{})
+	desktop, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	if err := tester.Click("Folders"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	for desktop.assetFolder != nil && desktop.assetFolder.pending {
+		awaitUpdate(t, dispatcher)()
+		tester.Frame()
+	}
+	mounted := desktop.assetFolder
+	if mounted == nil || mounted.failed {
+		t.Fatalf("could not mount the source folder: %q", tester.Texts())
+	}
+	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
+	desktop.runOnUI(func() {
+		desktop.selectAssetOnUI(a)
+		desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "")
+	})
+	awaitInspectorReady(t, desktop, dispatcher, tester)
+	old := desktop.inspector
+
+	// The fake Move wait shares the owner's real cancellation path. This
+	// lifetime check also runs on platforms without the Windows Move API.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	desktop.runOnUI(func() {
+		old.move = &inspectorMoveRequest{cancel: cancel, confirm: make(chan struct{}), ready: true}
+		old.busy = true
+		desktop.openInspectorOnUI(old.scope, "tag")
+		if desktop.inspector != old || old.focusTarget != "tag" || ctx.Err() != nil {
+			t.Fatal("same-scope refocus discarded the active Move owner")
+		}
+
+		// Admit a new Inspector from another mounted row before any render
+		// has an opportunity to invalidate the previous owner.
+		desktop.selectAssetOnUI(b)
+		desktop.openInspectorOnUI(old.scope, "")
+		if ctx.Err() != nil {
+			t.Fatal("rejected stale open canceled the existing owner")
+		}
+		desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "rename")
+	})
+	if ctx.Err() != context.Canceled || old.move != nil {
+		t.Fatal("replacing the Inspector did not cancel its previous Move wait")
+	}
+	awaitInspectorReady(t, desktop, dispatcher, tester)
+	newOwner := desktop.inspector
+	if newOwner == old || newOwner.scope.folder != mounted || newOwner.records[0].image.ID != b ||
+		!tester.Focused("Rename file") {
+		t.Fatalf("replacement lost selected row or requested focus: %q", tester.Texts())
+	}
+	closeCtx, closeCancel := context.WithCancel(context.Background())
+	defer closeCancel()
+	desktop.runOnUI(func() {
+		newOwner.move = &inspectorMoveRequest{cancel: closeCancel, confirm: make(chan struct{}), ready: true}
+		newOwner.busy = true
+	})
+	desktop.Close()
+	if closeCtx.Err() != context.Canceled || newOwner.move != nil || desktop.inspector != nil {
+		t.Fatal("closing the desktop did not cancel the replacement owner")
 	}
 }
