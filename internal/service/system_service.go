@@ -1,10 +1,13 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+
+	"loom/internal/store"
 )
 
 // SystemService wraps small OS-native affordances that don't belong to any
@@ -33,5 +36,29 @@ func (s *SystemService) RevealInFileExplorer(path string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("reveal in file explorer: %w", err)
 	}
+	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// CheckAssetFileLocation verifies that an Inspector selection still refers to
+// a regular, registered file inside the repository.
+func CheckAssetFileLocation(ctx context.Context, repoPath string, id int64, path string) error {
+	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	repo, err := store.OpenReadOnly(ctx, repoPath)
+	if err != nil {
+		return err
+	}
+	defer repo.Close()
+	current, err := repo.GetImageByID(id)
+	if err != nil {
+		return err
+	}
+	if current.FilePath != path || current.Trashed || current.ImportUndone || store.MoveFileIdentity(repo.Path, path) == "" {
+		return ErrStaleImagePath
+	}
+	return ctx.Err()
 }

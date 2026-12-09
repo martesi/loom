@@ -52,6 +52,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 					d.renderInspectorMove(c, s)
 					d.renderInspectorCompression(c, s)
 					d.renderInspectorShowInFolders(c, s)
+					d.renderInspectorShowInFileManager(c, s)
 					d.renderInspectorTags(c, s)
 					d.renderInspectorPrompt(c, s)
 				})
