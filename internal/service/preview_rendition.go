@@ -25,7 +25,18 @@ func (s *PreviewSession) LookupRendition(ctx context.Context, r PreviewRequest) 
 	return s.lookupRendition(ctx, r, (media.FFmpegProcessor{}).PreviewStaged)
 }
 
-func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder) (result PreviewResult, err error) {
+// LookupLightboxRendition can show bounded original still pixels when the
+// given displayed source and the current catalog row match.
+func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
+	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
+	return s.lookupRenditionFor(ctx, r, (media.FFmpegProcessor{}).PreviewStaged, &source)
+}
+
+func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder) (PreviewResult, error) {
+	return s.lookupRenditionFor(ctx, r, encode, nil)
+}
+
+func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder, original *previewSnapshotRow) (result PreviewResult, err error) {
 	result, err = s.Lookup(ctx, r)
 	if result.Outcome != PreviewMiss || !errors.Is(err, os.ErrNotExist) {
 		return result, err
@@ -56,12 +67,20 @@ func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, 
 	if err != nil {
 		return scannedPNGError(result, err)
 	}
-	key := renditionKey{r.ImageID, token, row.fingerprint, r.Tier, r.IsVideo}
+	if original != nil && row != *original {
+		return scannedPNGError(result, errPreviewSnapshotStale)
+	}
+	key := renditionKey{r.ImageID, token, row.fingerprint, r.Tier, r.IsVideo, original != nil}
 	p.mu.Lock()
 	pixels := p.renditions.get(key)
 	p.mu.Unlock()
 	if pixels == nil {
-		pixels, err = p.renderMissingRendition(work, r, row, token, encode)
+		if original != nil {
+			pixels, err = p.smallLightboxOriginal(work, r, row, token)
+		}
+		if pixels == nil && err == nil {
+			pixels, err = p.renderMissingRendition(work, r, row, token, encode)
+		}
 		if err != nil {
 			var cleanup *renditionCleanupError
 			result.CleanupFailed = errors.As(err, &cleanup)

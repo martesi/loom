@@ -187,6 +187,7 @@ func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPrev
 			if result, handled, err := actual.LookupLightboxPickerPNG(ctx, request, source.path, source.revision, source.fingerprint); handled {
 				return result, err
 			}
+			return actual.LookupLightboxRendition(ctx, request, source.path, source.revision, source.fingerprint)
 		}
 		if p.pickerCopy {
 			if result, handled, err := actual.LookupPickerCopyPNG(ctx, request); handled {

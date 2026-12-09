@@ -174,8 +174,8 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	hitRect := canvasPointerCard(t, tester, fixture, "hit.png", false)
 	missRect := canvasPointerCard(t, tester, fixture, "miss.png", false)
 	if card, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["unavailable.png"], "unavailable.png")); !found ||
-		card.Description != "Missing source" {
-		t.Fatalf("visible missing card does not expose its fallback: %+v found=%t", card, found)
+		card.Description != "Missing source" || !tester.HasText("Missing source") {
+		t.Fatalf("visible missing card does not expose or show its fallback: %+v found=%t", card, found)
 	}
 	if _, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["outside.png"], "outside.png")); found {
 		t.Fatal("offscreen card was rendered")

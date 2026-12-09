@@ -77,8 +77,8 @@ func TestNativeColdRenditionShowsJPEGInAssetsAndLightbox(t *testing.T) {
 	awaitRepositoryPhase(t, dispatch, func() bool {
 		return d.lightbox == nil || d.lightbox.bitmap == nil
 	}, tester.Frame, "cold JPEG Lightbox")
-	if d.lightbox.position.id != row.ID {
-		t.Fatal("the selected JPEG did not open")
+	if w, h := d.lightbox.bitmap.Size(); d.lightbox.position.id != row.ID || w != 800 || h != 400 {
+		t.Fatalf("Lightbox did not show the selected JPEG at its original 800×400 size: %d×%d", w, h)
 	}
 	bounds := tester.Image().Bounds()
 	if !canvasPosterHasFixturePixels(tester.Image(), ui.Rect{X: float32(bounds.Dx())/2 - 20, Y: float32(bounds.Dy())/2 - 20, W: 40, H: 40}) {

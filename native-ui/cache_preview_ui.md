@@ -1,7 +1,7 @@
 # Native rendition boundary
 
 Assets, Canvas, and Lightbox reuse validated WebP previews on Linux and Windows.
-On a cache miss, FFmpeg renders supported media from a private temporary copy.
+On a cache miss, FFmpeg can render supported media from a private temporary copy.
 The renderer gets neither the repository path nor external inputs. The app
 checks the copy against the scanned SHA-256, then checks the original bytes,
 file identity, and catalog revision again before accepting the result.
@@ -25,8 +25,8 @@ Canvas poster scaling run off the UI thread. The existing 384px Assets
 display buffer is reused.
 
 Canvas keeps at most 12 visible posters. Visible cards request a higher tier
-after their projection settles. The selected card goes first. Lightbox can also decode a small,
-provenanced Picker Copy PNG at full size. Save original does not use the
+after their projection settles. The selected card goes first. Lightbox can
+display small, verified PNG, JPEG, and WebP images at full size on cache misses. Save original does not use the
 preview pixels; Copy preview copies the displayed pixels.
 
 These bounds cover preview-owned buffers, not all renderer or GPU allocations.

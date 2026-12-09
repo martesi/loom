@@ -157,8 +157,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						ui.Column(c).FillWidth().MinWidth(0).Gap(6 * zoom).Children(func() {
 							ui.Text(c, item.FileName).FillWidth().SingleLine().Ellipsis("…").
 								FontSize(max(12*zoom, float32(1))).FontWeight(600).TextColor(theme.Text)
-							ui.Textf(c, "%d × %d", item.Width, item.Height).
-								FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
+							if item.Missing {
+								ui.Text(c, "Missing source").FontSize(max(11*zoom, float32(1))).TextColor(theme.Danger)
+							} else {
+								ui.Textf(c, "%d × %d", item.Width, item.Height).
+									FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
+							}
 							ui.Textf(c, "x %.0f · y %.0f", box.layoutBox.X, box.layoutBox.Y).
 								FontSize(max(11*zoom, float32(1))).TextColor(theme.TextMuted)
 						})
