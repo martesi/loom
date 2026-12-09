@@ -220,13 +220,7 @@ func assertNativeCardSelection(t *testing.T, window *ui.Tester, fixture nativeAr
 
 func launchArchivePaletteAction(t *testing.T, d *Desktop, dispatch *queuedDispatcher, window *ui.Tester, action, label string) {
 	t.Helper()
-	window.Key(ui.Cmd, ui.KeyK)
-	window.Type(label)
-	option, found := window.AccessByRole(ui.RoleListItem, label)
-	if !found || option.Disabled {
-		t.Fatalf("archive command %q unavailable: %+v found=%t texts=%q", label, option, found, window.Texts())
-	}
-	window.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	queueArchivePaletteAction(t, window, label)
 	id := d.assetLifecycleCommandID
 	if id == 0 {
 		t.Fatalf("archive command %q did not enqueue", label)
@@ -239,4 +233,15 @@ func launchArchivePaletteAction(t *testing.T, d *Desktop, dispatch *queuedDispat
 	if d.assetLifecycleCommandID != 0 || len(d.paletteRecentIDs) == 0 || d.paletteRecentIDs[0] != action {
 		t.Fatalf("archive command %q failed or did not reconcile: pending=%d recents=%v error=%q", label, d.assetLifecycleCommandID, d.paletteRecentIDs, d.errorText)
 	}
+}
+
+func queueArchivePaletteAction(t *testing.T, window *ui.Tester, label string) {
+	t.Helper()
+	window.Key(ui.Cmd, ui.KeyK)
+	window.Type(label)
+	option, found := window.AccessByRole(ui.RoleListItem, label)
+	if !found || option.Disabled {
+		t.Fatalf("archive command %q unavailable: %+v found=%t texts=%q", label, option, found, window.Texts())
+	}
+	window.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
 }
