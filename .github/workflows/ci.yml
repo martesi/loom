@@ -61,7 +61,7 @@ jobs:
       - name: Test Windows confirmed Trash purge safety
         run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
       - name: Test Windows confined previews and export paths
-        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|WailsPickerCopy|SaveLightboxOriginal)' -count=1 -v
+        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|WailsPickerCopy|SaveLightboxOriginal|LightboxPickerPNG)' -count=1 -v
       - run: go test ./...
         working-directory: native-ui
       - name: Require real FFmpeg native PNG previews

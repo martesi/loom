@@ -4,7 +4,12 @@ Assets, Canvas, and Lightbox read existing private WebP cache entries on Linux
 and Windows. The selected Assets card can display an uncached still PNG from
 Rescan or an unchanged native Picker Copy. Link imports, compressed text,
 international text (iTXt), and embedded profiles are excluded. FFmpeg writes no cache entry or report.
-Other cards and Lightbox never read original image content.
+Only Lightbox reads a full original for the current unchanged Picker Copy PNG.
+It verifies source identity before and after decode; the published slide must
+still match. Ineligible images use the existing cache. It reads at most 8 MiB
+of original bytes and admits at most 4 Mi pixels at 8 bits per channel. It
+keeps one presented bitmap, with no new cache entries or encoder process.
+Other cards never read original image content.
 Unsupported platforms show a placeholder. Windows rejects reparse paths and
 ambiguous file entries. Opening a repository can migrate SQLite. The selected
 repository is trusted when it opens; Linux also trusts mounts and procfs.

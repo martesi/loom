@@ -18,6 +18,16 @@ type lightboxPosition struct {
 	id   int64
 }
 
+type lightboxPreviewSource struct {
+	path        string
+	revision    int64
+	fingerprint string
+}
+
+func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
+	return lightboxPreviewSource{asset.FilePath, asset.SourceRevision, asset.SourceFingerprint}
+}
+
 type lightboxState struct {
 	repository   *WorkspaceData
 	folder       *assetFolderView
@@ -234,8 +244,8 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.position = pos
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.bitmap = nil
-	s.status = "Loading cached preview…"
-	d.deferUIEffect(d.lightboxPreview.setSelectionForSnapshot(pos.id, store.IsVideoFile(asset.FilePath), true, d.assetStatusVersion))
+	s.status = "Loading preview…"
+	d.deferUIEffect(d.lightboxPreview.setSelectionForSource(pos.id, store.IsVideoFile(asset.FilePath), true, d.assetStatusVersion, previewSourceForSlide(asset)))
 }
 
 func (d *Desktop) stepLightboxOnUI(step int) {
@@ -299,6 +309,10 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		identity.assetStatusVersion != d.assetStatusVersion || !d.lightboxPreview.matches(identity) {
 		return
 	}
+	asset, ok := s.asset(s.position.id)
+	if !ok || previewSourceForSlide(asset) != identity.lightboxSource {
+		return
+	}
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
@@ -307,12 +321,12 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		}
 		s.status = ""
 	case state == previewViewMiss:
-		s.status = "No cached preview is available."
+		s.status = "No preview is available."
 	case state == previewViewUnsupported:
 		s.status = "Cached previews are unavailable on this platform."
 	case state == previewViewBusy:
 		s.status = "Preview is busy. Close and reopen to retry."
 	default:
-		s.status = "The cached preview could not be read."
+		s.status = "The preview could not be read."
 	}
 }
