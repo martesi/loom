@@ -234,9 +234,15 @@ func TestCanvasPointerPanModifiersRespectNodeAndPane(t *testing.T) {
 		{Kind: ui.InputPointerDown, X: 20, Y: 30, Button: 1, Mods: ui.Shift},
 		{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 1, Mods: ui.Shift},
 		{Kind: ui.InputPointerDown, X: 20, Y: 30, Button: 2, Mods: ui.Ctrl},
+		{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 1, Mods: ui.Ctrl},
 	} {
 		if action(down, boxes) {
 			t.Fatalf("Canvas captured a blocked drag: %+v", down)
+		}
+		up := down
+		up.Kind = ui.InputPointerUp
+		if action(up, boxes) || desktop.canvasContextMenu != nil {
+			t.Fatalf("blocked press handled a release or opened a Canvas menu: %+v", up)
 		}
 	}
 	down := ui.InputEvent{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 2, Mods: ui.Shift}

@@ -164,7 +164,9 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		link := !pan && !shift && event.Button == 0 && node != 0 &&
 			event.Mods&(ui.Ctrl|ui.Super) != 0 && frameViewport == scope.viewport &&
 			d.canEditCanvasRelationshipsOnUI(scope)
-		if !pan && event.Button != 1 && (event.Button != 0 || !mayMove && node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
+		// Secondary menus share the accepted right-pan grab. Blocked
+		// modifiers must not take capture, even for a stationary press.
+		if !pan && (event.Button != 0 || !mayMove && node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
 			return false
 		}
 		d.canvasPointer = canvasPointerGesture{
@@ -225,9 +227,6 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 					d.openCanvasContextMenuOnUI(scope, target, point)
 				}
 			}
-			return true
-		}
-		if g.button == 1 && !g.pan {
 			return true
 		}
 		if g.linkStarted() {
