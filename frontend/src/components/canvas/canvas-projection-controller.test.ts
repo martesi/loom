@@ -6,9 +6,7 @@ import {
   ImageService,
   SettingsService,
 } from '../../../bindings/loom/internal/service'
-import { GROUP_SPACING_KEY } from '../../lib/group-spacing'
 import { createCanvasBoardOwner } from './canvas-board-owner'
-import { useCanvasCamera } from './use-canvas-camera'
 import { useCanvasProjectionController } from './use-canvas-projection-controller'
 
 afterEach(() => {
@@ -117,102 +115,6 @@ for (const explicit of [false, true])
       y: position(target).y * viewport.zoom + viewport.y,
     }).toEqual(before)
   })
-
-async function setupPublicController(report: (error: unknown) => void) {
-  spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
-    queueMicrotask(() => callback(performance.now() + 300))
-    return 1
-  })
-  const owner = setupOwner()
-  const board = await owner.refresh()
-  if (!board) throw new Error('missing board')
-  const commit = spyOn(owner, 'commitDisplayedLayout').mockResolvedValue(
-    undefined as never
-  )
-  let viewport: Viewport = { x: 0, y: 0, zoom: 1 }
-  const setViewport = mock(async (next: Viewport) => {
-    viewport = next
-    return true
-  })
-  const flow = {
-    getViewport: () => viewport,
-    setViewport,
-  }
-  const host = {
-    current: { clientWidth: 1000, clientHeight: 700 } as HTMLDivElement,
-  }
-  const hook = renderHook(() => {
-    const [display, setNodes] = useState<Node[]>([])
-    const camera = useCanvasCamera('/repo', flow as never, host, report)
-    const controller = useCanvasProjectionController({
-      owner,
-      nodes: display,
-      setNodes,
-      setEdges: () => {},
-      host,
-      flow,
-      camera,
-      repoPath: '/repo',
-      report,
-      reconcileSelection: mock(),
-    })
-    return { controller, camera }
-  })
-  act(() =>
-    hook.result.current.controller.reconcile(
-      board,
-      { nodes, edges: initialEdges, pairingOrders: orders },
-      []
-    )
-  )
-  return { owner, hook, commit, flow, setViewport }
-}
-
-for (const failedKey of ['canvas_layout_width', GROUP_SPACING_KEY]) {
-  it(`keeps camera and mode intact after ${failedKey} fails, then retries through the owner queue`, async () => {
-    const error = new Error(`${failedKey} unavailable`)
-    const report = mock()
-    const { owner, hook, commit, flow, setViewport } =
-      await setupPublicController(report)
-    const persistViewport = spyOn(
-      ImageService,
-      'SetViewport'
-    ).mockResolvedValue(undefined as never)
-    let failRead = true
-    spyOn(SettingsService, 'Get').mockImplementation((_path, key) => {
-      if (key === failedKey && failRead) {
-        failRead = false
-        return Promise.reject(error)
-      }
-      if (key === 'canvas_layout_width') return Promise.resolve('1800')
-      if (key === GROUP_SPACING_KEY) return Promise.resolve('180')
-      return Promise.resolve('')
-    })
-
-    await expect(
-      hook.result.current.controller.transitionMode('view')
-    ).rejects.toThrow(error)
-
-    expect(report).toHaveBeenCalledWith(error)
-    expect(commit).not.toHaveBeenCalled()
-    expect(owner.getMode()).toBe('legacy')
-    expect(flow.getViewport()).toEqual({ x: 0, y: 0, zoom: 1 })
-    expect(setViewport).not.toHaveBeenCalled()
-    expect(persistViewport).not.toHaveBeenCalled()
-    expect(hook.result.current.camera.layoutPending()).toBe(false)
-
-    await act(async () => {
-      await hook.result.current.controller.transitionMode('view')
-      await hook.result.current.camera.camera.drain()
-    })
-
-    expect(owner.getMode()).toBe('view')
-    expect(commit).toHaveBeenCalledTimes(1)
-    expect(setViewport).toHaveBeenCalledTimes(1)
-    expect(persistViewport).toHaveBeenCalledTimes(1)
-    expect(hook.result.current.camera.layoutPending()).toBe(false)
-  })
-}
 
 for (const ending of ['unmount', 'owner change'] as const) {
   for (const strict of [false, true]) {
@@ -339,27 +241,11 @@ it('samples the queued transition viewport when layout starts', async () => {
   const owner = setupOwner()
   const board = await owner.refresh()
   if (!board) throw new Error('missing board')
-  const commits: Array<{
-    modeTransition?: boolean
-    projectionSettings?: Record<string, string>
-  }> = []
   spyOn(owner, 'commitDisplayedLayout').mockImplementation(
-    async (
-      _board,
-      _before,
-      _after,
-      accept,
-      modeTransition,
-      projectionSettings
-    ) => {
-      commits.push({ modeTransition, projectionSettings })
-      accept()
-    }
+    async (_board, _before, _after, accept) => accept()
   )
   spyOn(SettingsService, 'Get').mockResolvedValue('' as never)
-  const saveSetting = spyOn(SettingsService, 'Set').mockResolvedValue(
-    undefined as never
-  )
+  spyOn(SettingsService, 'Set').mockResolvedValue(undefined as never)
   let viewport: Viewport = { x: 0, y: 0, zoom: 1 }
   let release = () => {}
   const blocker = owner.execute(
@@ -425,36 +311,4 @@ it('samples the queued transition viewport when layout starts', async () => {
   expect(movedTo?.zoom).toBe(1.75)
   expect(movedTo?.x).toBe(335)
   expect(movedTo?.y).toBe(-148.75)
-
-  expect(commits[0]).toEqual({
-    modeTransition: true,
-    projectionSettings: {
-      canvas_mode: 'view',
-      canvas_projection_group_spacing: '120',
-      canvas_view_layout_width: String(
-        host.current.clientWidth / viewport.zoom
-      ),
-    },
-  })
-  await act(async () => {
-    await hook.result.current.controller.transitionMode('edit')
-  })
-  expect(commits[1]).toEqual({
-    modeTransition: true,
-    projectionSettings: {
-      canvas_mode: 'edit',
-      canvas_projection_group_spacing: '120',
-    },
-  })
-  await act(async () => {
-    await hook.result.current.controller.arrangeEdit()
-  })
-  expect(commits[2]?.projectionSettings).toEqual({
-    canvas_projection_group_spacing: '120',
-  })
-  await act(async () => {
-    await hook.result.current.controller.arrangeEdit(['1', '2'])
-  })
-  expect(commits[3]?.projectionSettings).toBeUndefined()
-  expect(saveSetting).not.toHaveBeenCalled()
 })

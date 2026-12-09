@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"sort"
 
 	"loom/internal/store"
 )
@@ -23,75 +22,7 @@ type GeometryUpdate struct {
 }
 
 type geometryPayload struct {
-	Entries            []GeometryUpdate   `json:"entries"`
-	ProjectionSettings map[string]*string `json:"projectionSettings,omitempty"`
-}
-
-func projectionHistorySettingsTx(tx *sql.Tx, settings map[string]string) (map[string]*string, map[string]*string, error) {
-	forward := make(map[string]*string)
-	inverse := make(map[string]*string)
-	legacyKeys := map[string]string{
-		canvasViewLayoutWidthSetting:        CanvasLegacyViewLayoutWidthSetting,
-		canvasProjectionGroupSpacingSetting: CanvasLegacyGroupSpacingSetting,
-	}
-	keys := make([]string, 0, len(settings)*2)
-	for projectionKey, legacyKey := range legacyKeys {
-		if _, ok := settings[projectionKey]; !ok {
-			continue
-		}
-		keys = append(keys, projectionKey, legacyKey)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		previous, exists, err := settingValueTx(tx, key)
-		if err != nil {
-			return nil, nil, err
-		}
-		var next *string
-		if value, ok := settings[key]; ok {
-			next = &value
-		}
-		if exists == (next != nil) && (!exists || previous == *next) {
-			continue
-		}
-		forward[key] = next
-		if exists {
-			value := previous
-			inverse[key] = &value
-		} else {
-			inverse[key] = nil
-		}
-	}
-	return forward, inverse, nil
-}
-
-func applyProjectionHistorySettingsTx(tx *sql.Tx, settings map[string]*string) error {
-	keys := make([]string, 0, len(settings))
-	for key := range settings {
-		switch key {
-		case canvasViewLayoutWidthSetting, canvasProjectionGroupSpacingSetting,
-			CanvasLegacyViewLayoutWidthSetting, CanvasLegacyGroupSpacingSetting:
-			keys = append(keys, key)
-		default:
-			return fmt.Errorf("unsupported projection history setting %q", key)
-		}
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		value := settings[key]
-		if value == nil {
-			if _, err := tx.Exec(`DELETE FROM settings WHERE scope = 'repo' AND key = ?`, key); err != nil {
-				return err
-			}
-			continue
-		}
-		if _, err := tx.Exec(`
-			INSERT INTO settings (scope, key, value) VALUES ('repo', ?, ?)
-			ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value`, key, *value); err != nil {
-			return err
-		}
-	}
-	return nil
+	Entries []GeometryUpdate `json:"entries"`
 }
 
 func validateGeometry(g GeometryUpdate) error {
@@ -167,10 +98,10 @@ func (s *ImageService) SetGeometry(path string, updates []GeometryUpdate) error 
 	if err := applyGeometryTx(tx, updates); err != nil {
 		return err
 	}
-	if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{Entries: updates}), step(stepGeometry, geometryPayload{Entries: before})); err != nil {
+	if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{updates}), step(stepGeometry, geometryPayload{before})); err != nil {
 		return err
 	}
-	return repo.CommitOperationLogTx(tx)
+	return tx.Commit()
 }
 
 func replayGeometry(repo *store.Repo, raw json.RawMessage) error {
@@ -184,9 +115,6 @@ func replayGeometry(repo *store.Repo, raw json.RawMessage) error {
 	}
 	defer tx.Rollback()
 	if err := applyGeometryTx(tx, p.Entries); err != nil {
-		return err
-	}
-	if err := applyProjectionHistorySettingsTx(tx, p.ProjectionSettings); err != nil {
 		return err
 	}
 	return tx.Commit()

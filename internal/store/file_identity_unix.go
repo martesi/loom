@@ -15,7 +15,3 @@ func fileIdentityAt(_ string, info os.FileInfo) string {
 	}
 	return fmt.Sprintf("%x:%x", uint64(stat.Dev), uint64(stat.Ino))
 }
-
-func rootFileIdentity(_ *os.Root, _ string, info os.FileInfo) string {
-	return fileIdentityAt("", info)
-}

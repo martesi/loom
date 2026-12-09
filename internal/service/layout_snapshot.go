@@ -1,12 +1,9 @@
 package service
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"strconv"
-
-	"loom/internal/store"
 )
 
 // LayoutImage contains the persisted inputs for one active layout node.
@@ -35,25 +32,6 @@ func layoutRevision(tx *sql.Tx) (string, error) {
 	return strconv.FormatInt(revision, 10), nil
 }
 
-// requireLayoutRevision takes the SQLite writer lock before checking a
-// snapshot so another process cannot change a layout between check and write.
-func requireLayoutRevision(tx *sql.Tx, revision *string) error {
-	if revision == nil {
-		return nil
-	}
-	if _, err := tx.Exec(`UPDATE layout_revision SET revision = revision WHERE singleton = 1`); err != nil {
-		return err
-	}
-	current, err := layoutRevision(tx)
-	if err != nil {
-		return err
-	}
-	if current != *revision {
-		return fmt.Errorf("stale layout revision; reload canvas")
-	}
-	return nil
-}
-
 // GetLayoutSnapshot returns all non-trashed nodes, exact nullable rectangles,
 // dimensions and relationships between active nodes in one read transaction.
 // It does not discover files; call LoadCanvas first if discovery is required.
@@ -64,21 +42,6 @@ func (s *ImageService) GetLayoutSnapshot(path string) (*LayoutSnapshot, error) {
 	}
 	defer unlock()
 	defer repo.Close()
-	return readLayoutSnapshot(repo)
-}
-
-// ReadLayoutSnapshot reads existing layout state without recovering unrelated
-// operations. A single SQLite read transaction keeps geometry and edges together.
-func ReadLayoutSnapshot(path string) (*LayoutSnapshot, error) {
-	repo, err := store.OpenReadOnly(context.Background(), path)
-	if err != nil {
-		return nil, err
-	}
-	defer repo.Close()
-	return readLayoutSnapshot(repo)
-}
-
-func readLayoutSnapshot(repo *store.Repo) (*LayoutSnapshot, error) {
 	tx, err := repo.DB.Begin()
 	if err != nil {
 		return nil, err

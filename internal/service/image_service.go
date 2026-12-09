@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -187,10 +190,217 @@ type GroupInfo struct {
 }
 
 type CanvasData struct {
-	Layout        *LayoutSnapshot    `json:"-"` // Native display baseline, when paired with metadata.
 	Images        []ImageInfo        `json:"images"`
 	Relationships []RelationshipInfo `json:"relationships"`
 	Groups        []GroupInfo        `json:"groups"`
+}
+
+// LoadCanvas discovers assets without implicitly placing them.
+func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
+	repo, unlock, err := openOperationRepo(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	defer repo.Close()
+
+	if err := s.purgeExpiredTrash(repo); err != nil {
+		return nil, err
+	}
+
+	unlockRenditionRepository := lockRenditionRepository(repo.Path)
+	registerErr := func() error {
+		defer unlockRenditionRepository()
+		_, err := repo.RegisterImages(context.Background())
+		clearRenditionMetadataLocked(repo.Path)
+		return err
+	}()
+	if registerErr != nil {
+		return nil, registerErr
+	}
+
+	allImages, err := repo.ListImages()
+	if err != nil {
+		return nil, err
+	}
+
+	missingByID := make(map[int64]bool, len(allImages))
+	for i := range allImages {
+		img := &allImages[i]
+		info, statErr := os.Stat(img.FilePath)
+		if statErr != nil {
+			missingByID[img.ID] = true
+			continue
+		}
+		if img.Width != 0 && img.Height != 0 {
+			continue
+		}
+		dimensions, probeErr := s.probeSourceDimensions(img.FilePath)
+		if probeErr != nil {
+			continue
+		}
+		after, statErr := os.Stat(img.FilePath)
+		if statErr != nil || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+			continue
+		}
+		marker := fmt.Sprintf("stat:%d:%d", info.Size(), info.ModTime().UnixNano())
+		if _, err := repo.DB.Exec(`UPDATE images SET width = ?, height = ? WHERE id = ? AND file_path = ? AND file_size = ? AND content_hash = ? AND source_revision = ?`, dimensions.Width, dimensions.Height, img.ID, img.FilePath, info.Size(), marker, img.SourceRevision); err != nil {
+			continue
+		}
+	}
+	boardImages, err := repo.ListImages()
+	if err != nil {
+		return nil, err
+	}
+
+	boardImageIDs := make([]int64, len(boardImages))
+	boardIDSet := make(map[int64]bool, len(boardImages))
+	for i, img := range boardImages {
+		boardImageIDs[i] = img.ID
+		boardIDSet[img.ID] = true
+	}
+
+	rels, err := repo.ListRelationshipsAmong(boardImageIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	allGroups, err := repo.ListGroups()
+	if err != nil {
+		return nil, err
+	}
+	var groups []GroupInfo
+	for _, g := range allGroups {
+		memberIDs, err := repo.GroupMemberIDs(g.ID)
+		if err != nil {
+			return nil, err
+		}
+		var onBoard []int64
+		for _, id := range memberIDs {
+			if boardIDSet[id] {
+				onBoard = append(onBoard, id)
+			}
+		}
+		if len(onBoard) == 0 {
+			continue
+		}
+		groups = append(groups, GroupInfo{
+			ID: g.ID, Name: g.Name, Kind: g.Kind, CoverImageID: g.CoverImageID, MemberIDs: onBoard,
+		})
+	}
+
+	data := &CanvasData{
+		Images:        make([]ImageInfo, len(boardImages)),
+		Relationships: make([]RelationshipInfo, len(rels)),
+		Groups:        groups,
+	}
+	for i, img := range boardImages {
+		data.Images[i] = ImageInfo{
+			ID:             img.ID,
+			FileName:       filepath.Base(img.FilePath),
+			FilePath:       img.FilePath,
+			ThumbURL:       thumbURL(repoPath, img.ID, img.FilePath),
+			PreviewURL:     previewURLForImage(repoPath, img),
+			FullURL:        fullURL(repoPath, img.ID),
+			Width:          img.Width,
+			Height:         img.Height,
+			Archived:       img.Archived,
+			Trashed:        img.Trashed,
+			Missing:        missingByID[img.ID],
+			Placed:         img.HasCanvasPos,
+			CanvasX:        img.CanvasX,
+			CanvasY:        img.CanvasY,
+			CanvasW:        img.CanvasW,
+			CanvasH:        img.CanvasH,
+			PromptText:     img.PromptText,
+			PromptID:       img.PromptID,
+			PromptName:     img.PromptName,
+			PromptNegative: img.PromptNegative,
+			GroupID:        img.GroupID,
+			CreatedAt:      img.CreatedAt,
+		}
+	}
+	for i, rel := range rels {
+		data.Relationships[i] = RelationshipInfo{
+			ID:             rel.ID,
+			SourceImageID:  rel.SourceImageID,
+			DerivedImageID: rel.DerivedImageID,
+			PairingOrder:   rel.PairingOrder,
+			CreatedAt:      rel.CreatedAt,
+		}
+	}
+	return data, nil
+}
+
+func (s *ImageService) probeSourceDimensions(path string) (media.Dimensions, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if s.dimensionProbe != nil {
+		return s.dimensionProbe(ctx, path)
+	}
+	return media.SourceDimensionsContext(ctx, path)
+}
+
+// GetImage resolves a single image's info by ID, independent of any board —
+// used by the Detail panel (Stage 9) to show an image that isn't a member of
+// the currently-loaded board (e.g. reached via a Library/Explorer ctrl/cmd+
+// click on an image that lives elsewhere). Wraps the previously-unused
+// store.ListImagesByIDs with a single-element slice rather than adding a new
+// store-level single-row query.
+func (s *ImageService) GetImage(repoPath string, imageID int64) (*ImageInfo, error) {
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+
+	img, err := repo.GetImageByID(imageID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("image %d not found", imageID)
+		}
+		return nil, err
+	}
+
+	missing := false
+	if _, statErr := os.Stat(img.FilePath); statErr != nil {
+		missing = true
+	}
+
+	return &ImageInfo{
+		ID:             img.ID,
+		FileName:       filepath.Base(img.FilePath),
+		FilePath:       img.FilePath,
+		ThumbURL:       thumbURL(repoPath, img.ID, img.FilePath),
+		PreviewURL:     previewURLForImage(repoPath, img),
+		FullURL:        fullURL(repoPath, img.ID),
+		Width:          img.Width,
+		Height:         img.Height,
+		Archived:       img.Archived,
+		Trashed:        img.Trashed,
+		Missing:        missing,
+		Placed:         img.HasCanvasPos,
+		CanvasX:        img.CanvasX,
+		CanvasY:        img.CanvasY,
+		CanvasW:        img.CanvasW,
+		CanvasH:        img.CanvasH,
+		PromptText:     img.PromptText,
+		PromptID:       img.PromptID,
+		PromptName:     img.PromptName,
+		PromptNegative: img.PromptNegative,
+		GroupID:        img.GroupID,
+		CreatedAt:      img.CreatedAt,
+	}, nil
+}
+
+// gridPosition assigns a stable, deterministic fallback layout to
+// newly-discovered images that have never been manually positioned.
+func gridPosition(index int) (float64, float64) {
+	const cols = 6
+	const cellW, cellH = 190.0, 160.0
+	col := index % cols
+	row := index / cols
+	return float64(col) * cellW, float64(row) * cellH
 }
 
 // SetPosition persists one node's dragged position (manual-layout mode) and
@@ -289,6 +499,161 @@ func (s *ImageService) SetSize(repoPath string, imageID int64, w, h float64) err
 	return recordOp(repo, stepSizes, fwd, inv)
 }
 
+func (s *ImageService) LinkSource(repoPath string, sourceID, derivedID int64) error {
+	return s.createRelationship(repoPath, sourceID, derivedID)
+}
+
+// LinkSourceToGroup fans out a source->member edge to every member of a
+// collapsed group being dropped onto — a group can never itself be the
+// derived (or source) end of an edge, only its members can. See the
+// edge<->group interaction rules in the spec.
+func (s *ImageService) linkSourceToGroup(repoPath string, sourceID, groupID int64) error {
+	repo, unlock, err := openOperationRepo(repoPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	defer repo.Close()
+
+	if err := repo.PrepareOperationLog(); err != nil {
+		return fmt.Errorf("prepare grouped relationship history: %w", err)
+	}
+	tx, err := repo.DB.Begin()
+	if err != nil {
+		return fmt.Errorf("begin grouped relationship transaction: %w", err)
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT id FROM images WHERE group_id = ? ORDER BY id`, groupID)
+	if err != nil {
+		return fmt.Errorf("query group members: %w", err)
+	}
+	var memberIDs []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return fmt.Errorf("scan group member: %w", errors.Join(err, rows.Close()))
+		}
+		memberIDs = append(memberIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate group members: %w", errors.Join(err, rows.Close()))
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close group member rows: %w", err)
+	}
+	// A set containing its source is invalid, not a request to skip that edge.
+	for _, derivedID := range memberIDs {
+		if derivedID == sourceID {
+			return fmt.Errorf("cannot link an image to a set that contains itself")
+		}
+	}
+	// Validate every target against the same transaction snapshot before
+	// inserting anything. Existing edges are valid no-ops and are excluded
+	// from the write set.
+	var newLinks []store.Relationship
+	for _, derivedID := range memberIDs {
+		var sourceExists, targetExists int
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM images WHERE id = ? AND trashed = 0 AND import_undone = 0)`, sourceID).Scan(&sourceExists); err != nil {
+			return fmt.Errorf("check relationship source: %w", err)
+		}
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM images WHERE id = ? AND trashed = 0 AND import_undone = 0)`, derivedID).Scan(&targetExists); err != nil {
+			return fmt.Errorf("check group member: %w", err)
+		}
+		if sourceExists == 0 || targetExists == 0 {
+			return fmt.Errorf("relationship target does not exist")
+		}
+		var exists int
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM relationships WHERE source_image_id = ? AND derived_image_id = ?)`, sourceID, derivedID).Scan(&exists); err != nil {
+			return fmt.Errorf("check existing relationship: %w", err)
+		}
+		if exists != 0 {
+			continue
+		}
+		if err := validateRelationshipFiles(tx, sourceID, derivedID); err != nil {
+			return fmt.Errorf("validate grouped relationship: %w", err)
+		}
+		cyclic, err := relationshipReachable(tx, derivedID, sourceID)
+		if err != nil {
+			return fmt.Errorf("check relationship cycle: %w", err)
+		}
+		if cyclic {
+			return fmt.Errorf("linking would create a cycle")
+		}
+	}
+	for _, derivedID := range memberIDs {
+		result, err := tx.Exec(`INSERT OR IGNORE INTO relationships (source_image_id, derived_image_id) VALUES (?, ?)`, sourceID, derivedID)
+		if err != nil {
+			return fmt.Errorf("insert grouped relationship: %w", err)
+		}
+		if inserted, err := result.RowsAffected(); err != nil {
+			return fmt.Errorf("count inserted relationships: %w", err)
+		} else if inserted != 0 {
+			id, err := result.LastInsertId()
+			if err != nil {
+				return err
+			}
+			rel, err := relationshipTx(tx, id)
+			if err != nil {
+				return err
+			}
+			newLinks = append(newLinks, rel)
+		}
+	}
+	if len(newLinks) > 0 {
+		fwd, err := json.Marshal(step(stepGraphInsert, graphPayload{Relationships: newLinks}))
+		if err != nil {
+			return fmt.Errorf("encode grouped relationship history: %w", err)
+		}
+		inv, err := json.Marshal(step(stepGraphDelete, graphPayload{Relationships: newLinks}))
+		if err != nil {
+			return fmt.Errorf("encode grouped relationship inverse: %w", err)
+		}
+		if err := repo.RecordOperationInTx(tx, stepLinks, string(fwd), string(inv)); err != nil {
+			return fmt.Errorf("record grouped relationship history: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit grouped relationship transaction: %w", err)
+	}
+	return nil
+}
+
+func relationshipReachable(tx *sql.Tx, from, to int64) (bool, error) {
+	visited := map[int64]bool{from: true}
+	queue := []int64{from}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if current == to {
+			return true, nil
+		}
+		rows, err := tx.Query(`SELECT derived_image_id FROM relationships WHERE source_image_id = ?`, current)
+		if err != nil {
+			return false, fmt.Errorf("query relationship reachability: %w", err)
+		}
+		for rows.Next() {
+			var next int64
+			if err := rows.Scan(&next); err != nil {
+				return false, fmt.Errorf("scan relationship reachability: %w", errors.Join(err, rows.Close()))
+			}
+			if !visited[next] {
+				visited[next] = true
+				queue = append(queue, next)
+			}
+		}
+		err = rows.Err()
+		closeErr := rows.Close()
+		if err != nil || closeErr != nil {
+			return false, fmt.Errorf("iterate relationship reachability: %w", errors.Join(err, closeErr))
+		}
+	}
+	return false, nil
+}
+
+func (s *ImageService) UnlinkSource(repoPath string, relationshipID int64) error {
+	return s.UnlinkSources(repoPath, []int64{relationshipID})
+}
+
 func (s *ImageService) SetArchived(repoPath string, imageID int64, archived bool) error {
 	repo, unlock, err := openOperationRepo(repoPath)
 	if err != nil {
@@ -297,18 +662,11 @@ func (s *ImageService) SetArchived(repoPath string, imageID int64, archived bool
 	defer unlock()
 	defer repo.Close()
 
-	image, err := repo.GetImageByID(imageID)
-	if err != nil {
-		return err
-	}
-	if image.Archived == archived || image.Trashed || image.ImportUndone {
-		return nil
-	}
 	if err := repo.SetArchived(imageID, archived); err != nil {
 		return err
 	}
 	fwd := archivedStepPayload{ImageID: imageID, Archived: archived}
-	inv := archivedStepPayload{ImageID: imageID, Archived: image.Archived}
+	inv := archivedStepPayload{ImageID: imageID, Archived: !archived}
 	return recordOp(repo, stepSetArchived, step(stepSetArchived, fwd), step(stepSetArchived, inv))
 }
 
@@ -438,10 +796,6 @@ func (s *ImageService) MoveFile(repoPath string, imageID int64, newRelPath strin
 	defer unlock()
 	defer repo.Close()
 
-	return moveFileAndRecord(repoPath, repo, imageID, newRelPath)
-}
-
-func moveFileAndRecord(repoPath string, repo *store.Repo, imageID int64, newRelPath string) (oldPath, newPath string, err error) {
 	oldPath, newPath, err = repo.MoveFile(imageID, newRelPath)
 	if err != nil {
 		return "", "", err

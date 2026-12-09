@@ -24,7 +24,6 @@ type Image struct {
 	FileSize          int64
 	SourceFingerprint string
 	SourceRevision    int64
-	TrashedAt         string
 	Archived          bool
 	Trashed           bool
 	ImportUndone      bool
@@ -461,9 +460,25 @@ func (r *Repo) ListDirectory(relPath string) (DirListing, error) {
 	return DirListing{RelPath: cleanRel, Dirs: dirs, Files: files}, nil
 }
 
+// CreateDirectory creates a new, empty folder named name inside
+// parentRelPath (relative to the repo root; "" for the root itself) —
+// Explorer's "New folder" action. Folders aren't tracked in the database
+// (only registered image files get rows); ListDirectory picks up the new
+// folder on its next read since it walks the filesystem directly, not a
+// stored table, so there's nothing further to register here.
+func (r *Repo) CreateDirectory(parentRelPath, name string) error {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("invalid folder name %q", name)
+	}
+	absParent, _, err := clampRelPath(r.Path, parentRelPath)
+	if err != nil {
+		return err
+	}
+	return os.Mkdir(filepath.Join(absParent, name), 0o755)
+}
+
 // imagesByFilePaths returns the image rows matching the given file_path
-// values in filename order. Paths share a parent so sorting paths matches
-// os.ReadDir filename order. The ListDirectory backing query mirrors
+// values, in no particular order — the ListDirectory backing query, mirrors
 // ListImagesByIDs' shape but keyed by path instead of id since a freshly
 // discovered file has a path before its assigned id is known to the caller.
 func (r *Repo) imagesByFilePaths(paths []string) ([]Image, error) {
@@ -477,7 +492,7 @@ func (r *Repo) imagesByFilePaths(paths []string) ([]Image, error) {
 		args[i] = p
 	}
 	query := `SELECT ` + imageSelectCols + ` FROM images WHERE file_path IN (` +
-		strings.Join(placeholders, ",") + `) ORDER BY file_path COLLATE BINARY`
+		strings.Join(placeholders, ",") + `)`
 	rows, err := r.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -503,7 +518,7 @@ const imageSelectCols = `
 	COALESCE(images.prompt_id, 0),
 	COALESCE((SELECT p.name FROM prompts p WHERE p.id = images.prompt_id), ''),
 	COALESCE((SELECT p.negative FROM prompts p WHERE p.id = images.prompt_id), ''),
-	COALESCE(group_id, 0), created_at, COALESCE(source_fingerprint, ''), source_revision, import_undone, COALESCE(trashed_at, '')`
+	COALESCE(group_id, 0), created_at, COALESCE(source_fingerprint, ''), source_revision, import_undone`
 
 func scanImage(scanner interface {
 	Scan(dest ...any) error
@@ -511,7 +526,7 @@ func scanImage(scanner interface {
 	var img Image
 	var cx, cy, cw, ch sql.NullFloat64
 	err := scanner.Scan(&img.ID, &img.FilePath, &img.ThumbPath, &img.Width, &img.Height,
-		&img.FileSize, &img.Archived, &img.Trashed, &cx, &cy, &cw, &ch, &img.PromptText, &img.PromptID, &img.PromptName, &img.PromptNegative, &img.GroupID, &img.CreatedAt, &img.SourceFingerprint, &img.SourceRevision, &img.ImportUndone, &img.TrashedAt)
+		&img.FileSize, &img.Archived, &img.Trashed, &cx, &cy, &cw, &ch, &img.PromptText, &img.PromptID, &img.PromptName, &img.PromptNegative, &img.GroupID, &img.CreatedAt, &img.SourceFingerprint, &img.SourceRevision, &img.ImportUndone)
 	if err != nil {
 		return img, err
 	}
@@ -579,20 +594,7 @@ func (r *Repo) ListRelationships() ([]Relationship, error) {
 // ListStoredRelationships returns every persisted edge, including edges with
 // trashed endpoints. Library metadata uses these to preserve provenance.
 func (r *Repo) ListStoredRelationships() ([]Relationship, error) {
-	return r.ListStoredRelationshipsContext(context.Background())
-}
-
-// ListStoredRelationshipsContext reads persisted provenance edges in their
-// stable pairing order and honors cancellation between scanned rows.
-func (r *Repo) ListStoredRelationshipsContext(ctx context.Context) ([]Relationship, error) {
-	return r.listStoredRelationshipsContext(ctx, nil)
-}
-
-func (r *Repo) listStoredRelationshipsContext(ctx context.Context, afterScan func()) ([]Relationship, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.QueryContext(ctx, `
+	rows, err := r.DB.Query(`
 		SELECT id, source_image_id, derived_image_id, pairing_order, created_at
 		FROM relationships ORDER BY pairing_order, id`)
 	if err != nil {
@@ -601,35 +603,14 @@ func (r *Repo) listStoredRelationshipsContext(ctx context.Context, afterScan fun
 	defer rows.Close()
 
 	var rels []Relationship
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if !rows.Next() {
-			break
-		}
+	for rows.Next() {
 		rel, err := scanRelationship(rows)
 		if err != nil {
 			return nil, err
 		}
-		if afterScan != nil {
-			afterScan()
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
 		rels = append(rels, rel)
 	}
-	if err := rows.Err(); err != nil {
-		if ctx.Err() != nil {
-			return nil, err
-		}
-		return rels, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return rels, nil
+	return rels, rows.Err()
 }
 
 func scanRelationship(scanner interface {

@@ -37,18 +37,6 @@ tasks:
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}{{if eq .CGO "true"}}{{else}} -tags purego{{end}}
 
-  dev:native:
-    summary: Runs the opt-in MyGo workspace development entry (separate from production builds)
-    dir: native-ui
-    cmds:
-      - go run -tags purego ./cmd/loom-native-dev
-
-  test:native-window-smoke:
-    summary: Smoke-tests the native MyGo window and clean close under Xvfb
-    dir: native-ui
-    cmds:
-      - xvfb-run -a -s "-screen 0 1280x900x24 -nolisten tcp -noreset" go test -tags purego,native_window_smoke -run '^TestLinuxNativeWindowSmoke$' -count=1 -v .
-
   setup:docker:
     summary: Builds Docker image for cross-compilation (~800MB download)
     cmds:

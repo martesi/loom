@@ -24,10 +24,6 @@ import {
 import { applyProjectionUndo } from './canvas-projection-geometry'
 import type { useCanvasCamera } from './use-canvas-camera'
 
-const canvasModeSetting = 'canvas_mode'
-const canvasProjectionGroupSpacingSetting = 'canvas_projection_group_spacing'
-const canvasViewLayoutWidthSetting = 'canvas_view_layout_width'
-
 export interface CanvasProjectionViewport {
   getViewport(): Viewport
   setViewport(viewport: Viewport): Promise<boolean>
@@ -111,19 +107,18 @@ export function useCanvasProjectionController(props: Props) {
   function setAnchor(anchor: XYPosition | null) {
     if (state.current) state.current = setViewAnchor(state.current, anchor)
   }
-  function readSetting(repoPath: string, key: string) {
-    return SettingsService.Get(repoPath, key).then(
-      (value) => value,
-      (error) => {
-        current.current.report(error)
-        throw error
-      }
-    )
-  }
   async function readGroupSpacing() {
-    const { repoPath } = current.current
+    const { repoPath, report } = current.current
     if (!repoPath) return parseGroupSpacing('')
-    return parseGroupSpacing(await readSetting(repoPath, GROUP_SPACING_KEY))
+    return parseGroupSpacing(
+      await SettingsService.Get(repoPath, GROUP_SPACING_KEY).then(
+        (value) => value,
+        (error) => {
+          report(error)
+          return ''
+        }
+      )
+    )
   }
   /** The action system calls this inside the owner's serialized queue. */
   async function arrangeEdit(nodeIds?: string[]) {
@@ -152,12 +147,6 @@ export function useCanvasProjectionController(props: Props) {
         w: node.width ?? node.measured?.width ?? 150,
         h: node.height ?? node.measured?.height ?? 110,
       }))
-    const projectionSettings =
-      groupSpacing === undefined
-        ? undefined
-        : {
-            [canvasProjectionGroupSpacingSetting]: String(groupSpacing),
-          }
     await owner.commitDisplayedLayout(
       input.board,
       geometry(before.editNodes),
@@ -184,9 +173,7 @@ export function useCanvasProjectionController(props: Props) {
             })
           )
         )
-      },
-      false,
-      projectionSettings
+      }
     )
   }
   async function transitionMode(target: 'view' | 'edit') {
@@ -291,7 +278,13 @@ export function useCanvasProjectionController(props: Props) {
       current.current.cancelPointerGesture?.()
       const configuredValue =
         target === 'view'
-          ? await readSetting(repoPath, 'canvas_layout_width')
+          ? await SettingsService.Get(repoPath, 'canvas_layout_width').then(
+              (value) => value,
+              (error) => {
+                current.current.report(error)
+                return ''
+              }
+            )
           : ''
       const configuredWidth = Number(configuredValue)
       const groupSpacing = await readGroupSpacing()
@@ -335,24 +328,12 @@ export function useCanvasProjectionController(props: Props) {
         w: node.width ?? node.measured?.width ?? 150,
         h: node.height ?? node.measured?.height ?? 110,
       })
-      const projectionSettings: Record<string, string> = {
-        [canvasModeSetting]: target,
-        [canvasProjectionGroupSpacingSetting]: String(groupSpacing),
-      }
-      if (
-        target === 'view' &&
-        layoutWidth !== undefined &&
-        Number.isFinite(layoutWidth) &&
-        layoutWidth > 0
-      )
-        projectionSettings[canvasViewLayoutWidthSetting] = String(layoutWidth)
       await owner.commitDisplayedLayout(
         input.board,
         arranged.map((node) => toGeometry(beforeById.get(node.id) ?? node)),
         arranged.map(toGeometry),
         () => {},
-        true,
-        projectionSettings
+        true
       )
       const updated = owner.getSnapshot()
       if (updated && updated !== input.board) {
@@ -370,6 +351,7 @@ export function useCanvasProjectionController(props: Props) {
           },
         }
       }
+      await SettingsService.Set(repoPath, 'canvas_mode', target)
       if (lifetime.current !== active || current.current.owner !== owner)
         return []
       const next: CanvasProjectionState = {

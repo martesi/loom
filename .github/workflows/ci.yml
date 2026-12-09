@@ -28,11 +28,6 @@ jobs:
           key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
           restore-keys: go-${{ runner.os }}-
       - run: nix develop --command go test ./...
-      - run: nix develop --command bash -lc 'cd native-ui && go test ./...'
-      - name: Require real FFmpeg native PNG previews
-        env:
-          LOOM_TEST_COLD_PNG: '1'
-        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG)$" -count=1 -v'
 
   windows-clipboard:
     runs-on: windows-latest
@@ -45,87 +40,6 @@ jobs:
       - run: go test ./internal/service -run '^TestWindowsNativeClipboardPaste$' -count=1 -v
         env:
           LOOM_TEST_NATIVE_CLIPBOARD: '1'
-
-  windows-native-ui:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: native-ui/go.mod
-      - name: Test Windows Trash file moves and rollback
-        run: go test ./internal/store -run '^Test(MoveFilesWithoutReplacePreservesIdentityAcrossRenameAndRollback|RollbackLeavesExternalReplacementUntouched)$' -count=1 -v
-      - name: Test Windows Inspector Move guards and history
-        run: go test ./internal/service -run '^Test(InspectorMove|WindowsInspectorMove)' -count=1 -v
-      - name: Test Windows confirmed Trash purge safety
-        run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
-      - name: Test Windows confined previews and export paths
-        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|WailsPickerCopy|SaveLightboxOriginal|LightboxPickerPNG)' -count=1 -v
-      - run: go test ./...
-        working-directory: native-ui
-      - name: Require real FFmpeg native PNG previews
-        shell: pwsh
-        working-directory: native-ui
-        env:
-          LOOM_TEST_COLD_PNG: '1'
-        run: |
-          $zip = Join-Path $env:RUNNER_TEMP 'loom-ffmpeg-9.1.zip'
-          $dest = Join-Path $env:RUNNER_TEMP 'loom-ffmpeg-9.1'
-          Invoke-WebRequest 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip' -OutFile $zip
-          $expected = 'B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD'
-          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
-            throw 'FFmpeg download checksum mismatch'
-          }
-          Expand-Archive -LiteralPath $zip -DestinationPath $dest
-          $bin = Join-Path $dest 'ffmpeg-9.1-essentials_build/bin'
-          if (-not (Test-Path -LiteralPath (Join-Path $bin 'ffmpeg.exe'))) {
-            throw 'The pinned FFmpeg executable is missing'
-          }
-          $env:PATH = "$bin;$env:PATH"
-          go test . -run '^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG)$' -count=1 -v
-      - name: Require Windows alias ACL denial test to pass
-        shell: pwsh
-        working-directory: native-ui
-        run: |
-          $testLogPath = Join-Path $env:RUNNER_TEMP 'windows-native-ui-alias-acl-test.log'
-          & go test ./... -run '^TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped$' -count=1 -v *> $testLogPath
-          $testExitCode = $LASTEXITCODE
-          Get-Content -LiteralPath $testLogPath
-          if ($testExitCode -ne 0) {
-            Write-Output "go test failed with exit code $testExitCode; full output: $testLogPath"
-            exit $testExitCode
-          }
-
-          $passPrefix = '--- PASS: TestWindowsRepositoryPathAliasDeniedByFixtureACLIsNotSkipped '
-          $passLine = Get-Content -LiteralPath $testLogPath |
-            Where-Object { $_.StartsWith($passPrefix, [StringComparison]::Ordinal) } |
-            Select-Object -First 1
-          if (-not $passLine) {
-            Write-Output "Expected PASS line was absent; the test may have skipped. Full output: $testLogPath"
-            exit 1
-          }
-
-  native-window-smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: nix-community/cache-nix-action@v6
-        with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-native-window-smoke-${{ runner.os }}-${{ hashFiles('native-ui/go.sum') }}
-          restore-keys: go-native-window-smoke-${{ runner.os }}-
-      - run: nix develop .#native-smoke --command task test:native-window-smoke
 
   frontend:
     runs-on: ubuntu-latest
@@ -153,9 +67,6 @@ jobs:
         run: nix develop --command bash -lc 'cd frontend && bun run test:harness'
 
   e2e:
-    if: >-
-      ${{ github.event_name == 'pull_request' ||
-          (github.event_name == 'push' && github.event.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

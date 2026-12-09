@@ -84,7 +84,7 @@ func relationshipTx(tx *sql.Tx, id int64) (store.Relationship, error) {
 	return r, err
 }
 
-func (s *ImageService) createRelationship(path string, source, derived int64, revision *string) error {
+func (s *ImageService) createRelationship(path string, source, derived int64) error {
 	repo, unlock, err := openOperationRepo(path)
 	if err != nil {
 		return err
@@ -99,9 +99,6 @@ func (s *ImageService) createRelationship(path string, source, derived int64, re
 		return err
 	}
 	defer tx.Rollback()
-	if err := requireLayoutRevision(tx, revision); err != nil {
-		return err
-	}
 	if err := validateRelationship(tx, source, derived, 0); err != nil {
 		return err
 	}
@@ -124,20 +121,11 @@ func (s *ImageService) createRelationship(path string, source, derived int64, re
 	if err := graphRecord(repo, tx, stepGraphInsert, step(stepGraphInsert, p), step(stepGraphDelete, p)); err != nil {
 		return err
 	}
-	return repo.CommitOperationLogTx(tx)
+	return tx.Commit()
 }
 
 // UnlinkSources removes all requested edges as one undoable operation.
 func (s *ImageService) UnlinkSources(path string, ids []int64) error {
-	return s.unlinkSources(path, ids, nil)
-}
-
-// UnlinkSourcesAtRevision unlinks edges only if the displayed layout is current.
-func (s *ImageService) UnlinkSourcesAtRevision(path string, ids []int64, revision string) error {
-	return s.unlinkSources(path, ids, &revision)
-}
-
-func (s *ImageService) unlinkSources(path string, ids []int64, revision *string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -155,9 +143,6 @@ func (s *ImageService) unlinkSources(path string, ids []int64, revision *string)
 		return err
 	}
 	defer tx.Rollback()
-	if err := requireLayoutRevision(tx, revision); err != nil {
-		return err
-	}
 	p := graphPayload{}
 	for _, id := range uniqueImageIDs(ids) {
 		r, err := relationshipTx(tx, id)
@@ -172,20 +157,11 @@ func (s *ImageService) unlinkSources(path string, ids []int64, revision *string)
 	if err := graphRecord(repo, tx, stepGraphDelete, step(stepGraphDelete, p), step(stepGraphInsert, p)); err != nil {
 		return err
 	}
-	return repo.CommitOperationLogTx(tx)
+	return tx.Commit()
 }
 
 // ReverseRelationship reverses one edge without changing its identity or order.
 func (s *ImageService) ReverseRelationship(path string, id int64) error {
-	return s.reverseRelationship(path, id, nil)
-}
-
-// ReverseRelationshipAtRevision reverses an edge only if the displayed layout is current.
-func (s *ImageService) ReverseRelationshipAtRevision(path string, id int64, revision string) error {
-	return s.reverseRelationship(path, id, &revision)
-}
-
-func (s *ImageService) reverseRelationship(path string, id int64, revision *string) error {
 	repo, unlock, err := openOperationRepo(path)
 	if err != nil {
 		return err
@@ -200,9 +176,6 @@ func (s *ImageService) reverseRelationship(path string, id int64, revision *stri
 		return err
 	}
 	defer tx.Rollback()
-	if err := requireLayoutRevision(tx, revision); err != nil {
-		return err
-	}
 	r, err := relationshipTx(tx, id)
 	if err != nil {
 		return err
@@ -219,7 +192,7 @@ func (s *ImageService) reverseRelationship(path string, id int64, revision *stri
 	if err := graphRecord(repo, tx, stepGraphReverse, step(stepGraphReverse, p), step(stepGraphReverse, graphPayload{Relationships: []store.Relationship{reversed}})); err != nil {
 		return err
 	}
-	return repo.CommitOperationLogTx(tx)
+	return tx.Commit()
 }
 
 func applyGraphTx(tx *sql.Tx, kind string, p graphPayload) error {

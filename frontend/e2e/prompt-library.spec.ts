@@ -1,16 +1,5 @@
-import type { Locator } from '@playwright/test'
 import { expect, test } from './test-fixtures'
 import { asset, openFixtureRepo } from './test-helpers'
-
-async function fillPromptName(dialog: Locator, name: string) {
-  // The dialog first moves focus to Search; wait before filling another field.
-  await expect(
-    dialog.getByRole('textbox', { name: 'Search prompts' })
-  ).toBeFocused()
-  const field = dialog.getByRole('textbox', { name: 'Prompt name (optional)' })
-  await field.fill(name)
-  await expect(field).toHaveValue(name)
-}
 
 test('browse, reuse, create and isolate prompt records through Inspector', async ({
   page,
@@ -89,7 +78,9 @@ test('browse, reuse, create and isolate prompt records through Inspector', async
 
   await inspector.getByRole('button', { name: 'Reuse prompt' }).click()
   const create = page.getByRole('dialog', { name: 'Prompt library' })
-  await fillPromptName(create, 'Named prompt')
+  await create
+    .getByRole('textbox', { name: 'Prompt name (optional)' })
+    .fill('Named prompt')
   await create
     .getByRole('textbox', { name: 'Prompt text' })
     .fill('  same main text  ')
@@ -109,7 +100,9 @@ test('browse, reuse, create and isolate prompt records through Inspector', async
   await asset(page, 'inspect-alpha.png').click()
   await inspector.getByRole('button', { name: 'Reuse prompt' }).click()
   const secondPrompt = page.getByRole('dialog', { name: 'Prompt library' })
-  await fillPromptName(secondPrompt, 'Different negative')
+  await secondPrompt
+    .getByRole('textbox', { name: 'Prompt name (optional)' })
+    .fill('Different negative')
   await secondPrompt
     .getByRole('textbox', { name: 'Prompt text' })
     .fill('  same main text  ')
@@ -122,7 +115,9 @@ test('browse, reuse, create and isolate prompt records through Inspector', async
   await asset(page, 'inspect-beta.png').click()
   await inspector.getByRole('button', { name: 'Reuse prompt' }).click()
   const duplicatePrompt = page.getByRole('dialog', { name: 'Prompt library' })
-  await fillPromptName(duplicatePrompt, 'Duplicate name')
+  await duplicatePrompt
+    .getByRole('textbox', { name: 'Prompt name (optional)' })
+    .fill('Duplicate name')
   await duplicatePrompt
     .getByRole('textbox', { name: 'Prompt text' })
     .fill('  same main text  ')
