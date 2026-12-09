@@ -116,3 +116,32 @@ func TestRenditionCloseCancelsColdEncode(t *testing.T) {
 		t.Fatalf("closed session retained rendition: %+v", result)
 	}
 }
+
+func TestLightboxRenditionPrefetchReusesWarmPixelsAndHonorsSource(t *testing.T) {
+	repo, _, id, _, cacheFile := snapshotFixture(t)
+	row, err := repo.GetImageByID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := OpenPreviewSession(repo.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { <-session.Close() })
+	req := PreviewRequest{ImageID: id, Tier: 640}
+	stale, err := session.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision+1, row.SourceFingerprint)
+	if stale.Image != nil || stale.Outcome != PreviewMiss || !errors.Is(err, errPreviewSnapshotStale) {
+		t.Fatalf("a warm cache bypassed the displayed source guard: %v / %v", stale.Outcome, err)
+	}
+	prefetched, err := session.PrefetchLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
+	if err != nil || prefetched.Outcome != PreviewReady || prefetched.Image == nil {
+		t.Fatalf("warm prefetch: %v / %v", prefetched.Outcome, err)
+	}
+	if err := os.Remove(cacheFile); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := session.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
+	if err != nil || loaded.Outcome != PreviewReady || loaded.Image != prefetched.Image {
+		t.Fatalf("foreground lookup decoded again rather than reusing prefetched pixels: %v / %v", loaded.Outcome, err)
+	}
+}

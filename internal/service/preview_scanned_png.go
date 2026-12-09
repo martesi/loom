@@ -132,7 +132,7 @@ func (p *previewSession) scannedPNGSnapshot(ctx context.Context, r PreviewReques
 	if err != nil || !filepath.IsLocal(relative) || strings.EqualFold(first, ".loom") || owned {
 		return nil, nil, "", errPreviewSnapshotStale
 	}
-	data, info, err := p.readScannedPNG(relative, row, token, expected)
+	data, info, err := p.readSmallRenditionSource(relative, row, token, expected)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -142,16 +142,16 @@ func (p *previewSession) scannedPNGSnapshot(ctx context.Context, r PreviewReques
 	return data, info, token, nil
 }
 
-// The digest is over the exact detached bytes supplied to FFmpeg, not a later
+// The digest is over the exact detached bytes supplied to the decoder, not a later
 // raw pathname read. Reopening the name uses the same strict descriptor rules.
-func (p *previewSession) readScannedPNG(relative string, row previewSnapshotRow, token string, expected os.FileInfo) (data []byte, info os.FileInfo, err error) {
+func (p *previewSession) readSmallRenditionSource(relative string, row previewSnapshotRow, token string, expected os.FileInfo) (data []byte, info os.FileInfo, err error) {
 	file, err := openRenditionSource(p.root, relative)
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
 	}
 	defer func() {
 		if closeErr := file.Close(); closeErr != nil {
-			data, info, err = nil, nil, errors.Join(err, closeErr)
+			data, info, err = nil, nil, joinRenditionErrors(err, closeErr)
 		}
 	}()
 	info, err = file.Stat()
@@ -191,7 +191,7 @@ func (p *previewSession) readScannedPNG(relative string, row previewSnapshotRow,
 	}
 	defer func() {
 		if closeErr := current.Close(); closeErr != nil {
-			data, info, err = nil, nil, errors.Join(err, closeErr)
+			data, info, err = nil, nil, joinRenditionErrors(err, closeErr)
 		}
 	}()
 	named, err := current.Stat()
