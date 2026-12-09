@@ -15,7 +15,8 @@ import (
 
 func TestNativeCanvasEdgeContextMenuKeepsTheExactRelationshipSelection(t *testing.T) {
 	fixture, camera := seedCanvasMultiEdgeFixture(t)
-	d, dispatch, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, dispatch, window := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	original := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	first, second := original.Relationships[0].ID, original.Relationships[1].ID
 	history := countNativeArrangeHistory(t, fixture.path)
@@ -27,7 +28,7 @@ func TestNativeCanvasEdgeContextMenuKeepsTheExactRelationshipSelection(t *testin
 	}
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
 	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	rightClickPaintedContextEdge(t, d, window, second)
+	rightClickPaintedContextEdge(t, d, window, recorder, second)
 	requireCanvasMenuItem(t, window, "Reverse relationship")
 	requireCanvasMenuItem(t, window, "Remove selected relationships")
 	requireCanvasMenuItem(t, window, "Show commands")
@@ -36,11 +37,11 @@ func TestNativeCanvasEdgeContextMenuKeepsTheExactRelationshipSelection(t *testin
 	assertCanvasMenuClosed(t, d, window)
 
 	// With a single edge selected, a different edge replaces it on right-click.
-	rightClickPaintedContextEdge(t, d, window, first)
+	rightClickPaintedContextEdge(t, d, window, recorder, first)
 	assertEdges(first)
 	window.Key(0, ui.KeyEscape)
-	clickCanvasEdgeWithModifiers(t, d, window, second, ui.Shift)
-	rightClickPaintedContextEdge(t, d, window, first)
+	clickCanvasEdgeWithModifiers(t, d, window, recorder, second, ui.Shift)
+	rightClickPaintedContextEdge(t, d, window, recorder, first)
 	assertEdges(first, second)
 	if item, ok := window.AccessByRole(ui.RoleMenuItem, "Reverse relationship"); !ok || !item.Disabled {
 		t.Fatalf("multi-edge reverse must remain disabled: %+v found=%t", item, ok)
@@ -54,8 +55,8 @@ func TestNativeCanvasEdgeContextMenuKeepsTheExactRelationshipSelection(t *testin
 		t.Fatal("stale relationship menu wrote history")
 	}
 
-	clickCanvasEdgeWithModifiers(t, d, window, first, ui.Shift)
-	rightClickPaintedContextEdge(t, d, window, second)
+	clickCanvasEdgeWithModifiers(t, d, window, recorder, first, ui.Shift)
+	rightClickPaintedContextEdge(t, d, window, recorder, second)
 	assertEdges(second, first)
 	clickCanvasMenuItem(t, window, "Remove selected relationships")
 	awaitCanvasEdit(t, d, dispatch, window, "Unlink relationships complete.")
@@ -134,10 +135,10 @@ func TestNativeCanvasSelectedCardContextMenuArrangesTheSelection(t *testing.T) {
 	}
 }
 
-func rightClickPaintedContextEdge(t *testing.T, d *Desktop, window *ui.Tester, id int64) {
+func rightClickPaintedContextEdge(t *testing.T, d *Desktop, window *ui.Tester, recorder *canvasCurveRecorder, id int64) {
 	t.Helper()
 	window.Frame()
-	curves := d.canvasDrawnCurveSnapshot()
+	curves := recorder.snapshot()
 	for _, curve := range curves {
 		if curve.EdgeID != strconv.FormatInt(id, 10) {
 			continue

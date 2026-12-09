@@ -13,10 +13,10 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-func assertNativeRenderedCurves(t *testing.T, desktop *Desktop, tester *ui.Tester, fixture nativeArrangeFixture) {
+func assertNativeRenderedCurves(t *testing.T, desktop *Desktop, tester *ui.Tester, fixture nativeArrangeFixture, recorder *canvasCurveRecorder) {
 	t.Helper()
 	tester.Frame()
-	curves := desktop.canvasDrawnCurveSnapshot()
+	curves := recorder.snapshot()
 	if len(curves) != len(fixture.input.Edges) {
 		t.Fatalf("canvas renderer drew %d cubic edges, want %d: %#v", len(curves), len(fixture.input.Edges), curves)
 	}

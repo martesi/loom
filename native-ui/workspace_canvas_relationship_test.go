@@ -16,11 +16,12 @@ import (
 
 func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 	fixture, camera := seedCanvasEdgeSelectionFixture(t)
-	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	before := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	original := before.Relationships[0]
 	writePNG(t, filepath.Join(fixture.path, "not-discovered.png"), color.RGBA{R: 50, G: 30, B: 20, A: 255})
-	selectPaintedRelationship(t, d, tester, original.ID)
+	selectPaintedRelationship(t, d, tester, recorder, original.ID)
 	if err := tester.Click("Reverse relationship"); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 	awaitCanvasEdit(t, d, dispatcher, tester, "Redo complete.")
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{reversed}, camera)
 
-	selectPaintedRelationship(t, d, tester, original.ID)
+	selectPaintedRelationship(t, d, tester, recorder, original.ID)
 	openPaletteCommand(t, tester, "remove relationship")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Unlink relationship complete.")
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{}, camera)
@@ -56,8 +57,10 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 	clickCanvasRelationshipUndo(t, d, dispatcher, tester)
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{reversed}, camera)
 
-	reopened, _, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
-	selectPaintedRelationship(t, reopened, window, original.ID)
+	reopenedRecorder := &canvasCurveRecorder{}
+
+	reopened, _, window := openNativeArrangeJourney(t, fixture.path, 1440, 960, reopenedRecorder)
+	selectPaintedRelationship(t, reopened, window, reopenedRecorder, original.ID)
 	if reopened.workspace.Viewport != camera || !window.HasText("Source: b.png") {
 		t.Fatalf("reopen lost the reversed relationship or camera: camera=%+v texts=%q", reopened.workspace.Viewport, window.Texts())
 	}
@@ -84,7 +87,8 @@ func TestCanvasRelationshipRejectsStaleAndCyclicReverse(t *testing.T) {
 	if err := api.SetPosition(fixture.path, bID, 280, 250); err != nil {
 		t.Fatal(err)
 	}
-	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	base := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	var edgeID int64
 	for _, edge := range base.Relationships {
@@ -92,7 +96,7 @@ func TestCanvasRelationshipRejectsStaleAndCyclicReverse(t *testing.T) {
 			edgeID = edge.ID
 		}
 	}
-	selectPaintedRelationship(t, d, tester, edgeID)
+	selectPaintedRelationship(t, d, tester, recorder, edgeID)
 
 	// An unrelated box edit makes the displayed layout stale even though
 	// the edge identity and endpoints are unchanged.
@@ -140,9 +144,10 @@ func TestCanvasRelationshipMutationsAreDisabledInView(t *testing.T) {
 	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "view"); err != nil {
 		t.Fatal(err)
 	}
-	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	layout := canvasRelationshipFixtureSnapshot(t, fixture.path)
-	selectPaintedRelationship(t, d, tester, layout.Relationships[0].ID)
+	selectPaintedRelationship(t, d, tester, recorder, layout.Relationships[0].ID)
 	for _, label := range []string{"Reverse relationship", "Unlink relationship"} {
 		button, ok := tester.AccessByRole(ui.RoleButton, label)
 		if !ok || !button.Disabled {
@@ -156,10 +161,10 @@ func TestCanvasRelationshipMutationsAreDisabledInView(t *testing.T) {
 	}
 }
 
-func selectPaintedRelationship(t *testing.T, d *Desktop, tester *ui.Tester, id int64) {
+func selectPaintedRelationship(t *testing.T, d *Desktop, tester *ui.Tester, recorder *canvasCurveRecorder, id int64) {
 	t.Helper()
 	tester.Frame()
-	curves := d.canvasDrawnCurveSnapshot()
+	curves := recorder.snapshot()
 	for _, curve := range curves {
 		if curve.EdgeID != strconv.FormatInt(id, 10) {
 			continue
@@ -209,9 +214,10 @@ func checkCanvasRelationshipState(t *testing.T, d *Desktop, path string, origina
 
 func TestCanvasRelationshipRefreshKeepsNewInspectorPreviewPaths(t *testing.T) {
 	fixture, viewport := seedCanvasEdgeSelectionFixture(t)
-	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	original := canvasRelationshipFixtureSnapshot(t, fixture.path).Relationships[0]
-	selectPaintedRelationship(t, d, tester, original.ID)
+	selectPaintedRelationship(t, d, tester, recorder, original.ID)
 	if err := tester.Click("Reverse relationship"); err != nil {
 		t.Fatal(err)
 	}

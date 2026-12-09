@@ -39,7 +39,8 @@ func seedCanvasMultiEdgeFixture(t *testing.T) (nativeArrangeFixture, service.Vie
 func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 	fixture, camera := seedCanvasMultiEdgeFixture(t)
 	path := fixture.path
-	d, dispatcher, tester := openNativeArrangeJourney(t, path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, dispatcher, tester := openNativeArrangeJourney(t, path, 1440, 960, recorder)
 	original := canvasRelationshipFixtureSnapshot(t, path)
 	history := countNativeArrangeHistory(t, path)
 	unchanged := func(reason string) {
@@ -59,7 +60,7 @@ func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 	}
 
 	selected, survivor := original.Relationships[0], original.Relationships[1]
-	selectPaintedRelationship(t, d, tester, selected.ID)
+	selectPaintedRelationship(t, d, tester, recorder, selected.ID)
 	if !tester.Focused("Canvas viewport") {
 		t.Fatal("clicking the rendered edge did not focus the Canvas")
 	}
@@ -76,7 +77,7 @@ func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 	tester.Key(0, ui.KeyEscape)
 
 	for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
-		selectPaintedRelationship(t, d, tester, selected.ID)
+		selectPaintedRelationship(t, d, tester, recorder, selected.ID)
 		tester.Key(0, key)
 		awaitCanvasEdit(t, d, dispatcher, tester, "Unlink relationship complete.")
 		checkCanvasRelationshipState(t, d, path, original, []service.RelationshipInfo{survivor}, camera)

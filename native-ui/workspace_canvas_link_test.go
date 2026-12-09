@@ -52,8 +52,9 @@ func TestCanvasLinkDragThresholdUndoAndReopen(t *testing.T) {
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatcher, tester, "Redo complete.")
 	checkCanvasRelationshipState(t, d, fixture.path, before, linked.Relationships, camera)
-	reopened, _, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
-	selectPaintedRelationship(t, reopened, window, linked.Relationships[0].ID)
+	recorder := &canvasCurveRecorder{}
+	reopened, _, window := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
+	selectPaintedRelationship(t, reopened, window, recorder, linked.Relationships[0].ID)
 	if reopened.workspace.Viewport != camera {
 		t.Fatal("link or replay moved the camera")
 	}

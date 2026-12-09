@@ -91,8 +91,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				}
 				curves := canvasDrawnCurves(bounds, displayed, canvas.Relationships, viewport)
 				drawCanvasEdges(p, bounds, curves, selectedEdges, theme)
-				if actions.RecordCanvasCurves != nil {
-					actions.RecordCanvasCurves(curves)
+				if actions.ObserveCanvasCurves != nil {
+					actions.ObserveCanvasCurves(curves)
 				}
 			}).DrawOver(func(p *ui.Painter, bounds ui.Rect) {
 				drawCanvasLinkPreview(p, bounds, gesture, theme)

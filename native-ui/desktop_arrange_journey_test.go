@@ -38,7 +38,8 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: 0.65}); err != nil {
 				t.Fatal(err)
 			}
-			desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+			curves := &canvasCurveRecorder{}
+			desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, curves)
 			initialCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
 			calculate := arrangeInput
 			calculationCalls := 0
@@ -93,10 +94,10 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 				t.Fatal("a changed arrangement did not commit as exactly one history entry")
 			}
 			assertNativeArrangePositions(t, fixture, fixture.input, firstOutcome.Arrange.LayoutWidth, firstOutcome.Arrange.GroupSpacing, firstOutcome.Arrange.Canvas)
-			assertNativeRenderedCurves(t, desktop, tester, fixture)
+			assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 			firstCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
 			assertNativeCardBoundsEqual(t, initialCardBounds, firstCardBounds)
-			firstCurves := desktop.canvasDrawnCurveSnapshot()
+			firstCurves := curves.snapshot()
 			if runtime.GOOS == "linux" {
 				writeScreenshot(t, "native-arrange-"+fixtureScreenshotName(testCase.golden), tester.Image())
 			}
@@ -124,15 +125,15 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			}
 			assertNativeGeometryEqual(t, firstSnapshot, secondSnapshot)
 			assertNativeArrangePositions(t, fixture, fixture.input, secondOutcome.Arrange.LayoutWidth, secondOutcome.Arrange.GroupSpacing, secondOutcome.Arrange.Canvas)
-			assertNativeRenderedCurves(t, desktop, tester, fixture)
+			assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 			secondCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
 			assertNativeCardBoundsEqual(t, firstCardBounds, secondCardBounds)
-			if secondCurves := desktop.canvasDrawnCurveSnapshot(); !reflect.DeepEqual(firstCurves, secondCurves) {
+			if secondCurves := curves.snapshot(); !reflect.DeepEqual(firstCurves, secondCurves) {
 				t.Fatalf("fresh repeat calculation changed live Bezier curves:\nfirst=%#v\nsecond=%#v", firstCurves, secondCurves)
 			}
 			reopenNativeArrangeThroughRecent(t, desktop, dispatcher, tester, fixture)
 			assertNativeArrangePositions(t, fixture, fixture.input, secondOutcome.Arrange.LayoutWidth, secondOutcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
-			assertNativeRenderedCurves(t, desktop, tester, fixture)
+			assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 		})
 	}
 }
@@ -148,7 +149,8 @@ func TestNativeArrangeSettingsWrappingNullGeometryAndOrphans(t *testing.T) {
 		layoutWidth:     "500",
 		groupSpacing:    "180",
 	})
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	curves := &canvasCurveRecorder{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, curves)
 	orphanBefore := fixture.orphans["orphan"]
 	beforeSnapshot := nativeGeometrySnapshot(t, fixture.path)
 	beforeHistory := countNativeArrangeHistory(t, fixture.path)
@@ -187,12 +189,13 @@ func TestNativeArrangeSettingsWrappingNullGeometryAndOrphans(t *testing.T) {
 	if nullSize.Geometry.W != nil || nullSize.Geometry.H != nil {
 		t.Fatalf("Arrange materialized null display sizes in the database: %#v", nullSize.Geometry)
 	}
-	assertNativeRenderedCurves(t, desktop, tester, fixture)
+	assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 }
 
 func TestNativeArrangeEmptyGraphIsAVisibleNoOp(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Native Arrange Empty", chronolayout.Input{}, nativeArrangeFixtureOptions{})
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800)
+	curves := &canvasCurveRecorder{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800, curves)
 	button, found := tester.AccessByRole(ui.RoleButton, "Arrange")
 	if !found || button.Disabled {
 		t.Fatalf("empty canvas Arrange control = %#v found=%v", button, found)
@@ -209,15 +212,18 @@ func TestNativeArrangeEmptyGraphIsAVisibleNoOp(t *testing.T) {
 		t.Fatalf("empty graph Arrange wrote state: revision %s→%s history %d→%d",
 			before.Revision, after.Revision, history, countNativeArrangeHistory(t, fixture.path))
 	}
-	if desktop.arrangeStatus != "Arrange complete." || len(desktop.canvasDrawnCurveSnapshot()) != 0 {
+	if desktop.arrangeStatus != "Arrange complete." || len(curves.snapshot()) != 0 {
 		t.Fatalf("empty graph did not finish as a visible no-op: status=%q curves=%d",
-			desktop.arrangeStatus, len(desktop.canvasDrawnCurveSnapshot()))
+			desktop.arrangeStatus, len(curves.snapshot()))
 	}
 }
 
-func openNativeArrangeJourney(t *testing.T, path string, width, height int) (*Desktop, *queuedDispatcher, *ui.Tester) {
+func openNativeArrangeJourney(t *testing.T, path string, width, height int, recorders ...*canvasCurveRecorder) (*Desktop, *queuedDispatcher, *ui.Tester) {
 	t.Helper()
 	desktop := NewDesktop(nil)
+	for _, recorder := range recorders {
+		desktop.canvasCurveObserver = recorder.record
+	}
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
