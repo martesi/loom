@@ -13,6 +13,8 @@ type canvasContextKind uint8
 const (
 	canvasContextPane canvasContextKind = iota
 	canvasContextCard
+	canvasContextSelection
+	canvasContextEdge
 )
 
 type canvasContextTarget struct {
@@ -33,12 +35,15 @@ type canvasContextMenu struct {
 func (d *Desktop) canvasContextTargetOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, viewport service.Viewport, point ui.Point) (canvasContextTarget, bool) {
 	if id := canvasAssetAt(boxes, point); id != 0 {
 		if len(d.selectedCanvasIDs) > 0 && (id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id)) {
-			return canvasContextTarget{}, false // Selection menu is a separate target.
+			return canvasContextTarget{kind: canvasContextSelection, id: id}, true
 		}
 		return canvasContextTarget{kind: canvasContextCard, id: id}, true
 	}
-	if scope.canvas != nil && nearestCanvasEdge(canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, viewport), point, viewport.Zoom) != 0 {
-		return canvasContextTarget{}, false // An edge does not inherit pane commands.
+	if scope.canvas != nil {
+		curves := canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, viewport)
+		if id := nearestCanvasEdge(curves, point, viewport.Zoom); id != 0 {
+			return canvasContextTarget{kind: canvasContextEdge, id: id}, true
+		}
 	}
 	return canvasContextTarget{kind: canvasContextPane}, true
 }
@@ -47,8 +52,13 @@ func (d *Desktop) openCanvasContextMenuOnUI(scope canvasPointerScope, target can
 	if scope.workspace == nil || scope != d.canvasPointerScopeOnUI() || d.canvasContextMenu != nil {
 		return
 	}
-	if target.kind == canvasContextCard {
+	switch target.kind {
+	case canvasContextCard:
 		d.selectCanvasAssetOnUI(target.id)
+	case canvasContextEdge:
+		if !slices.Contains(d.selectedCanvasEdges, target.id) {
+			d.selectCanvasEdgeOnUI(target.id, false)
+		}
 	}
 	d.canvasContextMenu = &canvasContextMenu{
 		scope: scope, target: target, point: point, revision: d.paletteContextRevision,
@@ -70,6 +80,10 @@ func (d *Desktop) canvasContextActionIDsOnUI(target canvasContextTarget) []strin
 			archive = "unarchive-selection"
 		}
 		return []string{"find-in-assets", archive, trashAssetsAction, "show-commands"}
+	case canvasContextSelection:
+		return []string{"auto-arrange-selection", trashAssetsAction, "show-commands"}
+	case canvasContextEdge:
+		return []string{"reverse-relationship", "remove-selected-relationships", "show-commands"}
 	case canvasContextPane:
 		return []string{"select-all-canvas", "auto-arrange-active", "show-commands"}
 	default:
