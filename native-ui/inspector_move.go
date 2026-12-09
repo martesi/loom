@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
 	"log"
 	"strings"
@@ -11,8 +12,40 @@ import (
 	"loom/internal/store"
 )
 
+type inspectorMoveRequest struct {
+	cancel      context.CancelFunc
+	confirm     chan struct{}
+	destination string
+	ready       bool
+}
+
+func (d *Desktop) closeInspectorOnUI() {
+	if s := d.inspector; s != nil && s.move != nil {
+		s.move.cancel()
+		s.move = nil
+	}
+	d.inspector = nil
+}
+
 func (d *Desktop) renderInspectorMove(c *ui.Context, s *inspectorState) {
-	if len(s.records) != 1 || s.records[0].moveIdentity == "" {
+	if !service.InspectorMoveSupported() || len(s.records) != 1 || s.records[0].moveIdentity == "" {
+		return
+	}
+	if request := s.move; request != nil {
+		if request.ready {
+			ui.Text(c, "Move this file to "+request.destination+"?").Wrap()
+			ui.Row(c).Gap(6).Children(func() {
+				if ui.Button(c, "Confirm Move").Disabled(!d.inspectorFileSelectionReadyOnUI()).Clicked() {
+					request.ready = false
+					close(request.confirm)
+				}
+				if ui.Button(c, "Cancel Move").Clicked() {
+					request.cancel()
+					s.move = nil
+					s.busy = false
+				}
+			})
+		}
 		return
 	}
 	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
@@ -21,7 +54,7 @@ func (d *Desktop) renderInspectorMove(c *ui.Context, s *inspectorState) {
 			Placeholder("folder/file.png").Disabled(disabled).Bind(&s.moveField)
 		path := strings.TrimSpace(s.draftMove)
 		if ui.Button(c, "Move file").Disabled(disabled || path == "").Clicked() {
-			d.submitInspectorMoveOnUI(s, path)
+			d.prepareInspectorMoveOnUI(s, path)
 		}
 	})
 	if !disabled && s.focusTarget == "move" {
@@ -30,8 +63,8 @@ func (d *Desktop) renderInspectorMove(c *ui.Context, s *inspectorState) {
 	}
 }
 
-func (d *Desktop) submitInspectorMoveOnUI(s *inspectorState, destination string) {
-	if d.inspector != s || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI() ||
+func (d *Desktop) prepareInspectorMoveOnUI(s *inspectorState, destination string) {
+	if !service.InspectorMoveSupported() || d.inspector != s || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI() ||
 		!d.inspectorScopeCurrentOnUI(s.scope) || len(s.records) != 1 || len(s.scope.ids) != 1 {
 		return
 	}
@@ -43,11 +76,41 @@ func (d *Desktop) submitInspectorMoveOnUI(s *inspectorState, destination string)
 	if done == nil {
 		return
 	}
-	s.busy, s.message = true, ""
+	ctx, cancel := context.WithCancel(context.Background())
+	request := &inspectorMoveRequest{cancel: cancel, confirm: make(chan struct{}), destination: destination}
+	s.move, s.busy, s.message = request, true, ""
 	scope := s.scope
 	go func() {
 		defer done()
-		path, err := service.MoveInspectorFile(scope.path, record.image.ID, record.image.FilePath, record.moveIdentity, destination)
+		defer cancel()
+		move, err := service.PrepareInspectorMove(ctx, scope.path, record.image.ID, record.image.FilePath, record.moveIdentity, destination)
+		if err != nil {
+			d.dispatch(scope.generation, func() {
+				if d.inspector == s && s.move == request {
+					s.move = nil
+					d.finishInspectorMoveOnUI(s, record.image.FilePath, nil, err)
+				}
+			})
+			return
+		}
+		defer move.Close()
+		d.dispatch(scope.generation, func() {
+			if d.inspector != s || s.move != request || !d.inspectorScopeCurrentOnUI(scope) {
+				cancel()
+				return
+			}
+			request.ready = true
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case <-request.confirm:
+			if ctx.Err() != nil {
+				return
+			}
+		}
+		path, err := move.Apply()
+		move.Close()
 		var updated *service.ImageInfo
 		if path != "" {
 			var readErr error
@@ -59,6 +122,9 @@ func (d *Desktop) submitInspectorMoveOnUI(s *inspectorState, destination string)
 			}
 		}
 		d.dispatch(scope.generation, func() {
+			if d.inspector == s && s.move == request {
+				s.move = nil
+			}
 			d.finishInspectorMoveOnUI(s, record.image.FilePath, updated, err)
 		})
 	}()

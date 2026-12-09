@@ -114,7 +114,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	d.assetFolder = &assetFolderView{path: location.Parent, dirs: location.Dirs, rows: location.Rows,
 		deck: deck, mount: location.Mount, revealID: request.scope.ids[0], cancel: request.cancel}
 	d.assetFolderFocus = d.assetFolder
-	d.inspector = nil
+	d.closeInspectorOnUI()
 	d.changePageOnUI(assetsPage)
 	d.selectAssetOnUI(request.scope.ids[0])
 	d.bumpPaletteContextOnUI()

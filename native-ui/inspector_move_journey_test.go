@@ -3,6 +3,7 @@ package nativeui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"testing"
 
@@ -14,6 +15,9 @@ import (
 )
 
 func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("guarded Inspector Move is Windows-only")
+	}
 	fixture := seedNativeArrangeFixture(t, "Native Move", chronolayout.Input{
 		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}},
 	}, nativeArrangeFixtureOptions{})
@@ -65,9 +69,17 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 		if desktop.inspector == nil || !desktop.inspector.busy {
 			t.Fatalf("move was not admitted: %q", tester.Texts())
 		}
-		for desktop.inspector != nil && desktop.inspector.busy {
+		for desktop.inspector != nil && desktop.inspector.busy &&
+			(desktop.inspector.move == nil || !desktop.inspector.move.ready) {
 			awaitUpdate(t, dispatcher)()
 			tester.Frame()
+		}
+		if desktop.inspector != nil && desktop.inspector.move != nil && desktop.inspector.move.ready {
+			click("Confirm Move")
+			for desktop.inspector != nil && desktop.inspector.busy {
+				awaitUpdate(t, dispatcher)()
+				tester.Frame()
+			}
 		}
 	}
 	submit("../a.png")

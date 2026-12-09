@@ -22,7 +22,7 @@ func TestWindowsInspectorMoveLeavesLockedSourceUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = windows.CloseHandle(locked) })
-	if path, err := MoveInspectorFile(root, id, source, identity, "Album/moved.png"); err == nil || path != "" {
+	if path, err := moveInspectorFixture(t, root, id, source, identity, "Album/moved.png"); err == nil || path != "" {
 		t.Fatalf("move of locked source = %q, %v", path, err)
 	}
 	if path, err := repo.GetFilePath(id); err != nil || path != source || store.MoveFileIdentity(root, source) != identity {

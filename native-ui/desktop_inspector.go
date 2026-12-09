@@ -37,6 +37,7 @@ type inspectorState struct {
 	tagField, promptField, nameField ui.Handle
 	draftMove                        string
 	moveField                        ui.Handle
+	move                             *inspectorMoveRequest
 }
 
 type inspectorEdit struct {
@@ -239,7 +240,7 @@ func readInspectorRecords(scope inspectorScope) ([]inspectorRecord, error) {
 			return nil, err
 		}
 		record := inspectorRecord{image: *image, tags: assetTags}
-		if len(scope.ids) == 1 && !image.Missing {
+		if service.InspectorMoveSupported() && len(scope.ids) == 1 && !image.Missing {
 			record.moveIdentity = store.MoveFileIdentity(scope.path, image.FilePath)
 		}
 		records = append(records, record)

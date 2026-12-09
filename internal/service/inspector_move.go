@@ -1,52 +1,178 @@
 package service
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"loom/internal/store"
 )
 
-// MoveInspectorFile changes the exact registered path of one selected file.
-// The identity captured for the Inspector must still match the source.
-func MoveInspectorFile(repoPath string, imageID int64, expectedPath, identity, destination string) (string, error) {
-	newRel, err := store.MovePath(strings.TrimSpace(destination))
-	if err != nil {
-		return "", err
-	}
-	repo, unlock, err := openOperationRepo(repoPath)
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	defer repo.Close()
+var ErrInspectorMoveUnsupported = errors.New("guarded Inspector Move is not available on this platform")
 
-	oldRel, err := filepath.Rel(repo.Path, expectedPath)
-	if err != nil || !filepath.IsLocal(oldRel) {
-		return "", store.ErrMoveSourceChanged
+func InspectorMoveSupported() bool { return runtime.GOOS == "windows" }
+
+type inspectorMoveStep struct {
+	ImageID  int64  `json:"imageId"`
+	OldPath  string `json:"oldPath"`
+	NewPath  string `json:"newPath"`
+	Identity string `json:"identity"`
+}
+
+// InspectorMove holds the exact file and both directory chains between preview
+// of the destination and confirmation. Close it even if no move was made.
+type InspectorMove struct {
+	repoPath string
+	entry    inspectorMoveStep
+	file     *os.File
+	from, to *os.File
+	held     []*os.File
+}
+
+func (m *InspectorMove) Close() {
+	for i := len(m.held) - 1; i >= 0; i-- {
+		_ = m.held[i].Close()
 	}
-	if err := repo.MoveImageExact(imageID, oldRel, newRel, identity); err != nil {
-		return "", err
+	m.held = nil
+	m.file = nil
+}
+
+func PrepareInspectorMove(ctx context.Context, repoPath string, id int64, source, identity, dest string) (*InspectorMove, error) {
+	if !InspectorMoveSupported() {
+		return nil, ErrInspectorMoveUnsupported
+	}
+	newRel, err := store.MovePath(strings.TrimSpace(dest))
+	if err != nil {
+		return nil, err
+	}
+	unlock := store.LockRepoOperations(repoPath)
+	defer unlock()
+	repo, err := store.OpenReadOnly(ctx, repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+	oldRel, err := filepath.Rel(repo.Path, source)
+	if err != nil || !filepath.IsLocal(oldRel) || identity == "" {
+		return nil, store.ErrMoveSourceChanged
 	}
 	if oldRel == newRel {
-		return "", nil
+		return nil, store.ErrInvalidMovePath
 	}
+	return openInspectorMove(repo.Path, inspectorMoveStep{id, oldRel, newRel, identity})
+}
 
-	newPath := filepath.Join(repo.Path, newRel)
-	forward := moveFileStepPayload{ImageID: imageID, OldPath: oldRel, NewPath: newRel, Identity: identity}
-	inverse := moveFileStepPayload{ImageID: imageID, OldPath: newRel, NewPath: oldRel, Identity: identity}
-	if err := recordOp(repo, stepMoveFile, step(stepMoveFile, forward), step(stepMoveFile, inverse)); err != nil {
-		current, readErr := repo.GetFilePath(imageID)
-		if readErr == nil && store.MoveFileIdentity(repo.Path, current) == identity {
-			if current == expectedPath {
-				return "", err
-			}
-			if current == newPath {
-				return current, errors.Join(store.ErrMoveUnconfirmed, err)
-			}
-		}
-		return "", errors.Join(store.ErrMoveUnconfirmed, err)
+// Apply confirms one prepared move. The writer transaction contains both the
+// catalog update and history append. The disk handle remains pinned through
+// commit or compensation.
+func (m *InspectorMove) Apply() (string, error) {
+	if m.file == nil {
+		return "", store.ErrMoveSourceChanged
 	}
-	return newPath, nil
+	unlock := store.LockRepoOperations(m.repoPath)
+	defer unlock()
+	repo, err := store.Bootstrap(m.repoPath)
+	if err != nil {
+		return "", err
+	}
+	defer repo.Close()
+	if err := repo.PrepareOperationLog(); err != nil {
+		return "", err
+	}
+	tx, err := repo.DB.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE images SET id = id WHERE 0`); err != nil {
+		return "", err
+	}
+	if err := m.updateCatalog(tx); err != nil {
+		return "", err
+	}
+	inverse := m.entry
+	inverse.OldPath, inverse.NewPath = inverse.NewPath, inverse.OldPath
+	out, _ := json.Marshal(step(stepInspectorMove, m.entry))
+	back, _ := json.Marshal(step(stepInspectorMove, inverse))
+	if err := repo.RecordOperationInTx(tx, stepInspectorMove, string(out), string(back)); err != nil {
+		return "", fmt.Errorf("record guarded move history: %w", err)
+	}
+	if err := m.rename(false); err != nil {
+		return "", err
+	}
+	if err := repo.CommitOperationLogTx(tx); err != nil {
+		return "", m.compensate(fmt.Errorf("commit guarded move: %w", err))
+	}
+	return filepath.Join(m.repoPath, m.entry.NewPath), nil
+}
+
+func (m *InspectorMove) updateCatalog(tx *sql.Tx) error {
+	var pending bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM import_batch_intents)`).Scan(&pending); err != nil {
+		return err
+	}
+	if pending {
+		return errors.New("a media import is unresolved; finish it before moving")
+	}
+	oldPath, newPath := filepath.Join(m.repoPath, m.entry.OldPath), filepath.Join(m.repoPath, m.entry.NewPath)
+	rows, err := tx.Query(`SELECT file_path FROM images WHERE id <> ?`, m.entry.ImageID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if purgePathKey(newPath) == purgePathKey(path) {
+			_ = rows.Close()
+			return store.ErrMoveCollision
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	result, err := tx.Exec(`UPDATE images SET file_path = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+		WHERE id = ? AND file_path = ? AND trashed = 0 AND import_undone = 0`, newPath, m.entry.ImageID, oldPath)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return store.ErrMoveSourceChanged
+	}
+	return nil
+}
+
+func prepareInspectorMoveReplay(repoPath string, tx *sql.Tx, raw json.RawMessage) (*InspectorMove, error) {
+	var entry inspectorMoveStep
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return nil, err
+	}
+	move, err := openInspectorMove(repoPath, entry)
+	if err != nil {
+		return nil, err
+	}
+	if err := move.updateCatalog(tx); err != nil {
+		move.Close()
+		return nil, err
+	}
+	return move, nil
+}
+
+func (m *InspectorMove) compensate(cause error) error {
+	if err := m.rename(true); err != nil {
+		return errors.Join(store.ErrMoveUnconfirmed, cause, fmt.Errorf("guarded move compensation failed: %w", err))
+	}
+	return cause
 }

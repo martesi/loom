@@ -18,7 +18,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 		return
 	}
 	if !d.inspectorScopeCurrentOnUI(s.scope) {
-		d.inspector = nil
+		d.closeInspectorOnUI()
 		return
 	}
 	open := true
@@ -59,7 +59,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 	})
 	modal.Label("Inspector")
 	if (modal.Dismissed() || !open) && (!s.busy || len(s.records) == 0) {
-		d.inspector = nil
+		d.closeInspectorOnUI()
 		d.pageFocus.Focus(c)
 	}
 }

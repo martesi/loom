@@ -30,6 +30,7 @@ const (
 	stepPositions       = "set_positions"
 	stepSizes           = "set_sizes"
 	stepMoveFile        = "move_file"
+	stepInspectorMove   = "inspector_move"
 	stepRepresentation  = "swap_representation"
 
 	// stepGroupExistence covers both CreateGroup and Ungroup — mirroring the
@@ -101,8 +102,6 @@ type moveFileStepPayload struct {
 	ImageID int64  `json:"imageId"`
 	OldPath string `json:"oldPath"`
 	NewPath string `json:"newPath"`
-	// Legacy moves have no identity; new Inspector moves replay exact paths.
-	Identity string `json:"identity,omitempty"`
 }
 
 type representationStepPayload struct {
@@ -370,9 +369,6 @@ func applyStep(repo *store.Repo, s OpStep) error {
 			return err
 		} else if !ok {
 			return purgedErr(p.ImageID)
-		}
-		if p.Identity != "" {
-			return repo.MoveImageExact(p.ImageID, p.OldPath, p.NewPath, p.Identity)
 		}
 		_, _, err := repo.MoveFile(p.ImageID, p.NewPath)
 		return err

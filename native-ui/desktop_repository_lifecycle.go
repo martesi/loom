@@ -438,6 +438,9 @@ func (d *Desktop) restoreWorkspacePreview() {
 }
 
 func (d *Desktop) beginOperation() (context.Context, uint64) {
+	if d.inspector != nil && d.inspector.move != nil {
+		d.closeInspectorOnUI()
+	}
 	d.stateMu.Lock()
 	previousCancel := d.cancel
 	d.activeID = 0

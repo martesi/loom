@@ -247,7 +247,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 				return
 			}
 			if d.inspector != nil && (!d.inspector.busy || len(d.inspector.records) == 0) {
-				d.inspector = nil
+				d.closeInspectorOnUI()
 				return
 			}
 			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
@@ -273,7 +273,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		d.canvasAssetsShelf = nil
 		d.folderCreate = nil
 		d.assetFolderFocus = nil
-		d.inspector = nil
+		d.closeInspectorOnUI()
 		d.canvasPointer = canvasPointerGesture{}
 		actions := LandingActions{
 			OpenFolder: d.openFolderOnUI,

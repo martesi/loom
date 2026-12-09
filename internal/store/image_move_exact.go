@@ -1,9 +1,7 @@
 package store
 
 import (
-	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,95 +81,3 @@ func moveIdentity(dir *os.Root, name string) string {
 
 // MoveImageExact changes a registered source to an exact, unoccupied path. The
 // caller owns the repository operation lock for the mutation and history.
-func (r *Repo) MoveImageExact(id int64, oldRel, newRel, identity string) error {
-	if identity == "" {
-		return ErrMoveSourceChanged
-	}
-	image, err := r.GetImageByID(id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrMoveSourceChanged
-	}
-	if err != nil {
-		return err
-	}
-	oldPath, newPath := filepath.Join(r.Path, oldRel), filepath.Join(r.Path, newRel)
-	if image.FilePath != oldPath || image.Trashed || image.ImportUndone {
-		return ErrMoveSourceChanged
-	}
-	root, err := os.OpenRoot(r.Path)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	from, fromName, err := openMoveParent(root, oldRel)
-	if err != nil {
-		return errors.Join(ErrMoveSourceChanged, err)
-	}
-	defer from.Close()
-	to, toName, err := openMoveParent(root, newRel)
-	if err != nil {
-		return errors.Join(ErrInvalidMovePath, err)
-	}
-	defer to.Close()
-	if moveIdentity(from, fromName) != identity {
-		return ErrMoveSourceChanged
-	}
-	if oldRel == newRel {
-		return nil
-	}
-	var occupied bool
-	if err := r.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM images WHERE file_path = ? AND id <> ?)`, newPath, id).Scan(&occupied); err != nil {
-		return err
-	}
-	if occupied {
-		return ErrMoveCollision
-	}
-	if !sameMoveParent(root, oldRel, from) || !sameMoveParent(root, newRel, to) {
-		return ErrMoveSourceChanged
-	}
-
-	if err := renameMoveEntry(from, fromName, to, toName, identity); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return errors.Join(ErrMoveCollision, err)
-		}
-		return err
-	}
-	if moveIdentity(to, toName) != identity || !sameMoveParent(root, newRel, to) || !sameMoveParent(root, oldRel, from) {
-		return errors.Join(ErrMoveUnconfirmed, rollbackMoveEntry(from, fromName, to, toName, identity))
-	}
-
-	result, err := r.DB.Exec(`UPDATE images SET file_path = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-		WHERE id = ? AND file_path = ? AND trashed = 0 AND import_undone = 0`, newPath, id, oldPath)
-	if err == nil {
-		var rows int64
-		rows, err = result.RowsAffected()
-		if err == nil && rows != 1 {
-			err = ErrMoveSourceChanged
-		}
-	}
-	if err != nil {
-		if undoErr := rollbackMoveEntry(from, fromName, to, toName, identity); undoErr != nil {
-			return errors.Join(ErrMoveUnconfirmed, err, undoErr)
-		}
-		return err
-	}
-	return nil
-}
-
-func sameMoveParent(root *os.Root, path string, want *os.Root) bool {
-	current, _, err := openMoveParent(root, path)
-	if err != nil {
-		return false
-	}
-	defer current.Close()
-	got, err := current.Stat(".")
-	pinned, pinErr := want.Stat(".")
-	return err == nil && pinErr == nil && os.SameFile(got, pinned)
-}
-
-func rollbackMoveEntry(from *os.Root, fromName string, to *os.Root, toName, identity string) error {
-	if err := renameMoveEntry(to, toName, from, fromName, identity); err != nil {
-		return fmt.Errorf("restore original file location: %w", err)
-	}
-	return nil
-}

@@ -47,6 +47,7 @@ func replayAtomicHistory(repo *store.Repo, redo bool) (bool, *store.Operation, [
 	}
 	var ids []int64
 	var fileMoves []store.FileMove
+	var move *InspectorMove
 	switch s.Kind {
 	case stepGeometry, stepPositions, stepSizes:
 		ids, err = applyHistoryGeometryTx(tx, s)
@@ -57,6 +58,11 @@ func replayAtomicHistory(repo *store.Repo, redo bool) (bool, *store.Operation, [
 		}
 	case stepSetTrashedBatch:
 		fileMoves, err = applyTrashedBatchTx(repo.Path, tx, s.Payload)
+	case stepInspectorMove:
+		move, err = prepareInspectorMoveReplay(repo.Path, tx, s.Payload)
+		if move != nil {
+			defer move.Close()
+		}
 	default:
 		var handled bool
 		handled, err = applyLegacyHistoryTx(tx, s)
@@ -75,7 +81,15 @@ func replayAtomicHistory(repo *store.Repo, redo bool) (bool, *store.Operation, [
 	if err != nil {
 		return true, op, nil, compensateHistoryFileMoves(fileMoves, err)
 	}
+	if move != nil {
+		if err := move.rename(false); err != nil {
+			return true, op, nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
+		if move != nil {
+			return true, op, nil, move.compensate(err)
+		}
 		return true, op, nil, compensateHistoryFileMoves(fileMoves, err)
 	}
 	return true, op, geometry, nil
