@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,7 +33,7 @@ func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	if !cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
-		if !tester.HasText("Cached previews are unavailable on this platform.") {
+		if !tester.HasText("Previews are unavailable on this platform.") {
 			t.Fatal("unsupported preview message missing")
 		}
 		return
@@ -80,7 +81,7 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	if !cachedPreviewFixtureSupported() {
 		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
-		if !tester.HasText("Cached previews are unavailable on this platform.") {
+		if !tester.HasText("Previews are unavailable on this platform.") {
 			t.Fatal("unsupported preview message missing")
 		}
 		return
@@ -98,8 +99,8 @@ func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
 	writeScreenshot(t, "workspace-cached-video-preview", shot)
 }
 
-func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
-	repoPath, asset, cachePath := seedCachedPreviewRepository(t, "cache miss no generation")
+func TestDesktopAssetsDoesNotGenerateFromUnscannedSource(t *testing.T) {
+	repoPath, asset, cachePath := seedCachedPreviewRepository(t, "unscanned source")
 	if err := os.Remove(cachePath); err != nil {
 		t.Fatal(err)
 	}
@@ -116,11 +117,13 @@ func TestDesktopAssetsShowsCacheMissWithoutGenerating(t *testing.T) {
 		t.Fatalf("open recent repository: %v", err)
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
+	// The open catalog and its preview session still identify the old bytes.
+	writePNG(t, asset.FilePath, color.RGBA{R: 230, A: 255})
 	tester.Frame()
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	want, message := previewViewMiss, "No cached preview is available. Rescan to try a local PNG preview."
+	want, message := previewViewMiss, "No preview is available. Rescan to refresh the source."
 	if !cachedPreviewFixtureSupported() {
-		want, message = previewViewUnsupported, "Cached previews are unavailable on this platform."
+		want, message = previewViewUnsupported, "Previews are unavailable on this platform."
 	}
 	waitDesktopPreview(t, desktop, dispatcher, tester, want)
 	if !tester.HasText(message) {

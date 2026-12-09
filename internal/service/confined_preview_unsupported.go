@@ -21,6 +21,6 @@ func statPreviewFile(*confinedPreview, string) (os.FileInfo, error) {
 	return nil, errConfinedPreviewUnsupported
 }
 
-func openScannedPNG(p *confinedPreview, path string) (*os.File, error) {
+func openRenditionSource(p *confinedPreview, path string) (*os.File, error) {
 	return openPreviewFile(p, path)
 }

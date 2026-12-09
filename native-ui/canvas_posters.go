@@ -28,11 +28,12 @@ func posterKey(item service.ImageInfo) canvasPosterKey {
 	return canvasPosterKey{item.ID, store.IsVideoFile(item.FilePath)}
 }
 
-func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32) []canvasPosterKey {
+func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, selected int64) []canvasPosterKey {
 	if width <= 0 || height <= 0 || !finiteCanvasBound(width) || !finiteCanvasBound(height) {
 		return nil
 	}
 	var keys []canvasPosterKey
+	var focused canvasPosterKey
 	for _, box := range boxes {
 		b := box.bounds
 		if !box.item.Placed || box.item.Missing || box.item.Trashed || box.item.ID <= 0 ||
@@ -40,13 +41,20 @@ func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32) 
 			b.W <= 0 || b.H <= 0 || b.X >= width || b.Y >= height || b.X+b.W <= 0 || b.Y+b.H <= 0 {
 			continue
 		}
-		key := posterKey(box.item)
-		if !slices.Contains(keys, key) {
-			keys = append(keys, key)
-			if len(keys) == canvasPosterLimit {
-				break
+		if box.item.ID == selected {
+			focused = posterKey(box.item)
+		} else if len(keys) < canvasPosterLimit {
+			key := posterKey(box.item)
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
 			}
 		}
+		if focused.id > 0 && len(keys) >= canvasPosterLimit-1 || selected == 0 && len(keys) == canvasPosterLimit {
+			break
+		}
+	}
+	if focused.id > 0 {
+		keys = append([]canvasPosterKey{focused}, keys[:min(len(keys), canvasPosterLimit-1)]...)
 	}
 	return keys
 }
@@ -219,7 +227,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 	if p.canvasPosterLookup != nil {
 		result, err = p.canvasPosterLookup(ctx, session, req)
 	} else {
-		result, err = session.Lookup(ctx, req)
+		result, err = lookupNativeRendition(ctx, session, req)
 	}
 	var pixels *image.RGBA
 	if err == nil && ctx.Err() == nil && result.Outcome == service.PreviewReady && result.Image != nil &&
@@ -241,7 +249,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 		p.finishCanvasPosterLocked(work)
 	}
 	p.mu.Unlock()
-	if current && pixels != nil {
+	if current && (pixels != nil || work.promotion != 0) {
 		p.dispatchPreviewOnUI(func() {
 			p.desktop.commitCanvasPosterOnUI(p, work, pixels)
 		})
@@ -266,12 +274,12 @@ func scaleCanvasPoster(src image.Image, maxSide int) *image.RGBA {
 }
 
 // Draw runs after View, when the host's current layout is known.
-func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasData, keys []canvasPosterKey, projection canvasPosterProjection) {
+func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasData, keys []canvasPosterKey, projections []canvasPosterProjection) {
 	d.runOnUI(func() {
 		scope := posterScope{canvas: canvas}
 		if d.posterScopeCurrentOnUI(scope) {
 			d.setPosterScopeOnUI(scope, keys)
-			d.observeCanvasPosterPromotionOnUI(p, scope, keys, projection)
+			d.observeCanvasPosterPromotionOnUI(p, keys, projections)
 		}
 	})
 }
@@ -287,7 +295,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 	keys = keys[:min(canvasPosterLimit, len(keys))]
 	if d.posterSource != scope {
 		d.posterSource, d.canvasPosterBitmaps = scope, nil
-		d.canvasPosterPromotion = canvasPosterPromotion{}
+		d.canvasPosterPromotions, d.canvasPosterRequest = nil, canvasPosterProjection{}
 	}
 	for key := range d.canvasPosterBitmaps {
 		if !slices.Contains(keys, key) {
@@ -317,14 +325,15 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		return
 	}
 	if work.promotion != 0 {
-		upgrade := &d.canvasPosterPromotion
-		if !d.canvasPosterPromotionCurrentOnUI(upgrade.projection) || upgrade.key != work.key || upgrade.projection.tier != work.tier ||
+		upgrade := d.canvasPosterPromotions[work.key]
+		if upgrade == nil || !d.canvasPosterPromotionCurrentOnUI(upgrade.projection) ||
+			d.canvasPosterRequest != upgrade.projection || upgrade.projection.tier != work.tier ||
 			d.canvasPosterBitmaps[work.key] == nil {
 			return
 		}
 		// A dispatch may run before MyGo paints a new window size/DPR.
 		// Stage the result; only the host Draw can admit it for display.
-		upgrade.pending = pixels
+		upgrade.pending, upgrade.completed = pixels, true
 	} else {
 		if d.canvasPosterBitmaps == nil {
 			d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)

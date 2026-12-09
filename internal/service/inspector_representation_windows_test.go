@@ -14,7 +14,12 @@ import (
 )
 
 func TestWindowsInspectorReplacementPinsFileAndParents(t *testing.T) {
-	repo := t.TempDir()
+	db, err := store.Bootstrap(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := db.Path
 	parent := filepath.Join(repo, "images")
 	if err := os.Mkdir(parent, 0o700); err != nil {
 		t.Fatal(err)

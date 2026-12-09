@@ -49,9 +49,11 @@ func saveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow
 		!strings.EqualFold(ext, filepath.Ext(dest)) || !validExportName(filepath.Base(dest)) {
 		return ErrLightboxExportPath
 	}
-	unlock, ready := store.TryLockRepoOperations(repoPath)
-	if !ready {
-		return errors.New("repository operation in progress")
+	// Saving or staging an original is a foreground action. Brief preview
+	// reads use the same gate, but must not make the action fail spuriously.
+	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
+	if err != nil {
+		return err
 	}
 	defer unlock()
 	if err := ctx.Err(); err != nil {

@@ -45,7 +45,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	})
 	d.preview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, req service.PreviewRequest) (service.PreviewResult, error) {
 		result, err := session.Lookup(ctx, req)
-		if req.Tier > 320 {
+		if req.ImageID == id && req.Tier > 320 {
 			requests <- lookup{req, result.Outcome, err}
 			if req.Tier == 2048 && result.Outcome == service.PreviewReady {
 				<-release
@@ -66,24 +66,32 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 
 	read := func(tier int, outcome service.PreviewOutcome) {
 		t.Helper()
-		select {
-		case got := <-requests:
-			if got.request.ImageID != id || got.request.IsVideo || got.request.Tier != tier || got.outcome != outcome {
-				t.Fatalf("unexpected poster lookup: %+v, want current still tier %d outcome %v", got, tier, outcome)
+		deadline := time.After(5 * time.Second)
+		for {
+			select {
+			case got := <-requests:
+				if got.request.ImageID != id || got.request.IsVideo || got.request.Tier != tier || got.outcome != outcome {
+					t.Fatalf("unexpected poster lookup: %+v, want current still tier %d outcome %v", got, tier, outcome)
+				}
+				return
+			case update := <-dispatch.updates:
+				// An unselected completion may already be queued. Let
+				// the one-slot worker return to the newly selected tier.
+				update()
+			case <-deadline:
+				d.preview.mu.Lock()
+				batch := d.preview.canvasPosters
+				d.preview.mu.Unlock()
+				t.Fatalf("no cached poster lookup for %d: projection=%+v loaded=%d demand=%d active=%t done=%t",
+					tier, selectedCanvasPromotion(d).projection, selectedCanvasPromotion(d).loadedTier, batch.promotionTier,
+					batch.activePromotion, batch.promotionDone)
 			}
-		case <-time.After(5 * time.Second):
-			d.preview.mu.Lock()
-			batch := d.preview.canvasPosters
-			d.preview.mu.Unlock()
-			t.Fatalf("no cached poster lookup for %d: projection=%+v loaded=%d demand=%d active=%t done=%t",
-				tier, d.canvasPosterPromotion.projection, d.canvasPosterPromotion.loadedTier, batch.promotionTier,
-				batch.activePromotion, batch.promotionDone)
 		}
 	}
 	expectTier := func(tier, side int, visible ...int64) {
 		t.Helper()
-		awaitRepositoryPhase(t, dispatch, func() bool { return d.canvasPosterPromotion.loadedTier != tier }, tester.Frame, "selected Canvas tier")
-		w, h := d.canvasPosterPromotion.bitmap.Size()
+		awaitRepositoryPhase(t, dispatch, func() bool { return selectedCanvasPromotion(d).loadedTier != tier }, tester.Frame, "selected Canvas tier")
+		w, h := selectedCanvasPromotion(d).bitmap.Size()
 		if w != side || h != side/2 || len(d.canvasPosterBitmaps) != len(visible) {
 			t.Fatalf("tier %d stored %d×%d with %d baseline posters; want max side %d and keys %v", tier, w, h, len(d.canvasPosterBitmaps), side, visible)
 		}
@@ -118,7 +126,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	tester.Advance(canvasPromotionDelay)
 	read(2048, service.PreviewMiss)
 	awaitCanvasPromotionOutcome(t, d, dispatch, tester, true)
-	if d.canvasPosterPromotion.loadedTier != 1280 {
+	if selectedCanvasPromotion(d).loadedTier != 1280 {
 		t.Fatal("missing 2048 cache discarded the last accepted 1280 rendition")
 	}
 	assertHigherCanvasPixels(t, tester, fixture, color.RGBA{R: 19, G: 67, B: 238}, color.RGBA{R: 44, G: 229, B: 238})
@@ -141,10 +149,10 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	awaitCanvasPromotionStaged(t, d, dispatch)
 	tester.SetScale(1)
 	tester.Frame()
-	if d.canvasPosterPromotion.pending != nil || d.canvasPosterPromotion.loadedTier != 1280 {
+	if selectedCanvasPromotion(d).pending != nil || selectedCanvasPromotion(d).loadedTier != 1280 {
 		t.Fatal("new DPI accepted the staged 2048 result or lost the prior accepted bitmap")
 	}
-	low := d.canvasPosterPromotion.projection
+	low := selectedCanvasPromotion(d).projection
 	if low.key.id != id || low.viewport.Zoom != 3.5 || low.scale != 1 || low.tier != 1280 {
 		t.Fatalf("expected the same selected card in the lower realized tier: %+v", low)
 	}
@@ -157,7 +165,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	read(2048, service.PreviewReady)
 	// The second card now lies outside the host and releases its baseline.
 	expectTier(2048, 1024, id)
-	high := d.canvasPosterPromotion.projection
+	high := selectedCanvasPromotion(d).projection
 	outside := false
 	for _, asset := range d.workspace.Canvas.Images {
 		if asset.ID == fixture.ids["second.png"] {

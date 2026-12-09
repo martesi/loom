@@ -1,45 +1,36 @@
-# Native cached-preview UI boundary
+# Native rendition boundary
 
-Assets, Canvas, and Lightbox read existing private WebP cache entries on Linux
-and Windows. The selected Assets card can display an uncached still PNG from
-Rescan or an unchanged native Picker Copy. Link imports, compressed text,
-international text (iTXt), and embedded profiles are excluded. FFmpeg writes no cache entry or report.
-Only Lightbox reads a full original for the current unchanged Picker Copy PNG.
-It verifies source identity before and after decode; the published slide must
-still match. Ineligible images use the existing cache. It reads at most 8 MiB
-of original bytes and admits at most 4 Mi pixels at 8 bits per channel. It
-keeps one presented bitmap, with no new cache entries or encoder process.
-Other cards never read original image content.
-Unsupported platforms show a placeholder. Windows rejects reparse paths and
-ambiguous file entries. Opening a repository can migrate SQLite. The selected
-repository is trusted when it opens; Linux also trusts mounts and procfs.
-Rescan to detect source changes that preserve size and modification time.
+Assets, Canvas, and Lightbox reuse validated WebP previews on Linux and Windows.
+On a cache miss, FFmpeg can render supported media from a private temporary copy.
+The renderer gets neither the repository path nor external inputs. The app
+checks the copy against the scanned SHA-256, then checks the original bytes,
+file identity, and catalog revision again before accepting the result.
+A corrupt cache is a failure, not permission to reread the source.
+The app removes the temporary files and leaves the repository cache unchanged.
 
-The inspector and selected Assets card share the same cached bitmap.
-Unselected Assets cards and placed Canvas cards share up to 12 visible poster
-slots, one surface at a time. The selected asset gets priority on the same
-worker. Cards read only cached 320px posters and resize them off the UI
-thread to at most 160px on the long side. Missing, offscreen, and
-unsupported-platform cards keep their text. Scrolling or panning removes
-hidden cards. Catalog, filter, folder, page, or Lightbox changes cancel
-obsolete lookups and discard their results.
+The byte limit for a staged source is 256 MiB; the existing image dimension and
+decoded byte limits still apply. Linux generation requires a regular,
+single-link file without symlinks or mount crossings. Windows uses handles
+relative to the opened root and rejects reparse points and extra hard links.
+The selected repository is trusted during open. Rescan to detect changes
+that preserve size and modification time after an earlier image was cached.
 
-The worker admits one active lookup and keeps at most one completed lookup
-waiting for UI dispatch. The service limits
-encoded cache reads to its existing cap and decoded RGBA pixels to its existing
-dimension and byte limits. The selected preview retains one fixed 384×384 RGBA bitmap buffer
-(589,824 bytes) for the window and copies each accepted image into that buffer
-on the UI thread. Results are fit inside the buffer without changing bitmap
-dimensions. Session close cancels work and drains it after the UI loop; a
-filesystem, SQLite, or image decoder operation may not stop immediately.
-Failed lookups and retired-session close errors are logged immediately as
-sanitized operation and category labels. Shutdown reporting stores only fixed
-counters for failure categories and critical cleanup/session-close operations;
-it does not retain error values, messages, or paths. Its memory use stays fixed
-as the window lifetime grows. The shutdown result also joins command-owner
-barrier and operation failures.
+The selected image takes priority over visible posters; Lightbox suspends
+the underlying work. The viewer can prefetch the adjacent slides after the
+current image. Owned Picker Copy PNGs use their direct provenance check
+instead. The app cancels old work on navigation, switch, or close.
+Each session retains at most 32 MiB of decoded cold renditions, keyed by image,
+source revision, tier, and media type. Each worker waits for one UI dispatch
+at a time and limits bitmap updates to 60 per second. Assets scaling and
+Canvas poster scaling run off the UI thread. The existing 384px Assets
+display buffer is reused.
 
-These are preview-owned CPU buffer and result bounds only. They do not bound
-total GPU/driver memory, renderer copies, or renderer cleanup timing. No claim
-is made that GPU resources release immediately when the window closes. Native
-GPU upload behavior and canvas rendering parity remain unverified.
+Canvas keeps at most 12 visible posters. Visible cards request a higher tier
+after their projection settles. The selected card goes first. Lightbox can
+display small, verified PNG, JPEG, and WebP images at full size on cache misses.
+The renderer handles files that require an EXIF transform. Save original does not use the
+preview pixels; Copy preview copies the displayed pixels.
+
+These bounds cover preview-owned buffers, not all renderer or GPU allocations.
+A decoder or filesystem call can delay shutdown. The worker drains accepted
+work and reports cleanup failures.

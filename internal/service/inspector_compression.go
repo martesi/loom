@@ -124,9 +124,9 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 }
 
 func verifyCompressedCopySource(ctx context.Context, repoPath string, asset LibraryRow) (err error) {
-	unlock, ready := store.TryLockRepoOperations(repoPath)
-	if !ready {
-		return errors.New("repository operation in progress")
+	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
+	if err != nil {
+		return err
 	}
 	defer unlock()
 	repo, err := store.OpenReadOnly(ctx, repoPath)

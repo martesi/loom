@@ -194,7 +194,7 @@ type workspaceActions struct {
 	OpenLightbox           func(int64)
 	PreviewSelectedAsset   func()
 	OpenInspector          func()
-	SetCanvasPosters       func(*ui.Painter, *service.CanvasData, []canvasPosterKey, canvasPosterProjection)
+	SetCanvasPosters       func(*ui.Painter, *service.CanvasData, []canvasPosterKey, []canvasPosterProjection)
 	SetAssetsPosters       func([]canvasPosterKey)
 	AssetsPoster           func(canvasPosterKey) *ui.Bitmap
 	CanvasPoster           func(canvasPosterKey) *ui.Bitmap

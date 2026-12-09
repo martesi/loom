@@ -33,7 +33,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	}
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewBusy)
-	if !tester.HasText("The cached preview is busy. Switch assets and return here to retry.") {
+	if !tester.HasText("The preview is busy. Switch assets and return here to retry.") {
 		t.Fatalf("busy message missing: %q", tester.Texts())
 	}
 	for _, want := range []previewViewKind{previewViewFailed, previewViewMiss} {
@@ -45,10 +45,10 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitDesktopPreview(t, desktop, dispatcher, tester, want)
-		if want == previewViewFailed && !tester.HasText("The cached preview could not be read.") {
+		if want == previewViewFailed && !tester.HasText("The preview could not be opened.") {
 			t.Fatalf("failure message missing: %q", tester.Texts())
 		}
-		if want == previewViewMiss && !tester.HasText("No cached preview is available. Rescan to try a local PNG preview.") {
+		if want == previewViewMiss && !tester.HasText("No preview is available. Rescan to refresh the source.") {
 			t.Fatalf("miss message missing: %q", tester.Texts())
 		}
 	}
@@ -58,7 +58,7 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	identity, _, _, _ := desktop.preview.current()
 	desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewUnsupported)
 	tester.Frame()
-	if !tester.HasText("Cached previews are unavailable on this platform.") {
+	if !tester.HasText("Previews are unavailable on this platform.") {
 		t.Fatalf("unsupported-platform message missing: %q", tester.Texts())
 	}
 }
@@ -77,7 +77,7 @@ func TestDesktopPreviewUnsupportedDoesNotOpenSession(t *testing.T) {
 	})
 	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
 	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
-	if opened.Load() != 0 || !tester.HasText("Cached previews are unavailable on this platform.") {
+	if opened.Load() != 0 || !tester.HasText("Previews are unavailable on this platform.") {
 		t.Fatalf("unsupported preview: opens=%d texts=%q", opened.Load(), tester.Texts())
 	}
 }

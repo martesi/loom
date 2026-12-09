@@ -41,6 +41,9 @@ func (d *Desktop) clearPreviewBitmap() {
 }
 
 func (d *Desktop) applyPreview(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
+	if state == previewViewReady {
+		result.Image = prepareAssetPreview(result.Image)
+	}
 	d.runOnUI(func() { d.applyPreviewOnUI(identity, result, err, state) })
 }
 
@@ -68,26 +71,27 @@ func (d *Desktop) applyPreviewOnUI(identity previewIdentity, result service.Prev
 	d.previewStatus = previewViewState{Kind: state}
 	switch state {
 	case previewViewReady:
-		if result.Image == nil || d.previewBitmap == nil || d.previewPixels == nil {
+		pixels, ok := result.Image.(*image.RGBA)
+		if !ok || pixels == nil || pixels.Bounds() != image.Rect(0, 0, previewBitmapSide, previewBitmapSide) {
 			d.previewStatus = previewViewState{Kind: previewViewFailed}
 			break
 		}
-		copyIntoPreview(d.previewPixels, result.Image)
+		copy(d.previewPixels.Pix, pixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewMiss:
-		d.previewStatus.Text = "No cached preview is available. Rescan to try a local PNG preview."
+		d.previewStatus.Text = "No preview is available. Rescan to refresh the source."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewBusy:
-		d.previewStatus.Text = "The cached preview is busy. Switch assets and return here to retry."
+		d.previewStatus.Text = "The preview is busy. Switch assets and return here to retry."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewUnsupported:
-		d.previewStatus.Text = "Cached previews are unavailable on this platform."
+		d.previewStatus.Text = "Previews are unavailable on this platform."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewFailed:
-		d.previewStatus.Text = "The cached preview could not be read."
+		d.previewStatus.Text = "The preview could not be opened."
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewIdle:
@@ -95,16 +99,17 @@ func (d *Desktop) applyPreviewOnUI(identity previewIdentity, result service.Prev
 	}
 }
 
-func copyIntoPreview(dst *image.RGBA, src image.Image) {
-	clear(dst.Pix)
-	bounds := src.Bounds()
-	if bounds.Empty() {
-		return
+func prepareAssetPreview(src image.Image) image.Image {
+	if src == nil || src.Bounds().Empty() {
+		return nil
 	}
+	dst := image.NewRGBA(image.Rect(0, 0, previewBitmapSide, previewBitmapSide))
+	bounds := src.Bounds()
 	scale := math.Min(float64(dst.Bounds().Dx())/float64(bounds.Dx()), float64(dst.Bounds().Dy())/float64(bounds.Dy()))
 	w := max(1, int(math.Round(float64(bounds.Dx())*scale)))
 	h := max(1, int(math.Round(float64(bounds.Dy())*scale)))
 	dx := (dst.Bounds().Dx() - w) / 2
 	dy := (dst.Bounds().Dy() - h) / 2
 	xdraw.BiLinear.Scale(dst, image.Rect(dx, dy, dx+w, dy+h), src, bounds, draw.Src, nil)
+	return dst
 }

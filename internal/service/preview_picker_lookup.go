@@ -61,12 +61,6 @@ func (p *previewSession) pickerCopyPath(ctx context.Context, id int64) (path str
 	return p.pickerCopyPathRow(ctx, id)
 }
 
-func (p *previewSession) pickerCopyPathRow(ctx context.Context, id int64) (path string, err error) {
-	err = p.repo.DB.QueryRowContext(ctx, `SELECT i.file_path FROM images i
-		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ? AND o.picker_copy = 1`, id).Scan(&path)
-	return path, err
-}
-
 func pickerCopyLookupAdmissionFailure(result PreviewResult, err error) PreviewResult {
 	if err == errPreviewSessionBusy {
 		result.Outcome = PreviewBusy
