@@ -1,7 +1,6 @@
 package service
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"fmt"
@@ -129,19 +128,15 @@ func (s *ImageService) ReplaceMedia(repoPath string, imageID int64, item Clipboa
 	defer unlock()
 	defer r.Close()
 
-	return replaceRepresentation(r, imageID, item, "", nil)
-}
-
-func replaceRepresentation(r *store.Repo, imageID int64, item ClipboardMedia, originalHash string, verify func() error) error {
 	image, err := r.GetImageByID(imageID)
 	if err != nil {
 		return err
 	}
-	if image.Trashed || image.ImportUndone {
+	if image.Trashed {
 		return fmt.Errorf("asset %d is trashed", imageID)
 	}
 	name := filepath.Base(strings.ReplaceAll(item.Name, "\\", "/"))
-	if !store.IsMediaFile(name) || store.IsVideoFile(name) != store.IsVideoFile(image.FilePath) {
+	if !store.IsMediaFile(name) || store.IsVideoFile(name) {
 		return fmt.Errorf("unsupported replacement media name %q", name)
 	}
 	data, err := base64.StdEncoding.DecodeString(item.Data)
@@ -149,12 +144,8 @@ func replaceRepresentation(r *store.Repo, imageID int64, item ClipboardMedia, or
 		return fmt.Errorf("decode replacement media: %w", err)
 	}
 
-	stashRel := filepath.Join(".loom", "trash", "replacements", fmt.Sprint(imageID))
-	if err := prepareReplacementDirectory(r.Path, stashRel); err != nil {
-		return err
-	}
-	stashDir := filepath.Join(r.Path, stashRel)
-	if err := verifyRepresentationDirectories(r.Path, image.FilePath, stashDir); err != nil {
+	stashDir := filepath.Join(repoPath, ".loom", "trash", "replacements", fmt.Sprint(imageID))
+	if err := os.MkdirAll(stashDir, 0o755); err != nil {
 		return err
 	}
 	incoming, err := os.CreateTemp(stashDir, "incoming-*"+filepath.Ext(name))
@@ -162,33 +153,28 @@ func replaceRepresentation(r *store.Repo, imageID int64, item ClipboardMedia, or
 		return err
 	}
 	incomingPath := incoming.Name()
-	defer os.Remove(incomingPath) // After success it is absent until Undo.
 	if _, err := incoming.Write(data); err != nil {
-		_ = incoming.Close()
+		incoming.Close()
+		os.Remove(incomingPath)
 		return err
 	}
 	if err := incoming.Close(); err != nil {
+		os.Remove(incomingPath)
 		return err
 	}
 
 	outgoing, err := os.CreateTemp(stashDir, "original-*"+filepath.Ext(image.FilePath))
 	if err != nil {
+		os.Remove(incomingPath)
 		return err
 	}
 	outgoingPath := outgoing.Name()
-	if err := outgoing.Close(); err != nil {
-		return err
-	}
-	if err := os.Remove(outgoingPath); err != nil {
-		return err
-	}
+	outgoing.Close()
+	os.Remove(outgoingPath)
 
 	activePath := filepath.Join(filepath.Dir(image.FilePath), name)
 	if activePath != image.FilePath {
-		activePath, err = availableMediaPath(activePath)
-		if err != nil {
-			return err
-		}
+		activePath = availableMediaPath(activePath)
 	}
 	forward := representationStepPayload{
 		ImageID: imageID, OutgoingStash: outgoingPath, IncomingPath: incomingPath, ActivePath: activePath,
@@ -196,20 +182,15 @@ func replaceRepresentation(r *store.Repo, imageID int64, item ClipboardMedia, or
 	inverse := representationStepPayload{
 		ImageID: imageID, OutgoingStash: incomingPath, IncomingPath: outgoingPath, ActivePath: image.FilePath,
 	}
-	if originalHash != "" {
-		outputHash := fmt.Sprintf("%x", sha256.Sum256(data))
-		forward.OutgoingHash, forward.IncomingHash = originalHash, outputHash
-		inverse.OutgoingHash, inverse.IncomingHash = outputHash, originalHash
-	}
-	if verify != nil {
-		if err := verify(); err != nil {
-			return err
-		}
-	}
-	if err := swapRepresentation(r, forward); err != nil {
+	if err := r.SwapRepresentation(imageID, forward.OutgoingStash, forward.IncomingPath, forward.ActivePath); err != nil {
+		os.Remove(incomingPath)
 		return err
 	}
-	return recordOp(r, stepRepresentation, step(stepRepresentation, forward), step(stepRepresentation, inverse))
+	if err := recordOp(r, stepRepresentation, step(stepRepresentation, forward), step(stepRepresentation, inverse)); err != nil {
+		os.Remove(incomingPath)
+		return err
+	}
+	return nil
 }
 
 const trashRetention = 30 * 24 * time.Hour
@@ -411,21 +392,17 @@ func deletePurgedImageTx(tx *sql.Tx, imageID int64, queueAnchor bool) (purgeAnch
 	return anchor, nil
 }
 
-func availableMediaPath(path string) (string, error) {
-	if _, err := os.Lstat(path); os.IsNotExist(err) {
-		return path, nil
-	} else if err != nil {
-		return "", err
+func availableMediaPath(path string) string {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return path
 	}
 	dir := filepath.Dir(path)
 	ext := filepath.Ext(path)
 	base := strings.TrimSuffix(filepath.Base(path), ext)
 	for i := 1; ; i++ {
 		candidate := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
-		if _, err := os.Lstat(candidate); os.IsNotExist(err) {
-			return candidate, nil
-		} else if err != nil {
-			return "", err
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate
 		}
 	}
 }

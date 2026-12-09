@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -845,7 +844,7 @@ func (r *Repo) MoveFile(imageID int64, newRelPath string) (oldPath, newPath stri
 // SwapRepresentation replaces the active file for an image while keeping the
 // outgoing and incoming representations on disk so undo/redo can swap them
 // back without duplicating media bytes in the operation log.
-func (r *Repo) SwapRepresentation(imageID int64, outgoingStash, incomingPath, activePath, outgoingHash, incomingHash string) error {
+func (r *Repo) SwapRepresentation(imageID int64, outgoingStash, incomingPath, activePath string) error {
 	image, err := r.GetImageByID(imageID)
 	if err != nil {
 		return err
@@ -856,49 +855,48 @@ func (r *Repo) SwapRepresentation(imageID int64, outgoingStash, incomingPath, ac
 			return fmt.Errorf("representation path is outside repository: %s", path)
 		}
 	}
-	for _, path := range []string{currentPath, incomingPath} {
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			return errors.Join(fmt.Errorf("representation is not a regular file: %s", path), err)
+	if _, err := os.Stat(incomingPath); err != nil {
+		return fmt.Errorf("incoming representation: %w", err)
+	}
+	if activePath != currentPath {
+		if _, err := os.Stat(activePath); err == nil {
+			return fmt.Errorf("active representation already exists: %s", activePath)
+		} else if !os.IsNotExist(err) {
+			return err
 		}
 	}
-
-	moves := []FileMove{
-		{Source: currentPath, Destination: outgoingStash},
-		{Source: incomingPath, Destination: activePath},
-	}
-	if err := MoveFilesWithoutReplace(moves); err != nil {
+	if _, err := os.Stat(outgoingStash); err == nil {
+		return fmt.Errorf("representation stash already exists: %s", outgoingStash)
+	} else if !os.IsNotExist(err) {
 		return err
 	}
-	restore := func(err error) error {
-		return errors.Join(err, RollbackFileMoves(moves))
+
+	if err := moveFileOnDisk(currentPath, outgoingStash); err != nil {
+		return fmt.Errorf("stash current representation: %w", err)
 	}
-	if outgoingHash != "" {
-		hash, _, err := fingerprintFile(context.Background(), outgoingStash)
-		if err != nil || hash != outgoingHash {
-			return restore(errors.Join(ErrMoveSourceChanged, err))
-		}
+	if err := moveFileOnDisk(incomingPath, activePath); err != nil {
+		_ = moveFileOnDisk(outgoingStash, currentPath)
+		return fmt.Errorf("activate replacement representation: %w", err)
 	}
+
 	fingerprint, info, err := fingerprintFile(context.Background(), activePath)
 	if err != nil {
-		return restore(err)
-	}
-	if incomingHash != "" && fingerprint != incomingHash {
-		return restore(ErrMoveSourceChanged)
+		_ = moveFileOnDisk(activePath, incomingPath)
+		_ = moveFileOnDisk(outgoingStash, currentPath)
+		return err
 	}
 	identity := FileIdentityAt(activePath, info)
-	marker := fmt.Sprintf("stat:%d:%d", info.Size(), info.ModTime().UnixNano())
 	tx, err := r.DB.Begin()
 	if err != nil {
-		return restore(err)
+		_ = moveFileOnDisk(activePath, incomingPath)
+		_ = moveFileOnDisk(outgoingStash, currentPath)
+		return err
 	}
-	defer tx.Rollback()
 	_, err = tx.Exec(`
 		UPDATE images
 		SET file_path = ?, file_size = ?, thumb_path = NULL, width = NULL, height = NULL,
-		    content_hash = ?, source_fingerprint = ?, source_revision = source_revision + 1,
 		    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-		WHERE id = ?`, activePath, info.Size(), marker, fingerprint, imageID)
+		WHERE id = ?`, activePath, info.Size(), imageID)
 	if err == nil {
 		_, err = tx.Exec(`UPDATE import_file_ownership SET active_file_identity = ?, active_sha256 = ? WHERE image_id = ?`, identity, fingerprint, imageID)
 	}
@@ -907,7 +905,12 @@ func (r *Repo) SwapRepresentation(imageID int64, outgoingStash, incomingPath, ac
 	}
 	if err != nil {
 		_ = tx.Rollback()
-		return restore(err)
+		rollbackIncoming := moveFileOnDisk(activePath, incomingPath)
+		rollbackCurrent := moveFileOnDisk(outgoingStash, currentPath)
+		if rollbackIncoming != nil || rollbackCurrent != nil {
+			return fmt.Errorf("update representation path: %w; rollback failed: incoming=%v current=%v", err, rollbackIncoming, rollbackCurrent)
+		}
+		return err
 	}
 	if image.ThumbPath != "" {
 		_ = os.Remove(image.ThumbPath)

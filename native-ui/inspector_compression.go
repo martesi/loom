@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"loom/internal/media"
 	"loom/internal/service"
 	"loom/internal/store"
 )
@@ -58,14 +59,14 @@ func (d *Desktop) renderInspectorCompression(c *ui.Context, s *inspectorState) {
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
 		disabled := s.busy || s.confirm
 		if store.IsVideoFile(asset.FilePath) {
-			ui.Text(c, "MP4")
+			ui.Text(c, "MP4: primary video and audio")
 		} else {
 			ui.Select(c, &s.compressionFormat, options).Label("Compression format").Grow(1).Disabled(disabled)
 		}
 		if ui.Button(c, "Compress copy").Disabled(disabled).Clicked() {
 			d.startInspectorCompressionOnUI(s, false)
 		}
-		if ui.Button(c, "Replace original").Disabled(disabled).Clicked() {
+		if service.InspectorReplacementSupported() && ui.Button(c, "Replace original").Disabled(disabled).Clicked() {
 			s.confirmCompression = true
 		}
 	})
@@ -73,7 +74,7 @@ func (d *Desktop) renderInspectorCompression(c *ui.Context, s *inspectorState) {
 
 func (d *Desktop) startInspectorCompressionOnUI(s *inspectorState, replace bool) {
 	asset, ready := d.inspectorCompressionSourceOnUI(s)
-	if !ready || s.busy || s.confirm || replace != s.confirmCompression {
+	if !ready || s.busy || s.confirm || replace != s.confirmCompression || replace && !service.InspectorReplacementSupported() {
 		return
 	}
 	extension := ".webp"
@@ -104,6 +105,15 @@ func (d *Desktop) startInspectorCompressionOnUI(s *inspectorState, replace bool)
 					return nil, errors.New("The original video changed. Refresh the repository and try again.")
 				}
 				return nil, errors.New("The original image changed. Refresh the repository and try again.")
+			}
+			if errors.Is(err, media.ErrNonPrimaryVideoStreams) {
+				return nil, errors.New("This video has extra tracks. Make a compressed copy to keep the full original.")
+			}
+			if errors.Is(err, store.ErrMoveUnconfirmed) {
+				return nil, errors.New("Replacement could not finish. Reopen the repository before trying again.")
+			}
+			if errors.Is(err, store.ErrMoveCollision) {
+				return nil, errors.New("That name is in use. Choose another format or compress a copy.")
 			}
 			return nil, errors.New("Could not compress the media. Check FFmpeg, the source, and available space.")
 		}

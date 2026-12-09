@@ -44,6 +44,9 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 	if !InspectorCompressionSupported(asset.FilePath) {
 		return nil, errors.New("compression requires supported source media")
 	}
+	if replace && !InspectorReplacementSupported() {
+		return nil, ErrInspectorReplacementUnsupported
+	}
 	switch request.TargetExt {
 	case ".mp4":
 		if !store.IsVideoFile(asset.FilePath) {
@@ -66,6 +69,11 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 	if err := SaveLightboxOriginal(ctx, repoPath, asset, source); err != nil {
 		return nil, err
 	}
+	if replace && store.IsVideoFile(asset.FilePath) {
+		if err := media.CheckVideoReplacement(ctx, source); err != nil {
+			return nil, err
+		}
+	}
 	dest := filepath.Join(dir, "compressed"+request.TargetExt)
 	if err := encode(ctx, source, dest, media.TranscodeOptions{
 		Quality: request.Quality, MaxWidth: request.MaxWidth, MaxHeight: request.MaxHeight,
@@ -83,8 +91,6 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 	if len(data) == 0 || len(data) > maxClipboardItemBytes {
 		return nil, errors.New("compressed media is empty or exceeds the size limit")
 	}
-	name := strings.TrimSuffix(filepath.Base(asset.FilePath), filepath.Ext(asset.FilePath)) + request.TargetExt
-	item := ClipboardMedia{Name: name, Data: base64.StdEncoding.EncodeToString(data)}
 	if replace {
 		repo, unlock, err := openOperationRepoContext(ctx, repoPath)
 		if err != nil {
@@ -92,13 +98,13 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 		}
 		defer unlock()
 		defer repo.Close()
-		if err := replaceRepresentation(repo, asset.ID, item, asset.SourceFingerprint, func() error {
-			return verifyCompressedSource(ctx, repo, asset)
-		}); err != nil {
+		if err := replaceInspectorRepresentation(ctx, repo, asset, request.TargetExt, data); err != nil {
 			return nil, err
 		}
 		return []int64{asset.ID}, nil
 	}
+	name := strings.TrimSuffix(filepath.Base(asset.FilePath), filepath.Ext(asset.FilePath)) + request.TargetExt
+	item := ClipboardMedia{Name: name, Data: base64.StdEncoding.EncodeToString(data)}
 	if err := verifyCompressedCopySource(ctx, repoPath, asset); err != nil {
 		return nil, err
 	}

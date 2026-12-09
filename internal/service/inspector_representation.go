@@ -1,0 +1,33 @@
+package service
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"runtime"
+)
+
+var ErrInspectorReplacementUnsupported = errors.New("guarded replacement is only available on Windows")
+
+func InspectorReplacementSupported() bool { return runtime.GOOS == "windows" }
+
+type inspectorRepresentationStep struct {
+	ID           int64  `json:"id"`
+	Before       string `json:"before"`
+	After        string `json:"after"`
+	Outgoing     string `json:"outgoing"`
+	Incoming     string `json:"incoming"`
+	BeforeHash   string `json:"beforeHash"`
+	IncomingHash string `json:"incomingHash"`
+}
+
+func (s inspectorRepresentationStep) inverse() inspectorRepresentationStep {
+	s.Before, s.After = s.After, s.Before
+	s.Outgoing, s.Incoming = s.Incoming, s.Outgoing
+	s.BeforeHash, s.IncomingHash = s.IncomingHash, s.BeforeHash
+	return s
+}
+
+func inspectorRepresentationStash(id int64) string {
+	return filepath.Join(".loom", "trash", "replacements", fmt.Sprint(id))
+}

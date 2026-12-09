@@ -15,6 +15,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"loom/internal/service"
+	"loom/internal/store"
 	"loom/native-ui/chronolayout"
 )
 
@@ -114,8 +115,8 @@ func openInspectorCompressionFixture(t *testing.T) (*Desktop, *queuedDispatcher,
 }
 
 func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
-	if !service.LightboxExportSupported() {
-		t.Skip("confined staging requires Linux or Windows")
+	if !service.InspectorReplacementSupported() {
+		t.Skip("guarded replacement is Windows-only")
 	}
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("FFmpeg is required for the mounted compression journey")
@@ -192,7 +193,27 @@ func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
 		}
 		return got
 	}
+	repo, err := store.Bootstrap(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if _, err := repo.DB.Exec(`CREATE TRIGGER reject_replacement_replay BEFORE UPDATE ON settings
+		WHEN NEW.key = 'undo_cursor' BEGIN SELECT RAISE(ABORT, 'injected cursor failure'); END`); err != nil {
+		t.Fatal(err)
+	}
 	undo := &service.UndoService{}
+	if result, err := undo.Undo(fixture.path); err != nil || result == nil || result.Applied ||
+		!strings.Contains(result.Error, "injected cursor failure") {
+		t.Fatalf("cursor error did not reject Undo: %+v %v", result, err)
+	}
+	if current, err := disk.GetImage(fixture.path, id); err != nil || current.FilePath != replaced.FilePath ||
+		!bytes.Equal(read(replaced.FilePath), encoded) {
+		t.Fatalf("failed Undo changed the catalog or bytes: %+v %v", current, err)
+	}
+	if _, err := repo.DB.Exec(`DROP TRIGGER reject_replacement_replay`); err != nil {
+		t.Fatal(err)
+	}
 	if result, err := undo.Undo(fixture.path); err != nil || !result.Applied {
 		t.Fatalf("Undo result=%+v err=%v", result, err)
 	}
@@ -220,7 +241,19 @@ func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
 	}
 }
 
-func TestNativeInspectorCompressesAndReplacesVideo(t *testing.T) {
+func TestNativeInspectorCompressesVideo(t *testing.T) {
+	testInspectorVideoCompression(t, false)
+}
+
+func TestNativeInspectorReplacesVideo(t *testing.T) {
+	if !service.InspectorReplacementSupported() {
+		t.Skip("guarded replacement is Windows-only")
+	}
+	testInspectorVideoCompression(t, true)
+}
+
+func testInspectorVideoCompression(t *testing.T, replace bool) {
+	t.Helper()
 	if !service.LightboxExportSupported() {
 		t.Skip("confined staging requires Linux or Windows")
 	}
@@ -272,18 +305,20 @@ func TestNativeInspectorCompressesAndReplacesVideo(t *testing.T) {
 		}
 	}
 	openInspector()
-	click("Compress copy")
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	copy := rowForName(desktop.workspace.Assets, "clip (1).mp4")
-	if copy.ID == 0 || copy.ID == asset.ID {
-		t.Fatalf("compression did not import a new video: %+v", copy)
+	if !replace {
+		click("Compress copy")
+		awaitDesktopLoad(t, desktop, dispatcher)
+		tester.Frame()
+		copy := rowForName(desktop.workspace.Assets, "clip (1).mp4")
+		if copy.ID == 0 || copy.ID == asset.ID {
+			t.Fatalf("compression did not import a new video: %+v", copy)
+		}
+		testOutput(copy.ID, copy.FilePath)
+		if body, err := os.ReadFile(source); err != nil || !bytes.Equal(body, original) {
+			t.Fatalf("video copy changed original: %v", err)
+		}
+		return
 	}
-	testOutput(copy.ID, copy.FilePath)
-	if body, err := os.ReadFile(source); err != nil || !bytes.Equal(body, original) {
-		t.Fatalf("video copy changed original: %v", err)
-	}
-	openInspector()
 	click("Replace original")
 	click("Confirm replacement")
 	awaitDesktopLoad(t, desktop, dispatcher)

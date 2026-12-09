@@ -20,7 +20,12 @@ func TestInspectorCompressionRejectsOriginalChangedDuringEncode(t *testing.T) {
 		name    string
 		replace bool
 	}{{"copy", false}, {"replace", true}} {
-		t.Run(tc.name, func(t *testing.T) { testInspectorCompressionRejectsChangedSource(t, tc.replace) })
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.replace && !InspectorReplacementSupported() {
+				t.Skip("guarded replacement is Windows-only")
+			}
+			testInspectorCompressionRejectsChangedSource(t, tc.replace)
+		})
 	}
 }
 
