@@ -15,12 +15,27 @@ import (
 
 // LoadCanvas discovers assets without implicitly placing them.
 func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
+	return s.loadCanvasContext(context.Background(), repoPath)
+}
+
+// LoadCanvasContext stops discovery and dimension probing when ctx is canceled.
+func LoadCanvasContext(ctx context.Context, repoPath string) (*CanvasData, error) {
+	return (&ImageService{}).loadCanvasContext(ctx, repoPath)
+}
+
+func (s *ImageService) loadCanvasContext(ctx context.Context, repoPath string) (*CanvasData, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	repo, unlock, err := openOperationRepo(repoPath)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 	defer repo.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	if err := s.purgeExpiredTrash(repo); err != nil {
 		return nil, err
@@ -29,7 +44,7 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 	unlockRenditionRepository := lockRenditionRepository(repo.Path)
 	registerErr := func() error {
 		defer unlockRenditionRepository()
-		_, err := repo.RegisterImages(context.Background())
+		_, err := repo.RegisterImages(ctx)
 		clearRenditionMetadataLocked(repo.Path)
 		return err
 	}()
@@ -44,6 +59,9 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 
 	missingByID := make(map[int64]bool, len(allImages))
 	for i := range allImages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		img := &allImages[i]
 		info, statErr := os.Stat(img.FilePath)
 		if statErr != nil {
@@ -53,7 +71,10 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 		if img.Width != 0 && img.Height != 0 {
 			continue
 		}
-		dimensions, probeErr := s.probeSourceDimensions(img.FilePath)
+		dimensions, probeErr := s.probeSourceDimensions(ctx, img.FilePath)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if probeErr != nil {
 			continue
 		}
@@ -62,9 +83,12 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 			continue
 		}
 		marker := fmt.Sprintf("stat:%d:%d", info.Size(), info.ModTime().UnixNano())
-		if _, err := repo.DB.Exec(`UPDATE images SET width = ?, height = ? WHERE id = ? AND file_path = ? AND file_size = ? AND content_hash = ? AND source_revision = ?`, dimensions.Width, dimensions.Height, img.ID, img.FilePath, info.Size(), marker, img.SourceRevision); err != nil {
+		if _, err := repo.DB.ExecContext(ctx, `UPDATE images SET width = ?, height = ? WHERE id = ? AND file_path = ? AND file_size = ? AND content_hash = ? AND source_revision = ?`, dimensions.Width, dimensions.Height, img.ID, img.FilePath, info.Size(), marker, img.SourceRevision); err != nil {
 			continue
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return readCanvasData(repoPath, repo, missingByID)
 }
@@ -178,8 +202,8 @@ func readCanvasData(repoPath string, repo *store.Repo, missingByID map[int64]boo
 	return data, nil
 }
 
-func (s *ImageService) probeSourceDimensions(path string) (media.Dimensions, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+func (s *ImageService) probeSourceDimensions(ctx context.Context, path string) (media.Dimensions, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if s.dimensionProbe != nil {
 		return s.dimensionProbe(ctx, path)

@@ -8,9 +8,16 @@ import (
 )
 
 func loadCanvasWithLayout(path string) (*service.CanvasData, error) {
+	return loadCanvasWithLayoutContext(context.Background(), path)
+}
+
+func loadCanvasWithLayoutContext(ctx context.Context, path string) (*service.CanvasData, error) {
 	images := &service.ImageService{}
-	canvas, err := images.LoadCanvas(path)
+	canvas, err := service.LoadCanvasContext(ctx, path)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	layout, err := images.GetLayoutSnapshot(path)
