@@ -37,6 +37,7 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 			d.workspace.Mode = normalizeCanvasMode(payload.Mode)
 			d.pruneCanvasSelectionOnUI()
 			if modeChanged {
+				d.canvasMarquee = nil
 				d.bumpPaletteContextOnUI()
 			}
 			if d.selectedID > 0 && !modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID) {

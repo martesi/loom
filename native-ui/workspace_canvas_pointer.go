@@ -240,6 +240,12 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			}
 		} else if g.marqueeStarted() {
 			d.setCanvasSelectionOnUI(g.marqueeSelection(boxes))
+			if len(d.selectedCanvasIDs) > 0 {
+				d.canvasMarquee = &canvasMarqueeSelection{
+					workspace: scope.workspace, mode: scope.mode, generation: scope.generation,
+					primary: d.selectedID, additional: slices.Clone(d.selectedCanvasIDs),
+				}
+			}
 		} else if g.node != 0 {
 			node, _, _ := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
 			if (!g.moved() || g.link) && node == g.node {

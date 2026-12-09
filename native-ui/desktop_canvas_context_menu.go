@@ -32,12 +32,55 @@ type canvasContextMenu struct {
 	edges    []int64
 }
 
+// Wails keeps a transparent group hit area after a marquee gesture.
+// Its bounds follow displayed cards, but arbitrary Shift-click sets do not own it.
+type canvasMarqueeSelection struct {
+	workspace  *WorkspaceData
+	mode       string
+	generation uint64
+	primary    int64
+	additional []int64
+}
+
+func (d *Desktop) canvasMarqueeContainsOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, point ui.Point) bool {
+	selection := d.canvasMarquee
+	if selection == nil || selection.workspace != scope.workspace || selection.mode != scope.mode ||
+		selection.generation != scope.generation || selection.primary != d.selectedID ||
+		!slices.Equal(selection.additional, d.selectedCanvasIDs) {
+		return false
+	}
+	ids := make(map[int64]bool, len(selection.additional)+1)
+	ids[selection.primary] = true
+	for _, id := range selection.additional {
+		ids[id] = true
+	}
+	var left, top, right, bottom float32
+	var count int
+	for _, box := range boxes {
+		if !ids[box.item.ID] {
+			continue
+		}
+		b := box.bounds
+		if count == 0 {
+			left, top, right, bottom = b.X, b.Y, b.X+b.W, b.Y+b.H
+		} else {
+			left, top = min(left, b.X), min(top, b.Y)
+			right, bottom = max(right, b.X+b.W), max(bottom, b.Y+b.H)
+		}
+		count++
+	}
+	return count > 1 && pointInsideCanvasRect(ui.Rect{X: left, Y: top, W: right - left, H: bottom - top}, point)
+}
+
 func (d *Desktop) canvasContextTargetOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, viewport service.Viewport, point ui.Point) (canvasContextTarget, bool) {
 	if id := canvasAssetAt(boxes, point); id != 0 {
 		if len(d.selectedCanvasIDs) > 0 && (id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id)) {
 			return canvasContextTarget{kind: canvasContextSelection, id: id}, true
 		}
 		return canvasContextTarget{kind: canvasContextCard, id: id}, true
+	}
+	if d.canvasMarqueeContainsOnUI(scope, boxes, point) {
+		return canvasContextTarget{kind: canvasContextSelection}, true
 	}
 	if scope.canvas != nil {
 		curves := canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, viewport)
@@ -81,6 +124,9 @@ func (d *Desktop) canvasContextActionIDsOnUI(target canvasContextTarget) []strin
 		}
 		return []string{"find-in-assets", archive, trashAssetsAction, "show-commands"}
 	case canvasContextSelection:
+		if target.id == 0 {
+			return []string{"auto-arrange-selection", "show-commands"}
+		}
 		return []string{"auto-arrange-selection", trashAssetsAction, "show-commands"}
 	case canvasContextEdge:
 		return []string{"reverse-relationship", "remove-selected-relationships", "show-commands"}
