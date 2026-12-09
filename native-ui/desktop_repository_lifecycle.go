@@ -219,6 +219,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	}
 	operationCancel := d.endOperation(generation)
 	d.loading = false
+	d.canvasMarquee = nil
 	if workspace != nil {
 		d.cancelPaletteAssetSearchOnUI(true)
 		d.modeReconciliationRequired = false

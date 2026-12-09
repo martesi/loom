@@ -76,6 +76,9 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		replayed := *result.ReplayedWorkspace
 		replayed.Viewport, replayed.ViewportSaved = d.workspace.Viewport, d.workspace.ViewportSaved
 		replayed.SampledCanvasLayoutWidth = d.workspace.SampledCanvasLayoutWidth
+		if d.workspace.Mode != replayed.Mode {
+			d.canvasMarquee = nil
+		}
 		*d.workspace = replayed
 		d.reconcileSelectionAfterReload(d.workspace)
 		d.bumpPaletteContextOnUI()

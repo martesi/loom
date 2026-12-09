@@ -72,3 +72,41 @@ func TestNativeCanvasMarqueeMenuUsesOnlyItsTransparentGap(t *testing.T) {
 	}
 	requireCanvasMenuItem(t, window, "Select all")
 }
+
+func TestNativeCanvasMarqueeMenuDoesNotReturnAfterModeRoundTrip(t *testing.T) {
+	fixture, _ := seedCanvasEdgeSelectionFixture(t)
+	desktop, dispatch, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	a := canvasPointerCard(t, window, fixture, "a.png", false)
+	b := canvasPointerCard(t, window, fixture, "b.png", false)
+	window.Press(a.X-8, a.Y+a.H/2)
+	window.Move(b.X+b.W/2, b.Y+b.H/2+12)
+	window.Release(b.X+b.W/2, b.Y+b.H/2+12)
+	assertGapMenu := func(want canvasContextKind) {
+		t.Helper()
+		left := canvasPointerCard(t, window, fixture, "a.png", true)
+		right := canvasPointerCard(t, window, fixture, "b.png", true)
+		if left.X > right.X {
+			left, right = right, left
+		}
+		if left.X+left.W >= right.X {
+			t.Fatalf("linked cards do not leave a horizontal gap: left=%+v right=%+v", left, right)
+		}
+		// Choose the top of the transparent group, away from the curve.
+		window.RightClickAt((left.X+left.W+right.X)/2, min(left.Y, right.Y)+4)
+		window.Frame()
+		menu := desktop.canvasContextMenu
+		if menu == nil || menu.target.kind != want || menu.target.id != 0 {
+			t.Fatalf("mode-roundtrip gap: want kind %d, got %#v; texts=%q", want, menu, window.Texts())
+		}
+		window.Key(0, ui.KeyEscape)
+		assertCanvasMenuClosed(t, desktop, window)
+	}
+	assertGapMenu(canvasContextSelection)
+	for _, target := range []string{"view", "edit"} {
+		clickNativeCanvasMode(t, desktop, dispatch, window, target)
+		if desktop.workspace.Mode != target {
+			t.Fatalf("mode switch to %q did not complete: %q", target, desktop.modeStatus)
+		}
+	}
+	assertGapMenu(canvasContextPane)
+}
