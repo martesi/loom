@@ -110,18 +110,13 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 		tester.HasText("Edit metadata") || tester.HasText("Move to trash") {
 		t.Fatalf("multi-selection offered a partial mutation or copy: %q", tester.Texts())
 	}
-	for _, query := range []struct{ search, label string }{
-		{"hide assets", "Archive"},
-		{"open inspector", "Open Inspector"},
-	} {
-		tester.Key(ui.Cmd, ui.KeyK)
-		tester.Type(query.search)
-		option, ok := tester.AccessByRole(ui.RoleListItem, query.label)
-		if !ok || !option.Disabled {
-			t.Fatalf("%s should require one Assets row: %+v found=%t", query.label, option, ok)
-		}
-		tester.Key(0, ui.KeyEscape)
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Type("open inspector")
+	option, ok := tester.AccessByRole(ui.RoleListItem, "Open Inspector")
+	if !ok || !option.Disabled {
+		t.Fatalf("Open Inspector should require one Assets row: %+v found=%t", option, ok)
 	}
+	tester.Key(0, ui.KeyEscape)
 	if rows, err := service.ListImagesContext(t.Context(), path, service.LibraryQuery{Status: "active"}); err != nil ||
 		len(rows) != len(images) || countNativeArrangeHistory(t, path) != history {
 		t.Fatalf("selection or disabled commands wrote repository state: active=%d err=%v", len(rows), err)

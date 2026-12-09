@@ -28,7 +28,28 @@ func (d *Desktop) assetLifecycleReadyOnUI() bool {
 
 func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
 	if d.hasMultipleAssetListRowsOnUI() {
-		return nil
+		// Folders can register rows before the global catalog sees them.
+		if d.assetFolder != nil {
+			return nil
+		}
+		ids := d.visibleAssetListSelectionOnUI(d.currentVisibleAssetIDsOnUI())
+		if len(ids) != 1+len(d.selectedAssetIDs) {
+			return nil
+		}
+		rows := d.workspace.ArchivedAssets
+		if archive {
+			rows = d.workspace.Assets
+		}
+		eligible := make(map[int64]bool, len(ids))
+		for _, id := range ids {
+			eligible[id] = false
+		}
+		for _, row := range rows {
+			if _, selected := eligible[row.ID]; selected {
+				eligible[row.ID] = !row.Trashed
+			}
+		}
+		return slices.DeleteFunc(ids, func(id int64) bool { return !eligible[id] })
 	}
 	var targets []int64
 	for _, id := range append([]int64{d.selectedID}, d.selectedCanvasIDs...) {
