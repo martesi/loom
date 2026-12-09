@@ -82,6 +82,10 @@ func OpenPreviewSessionWithHooks(selectedPath string, hooks PreviewSessionHooks)
 // establish that a result is current.
 func (s *PreviewSession) Lookup(ctx context.Context, request PreviewRequest) (PreviewResult, error) {
 	img, revision, outcome, cleanupFailed, err := s.inner.lookupRevision(ctx, request.ImageID, request.Tier, "", true)
+	return makePreviewResult(request, img, revision, outcome, cleanupFailed, err)
+}
+
+func makePreviewResult(request PreviewRequest, img image.Image, revision string, outcome previewOutcome, cleanupFailed bool, err error) (PreviewResult, error) {
 	var publicOutcome PreviewOutcome
 	switch outcome {
 	case previewReady:

@@ -54,20 +54,26 @@ func jpegEXIFOrientation(path string) (int, error) {
 		return 0, err
 	}
 	defer file.Close()
+	return JPEGOrientation(file)
+}
+
+// JPEGOrientation reads the EXIF orientation from a JPEG stream.
+// A valid JPEG without an orientation tag has orientation 1.
+func JPEGOrientation(source io.Reader) (int, error) {
 	var signature [2]byte
-	if _, err := io.ReadFull(file, signature[:]); err != nil || signature != [2]byte{0xff, 0xd8} {
+	if _, err := io.ReadFull(source, signature[:]); err != nil || signature != [2]byte{0xff, 0xd8} {
 		return 0, fmt.Errorf("invalid JPEG signature")
 	}
 	for {
 		var markerPrefix byte
 		for markerPrefix != 0xff {
-			if err := binary.Read(file, binary.BigEndian, &markerPrefix); err != nil {
+			if err := binary.Read(source, binary.BigEndian, &markerPrefix); err != nil {
 				return 0, err
 			}
 		}
 		var marker byte
 		for {
-			if err := binary.Read(file, binary.BigEndian, &marker); err != nil {
+			if err := binary.Read(source, binary.BigEndian, &marker); err != nil {
 				return 0, err
 			}
 			if marker != 0xff {
@@ -78,14 +84,14 @@ func jpegEXIFOrientation(path string) (int, error) {
 			return 1, nil
 		}
 		var length uint16
-		if err := binary.Read(file, binary.BigEndian, &length); err != nil {
+		if err := binary.Read(source, binary.BigEndian, &length); err != nil {
 			return 0, err
 		}
 		if length < 2 {
 			return 0, fmt.Errorf("invalid JPEG segment size")
 		}
 		segment := make([]byte, int(length)-2)
-		if _, err := io.ReadFull(file, segment); err != nil {
+		if _, err := io.ReadFull(source, segment); err != nil {
 			return 0, err
 		}
 		if marker == 0xe1 && len(segment) >= 6 && string(segment[:6]) == "Exif\x00\x00" {

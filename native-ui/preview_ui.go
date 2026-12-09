@@ -76,7 +76,7 @@ type desktopPreview struct {
 	completedID        uint64
 	session            desktopPreviewSession
 	activeCancel       context.CancelFunc
-	nearby             [2]service.PreviewRequest
+	nearby             [2]previewPrefetch
 	lastUpload         time.Time // worker-owned
 	canvasPosters      canvasPosterBatch
 	closed             bool
@@ -146,7 +146,7 @@ func (p *desktopPreview) setRepository(path string) func() {
 	p.requestID++
 	p.version++
 	p.completedID = 0
-	p.nearby = [2]service.PreviewRequest{}
+	p.nearby = [2]previewPrefetch{}
 	cancelCanvas := p.clearCanvasPostersLocked()
 	cancel := p.activeCancel
 	p.activeCancel = nil
@@ -182,18 +182,21 @@ func (p *desktopPreview) enableScannedPNG(path string) {
 
 func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPreviewSession, identity previewIdentity) (service.PreviewResult, error) {
 	request := service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, IsVideo: identity.isVideo, RequestID: identity.requestID, Version: identity.version}
-	if actual, ok := session.(*service.PreviewSession); ok && !identity.isVideo {
+	if actual, ok := session.(*service.PreviewSession); ok {
 		if source := identity.lightboxSource; source.path != "" {
-			if result, handled, err := actual.LookupLightboxPickerPNG(ctx, request, source.path, source.revision, source.fingerprint); handled {
-				return result, err
+			if !identity.isVideo {
+				if result, handled, err := actual.LookupLightboxPickerPNG(ctx, request, source.path, source.revision, source.fingerprint); handled {
+					return result, err
+				}
 			}
+			return actual.LookupLightboxRendition(ctx, request, source.path, source.revision, source.fingerprint)
 		}
-		if p.pickerCopy {
+		if !identity.isVideo && p.pickerCopy {
 			if result, handled, err := actual.LookupPickerCopyPNG(ctx, request); handled {
 				return result, err
 			}
 		}
-		if identity.scannedPNG {
+		if !identity.isVideo && identity.scannedPNG {
 			if result, err := actual.LookupScannedPNG(ctx, request); result.Outcome != service.PreviewMiss {
 				return result, err
 			}
@@ -231,7 +234,7 @@ func (p *desktopPreview) setSelectionForSource(id int64, isVideo, visible bool, 
 	p.requestID++
 	p.version++
 	p.completedID = 0
-	p.nearby = [2]service.PreviewRequest{}
+	p.nearby = [2]previewPrefetch{}
 	cancel := p.activeCancel
 	p.activeCancel = nil
 	var cancelPoster context.CancelFunc
@@ -262,7 +265,7 @@ func (p *desktopPreview) cancelSelection() func() {
 		p.requestID++
 		p.version++
 		p.completedID = 0
-		p.nearby = [2]service.PreviewRequest{}
+		p.nearby = [2]previewPrefetch{}
 		cancel = p.activeCancel
 		p.activeCancel = nil
 	}

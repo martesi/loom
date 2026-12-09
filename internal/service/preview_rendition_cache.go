@@ -13,6 +13,7 @@ type renditionKey struct {
 	fingerprint string
 	tier        int
 	video       bool
+	original    bool
 }
 
 type renditionEntry struct {

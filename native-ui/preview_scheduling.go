@@ -27,6 +27,11 @@ func (p *desktopPreview) allowPreviewUpload() bool {
 	return true
 }
 
+type previewPrefetch struct {
+	request service.PreviewRequest
+	source  lightboxPreviewSource
+}
+
 func (p *desktopPreview) queueLightboxNeighbors(s *lightboxState) {
 	deck := s.position.deck
 	if len(deck) < 2 {
@@ -47,11 +52,14 @@ func (p *desktopPreview) queueLightboxNeighbors(s *lightboxState) {
 		}
 		if asset, ok := s.asset(deck[(index+offset+len(deck))%len(deck)]); ok && !asset.Missing {
 			video := store.IsVideoFile(asset.FilePath)
-			req := service.PreviewRequest{ImageID: asset.ID, Tier: previewTierForMedia(video), IsVideo: video}
-			if p.nearby[0].ImageID == 0 {
-				p.nearby[0] = req
+			next := previewPrefetch{
+				request: service.PreviewRequest{ImageID: asset.ID, Tier: previewTierForMedia(video), IsVideo: video},
+				source:  previewSourceForSlide(asset),
+			}
+			if p.nearby[0].request.ImageID == 0 {
+				p.nearby[0] = next
 			} else {
-				p.nearby[1] = req
+				p.nearby[1] = next
 			}
 		}
 	}
@@ -61,18 +69,24 @@ func (p *desktopPreview) queueLightboxNeighbors(s *lightboxState) {
 // selection clears the queue and cancels an already admitted prefetch.
 func (p *desktopPreview) runNearbyRendition() bool {
 	p.mu.Lock()
-	req := p.nearby[0]
+	next := p.nearby[0]
 	session, ok := p.session.(*service.PreviewSession)
-	if p.closed || !ok || !p.visible || p.requestID != p.completedID || req.ImageID == 0 {
+	if p.closed || !ok || !p.visible || p.requestID != p.completedID || next.request.ImageID == 0 {
 		p.mu.Unlock()
 		return false
 	}
-	p.nearby[0], p.nearby[1] = p.nearby[1], service.PreviewRequest{}
+	p.nearby[0], p.nearby[1] = p.nearby[1], previewPrefetch{}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.activeCancel = cancel
 	p.mu.Unlock()
 
-	result, err := session.LookupRendition(ctx, req)
+	var result service.PreviewResult
+	var err error
+	if source := next.source; source.path != "" {
+		result, err = session.PrefetchLightboxRendition(ctx, next.request, source.path, source.revision, source.fingerprint)
+	} else {
+		result, err = session.LookupRendition(ctx, next.request)
+	}
 	cancel()
 	p.mu.Lock()
 	p.activeCancel = nil

@@ -3,13 +3,9 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
-	"image"
-	"image/draw"
-	"image/png"
 	"path/filepath"
 	"strings"
 )
@@ -96,28 +92,4 @@ func (s *PreviewSession) LookupLightboxPickerPNG(ctx context.Context, r PreviewR
 	}
 	result.Image, result.Revision, result.Outcome = img, after.revision, PreviewReady
 	return result, true, nil
-}
-
-func decodeLightboxPNG(data []byte) *image.RGBA {
-	// IHDR bit depth follows its eight dimension bytes. Exclude 16-bit
-	// pixels; budget both the decoded pixels and the premultiplied bitmap.
-	if !admitScannedPNGChunks(data) || data[24] > 8 {
-		return nil
-	}
-	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || !validPreviewDimensions(config.Width, config.Height) ||
-		config.Width > (maxPreviewDecodedBytes/8)/config.Height {
-		return nil
-	}
-	img, err := png.Decode(bytes.NewReader(data))
-	bounds := image.Rect(0, 0, config.Width, config.Height)
-	if err != nil || img.Bounds() != bounds {
-		return nil
-	}
-	if rgba, ok := img.(*image.RGBA); ok {
-		return rgba
-	}
-	rgba := image.NewRGBA(bounds)
-	draw.Draw(rgba, bounds, img, image.Point{}, draw.Src)
-	return rgba
 }
