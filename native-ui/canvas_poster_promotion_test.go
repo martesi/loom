@@ -43,7 +43,7 @@ func TestCanvasWailsPreviewTier(t *testing.T) {
 	}
 }
 
-func TestNativeCanvasPromotesOnlySettledSelectedCachedPoster(t *testing.T) {
+func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("confined cached previews require Linux or Windows")
 	}
@@ -71,7 +71,7 @@ func TestNativeCanvasPromotesOnlySettledSelectedCachedPoster(t *testing.T) {
 			})
 			desktop.preview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 				res, err := session.Lookup(ctx, request)
-				if request.Tier == 640 {
+				if request.ImageID == id && request.Tier == 640 {
 					read <- result{request, res.Outcome, ctx}
 					<-release // Hold a real decoded result, not a substituted preview.
 				}
@@ -135,14 +135,14 @@ func TestNativeCanvasPromotesOnlySettledSelectedCachedPoster(t *testing.T) {
 				awaitCanvasPromotionStaged(t, desktop, dispatcher)
 				tester.SetScale(1)
 				tester.Frame()
-				if desktop.canvasPosterPromotion.bitmap != nil {
+				if selectedCanvasPromotion(desktop).bitmap != nil {
 					t.Fatal("the new Draw kept a staged result from the old device scale")
 				}
 			}
 			awaitCanvasPromotionOutcome(t, desktop, dispatcher, tester, action == "ready")
 			assertCanvasPromotionPixels(t, tester, fixture, action == "ready")
 			if action == "ready" {
-				w, h := desktop.canvasPosterPromotion.bitmap.Size()
+				w, h := selectedCanvasPromotion(desktop).bitmap.Size()
 				if w != 320 || h != 160 || len(desktop.canvasPosterBitmaps) != 2 {
 					t.Fatalf("promotion dimensions = %d×%d; retained baseline count = %d", w, h, len(desktop.canvasPosterBitmaps))
 				}
@@ -234,7 +234,7 @@ func awaitCanvasPromotionStaged(t *testing.T, desktop *Desktop, dispatcher *queu
 	t.Helper()
 	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
 		drainQueuedUpdates(dispatcher)
-		if desktop.canvasPosterPromotion.pending != nil {
+		if selectedCanvasPromotion(desktop).pending != nil {
 			return
 		}
 	}
@@ -250,7 +250,7 @@ func awaitCanvasPromotionOutcome(t *testing.T, desktop *Desktop, dispatcher *que
 		batch := desktop.preview.canvasPosters
 		settled := !batch.activePromotion && (batch.promotion.id == 0 || batch.promotionDone)
 		desktop.preview.mu.Unlock()
-		if settled && (desktop.canvasPosterPromotion.bitmap != nil) == promoted {
+		if settled && (selectedCanvasPromotion(desktop).bitmap != nil) == promoted {
 			return
 		}
 	}
@@ -275,6 +275,49 @@ func assertCanvasPromotionPixels(t *testing.T, tester *ui.Tester, fixture native
 			}
 		} else if left.G < 205 || left.R > 90 || left.B > 90 {
 			t.Fatalf("Canvas lost its baseline preview at y=%g: %v %v", y, left, right)
+		}
+	}
+}
+
+func selectedCanvasPromotion(d *Desktop) canvasPosterPromotion {
+	if upgrade := d.canvasPosterPromotions[canvasPosterKey{id: d.selectedID}]; upgrade != nil {
+		return *upgrade
+	}
+	return canvasPosterPromotion{}
+}
+
+func TestNativeCanvasPromotesUnselectedVisibleCards(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("confined cached previews require Linux or Windows")
+	}
+	fixture := seedCanvasPromotionFixture(t, true)
+	desktop, dispatch, tester := openNativeArrangeJourney(t, fixture.path, 1100, 720)
+	awaitCanvasPosters(t, desktop, dispatch, tester, 2, 2)
+	tester.SetScale(2)
+	tester.Frame()
+	tester.Advance(canvasPromotionDelay - time.Millisecond)
+	assertNoCanvasPromotionDemand(t, desktop)
+	tester.Advance(time.Millisecond)
+	awaitRepositoryPhase(t, dispatch, func() bool {
+		for _, id := range fixture.ids {
+			entry := desktop.canvasPosterPromotions[canvasPosterKey{id: id}]
+			if entry == nil || entry.loadedTier != 640 {
+				return true
+			}
+		}
+		return false
+	}, tester.Frame, "unselected Canvas tiers")
+	if desktop.selectedID != 0 {
+		t.Fatal("preview promotion selected a card")
+	}
+	for _, name := range []string{"poster.png", "second.png"} {
+		card := canvasPointerCard(t, tester, fixture, name, false)
+		pixels := tester.Image()
+		scale := float32(pixels.Bounds().Dx()) / 1100
+		left := pixels.RGBAAt(int((card.X+card.W/4)*scale), int((card.Y+card.H/3)*scale))
+		right := pixels.RGBAAt(int((card.X+card.W*3/4)*scale), int((card.Y+card.H/3)*scale))
+		if left.R < 180 || left.G > 80 || left.B < 150 || right.R < 180 || right.G < 65 || right.B > 85 {
+			t.Fatalf("unselected card %s retained low-tier pixels: %v / %v", name, left, right)
 		}
 	}
 }

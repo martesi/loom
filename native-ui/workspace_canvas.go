@@ -77,16 +77,15 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					actions.CanvasDrop(c, files)
 				}
 			}
-			var paintedPromotion canvasPosterProjection
+			var paintedPromotions []canvasPosterProjection
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				if actions.SetCanvasPosters != nil {
 					keys := visibleCanvasPosterKeys(displayed, bounds.W, bounds.H)
-					paintedPromotion = canvasPosterProjection{}
+					paintedPromotions = nil
 					if !gesture.pan && gesture.move == nil && gesture.resize == nil && !marquee {
-						paintedPromotion = projectedCanvasPoster(displayed, keys, primary, viewport, bounds, p.Scale())
-						paintedPromotion.mode = frameMode
+						paintedPromotions = projectedCanvasPosters(displayed, keys, primary, viewport, bounds, p.Scale(), frameMode)
 					}
-					actions.SetCanvasPosters(p, source, keys, paintedPromotion)
+					actions.SetCanvasPosters(p, source, keys, paintedPromotions)
 				}
 				drawCanvasEdges(p, bounds, curves, selectedEdges, theme)
 				if actions.ObserveCanvasCurves != nil {
@@ -140,9 +139,15 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						if !item.Missing && actions.CanvasPoster != nil {
 							if bitmap := actions.CanvasPoster(posterKey(item)); bitmap != nil {
 								var promoted func(*ui.Painter) *ui.Bitmap
-								if item.ID == primary && actions.CanvasPromotedPoster != nil {
+								if actions.CanvasPromotedPoster != nil {
 									promoted = func(p *ui.Painter) *ui.Bitmap {
-										return actions.CanvasPromotedPoster(p, source, paintedPromotion)
+										key := posterKey(item)
+										for _, projection := range paintedPromotions {
+											if projection.key == key {
+												return actions.CanvasPromotedPoster(p, source, projection)
+											}
+										}
+										return nil
 									}
 								}
 								canvasPosterCard(c, box.bounds, bitmap, promoted)

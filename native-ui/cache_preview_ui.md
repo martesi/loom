@@ -24,8 +24,8 @@ at a time and limits bitmap updates to 60 per second. Assets scaling and
 Canvas poster scaling run off the UI thread. The existing 384px Assets
 display buffer is reused.
 
-Canvas keeps at most 12 visible posters. The selected card requests a higher
-tier when its projection has settled. Lightbox can also decode a small,
+Canvas keeps at most 12 visible posters. Visible cards request a higher tier
+after their projection settles. The selected card goes first. Lightbox can also decode a small,
 provenanced Picker Copy PNG at full size. Save original does not use the
 preview pixels; Copy preview copies the displayed pixels.
 
