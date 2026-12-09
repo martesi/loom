@@ -23,6 +23,8 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 	dbPath := seedPreRetirementSet(t, path, names)
 
 	desktop := NewDesktop(legacyFolderPicker(path))
+	recorder := &canvasCurveRecorder{}
+	desktop.canvasCurveObserver = recorder.record
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
@@ -59,7 +61,7 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 			nativeCanvasCardBounds(t, tester, findCanvasImage(t, desktop.workspace.Canvas, int64(i+1)))
 		}
 		var links []string
-		for _, edge := range desktop.canvasDrawnCurveSnapshot() {
+		for _, edge := range recorder.snapshot() {
 			links = append(links, edge.Source+"→"+edge.Target)
 		}
 		slices.Sort(links)

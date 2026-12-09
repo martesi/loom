@@ -136,15 +136,3 @@ func canvasControlOffset(distance float64) float64 {
 	}
 	return 6.25 * math.Sqrt(-distance)
 }
-
-func (d *Desktop) recordCanvasDrawnCurves(curves []canvasDrawnCurve) {
-	d.canvasDrawnMu.Lock()
-	d.canvasDrawnCurves = append(d.canvasDrawnCurves[:0], curves...)
-	d.canvasDrawnMu.Unlock()
-}
-
-func (d *Desktop) canvasDrawnCurveSnapshot() []canvasDrawnCurve {
-	d.canvasDrawnMu.RLock()
-	defer d.canvasDrawnMu.RUnlock()
-	return append([]canvasDrawnCurve(nil), d.canvasDrawnCurves...)
-}

@@ -13,13 +13,14 @@ import (
 func TestCanvasBatchUnlinkKeysAndPaletteReplayExactEdges(t *testing.T) {
 	fixture, camera, targets, survivor := seedCanvasBatchUnlinkFixture(t)
 	path := fixture.path
-	d, dispatcher, tester := openNativeArrangeJourney(t, path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, dispatcher, tester := openNativeArrangeJourney(t, path, 1440, 960, recorder)
 	original := canvasRelationshipFixtureSnapshot(t, path)
 	history := countNativeArrangeHistory(t, path)
 	selectTargets := func(t *testing.T) {
 		t.Helper()
-		clickCanvasEdgeWithModifiers(t, d, tester, targets[1], 0)
-		clickCanvasEdgeWithModifiers(t, d, tester, targets[0], ui.Shift)
+		clickCanvasEdgeWithModifiers(t, d, tester, recorder, targets[1], 0)
+		clickCanvasEdgeWithModifiers(t, d, tester, recorder, targets[0], ui.Shift)
 		if len(d.selectedCanvasEdges) != 2 || d.singleCanvasEdgeIDOnUI() != 0 {
 			t.Fatalf("expected two mounted selected edges, got %v", d.selectedCanvasEdges)
 		}
@@ -57,9 +58,10 @@ func TestCanvasBatchUnlinkKeysAndPaletteReplayExactEdges(t *testing.T) {
 func TestCanvasBatchUnlinkRejectsStaleRevisionWithoutPartialRemoval(t *testing.T) {
 	fixture, camera, targets, _ := seedCanvasBatchUnlinkFixture(t)
 	path := fixture.path
-	d, dispatcher, tester := openNativeArrangeJourney(t, path, 1440, 960)
-	clickCanvasEdgeWithModifiers(t, d, tester, targets[0], 0)
-	clickCanvasEdgeWithModifiers(t, d, tester, targets[1], ui.Shift)
+	recorder := &canvasCurveRecorder{}
+	d, dispatcher, tester := openNativeArrangeJourney(t, path, 1440, 960, recorder)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, targets[0], 0)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, targets[1], ui.Shift)
 	if err := (&service.ImageService{}).SetPosition(path, fixture.ids["c.png"], 600, 314); err != nil {
 		t.Fatal(err)
 	}

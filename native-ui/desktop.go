@@ -111,8 +111,7 @@ type Desktop struct {
 	pageFocus                    ui.Handle
 	canvasHost                   ui.Handle
 	canvasContextMenu            *canvasContextMenu
-	canvasDrawnMu                sync.RWMutex
-	canvasDrawnCurves            []canvasDrawnCurve
+	canvasCurveObserver          func([]canvasDrawnCurve)
 	arrangeCommandID             uint64
 	assetLifecycleCommandID      uint64
 	trashConfirmation            *assetTrashConfirmation
@@ -429,7 +428,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectedCanvasEdges:    d.selectedCanvasEdges,
 			NavigateCanvasEdge:     d.canvasEdgeNavigationActionOnUI(),
 			EditCanvasEdge:         d.canvasEdgeEditActionOnUI(),
-			RecordCanvasCurves:     d.recordCanvasDrawnCurves,
+			ObserveCanvasCurves:    d.canvasCurveObserver,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
 			OpenRecentRepositories: openRecentRepositories,

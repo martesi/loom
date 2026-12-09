@@ -72,7 +72,8 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	canvasPointerCard(t, tester, fixture, "a.png", true)
@@ -80,7 +81,7 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	selectEdge := func() canvasDrawnPoint {
 		t.Helper()
 		tester.Advance(time.Second)
-		curves := desktop.canvasDrawnCurveSnapshot()
+		curves := recorder.snapshot()
 		if len(curves) != 1 {
 			t.Fatalf("rendered Canvas edges = %+v, want one", curves)
 		}
@@ -174,9 +175,10 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 
 func TestCanvasSelectsRenderedRelationshipAfterBatchedWheelBeforeRepaint(t *testing.T) {
 	fixture, origin := seedCanvasEdgeSelectionFixture(t)
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	host := committedCanvasBounds(t, tester)
-	curves := desktop.canvasDrawnCurveSnapshot()
+	curves := recorder.snapshot()
 	if len(curves) != 1 {
 		t.Fatalf("rendered Canvas edges = %+v, want one", curves)
 	}
@@ -239,11 +241,12 @@ func TestCanvasSelectsRenderedRelationshipAfterBatchedWheelBeforeRepaint(t *test
 // A modal opens before MyGo releases Canvas's existing pointer capture.
 func TestCanvasEdgeReleaseCannotChangeSelectionBehindInspector(t *testing.T) {
 	fixture, _ := seedCanvasEdgeSelectionFixture(t)
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	canvasPointerCard(t, tester, fixture, "a.png", true)
-	curves := desktop.canvasDrawnCurveSnapshot()
+	curves := recorder.snapshot()
 	if len(curves) != 1 {
 		t.Fatalf("rendered Canvas edges = %+v, want one", curves)
 	}
@@ -262,7 +265,8 @@ func TestCanvasEdgeReleaseCannotChangeSelectionBehindInspector(t *testing.T) {
 
 func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindInspector(t *testing.T) {
 	fixture, viewport := seedCanvasEdgeSelectionFixture(t)
-	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	canvasPointerCard(t, tester, fixture, "a.png", true)
@@ -271,7 +275,7 @@ func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindInspector(t *testing
 	before := readCanvasResizeGeometry(t, api, fixture.path, ids)
 
 	grip := ui.Point{X: card.X + card.W + 0.25, Y: card.Y + card.H/2}
-	if nearestCanvasEdge(d.canvasDrawnCurveSnapshot(), grip, viewport.Zoom) == 0 {
+	if nearestCanvasEdge(recorder.snapshot(), grip, viewport.Zoom) == 0 {
 		t.Fatal("fixture grip does not overlap the painted edge's hit stroke")
 	}
 	tester.Press(grip.X, grip.Y)

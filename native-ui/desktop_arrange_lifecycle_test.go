@@ -136,7 +136,8 @@ func TestNativeArrangeCommitSurvivesFailedNavigation(t *testing.T) {
 	if err := os.WriteFile(invalidTarget, []byte("fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	curves := &canvasCurveRecorder{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800, curves)
 	started, release := holdNativeArrangeCommit(t, desktop)
 	arrangeID := clickNativeArrangeUntilRunning(t, desktop, tester)
 	awaitSignal(t, started, "held Arrange write before failed navigation")
@@ -167,7 +168,7 @@ func TestNativeArrangeCommitSurvivesFailedNavigation(t *testing.T) {
 		t.Fatalf("Arrange did not commit while navigation was pending: outcome=%#v found=%v", outcome, found)
 	}
 	assertNativeArrangePositions(t, fixture, fixture.input, outcome.Arrange.LayoutWidth, outcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
-	assertNativeRenderedCurves(t, desktop, tester, fixture)
+	assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 }
 
 func TestNativeArrangeQueuedFailureIsReportedByShutdown(t *testing.T) {

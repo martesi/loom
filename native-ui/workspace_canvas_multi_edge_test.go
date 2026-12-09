@@ -11,7 +11,8 @@ import (
 
 func TestCanvasShiftClickSelectsMultipleRelationshipsInInspectorOrder(t *testing.T) {
 	fixture, camera := seedCanvasMultiEdgeFixture(t)
-	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	recorder := &canvasCurveRecorder{}
+	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	original := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	first, second := original.Relationships[0].ID, original.Relationships[1].ID
 	initialHistory := countNativeArrangeHistory(t, fixture.path)
@@ -25,9 +26,9 @@ func TestCanvasShiftClickSelectsMultipleRelationshipsInInspectorOrder(t *testing
 	// A Shift edge click starts an edge selection, not a mixed node set.
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	clickCanvasEdgeWithModifiers(t, d, tester, second, ui.Shift)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	assertSelection(second)
-	clickCanvasEdgeWithModifiers(t, d, tester, first, ui.Shift)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, first, ui.Shift)
 	assertSelection(second, first)
 	if _, ok := tester.AccessByRole(ui.RoleHeading, "2 relationships"); !ok {
 		t.Fatal("mounted details do not show the selected edge count")
@@ -42,24 +43,24 @@ func TestCanvasShiftClickSelectsMultipleRelationshipsInInspectorOrder(t *testing
 			t.Fatalf("%s is unsafe with more than one selected edge", label)
 		}
 	}
-	clickCanvasEdgeWithModifiers(t, d, tester, second, ui.Shift)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	assertSelection(first)
 	if button, ok := tester.AccessByRole(ui.RoleButton, "Reverse relationship"); !ok || button.Disabled {
 		t.Fatal("toggling an edge off did not restore the singleton controls")
 	}
-	clickCanvasEdgeWithModifiers(t, d, tester, second, ui.Shift)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	assertSelection(first, second)
-	clickCanvasEdgeWithModifiers(t, d, tester, second, 0)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, 0)
 	assertSelection(second)
-	clickCanvasEdgeWithModifiers(t, d, tester, second, ui.Shift)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	assertSelection()
 
-	clickCanvasEdgeWithModifiers(t, d, tester, first, 0)
-	clickCanvasEdgeWithModifiers(t, d, tester, second, ui.Shift)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, first, 0)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	tester.Key(0, ui.KeyEscape)
 	assertSelection()
-	clickCanvasEdgeWithModifiers(t, d, tester, first, 0)
-	clickCanvasEdgeWithModifiers(t, d, tester, second, ui.Shift)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, first, 0)
+	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	host := committedCanvasBounds(t, tester)
 	tester.ClickAt(host.X+5, host.Y+host.H-10)
 	assertSelection()
@@ -69,10 +70,10 @@ func TestCanvasShiftClickSelectsMultipleRelationshipsInInspectorOrder(t *testing
 	}
 }
 
-func clickCanvasEdgeWithModifiers(t *testing.T, d *Desktop, tester *ui.Tester, id int64, mods ui.Modifiers) {
+func clickCanvasEdgeWithModifiers(t *testing.T, d *Desktop, tester *ui.Tester, recorder *canvasCurveRecorder, id int64, mods ui.Modifiers) {
 	t.Helper()
 	tester.Frame()
-	curves := d.canvasDrawnCurveSnapshot()
+	curves := recorder.snapshot()
 	for _, curve := range curves {
 		if curve.EdgeID != strconv.FormatInt(id, 10) {
 			continue

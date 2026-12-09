@@ -19,7 +19,8 @@ func TestNativeViewProjectsUnplacedLinkedImageForCanvasActions(t *testing.T) {
 		},
 		Edges: []chronolayout.Edge{{ID: "source-derived", Source: "source", Target: "derived", PairingOrder: 1}},
 	}, nativeArrangeFixtureOptions{unplacedIDs: map[string]bool{"derived": true}})
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	recorder := &canvasCurveRecorder{}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800, recorder)
 	if desktop.workspace.Mode != string(workspaceToolbarView) {
 		t.Fatalf("startup canvas mode = %q, want View", desktop.workspace.Mode)
 	}
@@ -56,7 +57,7 @@ func TestNativeViewProjectsUnplacedLinkedImageForCanvasActions(t *testing.T) {
 			t.Errorf("View card %q bounds = %#v, want projected bounds %#v", box.item.FileName, card, wantBounds)
 		}
 	}
-	curves := desktop.canvasDrawnCurveSnapshot()
+	curves := recorder.snapshot()
 	if len(curves) != 1 || curves[0].Source != fmt.Sprint(fixture.ids["source.png"]) ||
 		curves[0].Target != fmt.Sprint(fixture.ids["derived.png"]) {
 		t.Fatalf("startup View did not draw the linked unplaced endpoint: %#v", curves)
