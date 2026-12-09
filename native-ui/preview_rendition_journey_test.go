@@ -6,6 +6,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -48,7 +49,24 @@ func TestNativeColdRenditionShowsJPEGInAssetsAndLightbox(t *testing.T) {
 	tester.Frame()
 
 	row := rowForName(d.workspace.Assets, name)
+	encoderPath := os.Getenv("PATH")
+	t.Setenv("PATH", t.TempDir())
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		t.Fatal("FFmpeg is still available in the failed-encoder phase")
+	}
 	clickAssetListItem(t, tester, d, row.ID, name)
+	waitDesktopPreview(t, d, dispatch, tester, previewViewFailed)
+	if !tester.HasText("The preview could not be opened.") {
+		t.Fatal("missing encoder did not settle the loading state")
+	}
+
+	t.Setenv("PATH", encoderPath)
+	for _, label := range []string{"Canvas", "Assets"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+	}
 	waitDesktopPreview(t, d, dispatch, tester, previewViewReady)
 	assertColdPNGVisible(t, d, tester, row.ID, name, path, report)
 
