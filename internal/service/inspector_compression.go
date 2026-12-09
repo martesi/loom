@@ -15,9 +15,12 @@ import (
 	"loom/internal/store"
 )
 
-// InspectorImageCompressionSupported limits native compression to still formats
-// with a known decoder and hosts that can safely stage the original.
-func InspectorImageCompressionSupported(path string) bool {
+// InspectorCompressionSupported lists the source media that can be safely
+// staged and compressed on this host.
+func InspectorCompressionSupported(path string) bool {
+	if store.IsVideoFile(path) {
+		return LightboxExportSupported()
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg", ".webp":
 		return LightboxExportSupported()
@@ -26,18 +29,33 @@ func InspectorImageCompressionSupported(path string) bool {
 	}
 }
 
-// CompressInspectorImageCopy stages a verified original and imports one new
-// asset. The normal import transaction owns its file, identity, and Undo.
-func CompressInspectorImageCopy(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest) ([]int64, error) {
-	return compressInspectorImageCopy(ctx, repoPath, asset, request, (media.FFmpegProcessor{}).TranscodeStillImage)
+// CompressInspectorMedia stages a verified original, then imports a new asset
+// or replaces the current representation. Both operations can be undone.
+func CompressInspectorMedia(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, replace bool) ([]int64, error) {
+	processor := media.FFmpegProcessor{}
+	encode := processor.TranscodeStillImage
+	if store.IsVideoFile(asset.FilePath) {
+		encode = processor.TranscodeVideo
+	}
+	return compressInspectorMedia(ctx, repoPath, asset, request, replace, encode)
 }
 
-func compressInspectorImageCopy(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, encode func(context.Context, string, string, media.TranscodeOptions) error) ([]int64, error) {
-	if !InspectorImageCompressionSupported(asset.FilePath) {
-		return nil, errors.New("compression requires a supported still image")
+func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, replace bool, encode func(context.Context, string, string, media.TranscodeOptions) error) ([]int64, error) {
+	if !InspectorCompressionSupported(asset.FilePath) {
+		return nil, errors.New("compression requires supported source media")
+	}
+	if replace && !InspectorReplacementSupported() {
+		return nil, ErrInspectorReplacementUnsupported
 	}
 	switch request.TargetExt {
+	case ".mp4":
+		if !store.IsVideoFile(asset.FilePath) {
+			return nil, errors.New("video compression requires a video source")
+		}
 	case ".webp", ".jpg", ".avif", ".png":
+		if store.IsVideoFile(asset.FilePath) {
+			return nil, errors.New("video compression requires an MP4 output")
+		}
 	default:
 		return nil, errors.New("unsupported compression format")
 	}
@@ -48,8 +66,22 @@ func compressInspectorImageCopy(ctx context.Context, repoPath string, asset Libr
 	}
 	defer os.RemoveAll(dir)
 	source := filepath.Join(dir, "original"+filepath.Ext(asset.FilePath))
-	if err := SaveLightboxOriginal(ctx, repoPath, asset, source); err != nil {
+	var identityOut *string
+	var originalIdentity string
+	if replace {
+		identityOut = &originalIdentity
+	}
+	if err := saveLightboxOriginal(ctx, repoPath, asset, source, identityOut); err != nil {
 		return nil, err
+	}
+	if replace {
+		check := media.CheckStillReplacement
+		if store.IsVideoFile(asset.FilePath) {
+			check = media.CheckVideoReplacement
+		}
+		if err := check(ctx, source); err != nil {
+			return nil, err
+		}
 	}
 	dest := filepath.Join(dir, "compressed"+request.TargetExt)
 	if err := encode(ctx, source, dest, media.TranscodeOptions{
@@ -66,26 +98,35 @@ func compressInspectorImageCopy(ctx context.Context, repoPath string, asset Libr
 		return nil, err
 	}
 	if len(data) == 0 || len(data) > maxClipboardItemBytes {
-		return nil, errors.New("compressed image is empty or exceeds the import size limit")
+		return nil, errors.New("compressed media is empty or exceeds the size limit")
 	}
+	if replace {
+		repo, unlock, err := openOperationRepoContext(ctx, repoPath)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+		defer repo.Close()
+		if err := replaceInspectorRepresentation(ctx, repo, asset, originalIdentity, request.TargetExt, data); err != nil {
+			return nil, err
+		}
+		return []int64{asset.ID}, nil
+	}
+	name := strings.TrimSuffix(filepath.Base(asset.FilePath), filepath.Ext(asset.FilePath)) + request.TargetExt
+	item := ClipboardMedia{Name: name, Data: base64.StdEncoding.EncodeToString(data)}
 	if err := verifyCompressedCopySource(ctx, repoPath, asset); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	name := strings.TrimSuffix(filepath.Base(asset.FilePath), filepath.Ext(asset.FilePath)) + request.TargetExt
-	return (&ImageService{}).ImportMedia(repoPath, []ClipboardMedia{{
-		Name: name, Data: base64.StdEncoding.EncodeToString(data),
-	}}, false, 0, 0)
+	return (&ImageService{}).ImportMedia(repoPath, []ClipboardMedia{item}, false, 0, 0)
 }
 
-// verifyCompressedCopySource reopens the registered source under the same
-// confinement as export and verifies its bytes after the encoder has run.
 func verifyCompressedCopySource(ctx context.Context, repoPath string, asset LibraryRow) (err error) {
-	unlock, ready := store.TryLockRepoOperations(repoPath)
-	if !ready {
-		return errors.New("repository operation in progress")
+	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
+	if err != nil {
+		return err
 	}
 	defer unlock()
 	repo, err := store.OpenReadOnly(ctx, repoPath)
@@ -93,6 +134,11 @@ func verifyCompressedCopySource(ctx context.Context, repoPath string, asset Libr
 		return err
 	}
 	defer func() { err = errors.Join(err, repo.Close()) }()
+	return verifyCompressedSource(ctx, repo, asset)
+}
+
+// Recheck the original after encoding, under the caller's repository lock.
+func verifyCompressedSource(ctx context.Context, repo *store.Repo, asset LibraryRow) (err error) {
 	current, err := repo.GetImageByID(asset.ID)
 	if err != nil {
 		return err

@@ -10,6 +10,12 @@ import (
 	"loom/internal/store"
 )
 
+type pinnedHistoryMove interface {
+	Close()
+	rename(reverse bool) error
+	compensate(error) error
+}
+
 // Selection, replay and cursor update share one SQLite writer transaction.
 func replayAtomicHistory(repo *store.Repo, redo bool) (bool, *store.Operation, []GeometryUpdate, error) {
 	if err := repo.PrepareOperationLog(); err != nil {
@@ -47,7 +53,7 @@ func replayAtomicHistory(repo *store.Repo, redo bool) (bool, *store.Operation, [
 	}
 	var ids []int64
 	var fileMoves []store.FileMove
-	var move *InspectorMove
+	var move pinnedHistoryMove
 	switch s.Kind {
 	case stepGeometry, stepPositions, stepSizes:
 		ids, err = applyHistoryGeometryTx(tx, s)
@@ -59,16 +65,22 @@ func replayAtomicHistory(repo *store.Repo, redo bool) (bool, *store.Operation, [
 	case stepSetTrashedBatch:
 		fileMoves, err = applyTrashedBatchTx(repo.Path, tx, s.Payload)
 	case stepInspectorMove:
-		move, err = prepareInspectorMoveReplay(repo.Path, tx, s.Payload)
-		if move != nil {
-			defer move.Close()
+		var prepared *InspectorMove
+		prepared, err = prepareInspectorMoveReplay(repo.Path, tx, s.Payload)
+		if prepared != nil {
+			move = prepared
 		}
+	case stepInspectorRepresentation:
+		move, err = prepareInspectorRepresentationReplay(repo.Path, tx, s.Payload)
 	default:
 		var handled bool
 		handled, err = applyLegacyHistoryTx(tx, s)
 		if !handled {
 			return false, op, nil, nil
 		}
+	}
+	if move != nil {
+		defer move.Close()
 	}
 	if err != nil {
 		return true, op, nil, compensateHistoryFileMoves(fileMoves, err)

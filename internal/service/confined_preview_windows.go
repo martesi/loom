@@ -98,6 +98,10 @@ func openWindowsPreviewPinned(p *confinedPreview, path string, access, share, li
 }
 
 func openWindowsPreviewComponent(parent *os.File, name string, directory bool, access, share, links uint32) (*os.File, error) {
+	return openWindowsPinnedComponent(parent, name, directory, access, share, links, windows.FILE_OPEN)
+}
+
+func openWindowsPinnedComponent(parent *os.File, name string, directory bool, access, share, links, disposition uint32) (*os.File, error) {
 	objectName, err := windows.NewNTUnicodeString(name)
 	if err != nil {
 		return nil, err
@@ -122,7 +126,7 @@ func openWindowsPreviewComponent(parent *os.File, name string, directory bool, a
 		}
 		attrs.Length = uint32(unsafe.Sizeof(attrs))
 		openErr = windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, &attrs, &windows.IO_STATUS_BLOCK{}, nil,
-			0, share, windows.FILE_OPEN, options, 0, 0)
+			0, share, disposition, options, 0, 0)
 	}); err != nil {
 		return nil, err
 	}

@@ -23,30 +23,18 @@ func openInspectorMove(repoPath string, entry inspectorMoveStep) (m *InspectorMo
 	if entry.Identity == "" || entry.OldPath == entry.NewPath {
 		return nil, store.ErrMoveSourceChanged
 	}
-	rootName, err := windows.UTF16PtrFromString(repoPath)
+	root, err := openWindowsMoveRoot(repoPath)
 	if err != nil {
 		return nil, err
 	}
-	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
-	handle, err := windows.CreateFile(rootName, windows.FILE_READ_ATTRIBUTES|windows.FILE_TRAVERSE, share,
-		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if err != nil {
-		return nil, err
-	}
-	root := os.NewFile(uintptr(handle), repoPath)
 	move := &InspectorMove{repoPath: repoPath, entry: entry, held: []*os.File{root}}
 	defer func() {
 		if err != nil {
 			move.Close()
 		}
 	}()
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
 	var attrs windows.ByHandleFileInformation
-	if err = windows.GetFileInformationByHandle(handle, &attrs); err != nil {
-		return nil, err
-	}
-	if attrs.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
-		return nil, store.ErrMoveSourceChanged
-	}
 	pin := func(rel string) (*os.File, error) {
 		dir := root
 		parent := filepath.Dir(rel)
@@ -92,6 +80,29 @@ func openInspectorMove(repoPath string, entry inspectorMoveStep) (m *InspectorMo
 	return move, nil
 }
 
+func openWindowsMoveRoot(repoPath string) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES|windows.FILE_TRAVERSE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	var attrs windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &attrs); err != nil ||
+		attrs.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return nil, errors.Join(store.ErrMoveSourceChanged, err, windows.CloseHandle(h))
+	}
+	root := os.NewFile(uintptr(h), repoPath)
+	if !moveDirectoryMatches(root, repoPath) {
+		return nil, errors.Join(store.ErrMoveSourceChanged, root.Close())
+	}
+	return root, nil
+}
+
 // Normalized handle names reject DOS aliases that could bypass catalog path
 // comparison despite resolving to a real, non-reparse directory.
 func moveDirectoryMatches(dir *os.File, want string) bool {
@@ -122,6 +133,10 @@ func (m *InspectorMove) rename(reverse bool) error {
 	if reverse {
 		from, to, name = to, from, filepath.Base(m.entry.OldPath)
 	}
+	return renameWindowsPinnedFile(m.file, from, to, name)
+}
+
+func renameWindowsPinnedFile(file, from, to *os.File, name string) error {
 	a, err := from.Stat()
 	if err != nil {
 		return err
@@ -149,7 +164,7 @@ func (m *InspectorMove) rename(reverse bool) error {
 	}
 	info.Length = uint32((len(utf16Name) - 1) * 2)
 	copy(unsafe.Slice(&info.Name, len(utf16Name)), utf16Name)
-	err = windows.NtSetInformationFile(windows.Handle(m.file.Fd()), &windows.IO_STATUS_BLOCK{},
+	err = windows.NtSetInformationFile(windows.Handle(file.Fd()), &windows.IO_STATUS_BLOCK{},
 		&data[0], uint32(len(data)), windows.FileRenameInformation)
 	if status, ok := err.(windows.NTStatus); ok {
 		code := status.Errno()
