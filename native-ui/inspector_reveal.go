@@ -30,16 +30,17 @@ func (d *Desktop) showInFileManagerOnUI(owner *inspectorState) {
 	if done == nil {
 		return
 	}
+	revision := d.paletteContextRevision
 	current := func() bool {
 		_, live := d.assetFolderRevealTargetOnUI()
-		return live == path && !d.palette.Open && d.inspector == owner && d.inspectorScopeCurrentOnUI(scope)
+		return d.paletteContextRevision == revision && live == path && !d.palette.Open &&
+			d.inspector == owner && d.inspectorScopeCurrentOnUI(scope)
 	}
-	showError := func(err error) {
+	showError := func(err error, message string) {
 		if !current() {
 			return
 		}
 		log.Printf("native inspector operation=reveal_file cause_type=%T: %v", err, err)
-		message := "Could not show the file in the system file manager. Check that it is still available."
 		if owner != nil {
 			owner.message = message
 		} else {
@@ -54,13 +55,17 @@ func (d *Desktop) showInFileManagerOnUI(owner *inspectorState) {
 				return
 			}
 			if err != nil {
-				showError(err)
+				showError(err, "Could not show the file. Check that it is still available.")
 				return
 			}
 			d.deferUIEffect(func() {
-				if err := open(path); err != nil {
-					d.dispatch(scope.generation, func() { showError(err) })
-				}
+				go func() {
+					if err := open(path); err != nil {
+						d.dispatch(scope.generation, func() {
+							showError(err, "Could not start the system file manager.")
+						})
+					}
+				}()
 			})
 		})
 	}()

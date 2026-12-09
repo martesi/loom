@@ -215,7 +215,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 // state on MyGo's UI thread. Preview work requires a dispatcher.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
 	d.mediaPicker = windowMediaPicker(window)
-	d.revealInFileManager = (&service.SystemService{}).RevealInFileExplorer
+	d.revealInFileManager = service.RevealInFileManager
 	d.lightboxSavePicker = windowLightboxSavePicker(window)
 	d.lightboxClipboard.writePNG = writeLightboxPNG
 	d.fileClipboard = mygoFileClipboard{}

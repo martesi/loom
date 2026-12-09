@@ -4,7 +4,7 @@ func assetPaletteCatalog() []CommandAction {
 	return []CommandAction{
 		{ID: "find-in-assets", Label: "Find in Assets", Description: "Select and reveal the active asset in Assets", Category: "Assets navigation", Aliases: []string{"locate file"}, Context: "Canvas selection"},
 		{ID: "show-in-folders", Label: "Show in Folders", Description: "Reveal the selected Asset in its physical directory", Category: "Asset metadata and file", Aliases: []string{"show file location", "browse path"}, Context: "Asset selection"},
-		{ID: "show-in-file-manager", Label: "Show in File Manager", Description: "Open the selected file in the system file manager", Category: "Asset metadata and file", Aliases: []string{"reveal in explorer", "reveal in finder"}, Context: "Asset selection"},
+		{ID: "show-in-file-manager", Label: "Show in File Manager", Description: "Show the selected file or its folder in the system file manager", Category: "Asset metadata and file", Aliases: []string{"reveal in explorer", "reveal in finder"}, Context: "Asset selection"},
 		{ID: "move-rename-file", Label: "Rename file", Description: "Rename the selected file in its current folder", Category: "Asset metadata and file", Aliases: []string{"rename asset"}, Context: "Single Asset"},
 		{ID: "move-file", Label: "Move file", Description: "Move the selected file to an existing folder in this repository", Category: "Asset metadata and file", Context: "Single Asset"},
 		{ID: "add-tag", Label: "Add tag", Description: "Focus the Inspector tag field for the active selection", Category: "Asset metadata and file", Aliases: []string{"tag assets", "metadata"}, Context: "Asset selection"},

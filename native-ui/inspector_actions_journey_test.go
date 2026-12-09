@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -63,5 +64,50 @@ func TestNativeInspectorPaletteCompressionAndFileManager(t *testing.T) {
 		case <-timer.C:
 			t.Fatal("stale file did not produce an error")
 		}
+	}
+}
+
+func TestNativeInspectorFileManagerReportsLaunchFailure(t *testing.T) {
+	desktop, dispatcher, tester, fixture := openInspectorCompressionFixture(t)
+	started, release := make(chan struct{}), make(chan struct{}, 1)
+	desktop.revealInFileManager = func(string) error {
+		close(started)
+		select {
+		case <-release:
+			return errors.New("fixture launcher exit status 3")
+		case <-time.After(8 * time.Second):
+			return errors.New("fixture waited on the UI owner")
+		}
+	}
+	clickAssetListItem(t, tester, desktop, fixture.ids["a.png"], "a.png")
+	openPaletteCommand(t, tester, "show in file manager")
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+waitForStart:
+	for {
+		select {
+		case update := <-dispatcher.updates:
+			update() // Must return even while the launcher remains blocked.
+		case <-started:
+			break waitForStart
+		case <-timer.C:
+			t.Fatal("the launcher did not start")
+		}
+	}
+	tester.Frame()
+	if desktop.errorText != "" {
+		t.Fatalf("error appeared before the launcher returned: %q", desktop.errorText)
+	}
+	release <- struct{}{}
+	for desktop.errorText == "" {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+		case <-timer.C:
+			t.Fatal("launcher failure did not reach the UI")
+		}
+	}
+	if desktop.errorText != "Could not start the system file manager." {
+		t.Fatalf("native launcher failure was not reported: %q", desktop.errorText)
 	}
 }

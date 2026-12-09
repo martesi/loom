@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"loom/internal/store"
 )
@@ -21,6 +23,21 @@ type SystemService struct{}
 // the platform tool supports selection) or, failing that, its containing
 // folder open.
 func (s *SystemService) RevealInFileExplorer(path string) error {
+	return startFileManager(path, 0)
+}
+
+// RevealInFileManager waits briefly for xdg-open to report launch failures.
+// Some Linux handlers remain attached for the life of the file-manager window;
+// do not block indefinitely or kill that window when the wait ends.
+func RevealInFileManager(path string) error {
+	var wait time.Duration
+	if runtime.GOOS == "linux" {
+		wait = 5 * time.Second
+	}
+	return startFileManager(path, wait)
+}
+
+func startFileManager(path string, wait time.Duration) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
@@ -36,7 +53,21 @@ func (s *SystemService) RevealInFileExplorer(path string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("reveal in file explorer: %w", err)
 	}
-	go func() { _ = cmd.Wait() }()
+	result := make(chan error, 1)
+	go func() { result <- cmd.Wait() }()
+	if wait == 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case err := <-result:
+		if err != nil {
+			return fmt.Errorf("file manager launcher: %w", err)
+		}
+	case <-timer.C:
+		// Wait still reaps the handler whenever it exits.
+	}
 	return nil
 }
 
@@ -57,7 +88,32 @@ func CheckAssetFileLocation(ctx context.Context, repoPath string, id int64, path
 	if err != nil {
 		return err
 	}
-	if current.FilePath != path || current.Trashed || current.ImportUndone || store.MoveFileIdentity(repo.Path, path) == "" {
+	relative, err := filepath.Rel(repo.Path, path)
+	if current.FilePath != path || current.Trashed || current.ImportUndone || err != nil ||
+		!filepath.IsLocal(relative) || exportPrivatePath(relative) || !store.IsMediaFile(relative) {
+		return ErrStaleImagePath
+	}
+	root, err := os.OpenRoot(repo.Path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	parent, err := openExportDirectory(root, filepath.Dir(relative))
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	name := filepath.Base(relative)
+	entry, err := parent.Lstat(name)
+	if err != nil || !entry.Mode().IsRegular() {
+		return ErrStaleImagePath
+	}
+	file, opened, err := openRegularNativeSource(parent, name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if !os.SameFile(entry, opened) {
 		return ErrStaleImagePath
 	}
 	return ctx.Err()
