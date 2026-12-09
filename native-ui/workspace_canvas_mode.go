@@ -11,6 +11,59 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
+// World geometry is reused across camera frames. Canvas snapshots are
+// immutable once installed in a workspace; edits replace the snapshot.
+type canvasWorldProjection struct {
+	source *service.CanvasData
+	modes  [2]canvasWorldMode
+}
+
+type canvasWorldMode struct {
+	width, spacing float64
+	boxes          []canvasWorldBox
+	valid          bool
+}
+
+type canvasWorldBox struct {
+	item   service.ImageInfo
+	layout chronolayout.Box
+}
+
+func (w *WorkspaceData) canvasWorldBoxes(mode string, width, spacing float64) []canvasWorldBox {
+	if w.Canvas == nil {
+		w.canvasProjection = canvasWorldProjection{}
+		return nil
+	}
+	cache := &w.canvasProjection
+	if cache.source != w.Canvas {
+		*cache = canvasWorldProjection{source: w.Canvas}
+	}
+	mode = normalizeCanvasMode(mode)
+	entry := &cache.modes[0]
+	if mode == string(workspaceToolbarEdit) {
+		entry = &cache.modes[1]
+	}
+	if !entry.valid || entry.width != width || entry.spacing != spacing {
+		*entry = canvasWorldMode{
+			width: width, spacing: spacing, valid: true,
+			boxes: projectCanvasWorld(w.Canvas.Images, w.Canvas.Relationships, mode, width, spacing),
+		}
+	}
+	return entry.boxes
+}
+
+func (w *WorkspaceData) hasCanvasWorldBox(mode string, width, spacing float64) bool {
+	if !validViewport(w.Viewport) {
+		return false
+	}
+	for _, box := range w.canvasWorldBoxes(mode, width, spacing) {
+		if _, ok := box.displayedBounds(w.Viewport); ok {
+			return true
+		}
+	}
+	return false
+}
+
 func displayedCanvasBoxesForMode(
 	images []service.ImageInfo,
 	relationships []service.RelationshipInfo,
@@ -21,8 +74,12 @@ func displayedCanvasBoxesForMode(
 	if !validViewport(viewport) {
 		return nil
 	}
+	return displayCanvasWorld(projectCanvasWorld(images, relationships, normalizeCanvasMode(mode), layoutWidth, groupSpacing), viewport)
+}
+
+func projectCanvasWorld(images []service.ImageInfo, relationships []service.RelationshipInfo, mode string, layoutWidth, groupSpacing float64) []canvasWorldBox {
 	snapshot := canvasLayoutSnapshot(images, relationships)
-	boxes, err := displayedModeBoxes(snapshot, normalizeCanvasMode(mode), layoutWidth, groupSpacing)
+	boxes, err := displayedModeBoxes(snapshot, mode, layoutWidth, groupSpacing)
 	if err != nil {
 		return nil
 	}
@@ -30,29 +87,42 @@ func displayedCanvasBoxesForMode(
 	for _, image := range images {
 		imagesByID[image.ID] = image
 	}
-	displayed := make([]displayedCanvasBox, 0, len(boxes))
+	world := make([]canvasWorldBox, 0, len(boxes))
 	for _, box := range boxes {
 		id, err := strconv.ParseInt(box.ID, 10, 64)
 		if err != nil {
 			continue
 		}
-		image, found := imagesByID[id]
-		if !found {
-			continue
+		if image, found := imagesByID[id]; found {
+			world = append(world, canvasWorldBox{item: image, layout: box})
 		}
-		x, y := box.X*viewport.Zoom+viewport.X, box.Y*viewport.Zoom+viewport.Y
-		w, h := box.Width*viewport.Zoom, box.Height*viewport.Zoom
-		if !finiteCanvasValue(x) || !finiteCanvasValue(y) || !finiteCanvasValue(w) || !finiteCanvasValue(h) {
-			continue
+	}
+	return world
+}
+
+func displayCanvasWorld(world []canvasWorldBox, viewport service.Viewport) []displayedCanvasBox {
+	if !validViewport(viewport) || world == nil {
+		return nil
+	}
+	displayed := make([]displayedCanvasBox, 0, len(world))
+	for _, box := range world {
+		if bounds, ok := box.displayedBounds(viewport); ok {
+			displayed = append(displayed, displayedCanvasBox{item: box.item, layoutBox: box.layout, bounds: bounds})
 		}
-		bounds := canvasFloatRect(x, y, w, h)
-		if !finiteCanvasBound(bounds.X) || !finiteCanvasBound(bounds.Y) ||
-			!finiteCanvasBound(bounds.W) || !finiteCanvasBound(bounds.H) {
-			continue
-		}
-		displayed = append(displayed, displayedCanvasBox{item: image, layoutBox: box, bounds: bounds})
 	}
 	return displayed
+}
+
+func (box canvasWorldBox) displayedBounds(viewport service.Viewport) (ui.Rect, bool) {
+	x, y := box.layout.X*viewport.Zoom+viewport.X, box.layout.Y*viewport.Zoom+viewport.Y
+	w, h := box.layout.Width*viewport.Zoom, box.layout.Height*viewport.Zoom
+	if !finiteCanvasValue(x) || !finiteCanvasValue(y) || !finiteCanvasValue(w) || !finiteCanvasValue(h) {
+		return ui.Rect{}, false
+	}
+	bounds := canvasFloatRect(x, y, w, h)
+	ok := finiteCanvasBound(bounds.X) && finiteCanvasBound(bounds.Y) &&
+		finiteCanvasBound(bounds.W) && finiteCanvasBound(bounds.H)
+	return bounds, ok
 }
 
 func canvasLayoutSnapshot(images []service.ImageInfo, relationships []service.RelationshipInfo) *service.LayoutSnapshot {

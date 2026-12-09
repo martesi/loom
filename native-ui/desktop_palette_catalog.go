@@ -10,9 +10,10 @@ type paletteActionCatalog func() []CommandAction
 
 func nativePaletteCatalog(d *Desktop, c *ui.Context) []CommandAction {
 	catalog := paletteCatalogSpecs()
+	state := d.paletteEligibilityOnUI(c)
 	for index := range catalog {
 		action := &catalog[index]
-		action.Enabled, action.DisabledReason = d.paletteEligibilityOnUI(c, action.ID)
+		action.Enabled, action.DisabledReason = d.paletteActionEligibility(c, action.ID, state)
 		if action.Enabled && !d.paletteActionAllowedOnUI(action.ID) {
 			action.Enabled = false
 			action.DisabledReason = paletteModeDisabledReason(action.ID)

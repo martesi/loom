@@ -27,6 +27,7 @@ type WorkspaceData struct {
 	ConfiguredGroupSpacing   float64 // Persisted setting for future Arrange or View operations.
 	GroupSpacing             float64 // Committed spacing used by the active projection.
 	relations                relationshipIndex
+	canvasProjection         canvasWorldProjection
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
