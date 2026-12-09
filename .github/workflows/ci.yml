@@ -57,7 +57,7 @@ jobs:
       - name: Test Windows Trash file moves and rollback
         run: go test ./internal/store -run '^Test(MoveFilesWithoutReplacePreservesIdentityAcrossRenameAndRollback|RollbackLeavesExternalReplacementUntouched)$' -count=1 -v
       - name: Test Windows Inspector Move and Rename guards and history
-        run: go test ./internal/service -run '^Test(InspectorMove|WindowsInspectorMove|WindowsInspectorRename|WindowsInspectorReplacement)' -count=1 -v
+        run: go test ./internal/service -run '^Test(InspectorMove|WindowsInspectorMove|WindowsInspectorRename|WindowsInspectorReplacement|InspectorCompressionRejectsOriginalChangedDuringEncode)' -count=1 -v
       - name: Test Windows confirmed Trash purge safety
         run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
       - name: Test Windows confined previews and export paths
@@ -83,7 +83,7 @@ jobs:
             throw 'The pinned FFmpeg executable is missing'
           }
           $env:PATH = "$bin;$env:PATH"
-          go test . -run '^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)$' -count=1 -v
+          go test . -run '^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)$' -count=1 -v
       - name: Require Windows alias ACL denial test to pass
         shell: pwsh
         working-directory: native-ui

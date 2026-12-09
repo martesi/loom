@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/webp"
@@ -40,7 +41,7 @@ func TestNativeInspectorCompressesAndRevealsAnUndoableCopy(t *testing.T) {
 		t.Fatalf("compress copy: %v; %q", err, tester.Texts())
 	}
 	tester.Frame()
-	awaitDesktopLoad(t, desktop, dispatcher)
+	awaitInspectorCompression(t, desktop, dispatcher)
 	tester.Frame()
 
 	copy := rowForName(desktop.workspace.Assets, "a.webp")
@@ -95,7 +96,7 @@ func TestNativeInspectorCompressionRejectsChangedOriginal(t *testing.T) {
 		t.Fatalf("compress changed original: %v; %q", err, tester.Texts())
 	}
 	tester.Frame()
-	awaitDesktopLoad(t, desktop, dispatcher)
+	awaitInspectorCompression(t, desktop, dispatcher)
 	tester.Frame()
 	if desktop.errorText != "Workspace error: The original image changed. Refresh the repository and try again." {
 		t.Fatalf("changed source was not reported: %q", desktop.errorText)
@@ -163,7 +164,7 @@ func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
 	}
 	click("Replace original")
 	click("Confirm replacement")
-	awaitDesktopLoad(t, desktop, dispatcher)
+	awaitInspectorCompression(t, desktop, dispatcher)
 	tester.Frame()
 
 	replaced := rowForName(desktop.workspace.Assets, "a.webp")
@@ -228,15 +229,17 @@ func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
 	if !bytes.Equal(read(replaced.FilePath), encoded) {
 		t.Fatal("Redo did not restore the encoded bytes")
 	}
-	changed := []byte("external replacement")
-	if err := os.WriteFile(replaced.FilePath, changed, 0o600); err != nil {
+	if err := os.Rename(replaced.FilePath, replaced.FilePath+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(replaced.FilePath, encoded, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if result, err := undo.Undo(fixture.path); err != nil || result == nil || result.Applied ||
 		!strings.Contains(result.Error, "selected file changed") {
 		t.Fatalf("Undo acted on an externally changed file: %+v %v", result, err)
 	}
-	if !bytes.Equal(read(replaced.FilePath), changed) {
+	if !bytes.Equal(read(replaced.FilePath), encoded) {
 		t.Fatal("rejected Undo did not preserve the external file")
 	}
 }
@@ -307,7 +310,7 @@ func testInspectorVideoCompression(t *testing.T, replace bool) {
 	openInspector()
 	if !replace {
 		click("Compress copy")
-		awaitDesktopLoad(t, desktop, dispatcher)
+		awaitInspectorCompression(t, desktop, dispatcher)
 		tester.Frame()
 		copy := rowForName(desktop.workspace.Assets, "clip (1).mp4")
 		if copy.ID == 0 || copy.ID == asset.ID {
@@ -321,7 +324,7 @@ func testInspectorVideoCompression(t *testing.T, replace bool) {
 	}
 	click("Replace original")
 	click("Confirm replacement")
-	awaitDesktopLoad(t, desktop, dispatcher)
+	awaitInspectorCompression(t, desktop, dispatcher)
 	tester.Frame()
 	testOutput(asset.ID, source)
 	if result, err := (&service.UndoService{}).Undo(fixture.path); err != nil || !result.Applied {
@@ -329,5 +332,21 @@ func testInspectorVideoCompression(t *testing.T, replace bool) {
 	}
 	if body, err := os.ReadFile(source); err != nil || !bytes.Equal(body, original) {
 		t.Fatalf("Undo did not restore original video bytes: %v", err)
+	}
+}
+
+// The first Windows codec process can take longer to start on a fresh
+// installation than an ordinary repository load.
+func awaitInspectorCompression(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher) {
+	t.Helper()
+	timer := time.NewTimer(12 * time.Second)
+	defer timer.Stop()
+	for desktop.loading {
+		select {
+		case update := <-dispatcher.updates:
+			update()
+		case <-timer.C:
+			t.Fatal("compression did not finish")
+		}
 	}
 }

@@ -66,11 +66,20 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 	}
 	defer os.RemoveAll(dir)
 	source := filepath.Join(dir, "original"+filepath.Ext(asset.FilePath))
-	if err := SaveLightboxOriginal(ctx, repoPath, asset, source); err != nil {
+	var identityOut *string
+	var originalIdentity string
+	if replace {
+		identityOut = &originalIdentity
+	}
+	if err := saveLightboxOriginal(ctx, repoPath, asset, source, identityOut); err != nil {
 		return nil, err
 	}
-	if replace && store.IsVideoFile(asset.FilePath) {
-		if err := media.CheckVideoReplacement(ctx, source); err != nil {
+	if replace {
+		check := media.CheckStillReplacement
+		if store.IsVideoFile(asset.FilePath) {
+			check = media.CheckVideoReplacement
+		}
+		if err := check(ctx, source); err != nil {
 			return nil, err
 		}
 	}
@@ -98,7 +107,7 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 		}
 		defer unlock()
 		defer repo.Close()
-		if err := replaceInspectorRepresentation(ctx, repo, asset, request.TargetExt, data); err != nil {
+		if err := replaceInspectorRepresentation(ctx, repo, asset, originalIdentity, request.TargetExt, data); err != nil {
 			return nil, err
 		}
 		return []int64{asset.ID}, nil

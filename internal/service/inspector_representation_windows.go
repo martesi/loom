@@ -51,7 +51,7 @@ func (m *inspectorRepresentation) Close() {
 }
 
 func openInspectorRepresentation(repoPath string, s inspectorRepresentationStep, initialize bool) (_ *inspectorRepresentation, err error) {
-	if s.ID <= 0 || s.BeforeHash == "" || s.IncomingHash == "" || filepath.Dir(s.Before) != filepath.Dir(s.After) {
+	if s.ID <= 0 || s.BeforeHash == "" || s.IncomingHash == "" || s.BeforeIdentity == "" || filepath.Dir(s.Before) != filepath.Dir(s.After) {
 		return nil, ErrStaleImagePath
 	}
 	for _, path := range []string{s.Before, s.After} {
@@ -137,6 +137,10 @@ func (m *inspectorRepresentation) stage(data []byte) error {
 		return err
 	}
 	m.incoming, m.stageAtStash, m.ownStage = file, true, true
+	m.entry.IncomingIdentity, err = representationIdentity(file)
+	if err != nil {
+		return err
+	}
 	if _, err := file.Write(data); err != nil {
 		return err
 	}
@@ -147,12 +151,22 @@ func (m *inspectorRepresentation) stage(data []byte) error {
 	return err
 }
 
-func (m *inspectorRepresentation) updateCatalog(ctx context.Context, tx *sql.Tx) error {
+func (m *inspectorRepresentation) updateCatalog(ctx context.Context, tx *sql.Tx, sourceRevision int64) error {
 	s := m.entry
+	target := filepath.Join(m.repoPath, s.After)
+	if err := checkInspectorMutationReady(tx); err != nil {
+		return err
+	}
+	if err := checkInspectorCatalogCollision(tx, s.ID, target); err != nil {
+		return err
+	}
 	for _, source := range []struct {
-		file *os.File
-		hash string
-	}{{m.prior, s.BeforeHash}, {m.incoming, s.IncomingHash}} {
+		file           *os.File
+		hash, identity string
+	}{{m.prior, s.BeforeHash, s.BeforeIdentity}, {m.incoming, s.IncomingHash, s.IncomingIdentity}} {
+		if identity, err := representationIdentity(source.file); err != nil || identity != source.identity {
+			return errors.Join(ErrStaleImagePath, err)
+		}
 		hash := sha256.New()
 		if _, err := io.Copy(hash, exportReader{ctx, source.file}); err != nil {
 			return err
@@ -165,19 +179,16 @@ func (m *inspectorRepresentation) updateCatalog(ctx context.Context, tx *sql.Tx)
 	if err != nil {
 		return err
 	}
-	identity, err := representationIdentity(m.incoming)
-	if err != nil {
-		return err
-	}
 	marker := fmt.Sprintf("stat:%d:%d", info.Size(), info.ModTime().UnixNano())
 	result, err := tx.Exec(`
 		UPDATE images
 		SET file_path = ?, file_size = ?, thumb_path = NULL, width = NULL, height = NULL,
 		    content_hash = ?, source_fingerprint = ?, source_revision = source_revision + 1,
 		    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-		WHERE id = ? AND file_path = ? AND source_fingerprint = ? AND trashed = 0 AND import_undone = 0`,
-		filepath.Join(m.repoPath, s.After), info.Size(), marker, s.IncomingHash, s.ID,
-		filepath.Join(m.repoPath, s.Before), s.BeforeHash)
+		WHERE id = ? AND file_path = ? AND source_fingerprint = ? AND trashed = 0 AND import_undone = 0
+		  AND (? = 0 OR source_revision = ?)`,
+		target, info.Size(), marker, s.IncomingHash, s.ID, filepath.Join(m.repoPath, s.Before),
+		s.BeforeHash, sourceRevision, sourceRevision)
 	if err != nil {
 		return err
 	}
@@ -185,7 +196,7 @@ func (m *inspectorRepresentation) updateCatalog(ctx context.Context, tx *sql.Tx)
 		return errors.Join(ErrStaleImagePath, err)
 	}
 	_, err = tx.Exec(`UPDATE import_file_ownership SET active_file_identity = ?, active_sha256 = ? WHERE image_id = ?`,
-		identity, s.IncomingHash, s.ID)
+		s.IncomingIdentity, s.IncomingHash, s.ID)
 	return err
 }
 
@@ -220,7 +231,7 @@ func (m *inspectorRepresentation) compensate(cause error) error {
 	return cause
 }
 
-func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset LibraryRow, extension string, data []byte) error {
+func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset LibraryRow, originalIdentity, extension string, data []byte) error {
 	before, err := filepath.Rel(repo.Path, asset.FilePath)
 	if err != nil || !filepath.IsLocal(before) {
 		return ErrStaleImagePath
@@ -230,6 +241,7 @@ func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset
 		ID: asset.ID, Before: before, After: strings.TrimSuffix(before, oldExt) + extension,
 		Outgoing: "representation-" + rand.Text() + oldExt, Incoming: "representation-" + rand.Text() + extension,
 		BeforeHash: asset.SourceFingerprint, IncomingHash: fmt.Sprintf("%x", sha256.Sum256(data)),
+		BeforeIdentity: originalIdentity,
 	}
 	move, err := openInspectorRepresentation(repo.Path, entry, true)
 	if err != nil {
@@ -247,11 +259,11 @@ func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset
 		return err
 	}
 	defer tx.Rollback()
-	if err := move.updateCatalog(ctx, tx); err != nil {
+	if err := move.updateCatalog(ctx, tx, asset.SourceRevision); err != nil {
 		return err
 	}
-	forward, _ := json.Marshal(step(stepInspectorRepresentation, entry))
-	inverse, _ := json.Marshal(step(stepInspectorRepresentation, entry.inverse()))
+	forward, _ := json.Marshal(step(stepInspectorRepresentation, move.entry))
+	inverse, _ := json.Marshal(step(stepInspectorRepresentation, move.entry.inverse()))
 	if err := repo.RecordOperationInTx(tx, stepInspectorRepresentation, string(forward), string(inverse)); err != nil {
 		return err
 	}
@@ -278,7 +290,7 @@ func prepareInspectorRepresentationReplay(repoPath string, tx *sql.Tx, raw json.
 	}
 	move.incoming, err = openWindowsRepresentationFile(move.stash, entry.Incoming)
 	if err == nil {
-		err = move.updateCatalog(context.Background(), tx)
+		err = move.updateCatalog(context.Background(), tx, 0)
 	}
 	if err != nil {
 		move.Close()

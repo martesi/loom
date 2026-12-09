@@ -118,30 +118,11 @@ func (m *InspectorMove) applyLocked(repo *store.Repo) (string, error) {
 }
 
 func (m *InspectorMove) updateCatalog(tx *sql.Tx) error {
-	var pending bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM import_batch_intents)`).Scan(&pending); err != nil {
+	if err := checkInspectorMutationReady(tx); err != nil {
 		return err
-	}
-	if pending {
-		return errors.New("a media import is unresolved; finish it before moving")
 	}
 	oldPath, newPath := filepath.Join(m.repoPath, m.entry.OldPath), filepath.Join(m.repoPath, m.entry.NewPath)
-	rows, err := tx.Query(`SELECT file_path FROM images WHERE id <> ?`, m.entry.ImageID)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if purgePathKey(newPath) == purgePathKey(path) {
-			_ = rows.Close()
-			return store.ErrMoveCollision
-		}
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+	if err := checkInspectorCatalogCollision(tx, m.entry.ImageID, newPath); err != nil {
 		return err
 	}
 	result, err := tx.Exec(`UPDATE images SET file_path = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -155,6 +136,39 @@ func (m *InspectorMove) updateCatalog(tx *sql.Tx) error {
 	}
 	if n != 1 {
 		return store.ErrMoveSourceChanged
+	}
+	return nil
+}
+
+func checkInspectorMutationReady(tx *sql.Tx) error {
+	var pending bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM import_batch_intents)`).Scan(&pending); err != nil {
+		return err
+	}
+	if pending {
+		return errors.New("a media import is unresolved; finish it before changing files")
+	}
+	return nil
+}
+
+func checkInspectorCatalogCollision(tx *sql.Tx, id int64, target string) error {
+	rows, err := tx.Query(`SELECT file_path FROM images WHERE id <> ?`, id)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if purgePathKey(target) == purgePathKey(path) {
+			_ = rows.Close()
+			return store.ErrMoveCollision
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
 	}
 	return nil
 }

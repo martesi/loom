@@ -28,7 +28,12 @@ func LightboxExportSupported() bool {
 
 // SaveLightboxOriginal copies the current registered source without reading or
 // updating its preview cache. Publish only after the original is rechecked.
-func SaveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow, dest string) (err error) {
+func SaveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow, dest string) error {
+	return saveLightboxOriginal(ctx, repoPath, asset, dest, nil)
+}
+
+// expectedIdentity captures the exact staged source for guarded replacement.
+func saveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow, dest string, expectedIdentity *string) (err error) {
 	id, expected := asset.ID, asset.FilePath
 	if asset.SourceRevision <= 0 || asset.SourceFingerprint == "" {
 		return ErrStaleImagePath
@@ -88,6 +93,12 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow
 	defer func() { err = errors.Join(err, source.Close()) }()
 	if !samePreviewFileVersion(entry, before) || before.Size() == 0 {
 		return ErrStaleImagePath
+	}
+	if expectedIdentity != nil {
+		*expectedIdentity, err = representationIdentity(source)
+		if err != nil || *expectedIdentity == "" {
+			return errors.Join(ErrStaleImagePath, err)
+		}
 	}
 
 	if err := ctx.Err(); err != nil {

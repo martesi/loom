@@ -106,6 +106,9 @@ func (d *Desktop) startInspectorCompressionOnUI(s *inspectorState, replace bool)
 				}
 				return nil, errors.New("The original image changed. Refresh the repository and try again.")
 			}
+			if errors.Is(err, media.ErrAnimatedStillReplacement) {
+				return nil, errors.New("This image is animated. Make a compressed copy to keep the original animation.")
+			}
 			if errors.Is(err, media.ErrNonPrimaryVideoStreams) {
 				return nil, errors.New("This video has extra tracks. Make a compressed copy to keep the full original.")
 			}
