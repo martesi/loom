@@ -156,8 +156,10 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context, id string) (bool, string
 		return true, ""
 	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search":
 		return false, "The native Assets page does not have this navigator control."
-	case "select-all", "select-all-canvas":
-		return false, "Multi-selection is not available in the native preview."
+	case "select-all-canvas":
+		return canvasOpen && canvasHasItems, canvasUnavailableReason(canvasOpen, canvasHasItems)
+	case "select-all":
+		return false, "Use Select all on Canvas."
 	case "fit-selection":
 		return false, "Selection framing is not available in the native preview."
 	case alignCanvasHorizontal, alignCanvasVertical:

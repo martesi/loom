@@ -201,6 +201,7 @@ type workspaceActions struct {
 	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) *ui.Bitmap
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
+	RenderCanvasMenu       func(*ui.Context)
 	CanvasAssetsShelf      *canvasAssetsShelfView
 	ToggleCanvasAssets     func()
 	CanvasDrop             func(*ui.Context, []string)

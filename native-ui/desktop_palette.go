@@ -277,6 +277,9 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		if d.openLightboxOnUI(d.selectedID) {
 			d.recordPaletteRecentOnUI(id)
 		}
+	case "select-all-canvas":
+		d.selectAllCanvasAssetsOnUI(c)
+		d.recordPaletteRecentOnUI(id)
 	case "clear-selection":
 		d.selectCanvasAssetOnUI(0)
 		d.canvasHost.Focus(c)

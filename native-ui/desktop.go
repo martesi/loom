@@ -110,6 +110,7 @@ type Desktop struct {
 	repositoryActionsFocus       ui.Handle
 	pageFocus                    ui.Handle
 	canvasHost                   ui.Handle
+	canvasContextMenu            *canvasContextMenu
 	canvasDrawnMu                sync.RWMutex
 	canvasDrawnCurves            []canvasDrawnCurve
 	arrangeCommandID             uint64
@@ -232,6 +233,9 @@ func (d *Desktop) View(c *ui.Context) {
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(c *ui.Context) {
+	if menu := d.canvasContextMenu; menu != nil && !d.canvasContextMenuCurrentOnUI(menu) {
+		d.canvasContextMenu = nil
+	}
 	d.installWorkspaceSettingsShortcut(c)
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
 		d.runOnUI(func() {
@@ -390,6 +394,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			CanvasPromotedPoster:   d.canvasPosterForDraw,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
+			RenderCanvasMenu:       d.renderCanvasContextMenu,
 			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
 			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),

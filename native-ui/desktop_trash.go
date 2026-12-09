@@ -21,6 +21,7 @@ type assetTrashConfirmation struct {
 	request                   *assetLifecycleRequest
 	generation, statusVersion uint64
 	folder                    *assetFolderView
+	canvasMenu                *canvasContextMenu
 }
 
 func (d *Desktop) trashViewOnUI() bool {
@@ -94,7 +95,7 @@ func (d *Desktop) startTrashRequestOnUI(request *assetLifecycleRequest) {
 		d.submitAssetLifecycleOnUI(request)
 		return
 	}
-	d.trashConfirmation = &assetTrashConfirmation{request, d.generation, d.assetStatusVersion, d.assetFolder}
+	d.trashConfirmation = &assetTrashConfirmation{request: request, generation: d.generation, statusVersion: d.assetStatusVersion, folder: d.assetFolder}
 }
 
 func (d *Desktop) requestTrashCleanupOnUI() {
@@ -105,7 +106,7 @@ func (d *Desktop) requestTrashCleanupOnUI() {
 	request := &assetLifecycleRequest{
 		source: d.workspace, action: retryTrashCleanupAction, ids: slices.Clone(d.workspace.PendingTrashCleanup),
 	}
-	d.trashConfirmation = &assetTrashConfirmation{request, d.generation, d.assetStatusVersion, nil}
+	d.trashConfirmation = &assetTrashConfirmation{request: request, generation: d.generation, statusVersion: d.assetStatusVersion}
 }
 
 func (d *Desktop) trashConfirmationValidOnUI(confirm *assetTrashConfirmation) bool {
@@ -117,6 +118,11 @@ func (d *Desktop) trashConfirmationValidOnUI(confirm *assetTrashConfirmation) bo
 	if confirm.request.action == retryTrashCleanupAction {
 		return d.assetLifecycleReadyOnUI() && d.page == assetsPage && d.trashViewOnUI() &&
 			slices.Equal(confirm.request.ids, d.workspace.PendingTrashCleanup)
+	}
+	if menu := confirm.canvasMenu; menu != nil {
+		target, ok := d.canvasContextTrashTargetOnUI(menu.target.id)
+		return ok && d.canvasContextMenuCurrentOnUI(menu) &&
+			slices.Equal(confirm.request.batchTargets, []service.TrashBatchTarget{target})
 	}
 	if confirm.request.batchTargets != nil {
 		return confirm.request.batchRevision == d.paletteContextRevision &&
