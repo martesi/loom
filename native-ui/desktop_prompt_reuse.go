@@ -68,7 +68,7 @@ func (d *Desktop) finishInspectorPromptAttachOnUI(owner *inspectorState, session
 		log.Printf("native prompt library failure operation=attach_prompt cause_type=%T", err)
 		if errors.Is(err, service.ErrPromptAttachScopeChanged) {
 			d.dismissPromptLibraryOnUI()
-			d.inspector = nil
+			d.closeInspectorOnUI()
 			d.errorText = "The selected asset changed. Reopen Inspector."
 		} else if draft := d.promptLibrary.createDraft; draft != nil {
 			draft.errorText = "Could not create and attach the prompt. Try again."

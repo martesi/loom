@@ -18,7 +18,7 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 		"fit-all", "fit-selection", "reset-zoom", "zoom-in", "zoom-out", "auto-arrange-active",
 		"auto-arrange-selection", "select-all", "select-all-canvas", "clear-selection", "preview-selection",
 		"locate-selection", "align-horizontal", "align-vertical", "trash-selection", "archive-selection",
-		"unarchive-selection", "find-in-assets", "show-in-folders", "move-rename-file", "add-tag",
+		"unarchive-selection", "find-in-assets", "show-in-folders", "move-rename-file", "move-file", "add-tag",
 		"save-prompt", "restore-from-trash", "compress-selection", "go-to-source", "go-to-derived",
 		"remove-selected-relationships", "reverse-relationship", "remove-relationship", "purge-selection",
 		"copy-original", "copy-converted", "paste-media", "undo", "redo", "open-canvas", "recent-repositories",

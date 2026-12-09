@@ -18,7 +18,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 		return
 	}
 	if !d.inspectorScopeCurrentOnUI(s.scope) {
-		d.inspector = nil
+		d.closeInspectorOnUI()
 		return
 	}
 	open := true
@@ -49,6 +49,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 			ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().Gap(8).Children(func() {
 					d.renderInspectorRename(c, s)
+					d.renderInspectorMove(c, s)
 					d.renderInspectorShowInFolders(c, s)
 					d.renderInspectorTags(c, s)
 					d.renderInspectorPrompt(c, s)
@@ -58,7 +59,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 	})
 	modal.Label("Inspector")
 	if (modal.Dismissed() || !open) && (!s.busy || len(s.records) == 0) {
-		d.inspector = nil
+		d.closeInspectorOnUI()
 		d.pageFocus.Focus(c)
 	}
 }
