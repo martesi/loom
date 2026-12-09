@@ -103,19 +103,68 @@ func (d *Desktop) handleCanvasEdgeKeyboard(scope canvasPointerScope, id int64, p
 const canvasKeyboardEdgeRadius = 6
 
 func canvasKeyboardEdgeAnchor(points [4]canvasDrawnPoint, width, height float32) (ui.Point, bool) {
-	// Prefer the curve midpoint and sample either side when the viewport
-	// only shows part of the edge. Leave room for the built-in focus ring.
-	for _, t := range [...]float32{0.5, 0.375, 0.625, 0.25, 0.75, 0.125, 0.875, 0.0625, 0.9375} {
-		u := 1 - t
-		a, b, c, d := u*u*u, 3*u*u*t, 3*u*t*t, t*t*t
-		p := ui.Point{
-			X: a*points[0].X + b*points[1].X + c*points[2].X + d*points[3].X,
-			Y: a*points[0].Y + b*points[1].Y + c*points[2].Y + d*points[3].Y,
+	const radius = canvasKeyboardEdgeRadius
+	if width <= 2*radius || height <= 2*radius {
+		return ui.Point{}, false
+	}
+	inside := ui.Rect{X: radius, Y: radius, W: width - 2*radius, H: height - 2*radius}
+	if point, ok := canvasCurveAnchorInRect(points, inside, 16); ok {
+		return point, true
+	}
+	// Keep a visible ring even when only the clipped rim of an edge is on screen.
+	point, ok := canvasCurveAnchorInRect(points, ui.Rect{W: width, H: height}, 16)
+	if !ok {
+		return ui.Point{}, false
+	}
+	return ui.Point{X: min(max(point.X, radius), width-radius), Y: min(max(point.Y, radius), height-radius)}, true
+}
+
+func canvasCurveAnchorInRect(curve [4]canvasDrawnPoint, bounds ui.Rect, depth int) (ui.Point, bool) {
+	minX, minY, maxX, maxY := canvasEdgeControlBounds(curve)
+	if maxX < bounds.X || minX >= bounds.X+bounds.W || maxY < bounds.Y || minY >= bounds.Y+bounds.H {
+		return ui.Point{}, false
+	}
+	lo, hi := splitCanvasEdge(curve)
+	mid := ui.Point{X: lo[3].X, Y: lo[3].Y}
+	if pointInsideCanvasRect(bounds, mid) {
+		return mid, true
+	}
+	if depth == 0 || canvasEdgeIsFlat(curve) {
+		return clippedCanvasSegmentMidpoint(curve[0], curve[3], bounds)
+	}
+	if point, ok := canvasCurveAnchorInRect(lo, bounds, depth-1); ok {
+		return point, true
+	}
+	return canvasCurveAnchorInRect(hi, bounds, depth-1)
+}
+
+func clippedCanvasSegmentMidpoint(a, b canvasDrawnPoint, bounds ui.Rect) (ui.Point, bool) {
+	// Intersect the segment's visible parameter ranges for X and Y. Flat
+	// segments can cross the whole viewport without an endpoint inside.
+	start, end := 0.0, 1.0
+	for _, axis := range [...]struct{ a, b, lo, hi float32 }{
+		{a.X, b.X, bounds.X, bounds.X + bounds.W},
+		{a.Y, b.Y, bounds.Y, bounds.Y + bounds.H},
+	} {
+		delta := float64(axis.b) - float64(axis.a)
+		if delta == 0 {
+			if axis.a < axis.lo || axis.a >= axis.hi {
+				return ui.Point{}, false
+			}
+			continue
 		}
-		if p.X >= canvasKeyboardEdgeRadius && p.Y >= canvasKeyboardEdgeRadius &&
-			p.X < width-canvasKeyboardEdgeRadius && p.Y < height-canvasKeyboardEdgeRadius {
-			return p, true
+		first := (float64(axis.lo) - float64(axis.a)) / delta
+		last := (float64(axis.hi) - float64(axis.a)) / delta
+		start = max(start, min(first, last))
+		end = min(end, max(first, last))
+		if start > end {
+			return ui.Point{}, false
 		}
 	}
-	return ui.Point{}, false
+	t := (start + end) / 2
+	point := ui.Point{
+		X: float32(float64(a.X) + (float64(b.X)-float64(a.X))*t),
+		Y: float32(float64(a.Y) + (float64(b.Y)-float64(a.Y))*t),
+	}
+	return point, pointInsideCanvasRect(bounds, point)
 }

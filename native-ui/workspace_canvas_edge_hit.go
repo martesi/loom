@@ -30,30 +30,44 @@ func nearestCanvasEdge(curves []canvasDrawnCurve, position ui.Point, zoom float6
 }
 
 func distanceFromCanvasCubicSquared(curve [4]canvasDrawnPoint, p ui.Point, limit float64, depth int) float64 {
-	minX, minY, maxX, maxY := curve[0].X, curve[0].Y, curve[0].X, curve[0].Y
-	for _, point := range curve[1:] {
-		minX, minY = min(minX, point.X), min(minY, point.Y)
-		maxX, maxY = max(maxX, point.X), max(maxY, point.Y)
-	}
+	minX, minY, maxX, maxY := canvasEdgeControlBounds(curve)
 	dx := float64(p.X) - float64(min(max(p.X, minX), maxX))
 	dy := float64(p.Y) - float64(min(max(p.Y, minY), maxY))
 	if dx*dx+dy*dy > limit {
 		return math.Inf(1)
 	}
-	a, b, c, d := curve[0], curve[1], curve[2], curve[3]
-	// Flatten to a quarter display pixel; subdivision also handles a curve
-	// whose control points double back beyond its start or end.
-	const flatnessSquared = 0.25 * 0.25
-	if depth == 0 || (distanceFromCanvasSegmentSquared(a, d, b.X, b.Y) <= flatnessSquared &&
-		distanceFromCanvasSegmentSquared(a, d, c.X, c.Y) <= flatnessSquared) {
-		return distanceFromCanvasSegmentSquared(a, d, p.X, p.Y)
+	if depth == 0 || canvasEdgeIsFlat(curve) {
+		return distanceFromCanvasSegmentSquared(curve[0], curve[3], p.X, p.Y)
 	}
+	lo, hi := splitCanvasEdge(curve)
+	left := distanceFromCanvasCubicSquared(lo, p, limit, depth-1)
+	right := distanceFromCanvasCubicSquared(hi, p, min(limit, left), depth-1)
+	return min(left, right)
+}
+
+func canvasEdgeControlBounds(curve [4]canvasDrawnPoint) (minX, minY, maxX, maxY float32) {
+	minX, minY, maxX, maxY = curve[0].X, curve[0].Y, curve[0].X, curve[0].Y
+	for _, point := range curve[1:] {
+		minX, minY = min(minX, point.X), min(minY, point.Y)
+		maxX, maxY = max(maxX, point.X), max(maxY, point.Y)
+	}
+	return
+}
+
+func canvasEdgeIsFlat(curve [4]canvasDrawnPoint) bool {
+	a, b, c, d := curve[0], curve[1], curve[2], curve[3]
+	// Quarter-pixel flattening also handles control points that double back.
+	const toleranceSquared = 0.25 * 0.25
+	return distanceFromCanvasSegmentSquared(a, d, b.X, b.Y) <= toleranceSquared &&
+		distanceFromCanvasSegmentSquared(a, d, c.X, c.Y) <= toleranceSquared
+}
+
+func splitCanvasEdge(curve [4]canvasDrawnPoint) (lo, hi [4]canvasDrawnPoint) {
+	a, b, c, d := curve[0], curve[1], curve[2], curve[3]
 	ab, bc, cd := canvasEdgeMidpoint(a, b), canvasEdgeMidpoint(b, c), canvasEdgeMidpoint(c, d)
 	leftControl, rightControl := canvasEdgeMidpoint(ab, bc), canvasEdgeMidpoint(bc, cd)
 	mid := canvasEdgeMidpoint(leftControl, rightControl)
-	left := distanceFromCanvasCubicSquared([4]canvasDrawnPoint{a, ab, leftControl, mid}, p, limit, depth-1)
-	right := distanceFromCanvasCubicSquared([4]canvasDrawnPoint{mid, rightControl, cd, d}, p, min(limit, left), depth-1)
-	return min(left, right)
+	return [4]canvasDrawnPoint{a, ab, leftControl, mid}, [4]canvasDrawnPoint{mid, rightControl, cd, d}
 }
 
 func canvasEdgeMidpoint(a, b canvasDrawnPoint) canvasDrawnPoint {

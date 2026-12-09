@@ -92,19 +92,31 @@ func (d *Desktop) canvasContextActionIDsOnUI(target canvasContextTarget) []strin
 	}
 }
 
-func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
+func (d *Desktop) dismissStaleCanvasContextMenuOnUI(c *ui.Context) {
 	menu := d.canvasContextMenu
-	if menu == nil {
+	if menu == nil || d.canvasContextMenuCurrentOnUI(menu) && d.trashConfirmation == nil {
 		return
 	}
-	if !d.canvasContextMenuCurrentOnUI(menu) || d.trashConfirmation != nil {
-		d.canvasContextMenu = nil
-		// A live workspace can lose the focused edge during reconciliation.
-		if menu.keyboardEdge && menu.scope.workspace == d.workspace && d.canvasPointerScopeOnUI().workspace != nil {
-			if _, present := canvasRelationship(d.workspace.Canvas, menu.target.id); !present {
-				d.canvasHost.Focus(c)
-			}
-		}
+	d.canvasContextMenu = nil
+	if !menu.keyboardEdge {
+		return
+	}
+	// Reconciliation can remove the target while the popup owns focus.
+	// A different page, mode, repository or modal must keep its own focus.
+	scope := d.canvasPointerScopeOnUI()
+	if scope.workspace == nil || scope.workspace != menu.scope.workspace ||
+		scope.generation != menu.scope.generation || scope.mode != menu.scope.mode {
+		return
+	}
+	if _, present := canvasRelationship(scope.canvas, menu.target.id); !present {
+		d.canvasHost.Focus(c)
+	}
+}
+
+func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
+	d.dismissStaleCanvasContextMenuOnUI(c)
+	menu := d.canvasContextMenu
+	if menu == nil {
 		return
 	}
 	anchor := ui.Box(c.Key(menu.point)).Absolute().Left(menu.point.X).Top(menu.point.Y).Size(1, 1)

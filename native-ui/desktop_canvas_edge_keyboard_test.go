@@ -100,3 +100,66 @@ func TestNativeCanvasKeyboardEdgeContextMenuReturnsExactFocus(t *testing.T) {
 		t.Fatal("the keyboard anchor intercepted right-drag panning")
 	}
 }
+
+func TestNativeCanvasKeyboardMenuFallsBackWhenItsEdgeDisappears(t *testing.T) {
+	fixture, _ := seedCanvasMultiEdgeFixture(t)
+	desktop, dispatch, window := openNativeArrangeJourney(t, fixture.path, 1440, 960)
+	layout := canvasRelationshipFixtureSnapshot(t, fixture.path)
+	first, second := layout.Relationships[0].ID, layout.Relationships[1].ID
+	control, ok := window.AccessByRole(ui.RoleButton, "Relationship: a.png to b.png")
+	if !ok {
+		t.Fatal("missing relationship control")
+	}
+	// Pointer selection lands real focus on the painted edge. The shortcut
+	// opens its keyboard menu before the independent command reconciles it.
+	window.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+	window.Key(0, ui.KeyContextMenu)
+	window.Frame()
+	requireCanvasMenuItem(t, window, "Remove selected relationships")
+	if menu := desktop.canvasContextMenu; menu == nil || !menu.keyboardEdge || menu.target.id != first {
+		t.Fatalf("keyboard menu did not retain its original edge: %#v", menu)
+	}
+	desktop.runOnUI(func() {
+		desktop.queueCanvasEditOnUI(canvasEditRequest{
+			relationship: unlinkCanvasRelationship, edgeIDs: []int64{first}, revision: layout.Revision,
+		})
+	})
+	awaitCanvasEdit(t, desktop, dispatch, window, "Unlink relationship complete.")
+	assertCanvasMenuClosed(t, desktop, window)
+	host, ok := window.AccessByRole(ui.RoleRegion, "Canvas viewport")
+	if !ok || !host.Focused {
+		t.Fatalf("removing the edge while its menu was open did not focus the Canvas: %+v", host)
+	}
+	after := canvasRelationshipFixtureSnapshot(t, fixture.path)
+	if len(after.Relationships) != 1 || after.Relationships[0].ID != second {
+		t.Fatalf("unexpected relationship mutation: %+v", after.Relationships)
+	}
+}
+
+func TestCanvasKeyboardEdgeAnchorFindsClippedCurve(t *testing.T) {
+	straight := [4]canvasDrawnPoint{{-4000, 50}, {-500, 50}, {-500, 50}, {3000, 50}}
+	point, ok := canvasKeyboardEdgeAnchor(straight, 100, 100)
+	if !ok || point != (ui.Point{X: 50, Y: 50}) {
+		t.Fatalf("long visible crossing lost its keyboard anchor: %+v %v", point, ok)
+	}
+	curved := straight
+	curved[0].Y, curved[1].Y, curved[2].Y, curved[3].Y = 20, 20, 90, 90
+	point, ok = canvasKeyboardEdgeAnchor(curved, 100, 100)
+	if !ok || !pointInsideCanvasRect(ui.Rect{W: 100, H: 100}, point) ||
+		distanceFromCanvasCubicSquared(curved, point, 1, 16) > 1 {
+		t.Fatalf("clipped cubic has no anchor on its visible path: %+v %v", point, ok)
+	}
+	for i := range straight {
+		straight[i].Y = 1
+	}
+	point, ok = canvasKeyboardEdgeAnchor(straight, 100, 100)
+	if !ok || point.Y != canvasKeyboardEdgeRadius {
+		t.Fatalf("visible rim must keep its ring inside the viewport: %+v %v", point, ok)
+	}
+	for i := range straight {
+		straight[i].Y = -20
+	}
+	if point, ok = canvasKeyboardEdgeAnchor(straight, 100, 100); ok {
+		t.Fatalf("off-screen edge gained a keyboard stop: %+v", point)
+	}
+}
