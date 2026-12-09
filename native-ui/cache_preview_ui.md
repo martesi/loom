@@ -17,7 +17,8 @@ that preserve size and modification time after an earlier image was cached.
 
 The selected image takes priority over visible posters; Lightbox suspends
 the underlying work. The viewer can prefetch the adjacent slides after the
-current image. The app cancels old work on navigation, switch, or close.
+current image. Owned Picker Copy PNGs use their direct provenance check
+instead. The app cancels old work on navigation, switch, or close.
 Each session retains at most 32 MiB of decoded cold renditions, keyed by image,
 source revision, tier, and media type. Each worker waits for one UI dispatch
 at a time and limits bitmap updates to 60 per second. Assets scaling and
@@ -26,7 +27,8 @@ display buffer is reused.
 
 Canvas keeps at most 12 visible posters. Visible cards request a higher tier
 after their projection settles. The selected card goes first. Lightbox can
-display small, verified PNG, JPEG, and WebP images at full size on cache misses. Save original does not use the
+display small, verified PNG, JPEG, and WebP images at full size on cache misses.
+The renderer handles files that require an EXIF transform. Save original does not use the
 preview pixels; Copy preview copies the displayed pixels.
 
 These bounds cover preview-owned buffers, not all renderer or GPU allocations.

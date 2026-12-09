@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"image"
@@ -29,17 +30,31 @@ func (s *PreviewSession) LookupRendition(ctx context.Context, r PreviewRequest) 
 // given displayed source and the current catalog row match.
 func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
-	return s.lookupRenditionFor(ctx, r, (media.FFmpegProcessor{}).PreviewStaged, &source)
+	return s.lookupRenditionFor(ctx, r, (media.FFmpegProcessor{}).PreviewStaged, &source, false)
+}
+
+// PrefetchLightboxRendition fills the same cache as the foreground lookup.
+// Owned Picker Copy PNGs keep their separate, stricter original proof.
+func (s *PreviewSession) PrefetchLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
+	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
+	return s.lookupRenditionFor(ctx, r, (media.FFmpegProcessor{}).PreviewStaged, &source, true)
 }
 
 func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder) (PreviewResult, error) {
-	return s.lookupRenditionFor(ctx, r, encode, nil)
+	return s.lookupRenditionFor(ctx, r, encode, nil, false)
 }
 
-func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder, original *previewSnapshotRow) (result PreviewResult, err error) {
-	result, err = s.Lookup(ctx, r)
-	if result.Outcome != PreviewMiss || !errors.Is(err, os.ErrNotExist) {
-		return result, err
+func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder, original *previewSnapshotRow, prefetch bool) (result PreviewResult, err error) {
+	if original == nil {
+		result, err = s.Lookup(ctx, r)
+		if result.Outcome != PreviewMiss || !errors.Is(err, os.ErrNotExist) {
+			return result, err
+		}
+	} else {
+		result = PreviewResult{ImageID: r.ImageID, Tier: r.Tier, IsVideo: r.IsVideo, RequestID: r.RequestID, Version: r.Version}
+		if _, err := previewCacheName(r.ImageID, r.Tier, "0000000000000000"); err != nil {
+			return result, err
+		}
 	}
 	p := s.inner
 	if err = p.admit(ctx); err != nil {
@@ -70,13 +85,36 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 	if original != nil && row != *original {
 		return scannedPNGError(result, errPreviewSnapshotStale)
 	}
+	if prefetch && strings.EqualFold(filepath.Ext(row.path), ".png") {
+		if _, err := p.pickerCopyPathRow(work, r.ImageID); err == nil {
+			return scannedPNGError(result, errPreviewSnapshotStale)
+		} else if err != sql.ErrNoRows {
+			return scannedPNGError(result, err)
+		}
+	}
 	key := renditionKey{r.ImageID, token, row.fingerprint, r.Tier, r.IsVideo, original != nil}
 	p.mu.Lock()
 	pixels := p.renditions.get(key)
 	p.mu.Unlock()
 	if pixels == nil {
 		if original != nil {
-			pixels, err = p.smallLightboxOriginal(work, r, row, token)
+			img, revision, outcome, cleanupFailed, lookupErr := p.lookupRevisionAdmitted(work, r.ImageID, r.Tier, token, false)
+			warm, warmErr := makePreviewResult(r, img, revision, outcome, cleanupFailed, lookupErr)
+			switch {
+			case warm.Outcome == PreviewReady:
+				after, current, err := p.resolveRendition(work, r)
+				if err != nil {
+					return scannedPNGError(result, err)
+				}
+				if after != row || current != token {
+					return scannedPNGError(result, errPreviewSnapshotStale)
+				}
+				pixels = warm.Image
+			case warm.Outcome == PreviewMiss && errors.Is(warmErr, os.ErrNotExist):
+				pixels, err = p.smallLightboxOriginal(work, r, row, token)
+			default:
+				return warm, warmErr
+			}
 		}
 		if pixels == nil && err == nil {
 			pixels, err = p.renderMissingRendition(work, r, row, token, encode)

@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"image"
+	"image/draw"
 	"image/jpeg"
+	"image/png"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/image/webp"
+
+	"loom/internal/media"
 )
 
 // A cold still can use original pixels if both encoded and decoded sizes
@@ -64,7 +68,16 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 	reader := bytes.NewReader(data)
 	decodeConfig, decode := jpeg.DecodeConfig, jpeg.Decode
 	if ext == ".webp" {
+		if len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&0x08 != 0 {
+			return nil // Leave EXIF handling to the renderer.
+		}
 		decodeConfig, decode = webp.DecodeConfig, webp.Decode
+	} else {
+		orientation, err := media.JPEGOrientation(reader)
+		if err != nil || orientation != 1 {
+			return nil // The renderer applies EXIF transforms.
+		}
+		reader.Reset(data)
 	}
 	config, err := decodeConfig(reader)
 	if err != nil || !validPreviewDimensions(config.Width, config.Height) ||
@@ -77,4 +90,28 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 		return nil
 	}
 	return pixels
+}
+
+func decodeLightboxPNG(data []byte) *image.RGBA {
+	// IHDR bit depth follows its eight dimension bytes. Exclude 16-bit
+	// pixels; budget both the decoded pixels and the premultiplied bitmap.
+	if !admitScannedPNGChunks(data) || data[24] > 8 {
+		return nil
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || !validPreviewDimensions(config.Width, config.Height) ||
+		config.Width > (maxPreviewDecodedBytes/8)/config.Height {
+		return nil
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	bounds := image.Rect(0, 0, config.Width, config.Height)
+	if err != nil || img.Bounds() != bounds {
+		return nil
+	}
+	if rgba, ok := img.(*image.RGBA); ok {
+		return rgba
+	}
+	rgba := image.NewRGBA(bounds)
+	draw.Draw(rgba, bounds, img, image.Point{}, draw.Src)
+	return rgba
 }

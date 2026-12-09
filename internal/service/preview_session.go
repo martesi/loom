@@ -139,6 +139,10 @@ func (s *previewSession) lookupRevision(ctx context.Context, id int64, tier int,
 		return nil, "", status, false, err
 	}
 	defer func() { <-previewSessionGlobalSlots; <-s.slots; s.work.Done() }()
+	return s.lookupRevisionAdmitted(ctx, id, tier, token, resolve)
+}
+
+func (s *previewSession) lookupRevisionAdmitted(ctx context.Context, id int64, tier int, token string, resolve bool) (img image.Image, revision string, outcome previewOutcome, cleanupFailed bool, err error) {
 	var cleanupErr error
 	defer func() {
 		cleanupFailed = cleanupErr != nil
@@ -211,4 +215,10 @@ func snapshotOperationOutcome(err error) previewOutcome {
 		return previewMiss
 	}
 	return previewFailed
+}
+
+func (p *previewSession) pickerCopyPathRow(ctx context.Context, id int64) (path string, err error) {
+	err = p.repo.DB.QueryRowContext(ctx, `SELECT i.file_path FROM images i
+		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ? AND o.picker_copy = 1`, id).Scan(&path)
+	return path, err
 }

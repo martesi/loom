@@ -82,8 +82,8 @@ func (p *desktopPreview) runNearbyRendition() bool {
 
 	var result service.PreviewResult
 	var err error
-	if source := next.source; !next.request.IsVideo && source.path != "" {
-		result, err = session.LookupLightboxRendition(ctx, next.request, source.path, source.revision, source.fingerprint)
+	if source := next.source; source.path != "" {
+		result, err = session.PrefetchLightboxRendition(ctx, next.request, source.path, source.revision, source.fingerprint)
 	} else {
 		result, err = session.LookupRendition(ctx, next.request)
 	}
