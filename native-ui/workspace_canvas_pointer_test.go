@@ -12,6 +12,11 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
+func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []displayedCanvasBox) bool {
+	handle, _ := d.canvasPointerInputOnUI(c)
+	return handle
+}
+
 func openCanvasPointerFixture(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tester, nativeArrangeFixture) {
 	t.Helper()
 	input := chronolayout.Input{Nodes: []chronolayout.Node{
@@ -149,6 +154,7 @@ func TestCanvasPointerModifiedCardClicks(t *testing.T) {
 
 func TestCanvasPointerPanAndAnchorPersistAcrossReopen(t *testing.T) {
 	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	tester.SetScale(1.5)
 	api := &service.ImageService{}
 	host := committedCanvasBounds(t, tester)
 	x, y := host.X+80, host.Y+240
@@ -330,4 +336,57 @@ func TestCanvasPointerModifiedMarqueeAndStaleScope(t *testing.T) {
 	if desktop.selectedID != fixture.ids["a.png"] || len(desktop.selectedCanvasIDs) != 1 {
 		t.Fatalf("stale release rewrote selection: primary=%d secondary=%v", desktop.selectedID, desktop.selectedCanvasIDs)
 	}
+}
+
+func TestCanvasPointerSecondPressOutsideViewportCancelsPan(t *testing.T) {
+	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
+	tester.SetScale(1.5)
+	host := committedCanvasBounds(t, tester)
+	x, y := host.X+80, host.Y+240
+	before := canvasPointerCard(t, tester, fixture, "a.png", false)
+	tester.PressButton(2, x, y)
+	tester.Move(x+45, y+25)
+	preview := canvasPointerCard(t, tester, fixture, "a.png", false)
+	if preview.X != before.X+45 || preview.Y != before.Y+25 {
+		t.Fatalf("pan did not preview in DIPs: before=%+v preview=%+v", before, preview)
+	}
+
+	// A second physical button press on a sibling takes MyGo's retained
+	// pointer target without sending the Canvas a release.
+	toolbar, ok := tester.AccessByRole(ui.RoleButton, "Assets")
+	tx, ty := toolbar.Bounds.X+toolbar.Bounds.W/2, toolbar.Bounds.Y+toolbar.Bounds.H/2
+	if !ok || pointInsideCanvasRect(host, ui.Point{X: tx, Y: ty}) {
+		t.Fatalf("missing Assets button outside the Canvas: %+v", toolbar)
+	}
+	tester.Press(tx, ty)
+	if d.canvasPointer.scope.workspace != nil {
+		t.Fatal("second press outside the viewport left a stale Canvas gesture")
+	}
+	tester.CancelPress()
+	tester.ReleaseButton(2, tx, ty)
+	if d.page != canvasPage || d.workspace.Viewport != (service.Viewport{Zoom: 1}) || d.cameraCommandID != 0 {
+		t.Fatalf("canceled pan changed page or camera: page=%v viewport=%+v", d.page, d.workspace.Viewport)
+	}
+	if restored := canvasPointerCard(t, tester, fixture, "a.png", false); restored != before {
+		t.Fatalf("canceled pan retained its preview: before=%+v restored=%+v", before, restored)
+	}
+
+	// The same chord inside the viewport must not start a fresh marquee.
+	tester.PressButton(2, x, y)
+	tester.Move(x+30, y+20)
+	tester.Press(x+30, y+20)
+	tester.Move(x+50, y+45)
+	tester.Release(x+50, y+45)
+	tester.ReleaseButton(2, x+50, y+45)
+	if d.canvasPointer.scope.workspace != nil || d.selectedID != 0 || d.cameraCommandID != 0 {
+		t.Fatal("interrupted pan started another Canvas gesture")
+	}
+
+	// A single-button pan still receives an ordinary release even when
+	// it leaves the viewport and crosses the toolbar.
+	tester.PressButton(2, x, y)
+	tester.Move(x+26, host.Y-12)
+	tester.ReleaseButton(2, x+26, host.Y-12)
+	panned := service.Viewport{X: 26, Y: float64(host.Y - 12 - y), Zoom: 1}
+	awaitCurrentCamera(t, d, dispatch, tester, &service.ImageService{}, panned)
 }
