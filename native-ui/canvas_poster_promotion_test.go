@@ -264,13 +264,17 @@ func assertCanvasPromotionPixels(t *testing.T, tester *ui.Tester, fixture native
 	card.X, card.Y = float32(float64(card.X)*scale), float32(float64(card.Y)*scale)
 	card.W, card.H = float32(float64(card.W)*scale), float32(float64(card.H)*scale)
 	img := tester.Image()
-	left := img.RGBAAt(int(card.X+card.W/4), int(card.Y+card.H/3))
-	right := img.RGBAAt(int(card.X+card.W*3/4), int(card.Y+card.H/3))
-	if promoted {
-		if left.R < 180 || left.G > 80 || left.B < 150 || right.R < 180 || right.G < 65 || right.B > 85 {
-			t.Fatalf("actual Canvas did not paint both promoted regions: %v %v", left, right)
+	// The accessible card lookup above retains the filename. Sample low
+	// inside that same card to catch an opaque caption over the image.
+	for _, y := range []float32{card.Y + card.H/3, card.Y + card.H - 6*float32(scale)} {
+		left := img.RGBAAt(int(card.X+card.W/4), int(y))
+		right := img.RGBAAt(int(card.X+card.W*3/4), int(y))
+		if promoted {
+			if left.R < 180 || left.G > 80 || left.B < 150 || right.R < 180 || right.G < 65 || right.B > 85 {
+				t.Fatalf("Canvas did not paint both promoted regions at y=%g: %v %v", y, left, right)
+			}
+		} else if left.G < 205 || left.R > 90 || left.B > 90 {
+			t.Fatalf("Canvas lost its baseline preview at y=%g: %v %v", y, left, right)
 		}
-	} else if left.G < 205 || left.R > 90 || left.B > 90 {
-		t.Fatalf("actual Canvas lost its baseline preview: %v %v", left, right)
 	}
 }
