@@ -33,7 +33,7 @@ func TestStaleAtomicReplayDoesNotRewindNewerOperation(t *testing.T) {
 	if err := graphRecord(other, tx, "newer", step(stepGeometry, geometryPayload{}), step(stepGeometry, geometryPayload{})); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.CommitOperationLogTx(tx); err != nil {
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	handled, selected, _, err := replayAtomicHistory(repo, false)

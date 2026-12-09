@@ -361,35 +361,25 @@ func deletePurgedImage(repo *store.Repo, imageID int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := deletePurgedImageTx(tx, imageID, true); err != nil {
+	var anchor, identity, hash string
+	err = tx.QueryRow(`SELECT anchor_path, file_identity, sha256 FROM import_file_ownership WHERE image_id = ?`, imageID).Scan(&anchor, &identity, &hash)
+	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	return tx.Commit()
-}
-
-type purgeAnchor struct{ path, identity, hash string }
-
-func deletePurgedImageTx(tx *sql.Tx, imageID int64, queueAnchor bool) (purgeAnchor, error) {
-	var anchor purgeAnchor
-	err := tx.QueryRow(`SELECT anchor_path, file_identity, sha256 FROM import_file_ownership WHERE image_id = ?`, imageID).
-		Scan(&anchor.path, &anchor.identity, &anchor.hash)
-	if err != nil && err != sql.ErrNoRows {
-		return anchor, err
-	}
 	if err == nil {
-		if queueAnchor && anchor.path != "" {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO import_cleanup_queue(anchor_path, file_identity, sha256) VALUES (?, ?, ?)`, anchor.path, anchor.identity, anchor.hash); err != nil {
-				return anchor, err
+		if anchor != "" {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO import_cleanup_queue(anchor_path, file_identity, sha256) VALUES (?, ?, ?)`, anchor, identity, hash); err != nil {
+				return err
 			}
 		}
 		if _, err := tx.Exec(`DELETE FROM import_replay_refs WHERE image_id = ?`, imageID); err != nil {
-			return anchor, err
+			return err
 		}
 	}
 	if _, err := tx.Exec(`DELETE FROM images WHERE id = ?`, imageID); err != nil {
-		return anchor, err
+		return err
 	}
-	return anchor, nil
+	return tx.Commit()
 }
 
 func availableMediaPath(path string) string {

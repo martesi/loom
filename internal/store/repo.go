@@ -4,7 +4,6 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -39,16 +38,6 @@ func Bootstrap(rootPath string) (*Repo, error) {
 	return &Repo{Path: rootPath, DB: conn}, nil
 }
 
-// OpenReadOnly opens an existing managed catalog without creating or recovering it.
-func OpenReadOnly(ctx context.Context, rootPath string) (*Repo, error) {
-	rootPath = canonicalRepoPath(rootPath)
-	conn, err := db.OpenReadOnly(ctx, filepath.Join(rootPath, loomDirName, "db.sqlite"))
-	if err != nil {
-		return nil, err
-	}
-	return &Repo{Path: rootPath, DB: conn}, nil
-}
-
 func (r *Repo) Close() error {
 	return r.DB.Close()
 }
@@ -58,21 +47,9 @@ func (r *Repo) Name() string {
 }
 
 func (r *Repo) ImageCount() (int, error) {
-	return r.ImageCountContext(context.Background())
-}
-
-func (r *Repo) ImageCountContext(ctx context.Context) (int, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
 	var count int
-	if err := r.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM images WHERE trashed = 0 AND import_undone = 0`).Scan(&count); err != nil {
-		return 0, err
-	}
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	return count, nil
+	err := r.DB.QueryRow(`SELECT COUNT(*) FROM images WHERE trashed = 0 AND import_undone = 0`).Scan(&count)
+	return count, err
 }
 
 // IsRepo reports whether rootPath already has a .loom/ folder, without

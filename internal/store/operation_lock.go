@@ -15,25 +15,11 @@ var repoOperationLocks sync.Map // map[string]*sync.Mutex
 // canonical absolute path so relative paths and symlinked spellings of the
 // same repository share one coordinator.
 func LockRepoOperations(repoPath string) func() {
-	mu := repoOperationMutex(repoPath)
-	mu.Lock()
-	return mu.Unlock
-}
-
-// TryLockRepoOperations attempts to acquire the same coordinator without waiting.
-// Path canonicalization can still perform filesystem operations.
-func TryLockRepoOperations(repoPath string) (func(), bool) {
-	mu := repoOperationMutex(repoPath)
-	if !mu.TryLock() {
-		return nil, false
-	}
-	return mu.Unlock, true
-}
-
-func repoOperationMutex(repoPath string) *sync.Mutex {
 	key := canonicalRepoPath(repoPath)
 	value, _ := repoOperationLocks.LoadOrStore(key, &sync.Mutex{})
-	return value.(*sync.Mutex)
+	mu := value.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 func canonicalRepoPath(repoPath string) string {

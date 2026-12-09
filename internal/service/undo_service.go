@@ -30,7 +30,6 @@ const (
 	stepPositions       = "set_positions"
 	stepSizes           = "set_sizes"
 	stepMoveFile        = "move_file"
-	stepInspectorMove   = "inspector_move"
 	stepRepresentation  = "swap_representation"
 
 	// stepGroupExistence covers both CreateGroup and Ungroup — mirroring the

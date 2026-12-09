@@ -69,8 +69,7 @@ export interface CanvasBoardOwner extends CanvasBoardExecutor {
     before: GeometryUpdate[],
     after: GeometryUpdate[],
     accept: () => void,
-    modeTransition?: boolean,
-    projectionSettings?: Record<string, string>
+    modeTransition?: boolean
   ): Promise<void>
   cancelGesture(): void
   isGestureActive(gesture: DragGesture): boolean
@@ -347,8 +346,7 @@ export function createCanvasBoardOwner(repoPath: string): CanvasBoardOwner {
       before,
       after,
       accept,
-      modeTransition = false,
-      projectionSettings
+      modeTransition = false
     ) {
       if ((!modeTransition && mode !== 'edit') || !active) return
       if (board !== accepted || acceptedGeneration !== generation)
@@ -360,29 +358,15 @@ export function createCanvasBoardOwner(repoPath: string): CanvasBoardOwner {
         before,
         after
       )
-      const committedProjectionSettings =
-        projectionSettings && Object.keys(projectionSettings).length > 0
-          ? projectionSettings
-          : undefined
-      if (!batch.changed && !committedProjectionSettings) return
+      if (!batch.changed) return
       owner.cancelGesture()
-      const commit = committedProjectionSettings
-        ? ImageService.SetGeometryFromDisplayAtRevisionWithSettings(
-            repoPath,
-            board.snapshot.revision,
-            batch.expected,
-            batch.before,
-            batch.after,
-            committedProjectionSettings
-          )
-        : ImageService.SetGeometryFromDisplayAtRevision(
-            repoPath,
-            board.snapshot.revision,
-            batch.expected,
-            batch.before,
-            batch.after
-          )
-      await commit.catch(async (error: unknown) => {
+      await ImageService.SetGeometryFromDisplayAtRevision(
+        repoPath,
+        board.snapshot.revision,
+        batch.expected,
+        batch.before,
+        batch.after
+      ).catch(async (error: unknown) => {
         await owner
           .refresh()
           .catch((reloadError: unknown) =>

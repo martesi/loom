@@ -43,10 +43,6 @@ afterEach(() => {
 
 it('commits all displayed rectangles in one guarded drag batch', async () => {
   const write = setup()
-  const projectionWrite = spyOn(
-    ImageService,
-    'SetGeometryFromDisplayAtRevisionWithSettings'
-  ).mockResolvedValue(undefined as never)
   const owner = createCanvasBoardOwner('/repo')
   const board = await owner.refresh()
   const drag = owner.beginDrag(board, [first, second])
@@ -65,7 +61,6 @@ it('commits all displayed rectangles in one guarded drag batch', async () => {
     [first, second],
     after
   )
-  expect(projectionWrite).not.toHaveBeenCalled()
 })
 
 it('rejects a late stop after cancellation or refresh', async () => {

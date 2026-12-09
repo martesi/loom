@@ -104,7 +104,6 @@ func TestReplayWaitsForIndependentWriter(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer tx.Rollback()
-			operationRecorded := false
 			if failRedo {
 				if _, err := tx.Exec(`CREATE TRIGGER fail_graph_redo BEFORE INSERT ON relationships BEGIN SELECT RAISE(ABORT, 'forced graph redo failure'); END`); err != nil {
 					t.Fatal(err)
@@ -114,10 +113,9 @@ func TestReplayWaitsForIndependentWriter(t *testing.T) {
 				if err := applyGeometryTx(tx, []GeometryUpdate{g}); err != nil {
 					t.Fatal(err)
 				}
-				if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{Entries: []GeometryUpdate{g}}), step(stepGeometry, geometryPayload{Entries: []GeometryUpdate{{ImageID: ids[1]}}})); err != nil {
+				if err := graphRecord(repo, tx, stepGeometry, step(stepGeometry, geometryPayload{[]GeometryUpdate{g}}), step(stepGeometry, geometryPayload{[]GeometryUpdate{{ImageID: ids[1]}}})); err != nil {
 					t.Fatal(err)
 				}
-				operationRecorded = true
 			} else {
 				res, err := tx.Exec(`INSERT INTO relationships (source_image_id, derived_image_id) VALUES (?, ?)`, ids[0], ids[1])
 				if err != nil {
@@ -135,7 +133,6 @@ func TestReplayWaitsForIndependentWriter(t *testing.T) {
 				if err := graphRecord(repo, tx, stepGraphInsert, step(stepGraphInsert, p), step(stepGraphDelete, p)); err != nil {
 					t.Fatal(err)
 				}
-				operationRecorded = true
 			}
 			direction := "undo"
 			if redo {
@@ -158,14 +155,8 @@ func TestReplayWaitsForIndependentWriter(t *testing.T) {
 				t.Fatalf("replay returned while writer held lock: %q", result)
 			case <-time.After(150 * time.Millisecond):
 			}
-			var commitErr error
-			if operationRecorded {
-				commitErr = repo.CommitOperationLogTx(tx)
-			} else {
-				commitErr = tx.Commit()
-			}
-			if commitErr != nil {
-				t.Fatal(commitErr)
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
 			}
 			var result UndoResult
 			select {
