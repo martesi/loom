@@ -38,6 +38,8 @@ func New(picker DirectoryPicker) *Application {
 }
 
 // ListRecent returns existing Loom repositories in saved recent order.
+// A non-nil list can have a warning for skipped entries. A configuration
+// load failure returns a nil list.
 func (a *Application) ListRecent() ([]Repository, error) {
 	cfg, err := repoconfig.Load()
 	if err != nil {

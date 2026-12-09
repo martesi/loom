@@ -317,10 +317,10 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	if recent != nil {
 		d.recent = recent
 		d.setRecentWarning(err)
-		if result.transition.kind != navigationBackToRecent || err == nil {
-			err = nil
-		}
-		if workspace == nil && result.transition.kind == navigationBackToRecent && err == nil {
+		// A non-nil list means configuration loaded. Per-repository errors
+		// are warnings, even when every entry was skipped.
+		err = nil
+		if workspace == nil && result.transition.kind == navigationBackToRecent {
 			d.clearWorkspaceForRecent()
 		}
 	}

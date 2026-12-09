@@ -62,6 +62,9 @@ func (d *Desktop) executeRepositoryCommand(command repositoryCommand) (commandSt
 		err:       err,
 	}
 	d.owner.setNavigationResult(command.id, result)
+	if command.navigation.kind == navigationBackToRecent && recent != nil {
+		return commandSucceeded, nil
+	}
 	if err != nil {
 		if command.ctx.Err() != nil && isOnlyContextCancellation(err) {
 			return commandCanceled, err
