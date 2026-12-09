@@ -82,6 +82,11 @@ func (m *InspectorMove) Apply() (string, error) {
 		return "", err
 	}
 	defer repo.Close()
+	return m.applyLocked(repo)
+}
+
+// applyLocked requires the caller to hold the repository operation lock.
+func (m *InspectorMove) applyLocked(repo *store.Repo) (string, error) {
 	if err := repo.PrepareOperationLog(); err != nil {
 		return "", err
 	}
