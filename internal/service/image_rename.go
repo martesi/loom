@@ -19,7 +19,8 @@ var (
 )
 
 // RenameImageFile keeps the selected media in its current folder, using the
-// normal move history and collision policy. It verifies the Inspector source
+// normal move history and collision policy apart from exact Windows case changes.
+// It verifies the Inspector source
 // under the same repository lock as the move. An unconfirmed result can
 // include a verified current path for reconciliation, not a successful rename.
 func RenameImageFile(repoPath string, imageID int64, expectedPath, name string) (string, error) {
@@ -65,7 +66,8 @@ func RenameImageFile(repoPath string, imageID int64, expectedPath, name string) 
 	if !source.Mode().IsRegular() {
 		return "", ErrStaleImagePath
 	}
-	if name == filepath.Base(expectedPath) {
+	base := filepath.Base(expectedPath)
+	if name == base {
 		return "", nil
 	}
 	// Do not follow a replaced parent directory out of the repository.
@@ -77,7 +79,26 @@ func RenameImageFile(repoPath string, imageID int64, expectedPath, name string) 
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", ErrStaleImagePath
 	}
-	_, movedPath, err := moveFileAndRecord(repo.Path, repo, imageID, filepath.Join(rel, name))
+	newRel := filepath.Join(rel, name)
+	if InspectorMoveSupported() && strings.EqualFold(name, base) {
+		// The generic collision-suffix policy cannot distinguish our own
+		// case-insensitive path from a separate target on Windows.
+		oldRel, err := filepath.Rel(repo.Path, expectedPath)
+		if err != nil {
+			return "", ErrStaleImagePath
+		}
+		move, err := openInspectorMove(repo.Path, inspectorMoveStep{imageID, oldRel, newRel, sourceIdentity})
+		if err != nil {
+			return "", err
+		}
+		defer move.Close()
+		path, err := move.applyLocked(repo)
+		if errors.Is(err, store.ErrMoveUnconfirmed) {
+			return "", errors.Join(ErrImageRenameUnconfirmed, err)
+		}
+		return path, err
+	}
+	_, movedPath, err := moveFileAndRecord(repo.Path, repo, imageID, newRel)
 	if err == nil {
 		return movedPath, nil
 	}
