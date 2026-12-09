@@ -18,6 +18,7 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/repoconfig"
+	"loom/internal/service"
 )
 
 const nativeSmokeWindowTitle = "Loom — Native Workspace (Development)"
@@ -55,6 +56,9 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	// the real click's TouchRecent write the observable acceptance signal.
 	t.Setenv("XDG_CONFIG_HOME", paths["XDG_CONFIG_HOME"])
 	repoPath, oldOpenedAt := seedNativeSmokeRecent(t, root)
+	if err := (&service.ImageService{}).SetViewport(repoPath, service.Viewport{Zoom: nativeSmokeWheelStartZoom}); err != nil {
+		t.Fatalf("seed native Canvas camera: %v", err)
+	}
 	if got := nativeSmokeRecentOpenedAt(t, repoPath); !got.Equal(oldOpenedAt) {
 		t.Fatalf("seeded recent timestamp = %s; want %s", got, oldOpenedAt)
 	}
@@ -103,7 +107,8 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	// directly below the header (~73px), RECENT label (~36px), and scroll padding
 	// (~8px), spanning roughly y=117..185. This sends a real X11 pointer click;
 	// the config write below, not a screenshot, proves handling.
-	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--sync", "--window", windowID, "500", "148", "click", "1"); err != nil {
+	scale := nativeSmokeWindowScale(t, windowID)
+	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--sync", "--window", windowID, strconv.Itoa(500*scale), strconv.Itoa(148*scale), "click", "1"); err != nil {
 		t.Fatalf("click synthetic recent row: %v", err)
 	}
 	openedAt := waitForNativeSmokeRecentTouch(t, process, repoPath, oldOpenedAt)
@@ -113,6 +118,8 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	if !process.alive() {
 		t.Fatal("native app exited after recent-row input and before close request")
 	}
+
+	verifyNativeSmokeWheel(t, process, repoPath, windowID, scale)
 
 	protocols, err := runNativeSmokeCommand(3*time.Second, "xprop", "-id", windowID, "WM_PROTOCOLS")
 	if err != nil {
