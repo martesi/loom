@@ -27,6 +27,7 @@ type Desktop struct {
 	mediaPickerPending   bool
 	lightboxSavePicker   lightboxSavePicker
 	lightboxSavePending  bool
+	lightboxClipboard    lightboxClipboard
 	repositories         *repoapp.Application
 	dispatcher           uiDispatcher
 	owner                *repositoryCommandOwner
@@ -214,6 +215,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 func (d *Desktop) AttachWindow(window *mygo.Window) {
 	d.mediaPicker = windowMediaPicker(window)
 	d.lightboxSavePicker = windowLightboxSavePicker(window)
+	d.lightboxClipboard.writePNG = writeLightboxPNG
 	d.fileClipboard = mygoFileClipboard{}
 	d.clipboardStageDir = clipboardStageDirectory()
 	d.attachDispatcher(windowDispatcher{window: window})

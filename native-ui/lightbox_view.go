@@ -88,6 +88,9 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 					if ui.Button(c, "Save original").Disabled(s.export != nil || d.lightboxSavePending || !d.lightboxExportReadyOnUI(s, asset)).Clicked() {
 						d.saveLightboxOriginalOnUI(s)
 					}
+					if ui.Button(c, "Copy preview").Disabled(!d.canCopyLightboxPreviewOnUI(s)).Clicked() {
+						d.copyLightboxPreviewOnUI(s)
+					}
 					ui.Text(c, asset.FileName).SingleLine().TruncateMiddle().MinWidth(0)
 					ui.Textf(c, "%d / %d", slices.Index(s.position.deck, s.position.id)+1, len(s.position.deck)).
 						TextColor(c.Theme().TextMuted)
@@ -98,6 +101,9 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 						ui.Text(c, s.exportStatus).Wrap().TextColor(c.Theme().TextMuted)
 					}
 				})
+				if s.copyStatus != "" {
+					ui.Text(c, s.copyStatus).FillWidth().Wrap().TextColor(c.Theme().TextMuted)
+				}
 				ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 					stage := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Clip().
 						Background(c.Theme().Background).Role(ui.RoleRegion).Label("Preview image")

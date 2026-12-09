@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"cmp"
+	"image"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -35,6 +36,8 @@ type lightboxState struct {
 	back         []lightboxPosition
 	forward      []lightboxPosition
 	bitmap       *ui.Bitmap
+	copySource   image.Image // Immutable pixels of the accepted slide.
+	copyStatus   string
 	status       string
 	info         bool
 	camera       lightboxCamera
@@ -244,6 +247,8 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.position = pos
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.bitmap = nil
+	s.copySource = nil
+	s.copyStatus = ""
 	s.status = "Loading preview…"
 	d.deferUIEffect(d.lightboxPreview.setSelectionForSource(pos.id, store.IsVideoFile(asset.FilePath), true, d.assetStatusVersion, previewSourceForSlide(asset)))
 }
@@ -316,6 +321,7 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
+		s.copySource = result.Image
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
 			s.camera.sourceW, s.camera.sourceH = s.bitmap.Size()
 		}
