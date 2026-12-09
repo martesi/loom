@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -56,7 +55,7 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 			pinned := mount
 			context.AfterFunc(ctx, func() { _ = pinned.Close() })
 		}
-		listing, rows, err := loadAssetFolder(ctx, repo, path)
+		listing, err := service.DiscoverAssetFolder(ctx, repo, path)
 		if ctx.Err() != nil {
 			return
 		}
@@ -70,7 +69,7 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 			}
 			folder.pending = false
 			folder.failed = err != nil
-			updateInspectorRows(rows, folder.pendingMetadata)
+			updateInspectorRows(listing.Rows, folder.pendingMetadata)
 			folder.pendingMetadata = nil
 			if err != nil {
 				log.Printf("loom: load asset folder: %v", err)
@@ -79,16 +78,11 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 				}
 				return
 			}
-			folder.path, folder.dirs, folder.rows = listing.RelPath, listing.Dirs, rows
+			folder.path, folder.dirs, folder.rows, folder.deck = listing.RelPath, listing.Dirs, listing.Rows, listing.Deck
 			folder.mount = mount
-			shown := make(map[int64]bool, len(rows))
-			for _, row := range rows {
+			shown := make(map[int64]bool, len(listing.Rows))
+			for _, row := range listing.Rows {
 				shown[row.ID] = true
-			}
-			for _, asset := range listing.Files {
-				if shown[asset.ID] {
-					folder.deck = append(folder.deck, asset.ID)
-				}
 			}
 			if d.page == assetsPage && d.selectedID > 0 && !shown[d.selectedID] {
 				d.selectAssetOnUI(0)
@@ -96,31 +90,6 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 		})
 	}()
 	return true
-}
-
-func loadAssetFolder(ctx context.Context, repo, path string) (*service.DirListing, []service.LibraryRow, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	listing, err := (&service.ImageService{}).ListDirectory(repo, path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(listing.Files) == 0 {
-		return listing, nil, ctx.Err()
-	}
-	// The listing can register new media, so fetch rows after it returns.
-	rows, err := service.ListImagesContext(ctx, repo, service.LibraryQuery{Status: "all"})
-	if err != nil {
-		return nil, nil, err
-	}
-	inFolder := make(map[int64]bool, len(listing.Files))
-	for _, asset := range listing.Files {
-		inFolder[asset.ID] = true
-	}
-	return listing, slices.DeleteFunc(rows, func(row service.LibraryRow) bool {
-		return row.Trashed || !inFolder[row.ID]
-	}), nil
 }
 
 func (d *Desktop) resetAssetFolderOnUI() {
