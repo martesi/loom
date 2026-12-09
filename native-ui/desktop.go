@@ -110,6 +110,8 @@ type Desktop struct {
 	repositoryActionsFocus       ui.Handle
 	pageFocus                    ui.Handle
 	canvasHost                   ui.Handle
+	canvasCardFocus              ui.Handle
+	assetRowFocus                ui.Handle
 	canvasContextMenu            *canvasContextMenu
 	canvasDrawnMu                sync.RWMutex
 	canvasDrawnCurves            []canvasDrawnCurve
@@ -398,7 +400,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
 			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),
-			CanvasGeneration:       d.generation,
+			WorkspaceGeneration:    d.generation,
+			CanvasCardFocus:        &d.canvasCardFocus,
+			AssetRowFocus:          &d.assetRowFocus,
 			CanvasGesture:          d.canvasPointer,
 			CanvasResize:           d.canvasGeometryReadyOnUI(d.canvasPointerScopeOnUI()),
 			AssetStatus:            d.assetStatus,

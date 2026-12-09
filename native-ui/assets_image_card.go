@@ -33,7 +33,7 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		border = theme.Accent
 		description = "Selected. " + description
 	}
-	return ui.ButtonBase(c).FillWidth().MinWidth(0).Padding(8).Radius(6).Background(theme.Surface).
+	return ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Padding(8).Radius(6).Background(theme.Surface).
 		Border(1, border).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
 		Description(description).Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -109,6 +109,9 @@ func renderAssetListRows(c *ui.Context, assets []service.LibraryRow, visible ite
 			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
 		}
 		row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
+		if actions.AssetRowFocus != nil && row.Focused() {
+			row.Bind(actions.AssetRowFocus)
+		}
 		if actions.AssetRowDrag != nil {
 			actions.AssetRowDrag(row, asset)
 		}
@@ -124,4 +127,12 @@ func renderAssetListRows(c *ui.Context, assets []service.LibraryRow, visible ite
 		}
 	}
 	return selected
+}
+
+// Focus the containing surface if the previously focused asset was omitted
+// from this build. A bound element from a prior frame does not Resolve.
+func restoreMissingAssetFocus(c *ui.Context, asset *ui.Handle, surface ui.Element) {
+	if asset != nil && asset.Focused(c) && !c.Resolve(*asset).Valid() {
+		surface.Focus()
+	}
 }

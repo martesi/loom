@@ -205,7 +205,9 @@ type workspaceActions struct {
 	CanvasAssetsShelf      *canvasAssetsShelfView
 	ToggleCanvasAssets     func()
 	CanvasDrop             func(*ui.Context, []string)
-	CanvasGeneration       uint64
+	WorkspaceGeneration    uint64
+	CanvasCardFocus        *ui.Handle
+	AssetRowFocus          *ui.Handle
 	CanvasGesture          canvasPointerGesture
 	CanvasResize           bool
 	AssetStatus            assetStatusMode
@@ -287,7 +289,7 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		visibleCount++
 	}
 	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		list := ui.Scroll(c).Width(280).MinHeight(0).FillHeight().Padding(8).
+		list := ui.Scroll(c.Key(actions.WorkspaceGeneration)).Width(280).MinHeight(0).FillHeight().Padding(8).Focusable().
 			Role(ui.RoleRegion).Label("Asset list")
 		var paint *assetPosterPaint
 		if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
@@ -412,6 +414,9 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
 				}
 				selected = renderAssetListRows(c, assets, visible, selectedID, actions, theme, preview, paint)
+				if actions.RevealAssetID == 0 {
+					restoreMissingAssetFocus(c, actions.AssetRowFocus, list)
+				}
 			})
 		})
 		details := ui.Scroll(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Padding(20).Background(theme.Surface)
