@@ -213,6 +213,7 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 	hadEdges := len(d.selectedCanvasEdges) != 0
 	d.selectedCanvasEdges = nil
 	d.selectedCanvasIDs = nil
+	d.canvasMarquee = nil
 	if d.selectedID == id {
 		if hadEdges {
 			d.bumpPaletteContextOnUI()

@@ -57,6 +57,7 @@ type Desktop struct {
 	selectedAssetIDs             []int64
 	assetSelectionAnchor         int64
 	canvasPointer                canvasPointerGesture
+	canvasMarquee                *canvasMarqueeSelection
 	canvasAssetsShelf            *canvasAssetsShelfState
 	focusCanvasAfterDrop         bool
 	assetFolder                  *assetFolderView
