@@ -25,6 +25,7 @@ type canvasPointerGesture struct {
 	node       int64
 	shift      bool
 	pan        bool
+	dragged    bool
 	mayMove    bool
 	move       *canvasMove
 	resize     *canvasResize
@@ -35,7 +36,7 @@ type canvasPointerGesture struct {
 }
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
-	if d.palette.Open {
+	if d.palette.Open || d.trashConfirmation != nil || d.folderCreate != nil {
 		return canvasPointerScope{}
 	}
 	return d.canvasWorkspaceScopeOnUI()
@@ -93,6 +94,10 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 			if event.Kind == ui.InputPointerDown && interrupted {
 				// This second press must not start a new gesture either.
 				interrupted, handled = false, true
+				return
+			}
+			if d.canvasContextMenu != nil {
+				handled = true
 				return
 			}
 			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown)
@@ -159,6 +164,8 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		link := !pan && !shift && event.Button == 0 && node != 0 &&
 			event.Mods&(ui.Ctrl|ui.Super) != 0 && frameViewport == scope.viewport &&
 			d.canEditCanvasRelationshipsOnUI(scope)
+		// Secondary menus share the accepted right-pan grab. Blocked
+		// modifiers must not take capture, even for a stationary press.
 		if !pan && (event.Button != 0 || !mayMove && node != 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0) {
 			return false
 		}
@@ -174,6 +181,9 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return false
 		}
 		g.end = point
+		if g.button == 1 {
+			g.dragged = g.dragged || g.moved()
+		}
 		if g.linkStarted() {
 			target := d.canvasLinkTargetOnUI(scope, boxes, frameViewport.Zoom, point, frameBounds)
 			if target != g.linkTarget {
@@ -211,6 +221,14 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return true
 		}
 		g.end = point
+		if g.button == 1 && !g.dragged && !g.moved() {
+			if pointInsideCanvasRect(ui.Rect{W: frameBounds.W, H: frameBounds.H}, point) {
+				if target, ok := d.canvasContextTargetOnUI(scope, boxes, frameViewport, point); ok {
+					d.openCanvasContextMenuOnUI(scope, target, point)
+				}
+			}
+			return true
+		}
 		if g.linkStarted() {
 			target := d.canvasLinkTargetOnUI(scope, boxes, frameViewport.Zoom, point, frameBounds)
 			d.finishCanvasLinkOnUI(g, target)

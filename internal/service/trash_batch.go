@@ -58,6 +58,15 @@ func SetSelectedAssetsTrashed(repoPath string, targets []TrashBatchTarget, trash
 	if len(targets) < 2 {
 		return ErrTrashBatchScopeChanged
 	}
+	return setExpectedAssetsTrashed(repoPath, targets, trashed)
+}
+
+// TrashSelectedAsset moves one explicitly confirmed asset and rejects a stale catalog row.
+func TrashSelectedAsset(repoPath string, target TrashBatchTarget) error {
+	return setExpectedAssetsTrashed(repoPath, []TrashBatchTarget{target}, true)
+}
+
+func setExpectedAssetsTrashed(repoPath string, targets []TrashBatchTarget, trashed bool) error {
 	ids := make([]int64, 0, len(targets))
 	expected := make(map[int64]TrashBatchTarget, len(targets))
 	for _, target := range targets {

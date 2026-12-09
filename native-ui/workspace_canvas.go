@@ -97,6 +97,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			}).DrawOver(func(p *ui.Painter, bounds ui.Rect) {
 				drawCanvasLinkPreview(p, bounds, gesture, theme)
 			}).Children(func() {
+				if actions.RenderCanvasMenu != nil {
+					actions.RenderCanvasMenu(c)
+				}
 				width, height := c.Size()
 				if len(displayed) == 0 {
 					ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {

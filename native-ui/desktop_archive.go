@@ -127,7 +127,9 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
 		switch request.action {
 		case trashAssetsAction, restoreAssetsAction:
-			if request.batchTargets != nil {
+			if request.action == trashAssetsAction && len(request.batchTargets) == 1 {
+				failures = append(failures, service.TrashSelectedAsset(command.targetPath, request.batchTargets[0]))
+			} else if request.batchTargets != nil {
 				failures = append(failures, service.SetSelectedAssetsTrashed(command.targetPath, request.batchTargets, request.action == trashAssetsAction))
 			} else if request.action == trashAssetsAction {
 				failures = append(failures, images.TrashImages(command.targetPath, request.ids))
