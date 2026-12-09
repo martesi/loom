@@ -226,7 +226,7 @@ func PendingTrashCleanup(ctx context.Context, path string) ([]int64, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	repo, err := store.Bootstrap(path)
+	repo, err := store.OpenReadOnly(ctx, path)
 	if err != nil {
 		return nil, err
 	}

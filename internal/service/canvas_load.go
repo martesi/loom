@@ -66,6 +66,29 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 			continue
 		}
 	}
+	return readCanvasData(repoPath, repo, missingByID)
+}
+
+// ReadCanvas reads registered metadata and layout for history reconciliation.
+// Unlike LoadCanvas, it does not discover media, recover imports or expire Trash.
+func ReadCanvas(ctx context.Context, repoPath string) (*CanvasData, error) {
+	repo, err := store.OpenReadOnly(ctx, repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+	canvas, err := readCanvasData(repoPath, repo, nil)
+	if err != nil {
+		return nil, err
+	}
+	canvas.Layout, err = readLayoutSnapshot(repo)
+	if err != nil {
+		return nil, err
+	}
+	return canvas, ctx.Err()
+}
+
+func readCanvasData(repoPath string, repo *store.Repo, missingByID map[int64]bool) (*CanvasData, error) {
 	boardImages, err := repo.ListImages()
 	if err != nil {
 		return nil, err
@@ -113,6 +136,11 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 		Groups:        groups,
 	}
 	for i, img := range boardImages {
+		missing := missingByID[img.ID]
+		if missingByID == nil {
+			_, err := os.Stat(img.FilePath)
+			missing = err != nil
+		}
 		data.Images[i] = ImageInfo{
 			ID:             img.ID,
 			FileName:       filepath.Base(img.FilePath),
@@ -124,7 +152,7 @@ func (s *ImageService) LoadCanvas(repoPath string) (*CanvasData, error) {
 			Height:         img.Height,
 			Archived:       img.Archived,
 			Trashed:        img.Trashed,
-			Missing:        missingByID[img.ID],
+			Missing:        missing,
 			Placed:         img.HasCanvasPos,
 			CanvasX:        img.CanvasX,
 			CanvasY:        img.CanvasY,

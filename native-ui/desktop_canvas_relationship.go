@@ -83,11 +83,11 @@ type canvasRelationshipState struct {
 func readCanvasRelationshipState(path string) (*canvasRelationshipState, error) {
 	// Edit and history refreshes only read persisted state. Discovery could
 	// register an unrelated file or purge retained trash.
-	layout, err := (&service.ImageService{}).GetLayoutSnapshot(path)
+	layout, err := service.ReadLayoutSnapshot(path)
 	if err != nil {
 		return nil, fmt.Errorf("read relationship layout: %w", err)
 	}
-	rows, err := service.ListImagesContext(context.Background(), path, service.LibraryQuery{Status: "all"})
+	rows, err := service.ReadLibraryImagesContext(context.Background(), path, service.LibraryQuery{Status: "all"})
 	if err != nil {
 		return nil, fmt.Errorf("refresh relationship filters: %w", err)
 	}

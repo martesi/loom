@@ -61,6 +61,7 @@ func TestCanvasEditMoveSelectionUndoRedo(t *testing.T) {
 
 func TestCanvasEditRejectsStaleRevisionAndReloads(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
+	assertUnrelatedState := seedUnrelatedCanvasEditState(t, fixture.path)
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	c := canvasPointerCard(t, tester, fixture, "c.png", false)
 	api := &service.ImageService{}
@@ -79,6 +80,7 @@ func TestCanvasEditRejectsStaleRevisionAndReloads(t *testing.T) {
 	}
 	tester.Release(x+55, y+20)
 	awaitCanvasEdit(t, d, dispatch, tester, "Move images failed: stale layout revision")
+	assertUnrelatedState()
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 0, 0)
 	checkMovedCanvasCard(t, tester, fixture, "c.png", false, c, 25, 10)
 

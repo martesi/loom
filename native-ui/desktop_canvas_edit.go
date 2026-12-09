@@ -8,6 +8,7 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 type canvasEditRequest struct {
@@ -93,6 +94,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	}
 	var operationErr error
 	var replayApplied, replayGeometry bool
+	ctx := context.Background()
 	reloadRelationship := request.relationship != 0
 	images := &service.ImageService{}
 	switch request.history {
@@ -124,12 +126,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 			}
 		}
 	case "Undo", "Redo":
-		history := &service.UndoService{}
-		replay := history.Undo
-		if request.history == "Redo" {
-			replay = history.Redo
-		}
-		result, err := replay(path)
+		result, err := replayCanvasHistory(ctx, path, request.history == "Redo")
 		operationErr = err
 		replayApplied = err == nil && result != nil && result.Applied
 		if result != nil {
@@ -146,25 +143,22 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 			payload.Message = "Nothing to " + strings.ToLower(request.history) + "."
 		}
 	}
-	// Refresh even on conflict: a stale snapshot must never remain editable.
+	// Reconciliation reads committed state only. Opening a repository can
+	// discover unrelated files, recover imports and permanently expire Trash.
 	var reloadErr error
-	if reloadRelationship {
+	switch {
+	case request.history != "" && operationErr == nil && !replayApplied:
+		// A no-op history command has no change to reconcile.
+	case reloadRelationship:
 		payload.RelationshipState, reloadErr = readCanvasRelationshipState(path)
-	} else if request.alignment != "" || request.arrangeSelection != nil || request.placement != nil || replayGeometry {
-		payload.GeometryLayout, reloadErr = images.GetLayoutSnapshot(path)
+	case operationErr == nil && (request.history == "" || replayGeometry):
+		payload.GeometryLayout, reloadErr = service.ReadLayoutSnapshot(path)
 		if reloadErr == nil && replayGeometry && replayApplied {
-			projection, err := loadWorkspaceProjection(context.Background(), path, (&service.SettingsService{}).Get)
-			if err == nil {
-				payload.GeometryProjection = &projection
-			}
-			reloadErr = err
+			payload.GeometryProjection, reloadErr = readHistoryProjection(ctx, path)
 		}
-	} else if replayApplied {
-		// History can restore assets and projection settings as well as boxes.
-		// The UI retains the live camera instead of applying the loaded one.
-		payload.ReplayedWorkspace, reloadErr = LoadWorkspace(request.repository)
-	} else {
-		payload.Canvas, reloadErr = loadCanvasWithLayout(path)
+	default:
+		// A stale revision or history action can change which assets exist.
+		payload.ReplayedWorkspace, reloadErr = readWorkspaceAfterEdit(ctx, request.repository)
 	}
 	if reloadErr != nil {
 		payload.ReconciliationRequired = true
@@ -175,4 +169,42 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 		return commandFailed, err
 	}
 	return commandSucceeded, nil
+}
+
+func replayCanvasHistory(ctx context.Context, path string, redo bool) (*service.UndoResult, error) {
+	// An empty history must not open the mutation path, which can recover
+	// unrelated pending file operations before it checks the cursor.
+	repo, err := store.OpenReadOnly(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	peek := repo.PeekUndo
+	if redo {
+		peek = repo.PeekRedo
+	}
+	next, err := peek()
+	err = errors.Join(err, repo.Close())
+	if err != nil || next == nil {
+		return nil, err
+	}
+	history := &service.UndoService{}
+	if redo {
+		return history.Redo(path)
+	}
+	return history.Undo(path)
+}
+
+func readHistoryProjection(ctx context.Context, path string) (*workspaceProjection, error) {
+	repo, err := store.OpenReadOnly(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.Close()
+	projection, err := loadWorkspaceProjection(ctx, path, func(_, key string) (string, error) {
+		return repo.GetSetting(key)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &projection, nil
 }
