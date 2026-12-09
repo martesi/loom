@@ -120,17 +120,9 @@ func libraryRowsForImages(ctx context.Context, repoPath string, repo *store.Repo
 		return nil, err
 	}
 
-	relationships, err := repo.ListStoredRelationshipsContext(ctx)
+	paired, err := repo.PairedImagesContext(ctx, ids)
 	if err != nil {
 		return nil, err
-	}
-	paired := make(map[int64]bool, len(relationships)*2)
-	for _, relationship := range relationships {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		paired[relationship.SourceImageID] = true
-		paired[relationship.DerivedImageID] = true
 	}
 
 	rows := make([]LibraryRow, len(images))

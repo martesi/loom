@@ -111,7 +111,7 @@ func (r *Repo) registerImage(ctx context.Context, path string) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	pending, err := r.importPathPending(path)
+	pending, err := r.importPathPending(ctx, path)
 	if err != nil || pending {
 		return 0, err
 	}
@@ -122,7 +122,7 @@ func (r *Repo) registerImage(ctx context.Context, path string) (int, error) {
 	marker := fmt.Sprintf("stat:%d:%d", info.Size(), info.ModTime().UnixNano())
 	var size sql.NullInt64
 	var oldMarker, oldFingerprint sql.NullString
-	err = r.DB.QueryRow(`SELECT file_size, content_hash, source_fingerprint FROM images WHERE file_path = ?`, path).Scan(&size, &oldMarker, &oldFingerprint)
+	err = r.DB.QueryRowContext(ctx, `SELECT file_size, content_hash, source_fingerprint FROM images WHERE file_path = ?`, path).Scan(&size, &oldMarker, &oldFingerprint)
 	if err == nil && size.Valid && size.Int64 == info.Size() && oldMarker.String == marker && oldFingerprint.Valid && oldFingerprint.String != "" {
 		return 0, nil
 	}
@@ -136,14 +136,14 @@ func (r *Repo) registerImage(ctx context.Context, path string) (int, error) {
 	}
 	marker = fmt.Sprintf("stat:%d:%d", stableInfo.Size(), stableInfo.ModTime().UnixNano())
 	if isNew {
-		res, err := r.DB.Exec(`INSERT OR IGNORE INTO images (file_path, file_size, content_hash, source_fingerprint, source_revision) VALUES (?, ?, ?, ?, 1)`, path, stableInfo.Size(), marker, fingerprint)
+		res, err := r.DB.ExecContext(ctx, `INSERT OR IGNORE INTO images (file_path, file_size, content_hash, source_fingerprint, source_revision) VALUES (?, ?, ?, ?, 1)`, path, stableInfo.Size(), marker, fingerprint)
 		if err != nil {
 			return 0, err
 		}
 		n, err := res.RowsAffected()
 		return int(n), err
 	}
-	res, err := r.DB.Exec(`UPDATE images SET file_size = ?, width = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE width END, height = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE height END, content_hash = ?, source_revision = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN source_revision + 1 WHEN source_revision = 0 THEN 1 ELSE source_revision END, source_fingerprint = ? WHERE file_path = ?`, stableInfo.Size(), fingerprint, fingerprint, marker, fingerprint, fingerprint, path)
+	res, err := r.DB.ExecContext(ctx, `UPDATE images SET file_size = ?, width = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE width END, height = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE height END, content_hash = ?, source_revision = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN source_revision + 1 WHEN source_revision = 0 THEN 1 ELSE source_revision END, source_fingerprint = ? WHERE file_path = ?`, stableInfo.Size(), fingerprint, fingerprint, marker, fingerprint, fingerprint, path)
 	if err != nil {
 		return 0, err
 	}
@@ -235,7 +235,7 @@ func (r *Repo) scanAndRegisterImagesWithFingerprint(ctx context.Context, advance
 		if item.err != nil {
 			return changed, fmt.Errorf("fingerprint %s: %w", item.path, item.err)
 		}
-		pending, err := r.importPathPending(item.path)
+		pending, err := r.importPathPending(ctx, item.path)
 		if err != nil {
 			return changed, err
 		}
@@ -275,9 +275,9 @@ func (r *Repo) scanAndRegisterImagesWithFingerprint(ctx context.Context, advance
 	return changed, nil
 }
 
-func (r *Repo) importPathPending(path string) (bool, error) {
+func (r *Repo) importPathPending(ctx context.Context, path string) (bool, error) {
 	var pending bool
-	err := r.DB.QueryRow(`SELECT EXISTS(
+	err := r.DB.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM import_batch_intent_files f
 		JOIN import_batch_intents i ON i.batch_id = f.batch_id
 		WHERE f.target_path = ?
@@ -321,7 +321,7 @@ func availableMediaEntry(path string, entry os.DirEntry) (bool, error) {
 		return false, nil
 	}
 	if entry.Type()&os.ModeSymlink == 0 {
-		return true, nil
+		return entry.Type().IsRegular(), nil
 	}
 	target, err := os.Stat(path)
 	if os.IsNotExist(err) {
@@ -408,52 +408,76 @@ type DirListing struct {
 // real images row before the caller ever touches it (e.g. drag-and-drop
 // onto a board).
 func (r *Repo) ListDirectory(relPath string) (DirListing, error) {
+	return r.ListDirectoryContext(context.Background(), relPath)
+}
+
+// ListDirectoryContext limits discovery to relPath and stops between directory
+// batches, during source fingerprinting, and while waiting for catalog queries.
+func (r *Repo) ListDirectoryContext(ctx context.Context, relPath string) (DirListing, error) {
+	if err := ctx.Err(); err != nil {
+		return DirListing{}, err
+	}
 	absDir, cleanRel, err := clampRelPath(r.Path, relPath)
 	if err != nil {
 		return DirListing{}, err
 	}
 
-	entries, err := os.ReadDir(absDir)
+	dir, err := os.Open(absDir)
 	if err != nil {
 		return DirListing{}, err
 	}
+	defer dir.Close()
 
 	loomDir := filepath.Join(r.Path, loomDirName)
 	var dirs []string
 	var mediaPaths []string
-	for _, e := range entries {
-		full := filepath.Join(absDir, e.Name())
-		if e.IsDir() {
-			if full == loomDir {
-				continue
-			}
-			dirs = append(dirs, e.Name())
-			continue
+	for {
+		if err := ctx.Err(); err != nil {
+			return DirListing{}, err
 		}
-		available, err := availableMediaEntry(full, e)
+		entries, err := dir.ReadDir(256)
+		if err == io.EOF {
+			break
+		}
 		if err != nil {
 			return DirListing{}, err
 		}
-		if available {
-			pending, err := r.importPathPending(full)
+		for _, e := range entries {
+			if err := ctx.Err(); err != nil {
+				return DirListing{}, err
+			}
+			full := filepath.Join(absDir, e.Name())
+			if e.IsDir() {
+				if full != loomDir {
+					dirs = append(dirs, e.Name())
+				}
+				continue
+			}
+			available, err := availableMediaEntry(full, e)
 			if err != nil {
 				return DirListing{}, err
 			}
-			if pending {
-				continue
+			if available {
+				pending, err := r.importPathPending(ctx, full)
+				if err != nil {
+					return DirListing{}, err
+				}
+				if !pending {
+					mediaPaths = append(mediaPaths, full)
+				}
 			}
-			mediaPaths = append(mediaPaths, full)
 		}
 	}
 	sort.Strings(dirs)
+	sort.Strings(mediaPaths)
 
 	for _, p := range mediaPaths {
-		if _, err := r.registerImage(context.Background(), p); err != nil {
+		if _, err := r.registerImage(ctx, p); err != nil {
 			return DirListing{}, err
 		}
 	}
 
-	files, err := r.imagesByFilePaths(mediaPaths)
+	files, err := r.imagesByFilePaths(ctx, mediaPaths)
 	if err != nil {
 		return DirListing{}, err
 	}
@@ -466,7 +490,10 @@ func (r *Repo) ListDirectory(relPath string) (DirListing, error) {
 // os.ReadDir filename order. The ListDirectory backing query mirrors
 // ListImagesByIDs' shape but keyed by path instead of id since a freshly
 // discovered file has a path before its assigned id is known to the caller.
-func (r *Repo) imagesByFilePaths(paths []string) ([]Image, error) {
+func (r *Repo) imagesByFilePaths(ctx context.Context, paths []string) ([]Image, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -478,7 +505,7 @@ func (r *Repo) imagesByFilePaths(paths []string) ([]Image, error) {
 	}
 	query := `SELECT ` + imageSelectCols + ` FROM images WHERE file_path IN (` +
 		strings.Join(placeholders, ",") + `) ORDER BY file_path COLLATE BINARY`
-	rows, err := r.DB.Query(query, args...)
+	rows, err := r.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

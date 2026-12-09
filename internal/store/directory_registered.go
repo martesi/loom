@@ -34,7 +34,7 @@ func (r *Repo) ListRegisteredDirectory(ctx context.Context, parent string, mount
 		}
 	}
 	slices.Sort(dirs)
-	images, err := r.imagesByFilePaths(paths)
+	images, err := r.imagesByFilePaths(ctx, paths)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -45,7 +45,7 @@ func (r *Repo) ListRegisteredDirectory(ctx context.Context, parent string, mount
 		if row.Trashed || row.ImportUndone {
 			continue
 		}
-		pending, err := r.importPathPending(row.FilePath)
+		pending, err := r.importPathPending(ctx, row.FilePath)
 		if err != nil {
 			return nil, nil, err
 		}
