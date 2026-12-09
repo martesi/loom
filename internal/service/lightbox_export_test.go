@@ -11,7 +11,8 @@ import (
 )
 
 func TestSaveLightboxOriginalRefusesUnsafeOrChangedPaths(t *testing.T) {
-	repoPath, id, original := lightboxExportFixture(t)
+	repoPath, asset := lightboxExportFixture(t)
+	original := asset.FilePath
 	output := t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -27,10 +28,18 @@ func TestSaveLightboxOriginalRefusesUnsafeOrChangedPaths(t *testing.T) {
 		{"canceled", original, filepath.Join(output, "canceled.png"), ctx, context.Canceled},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := SaveLightboxOriginal(test.ctx, repoPath, id, test.source, test.target); !errors.Is(err, test.want) {
+			requested := asset
+			requested.FilePath = test.source
+			if err := SaveLightboxOriginal(test.ctx, repoPath, requested, test.target); !errors.Is(err, test.want) {
 				t.Fatalf("export error = %v, want %v", err, test.want)
 			}
 		})
+	}
+
+	unverified := asset
+	unverified.SourceFingerprint = ""
+	if err := SaveLightboxOriginal(t.Context(), repoPath, unverified, filepath.Join(output, "unverified.png")); !errors.Is(err, ErrStaleImagePath) {
+		t.Fatalf("historical original without a verified fingerprint was allowed: %v", err)
 	}
 
 	// No new metadata lookup can authorize changed bytes at the same path.
@@ -38,7 +47,7 @@ func TestSaveLightboxOriginalRefusesUnsafeOrChangedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(output, "stale.png")
-	if err := SaveLightboxOriginal(t.Context(), repoPath, id, original, target); !errors.Is(err, ErrStaleImagePath) {
+	if err := SaveLightboxOriginal(t.Context(), repoPath, asset, target); !errors.Is(err, ErrStaleImagePath) {
 		t.Fatalf("export did not reject stale original content: %v", err)
 	}
 	if entries, err := os.ReadDir(output); err != nil || len(entries) != 0 {
@@ -46,7 +55,7 @@ func TestSaveLightboxOriginalRefusesUnsafeOrChangedPaths(t *testing.T) {
 	}
 }
 
-func lightboxExportFixture(t *testing.T) (string, int64, string) {
+func lightboxExportFixture(t *testing.T) (string, LibraryRow) {
 	t.Helper()
 	repo, err := store.Bootstrap(t.TempDir())
 	if err != nil {
@@ -64,18 +73,18 @@ func lightboxExportFixture(t *testing.T) (string, int64, string) {
 	if err != nil || len(images) != 1 {
 		t.Fatalf("expected one original: %v / %v", images, err)
 	}
-	id := images[0].ID
-	return repo.Path, id, original
+	image := images[0]
+	return repo.Path, LibraryRow{ID: image.ID, FilePath: image.FilePath, SourceRevision: image.SourceRevision, SourceFingerprint: image.SourceFingerprint}
 }
 
 func assertLightboxExportRejectsRedirectedParent(t *testing.T, makeAlias func(*testing.T, string, string)) {
 	t.Helper()
-	repoPath, id, original := lightboxExportFixture(t)
+	repoPath, asset := lightboxExportFixture(t)
 	root := t.TempDir()
 	foreign := t.TempDir()
 	alias := filepath.Join(root, "alias")
 	makeAlias(t, alias, foreign)
-	err := SaveLightboxOriginal(t.Context(), repoPath, id, original, filepath.Join(alias, "saved.png"))
+	err := SaveLightboxOriginal(t.Context(), repoPath, asset, filepath.Join(alias, "saved.png"))
 	if !errors.Is(err, ErrLightboxExportPath) {
 		t.Fatalf("redirected parent did not fail closed: %v", err)
 	}

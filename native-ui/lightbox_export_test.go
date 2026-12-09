@@ -2,10 +2,14 @@ package nativeui
 
 import (
 	"bytes"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"loom/internal/service"
+	"loom/internal/store"
 )
 
 func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
@@ -65,13 +69,41 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 	if state.export != nil || d.lightboxSavePending || call != 3 {
 		t.Fatal("cancel kept an export active")
 	}
+	visible, ok := state.asset(fixture.ids["a.png"])
+	if !ok || visible.SourceFingerprint == "" {
+		t.Fatal("fixture did not display a verified original")
+	}
+	next = func() string {
+		// A different client can rescan new bytes at the same catalog path.
+		writePNG(t, visible.FilePath, color.RGBA{R: 255, B: 100, A: 255})
+		if _, err := (&service.ImageService{}).RescanRepositoryContext(t.Context(), fixture.path); err != nil {
+			t.Fatal(err)
+		}
+		repo, err := store.OpenReadOnly(t.Context(), fixture.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer repo.Close()
+		live, err := repo.GetImageByID(visible.ID)
+		if err != nil || live.FilePath != visible.FilePath || live.SourceRevision <= visible.SourceRevision ||
+			live.SourceFingerprint == visible.SourceFingerprint {
+			t.Fatalf("rescan did not replace the bytes at the same asset/path: %+v / %v", live, err)
+		}
+		return filepath.Join(chosenDir, "changed-original.png")
+	}
+	click("Save original")
+	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "same-path revision refusal")
+	if call != 4 || d.lightbox != state || state.position.id != visible.ID ||
+		!tester.HasText("The original changed or is unavailable.") {
+		t.Fatalf("Save did not refuse a changed original in the same slide: picker=%d, texts=%q", call, tester.Texts())
+	}
 	next = func() string {
 		// MyGo can dispatch UI events while a platform dialog is open.
 		d.runOnUI(func() { d.stepLightboxOnUI(1) })
 		return filepath.Join(chosenDir, "stale.png")
 	}
 	click("Save original")
-	if state.position.id != fixture.ids["b.png"] || state.export != nil || d.lightboxSavePending || call != 4 {
+	if state.position.id != fixture.ids["b.png"] || state.export != nil || d.lightboxSavePending || call != 5 {
 		t.Fatal("the stale save did not yield to the new slide")
 	}
 	if files, err := os.ReadDir(chosenDir); err != nil || len(files) != 1 || files[0].Name() != "saved.png" {

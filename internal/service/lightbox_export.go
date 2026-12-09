@@ -23,7 +23,11 @@ var (
 
 // SaveLightboxOriginal copies the current registered source without reading or
 // updating its preview cache. Publish only after the original is rechecked.
-func SaveLightboxOriginal(ctx context.Context, repoPath string, id int64, expected, dest string) (err error) {
+func SaveLightboxOriginal(ctx context.Context, repoPath string, asset LibraryRow, dest string) (err error) {
+	id, expected := asset.ID, asset.FilePath
+	if asset.SourceRevision <= 0 || asset.SourceFingerprint == "" {
+		return ErrStaleImagePath
+	}
 	published := false
 	defer func() {
 		if published && err != nil {
@@ -31,7 +35,7 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, id int64, expect
 		}
 	}()
 	ext := filepath.Ext(expected)
-	if id <= 0 || !filepath.IsAbs(dest) || filepath.Clean(dest) != dest ||
+	if (runtime.GOOS != "linux" && runtime.GOOS != "windows") || id <= 0 || !filepath.IsAbs(dest) || filepath.Clean(dest) != dest ||
 		!strings.EqualFold(ext, filepath.Ext(dest)) || !validExportName(filepath.Base(dest)) {
 		return ErrLightboxExportPath
 	}
@@ -54,7 +58,7 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, id int64, expect
 	}
 	relative, err := filepath.Rel(repo.Path, expected)
 	if err != nil || !filepath.IsLocal(relative) || exportPrivatePath(relative) ||
-		current.FilePath != expected || current.Trashed || current.ImportUndone || !store.IsMediaFile(relative) {
+		!exportMatchesSource(current, asset) || !store.IsMediaFile(relative) {
 		return ErrStaleImagePath
 	}
 	root, err := os.OpenRoot(repo.Path)
@@ -104,12 +108,11 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, id int64, expect
 	if err != nil || info.Mode().Type() != os.ModeDir {
 		return errors.Join(ErrLightboxExportPath, err)
 	}
-	defer func() { err = errors.Join(err, removeExportEntry(parent, stageName, info)) }()
 	stage, err := parent.OpenRoot(stageName)
 	if err != nil {
-		return err
+		return errors.Join(err, removeExportEntry(parent, stageName, info))
 	}
-	defer func() { err = errors.Join(err, stage.Close()) }()
+	defer func() { err = errors.Join(err, removeExportEntry(parent, stageName, info), stage.Close()) }()
 	openedStage, err := stage.Stat(".")
 	if err != nil || !os.SameFile(info, openedStage) {
 		return errors.Join(ErrLightboxExportPath, err)
@@ -122,13 +125,13 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, id int64, expect
 	if err != nil {
 		return errors.Join(err, out.Close())
 	}
-	defer func() { err = errors.Join(err, removeExportEntry(stage, "original", staged)) }()
+	defer func() { err = errors.Join(err, removeExportEntry(stage, "original", staged), out.Close()) }()
 	digest := sha256.New()
 	written, err := io.Copy(io.MultiWriter(out, digest), io.LimitReader(exportReader{ctx, source}, before.Size()))
 	if err == nil {
 		err = out.Sync()
 	}
-	if err = errors.Join(err, out.Close()); err != nil {
+	if err != nil {
 		return err
 	}
 	// Reopen only the checked parent and compare the named source after streaming.
@@ -141,29 +144,32 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, id int64, expect
 		return err
 	}
 	if written != before.Size() || !samePreviewFileVersion(before, after) ||
-		(current.SourceFingerprint != "" && current.SourceFingerprint != hex.EncodeToString(digest.Sum(nil))) {
+		asset.SourceFingerprint != hex.EncodeToString(digest.Sum(nil)) {
 		return ErrStaleImagePath
 	}
 	freshRow, err := repo.GetImageByID(id)
 	if err != nil {
 		return err
 	}
-	if freshRow.FilePath != expected || freshRow.Trashed || freshRow.ImportUndone ||
-		freshRow.SourceFingerprint != current.SourceFingerprint || freshRow.SourceRevision != current.SourceRevision {
+	if !exportMatchesSource(freshRow, asset) {
 		return ErrStaleImagePath
 	}
 	resolved, err := openAbsoluteExportDirectory(parentPath)
 	if err != nil {
 		return err
 	}
-	originalParent, originalErr := parent.Stat(".")
+	publishDir, err := parent.Open(".")
+	if err != nil {
+		return errors.Join(err, resolved.Close())
+	}
+	defer func() { err = errors.Join(err, publishDir.Close()) }()
+	originalParent, originalErr := publishDir.Stat()
 	resolvedParent, resolvedErr := resolved.Stat(".")
 	if err := errors.Join(originalErr, resolvedErr, resolved.Close()); err != nil {
 		return err
 	}
-	stagedPath := filepath.Join(stageName, "original")
 	namedStage, dirErr := parent.Lstat(stageName)
-	namedFile, fileErr := parent.Lstat(stagedPath)
+	namedFile, fileErr := stage.Lstat("original")
 	if err := errors.Join(dirErr, fileErr); err != nil {
 		return err
 	}
@@ -174,13 +180,18 @@ func SaveLightboxOriginal(ctx context.Context, repoPath string, id int64, expect
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// Root.Link creates the destination atomically and refuses every existing
-	// entry, including a dangling link. Unsupported filesystems fail closed.
-	if err := parent.Link(stagedPath, leaf); err != nil {
+	// Publish the pinned staging inode, with no destination replacement.
+	if err := publishLightboxExport(out, publishDir, leaf); err != nil {
 		return err
 	}
 	published = true
 	return nil
+}
+
+func exportMatchesSource(current store.Image, expected LibraryRow) bool {
+	return current.ID == expected.ID && current.FilePath == expected.FilePath &&
+		!current.Trashed && !current.ImportUndone && current.SourceRevision == expected.SourceRevision &&
+		current.SourceFingerprint == expected.SourceFingerprint
 }
 
 func openAbsoluteExportDirectory(path string) (*os.Root, error) {

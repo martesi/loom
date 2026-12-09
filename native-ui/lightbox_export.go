@@ -53,6 +53,11 @@ func (d *Desktop) saveLightboxOriginalOnUI(s *lightboxState) {
 	if !ok || s.export != nil || d.lightboxSavePending || !d.lightboxExportReadyOnUI(s, asset) {
 		return
 	}
+	if asset.SourceRevision <= 0 || asset.SourceFingerprint == "" {
+		s.exportStatus = "Rescan the repository before saving this original."
+		d.deferUIEffect(d.dispatcher.Invalidate)
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	req := &lightboxExport{asset: asset, generation: d.generation, version: d.assetStatusVersion,
 		page: d.page, folder: d.assetFolder, cancel: cancel}
@@ -63,7 +68,8 @@ func (d *Desktop) saveLightboxOriginalOnUI(s *lightboxState) {
 		return ok && ctx.Err() == nil && s.export == req &&
 			d.generation == req.generation && d.assetStatusVersion == req.version && d.page == req.page &&
 			d.assetFolder == req.folder && d.lightboxExportReadyOnUI(s, active) &&
-			active.ID == req.asset.ID && active.FilePath == req.asset.FilePath
+			active.ID == req.asset.ID && active.FilePath == req.asset.FilePath &&
+			active.SourceRevision == req.asset.SourceRevision && active.SourceFingerprint == req.asset.SourceFingerprint
 	}
 	d.deferUIEffect(func() {
 		var ready bool
@@ -106,7 +112,7 @@ func (d *Desktop) saveLightboxOriginalOnUI(s *lightboxState) {
 			d.deferUIEffect(d.dispatcher.Invalidate)
 			go func() {
 				defer done()
-				err := service.SaveLightboxOriginal(ctx, repoPath, asset.ID, asset.FilePath, dest)
+				err := service.SaveLightboxOriginal(ctx, repoPath, req.asset, dest)
 				d.dispatch(req.generation, func() {
 					if !current() {
 						if d.lightbox == s && s.export == req {
