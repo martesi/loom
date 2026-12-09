@@ -1,0 +1,84 @@
+package nativeui
+
+import (
+	"bytes"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
+	fixture := seedNativeArchiveFixture(t)
+	d, dispatch, tester := openArchivedAssetBrowser(t, fixture.path)
+	chosenDir := t.TempDir()
+	dest := filepath.Join(chosenDir, "saved.png")
+	call := 0
+	var next func() string
+	d.lightboxSavePicker = func(name string) (string, error) {
+		call++
+		if name != "a.png" {
+			t.Fatalf("Save did not suggest the current original filename: %q", name)
+		}
+		return next(), nil
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v; texts=%q", label, err, tester.Texts())
+		}
+		tester.Frame()
+	}
+	clickAssetListItem(t, tester, d, fixture.ids["a.png"], "a.png")
+	click("Open image preview")
+	state := d.lightbox
+	if state == nil || state.bitmap != nil {
+		t.Fatal("fixture must begin with a real, uncached Lightbox slide")
+	}
+	before := countNativeArrangeHistory(t, fixture.path)
+	next = func() string { return dest }
+	click("Save original")
+	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "Lightbox export")
+	if !tester.HasText("Original saved.") || call != 1 {
+		t.Fatalf("Save did not finish: picker=%d, texts=%q", call, tester.Texts())
+	}
+	want, err := os.ReadFile(filepath.Join(fixture.path, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("saved bytes differ from original: %v", err)
+	}
+	if _, err := png.DecodeConfig(bytes.NewReader(got)); err != nil {
+		t.Fatalf("saved file has the wrong format: %v", err)
+	}
+	// Give the save dialog an existing filename. Existing bytes must survive.
+	click("Save original")
+	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "existing output refusal")
+	if current, err := os.ReadFile(dest); err != nil || !bytes.Equal(current, want) ||
+		!tester.HasText("A file with that name already exists. Choose another name.") {
+		t.Fatalf("Save clobbered existing output or omitted collision feedback: %v, texts=%q", err, tester.Texts())
+	}
+	next = func() string { return "" }
+	click("Save original")
+	if state.export != nil || d.lightboxSavePending || call != 3 {
+		t.Fatal("cancel kept an export active")
+	}
+	next = func() string {
+		// MyGo can dispatch UI events while a platform dialog is open.
+		d.runOnUI(func() { d.stepLightboxOnUI(1) })
+		return filepath.Join(chosenDir, "stale.png")
+	}
+	click("Save original")
+	if state.position.id != fixture.ids["b.png"] || state.export != nil || d.lightboxSavePending || call != 4 {
+		t.Fatal("the stale save did not yield to the new slide")
+	}
+	if files, err := os.ReadDir(chosenDir); err != nil || len(files) != 1 || files[0].Name() != "saved.png" {
+		t.Fatalf("stale/canceled save left output or stage entries: %v / %v", files, err)
+	}
+	if cached, err := os.ReadDir(filepath.Join(fixture.path, ".loom", "thumbs")); err != nil || len(cached) != 0 ||
+		countNativeArrangeHistory(t, fixture.path) != before {
+		t.Fatalf("export changed the preview cache or history: %v / %v", cached, err)
+	}
+}

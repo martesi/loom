@@ -54,6 +54,7 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 		width, height := c.Size()
 		ui.Column(c).Width(max(0, width-36)).Height(max(0, height-36)).Clip().Background(c.Theme().Surface).
 			Children(func() {
+				asset, _ := s.asset(s.position.id)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(8, 12).Gap(6).Children(func() {
 					if ui.Button(c, "Close preview").Clicked() {
 						open = false
@@ -81,12 +82,17 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 						s.info = !s.info
 					}
 				})
-				asset, _ := s.asset(s.position.id)
 				ui.Row(c).FillWidth().Padding(10, 12).AlignItems(ui.Center).Gap(12).Children(func() {
+					if ui.Button(c, "Save original").Disabled(s.export != nil || d.lightboxSavePending || !d.lightboxExportReadyOnUI(s, asset)).Clicked() {
+						d.saveLightboxOriginalOnUI(s)
+					}
 					ui.Text(c, asset.FileName).SingleLine().TruncateMiddle().MinWidth(0)
 					ui.Textf(c, "%d / %d", slices.Index(s.position.deck, s.position.id)+1, len(s.position.deck)).
 						TextColor(c.Theme().TextMuted)
 					ui.Textf(c, "%.0f%%", s.camera.zoom*100).TextColor(c.Theme().TextMuted)
+					if s.exportStatus != "" {
+						ui.Text(c, s.exportStatus).Wrap().TextColor(c.Theme().TextMuted)
+					}
 				})
 				ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 					stage := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Clip().

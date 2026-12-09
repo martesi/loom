@@ -19,15 +19,17 @@ type lightboxPosition struct {
 }
 
 type lightboxState struct {
-	repository *WorkspaceData
-	folder     *assetFolderView
-	position   lightboxPosition
-	back       []lightboxPosition
-	forward    []lightboxPosition
-	bitmap     *ui.Bitmap
-	status     string
-	info       bool
-	camera     lightboxCamera
+	repository   *WorkspaceData
+	folder       *assetFolderView
+	position     lightboxPosition
+	back         []lightboxPosition
+	forward      []lightboxPosition
+	bitmap       *ui.Bitmap
+	status       string
+	info         bool
+	camera       lightboxCamera
+	export       *lightboxExport
+	exportStatus string
 }
 
 func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
@@ -226,6 +228,9 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	if !ok {
 		return
 	}
+	if pos.id != s.position.id {
+		d.cancelLightboxExportOnUI(s)
+	}
 	s.position = pos
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.bitmap = nil
@@ -283,6 +288,7 @@ func (d *Desktop) dismissLightboxOnUI() {
 	if d.lightbox == nil {
 		return
 	}
+	d.cancelLightboxExportOnUI(d.lightbox)
 	d.lightbox = nil
 	d.deferUIEffect(d.lightboxPreview.setRepository(""))
 }
