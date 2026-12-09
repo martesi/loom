@@ -56,7 +56,7 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	// the real click's TouchRecent write the observable acceptance signal.
 	t.Setenv("XDG_CONFIG_HOME", paths["XDG_CONFIG_HOME"])
 	repoPath, oldOpenedAt := seedNativeSmokeRecent(t, root)
-	if err := (&service.ImageService{}).SetViewport(repoPath, service.Viewport{Zoom: 1}); err != nil {
+	if err := (&service.ImageService{}).SetViewport(repoPath, service.Viewport{Zoom: nativeSmokeWheelStartZoom}); err != nil {
 		t.Fatalf("seed native Canvas camera: %v", err)
 	}
 	if got := nativeSmokeRecentOpenedAt(t, repoPath); !got.Equal(oldOpenedAt) {
