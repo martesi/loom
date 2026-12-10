@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"iter"
 
 	"github.com/egoist/mygo/ui"
 
@@ -166,6 +167,8 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				cameraControls(c, data.Viewport, actions, theme)
 				arrangeControl(c, actions, theme)
 				canvasHistoryControls(c, actions.CanvasHistory)
+			} else if actions.SetAssetGallery != nil {
+				renderAssetLayoutChoice(c, actions)
 			}
 		})
 		workspaceFeedback(c, page, data.Mode, errorText, actions, theme)
@@ -256,6 +259,8 @@ type workspaceActions struct {
 	BatchTrash             assetListTrashAction
 	PurgeTrash             func()
 	RetryTrashCleanup      func()
+	AssetGallery           bool
+	SetAssetGallery        func(bool)
 	AssetSort              assetSortOrder
 	AssetOrder             []int
 	AssetOrderStatus       assetStatusMode
@@ -276,7 +281,6 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		actions.SetAssetStatus, actions.SetAssetSort = nil, nil
 		actions.SetPairingFilter, actions.SetAvailabilityFilter, actions.SetTagFilter, actions.ClearAssetFilters = nil, nil, nil, nil
 	}
-	var selected *service.LibraryRow
 	order := actions.AssetOrder
 	if actions.AssetOrderStatus != actions.AssetStatus {
 		order = nil
@@ -285,189 +289,119 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		return actions.PairingFilter.matches(row) && actions.AvailabilityFilter.matches(row) &&
 			actions.TagFilterCatalog.matches(row, actions.TagFilterKey)
 	})
+	var selected *service.LibraryRow
 	visibleCount := 0
 	for range visible {
 		visibleCount++
 	}
 	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		list := ui.Scroll(c.Key(actions.WorkspaceGeneration)).Width(280).MinHeight(0).FillHeight().Padding(8).Focusable().
-			Role(ui.RoleRegion).Label("Asset list")
-		var paint *assetPosterPaint
-		if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
-			paint = &assetPosterPaint{}
-			// Child wells collect only pixels inside the scroll clip. Submit once per paint.
-			list.Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).
-				DrawOver(func(_ *ui.Painter, _ ui.Rect) { actions.SetAssetsPosters(paint.keys[:paint.len]) })
+		if actions.AssetGallery {
+			selected = renderAssetGallery(c, assets, visible, selectedID, actions, theme, preview)
+		} else {
+			selected = renderAssetList(c, assets, visible, selectedID, actions, theme, preview,
+				visibleCount, len(data.PendingTrashCleanup))
 		}
-		list.Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				renderAssetFolderNavigation(c, actions, theme)
-				renderPendingTrashCleanup(c, len(data.PendingTrashCleanup), actions, theme)
-				if actions.SetAssetStatus != nil {
-					value := actions.AssetStatus.label()
-					control := ui.Select(c, &value, []string{"Active", "Archived", "Trash"}).
-						Label("Asset status").HasPopup(ui.PopupListBox)
-					if control.Changed() {
-						if status, ok := parseAssetStatusMode(value); ok {
-							actions.SetAssetStatus(status)
-						}
-					}
-				}
-				if actions.SetPairingFilter != nil {
-					value := actions.PairingFilter.label()
-					control := ui.Select(c, &value, []string{"All", "Paired", "Unpaired"}).
-						Label("Asset pairing").HasPopup(ui.PopupListBox)
-					if control.Changed() {
-						if filter, ok := parseAssetPairingFilter(value); ok {
-							actions.SetPairingFilter(filter)
-						}
-					}
-				}
-				if actions.SetAvailabilityFilter != nil {
-					value := actions.AvailabilityFilter.labelFor(actions.AssetStatus)
-					control := ui.Select(c, &value, []string{
-						availabilityAllActive.labelFor(actions.AssetStatus),
-						availabilityMissingActive.labelFor(actions.AssetStatus),
-					}).
-						Label("Source availability").HasPopup(ui.PopupListBox)
-					if control.Changed() {
-						if filter, ok := parseAssetAvailabilityFilterForStatus(value, actions.AssetStatus); ok {
-							actions.SetAvailabilityFilter(filter)
-						}
-					}
-				}
-				if actions.AssetFolder == nil {
-					ui.Text(c, "Availability uses the snapshot from the last repository load. File access errors count as missing.").
-						FontSize(11).TextColor(theme.TextMuted)
-				}
-				if actions.SetTagFilter != nil {
-					value := actions.TagFilterCatalog.labelForKey(actions.TagFilterKey)
-					control := ui.Select(c, &value, actions.TagFilterCatalog.labels).
-						Label("Asset tags").HasPopup(ui.PopupListBox)
-					if control.Changed() {
-						if key, ok := actions.TagFilterCatalog.keyForLabel(value); ok {
-							actions.SetTagFilter(key)
-						}
-					}
-				}
-				if actions.ClearAssetFilters != nil && (actions.PairingFilter != pairingAll ||
-					actions.AvailabilityFilter != availabilityAllActive || actions.TagFilterKey != 0) {
-					if ui.Button(c, "Clear filters").Label("Clear asset filters").Clicked() {
-						actions.ClearAssetFilters()
-					}
-				}
-				if actions.AssetFolder == nil {
-					ui.Text(c, actions.TagFilterCatalog.noticeForSnapshot(actions.AssetStatus)).FontSize(11).TextColor(theme.TextMuted)
-				}
-				if actions.SetAssetSort != nil {
-					value := actions.AssetSort.label()
-					control := ui.Select(c, &value, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
-						Label("Asset sort").HasPopup(ui.PopupListBox)
-					if control.Changed() {
-						if order, ok := parseAssetSortOrder(value); ok {
-							actions.SetAssetSort(order)
-						}
-					}
-				}
-				if actions.AssetFolder == nil && actions.UndatedAssetCount && actions.AssetSort <= assetsOldestFirst {
-					ui.Text(c, "Some timestamps are not canonical UTC values; those assets remain after dated assets in loaded order.").
-						FontSize(11).TextColor(theme.TextMuted)
-				}
-				if actions.AssetFolder == nil {
-					ui.Textf(c, "%d shown of %d %s", visibleCount, len(assets), actions.AssetStatus.labelLower()).
-						FontSize(11).TextColor(theme.TextMuted)
-				}
-				if actions.AssetFolder != nil {
-					if !actions.AssetFolder.pending && !actions.AssetFolder.failed && len(assets) == 0 {
-						ui.Text(c, "No image assets in this folder.").TextColor(theme.TextMuted)
-					}
-				} else if visibleCount == 0 && len(assets) == 0 {
-					if actions.AssetStatus == assetStatusTrashed {
-						ui.Text(c, "Trash is empty.").Padding(12).TextColor(theme.TextMuted)
-					} else if actions.AssetStatus == assetStatusArchived {
-						ui.Text(c, "No archived assets in this repository.").Padding(12).TextColor(theme.TextMuted)
-					} else {
-						ui.Text(c, "No image assets in this repository.").Padding(12).TextColor(theme.TextMuted)
-					}
-				} else if visibleCount == 0 {
-					message := "No " + actions.AssetStatus.noun() + " match these filters."
-					if actions.AvailabilityFilter == availabilityMissingActive &&
-						actions.TagFilterKey == 0 && actions.PairingFilter == pairingAll {
-						message = "No missing " + actions.AssetStatus.noun() + " in this repository."
-					} else if actions.AvailabilityFilter == availabilityAllActive &&
-						actions.TagFilterKey != 0 && actions.PairingFilter == pairingAll {
-						message = "No " + actions.AssetStatus.noun() + " carry this tag."
-					} else if actions.AvailabilityFilter == availabilityAllActive &&
-						actions.TagFilterKey == 0 && actions.PairingFilter == pairingPaired {
-						if actions.AssetStatus == assetStatusArchived {
-							message = "No paired archived assets in this repository."
-						} else {
-							message = "No paired assets in this repository."
-						}
-					} else if actions.AvailabilityFilter == availabilityAllActive &&
-						actions.TagFilterKey == 0 && actions.PairingFilter == pairingUnpaired {
-						if actions.AssetStatus == assetStatusArchived {
-							message = "No unpaired archived assets in this repository."
-						} else {
-							message = "No unpaired assets in this repository."
-						}
-					}
-					ui.Text(c, message).Padding(12).TextColor(theme.TextMuted)
-				}
-				selected = renderAssetListRows(c, assets, visible, selectedID, actions, theme, preview, paint)
-				if actions.RevealAssetID == 0 {
-					restoreMissingAssetFocus(c, actions.AssetRowFocus, list)
-				}
-			})
+		renderAssetDetails(c, selected, data, actions, theme, preview, len(assets), visibleCount)
+	})
+}
+
+func renderAssetList(c *ui.Context, assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
+	actions workspaceActions, theme *ui.Theme, preview previewPane, visibleCount, pendingTrash int,
+) *service.LibraryRow {
+	var selected *service.LibraryRow
+	list := ui.Scroll(c.Key(actions.WorkspaceGeneration)).Width(280).MinHeight(0).FillHeight().Padding(8).Focusable().
+		Role(ui.RoleRegion).Label("Asset list")
+	var paint *assetPosterPaint
+	if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
+		paint = &assetPosterPaint{}
+		// Child wells collect only pixels inside the scroll clip. Submit once per paint.
+		observeAssetPosters(list, actions, paint)
+	}
+	list.Children(func() {
+		ui.Column(c).FillWidth().Gap(4).Children(func() {
+			renderAssetBrowseControls(c, actions, theme, len(assets), visibleCount, pendingTrash)
+			selected = renderAssetListRows(c, assets, visible, selectedID, actions, theme, preview, paint)
+			if actions.RevealAssetID == 0 {
+				restoreMissingAssetFocus(c, actions.AssetRowFocus, list)
+			}
 		})
-		details := ui.Scroll(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Padding(20).Background(theme.Surface)
-		if actions.AssetDetailsScroll != nil {
-			details = details.TrackScroll(actions.AssetDetailsScroll)
-		}
-		details.Role(ui.RoleRegion).Label("Asset details").Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(12).Children(func() {
-				if actions.FilterNotice != "" {
-					ui.Text(c, actions.FilterNotice).TextColor(theme.Accent)
+	})
+	return selected
+}
+
+func renderAssetDetails(c *ui.Context, selected *service.LibraryRow, data *WorkspaceData,
+	actions workspaceActions, theme *ui.Theme, preview previewPane, assetCount, visibleCount int,
+) {
+	details := ui.Scroll(c).MinWidth(0).MinHeight(0).FillHeight().Padding(20).Background(theme.Surface)
+	if actions.AssetGallery {
+		details.Width(252).Shrink(0)
+	} else {
+		details.Grow(1)
+	}
+	if actions.AssetDetailsScroll != nil {
+		details = details.TrackScroll(actions.AssetDetailsScroll)
+	}
+	details.Role(ui.RoleRegion).Label("Asset details")
+	showControls := ui.Local(details, "gallery-browse-controls", func() bool { return false })
+	details.Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Gap(12).Children(func() {
+			if actions.AssetGallery {
+				if ui.Button(c, "Browse controls").Expanded(*showControls).Clicked() {
+					*showControls = !*showControls
 				}
-				if selected == nil {
-					ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
-					return
-				}
-				ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
-					if preview.Bitmap != nil {
-						ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
-					}
-					if preview.Status.Text != "" {
-						ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
-					} else if preview.Status.Kind == previewViewLoading {
-						ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
-					}
-					renderAssetPreviewActions(c, selected, actions)
-				})
-				if batch := actions.BatchTrash; batch.run != nil && ui.Button(c, batch.label).Clicked() {
-					batch.run()
-				}
-				renderAssetTrashNotice(c, selected, theme)
-				ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
-				ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
-				ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)
-				ui.Text(c, fmt.Sprintf("Tags: %s", joinTags(selected.Tags))).FontSize(12).TextColor(theme.TextMuted)
-				if selected.PromptText != "" {
-					ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
-					ui.Text(c, selected.PromptText).FontSize(12).TextColor(theme.TextMuted).Wrap()
-				}
-				if selected.Missing {
-					ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
-				}
-				if selected.Trashed {
-					ui.Text(c, "This asset is in Trash.").FontSize(12).TextColor(theme.TextMuted)
-				} else if !selected.Placed {
-					ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
+				if *showControls {
+					renderAssetBrowseControls(c, actions, theme, assetCount, visibleCount, len(data.PendingTrashCleanup))
 				} else {
-					ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
+					renderAssetBrowseStatus(c, actions, theme, assetCount, visibleCount)
 				}
-				renderRelationshipPanel(c, data, selected.ID, actions, theme)
+			}
+			if actions.FilterNotice != "" {
+				ui.Text(c, actions.FilterNotice).TextColor(theme.Accent)
+			}
+			if selected == nil {
+				ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
+				return
+			}
+			ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
+				if preview.Bitmap != nil {
+					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+				}
+				if preview.Status.Text != "" {
+					ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
+				} else if preview.Status.Kind == previewViewLoading {
+					ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+				}
+				renderAssetPreviewActions(c, selected, actions)
 			})
+			if batch := actions.BatchTrash; batch.run != nil && ui.Button(c, batch.label).Clicked() {
+				batch.run()
+			}
+			renderAssetTrashNotice(c, selected, theme)
+			title := ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
+			if actions.AssetGallery {
+				title.FillWidth().SingleLine().TruncateMiddle()
+			}
+			ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
+			ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)
+			tags := ui.Text(c, fmt.Sprintf("Tags: %s", joinTags(selected.Tags))).FontSize(12).TextColor(theme.TextMuted)
+			if actions.AssetGallery {
+				tags.FillWidth().Wrap()
+			}
+			if selected.PromptText != "" {
+				ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
+				ui.Text(c, selected.PromptText).FontSize(12).TextColor(theme.TextMuted).Wrap()
+			}
+			if selected.Missing {
+				ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
+			}
+			if selected.Trashed {
+				ui.Text(c, "This asset is in Trash.").FontSize(12).TextColor(theme.TextMuted)
+			} else if !selected.Placed {
+				ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
+			} else {
+				ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
+			}
+			renderRelationshipPanel(c, data, selected.ID, actions, theme)
 		})
 	})
 }

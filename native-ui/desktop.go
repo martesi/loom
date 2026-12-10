@@ -70,6 +70,7 @@ type Desktop struct {
 	assetOrder                   []int
 	assetOrderStatus             assetStatusMode
 	assetDetailsScroll           ui.ScrollState
+	assetGallery                 bool
 	canvasRelScroll              ui.ScrollState
 	undatedAssetCount            bool
 	errorText                    string
@@ -455,6 +456,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			BatchTrash:             d.assetListTrashActionOnUI(trashAction),
 			PurgeTrash:             purgeTrash,
 			RetryTrashCleanup:      retryTrashCleanup,
+			AssetGallery:           d.assetGallery,
+			SetAssetGallery:        func(gallery bool) { d.assetGallery = gallery },
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,
