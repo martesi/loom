@@ -116,8 +116,8 @@ func openInspectorCompressionFixture(t *testing.T) (*Desktop, *queuedDispatcher,
 }
 
 func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
-	if !service.InspectorReplacementSupported() {
-		t.Skip("guarded replacement is Windows-only")
+	if !service.InspectorReplacementSupported("example.png") {
+		t.Skip("still replacement requires Linux or Windows")
 	}
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("FFmpeg is required for the mounted compression journey")
@@ -249,7 +249,7 @@ func TestNativeInspectorCompressesVideo(t *testing.T) {
 }
 
 func TestNativeInspectorReplacesVideo(t *testing.T) {
-	if !service.InspectorReplacementSupported() {
+	if !service.InspectorReplacementSupported("example.mp4") {
 		t.Skip("guarded replacement is Windows-only")
 	}
 	testInspectorVideoCompression(t, true)
@@ -308,6 +308,9 @@ func testInspectorVideoCompression(t *testing.T, replace bool) {
 		}
 	}
 	openInspector()
+	if !service.InspectorReplacementSupported(source) && slices.Contains(tester.Texts(), "Replace original") {
+		t.Fatal("Inspector offers video replacement on an unsupported platform")
+	}
 	if !replace {
 		click("Compress copy")
 		awaitInspectorCompression(t, desktop, dispatcher)

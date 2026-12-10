@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+
+	"loom/internal/store"
 )
 
-var ErrInspectorReplacementUnsupported = errors.New("guarded replacement is only available on Windows")
+var ErrInspectorReplacementUnsupported = errors.New("replacement is not available for this media on this platform")
 
-func InspectorReplacementSupported() bool { return runtime.GOOS == "windows" }
+func InspectorReplacementSupported(path string) bool {
+	return runtime.GOOS == "windows" || (runtime.GOOS == "linux" && !store.IsVideoFile(path))
+}
 
 type inspectorRepresentationStep struct {
 	ID               int64  `json:"id"`

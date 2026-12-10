@@ -32,7 +32,7 @@ jobs:
       - name: Require real FFmpeg native previews and Inspector compression
         env:
           LOOM_TEST_COLD_PNG: '1'
-        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox|InspectorCompressesVideo)$" -count=1 -v'
+        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo)$" -count=1 -v'
 
   windows-clipboard:
     runs-on: windows-latest

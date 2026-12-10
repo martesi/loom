@@ -239,6 +239,10 @@ func openAbsoluteExportDirectory(path string) (*os.Root, error) {
 // Walk each plain directory entry and compare it to its opened handle. A
 // symlink/reparse point or a substituted directory never redirects the copy.
 func openExportDirectory(root *os.Root, relative string) (*os.Root, error) {
+	return openPlainDirectory(root, relative, false)
+}
+
+func openPlainDirectory(root *os.Root, relative string, create bool) (*os.Root, error) {
 	if !filepath.IsLocal(relative) {
 		return nil, ErrLightboxExportPath
 	}
@@ -247,6 +251,11 @@ func openExportDirectory(root *os.Root, relative string) (*os.Root, error) {
 		return current, err
 	}
 	for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
+		if create {
+			if err := current.Mkdir(part, 0o700); err != nil && !os.IsExist(err) {
+				return nil, errors.Join(err, current.Close())
+			}
+		}
 		entry, err := current.Lstat(part)
 		if err != nil || entry.Mode().Type() != os.ModeDir {
 			return nil, errors.Join(ErrLightboxExportPath, err, current.Close())

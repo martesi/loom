@@ -74,7 +74,7 @@ func (d *Desktop) renderInspectorCompression(c *ui.Context, s *inspectorState) {
 		if ui.Button(c, "Compress copy").Disabled(disabled).Bind(&s.compressionButton).Clicked() {
 			d.startInspectorCompressionOnUI(s, false)
 		}
-		if service.InspectorReplacementSupported() && ui.Button(c, "Replace original").Disabled(disabled).Clicked() {
+		if service.InspectorReplacementSupported(asset.FilePath) && ui.Button(c, "Replace original").Disabled(disabled).Clicked() {
 			s.confirmCompression = true
 		}
 	})
@@ -86,7 +86,7 @@ func (d *Desktop) renderInspectorCompression(c *ui.Context, s *inspectorState) {
 
 func (d *Desktop) startInspectorCompressionOnUI(s *inspectorState, replace bool) {
 	asset, ready := d.inspectorCompressionSourceOnUI(s)
-	if !ready || s.busy || s.confirm || replace != s.confirmCompression || replace && !service.InspectorReplacementSupported() {
+	if !ready || s.busy || s.confirm || replace != s.confirmCompression || replace && !service.InspectorReplacementSupported(asset.FilePath) {
 		return
 	}
 	extension := ".webp"

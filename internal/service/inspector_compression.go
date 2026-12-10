@@ -44,7 +44,7 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 	if !InspectorCompressionSupported(asset.FilePath) {
 		return nil, errors.New("compression requires supported source media")
 	}
-	if replace && !InspectorReplacementSupported() {
+	if replace && !InspectorReplacementSupported(asset.FilePath) {
 		return nil, ErrInspectorReplacementUnsupported
 	}
 	switch request.TargetExt {
