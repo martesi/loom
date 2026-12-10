@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package service
 
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -226,6 +227,9 @@ func TestInspectorMoveCursorFailureLeavesFileAndCatalogUnchanged(t *testing.T) {
 }
 
 func TestInspectorMoveRejectsCaseFoldedCatalogClaim(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows folds catalog paths")
+	}
 	root, repo, id, source, identity := moveFixture(t)
 	key := filepath.Join(root, "Album", "MiSsInG.png")
 	if _, err := repo.DB.Exec(`INSERT INTO images (file_path) VALUES (?)`, key); err != nil {

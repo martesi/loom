@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -15,8 +14,8 @@ import (
 )
 
 func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("guarded Inspector Move is Windows-only")
+	if !service.InspectorMoveSupported() {
+		t.Skip("Inspector Move is unavailable on this platform")
 	}
 	fixture := seedNativeArrangeFixture(t, "Native Move", chronolayout.Input{
 		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}},
@@ -103,8 +102,8 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 	}
 }
 
-// A portable fixture supplies the post-move catalog and file. The Windows
-// journey above also exercises guarded preparation, confirmation and mutation.
+// A portable fixture supplies the post-move catalog and file. The journey
+// above also exercises preparation, confirmation and mutation.
 func TestNativeInspectorMoveReconciliationClosesOwnerBeforeNextFrame(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Move reconciliation", chronolayout.Input{
 		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}},
