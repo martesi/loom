@@ -196,7 +196,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		return false, "Select one available image."
 	case "move-rename-file", "move-file":
 		if id == "move-file" && !service.InspectorMoveSupported() {
-			return false, "Guarded Move is available on Windows only."
+			return false, "Move is available on Windows and Linux."
 		}
 		scope := d.inspectorScopeOnUI()
 		if len(scope.ids) != 1 || !d.inspectorFileSelectionReadyOnUI() {

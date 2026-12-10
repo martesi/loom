@@ -16,7 +16,7 @@ import (
 
 var ErrInspectorMoveUnsupported = errors.New("guarded Inspector Move is not available on this platform")
 
-func InspectorMoveSupported() bool { return runtime.GOOS == "windows" }
+func InspectorMoveSupported() bool { return runtime.GOOS == "windows" || runtime.GOOS == "linux" }
 
 type inspectorMoveStep struct {
 	ImageID  int64  `json:"imageId"`
@@ -25,14 +25,16 @@ type inspectorMoveStep struct {
 	Identity string `json:"identity"`
 }
 
-// InspectorMove holds the exact file and both directory chains between preview
-// of the destination and confirmation. Close it even if no move was made.
+// InspectorMove holds the source identity and prepared paths until confirmation.
+// On Windows it also holds the file and both directory chains. Close it even
+// if no move was made.
 type InspectorMove struct {
 	repoPath string
 	entry    inspectorMoveStep
 	file     *os.File
 	from, to *os.File
 	held     []*os.File
+	closed   bool
 }
 
 func (m *InspectorMove) Close() {
@@ -41,6 +43,7 @@ func (m *InspectorMove) Close() {
 	}
 	m.held = nil
 	m.file = nil
+	m.closed = true
 }
 
 func PrepareInspectorMove(ctx context.Context, repoPath string, id int64, source, identity, dest string) (*InspectorMove, error) {
@@ -69,10 +72,10 @@ func PrepareInspectorMove(ctx context.Context, repoPath string, id int64, source
 }
 
 // Apply confirms one prepared move. The writer transaction contains both the
-// catalog update and history append. The disk handle remains pinned through
-// commit or compensation.
+// catalog update and history append. Any retained disk handles stay open
+// through commit or compensation.
 func (m *InspectorMove) Apply() (string, error) {
-	if m.file == nil {
+	if m.closed || m.entry.Identity == "" {
 		return "", store.ErrMoveSourceChanged
 	}
 	unlock := store.LockRepoOperations(m.repoPath)

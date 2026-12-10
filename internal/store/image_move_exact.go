@@ -42,7 +42,7 @@ func MoveFileIdentity(repoPath, path string) string {
 		return ""
 	}
 	defer root.Close()
-	dir, name, err := openMoveParent(root, rel)
+	dir, name, err := OpenMoveParent(root, rel)
 	if err != nil {
 		return ""
 	}
@@ -50,7 +50,8 @@ func MoveFileIdentity(repoPath, path string) string {
 	return moveIdentity(dir, name)
 }
 
-func openMoveParent(root *os.Root, rel string) (*os.Root, string, error) {
+// OpenMoveParent confines a validated move path to an existing directory.
+func OpenMoveParent(root *os.Root, rel string) (*os.Root, string, error) {
 	clean, err := MovePath(rel)
 	if err != nil || clean != rel {
 		return nil, "", ErrInvalidMovePath
@@ -78,6 +79,3 @@ func moveIdentity(dir *os.Root, name string) string {
 	}
 	return RootFileIdentity(dir, name, entry)
 }
-
-// MoveImageExact changes a registered source to an exact, unoccupied path. The
-// caller owns the repository operation lock for the mutation and history.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 
@@ -80,7 +81,7 @@ func RenameImageFile(repoPath string, imageID int64, expectedPath, name string) 
 		return "", ErrStaleImagePath
 	}
 	newRel := filepath.Join(rel, name)
-	if InspectorMoveSupported() && strings.EqualFold(name, base) {
+	if runtime.GOOS == "windows" && strings.EqualFold(name, base) {
 		// The generic collision-suffix policy cannot distinguish our own
 		// case-insensitive path from a separate target on Windows.
 		oldRel, err := filepath.Rel(repo.Path, expectedPath)
