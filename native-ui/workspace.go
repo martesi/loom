@@ -362,6 +362,12 @@ func renderAssetDetails(c *ui.Context, selected *service.LibraryRow, data *Works
 				ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
 				return
 			}
+			if actions.AssetGallery {
+				// Absolute buttons at opposite edges can overlap in the gallery sidebar.
+				ui.Column(c).FillWidth().Gap(theme.Space(1)).Children(func() {
+					renderAssetPreviewActions(c, selected, actions)
+				})
+			}
 			ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
 				if preview.Bitmap != nil {
 					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
@@ -371,7 +377,9 @@ func renderAssetDetails(c *ui.Context, selected *service.LibraryRow, data *Works
 				} else if preview.Status.Kind == previewViewLoading {
 					ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
 				}
-				renderAssetPreviewActions(c, selected, actions)
+				if !actions.AssetGallery {
+					renderAssetPreviewActions(c, selected, actions)
+				}
 			})
 			if batch := actions.BatchTrash; batch.run != nil && ui.Button(c, batch.label).Clicked() {
 				batch.run()

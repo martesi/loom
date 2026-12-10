@@ -184,3 +184,76 @@ func TestAssetsGalleryShowsPrimaryPreviewOnlyForItsOwnCard(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeGalleryDetailsActionsFitAndReceivePointerAtMinimumWindow(t *testing.T) {
+	fixture := seedNativeArchiveFixture(t)
+	target := fixture.ids["a.png"]
+	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	tester.SetSize(680, 480)
+	tester.Frame()
+	click := func(label string) {
+		t.Helper()
+		tester.Advance(time.Second)
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		tester.Frame()
+	}
+	hit := func(label string) {
+		t.Helper()
+		tester.Advance(time.Second)
+		node := requirePageButton(t, tester, d, assetsPage, label)
+		panel, ok := tester.AccessByRole(ui.RoleRegion, "Asset details")
+		bounds := node.Bounds
+		if !ok || node.Disabled || !rectContainedBy(bounds, panel.Bounds) ||
+			!rectContainedBy(bounds, ui.Rect{W: 680, H: 480}) {
+			t.Fatalf("%q does not fit the Gallery details: action=%+v panel=%+v", label, node, panel)
+		}
+		for _, other := range []string{"Edit metadata", "Open image preview", "Move to trash", "Permanently delete…", "Restore from trash"} {
+			if other == label {
+				continue
+			}
+			if item, shown := tester.AccessByRole(ui.RoleButton, other); shown && rectIntersects(bounds, item.Bounds) {
+				t.Fatalf("%q overlaps %q at minimum width: %+v / %+v", label, other, bounds, item.Bounds)
+			}
+		}
+		tester.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+		tester.Frame()
+	}
+	click("Asset gallery view")
+	click(assetListItemLabel(target, "a.png"))
+	hit("Edit metadata")
+	if d.inspector == nil || d.lightbox != nil {
+		t.Fatal("the pointer hit did not open the Inspector alone")
+	}
+	tester.Key(0, ui.KeyEscape)
+	hit("Open image preview")
+	if d.lightbox == nil || d.lightbox.position.id != target || d.inspector != nil {
+		t.Fatal("the pointer hit did not open the selected Lightbox image")
+	}
+	tester.Key(0, ui.KeyEscape)
+
+	hit("Move to trash")
+	if d.trashConfirmation == nil {
+		t.Fatal("the pointer hit did not request Trash confirmation")
+	}
+	click("Move to trash")
+	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
+	click("Browse controls")
+	click("Asset status")
+	tester.Key(0, ui.KeyEnd)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	click("Browse controls")
+	click(assetListItemLabel(target, "a.png"))
+	hit("Permanently delete…")
+	if d.trashConfirmation == nil {
+		t.Fatal("the pointer hit did not open permanent deletion confirmation")
+	}
+	tester.Key(0, ui.KeyEscape)
+	hit("Restore from trash")
+	awaitTrashLifecycle(t, d, dispatcher, tester, restoreAssetsAction)
+	if len(d.workspace.TrashedAssets) != 0 {
+		t.Fatal("the pointer hit did not restore the fixture asset")
+	}
+}

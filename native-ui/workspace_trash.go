@@ -19,32 +19,38 @@ func renderPendingTrashCleanup(c *ui.Context, pending int, actions workspaceActi
 }
 
 func renderAssetPreviewActions(c *ui.Context, selected *service.LibraryRow, actions workspaceActions) {
-	if actions.OpenInspector != nil {
-		edit := ui.Button(c, "Edit metadata").Absolute().Top(8).Left(8)
-		if edit.Clicked() {
-			actions.OpenInspector()
+	button := func(label string, run func(), vertical, horizontal ui.Align) {
+		if run == nil {
+			return
+		}
+		control := ui.Button(c, label)
+		if actions.AssetGallery {
+			control.FillWidth().MinWidth(0)
+		} else {
+			control.Absolute()
+			if vertical == ui.Start {
+				control.Top(8)
+			} else {
+				control.Bottom(8)
+			}
+			if horizontal == ui.Start {
+				control.Left(8)
+			} else {
+				control.Right(8)
+			}
+		}
+		if control.Clicked() {
+			run()
 		}
 	}
-	if actions.PreviewSelectedAsset != nil && !selected.Trashed {
-		open := ui.Button(c, "Open image preview").Absolute().Top(8).Right(8)
-		if open.Clicked() {
-			actions.PreviewSelectedAsset()
-		}
+	button("Edit metadata", actions.OpenInspector, ui.Start, ui.Start)
+	if selected.Trashed {
+		button("Permanently delete…", actions.PurgeTrash, ui.End, ui.Start)
+		button("Restore from trash", actions.UpdateTrash, ui.End, ui.End)
+		return
 	}
-	if actions.PurgeTrash != nil && selected.Trashed {
-		if ui.Button(c, "Permanently delete…").Absolute().Bottom(8).Left(8).Clicked() {
-			actions.PurgeTrash()
-		}
-	}
-	if actions.UpdateTrash != nil {
-		label := "Move to trash"
-		if selected.Trashed {
-			label = "Restore from trash"
-		}
-		if ui.Button(c, label).Absolute().Bottom(8).Right(8).Clicked() {
-			actions.UpdateTrash()
-		}
-	}
+	button("Open image preview", actions.PreviewSelectedAsset, ui.Start, ui.End)
+	button("Move to trash", actions.UpdateTrash, ui.End, ui.End)
 }
 
 func renderAssetTrashNotice(c *ui.Context, selected *service.LibraryRow, theme *ui.Theme) {
