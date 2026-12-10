@@ -54,53 +54,58 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 			s.info = !s.info
 		}
 		width, height := c.Size()
-		ui.Column(c).Width(max(0, width-36)).Height(max(0, height-36)).Clip().Background(c.Theme().Surface).
+		// Modal leaves five theme spaces on each side, then adds its own padding.
+		inset := c.Theme().Space(20)
+		ui.Column(c).Width(max(0, width-inset)).Height(max(0, height-inset)).Clip().Background(c.Theme().Surface).
 			Children(func() {
 				asset, _ := s.asset(s.position.id)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(8, 12).Gap(6).Children(func() {
-					if ui.Button(c, "Close preview").Clicked() {
+					if ui.Button(c, "Close").Label("Close preview").Tooltip("Close preview").Clicked() {
 						open = false
 					}
 					ui.Spacer(c).Grow(1)
-					if ui.Button(c, "Preview back").Disabled(len(s.back) == 0).Clicked() {
-						d.lightboxHistoryOnUI(true)
-					}
-					if ui.Button(c, "Preview forward").Disabled(len(s.forward) == 0).Clicked() {
-						d.lightboxHistoryOnUI(false)
-					}
-					if ui.Button(c, "Previous image").Disabled(len(s.position.deck) < 2).Clicked() {
+					if ui.Button(c, "Previous").Label("Previous image").Tooltip("Previous image").Disabled(len(s.position.deck) < 2).Clicked() {
 						d.stepLightboxOnUI(-1)
 					}
-					if ui.Button(c, "Next image").Disabled(len(s.position.deck) < 2).Clicked() {
+					if ui.Button(c, "Next").Label("Next image").Tooltip("Next image").Disabled(len(s.position.deck) < 2).Clicked() {
 						d.stepLightboxOnUI(1)
 					}
-					if ui.Button(c, "Zoom out image").Disabled(s.bitmap == nil || s.camera.zoom <= 1).Clicked() {
+					if ui.Button(c, "Zoom out").Label("Zoom out image").Tooltip("Zoom out image").Disabled(s.bitmap == nil || s.camera.zoom <= 1).Clicked() {
 						s.camera.changeZoom(s.camera.zoom/lightboxZoomMultiplier, 0, 0)
 					}
-					if ui.Button(c, "Zoom in image").Disabled(s.bitmap == nil || s.camera.zoom >= s.camera.maxZoom()).Clicked() {
+					if ui.Button(c, "Zoom in").Label("Zoom in image").Tooltip("Zoom in image").Disabled(s.bitmap == nil || s.camera.zoom >= s.camera.maxZoom()).Clicked() {
 						s.camera.changeZoom(s.camera.zoom*lightboxZoomMultiplier, 0, 0)
 					}
 					if ui.Button(c, "Image info").Clicked() {
 						s.info = !s.info
 					}
 				})
-				ui.Row(c).FillWidth().Padding(10, 12).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(4, 12).Gap(6).Children(func() {
+					if ui.Button(c, "Preview back").Disabled(len(s.back) == 0).Clicked() {
+						d.lightboxHistoryOnUI(true)
+					}
+					if ui.Button(c, "Preview forward").Disabled(len(s.forward) == 0).Clicked() {
+						d.lightboxHistoryOnUI(false)
+					}
+					ui.Spacer(c).Grow(1)
 					if ui.Button(c, "Save original").Disabled(s.export != nil || d.lightboxSavePending || !d.lightboxExportReadyOnUI(s, asset)).Clicked() {
 						d.saveLightboxOriginalOnUI(s)
 					}
 					if ui.Button(c, "Copy preview").Disabled(!d.canCopyLightboxPreviewOnUI(s)).Clicked() {
 						d.copyLightboxPreviewOnUI(s)
 					}
-					ui.Text(c, asset.FileName).SingleLine().TruncateMiddle().MinWidth(0)
+				})
+				ui.Row(c).FillWidth().Padding(6, 12).AlignItems(ui.Center).Gap(12).Children(func() {
+					ui.Text(c, asset.FileName).Grow(1).MinWidth(0).SingleLine().TruncateMiddle()
 					ui.Textf(c, "%d / %d", slices.Index(s.position.deck, s.position.id)+1, len(s.position.deck)).
 						TextColor(c.Theme().TextMuted)
 					ui.Textf(c, "%.0f%%", s.camera.zoom*100).TextColor(c.Theme().TextMuted)
-					if !service.LightboxExportSupported() {
-						ui.Text(c, "Saving originals is unavailable on this platform.").Wrap().TextColor(c.Theme().TextMuted)
-					} else if s.exportStatus != "" {
-						ui.Text(c, s.exportStatus).Wrap().TextColor(c.Theme().TextMuted)
-					}
 				})
+				if !service.LightboxExportSupported() {
+					ui.Text(c, "Saving originals is unavailable on this platform.").FillWidth().Wrap().TextColor(c.Theme().TextMuted)
+				} else if s.exportStatus != "" {
+					ui.Text(c, s.exportStatus).FillWidth().Wrap().TextColor(c.Theme().TextMuted)
+				}
 				if s.copyStatus != "" {
 					ui.Text(c, s.copyStatus).FillWidth().Wrap().TextColor(c.Theme().TextMuted)
 				}
