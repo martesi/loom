@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -86,6 +87,35 @@ func (r *Repo) ScanAndRegisterImages(ctx context.Context) (int, error) {
 // at their current URL.
 func (r *Repo) RefreshFingerprints(ctx context.Context) (int, error) {
 	return r.scanAndRegisterImages(ctx, false)
+}
+
+// RefreshRegisteredFingerprints updates existing source baselines only.
+func (r *Repo) RefreshRegisteredFingerprints(ctx context.Context) (int, error) {
+	found, err := r.mediaFiles(ctx)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.DB.QueryContext(ctx, `SELECT file_path FROM images WHERE trashed = 0 AND import_undone = 0`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	registered := make(map[string]struct{})
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return 0, err
+		}
+		registered[path] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	found = slices.DeleteFunc(found, func(path string) bool {
+		_, exists := registered[path]
+		return !exists
+	})
+	return r.refreshImagePaths(ctx, found, false, false, fingerprintFile)
 }
 
 // RegisterImages discovers files during normal canvas loading. It only hashes
@@ -192,6 +222,10 @@ func (r *Repo) scanAndRegisterImagesWithFingerprint(ctx context.Context, advance
 	if err != nil {
 		return 0, err
 	}
+	return r.refreshImagePaths(ctx, found, advanceRevision, true, fingerprint)
+}
+
+func (r *Repo) refreshImagePaths(ctx context.Context, found []string, advanceRevision, registerNew bool, fingerprint func(context.Context, string) (string, os.FileInfo, error)) (int, error) {
 	type result struct {
 		path, fingerprint string
 		info              os.FileInfo
@@ -243,27 +277,29 @@ func (r *Repo) scanAndRegisterImagesWithFingerprint(ctx context.Context, advance
 			continue
 		}
 		statMarker := fmt.Sprintf("stat:%d:%d", item.info.Size(), item.info.ModTime().UnixNano())
-		res, err := r.DB.Exec(`INSERT OR IGNORE INTO images (file_path, file_size, content_hash, source_fingerprint, source_revision) VALUES (?, ?, ?, ?, 1)`, item.path, item.info.Size(), statMarker, item.fingerprint)
-		if err != nil {
-			return changed, err
-		}
-		rowsChanged, err := res.RowsAffected()
-		if err != nil {
-			return changed, err
-		}
-		changed += int(rowsChanged)
-		if rowsChanged != 0 {
-			continue
+		if registerNew {
+			res, err := r.DB.Exec(`INSERT OR IGNORE INTO images (file_path, file_size, content_hash, source_fingerprint, source_revision) VALUES (?, ?, ?, ?, 1)`, item.path, item.info.Size(), statMarker, item.fingerprint)
+			if err != nil {
+				return changed, err
+			}
+			rowsChanged, err := res.RowsAffected()
+			if err != nil {
+				return changed, err
+			}
+			changed += int(rowsChanged)
+			if rowsChanged != 0 {
+				continue
+			}
 		}
 		increment := 0
 		if advanceRevision {
 			increment = 1
 		}
-		res, err = r.DB.Exec(`UPDATE images SET file_size = ?, width = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE width END, height = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE height END, content_hash = ?, source_revision = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN source_revision + ? WHEN source_revision = 0 THEN 1 ELSE source_revision END, source_fingerprint = ? WHERE file_path = ? AND (file_size IS NOT ? OR COALESCE(content_hash, '') != ? OR source_fingerprint IS NOT ? OR source_revision = 0)`, item.info.Size(), item.fingerprint, item.fingerprint, statMarker, item.fingerprint, increment, item.fingerprint, item.path, item.info.Size(), statMarker, item.fingerprint)
+		res, err := r.DB.ExecContext(ctx, `UPDATE images SET file_size = ?, width = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE width END, height = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE height END, content_hash = ?, source_revision = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN source_revision + ? WHEN source_revision = 0 THEN 1 ELSE source_revision END, source_fingerprint = ? WHERE file_path = ? AND (file_size IS NOT ? OR COALESCE(content_hash, '') != ? OR source_fingerprint IS NOT ? OR source_revision = 0)`, item.info.Size(), item.fingerprint, item.fingerprint, statMarker, item.fingerprint, increment, item.fingerprint, item.path, item.info.Size(), statMarker, item.fingerprint)
 		if err != nil {
 			return changed, err
 		}
-		rowsChanged, err = res.RowsAffected()
+		rowsChanged, err := res.RowsAffected()
 		if err != nil {
 			return changed, err
 		}

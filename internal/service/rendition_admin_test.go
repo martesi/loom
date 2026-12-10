@@ -339,3 +339,32 @@ func TestAdminLockDoesNotKeepOrCancelSharedEncodeAlive(t *testing.T) {
 	}
 	waitForNoRenditionLock(t, key)
 }
+
+func TestInvalidateRenditionsRejectsRedirectedCacheDirectory(t *testing.T) {
+	path := t.TempDir()
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	protected := filepath.Join(outside, "source.webp")
+	if err := os.WriteFile(protected, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(path, ".loom", "thumbs")
+	if err := os.Remove(cache); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, cache); err != nil {
+		t.Skipf("cannot create a directory symlink: %v", err)
+	}
+	if _, err := (&ImageService{}).InvalidateRenditions(path); err == nil {
+		t.Fatal("redirected cache was accepted")
+	}
+	if got, err := os.ReadFile(protected); err != nil || string(got) != "original" {
+		t.Fatalf("redirected invalidation changed a source: %q, %v", got, err)
+	}
+}

@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
 )
+
+const cacheInvalidateAction = "invalidate-cache"
 
 type paletteRescanOperation func(context.Context, string) (int, error)
 
@@ -18,11 +21,23 @@ type desktopRescanPayload struct {
 	purgeCommitted   bool
 	requestID        uint64
 	actionID         string
+	count            int
 	workspace        *WorkspaceData
 	err              error
 }
 
 var errRepositoryRescanQueueUnavailable = errors.New("repository rescan queue is unavailable")
+
+func (d *Desktop) invalidateCacheActionOnUI() func() {
+	if folder := d.assetFolder; folder != nil && folder.pending {
+		return nil
+	}
+	return func() {
+		if folder := d.assetFolder; folder == nil || !folder.pending {
+			d.startPaletteRescanOnUI(cacheInvalidateAction)
+		}
+	}
+}
 
 func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.owner == nil ||
@@ -40,9 +55,10 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	d.errorText = ""
 	d.settingsSnapshot.Feedback = ""
 	d.bumpPaletteContextOnUI()
-	d.settingsSnapshot.BusyOperation = "rescan"
 	rescan := d.paletteRescan
-	if rescan == nil {
+	if actionID == cacheInvalidateAction {
+		rescan = (&service.ImageService{}).InvalidateRegisteredRenditionsContext
+	} else if rescan == nil {
 		rescan = (&service.ImageService{}).RescanRepositoryContext
 	}
 	id, accepted := d.owner.Accept(repositoryCommand{
@@ -50,6 +66,9 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 		session: fmt.Sprintf("native-rescan#%d", requestID),
 		ctx:     ctx, targetPath: path, rescan: rescan,
 		rescanLoad: func(ctx context.Context) (*WorkspaceData, error) {
+			if actionID == cacheInvalidateAction {
+				return readRegisteredWorkspace(ctx, repository)
+			}
 			return LoadWorkspaceContext(ctx, repository)
 		},
 		rescanRequestID: requestID, rescanActionID: actionID,
@@ -57,8 +76,12 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	if !accepted {
 		cancel()
 		d.paletteRescanPending = false
-		d.paletteRescanError = errRepositoryRescanQueueUnavailable.Error()
-		d.errorText = "Repository rescan failed: " + d.paletteRescanError
+		if actionID == cacheInvalidateAction {
+			d.errorText = "Cache invalidation did not start. Try again."
+		} else {
+			d.paletteRescanError = errRepositoryRescanQueueUnavailable.Error()
+			d.errorText = "Repository rescan failed: " + d.paletteRescanError
+		}
 		d.settingsSnapshot.BusyOperation = ""
 		d.settingsSnapshot.Feedback = d.errorText
 		d.bumpPaletteContextOnUI()
@@ -67,6 +90,24 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	}
 	d.paletteRescanCancel = cancel
 	d.paletteRescanCommandID = id
+	d.cacheInvalidating = actionID == cacheInvalidateAction
+	d.settingsSnapshot.BusyOperation = "rescan"
+	if d.cacheInvalidating {
+		d.settingsSnapshot.BusyOperation = "invalidate"
+		d.clearPostersOnUI()
+		d.clearPreviewBitmap()
+		if d.selectedID > 0 && d.page == assetsPage {
+			d.previewStatus = previewViewState{Kind: previewViewLoading}
+		}
+		// Closing the old preview sessions fences decoded pixels and cancels
+		// outstanding requests before the refreshed workspace is published.
+		if d.preview != nil {
+			d.deferUIEffect(d.preview.setRepository(""))
+		}
+		if d.lightboxPreview != nil {
+			d.deferUIEffect(d.lightboxPreview.setRepository(""))
+		}
+	}
 	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
@@ -89,7 +130,7 @@ func (d *Desktop) applyRescanOutcomeOnUI(slot currentCommandOutcome) {
 	d.finishPaletteRescanOnUI(
 		payload.requestID, payload.actionID,
 		repoapp.Repository{Path: slot.TargetPath}, slot.Generation,
-		payload.workspace, payload.err,
+		payload.workspace, payload.err, payload.count,
 	)
 }
 
@@ -101,7 +142,7 @@ func (d *Desktop) executePaletteRescanCommand(command repositoryCommand) (comman
 	if command.ctx == nil || command.rescan == nil || command.rescanLoad == nil {
 		result.err = fmt.Errorf("repository rescan is missing its operation or workspace loader")
 	} else {
-		_, result.err = command.rescan(command.ctx, command.targetPath)
+		result.count, result.err = command.rescan(command.ctx, command.targetPath)
 		if result.err == nil {
 			if err := command.ctx.Err(); err != nil {
 				result.err = err
@@ -129,6 +170,7 @@ func (d *Desktop) finishPaletteRescanOnUI(
 	generation uint64,
 	workspace *WorkspaceData,
 	err error,
+	count int,
 ) {
 	if d.closed || !d.paletteRescanPending || d.paletteRescanRequest != requestID || d.workspace == nil ||
 		d.workspace.Repository.Path != repository.Path || d.generation != generation {
@@ -137,13 +179,21 @@ func (d *Desktop) finishPaletteRescanOnUI(
 	defer func() { d.rescanSettingsSeq = nil }()
 	d.paletteRescanPending = false
 	d.paletteRescanCancel = nil
+	invalidating := d.cacheInvalidating
+	d.cacheInvalidating = false
 	d.settingsSnapshot.BusyOperation = ""
 	if err != nil || workspace == nil {
 		if err == nil {
 			err = fmt.Errorf("workspace reload returned no data")
 		}
-		d.paletteRescanError = err.Error()
-		d.errorText = "Repository rescan failed: " + err.Error()
+		if invalidating {
+			d.restoreWorkspacePreview()
+			log.Printf("loom: invalidate preview cache: %v", err)
+			d.errorText = "Could not invalidate the preview cache. Try again."
+		} else {
+			d.paletteRescanError = err.Error()
+			d.errorText = "Repository rescan failed: " + err.Error()
+		}
 		d.settingsSnapshot.Feedback = d.errorText
 		d.bumpPaletteContextOnUI()
 	} else {
@@ -151,8 +201,15 @@ func (d *Desktop) finishPaletteRescanOnUI(
 		preserveSettingsChangedDuringRescan(
 			workspace, d.workspace, d.rescanSettingsSeq, d.settingsWorkspaceSequence,
 		)
+		if invalidating {
+			workspace.Viewport = d.workspace.Viewport
+			workspace.ViewportSaved = d.workspace.ViewportSaved
+		}
 		d.cancelPaletteAssetSearchOnUI(true)
 		if d.preview != nil {
+			if invalidating {
+				d.deferUIEffect(d.preview.setRepository(repository.Path))
+			}
 			d.preview.enableScannedPNG(repository.Path)
 		}
 		cancel := d.finishNavigationResultOnUI(&desktopNavigationResult{
@@ -164,14 +221,38 @@ func (d *Desktop) finishPaletteRescanOnUI(
 			d.deferUIEffect(cancel)
 		}
 		if folder := d.assetFolder; folder != nil {
-			d.loadAssetFolderOnUI(folder.path)
+			if invalidating {
+				refreshInvalidatedFolderSources(folder, workspace)
+			} else {
+				d.loadAssetFolderOnUI(folder.path)
+			}
 		}
-		d.recordPaletteRecentOnUI(actionID)
-		d.settingsSnapshot.Feedback = "Repository rescanned."
+		if invalidating {
+			d.settingsSnapshot.Feedback = fmt.Sprintf("Generated preview files removed: %d.", count)
+		} else {
+			d.recordPaletteRecentOnUI(actionID)
+			d.settingsSnapshot.Feedback = "Repository rescanned."
+		}
 		d.bumpPaletteContextOnUI()
 	}
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}
+
+// Retain the folder and its order without starting a new discovery pass.
+func refreshInvalidatedFolderSources(folder *assetFolderView, workspace *WorkspaceData) {
+	registered := make(map[int64]service.LibraryRow, len(workspace.Assets)+len(workspace.ArchivedAssets))
+	for _, rows := range [][]service.LibraryRow{workspace.Assets, workspace.ArchivedAssets} {
+		for _, row := range rows {
+			registered[row.ID] = row
+		}
+	}
+	for i, row := range folder.rows {
+		if current, ok := registered[row.ID]; ok {
+			folder.rows[i].SourceRevision = current.SourceRevision
+			folder.rows[i].SourceFingerprint = current.SourceFingerprint
+		}
 	}
 }
 
@@ -185,6 +266,10 @@ func (d *Desktop) cancelPaletteRescanOnUI() {
 	if d.paletteRescanCommandID != 0 && d.owner != nil && d.owner.Cancel(d.paletteRescanCommandID) {
 		d.owner.AcknowledgeRescanOutcome(d.paletteRescanCommandID)
 		d.paletteRescanCommandID = 0
+	}
+	if d.cacheInvalidating {
+		d.cacheInvalidating = false
+		d.restoreWorkspacePreview()
 	}
 	if d.paletteRescanPending {
 		d.paletteRescanPending = false

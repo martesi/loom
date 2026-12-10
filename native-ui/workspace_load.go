@@ -44,8 +44,8 @@ func LoadWorkspaceContext(ctx context.Context, repository repoapp.Repository) (*
 	return loadWorkspaceContext(ctx, repository, service.ListImagesContext, (&service.ImageService{}).GetViewport)
 }
 
-// Edit reconciliation reloads registered metadata without opening the repository for mutation.
-func readWorkspaceAfterEdit(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
+// readRegisteredWorkspace refreshes metadata without discovery or Trash cleanup.
+func readRegisteredWorkspace(ctx context.Context, repository repoapp.Repository) (*WorkspaceData, error) {
 	repo, err := store.OpenReadOnly(ctx, repository.Path)
 	if err != nil {
 		return nil, err
