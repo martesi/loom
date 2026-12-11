@@ -85,6 +85,7 @@ type Desktop struct {
 	paletteAssetSearch           paletteAssetSearchState
 	paletteAssetSearchLoad       paletteAssetSearchLoader
 	paletteRescanPending         bool
+	cacheInvalidating            bool
 	paletteRescanError           string
 	paletteRescanRequest         uint64
 	paletteRescanCommandID       uint64
@@ -95,6 +96,7 @@ type Desktop struct {
 	palettePendingSwitchRecent   string
 	paletteDismissedFromHeader   bool
 	promptLibraryReturnToCommand bool
+	appearance                   desktopAppearance
 	settingsOpen                 bool
 	settingsSession              uint64
 	settingsState                SettingsViewState
@@ -203,6 +205,7 @@ type desktopNavigationPayload struct {
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	desktop := &Desktop{
 		repositories:           repoapp.New(picker),
+		appearance:             loadDesktopAppearance(),
 		tagFilterCatalog:       buildAssetTagFilterCatalog(nil),
 		assetTagFilterCatalog:  buildAssetTagFilterCatalog(nil),
 		paletteContextRevision: 1,
@@ -242,6 +245,7 @@ func (d *Desktop) View(c *ui.Context) {
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(c *ui.Context) {
+	d.applyAppearanceOnUI(c)
 	d.dismissStaleCanvasContextMenuOnUI(c)
 	d.installWorkspaceSettingsShortcut(c)
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {

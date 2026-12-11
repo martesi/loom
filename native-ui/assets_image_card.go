@@ -33,7 +33,7 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		border = theme.Accent
 		description = "Selected. " + description
 	}
-	return ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Padding(8).Radius(6).Background(theme.Surface).
+	return ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Padding(theme.Space(2)).Radius(6).Background(theme.Surface).
 		Border(1, border).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
 		Description(description).Children(func() {
 		var body ui.Element
@@ -42,7 +42,7 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		} else {
 			body = ui.Row(c).AlignItems(ui.Center)
 		}
-		body.FillWidth().MinWidth(0).Gap(8).Children(func() {
+		body.FillWidth().MinWidth(0).Gap(theme.Space(2)).Children(func() {
 			well := ui.Box(c).Shrink(0).Radius(4).Background(theme.Background).Clip()
 			if gallery {
 				well.FillWidth().Height(96)
@@ -65,7 +65,7 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 					ui.Text(c, kind).FontSize(10).TextColor(theme.TextMuted)
 				})
 			})
-			caption := ui.Column(c).MinWidth(0).Gap(4)
+			caption := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
 			if gallery {
 				caption.FillWidth()
 			} else {

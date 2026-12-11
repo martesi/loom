@@ -22,7 +22,7 @@ func (d *Desktop) currentAssetPosterScopeOnUI() assetPosterScope {
 }
 
 func (d *Desktop) posterScopeCurrentOnUI(scope posterScope) bool {
-	if d.closed || d.loading || d.workspace == nil || d.lightbox != nil {
+	if d.closed || d.loading || d.cacheInvalidating || d.workspace == nil || d.lightbox != nil {
 		return false
 	}
 	if scope.canvas != nil {

@@ -100,16 +100,16 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	d.settingsOpen = true
 	d.bumpPaletteContextOnUI()
 	d.settingsSnapshot = SettingsSnapshot{
-		Theme: "system", Density: "comfortable", ImportMode: "copy",
+		ImportMode:      "copy",
 		ViewLayoutWidth: "", GroupSpacing: "120", RepositoryOpen: true,
 		RebindingUnavailable: true,
 		Shortcuts:            settingsShortcutsFromCatalog(), Availability: map[SettingKey]SettingAvailability{
-			SettingTheme: {Unavailable: true}, SettingDensity: {Unavailable: true},
 			SettingShowTitle: {Unavailable: true}, SettingShowResolution: {Unavailable: true},
 			SettingImportMode: {Loading: true}, SettingViewLayoutWidth: {Loading: true},
 			SettingGroupSpacing: {Loading: true},
 		},
 	}
+	d.syncAppearanceSettingsOnUI()
 	d.loadSettingsOnUI()
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
@@ -212,10 +212,13 @@ func settingValue(value, fallback string) string {
 
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
+		OnThemeChange:           func(value string) { d.changeAppearanceOnUI(SettingTheme, value) },
+		OnDensityChange:         func(value string) { d.changeAppearanceOnUI(SettingDensity, value) },
 		OnImportModeChange:      func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) },
 		OnViewLayoutWidthChange: func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) },
 		OnGroupSpacingChange:    func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) },
 		OnRescan:                func() { d.startPaletteRescanOnUI("rescan-repository") },
+		OnInvalidateCache:       d.invalidateCacheActionOnUI(),
 	}
 }
 
@@ -418,7 +421,9 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 
 func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	open := d.settingsOpen
-	if d.paletteRescanPending {
+	if d.cacheInvalidating {
+		d.settingsSnapshot.BusyOperation = "invalidate"
+	} else if d.paletteRescanPending {
 		d.settingsSnapshot.BusyOperation = "rescan"
 	} else {
 		d.settingsSnapshot.BusyOperation = ""

@@ -158,7 +158,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 		}
 	default:
 		// A stale revision or history action can change which assets exist.
-		payload.ReplayedWorkspace, reloadErr = readWorkspaceAfterEdit(ctx, request.repository)
+		payload.ReplayedWorkspace, reloadErr = readRegisteredWorkspace(ctx, request.repository)
 	}
 	if reloadErr != nil {
 		payload.ReconciliationRequired = true
