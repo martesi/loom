@@ -60,6 +60,7 @@ type Desktop struct {
 	assetSelectionAnchor         int64
 	canvasPointer                canvasPointerGesture
 	canvasMarquee                *canvasMarqueeSelection
+	canvasDrawers                canvasDrawerState
 	canvasAssetsShelf            *canvasAssetsShelfState
 	focusCanvasAfterDrop         bool
 	assetFolder                  *assetFolderView
@@ -246,6 +247,7 @@ func (d *Desktop) View(c *ui.Context) {
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.applyAppearanceOnUI(c)
+	d.syncCanvasDrawersOnUI(c)
 	d.dismissStaleCanvasContextMenuOnUI(c)
 	d.installWorkspaceSettingsShortcut(c)
 	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
@@ -264,7 +266,11 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
 			}
-			if d.inspector != nil && (!d.inspector.busy || len(d.inspector.records) == 0) {
+			if d.canvasDrawers.inspectorVisible {
+				d.canvasDrawers.focus = inspectorDrawerFocus
+				return
+			}
+			if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
 				d.closeInspectorOnUI()
 				return
 			}
@@ -408,6 +414,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RenderCanvasMenu:       d.renderCanvasContextMenu,
 			RenderCanvasEdgeKeys:   d.renderCanvasEdgeKeyboardOnUI,
 			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
+			Drawers:                d.canvasDrawerActionsOnUI(),
 			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),
 			WorkspaceGeneration:    d.generation,
@@ -473,6 +480,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			FilterNotice:           d.filterNotice,
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
+	d.focusCanvasDrawerOnUI(c)
 	if d.focusCanvasAfterDrop {
 		d.focusCanvasAfterDrop = false
 		if d.canvasPointerScopeOnUI().workspace != nil {

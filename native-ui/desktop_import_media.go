@@ -28,7 +28,7 @@ type nativeMediaImportResult struct {
 
 func (d *Desktop) mediaPickerReadyOnUI() bool {
 	return d.assetLifecycleReadyOnUI() && d.mediaPicker != nil && !d.lightboxSavePending && d.workspace.Canvas != nil &&
-		d.inspector == nil && !d.promptLibrary.open && d.trashConfirmation == nil && d.folderCreate == nil &&
+		!d.inspectorModalOnUI() && !d.promptLibrary.open && d.trashConfirmation == nil && d.folderCreate == nil &&
 		!d.paletteRescanPending && (d.assetFolder == nil || !d.assetFolder.pending)
 }
 
