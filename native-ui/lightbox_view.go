@@ -41,13 +41,13 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 		}
 		if s.bitmap != nil {
 			if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Shift, ui.KeyEqual) {
-				s.camera.changeZoom(s.camera.zoom*lightboxZoomMultiplier, 0, 0)
+				s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
 			}
 			if c.Shortcut(0, ui.KeyMinus) {
-				s.camera.changeZoom(s.camera.zoom/lightboxZoomMultiplier, 0, 0)
+				s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
 			}
 			if c.Shortcut(ui.Cmd, ui.Key0) {
-				s.camera.changeZoom(1, 0, 0)
+				s.zoomAtCenter(1)
 			}
 		}
 		if c.Shortcut(0, ui.KeyI) && !c.ShortcutRepeated() {
@@ -73,10 +73,10 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 						d.stepLightboxOnUI(1)
 					}
 					if ui.Button(c, "Zoom out").Label("Zoom out image").Disabled(s.bitmap == nil || s.camera.zoom <= 1).Clicked() {
-						s.camera.changeZoom(s.camera.zoom/lightboxZoomMultiplier, 0, 0)
+						s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
 					}
 					if ui.Button(c, "Zoom in").Label("Zoom in image").Disabled(s.bitmap == nil || s.camera.zoom >= s.camera.maxZoom()).Clicked() {
-						s.camera.changeZoom(s.camera.zoom*lightboxZoomMultiplier, 0, 0)
+						s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
 					}
 					if ui.Button(c, "Image info").Clicked() {
 						d.toggleLightboxInfoOnUI(s)

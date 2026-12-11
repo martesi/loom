@@ -111,6 +111,15 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		waitLightboxBitmap(t, s, dispatcher, tester)
 		tester.Scroll(x, y, 40, 0)
 		tester.Scroll(x, y, stage.Bounds.W*0.12, 0)
+		click("Zoom in image")
+		click("Zoom out image")
+		tester.Scroll(x, y, stage.Bounds.W*0.10, 0)
+		if s.position.id != first.ID {
+			t.Fatal("unfinished trackpad gesture survived manual zoom and changed the slide")
+		}
+		tester.Advance(2 * time.Second)
+		tester.Scroll(x, y, 40, 0)
+		tester.Scroll(x, y, stage.Bounds.W*0.12, 0)
 		tester.Key(0, ui.KeyRight)
 		tester.Frame()
 		waitLightboxBitmap(t, s, dispatcher, tester)

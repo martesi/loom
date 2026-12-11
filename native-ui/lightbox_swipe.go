@@ -37,6 +37,23 @@ func (s *lightboxSwipe) resetWheel() {
 	s.wheelIntent, s.wheelOffset = 0, 0
 }
 
+// Interrupted gestures must start over. Keep a completed trackpad
+// swipe locked until its remaining packets stop.
+func (s *lightboxSwipe) resetUnfinished() {
+	s.resetPointer()
+	if !s.wheelLocked {
+		s.resetWheel()
+	}
+}
+
+func (s *lightboxState) zoomAtCenter(target float64) {
+	before := s.camera.zoom
+	s.camera.changeZoom(target, 0, 0)
+	if s.camera.zoom != before {
+		s.swipe.resetUnfinished()
+	}
+}
+
 // Wails' carousel starts after horizontal intent, commits a quick or
 // long drag on release, and treats trackpad motion as one gesture.
 func (s *lightboxSwipe) input(event ui.InputEvent, width float32) (step int, handled bool) {
@@ -137,10 +154,11 @@ func (d *Desktop) lightboxStageInput(s *lightboxState, event ui.InputEvent) (han
 		if d.lightbox != s || s.bitmap == nil {
 			return
 		}
+		zoomBefore := s.camera.zoom
 		if handled = s.camera.input(event); handled {
-			if s.camera.zoom > 1 || event.Kind == ui.InputZoom || event.Kind == ui.InputPointerDown {
-				s.swipe.resetPointer()
-				s.swipe.resetWheel()
+			if zoomBefore != s.camera.zoom || s.camera.zoom > 1 ||
+				event.Kind == ui.InputZoom || event.Kind == ui.InputPointerDown {
+				s.swipe.resetUnfinished()
 			}
 			return
 		}
