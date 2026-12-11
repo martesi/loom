@@ -1,0 +1,145 @@
+package nativeui
+
+import (
+	"fmt"
+	"reflect"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+	"loom/native-ui/chronolayout"
+)
+
+func TestNativeFitSelectionFramesCardsWithoutMovingThem(t *testing.T) {
+	for _, mode := range []string{"view", "edit"} {
+		t.Run(mode, func(t *testing.T) {
+			fixture := seedNativeModeFixture(t, "Fit Selected Cards")
+			if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, mode); err != nil {
+				t.Fatal(err)
+			}
+			desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 900)
+			button, ok := tester.AccessByRole(ui.RoleButton, "Fit selection")
+			if !ok || !button.Disabled {
+				t.Fatalf("Fit selection enabled without a selection: %+v found=%v", button, ok)
+			}
+			before := nativeGeometrySnapshot(t, fixture.path)
+			host := committedCanvasBounds(t, tester)
+			w := desktop.workspace
+			width := workspaceCanvasLayoutWidth(w, float64(host.W)/w.Viewport.Zoom)
+			id := fixture.ids["a.png"]
+			label := fmt.Sprintf("a.png · %d", id)
+			if err := tester.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if desktop.selectedID != id {
+				t.Fatalf("selected %d, want %d", desktop.selectedID, id)
+			}
+			var second int64
+			if mode == "edit" {
+				second = fixture.ids["b.png"]
+				if err := tester.ClickWith(ui.Shift, fmt.Sprintf("b.png · %d", second)); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+				if len(desktop.selectedCanvasIDs) != 1 {
+					t.Fatalf("Edit did not select both cards: %d and %v", desktop.selectedID, desktop.selectedCanvasIDs)
+				}
+			}
+			var box []chronolayout.Box
+			for _, node := range w.canvasWorldBoxes(mode, width, workspaceCanvasGroupSpacing(w)) {
+				if node.item.ID == id || node.item.ID == second {
+					box = append(box, node.layout)
+				}
+			}
+			want, err := fitViewportForBoxes(box, float64(host.W), float64(host.H))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "view" {
+				tester.Key(ui.Shift, ui.Key2)
+			} else {
+				if err := tester.Click("Show commands"); err != nil {
+					t.Fatal(err)
+				}
+				tester.Type("fit selection")
+				if option, ok := tester.AccessByRole(ui.RoleListItem, "Fit selection"); !ok || option.Disabled {
+					t.Fatalf("Fit selection palette command = %+v found=%v", option, ok)
+				}
+				tester.Key(0, ui.KeyEnter)
+			}
+			tester.Frame()
+			command := desktop.cameraCommandID
+			if command == 0 {
+				t.Fatal("Fit Selection did not submit a camera save")
+			}
+			awaitCommand(t, desktop.owner, command)
+			finishNativeCameraUI(t, desktop, dispatcher, tester, command)
+			if got := mustGetNativeViewport(t, fixture.path); got == nil || *got != want || w.Viewport != want {
+				t.Fatalf("Fit Selection live=%+v saved=%+v, want %+v", w.Viewport, got, want)
+			}
+			if after := nativeGeometrySnapshot(t, fixture.path); !reflect.DeepEqual(before, after) {
+				t.Fatal("Fit Selection changed stored placement or relationships")
+			}
+		})
+	}
+}
+
+func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
+	fixture := seedNativeModeFixture(t, "Focus mode fixture")
+	desktop, _, tester := openNativeArrangeJourney(t, fixture.path, 680, 480)
+	normal := committedCanvasBounds(t, tester)
+	if err := tester.Click("Focus Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	focused := committedCanvasBounds(t, tester)
+	if !desktop.focusCanvas || focused.W <= normal.W || focused.H <= normal.H || !tester.Focused("Canvas viewport") {
+		t.Fatalf("Focus Canvas bounds or focus: normal=%+v focused=%+v active=%v text=%q", normal, focused, desktop.focusCanvas, tester.Texts())
+	}
+	if tester.HasText("Show commands") {
+		t.Fatal("Focus Canvas kept the workspace header")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Canvas relationships"); ok {
+		t.Fatal("Focus Canvas kept the relationships panel")
+	}
+	exit, ok := tester.AccessByRole(ui.RoleButton, "Exit Focus Canvas")
+	if !ok {
+		t.Fatal("Focus Canvas has no accessible exit")
+	}
+	tester.Move(exit.Bounds.X+exit.Bounds.W/2, exit.Bounds.Y+exit.Bounds.H/2)
+	tester.Frame()
+	if expanded, _ := tester.AccessByRole(ui.RoleButton, "Exit Focus Canvas"); expanded.Bounds.W <= exit.Bounds.W {
+		t.Fatal("the Focus Canvas exit did not reveal its label on hover")
+	}
+	if err := tester.Click("Exit Focus Canvas"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if desktop.focusCanvas || committedCanvasBounds(t, tester) != normal || !tester.Focused("Canvas viewport") {
+		t.Fatalf("Exit did not restore the original layout and Canvas focus: %q", tester.Texts())
+	}
+	tester.Key(ui.Cmd, ui.KeyBackslash)
+	tester.Frame()
+	if !desktop.focusCanvas {
+		t.Fatal("keyboard shortcut did not enter Focus Canvas")
+	}
+	tester.Key(ui.Cmd, ui.KeyBackslash)
+	tester.Frame()
+	if desktop.focusCanvas || !tester.Focused("Canvas viewport") {
+		t.Fatal("keyboard shortcut did not exit Focus Canvas with Canvas focus")
+	}
+	if err := tester.Click("Show commands"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("toggle focus canvas")
+	if option, ok := tester.AccessByRole(ui.RoleListItem, "Toggle Focus Canvas"); !ok || option.Disabled {
+		t.Fatalf("Focus Canvas palette command = %+v found=%v", option, ok)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if !desktop.focusCanvas || !tester.Focused("Canvas viewport") {
+		t.Fatal("palette command did not enter Focus Canvas with Canvas focus")
+	}
+}

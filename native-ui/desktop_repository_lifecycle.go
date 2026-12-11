@@ -380,6 +380,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
+	d.focusCanvas = false
 	d.resetAssetListSelectionOnUI()
 	d.selectedCanvasEdges = nil
 	if d.workspace != nil {

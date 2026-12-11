@@ -48,10 +48,12 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		primary, selected = 0, gesture.marqueeSelection(displayed)
 		selectedEdges = nil
 	}
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), viewport.Zoom).
-			Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
-		ui.Row(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+	ui.Column(c.Key("canvas-workspace")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+		if !actions.FocusCanvas {
+			ui.Textf(c, "Canvas · %d visible · %d relationships · camera %.2f×", len(displayed), len(canvas.Relationships), viewport.Zoom).
+				Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
+		}
+		ui.Row(c.Key("canvas-surface")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			// MyGo buffers native files until the next frame. A drop
 			// targeted at an old generation or mode must not reach this one.
 			host := ui.Box(c.Key(struct {
@@ -67,7 +69,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					return actions.CanvasPointer(event, displayed)
 				})
 			}
-			if shelf := actions.CanvasAssetsShelf; shelf != nil {
+			if shelf := actions.CanvasAssetsShelf; shelf != nil && !actions.FocusCanvas {
 				host.ObserveInput(func(event ui.InputEvent) { shelf.observe(event, viewport) })
 				source, _ := ui.Drop[canvasShelfAssetSource](host)
 				shelf.drop(source)
@@ -192,6 +194,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					ui.Box(c).Absolute().Left(box.X).Top(box.Y).Width(box.W).Height(box.H).Border(1, theme.Accent)
 				}
 			})
+			if actions.FocusCanvas {
+				return
+			}
 			relationships := ui.Scroll(c).Width(300).MinHeight(0).FillHeight().Padding(12).Background(theme.Surface)
 			if actions.CanvasRelScroll != nil {
 				relationships = relationships.TrackScroll(actions.CanvasRelScroll)

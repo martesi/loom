@@ -106,6 +106,26 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
 	theme := c.Theme()
 	ui.Column(c).Fill().Background(theme.Background).Children(func() {
+		if page == canvasPage && actions.FocusCanvas {
+			_, height := c.Size()
+			canvasWorkspace(c, data, selectedID, actions, theme)
+			ui.Row(c).Absolute().Left(0).Top(max(0, height/2-17)).Children(func() {
+				exit := ui.ButtonBase(c).Label("Exit Focus Canvas").Height(34).Padding(0, 8).Radius(6).
+					Background(theme.Surface).Border(1, theme.Border).Disabled(actions.ToggleFocusCanvas == nil)
+				reveal := exit.Hovered() || exit.Focused()
+				exit.Children(func() {
+					label := "›"
+					if reveal {
+						label = "Exit Focus Canvas"
+					}
+					ui.Text(c, label).FontSize(12).TextColor(theme.Text).SingleLine()
+				})
+				if exit.Clicked() && actions.ToggleFocusCanvas != nil {
+					actions.ToggleFocusCanvas()
+				}
+			})
+			return
+		}
 		ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "Recent").Clicked() && actions.Back != nil {
 				actions.Back()
@@ -146,6 +166,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				modeControls(c, WorkspaceToolbarData{
 					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
 				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
+				if focus := ui.Button(c, "Focus Canvas").Disabled(actions.ToggleFocusCanvas == nil); focus.Clicked() && actions.ToggleFocusCanvas != nil {
+					actions.ToggleFocusCanvas()
+				}
 				if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) {
 					if ui.Button(c, "Assets shelf").Checked(actions.CanvasAssetsShelf != nil).Disabled(actions.ToggleCanvasAssets == nil).Clicked() && actions.ToggleCanvasAssets != nil {
 						actions.ToggleCanvasAssets()
@@ -231,6 +254,9 @@ type workspaceActions struct {
 	ReconciliationRequired bool
 	ReloadCanvas           func()
 	Fit                    func()
+	FitSelection           func()
+	FocusCanvas            bool
+	ToggleFocusCanvas      func()
 	CanvasInteractive      bool
 	CanvasHost             *ui.Handle
 	CameraStatus           string
