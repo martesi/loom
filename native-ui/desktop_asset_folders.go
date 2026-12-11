@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -140,22 +141,7 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 	if ui.Button(c, "All assets").Clicked() {
 		actions.ShowAllAssets()
 	}
-	if folder.path == "" {
-		ui.Text(c, "Repository root").FontWeight(650)
-	} else {
-		ui.Text(c, filepath.ToSlash(folder.path)).FontWeight(650).SingleLine().TruncateMiddle()
-		parent := filepath.Dir(folder.path)
-		if parent == "." {
-			parent = ""
-		}
-		button := ui.Button(c, "Parent folder")
-		if actions.AssetFolderDrop != nil {
-			actions.AssetFolderDrop(button, parent)
-		}
-		if button.Clicked() {
-			actions.ChangeAssetFolder(parent)
-		}
-	}
+	renderAssetFolderBreadcrumbs(c, folder.path, actions, theme)
 	switch {
 	case folder.pending:
 		ui.Text(c, "Loading folder…").TextColor(theme.TextMuted)
@@ -179,4 +165,34 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 			}
 		}
 	}
+}
+
+func renderAssetFolderBreadcrumbs(c *ui.Context, path string, actions workspaceActions, theme *ui.Theme) {
+	if path == "" {
+		ui.Text(c, "Repository root").FontWeight(650)
+		return
+	}
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Label("Folder path").Role(ui.RoleGroup).Children(func() {
+		link := func(name, label, target string) {
+			button := ui.Button(c.Key(target), name).Label(label).MaxWidth(180).MinWidth(0)
+			if actions.AssetFolderDrop != nil {
+				actions.AssetFolderDrop(button, target)
+			}
+			if button.Clicked() {
+				actions.ChangeAssetFolder(target)
+			}
+		}
+		link("Repository root", "Repository root", "")
+		ancestor := ""
+		for index, name := range parts {
+			ui.Text(c, "/").TextColor(theme.TextMuted)
+			ancestor = filepath.Join(ancestor, name)
+			if index == len(parts)-1 {
+				ui.Text(c, name).FontWeight(650).MaxWidth(180).SingleLine().TruncateMiddle()
+			} else {
+				link(name, "Folder path: "+filepath.ToSlash(ancestor), ancestor)
+			}
+		}
+	})
 }
