@@ -35,11 +35,11 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "open-settings" {
 		t.Fatalf("successful Settings load was not promoted to recents: %v", desktop.paletteRecentIDs)
 	}
-	if theme, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || !theme.Disabled {
-		t.Fatalf("unwired Theme control is not visible and disabled: %#v found=%t", theme, ok)
+	if theme, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || theme.Disabled || theme.Value != "System" {
+		t.Fatalf("default Theme is not visible and enabled: %#v found=%t", theme, ok)
 	}
-	if density, ok := tester.AccessByRole(ui.RolePopUpButton, "Density"); !ok || !density.Disabled {
-		t.Fatalf("unwired Density control is not visible and disabled: %#v found=%t", density, ok)
+	if density, ok := tester.AccessByRole(ui.RolePopUpButton, "Density"); !ok || density.Disabled || density.Value != "Comfortable" {
+		t.Fatalf("default Density is not visible and enabled: %#v found=%t", density, ok)
 	}
 
 	if err := tester.Click("Repository"); err != nil {

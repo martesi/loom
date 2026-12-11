@@ -33,10 +33,10 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		border = theme.Accent
 		description = "Selected. " + description
 	}
-	return ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Padding(8).Radius(6).Background(theme.Surface).
+	return ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Padding(theme.Space(2)).Radius(6).Background(theme.Surface).
 		Border(1, border).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
 		Description(description).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 			well := ui.Box(c).Size(50, 36).Shrink(0).Radius(4).Background(theme.Background).Clip()
 			if observe != nil {
 				well.Draw(observe)
@@ -54,7 +54,7 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 					ui.Text(c, kind).FontSize(10).TextColor(theme.TextMuted)
 				})
 			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space(1)).Children(func() {
 				ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
 				status, statusColor := dimensions, theme.TextMuted
 				if asset.Missing {
