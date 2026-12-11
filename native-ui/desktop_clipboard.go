@@ -58,15 +58,15 @@ func filesFromClipboard(data transfer.Data) ([]string, error) {
 }
 
 type clipboardScope struct {
-	path        string
-	generation  uint64
-	page        workspacePage
-	mode        string
-	folder      *assetFolderView
-	ids         []int64
-	assetMenuID int64
-	inspector   *inspectorState
-	drawer      bool
+	path                  string
+	generation            uint64
+	page                  workspacePage
+	mode                  string
+	folder                *assetFolderView
+	ids                   []int64
+	assetMenuID           int64
+	inspector             *inspectorState
+	drawer, drawerVisible bool
 }
 
 type clipboardPastePosition struct {
@@ -87,8 +87,13 @@ func (d *Desktop) clipboardBaseScopeOnUI() clipboardScope {
 	return scope
 }
 
+func (d *Desktop) drawerClipboardVisibleOnUI() bool {
+	// Close changes assetsOpen before the next frame updates visibility.
+	return d.canvasDrawers.assetsOpen && d.drawerAssetsVisibleOnUI()
+}
+
 func (d *Desktop) clipboardAssetsOwnSelectionOnUI() bool {
-	return d.drawerOwnsAssetSelectionOnUI() || d.focusKeepsAssetsSelectionOnUI() ||
+	return d.drawerOwnsAssetSelectionOnUI() || d.retainedAssetsUseCatalogOnUI() ||
 		d.canvasDrawers.inspectorVisible && !d.focusCanvas && d.inspectorUsesAssetsSelectionOnUI()
 }
 
@@ -113,9 +118,9 @@ func (d *Desktop) clipboardScopeOnSurfaceOnUI(copySelection, drawer bool) clipbo
 		return clipboardScope{}
 	}
 	if drawer {
-		scope.folder, scope.drawer = d.assetFolder, true
+		scope.folder, scope.drawer, scope.drawerVisible = d.assetFolder, true, d.drawerClipboardVisibleOnUI()
 		if copySelection {
-			if d.drawerAssetsVisibleOnUI() || d.focusKeepsAssetsSelectionOnUI() {
+			if scope.drawerVisible || d.retainedAssetsUseCatalogOnUI() {
 				scope.ids = d.visibleClipboardIDsOnUI(d.canvasDrawers.assetsSelection)
 			} else {
 				// In the compact shell, the opposite drawer is closed, but
@@ -213,7 +218,7 @@ func (d *Desktop) clipboardScopeCurrentOnUI(want clipboardScope) bool {
 	}
 	return want.path != "" && want.path == got.path && want.generation == got.generation &&
 		want.page == got.page && want.mode == got.mode && want.folder == got.folder && want.drawer == got.drawer &&
-		want.inspector == got.inspector && slices.Equal(want.ids, got.ids)
+		want.drawerVisible == got.drawerVisible && want.inspector == got.inspector && slices.Equal(want.ids, got.ids)
 }
 
 func (d *Desktop) registerFileClipboardShortcuts(c *ui.Context) {
