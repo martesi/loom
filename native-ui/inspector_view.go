@@ -11,7 +11,7 @@ import (
 
 func (d *Desktop) renderInspector(c *ui.Context) {
 	s := d.inspector
-	if s == nil {
+	if s == nil || s.docked {
 		return
 	}
 	if d.promptLibrary.open && d.promptLibrary.attachment == s {
@@ -33,30 +33,7 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 					open = false
 				}
 			})
-			if len(s.scope.ids) == 1 && len(s.records) == 1 {
-				ui.Text(c, s.records[0].image.FileName).SingleLine().TruncateMiddle()
-			} else {
-				ui.Textf(c, "%d selected assets", len(s.scope.ids))
-			}
-			if s.busy {
-				ui.Text(c, "Working…")
-			} else if s.message != "" {
-				ui.Text(c, s.message).Wrap()
-			}
-			if len(s.records) == 0 {
-				return
-			}
-			ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					d.renderInspectorRename(c, s)
-					d.renderInspectorMove(c, s)
-					d.renderInspectorCompression(c, s)
-					d.renderInspectorShowInFolders(c, s)
-					d.renderInspectorShowInFileManager(c, s)
-					d.renderInspectorTags(c, s)
-					d.renderInspectorPrompt(c, s)
-				})
-			})
+			d.renderInspectorFields(c, s)
 		})
 	})
 	modal.Label("Inspector")
@@ -64,6 +41,33 @@ func (d *Desktop) renderInspector(c *ui.Context) {
 		d.closeInspectorOnUI()
 		d.pageFocus.Focus(c)
 	}
+}
+
+func (d *Desktop) renderInspectorFields(c *ui.Context, s *inspectorState) {
+	if len(s.scope.ids) == 1 && len(s.records) == 1 {
+		ui.Text(c, s.records[0].image.FileName).SingleLine().TruncateMiddle()
+	} else {
+		ui.Textf(c, "%d selected assets", len(s.scope.ids))
+	}
+	if s.busy {
+		ui.Text(c, "Working…")
+	} else if s.message != "" {
+		ui.Text(c, s.message).Wrap()
+	}
+	if len(s.records) == 0 {
+		return
+	}
+	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
+			d.renderInspectorRename(c, s)
+			d.renderInspectorMove(c, s)
+			d.renderInspectorCompression(c, s)
+			d.renderInspectorShowInFolders(c, s)
+			d.renderInspectorShowInFileManager(c, s)
+			d.renderInspectorTags(c, s)
+			d.renderInspectorPrompt(c, s)
+		})
+	})
 }
 
 func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {

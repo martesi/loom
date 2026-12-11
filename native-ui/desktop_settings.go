@@ -47,7 +47,7 @@ type settingsQueueOperation struct {
 
 func (d *Desktop) canOpenWorkspaceSettingsOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.dispatcher != nil && !d.settingsOpen &&
-		!d.palette.Open && !d.promptLibrary.open && d.inspector == nil && d.lightbox == nil &&
+		!d.palette.Open && !d.promptLibrary.open && !d.inspectorModalOnUI() && d.lightbox == nil &&
 		d.trashConfirmation == nil && d.folderCreate == nil && !d.mediaPickerPending &&
 		d.canvasPointer.scope.workspace == nil
 }
