@@ -119,6 +119,9 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 					} else {
 						stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
 							placement := s.camera.imageBounds(bounds)
+							if s.camera.zoom == 1 {
+								placement.X += s.swipe.paintOffset(p)
+							}
 							p.Clip(bounds, 0, func() { p.Image(s.bitmap, placement, ui.Contain) })
 						}).HandleInput(func(event ui.InputEvent) bool {
 							return d.lightboxStageInput(s, event)

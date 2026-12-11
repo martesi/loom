@@ -110,6 +110,18 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		}
 		waitLightboxBitmap(t, s, dispatcher, tester)
 		tester.Scroll(x, y, 40, 0)
+		tester.Scroll(x, y, stage.Bounds.W*0.12, 0)
+		tester.Key(0, ui.KeyRight)
+		tester.Frame()
+		waitLightboxBitmap(t, s, dispatcher, tester)
+		tester.Scroll(x, y, stage.Bounds.W*0.10, 0)
+		if s.position.id != second.ID {
+			t.Fatal("unfinished trackpad gesture crossed the keyboard slide transition")
+		}
+		click("Previous image")
+		waitLightboxBitmap(t, s, dispatcher, tester)
+		tester.Advance(2 * time.Second)
+		tester.Scroll(x, y, 40, 0)
 		if s.position.id != first.ID {
 			t.Fatal("trackpad navigated before reaching the swipe threshold")
 		}

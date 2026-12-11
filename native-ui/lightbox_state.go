@@ -254,6 +254,11 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.position = pos
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetPointer()
+	// An unfinished wheel gesture belongs to the previous slide. Keep a
+	// committed gesture locked so its remaining packets cannot advance again.
+	if !s.swipe.wheelLocked {
+		s.swipe.resetWheel()
+	}
 	s.bitmap = nil
 	s.copySource = nil
 	s.copyStatus = ""

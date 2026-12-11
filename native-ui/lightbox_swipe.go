@@ -17,6 +17,7 @@ type lightboxSwipe struct {
 	press          bool
 	startX, startY float32
 	draggingSince  time.Time
+	dragOffset     float32
 	wheelAt        time.Time
 	wheelIntent    float64
 	wheelOffset    float64
@@ -27,6 +28,7 @@ type lightboxSwipe struct {
 func (s *lightboxSwipe) resetPointer() {
 	s.press = false
 	s.draggingSince = time.Time{}
+	s.dragOffset = 0
 }
 
 func (s *lightboxSwipe) resetWheel() {
@@ -51,9 +53,13 @@ func (s *lightboxSwipe) input(event ui.InputEvent, width float32) (step int, han
 			return 0, false
 		}
 		dx, dy := math.Abs(float64(event.X-s.startX)), math.Abs(float64(event.Y-s.startY))
-		if s.draggingSince.IsZero() && dx > lightboxSwipeIntent && dx > dy {
-			s.startX = event.X
-			s.draggingSince = event.Time
+		if s.draggingSince.IsZero() {
+			if dx > lightboxSwipeIntent && dx > dy {
+				s.startX = event.X
+				s.draggingSince = event.Time
+			}
+		} else {
+			s.dragOffset = event.X - s.startX
 		}
 		return 0, true
 	case ui.InputPointerUp:
@@ -100,6 +106,23 @@ func (s *lightboxSwipe) input(event ui.InputEvent, width float32) (step int, han
 		return 0, true
 	}
 	return 0, false
+}
+
+func (s *lightboxSwipe) paintOffset(p *ui.Painter) float32 {
+	if s.press {
+		return s.dragOffset
+	}
+	if !s.wheeling || s.wheelLocked || s.wheelOffset == 0 {
+		return 0
+	}
+	// An incomplete trackpad swipe has no release event. Redraw once
+	// when the carousel's inactivity window closes, with no offset.
+	remaining := s.wheelAt.Add(2 * lightboxSwipeDuration).Sub(p.Now())
+	if remaining <= 0 {
+		return 0
+	}
+	p.After(remaining)
+	return float32(s.wheelOffset)
 }
 
 func lightboxSwipeDirection(offset float64) int {
