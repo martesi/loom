@@ -100,6 +100,7 @@ type Desktop struct {
 	paletteDismissedFromHeader   bool
 	promptLibraryReturnToCommand bool
 	appearance                   desktopAppearance
+	shortcuts                    desktopShortcuts
 	settingsOpen                 bool
 	settingsSession              uint64
 	settingsState                SettingsViewState
@@ -209,6 +210,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	desktop := &Desktop{
 		repositories:           repoapp.New(picker),
 		appearance:             loadDesktopAppearance(),
+		shortcuts:              loadDesktopShortcuts(),
 		tagFilterCatalog:       buildAssetTagFilterCatalog(nil),
 		assetTagFilterCatalog:  buildAssetTagFilterCatalog(nil),
 		paletteContextRevision: 1,
@@ -251,7 +253,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.applyAppearanceOnUI(c)
 	d.dismissStaleCanvasContextMenuOnUI(c)
 	d.installWorkspaceSettingsShortcut(c)
-	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
+	d.onCustomizableShortcut(c, "show-commands", func() {
 		d.runOnUI(func() {
 			if d.folderCreate != nil {
 				return
@@ -262,7 +264,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.openCommandPaletteOnUI()
 		})
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyI, func() {
+	d.onCustomizableShortcut(c, "toggle-inspector", func() {
 		d.runOnUI(func() {
 			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
@@ -272,6 +274,20 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 				return
 			}
 			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+		})
+	})
+	d.onCustomizableShortcut(c, "show-shortcuts", func() {
+		d.runOnUI(func() {
+			if d.canOpenWorkspaceSettingsOnUI() {
+				d.openSettingsOnUI(settingsTabKeyboard, "")
+			}
+		})
+	})
+	d.onCustomizableShortcut(c, "auto-arrange-active", func() {
+		d.runOnUI(func() {
+			if d.page == canvasPage && d.canOpenWorkspaceSettingsOnUI() {
+				d.runPaletteActionOnUI("auto-arrange-active", c)
+			}
 		})
 	})
 	if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {

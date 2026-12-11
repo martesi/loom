@@ -24,6 +24,7 @@ type SettingsSnapshot struct {
 	Availability         map[SettingKey]SettingAvailability
 	StorageFailed        bool
 	RebindingUnavailable bool
+	ShortcutFeedback     string
 }
 
 type SettingKey string
@@ -51,6 +52,8 @@ type SettingAvailability struct {
 type SettingsViewState struct {
 	ActiveTab                int
 	ConfirmCacheInvalidation bool
+	recordingShortcut        string
+	pendingShortcut          shortcutChord
 }
 
 type SettingsShortcut struct {
@@ -61,6 +64,7 @@ type SettingsShortcut struct {
 	Shortcut     string
 	Customizable bool
 	Rebindable   bool
+	Overridden   bool
 }
 
 type SettingsActions struct {
@@ -71,7 +75,7 @@ type SettingsActions struct {
 	OnImportModeChange      func(string)
 	OnViewLayoutWidthChange func(string)
 	OnGroupSpacingChange    func(string)
-	OnShortcutChange        func(string)
+	OnShortcutSave          func(string, shortcutChord)
 	OnRescan                func()
 	OnInvalidateCache       func()
 }
@@ -95,16 +99,24 @@ func SettingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 			tabs := ui.Tabs(c, &state.ActiveTab, "Appearance", "Keyboard", "Repository")
 			if tabs.Changed() {
 				state.ActiveTab = max(0, min(state.ActiveTab, 2))
+				state.cancelShortcutRecording()
 			}
 			if data.StorageFailed {
 				ui.Text(c, "Changes will not be saved on this device.").Role(ui.RoleStatus).TextColor(theme.Danger)
 			}
-			ui.Scroll(c).Fill().Children(func() {
+			if state.ActiveTab == settingsTabKeyboard {
+				if state.recordingShortcut != "" {
+					ui.Text(c.Key("shortcut-status"), "Press a shortcut. Press Escape to cancel.").Role(ui.RoleStatus).Wrap()
+				} else if data.ShortcutFeedback != "" {
+					ui.Text(c.Key("shortcut-status"), data.ShortcutFeedback).Role(ui.RoleStatus).Wrap()
+				}
+			}
+			ui.Scroll(c.Key("settings-scroll")).Fill().Children(func() {
 				switch state.ActiveTab {
 				case 0:
 					appearanceSettings(c, data, actions)
 				case 1:
-					keyboardSettings(c, data, actions)
+					keyboardSettings(c, data, actions, state)
 				case 2:
 					repositorySettings(c, data, actions, &state.ConfirmCacheInvalidation)
 				}
@@ -165,7 +177,17 @@ func appearanceSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 	})
 }
 
-func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions) {
+func (state *SettingsViewState) cancelShortcutRecording() {
+	state.recordingShortcut = ""
+	state.pendingShortcut = shortcutChord{}
+}
+
+func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
+	if state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
+		id, chord := state.recordingShortcut, state.pendingShortcut
+		state.cancelShortcutRecording()
+		actions.OnShortcutSave(id, chord)
+	}
 	theme := c.Theme()
 	ui.Column(c).FillWidth().Gap(12).Children(func() {
 		ui.Text(c, "Keyboard").FontSize(16).FontWeight(600).TextColor(theme.Text)
@@ -179,7 +201,7 @@ func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsAct
 				category = shortcut.Category
 				ui.Text(c, category).FontSize(12).FontWeight(650).TextColor(theme.TextMuted)
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key(shortcut.ID)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 					ui.Text(c, shortcut.Label).TextColor(theme.Text)
 					if shortcut.Context != "" {
@@ -188,10 +210,34 @@ func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsAct
 				})
 				ui.Text(c, shortcut.Shortcut).FontSize(12).TextColor(theme.TextMuted)
 				if shortcut.Customizable {
-					button := ui.Button(c, "Change")
-					button.Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).Disabled(data.RebindingUnavailable || !shortcut.Rebindable)
-					if button.Clicked() && !data.RebindingUnavailable && shortcut.Rebindable && actions.OnShortcutChange != nil {
-						actions.OnShortcutChange(shortcut.ID)
+					disabled := data.RebindingUnavailable || !shortcut.Rebindable || actions.OnShortcutSave == nil
+					button := ui.Button(c, "Change").
+						Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).Disabled(disabled)
+					if state.recordingShortcut == shortcut.ID {
+						button.Focus().OnShortcut(0, ui.KeyEscape, state.cancelShortcutRecording)
+						button.HandleInput(func(event ui.InputEvent) bool {
+							if event.Kind != ui.InputKeyDown {
+								return false
+							}
+							if !event.Repeat && event.Key != ui.KeyUnknown {
+								if event.Key == ui.KeyEscape {
+									state.cancelShortcutRecording()
+								} else {
+									state.pendingShortcut = shortcutChord{event.Mods, event.Key}
+								}
+							}
+							return true
+						})
+					}
+					if button.Clicked() && !disabled {
+						state.recordingShortcut = shortcut.ID
+						button.Focus()
+					}
+					if shortcut.Overridden && actions.OnShortcutSave != nil {
+						if ui.Button(c, "Reset").Label(fmt.Sprintf("Reset shortcut for %s", shortcut.Label)).Disabled(disabled).Clicked() {
+							state.cancelShortcutRecording()
+							actions.OnShortcutSave(shortcut.ID, shortcutChord{})
+						}
 					}
 				}
 			})
