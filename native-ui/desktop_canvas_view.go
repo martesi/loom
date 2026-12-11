@@ -75,7 +75,7 @@ func (d *Desktop) toggleFocusCanvasOnUI() bool {
 }
 
 func (d *Desktop) fitSelectionViewportOnUI(c *ui.Context) (service.Viewport, bool) {
-	if c == nil || d.modeCommandID != 0 || d.arrangeCommandID != 0 ||
+	if c == nil || d.canvasSelectionUsesAssetsOnUI() || d.modeCommandID != 0 || d.arrangeCommandID != 0 ||
 		(d.selectedID == 0 && len(d.selectedCanvasIDs) == 0) || !d.canFitCanvasOnUI(c) {
 		return service.Viewport{}, false
 	}
