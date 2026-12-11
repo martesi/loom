@@ -350,7 +350,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		d.renderSettingsModal(c)
 		return
 	}
-	d.installCanvasHistoryShortcuts(c)
+	d.installRepositoryHistoryShortcuts(c)
 	d.installCanvasViewShortcuts(c)
 	d.installAssetLayoutShortcuts(c)
 	var selectionGeometry func(string)

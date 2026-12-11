@@ -119,6 +119,12 @@ func TestNativeFolderDropMovesListAndGalleryAssets(t *testing.T) {
 	if !tester.HasText("1 of 1 assets moved.") {
 		t.Fatalf("Gallery move result is not visible: %q", tester.Texts())
 	}
+	tester.Key(ui.Cmd, ui.KeyZ)
+	awaitCanvasEdit(t, d, dispatcher, tester, "Undo complete.")
+	requirePath("tie-a.png", filepath.Join(repo, "tie-a.png"))
+	if !tester.HasText("1 of 1 assets moved.") {
+		t.Fatal("history feedback hid the folder move result")
+	}
 }
 
 func TestNativeFolderMoveReconcilesOpenAndPendingDestination(t *testing.T) {

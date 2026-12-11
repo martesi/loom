@@ -80,7 +80,15 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			d.canvasMarquee = nil
 		}
 		*d.workspace = replayed
+		d.refreshHistoryFolderOnUI()
+		d.refreshAssetCatalogOnUI()
 		d.reconcileSelectionAfterReload(d.workspace)
+		if inspector := d.inspector; inspector != nil && inspector.docked {
+			d.runInspectorWorkOnUI(inspector, inspectorEdit{})
+		}
+		if d.preview != nil && d.page == assetsPage {
+			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
+		}
 		d.bumpPaletteContextOnUI()
 	}
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted && validModeLayoutWidth(result.LayoutWidth) {

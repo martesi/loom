@@ -28,7 +28,7 @@ type assetFolderView struct {
 }
 
 func (d *Desktop) changeAssetFolderOnUI(path string) {
-	if d.closed || d.loading || d.page != assetsPage || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil || d.assetLifecycleCommandID != 0 {
+	if d.closed || d.loading || d.page != assetsPage || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil || d.assetLifecycleCommandID != 0 || d.arrangeCommandID != 0 {
 		return
 	}
 	if d.loadAssetFolderOnUI(path) {

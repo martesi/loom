@@ -127,7 +127,8 @@ func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 }
 
 func (d *Desktop) runInspectorWorkOnUI(s *inspectorState, edit inspectorEdit) {
-	if d.inspector != s || s.busy || !d.inspectorScopeCurrentOnUI(s.scope) {
+	if d.inspector != s || s.busy || !d.inspectorScopeCurrentOnUI(s.scope) ||
+		edit != (inspectorEdit{}) && d.arrangeCommandID != 0 {
 		return
 	}
 	done := d.trackNoOwnerWork()

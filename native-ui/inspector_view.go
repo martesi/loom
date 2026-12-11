@@ -71,6 +71,7 @@ func (d *Desktop) renderInspectorFields(c *ui.Context, s *inspectorState) {
 }
 
 func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
+	saveDisabled := s.busy || s.confirm || d.arrangeCommandID != 0
 	ui.Text(c, "Tags").FontWeight(650)
 	tags := make(map[int64]service.TagInfo)
 	counts := make(map[int64]int)
@@ -91,14 +92,14 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 	for _, tag := range ordered {
 		ui.Row(c.Key(tag.ID)).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Textf(c, "%s · %d of %d", tag.Name, counts[tag.ID], len(s.records)).Grow(1).Wrap()
-			if ui.Button(c, "Remove").Label("Remove tag " + tag.Name).Disabled(s.busy || s.confirm).Clicked() {
+			if ui.Button(c, "Remove").Label("Remove tag " + tag.Name).Disabled(saveDisabled).Clicked() {
 				d.runInspectorWorkOnUI(s, inspectorEdit{removeTag: tag.ID})
 			}
 		})
 	}
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
 		ui.TextInput(c, &s.draftTag).Grow(1).Label("New tag").Disabled(s.busy || s.confirm).Bind(&s.tagField)
-		if ui.Button(c, "Add tag").Disabled(s.busy || s.confirm).Clicked() {
+		if ui.Button(c, "Add tag").Disabled(saveDisabled).Clicked() {
 			d.submitInspectorTagOnUI(s)
 		}
 	})
@@ -145,21 +146,21 @@ func (d *Desktop) renderInspectorPrompt(c *ui.Context, s *inspectorState) {
 			if ui.Button(c, "Cancel prompt change").Clicked() {
 				s.confirm = false
 			}
-			if ui.Button(c, "Confirm prompt save").Clicked() {
+			if ui.Button(c, "Confirm prompt save").Disabled(d.arrangeCommandID != 0).Clicked() {
 				d.confirmInspectorPromptOnUI(s)
 			}
 		})
 		return
 	}
 	ui.Row(c).Gap(8).Children(func() {
-		if ui.Button(c, "Save prompt").Disabled(s.busy || !s.dirty || !s.promptChanged()).Clicked() {
+		if ui.Button(c, "Save prompt").Disabled(s.busy || d.arrangeCommandID != 0 || !s.dirty || !s.promptChanged()).Clicked() {
 			if len(s.records) > 1 {
 				s.confirm = true
 			} else {
 				d.confirmInspectorPromptOnUI(s)
 			}
 		}
-		if s.mixed && ui.Button(c, "Clear mixed prompts").Disabled(s.busy).Clicked() {
+		if s.mixed && ui.Button(c, "Clear mixed prompts").Disabled(s.busy || d.arrangeCommandID != 0).Clicked() {
 			s.draftPrompt = ""
 			s.dirty, s.confirm = true, true
 		}

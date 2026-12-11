@@ -277,17 +277,7 @@ func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalo
 		d.workspace.Canvas = &canvas
 	}
 	d.workspace.relations = buildRelationshipIndex(d.workspace.Canvas, d.workspace.Assets)
-	active := buildAssetTagFilterCatalog(d.workspace.Assets)
-	d.tagFilterKey = carryArchiveTagFilterKey(d.tagFilterCatalog, active, d.tagFilterKey)
-	d.tagFilterCatalog = active
-	current := active
-	if d.assetStatus != assetStatusActive {
-		current = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(d.assetStatus))
-	}
-	d.assetTagFilterKey = carryArchiveTagFilterKey(d.assetTagFilterCatalog, current, d.assetTagFilterKey)
-	d.assetTagFilterCatalog = current
-	d.assetStatusVersion++
-	d.rebuildAssetOrder()
+	d.refreshAssetCatalogOnUI()
 	if d.page == assetsPage {
 		if d.hasAssetListSelectionOnUI() {
 			d.pruneAssetListSelectionOnUI()
@@ -304,6 +294,20 @@ func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalo
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
 		}
 	}
+}
+
+func (d *Desktop) refreshAssetCatalogOnUI() {
+	active := buildAssetTagFilterCatalog(d.workspace.Assets)
+	d.tagFilterKey = carryArchiveTagFilterKey(d.tagFilterCatalog, active, d.tagFilterKey)
+	d.tagFilterCatalog = active
+	current := active
+	if d.assetStatus != assetStatusActive {
+		current = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(d.assetStatus))
+	}
+	d.assetTagFilterKey = carryArchiveTagFilterKey(d.assetTagFilterCatalog, current, d.assetTagFilterKey)
+	d.assetTagFilterCatalog = current
+	d.assetStatusVersion++
+	d.rebuildAssetOrder()
 	d.cancelPaletteAssetSearchOnUI(true)
 }
 
