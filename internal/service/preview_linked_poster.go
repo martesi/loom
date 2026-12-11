@@ -13,10 +13,15 @@ import (
 	"loom/internal/store"
 )
 
-// LookupPosterRendition uses the bounded Picker Copy capability for owned
+// LookupPosterRendition uses the bounded native Copy/Paste capability for owned
 // thumbnails. Other linked originals show only an existing catalogued cache
 // entry; that fallback never follows the link or authorizes exporting bytes.
 func (s *PreviewSession) LookupPosterRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
+	if !r.IsVideo && r.Tier == 320 {
+		if pasted, handled, err := s.lookupClipboardPosterPNG(ctx, r); handled {
+			return pasted, err
+		}
+	}
 	result, err := s.LookupRendition(ctx, r)
 	if result.CleanupFailed || result.Outcome != PreviewMiss && result.Outcome != PreviewFailed {
 		return result, err

@@ -21,12 +21,16 @@ type pickerCopyRow struct {
 }
 
 func (p *previewSession) pickerCopyRow(ctx context.Context, id int64) (pickerCopyRow, error) {
+	return p.ownedPNGCopyRow(ctx, id, false)
+}
+
+func (p *previewSession) ownedPNGCopyRow(ctx context.Context, id int64, clipboard bool) (pickerCopyRow, error) {
 	var row pickerCopyRow
 	err := p.repo.DB.QueryRowContext(ctx, `SELECT i.file_path, o.anchor_path, i.source_fingerprint, o.active_file_identity, i.source_revision
 		FROM images i JOIN import_file_ownership o ON o.image_id = i.id
-		WHERE i.id = ? AND i.trashed = 0 AND i.import_undone = 0 AND o.picker_copy = 1
+		WHERE i.id = ? AND i.trashed = 0 AND i.import_undone = 0 AND CASE WHEN ? THEN o.clipboard_png = 1 ELSE o.picker_copy = 1 END
 		  AND i.source_fingerprint = o.active_sha256
-		  AND (o.anchor_path = '' OR (o.active_file_identity = o.file_identity AND o.active_sha256 = o.sha256))`, id).
+		  AND (o.anchor_path = '' OR (o.active_file_identity = o.file_identity AND o.active_sha256 = o.sha256))`, id, clipboard).
 		Scan(&row.path, &row.anchor, &row.fingerprint, &row.identity, &row.revision)
 	if err == sql.ErrNoRows {
 		return row, errPreviewSnapshotStale
@@ -59,6 +63,10 @@ func (p *previewSession) verifyPickerCopySource(ctx context.Context, id int64) (
 // The caller owns the admitted session operation. Captured bytes are from
 // the same held file whose identities and digest were checked.
 func (p *previewSession) provePickerCopy(ctx context.Context, id int64, capture bool) (pickerSourceProof, error) {
+	return p.proveOwnedPNGCopy(ctx, id, capture, false)
+}
+
+func (p *previewSession) proveOwnedPNGCopy(ctx context.Context, id int64, capture, clipboard bool) (pickerSourceProof, error) {
 	if id <= 0 || p.repo == nil || p.root == nil || p.repo.DB == nil || p.repo.Path != p.root.path {
 		return pickerSourceProof{}, errPreviewSnapshotInvalid
 	}
@@ -70,7 +78,7 @@ func (p *previewSession) provePickerCopy(ctx context.Context, id int64, capture 
 		return pickerSourceProof{}, errPreviewSnapshotBusy
 	}
 	defer unlock()
-	return p.provePickerCopyLocked(ctx, id, capture)
+	return p.proveExpectedOwnedPNGCopyLocked(ctx, id, capture, clipboard, nil)
 }
 
 func (p *previewSession) provePickerCopyLocked(ctx context.Context, id int64, capture bool) (pickerSourceProof, error) {
@@ -78,7 +86,11 @@ func (p *previewSession) provePickerCopyLocked(ctx context.Context, id int64, ca
 }
 
 func (p *previewSession) proveExpectedPickerCopyLocked(ctx context.Context, id int64, capture bool, expected *pickerCopyRow) (proof pickerSourceProof, err error) {
-	row, err := p.pickerCopyRow(ctx, id)
+	return p.proveExpectedOwnedPNGCopyLocked(ctx, id, capture, false, expected)
+}
+
+func (p *previewSession) proveExpectedOwnedPNGCopyLocked(ctx context.Context, id int64, capture, clipboard bool, expected *pickerCopyRow) (proof pickerSourceProof, err error) {
+	row, err := p.ownedPNGCopyRow(ctx, id, clipboard)
 	if err != nil {
 		return pickerSourceProof{}, err
 	}
@@ -178,7 +190,7 @@ func (p *previewSession) proveExpectedPickerCopyLocked(ctx context.Context, id i
 	if err != nil {
 		return pickerSourceProof{}, err
 	}
-	current, err := p.pickerCopyRow(ctx, id)
+	current, err := p.ownedPNGCopyRow(ctx, id, clipboard)
 	if err != nil {
 		return pickerSourceProof{}, err
 	}

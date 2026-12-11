@@ -217,8 +217,12 @@ func snapshotOperationOutcome(err error) previewOutcome {
 	return previewFailed
 }
 
-func (p *previewSession) pickerCopyPathRow(ctx context.Context, id int64) (path string, err error) {
+func (p *previewSession) pickerCopyPathRow(ctx context.Context, id int64) (string, error) {
+	return p.ownedPNGCopyPathRow(ctx, id, false)
+}
+
+func (p *previewSession) ownedPNGCopyPathRow(ctx context.Context, id int64, clipboard bool) (path string, err error) {
 	err = p.repo.DB.QueryRowContext(ctx, `SELECT i.file_path FROM images i
-		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ? AND o.picker_copy = 1`, id).Scan(&path)
+		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ? AND CASE WHEN ? THEN o.clipboard_png = 1 ELSE o.picker_copy = 1 END`, id, clipboard).Scan(&path)
 	return path, err
 }
