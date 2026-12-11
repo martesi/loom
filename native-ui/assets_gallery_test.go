@@ -87,7 +87,12 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	if d.lightbox == nil || d.lightbox.position.id != images["oldest.png"].ID {
 		t.Fatal("Gallery keyboard activation did not open the selected image")
 	}
+	tester.Advance(time.Second)
 	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if d.lightbox != nil {
+		t.Fatal("the first Escape did not dismiss the keyboard-opened Gallery Lightbox")
+	}
 	tester.Advance(time.Second)
 	box := card("oldest.png").Bounds
 	for range 2 {

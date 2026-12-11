@@ -59,21 +59,23 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 		ui.Column(c).Width(max(0, width-inset)).Height(max(0, height-inset)).Clip().Background(c.Theme().Surface).
 			Children(func() {
 				asset, _ := s.asset(s.position.id)
+				// These text buttons do not need tooltips. MyGo dismisses a
+				// focused tooltip before the modal on Escape.
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(8, 12).Gap(6).Children(func() {
-					if ui.Button(c, "Close").Label("Close preview").Tooltip("Close preview").Clicked() {
+					if ui.Button(c, "Close").Label("Close preview").Clicked() {
 						open = false
 					}
 					ui.Spacer(c).Grow(1)
-					if ui.Button(c, "Previous").Label("Previous image").Tooltip("Previous image").Disabled(len(s.position.deck) < 2).Clicked() {
+					if ui.Button(c, "Previous").Label("Previous image").Disabled(len(s.position.deck) < 2).Clicked() {
 						d.stepLightboxOnUI(-1)
 					}
-					if ui.Button(c, "Next").Label("Next image").Tooltip("Next image").Disabled(len(s.position.deck) < 2).Clicked() {
+					if ui.Button(c, "Next").Label("Next image").Disabled(len(s.position.deck) < 2).Clicked() {
 						d.stepLightboxOnUI(1)
 					}
-					if ui.Button(c, "Zoom out").Label("Zoom out image").Tooltip("Zoom out image").Disabled(s.bitmap == nil || s.camera.zoom <= 1).Clicked() {
+					if ui.Button(c, "Zoom out").Label("Zoom out image").Disabled(s.bitmap == nil || s.camera.zoom <= 1).Clicked() {
 						s.camera.changeZoom(s.camera.zoom/lightboxZoomMultiplier, 0, 0)
 					}
-					if ui.Button(c, "Zoom in").Label("Zoom in image").Tooltip("Zoom in image").Disabled(s.bitmap == nil || s.camera.zoom >= s.camera.maxZoom()).Clicked() {
+					if ui.Button(c, "Zoom in").Label("Zoom in image").Disabled(s.bitmap == nil || s.camera.zoom >= s.camera.maxZoom()).Clicked() {
 						s.camera.changeZoom(s.camera.zoom*lightboxZoomMultiplier, 0, 0)
 					}
 					if ui.Button(c, "Image info").Clicked() {
