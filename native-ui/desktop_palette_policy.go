@@ -272,7 +272,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "copy-converted":
 		return false, "No media converter is installed."
 	case "undo", "redo":
-		return false, "Repository history actions are not available in the native preview."
+		return d.repositoryHistoryReadyOnUI(), "Wait for the repository to finish updating."
 	default:
 		return false, "This command is not available in the native preview."
 	}

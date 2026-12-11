@@ -134,6 +134,9 @@ func canvasSelectionGeometryControls(c *ui.Context, action func(string)) {
 func workspaceFeedback(c *ui.Context, page workspacePage, mode, errorText string, actions workspaceActions, theme *ui.Theme) {
 	if page == canvasPage {
 		canvasFeedbackBar(c, mode, actions, theme)
+	} else if strings.HasPrefix(actions.ArrangeStatus, "Undo ") ||
+		strings.HasPrefix(actions.ArrangeStatus, "Redo ") || strings.HasPrefix(actions.ArrangeStatus, "Nothing to ") {
+		arrangeStatus(c, actions, theme)
 	}
 	if errorText != "" {
 		ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)

@@ -309,7 +309,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		d.renderSettingsModal(c)
 		return
 	}
-	d.installCanvasHistoryShortcuts(c)
+	d.installRepositoryHistoryShortcuts(c)
 	var selectionGeometry func(string)
 	if d.canvasSelectionGeometryReadyOnUI() {
 		selectionGeometry = func(action string) { d.canvasSelectionGeometryOnUI(c, action) }

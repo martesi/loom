@@ -65,7 +65,8 @@ func (d *Desktop) canvasGeometryReadyOnUI(scope canvasPointerScope) bool {
 }
 
 func (d *Desktop) queueCanvasEditOnUI(request canvasEditRequest) {
-	if !d.canvasEditReadyOnUI() {
+	if request.history == "" && !d.canvasEditReadyOnUI() ||
+		request.history != "" && !d.repositoryHistoryReadyOnUI() {
 		return
 	}
 	request.workspace = d.workspace
@@ -162,7 +163,7 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 	}
 	if reloadErr != nil {
 		payload.ReconciliationRequired = true
-		reloadErr = fmt.Errorf("reload canvas: %w", reloadErr)
+		reloadErr = fmt.Errorf("refresh repository state: %w", reloadErr)
 	}
 	d.owner.setArrangeResult(command.id, payload)
 	if err := errors.Join(operationErr, reloadErr); err != nil {

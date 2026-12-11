@@ -323,6 +323,14 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.requestTrashActionOnUI(id)
 	case "rescan-repository":
 		d.startPaletteRescanOnUI(id)
+	case "undo", "redo":
+		action := "Undo"
+		if id == "redo" {
+			action = "Redo"
+		}
+		previous := d.arrangeCommandID
+		d.runRepositoryHistoryOnUI(action)
+		d.trackPaletteArrangeCommandOnUI(previous, id)
 	}
 }
 
