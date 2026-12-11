@@ -134,7 +134,14 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	t.Cleanup(func() { log.SetOutput(previousLogOutput) })
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	t.Cleanup(func() {
+		desktop.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := desktop.WaitForShutdown(ctx); err != nil {
+			t.Errorf("drain repository switch fixture: %v", err)
+		}
+	})
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.recent = append(desktop.recent, repoapp.Repository{ID: "stale-id", Name: "Stale Project", Path: badPath})
