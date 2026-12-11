@@ -34,7 +34,7 @@ func (p *windowDirectoryPicker) PickDirectory(ctx context.Context, title string)
 	return paths[0], nil
 }
 
-const nativeWorkspaceTitle = "Loom — Native Workspace (Development)"
+const nativeWorkspaceTitle = "Loom"
 
 var errRepositoryWindowClosing = errors.New("Repository is still closing. Try again.")
 
@@ -183,11 +183,6 @@ func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPick
 		if entry, exists := windows.open[window]; exists {
 			entry.path, entry.loadingPath = repository.Path, ""
 			windows.open[window] = entry
-			title := nativeWorkspaceTitle
-			if repository.Name != "" {
-				title = repository.Name + " — Loom"
-			}
-			window.SetTitle(title)
 		}
 	}
 	picker.parent = window

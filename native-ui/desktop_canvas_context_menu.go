@@ -171,8 +171,8 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 	catalog := nativePaletteCatalog(d, c)
 	popup.Popup(func(panel ui.Element) {
 		theme := c.Theme()
-		panel.Label("Canvas context menu").Width(215).Padding(4).Gap(2).
-			Background(theme.Surface).Border(1, theme.Border).Radius(5)
+		panel.Label("Canvas context menu").Width(224).Padding(6).Gap(2).
+			Background(canvasShellCard(theme)).Border(1, theme.Border).Radius(8).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .16))
 		for _, id := range d.canvasContextActionIDsOnUI(menu.target) {
 			i := slices.IndexFunc(catalog, func(action CommandAction) bool { return action.ID == id })
 			if i < 0 {
@@ -182,18 +182,21 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 			if id == trashAssetsAction {
 				action.Label = "Move to trash"
 				_, action.Enabled = d.canvasContextTrashTargetOnUI(menu.target.id)
+				ui.Divider(c).FillWidth().Margin(4, 0).Role(ui.RoleSeparator)
 			}
-			item := popup.Item().Label(action.Label).Disabled(!action.Enabled).FillWidth().Padding(6, 9).Radius(3)
+			item := popup.Item().Label(action.Label).Disabled(!action.Enabled).FillWidth().Padding(8, 12).Radius(6)
 			textColor := theme.Text
 			if !action.Enabled {
 				textColor = theme.TextMuted
-			} else if item.Highlighted() {
-				item.Background(theme.Accent)
-				textColor = theme.AccentText
 			} else if id == trashAssetsAction {
 				textColor = theme.Danger
+				if item.Highlighted() {
+					item.Background(ui.RGBA(220, 38, 38, .10))
+				}
+			} else if item.Highlighted() {
+				item.Background(theme.SurfaceHover)
 			}
-			item.Children(func() { ui.Text(c, action.Label).TextColor(textColor) })
+			item.Children(func() { ui.Text(c, action.Label).FontSize(12.5).TextColor(textColor) })
 			if item.Clicked() && action.Enabled && d.canvasContextMenu == menu && d.canvasContextMenuCurrentOnUI(menu) {
 				d.canvasContextMenu = nil
 				d.restoreCanvasContextMenuFocusOnUI(c, menu)

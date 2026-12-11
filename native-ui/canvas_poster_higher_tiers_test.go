@@ -24,6 +24,11 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	}
 	fixture := seedCanvasPromotionFixture(t, true)
 	id := fixture.ids["poster.png"]
+	// The Wails shell keeps the Canvas full width. The second card lies
+	// inside at 2.5× and outside at 3.5×, independent of drawer width.
+	if err := (&service.ImageService{}).SetPosition(fixture.path, fixture.ids["second.png"], 335, 186); err != nil {
+		t.Fatal(err)
+	}
 	seedHigherCanvasPoster(t, fixture.path, id, 1280, canvasPoster1280)
 	type lookup struct {
 		request service.PreviewRequest
@@ -57,7 +62,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	awaitDesktopLoad(t, d, dispatch)
 	tester := ui.NewTester(d.View, 1100, 720)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	awaitCanvasPosters(t, d, dispatch, tester, 2, 2)

@@ -43,7 +43,7 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := seedPreviewCache(t, path, images[0], previewTier)
+	cache := seedPreviewCache(t, path, images[0], 320)
 	corrupt := []byte("invalid generated WebP")
 	if err := os.WriteFile(cache, corrupt, 0o600); err != nil {
 		t.Fatal(err)
@@ -57,8 +57,19 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	awaitDesktopLoad(t, d, dispatch)
 	tester := ui.NewTester(d.View, 1200, 800)
 	tester.Frame()
-	clickAssetListItem(t, tester, d, images[0].ID, name)
-	waitDesktopPreview(t, d, dispatch, tester, previewViewFailed)
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	label := assetListItemLabel(images[0].ID, name)
+	rowHasPixels := func() bool {
+		t.Helper()
+		card := requirePageButton(t, tester, d, canvasPage, label)
+		well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
+		return canvasPosterHasFixturePixels(tester.Image(), well)
+	}
+	awaitCanvasPosters(t, d, dispatch, tester, 0, 1)
+	if rowHasPixels() {
+		t.Fatal("corrupt cached poster unexpectedly painted the fixture")
+	}
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, d, tester, dispatch)
 	click := func(label string) {
@@ -95,13 +106,11 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 		t.Fatalf("invalidation changed the source: %v", err)
 	}
 	click("Close settings")
-	waitDesktopPreview(t, d, dispatch, tester, previewViewReady)
-	card := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images[0].ID, name))
-	well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
-	if !canvasPosterHasFixturePixels(tester.Image(), well) {
+	awaitCanvasPosters(t, d, dispatch, tester, 1, 1)
+	if !rowHasPixels() {
 		t.Fatal("selected asset did not paint the regenerated preview")
 	}
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatch, tester, images[0].ID)
 	awaitRepositoryPhase(t, dispatch, func() bool {
 		return d.lightbox == nil || d.lightbox.bitmap == nil
 	}, tester.Frame, "regenerated Lightbox preview")

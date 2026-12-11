@@ -193,19 +193,19 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 	tester.Frame()
 	if desktop.loading || desktop.workspace == nil || !cameraTestPathsSameFile(targetPath, cameraWorkspacePath(desktop.workspace)) ||
 		desktop.workspace.Viewport != targetView || !desktop.workspace.ViewportSaved ||
-		desktop.cameraStatus != "Camera saved." || desktop.page != assetsPage {
+		desktop.cameraStatus != "Camera saved." || desktop.page != canvasPage {
 		t.Fatalf("switch with stale camera outcome did not publish the target workspace (%s): workspace=%#v loading=%v camera=%q texts=%q",
 			cameraTestPathDetails(targetPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.loading, desktop.cameraStatus, tester.Texts())
 	}
 	if tester.HasText("Camera not saved:") {
 		t.Fatalf("stale camera failure leaked into the target workspace: %q", tester.Texts())
 	}
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("open target camera controls: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
-	if !tester.HasText("Camera saved.") {
-		t.Fatalf("target camera success is not visible on Canvas: %q", tester.Texts())
+	if tester.HasText("Camera saved.") || committedCanvasBounds(t, tester).W <= 0 {
+		t.Fatalf("target Canvas did not mount without a persistent success notice: %q", tester.Texts())
 	}
 	if outcome, ok := desktop.owner.Outcome(navigationID); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("current workspace switch outcome = %#v, retained=%v", outcome, ok)

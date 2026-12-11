@@ -98,8 +98,8 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if desktop.settingsState.ActiveTab != settingsTabKeyboard {
 		t.Fatalf("shortcut reference opened on tab %d, want Keyboard", desktop.settingsState.ActiveTab)
 	}
-	keyboard, ok := tester.AccessByRole(ui.RoleTab, "Keyboard")
-	if !ok || !keyboard.Selected || !tester.HasText("Show commands") {
+	keyboard, ok := tester.AccessByRole(ui.RoleButton, "Keyboard")
+	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText("Show commands") {
 		t.Fatalf("persistent keyboard shortcut reference is missing: tab=%#v texts=%q", keyboard, tester.Texts())
 	}
 	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Show commands"); !ok || rebind.Disabled {

@@ -70,17 +70,13 @@ func TestNativeViewProjectsUnplacedLinkedImageForCanvasActions(t *testing.T) {
 		t.Fatalf("projected unplaced linked image was not selectable: selected=%d want=%d", desktop.selectedID, fixture.ids["derived.png"])
 	}
 
-	fit, found := tester.Access("Fit")
-	if !found || fit.Disabled {
-		t.Fatalf("Fit ignored the unplaced linked View image: %#v found=%t", fit, found)
-	}
 	wantFit, err := fitViewportForBoxes(wantBoxes, float64(host.W), float64(host.H))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("Fit"); err != nil {
-		t.Fatalf("Fit View projection containing unplaced image: %v", err)
-	}
+	// Wails shows Fit all in the idle dock only. The keyboard route remains
+	// available while the unplaced relationship endpoint is selected.
+	tester.Key(ui.Shift, ui.Key1)
 	tester.Frame()
 	fitID := desktop.cameraCommandID
 	if fitID == 0 {
@@ -103,18 +99,31 @@ func TestNativeViewProjectsUnplacedLinkedImageForCanvasActions(t *testing.T) {
 	assertNativeArrangePositions(t, fixture, fixture.input, arranged.Arrange.LayoutWidth, arranged.Arrange.GroupSpacing, arranged.Arrange.Canvas)
 }
 
-func TestNativeEditEmptyCanvasUsesEditSpecificCopy(t *testing.T) {
-	fixture := seedNativeArrangeFixture(t, "Native Empty Edit Copy", chronolayout.Input{}, nativeArrangeFixtureOptions{})
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
-	if !tester.HasText("The View canvas has no linked assets.") {
-		t.Fatalf("empty View copy is missing: %q", tester.Texts())
-	}
-	id := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
-	if result := finishNativeCanvasMode(t, desktop, dispatcher, tester, id); result.Status != commandSucceeded {
-		t.Fatalf("switch empty canvas to Edit: %#v", result)
-	}
-	if !tester.HasText("The Edit canvas has no assets to display.") || tester.HasText("Switch to Edit to view loose assets.") {
-		t.Fatalf("empty Edit copy describes the wrong mode: %q", tester.Texts())
+func TestNativeEmptyCanvasUsesReferencePrompt(t *testing.T) {
+	for _, hasAssets := range []bool{false, true} {
+		t.Run(fmt.Sprint(hasAssets), func(t *testing.T) {
+			var input chronolayout.Input
+			if hasAssets {
+				input.Nodes = []chronolayout.Node{{ID: "loose", Width: 180, Height: 110}}
+			}
+			fixture := seedNativeArrangeFixture(t, "Native Empty Canvas", input, nativeArrangeFixtureOptions{})
+			desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 680, 480)
+			hint := "Import media or drop files onto the canvas."
+			if hasAssets {
+				hint = "Drag an asset from Assets onto the canvas."
+			}
+			if _, ok := tester.AccessByRole(ui.RoleHeading, "Start with an asset"); !ok ||
+				!tester.HasText(hint) || !tester.HasText("Ctrl/Cmd-drag image → image to create a relationship.") {
+				t.Fatalf("empty View prompt (catalog=%t) is incomplete: %q", hasAssets, tester.Texts())
+			}
+			id := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarEdit))
+			if result := finishNativeCanvasMode(t, desktop, dispatcher, tester, id); result.Status != commandSucceeded {
+				t.Fatalf("switch to Edit: %#v", result)
+			}
+			if tester.HasText("Start with an asset") == hasAssets {
+				t.Fatalf("wrong populated Edit prompt state (catalog=%t): %q", hasAssets, tester.Texts())
+			}
+		})
 	}
 }
 

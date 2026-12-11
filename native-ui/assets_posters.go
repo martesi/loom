@@ -69,7 +69,8 @@ func (d *Desktop) drawerPosterDemandActionOnUI() func([]canvasPosterKey) {
 			}
 			demand.drawer, demand.drawerKeys = assets, append(demand.drawerKeys[:0], keys...)
 			if scope := (posterScope{canvas: canvas}); demand.canvas == canvas && d.posterSource == scope {
-				d.setPosterScopeOnUI(scope, d.canvasPosterKeysWithDrawerOnUI(demand.canvasKeys))
+				demand.inspector = d.canvasInspectorPosterKeyOnUI()
+				d.setPosterScopeOnUI(scope, d.canvasPosterKeysWithDrawerOnUI(demand.canvasKeys, demand.inspector))
 			}
 		})
 	}

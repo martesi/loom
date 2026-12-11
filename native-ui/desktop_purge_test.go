@@ -40,11 +40,25 @@ func TestNativeAssetsPurgeConfirmsExactTrashAndRejectsRestoredSelection(t *testi
 			t.Fatalf("expected fixture file %q: %v", path, err)
 		}
 	}
-	click("Asset status")
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	clickAssetListItem(t, tester, desktop, target, "a.png")
+	openCatalogDrawer(t, tester)
+	// The Wails shortcut must not broaden the native Trash-only safety boundary.
+	// Use a live asset in a separate fixture so the checks cannot be vacuous.
+	live := seedNativeArchiveFixture(t)
+	liveDesktop, _, liveTester := openArchivedAssetBrowser(t, live.path)
+	openCatalogDrawer(t, liveTester)
+	clickDrawerPaletteControl(t, liveTester, assetListItemLabel(live.ids["a.png"], "a.png"))
+	for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
+		liveTester.Key(ui.Shift, key)
+		liveTester.Frame()
+	}
+	if liveDesktop.trashConfirmation != nil || liveDesktop.assetLifecycleCommandID != 0 ||
+		liveDesktop.drawerAssetLifecycleRequestOnUI(purgeAssetsAction) != nil {
+		t.Fatal("permanent purge admitted a live drawer row")
+	}
+	requireFile(filepath.Join(live.path, "a.png"))
+
+	chooseNativeDrawerTrash(t, tester)
+	click(assetListItemLabel(target, "a.png"))
 	tester.Key(ui.Shift, ui.KeyDelete)
 	tester.Frame()
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Permanently delete 1 asset?"); !found ||
@@ -58,7 +72,7 @@ func TestNativeAssetsPurgeConfirmsExactTrashAndRejectsRestoredSelection(t *testi
 		t.Fatal("Cancel accepted a permanent deletion")
 	}
 
-	click("Permanently delete…")
+	openPaletteCommand(t, tester, "permanently purge selected assets")
 	// Simulate the same real repository being changed after the warning
 	// is visible, without updating this window's old selected-row snapshot.
 	if err := api.RestoreImages(path, []int64{target}); err != nil {
@@ -69,7 +83,7 @@ func TestNativeAssetsPurgeConfirmsExactTrashAndRejectsRestoredSelection(t *testi
 		awaitUpdate(t, dispatch)()
 		tester.Frame()
 	}
-	if !tester.HasText("Nothing deleted. Trash changed. Select the assets and confirm again.") || desktop.selectedID != 0 {
+	if !tester.HasText("Nothing deleted. Trash changed. Select the assets and confirm again.") || len(desktop.canvasDrawers.assetsSelection) != 0 {
 		t.Fatalf("stale confirmation did not report a safe refusal: %q", tester.Texts())
 	}
 	requireFile(filepath.Join(path, "a.png"))
@@ -95,11 +109,12 @@ func TestNativeAssetsPurgeConfirmsExactTrashAndRejectsRestoredSelection(t *testi
 		return history
 	}
 	beforeHistory := history()
-	clickAssetListItem(t, tester, desktop, survivor, "b.png")
-	click("Permanently delete…")
+	click(assetListItemLabel(survivor, "b.png"))
+	tester.Key(ui.Shift, ui.KeyBackspace)
+	tester.Frame()
 	click("Permanently delete")
 	awaitTrashLifecycle(t, desktop, dispatch, tester, purgeAssetsAction)
-	if !tester.HasText("Trash is empty.") || desktop.selectedID != 0 {
+	if !tester.HasText("Trash is empty.") || len(desktop.canvasDrawers.assetsSelection) != 0 {
 		t.Fatalf("committed Purge did not remove the selected row: %q", tester.Texts())
 	}
 	if _, err := os.Stat(survivorTrash); !os.IsNotExist(err) {
@@ -140,13 +155,6 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 		}
 		tester.Frame()
 	}
-	openTrash := func() {
-		t.Helper()
-		click("Asset status")
-		tester.Key(0, ui.KeyEnd)
-		tester.Key(0, ui.KeyEnter)
-		tester.Frame()
-	}
 	await := func() {
 		t.Helper()
 		if d.assetLifecycleCommandID == 0 {
@@ -157,9 +165,10 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 			tester.Frame()
 		}
 	}
-	openTrash()
-	clickAssetListItem(t, tester, d, id, "a.png")
-	click("Permanently delete…")
+	chooseNativeDrawerTrash(t, tester)
+	click(assetListItemLabel(id, "a.png"))
+	rightClickNativeDrawerRow(t, tester, id, "a.png")
+	click("Permanently purge selected assets")
 	click("Permanently delete")
 	await()
 	if !tester.HasText("Assets removed from Loom. File cleanup or refresh did not finish.") ||
@@ -175,13 +184,17 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 	if err := os.WriteFile(blocked, []byte("regular cached preview"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	click("Recent")
-	awaitDesktopLoad(t, d, dispatch)
+	closeDesktopAndWait(t, d)
 	d, dispatch, tester = openArchivedAssetBrowser(t, path)
-	openTrash()
+	chooseNativeDrawerTrash(t, tester)
 	if _, err := os.Stat(blocked); err != nil || len(d.workspace.PendingTrashCleanup) != 1 {
 		t.Fatalf("reopen ran cleanup without authorization: pending=%v error=%v", d.workspace.PendingTrashCleanup, err)
 	}
+	if _, found := tester.Access("Retry previous cleanup"); found {
+		t.Fatal("the drawer exposed an extra cleanup control absent from Wails")
+	}
+	// Exercise the retained explicit recovery controller, not a fabricated drawer control.
+	d.runOnUI(func() { d.page = assetsPage })
 	d.palette.Open = true
 	d.requestTrashCleanupOnUI()
 	if d.trashConfirmation != nil {
@@ -210,7 +223,8 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 	if _, err := os.Stat(blocked); err != nil || d.assetLifecycleCommandID != 0 {
 		t.Fatalf("competing modal ran cleanup: command=%d, error=%v", d.assetLifecycleCommandID, err)
 	}
-	click("Retry previous cleanup")
+	d.runOnUI(d.requestTrashCleanupOnUI)
+	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Finish cleanup for 1 asset?"); !ok {
 		t.Fatalf("missing scoped retry confirmation: %q", tester.Texts())
 	}
@@ -218,7 +232,8 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 	if _, err := os.Stat(blocked); err != nil || d.assetLifecycleCommandID != 0 {
 		t.Fatalf("Cancel ran a cleanup: command=%d, error=%v", d.assetLifecycleCommandID, err)
 	}
-	click("Retry previous cleanup")
+	d.runOnUI(d.requestTrashCleanupOnUI)
+	tester.Frame()
 	click("Finish cleanup")
 	await()
 	if _, err := os.Stat(blocked); !os.IsNotExist(err) || len(d.workspace.PendingTrashCleanup) != 0 {

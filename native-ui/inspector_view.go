@@ -59,15 +59,17 @@ func (d *Desktop) renderInspectorFields(c *ui.Context, s *inspectorState) {
 	}
 	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			d.renderInspectorRename(c, s)
-			d.renderInspectorMove(c, s)
-			d.renderInspectorCompression(c, s)
-			d.renderInspectorShowInFolders(c, s)
-			d.renderInspectorShowInFileManager(c, s)
-			d.renderInspectorTags(c, s)
-			d.renderInspectorPrompt(c, s)
+			d.renderInspectorEdits(c, s)
 		})
 	})
+}
+
+func (d *Desktop) renderInspectorEdits(c *ui.Context, s *inspectorState) {
+	d.renderInspectorRename(c, s)
+	d.renderInspectorMove(c, s)
+	d.renderInspectorShowInFolders(c, s)
+	d.renderInspectorTags(c, s)
+	d.renderInspectorPrompt(c, s)
 }
 
 func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
@@ -91,6 +93,14 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 	}
 	for _, tag := range ordered {
 		ui.Row(c.Key(tag.ID)).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			if s.docked {
+				if counts[tag.ID] == len(s.records) {
+					ui.Text(c, tag.Name+" — All selected assets").Grow(1).Wrap()
+				} else {
+					ui.Textf(c, "%s — %d of %d assets", tag.Name, counts[tag.ID], len(s.records)).Grow(1).Wrap()
+				}
+				return
+			}
 			ui.Textf(c, "%s · %d of %d", tag.Name, counts[tag.ID], len(s.records)).Grow(1).Wrap()
 			if ui.Button(c, "Remove").Label("Remove tag " + tag.Name).Disabled(saveDisabled).Clicked() {
 				d.runInspectorWorkOnUI(s, inspectorEdit{removeTag: tag.ID})
@@ -98,13 +108,25 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 		})
 	}
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		field := ui.TextInput(c, &s.draftTag).Grow(1).Label("New tag").Disabled(s.busy || s.confirm).Bind(&s.tagField)
-		add := ui.Button(c, "Add tag").Disabled(saveDisabled)
+		field := ui.TextInput(c, &s.draftTag).Grow(1).MinWidth(0).Label("New tag").Disabled(s.busy || s.confirm).Bind(&s.tagField)
+		var add ui.Element
+		if s.docked {
+			const label = "Add to selected assets"
+			field.Placeholder("Add tag")
+			add = ui.ButtonBase(c).Label(label).Width(104).MinWidth(68).Height(34).Center().
+				Padding(4).Radius(4).Border(1, c.Theme().Border).Disabled(saveDisabled)
+			add.Children(func() { ui.Text(c, label).FontSize(11).Wrap() })
+		} else {
+			add = ui.Button(c, "Add tag").Disabled(saveDisabled)
+		}
 		if !saveDisabled && (field.Submitted() || add.Clicked()) {
 			d.submitInspectorTagOnUI(s)
 		}
 	})
 	if !s.busy && s.focusTarget == "tag" {
+		if s.docked {
+			c.Resolve(s.tagField).ScrollIntoView()
+		}
 		s.tagField.Focus(c)
 		s.focusTarget = ""
 	}
@@ -130,10 +152,20 @@ func (d *Desktop) renderInspectorPrompt(c *ui.Context, s *inspectorState) {
 	}
 	editor := ui.TextArea(c, &s.draftPrompt).FillWidth().Height(105).Label("Prompt text").
 		Disabled(s.busy || s.confirm).Bind(&s.promptField)
+	if s.docked {
+		placeholder := "No prompt"
+		if s.mixed {
+			placeholder = "Mixed prompts — edit to replace all"
+		}
+		editor.Placeholder(placeholder)
+	}
 	if editor.Changed() {
 		s.dirty = true
 	}
 	if !s.busy && s.focusTarget == "prompt" {
+		if s.docked {
+			c.Resolve(s.promptField).ScrollIntoView()
+		}
 		s.promptField.Focus(c)
 		s.focusTarget = ""
 	}

@@ -73,12 +73,10 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 	if desktop.palette.resultViewport.scroll.Y <= 0 {
 		t.Fatal("keyboard navigation to the final asset did not scroll before close")
 	}
-	if err := tester.Click("Close"); err != nil {
-		t.Fatalf("click Close button: %v", err)
-	}
+	tester.ClickAt(10, 10)
 	tester.Frame()
 	if desktop.palette.Open {
-		t.Fatal("Close button did not close the palette")
+		t.Fatal("clicking the backdrop did not close the palette")
 	}
 	if scroll := desktop.palette.resultViewport.scroll; scroll.X != 0 || scroll.Y != 0 {
 		t.Fatalf("closed result viewport offset = (%v, %v); want (0, 0)", scroll.X, scroll.Y)

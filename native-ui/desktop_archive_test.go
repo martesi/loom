@@ -91,12 +91,13 @@ func TestNativeUnarchiveFromAssetsClearsHiddenSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, dispatch, window := openArchivedAssetBrowser(t, fixture.path)
+	openCatalogFilters(t, window)
 	chooseAssetStatusWithKeyboard(t, window, assetStatusArchived)
-	clickAssetListItem(t, window, d, id, "b.png")
+	clickDrawerPaletteControl(t, window, assetListItemLabel(id, "b.png"))
 	launchArchivePaletteAction(t, d, dispatch, window, "unarchive-selection", "Unarchive")
-	if d.assetStatus != assetStatusArchived || d.selectedID != 0 || len(d.workspace.ArchivedAssets) != 0 ||
+	if d.assetStatus != assetStatusArchived || len(d.canvasDrawers.assetsSelection) != 0 || len(d.workspace.ArchivedAssets) != 0 ||
 		rowForName(d.workspace.Assets, "b.png").ID != id {
-		t.Fatalf("unarchive did not update Assets and selection: mode=%v id=%d rows=%v", d.assetStatus, d.selectedID, d.workspace.ArchivedAssets)
+		t.Fatalf("unarchive did not update Assets and selection: mode=%v ids=%v rows=%v", d.assetStatus, d.canvasDrawers.assetsSelection, d.workspace.ArchivedAssets)
 	}
 }
 

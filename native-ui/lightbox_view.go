@@ -1,11 +1,17 @@
 package nativeui
 
 import (
-	"slices"
-
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+)
+
+const lightboxInfoWidth = 300
+
+var (
+	lightboxSurface     = ui.RGBA(21, 20, 20, 1)
+	lightboxInfoSurface = ui.RGBA(32, 32, 32, 1)
+	lightboxWhite       = ui.RGBA(255, 255, 255, .9)
 )
 
 func (d *Desktop) renderLightbox(c *ui.Context) {
@@ -17,125 +23,89 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 		d.dismissLightboxOnUI()
 		return
 	}
+	width, height := c.Size()
 	open := true
-	modal := ui.Modal(c, &open, func() {
-		if c.Shortcut(0, ui.KeyLeft) {
-			if s.camera.zoom > 1 {
-				s.camera.pan(lightboxKeyboardPan, 0)
-			} else {
-				d.stepLightboxOnUI(-1)
-			}
+	dialog := ui.DialogBase(c, &open, func(_, panel ui.Element) {
+		panel.Size(width, height).Clip().Background(lightboxSurface).Label("Image preview")
+		// Escape closes the viewer, even while a toolbar tooltip is open.
+		if c.KeyDown(ui.KeyEscape) {
+			open = false
+			return
 		}
-		if c.Shortcut(0, ui.KeyRight) {
-			if s.camera.zoom > 1 {
-				s.camera.pan(-lightboxKeyboardPan, 0)
-			} else {
-				d.stepLightboxOnUI(1)
-			}
+		d.lightboxShortcuts(c, s)
+
+		asset, _ := s.asset(s.position.id)
+		stageWidth := width
+		if s.info {
+			stageWidth -= lightboxInfoWidth
 		}
-		if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyUp) {
-			s.camera.pan(0, lightboxKeyboardPan)
-		}
-		if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyDown) {
-			s.camera.pan(0, -lightboxKeyboardPan)
-		}
-		if s.bitmap != nil {
-			if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Shift, ui.KeyEqual) {
-				s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
-			}
-			if c.Shortcut(0, ui.KeyMinus) {
-				s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
-			}
-			if c.Shortcut(ui.Cmd, ui.Key0) {
-				s.zoomAtCenter(1)
-			}
-		}
-		if c.Shortcut(0, ui.KeyI) && !c.ShortcutRepeated() {
-			d.toggleLightboxInfoOnUI(s)
-		}
-		width, height := c.Size()
-		// Modal leaves five theme spaces on each side, then adds its own padding.
-		inset := c.Theme().Space(20)
-		ui.Column(c).Width(max(0, width-inset)).Height(max(0, height-inset)).Clip().Background(c.Theme().Surface).
-			Children(func() {
-				asset, _ := s.asset(s.position.id)
-				// These text buttons do not need tooltips. MyGo dismisses a
-				// focused tooltip before the modal on Escape.
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(8, 12).Gap(6).Children(func() {
-					if ui.Button(c, "Close").Label("Close preview").Clicked() {
-						open = false
-					}
-					ui.Spacer(c).Grow(1)
-					if ui.Button(c, "Previous").Label("Previous image").Disabled(len(s.position.deck) < 2).Clicked() {
-						d.stepLightboxOnUI(-1)
-					}
-					if ui.Button(c, "Next").Label("Next image").Disabled(len(s.position.deck) < 2).Clicked() {
-						d.stepLightboxOnUI(1)
-					}
-					if ui.Button(c, "Zoom out").Label("Zoom out image").Disabled(s.bitmap == nil || s.camera.zoom <= 1).Clicked() {
-						s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
-					}
-					if ui.Button(c, "Zoom in").Label("Zoom in image").Disabled(s.bitmap == nil || s.camera.zoom >= s.camera.maxZoom()).Clicked() {
-						s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
-					}
-					if ui.Button(c, "Image info").Clicked() {
-						d.toggleLightboxInfoOnUI(s)
-					}
-				})
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(4, 12).Gap(6).Children(func() {
-					if ui.Button(c, "Preview back").Disabled(len(s.back) == 0).Clicked() {
-						d.lightboxHistoryOnUI(true)
-					}
-					if ui.Button(c, "Preview forward").Disabled(len(s.forward) == 0).Clicked() {
-						d.lightboxHistoryOnUI(false)
-					}
-					ui.Spacer(c).Grow(1)
-					if ui.Button(c, "Save original").Disabled(s.export != nil || d.lightboxSavePending || !d.lightboxExportReadyOnUI(s, asset)).Clicked() {
-						d.saveLightboxOriginalOnUI(s)
-					}
-					if ui.Button(c, "Copy preview").Disabled(!d.canCopyLightboxPreviewOnUI(s)).Clicked() {
-						d.copyLightboxPreviewOnUI(s)
-					}
-				})
-				ui.Row(c).FillWidth().Padding(6, 12).AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, asset.FileName).Grow(1).MinWidth(0).SingleLine().TruncateMiddle()
-					ui.Textf(c, "%d / %d", slices.Index(s.position.deck, s.position.id)+1, len(s.position.deck)).
-						TextColor(c.Theme().TextMuted)
-					ui.Textf(c, "%.0f%%", s.camera.zoom*100).TextColor(c.Theme().TextMuted)
-				})
-				if !service.LightboxExportSupported() {
-					ui.Text(c, "Saving originals is unavailable on this platform.").FillWidth().Wrap().TextColor(c.Theme().TextMuted)
-				} else if s.exportStatus != "" {
-					ui.Text(c, s.exportStatus).FillWidth().Wrap().TextColor(c.Theme().TextMuted)
-				}
-				if s.copyStatus != "" {
-					ui.Text(c, s.copyStatus).FillWidth().Wrap().TextColor(c.Theme().TextMuted)
-				}
-				ui.Row(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-					stage := ui.Box(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Clip().
-						Background(c.Theme().Background).Role(ui.RoleRegion).Label("Preview image")
-					if s.bitmap == nil {
-						stage.Center().Children(func() { ui.Text(c, s.status).TextColor(c.Theme().TextMuted) })
-					} else {
-						stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
-							placement := s.camera.imageBounds(bounds)
-							if s.camera.zoom == 1 {
-								placement.X += s.swipe.paintOffset(p)
-							}
-							p.Clip(bounds, 0, func() { p.Image(s.bitmap, placement, ui.Contain) })
-						}).HandleInput(func(event ui.InputEvent) bool {
-							return d.lightboxStageInput(s, event)
-						})
-					}
-					if s.info {
-						d.renderLightboxInfo(c, asset)
-					}
-				})
+		ui.Row(c).Fill().Children(func() {
+			ui.Box(c).Width(max(0, stageWidth)).MinWidth(0).FillHeight().Children(func() {
+				d.renderLightboxStage(c, s, asset)
+				d.renderLightboxChrome(c, s, asset, stageWidth, &open)
 			})
+			if s.info {
+				d.renderLightboxInfo(c, asset)
+			}
+		})
 	})
-	modal.Label("Image preview")
-	if modal.Dismissed() || !open {
+	if dialog.Dismissed() || !open {
 		d.dismissLightboxOnUI()
 		d.pageFocus.Focus(c)
 	}
+}
+
+func (d *Desktop) lightboxShortcuts(c *ui.Context, s *lightboxState) {
+	if c.Shortcut(0, ui.KeyLeft) {
+		if s.camera.zoom > 1 {
+			s.camera.pan(lightboxKeyboardPan, 0)
+		} else {
+			d.stepLightboxOnUI(-1)
+		}
+	}
+	if c.Shortcut(0, ui.KeyRight) {
+		if s.camera.zoom > 1 {
+			s.camera.pan(-lightboxKeyboardPan, 0)
+		} else {
+			d.stepLightboxOnUI(1)
+		}
+	}
+	if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyUp) {
+		s.camera.pan(0, lightboxKeyboardPan)
+	}
+	if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyDown) {
+		s.camera.pan(0, -lightboxKeyboardPan)
+	}
+	if s.bitmap != nil {
+		if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Shift, ui.KeyEqual) {
+			s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
+		}
+		if c.Shortcut(0, ui.KeyMinus) {
+			s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
+		}
+		if c.Shortcut(ui.Cmd, ui.Key0) {
+			s.zoomAtCenter(1)
+		}
+	}
+	if c.Shortcut(0, ui.KeyI) && !c.ShortcutRepeated() {
+		d.toggleLightboxInfoOnUI(s)
+	}
+}
+
+func (d *Desktop) renderLightboxStage(c *ui.Context, s *lightboxState, asset service.LibraryRow) {
+	stage := ui.Box(c).Fill().MinWidth(0).MinHeight(0).Clip().
+		Role(ui.RoleRegion).Label("Preview image").Description(asset.FileName)
+	if s.bitmap == nil {
+		stage.Center().Children(func() { ui.Text(c, s.status).TextColor(lightboxWhite).Role(ui.RoleStatus) })
+		return
+	}
+	stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		placement := s.camera.imageBounds(bounds)
+		if s.camera.zoom == 1 {
+			placement.X += s.swipe.paintOffset(p)
+		}
+		p.Clip(bounds, 0, func() { p.Image(s.bitmap, placement, ui.Contain) })
+	}).HandleInput(func(event ui.InputEvent) bool {
+		return d.lightboxStageInput(s, event)
+	})
 }

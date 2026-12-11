@@ -65,14 +65,15 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 3 || !desktop.workspace.Assets[0].Paired || !desktop.workspace.Assets[1].Paired || desktop.workspace.Assets[2].Paired {
 		t.Fatalf("loaded pairing rows = %#v", desktop.workspace)
 	}
+	openCatalogFilters(t, tester)
 	access, ok := tester.Access("Asset pairing")
-	if !ok || access.Role != ui.RolePopUpButton || access.HasPopup != ui.PopupListBox || access.Value != "All" || access.Expanded || access.Expandable {
+	if !ok || access.Role != ui.RolePopUpButton || access.Value != "All" || access.Expanded || access.Expandable {
 		t.Fatalf("pairing filter accessibility = %#v, found=%v", access, ok)
 	}
 	if !access.Focusable {
 		t.Fatal("pairing filter is not keyboard focusable")
 	}
-	if !tester.HasText("3 shown of 3 active") {
+	if !tester.HasText("3 assets") {
 		t.Fatal("all-filter count is not visible")
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
@@ -81,10 +82,10 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 shown of 3 active") {
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 assets") {
 		t.Fatalf("paired state/count = %v", desktop.pairingFilter)
 	}
-	requireDesktopPage(t, desktop, assetsPage)
+	requireDesktopPage(t, desktop, canvasPage)
 	for _, row := range desktop.workspace.Assets[:2] {
 		label := assetListItemLabel(row.ID, row.FileName)
 		if _, found := tester.AccessByRole(ui.RoleButton, label); !found {
@@ -101,22 +102,22 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	tester.Key(0, ui.KeyEnd)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if _, rowFound := tester.AccessByRole(ui.RoleButton, assetListItemLabel(third.ID, third.FileName)); desktop.pairingFilter != pairingUnpaired || !tester.HasText("1 shown of 3 active") || !rowFound {
+	if _, rowFound := tester.AccessByRole(ui.RoleButton, assetListItemLabel(third.ID, third.FileName)); desktop.pairingFilter != pairingUnpaired || !tester.HasText("1 asset") || !rowFound {
 		t.Fatalf("unpaired state/count/row incorrect; filter=%v", desktop.pairingFilter)
 	}
 
-	// A selected row that is filtered out is cleared through the normal selection path.
-	desktop.selectAsset(desktop.workspace.Assets[0].ID)
-	desktop.ensurePreviewBitmap()
-	desktop.previewPixels.Set(0, 0, color.RGBA{R: 255, A: 255})
-	setFilter := desktop.pairingFilterAction()
-	setFilter(pairingUnpaired) // selecting the already-active filter preserves the matching selection only
-	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
-		t.Fatalf("filtered selection was not cleared safely: selected=%d status=%v pixel=%v", desktop.selectedID, desktop.previewStatus.Kind, desktop.previewPixels.RGBAAt(0, 0))
+	// Select a paired drawer row while All is active, then exclude it through the mounted filter.
+	choosePairingFilter(t, tester, pairingAll)
+	target := desktop.workspace.Assets[0]
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(target.ID, target.FileName))
+	if len(desktop.canvasDrawers.assetsSelection) != 1 {
+		t.Fatal("drawer did not select a paired asset")
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("return to Recent: %v", err)
+	choosePairingFilter(t, tester, pairingUnpaired)
+	if desktop.selectedID != 0 || len(desktop.canvasDrawers.assetsSelection) != 0 {
+		t.Fatal("filtered row remained selected, or the drawer changed Canvas selection")
 	}
+	desktop.runOnUI(desktop.clearWorkspaceForRecent)
 	if desktop.workspace != nil || desktop.pairingFilter != pairingAll {
 		t.Fatalf("Back did not reset pairing filter: workspace=%#v filter=%v", desktop.workspace, desktop.pairingFilter)
 	}
@@ -173,13 +174,15 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	}
 	desktop := NewDesktop(nil)
 	desktop.workspace = workspace
+	desktop.page = canvasPage
 	t.Cleanup(desktop.Close)
 	tester := ui.NewTester(desktop.View, 900, 600)
 	tester.Frame()
+	openCatalogFilters(t, tester)
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
-	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.HasPopup != ui.PopupListBox || !popupTrigger.Expanded {
+	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.Role != ui.RolePopUpButton || !popupTrigger.Expanded {
 		t.Fatalf("open pairing filter accessibility = %#v, found=%v", popupTrigger, ok)
 	}
 	if _, open := tester.Access("Paired"); !open {
@@ -187,7 +190,7 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.HasPopup != ui.PopupListBox || popupTrigger.Expanded || !tester.Focused("Asset pairing") {
+	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.Role != ui.RolePopUpButton || popupTrigger.Expanded || !tester.Focused("Asset pairing") {
 		t.Fatalf("Escape did not dismiss filter popup and retain trigger focus: accessibility=%#v found=%v focused=%v", popupTrigger, ok, tester.Focused("Asset pairing"))
 	}
 	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll {
@@ -212,7 +215,7 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	}
 	tester.ClickAt(outsideX, outsideY)
 	tester.Frame()
-	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != assetsPage {
+	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != canvasPage {
 		t.Fatalf("outside click did not dismiss the popup while Assets stayed mounted: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
@@ -221,23 +224,14 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	if _, open := tester.Access("Paired"); !open {
 		t.Fatal("pairing popup did not reopen before the Canvas click")
 	}
-	canvas, ok := tester.Access("Canvas")
+	canvas, ok := tester.AccessByRole(ui.RoleRegion, "Canvas viewport")
 	if !ok {
-		t.Fatal("Canvas page control is missing")
+		t.Fatal("Canvas surface is missing")
 	}
-	tester.ClickAt(canvas.Bounds.X+canvas.Bounds.W/2, canvas.Bounds.Y+canvas.Bounds.H/2)
+	tester.ClickAt(canvas.Bounds.X+canvas.Bounds.W-60, canvas.Bounds.Y+canvas.Bounds.H-60)
 	tester.Frame()
-	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != assetsPage {
-		t.Fatalf("outside click on Canvas did not dismiss the popup while Assets stayed mounted: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
-	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatalf("navigate to Canvas after popup dismissal: %v", err)
-	}
-	if desktop.page != canvasPage {
-		t.Fatalf("Canvas click did not navigate after popup dismissal: page=%v", desktop.page)
-	}
-	if err := tester.Click("Assets"); err != nil {
-		t.Fatal(err)
+	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || !desktop.drawerAssetsVisibleOnUI() {
+		t.Fatal("Canvas press should dismiss the popup without changing filter or closing the drawer")
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
@@ -245,7 +239,7 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingPaired || !tester.HasText("0 shown of 1 active") || !tester.HasText("No paired assets in this repository.") {
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("0 assets") || !tester.HasText("No paired assets in this repository.") {
 		t.Fatalf("empty Paired state/count/message incorrect: filter=%v text=%q", desktop.pairingFilter, tester.Texts())
 	}
 }

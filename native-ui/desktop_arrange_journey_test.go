@@ -56,15 +56,6 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			if fixture.input.Previous != nil {
 				t.Fatal("whole-canvas Arrange did not use a fresh layout")
 			}
-			arrangeButton, found := tester.AccessByRole(ui.RoleButton, "Arrange")
-			if !found || arrangeButton.Disabled {
-				t.Fatalf("Arrange control is not enabled in Canvas: control=%#v found=%v; access=%#v",
-					arrangeButton, found, tester.AccessAll())
-			}
-			if !strings.Contains(arrangeButton.Description, "whole canvas") {
-				t.Fatalf("Arrange control has no useful accessible description: %#v", arrangeButton)
-			}
-
 			initialHistory := countNativeArrangeHistory(t, fixture.path)
 			firstID := clickNativeArrange(t, desktop, dispatcher, tester)
 			firstOutcome, ok := desktop.owner.Outcome(firstID)
@@ -131,7 +122,7 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			if secondCurves := curves.snapshot(); !reflect.DeepEqual(firstCurves, secondCurves) {
 				t.Fatalf("fresh repeat calculation changed live Bezier curves:\nfirst=%#v\nsecond=%#v", firstCurves, secondCurves)
 			}
-			reopenNativeArrangeThroughRecent(t, desktop, dispatcher, tester, fixture)
+			desktop, tester = reopenNativeArrangeThroughRecent(t, desktop, fixture, curves)
 			assertNativeArrangePositions(t, fixture, fixture.input, secondOutcome.Arrange.LayoutWidth, secondOutcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
 			assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 		})
@@ -192,30 +183,34 @@ func TestNativeArrangeSettingsWrappingNullGeometryAndOrphans(t *testing.T) {
 	assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 }
 
-func TestNativeArrangeEmptyGraphIsAVisibleNoOp(t *testing.T) {
+func TestNativeEmptyGraphDoesNotOfferArrange(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Native Arrange Empty", chronolayout.Input{}, nativeArrangeFixtureOptions{})
 	curves := &canvasCurveRecorder{}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800, curves)
-	button, found := tester.AccessByRole(ui.RoleButton, "Arrange")
-	if !found || button.Disabled {
-		t.Fatalf("empty canvas Arrange control = %#v found=%v", button, found)
+	id := clickNativeCanvasMode(t, desktop, dispatcher, tester, "Edit")
+	if outcome := finishNativeCanvasMode(t, desktop, dispatcher, tester, id); outcome.Status != commandSucceeded {
+		t.Fatalf("could not enter Edit for empty fixture: %+v", outcome)
+	}
+	button, found := tester.AccessByRole(ui.RoleButton, "Auto-arrange")
+	if !found || !button.Disabled {
+		t.Fatalf("reference empty Canvas kept Auto-arrange enabled: %+v found=%t", button, found)
 	}
 	before := nativeGeometrySnapshot(t, fixture.path)
 	history := countNativeArrangeHistory(t, fixture.path)
-	id := clickNativeArrange(t, desktop, dispatcher, tester)
-	outcome, ok := desktop.owner.Outcome(id)
-	if !ok || outcome.Status != commandSucceeded || outcome.Arrange == nil || outcome.Arrange.Canvas == nil {
-		t.Fatalf("empty graph Arrange outcome = %#v found=%v", outcome, ok)
-	}
+	tester.Key(ui.Shift, ui.KeyA)
+	tester.Frame()
 	after := nativeGeometrySnapshot(t, fixture.path)
-	if before.Revision != after.Revision || countNativeArrangeHistory(t, fixture.path) != history {
-		t.Fatalf("empty graph Arrange wrote state: revision %s→%s history %d→%d",
-			before.Revision, after.Revision, history, countNativeArrangeHistory(t, fixture.path))
+	if desktop.arrangeCommandID != 0 || before.Revision != after.Revision ||
+		countNativeArrangeHistory(t, fixture.path) != history || len(curves.snapshot()) != 0 {
+		t.Fatal("an empty Canvas accepted an arrangement")
 	}
-	if desktop.arrangeStatus != "Arrange complete." || len(curves.snapshot()) != 0 {
-		t.Fatalf("empty graph did not finish as a visible no-op: status=%q curves=%d",
-			desktop.arrangeStatus, len(curves.snapshot()))
+}
+
+func openCanvasInJourney(tester *ui.Tester) error {
+	if _, open := tester.AccessByRole(ui.RoleRegion, "Canvas viewport"); open {
+		return nil
 	}
+	return tester.Click("Canvas")
 }
 
 func openNativeArrangeJourney(t *testing.T, path string, width, height int, recorders ...*canvasCurveRecorder) (*Desktop, *queuedDispatcher, *ui.Tester) {
@@ -234,7 +229,7 @@ func openNativeArrangeJourney(t *testing.T, path string, width, height int, reco
 	}
 	tester := ui.NewTester(desktop.View, width, height)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("open Canvas for native Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -247,13 +242,7 @@ func openNativeArrangeJourney(t *testing.T, path string, width, height int, reco
 
 func clickNativeArrange(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester) uint64 {
 	t.Helper()
-	button, found := tester.AccessByRole(ui.RoleButton, "Arrange")
-	if !found || button.Disabled {
-		t.Fatalf("Arrange is unavailable: %#v found=%v texts=%q", button, found, tester.Texts())
-	}
-	if err := tester.Click("Arrange"); err != nil {
-		t.Fatalf("activate whole-canvas Arrange: %v; texts=%q", err, tester.Texts())
-	}
+	startNativeAutoArrange(t, desktop, tester)
 	tester.Frame()
 	id := desktop.arrangeCommandID
 	if id == 0 {
@@ -371,21 +360,19 @@ func nativeArrangeRecentLabel(repository repoapp.Repository) string {
 	return fmt.Sprintf("%s, %s, %d images, %s", repository.Name, repository.Path, repository.ImageCount, repository.OpenedAt)
 }
 
-func reopenNativeArrangeThroughRecent(
-	t *testing.T,
-	desktop *Desktop,
-	dispatcher *queuedDispatcher,
-	tester *ui.Tester,
-	fixture nativeArrangeFixture,
-) {
+func reopenNativeArrangeThroughRecent(t *testing.T, previous *Desktop, fixture nativeArrangeFixture, recorder *canvasCurveRecorder) (*Desktop, *ui.Tester) {
 	t.Helper()
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("navigate away from arranged canvas: %v; texts=%q", err, tester.Texts())
+	closeDesktopAndWait(t, previous)
+	desktop := NewDesktop(nil)
+	if recorder != nil {
+		desktop.canvasCurveObserver = recorder.record
 	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if desktop.workspace != nil || len(desktop.recent) != 1 {
-		t.Fatalf("Recent navigation state = workspace:%#v recent:%#v", desktop.workspace, desktop.recent)
+	dispatcher := newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	tester := ui.NewTester(desktop.View, 1440, 960)
+	if len(desktop.recent) != 1 {
+		t.Fatalf("fresh window has %d recent repositories, want one", len(desktop.recent))
 	}
 	label := nativeArrangeRecentLabel(desktop.recent[0])
 	if err := tester.Click(label); err != nil {
@@ -393,12 +380,23 @@ func reopenNativeArrangeThroughRecent(
 	}
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path {
-		t.Fatalf("reopened arranged workspace = %#v, want %q", desktop.workspace, fixture.path)
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path || desktop.page != canvasPage {
+		t.Fatalf("Recent did not reopen a Canvas for %q", fixture.path)
 	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatalf("return to arranged Canvas: %v; texts=%q", err, tester.Texts())
+	return desktop, tester
+}
+
+func startNativeAutoArrange(t *testing.T, desktop *Desktop, tester *ui.Tester) {
+	t.Helper()
+	button, found := tester.AccessByRole(ui.RoleButton, "Auto-arrange")
+	view := desktop.currentCanvasMode() == string(workspaceToolbarView)
+	if !found || button.Disabled != view {
+		t.Fatalf("Auto-arrange dock state does not match Canvas mode: %+v found=%t View=%t", button, found, view)
 	}
-	tester.Frame()
-	tester.Frame()
+	if view {
+		// The View dock keeps this action disabled; Wails allows its keyboard route.
+		tester.Key(ui.Shift, ui.KeyA)
+	} else if err := tester.Click("Auto-arrange"); err != nil {
+		t.Fatalf("activate whole-canvas Auto-arrange: %v; texts=%q", err, tester.Texts())
+	}
 }

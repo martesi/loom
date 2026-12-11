@@ -30,6 +30,7 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
+	openCatalogFilters(t, tester)
 	for _, name := range []string{"oldest.png", "tie-a.png"} {
 		found := false
 		for _, row := range desktop.workspace.Assets {
@@ -45,25 +46,25 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 		}
 	}
 
-	if err := tester.Click("Source availability"); err != nil {
+	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
-	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnd)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if desktop.availabilityFilter != availabilityMissingActive {
 		t.Fatalf("missing-only selection = %v", desktop.availabilityFilter)
 	}
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
-	sharedKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, names["Shared"])
-	sharedLabel := desktop.tagFilterCatalog.labelForKey(sharedKey)
-	resolvedSharedKey, foundSharedOption := desktop.tagFilterCatalog.keyForLabel(sharedLabel)
+	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.currentAssetTagCatalog(), names["Shared"])
+	sharedKey := tagFilterKeyForName(t, desktop.currentAssetTagCatalog(), names["Shared"])
+	sharedLabel := desktop.currentAssetTagCatalog().labelForKey(sharedKey)
+	resolvedSharedKey, foundSharedOption := desktop.currentAssetTagCatalog().keyForLabel(sharedLabel)
 	if !foundSharedOption || resolvedSharedKey != sharedKey {
 		t.Fatalf("persisted Shared tag option did not resolve to its catalog key: label=%q key=%d found=%v resolved=%d",
 			sharedLabel, sharedKey, foundSharedOption, resolvedSharedKey)
 	}
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
-	assertAssetNamesInOrder(t, tester, "tie-a.png", "oldest.png")
+	assertCatalogRowsInOrder(t, tester, "tie-a.png", "oldest.png")
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
@@ -72,11 +73,11 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	}
 	tester.Frame()
 	if desktop.assetSort != assetsNameAscending || desktop.availabilityFilter != availabilityMissingActive ||
-		desktop.tagFilterKey != sharedKey || !tester.HasText("2 shown of 4 active") {
+		desktop.currentAssetTagKey() != sharedKey || !tester.HasText("2 assets") {
 		t.Fatalf("name sort lost availability/tag choices or count: sort=%v availability=%v tag=%d text=%q",
-			desktop.assetSort, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
+			desktop.assetSort, desktop.availabilityFilter, desktop.currentAssetTagKey(), tester.Texts())
 	}
-	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
 
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
@@ -88,7 +89,7 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	if desktop.assetSort != assetsOldestFirst {
 		t.Fatalf("oldest-first sort was not applied: %v", desktop.assetSort)
 	}
-	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
 
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
@@ -100,7 +101,7 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 		t.Fatalf("paired selection = %v", desktop.pairingFilter)
 	}
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
-	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
@@ -109,11 +110,11 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	}
 	tester.Frame()
 	if desktop.assetSort != assetsNameDescending || desktop.pairingFilter != pairingPaired ||
-		desktop.availabilityFilter != availabilityMissingActive || desktop.tagFilterKey != sharedKey {
+		desktop.availabilityFilter != availabilityMissingActive || desktop.currentAssetTagKey() != sharedKey {
 		t.Fatalf("descending name sort lost composed filters: sort=%v pairing=%v availability=%v tag=%d",
-			desktop.assetSort, desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey)
+			desktop.assetSort, desktop.pairingFilter, desktop.availabilityFilter, desktop.currentAssetTagKey())
 	}
-	assertAssetNamesInOrder(t, tester, "tie-a.png", "oldest.png")
+	assertCatalogRowsInOrder(t, tester, "tie-a.png", "oldest.png")
 
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
@@ -125,7 +126,7 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 		t.Fatalf("unpaired selection = %v", desktop.pairingFilter)
 	}
 	assertTagRows(t, tester, desktop)
-	if !tester.HasText("No active assets match these filters.") {
+	if !tester.HasText("No assets match these filters.") {
 		t.Fatalf("three-way empty state missing: %q", tester.Texts())
 	}
 }

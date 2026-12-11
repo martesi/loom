@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -12,6 +13,19 @@ import (
 	"loom/internal/repoapp"
 	"loom/internal/store"
 )
+
+func assertPaletteRevealedDrawerAsset(t *testing.T, desktop *Desktop, tester *ui.Tester, id int64, name string) {
+	t.Helper()
+	if desktop.palette.Open || desktop.page != canvasPage || !desktop.canvasDrawers.assetsVisible ||
+		!slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{id}) {
+		t.Fatalf("unplaced hit %s: palette=%t page=%d shelf=%t selection=%v Canvas selection=%d, want only %d in the Canvas Assets shelf",
+			name, desktop.palette.Open, desktop.page, desktop.canvasDrawers.assetsVisible, desktop.canvasDrawers.assetsSelection, desktop.selectedID, id)
+	}
+	option, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, name))
+	if !found || !option.Checked || option.Offscreen {
+		t.Fatalf("revealed asset is not visible and selected: %+v found=%t", option, found)
+	}
+}
 
 func TestDesktopCommandPaletteSearchesRepositoryAssets(t *testing.T) {
 	isolateConfigDir(t)
@@ -105,10 +119,7 @@ func TestDesktopCommandPaletteSearchesRepositoryAssets(t *testing.T) {
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.palette.Open || desktop.page != assetsPage || desktop.selectedID != wantID {
-		t.Fatalf("initial Enter left open=%t page=%v selected=%d, want Assets page and active asset %q (%d)",
-			desktop.palette.Open, desktop.page, desktop.selectedID, wantName, wantID)
-	}
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, wantID, wantName)
 
 }
 
@@ -136,9 +147,7 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	assertSelectedPaletteAsset(t, tester, assets[1])
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != mustPaletteAssetID(t, workspace, assets[1].FileName) || desktop.page != assetsPage {
-		t.Fatalf("ArrowDown then Enter selected=%d page=%v; want second asset on Assets page", desktop.selectedID, desktop.page)
-	}
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, mustPaletteAssetID(t, workspace, assets[1].FileName), assets[1].FileName)
 
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
 	tester.Frame()
@@ -149,9 +158,7 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	assertSelectedPaletteAsset(t, tester, assets[0])
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != mustPaletteAssetID(t, workspace, assets[0].FileName) {
-		t.Fatalf("ArrowUp at the first asset selected %d; want first asset", desktop.selectedID)
-	}
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, mustPaletteAssetID(t, workspace, assets[0].FileName), assets[0].FileName)
 
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
 	tester.Frame()
@@ -163,11 +170,9 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	assertSelectedPaletteAsset(t, tester, assets[len(assets)-1])
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != mustPaletteAssetID(t, workspace, assets[len(assets)-1].FileName) {
-		t.Fatalf("ArrowDown past the last asset selected %d; want last asset", desktop.selectedID)
-	}
-
-	desktop.selectedID = 0
+	last := assets[len(assets)-1].FileName
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, mustPaletteAssetID(t, workspace, last), last)
+	before := slices.Clone(desktop.canvasDrawers.assetsSelection)
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
@@ -179,8 +184,8 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != 0 || !desktop.palette.Open {
-		t.Fatalf("composing arrow/Enter selected=%d paletteOpen=%t; composition must remain in the editor", desktop.selectedID, desktop.palette.Open)
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, before) || !desktop.palette.Open {
+		t.Fatalf("composing arrow/Enter selected=%v paletteOpen=%t; composition must remain in the editor", desktop.canvasDrawers.assetsSelection, desktop.palette.Open)
 	}
 }
 
@@ -214,9 +219,9 @@ func TestDesktopCommandPalettePointerAndKeyboardSelection(t *testing.T) {
 		assertActivePaletteAsset(t, desktop, tester, assets, index)
 	}
 	choose := func(index int) {
-		if got, want := desktop.selectedID, mustPaletteAssetID(t, workspace, assets[index].FileName); got != want {
-			t.Fatalf("selected asset ID %d; want %d (%s)", got, want, assets[index].FileName)
-		}
+		t.Helper()
+		name := assets[index].FileName
+		assertPaletteRevealedDrawerAsset(t, desktop, tester, mustPaletteAssetID(t, workspace, name), name)
 	}
 
 	hover(1)
@@ -308,9 +313,7 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "unpaired-missing.png"), true)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != ids["unpaired-missing.png"] || desktop.page != assetsPage {
-		t.Fatalf("selection after combined filters = %d page=%v; want missing filtered asset %d", desktop.selectedID, desktop.page, ids["unpaired-missing.png"])
-	}
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, ids["unpaired-missing.png"], "unpaired-missing.png")
 
 	desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey = pairingUnpaired, availabilityMissingActive, targetTag
 	desktop.selectedID = 0
@@ -320,8 +323,17 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-target.png"), true)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != ids["paired-target.png"] || desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 {
-		t.Fatalf("selection after filter change = %d; want paired target %d", desktop.selectedID, ids["paired-target.png"])
+	if desktop.selectedID != ids["paired-target.png"] || desktop.page != canvasPage || desktop.canvasDrawers.assetsActive {
+		t.Fatalf("linked hit did not select the Canvas card: selection=%d drawer active=%t", desktop.selectedID, desktop.canvasDrawers.assetsActive)
+	}
+	desktop.palette = CommandPaletteState{Open: true, Query: "@unpaired-other.png"}
+	tester.Frame()
+	awaitPaletteAssets(t, desktop, tester, dispatcher)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, ids["unpaired-other.png"], "unpaired-other.png")
+	if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 {
+		t.Fatal("revealing a filtered asset did not clear filters that hide it")
 	}
 
 	otherWorkspace, otherIDs := loadPaletteWorkspace(t, "Switched palette", []paletteWorkspaceAsset{
@@ -341,8 +353,8 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	desktop.tagFilterCatalog = buildAssetTagFilterCatalog(otherWorkspace.Assets)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != 0 || !desktop.palette.Open || desktop.page != canvasPage {
-		t.Fatalf("Enter across workspace change selected=%d open=%t page=%v; stale results must not activate", desktop.selectedID, desktop.palette.Open, desktop.page)
+	if desktop.selectedID != 0 || len(desktop.canvasDrawers.assetsSelection) != 0 || !desktop.palette.Open || desktop.page != canvasPage {
+		t.Fatalf("Enter across workspace change selected=%d drawer=%v open=%t page=%v; stale results must not activate", desktop.selectedID, desktop.canvasDrawers.assetsSelection, desktop.palette.Open, desktop.page)
 	}
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if desktop.paletteAssetSearch.total != 0 {
@@ -355,7 +367,5 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != otherIDs["other-first.png"] || desktop.page != assetsPage {
-		t.Fatalf("selection after workspace change = %d page=%v; want new workspace asset %d", desktop.selectedID, desktop.page, otherIDs["other-first.png"])
-	}
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, otherIDs["other-first.png"], "other-first.png")
 }

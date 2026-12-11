@@ -9,7 +9,7 @@ import (
 	"loom/internal/store"
 )
 
-// Publish at most one bitmap update per display-frame interval per worker.
+// Publish at most one bitmap update batch per display-frame interval per worker.
 // A worker already waits for the UI to finish each dispatch.
 const previewUploadInterval = time.Second / 60
 
@@ -129,5 +129,30 @@ func (p *desktopPreview) dispatchPreviewOnUI(update func()) {
 	select {
 	case <-ack:
 	case <-p.stop:
+	}
+}
+
+// A drawer poster or a short repository lock can take the nonblocking preview
+// slot while opening the viewer. Wait only for transient contention, outside
+// the service budget, and stop when the slide or related tile is dismissed.
+func retryLightboxBusy(ctx context.Context, lookup func() (service.PreviewResult, error)) (service.PreviewResult, error) {
+	const retryDelay = 60 * time.Millisecond
+	const maxRetries = 10
+	for attempt := 0; ; attempt++ {
+		result, err := lookup()
+		if result.Outcome != service.PreviewBusy || result.CleanupFailed || attempt == maxRetries {
+			return result, err
+		}
+		timer := time.NewTimer(retryDelay)
+		select {
+		case <-timer.C:
+			if ctx.Err() == nil {
+				continue
+			}
+		case <-ctx.Done():
+			timer.Stop()
+		}
+		result.Outcome = service.PreviewCanceled
+		return result, ctx.Err()
 	}
 }

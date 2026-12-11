@@ -30,7 +30,7 @@ func TestLightboxInfoStaysOpenUntilTheWorkspaceChanges(t *testing.T) {
 	}
 	assertInfo := func(want bool) {
 		t.Helper()
-		_, shown := tester.AccessByRole(ui.RoleRegion, "Image information")
+		_, shown := tester.AccessByRole(ui.RoleRegion, "Image info")
 		if d.lightbox == nil || shown != want {
 			t.Fatalf("expected Image info shown=%t, got region=%t and preview=%t", want, shown, d.lightbox != nil)
 		}
@@ -39,24 +39,22 @@ func TestLightboxInfoStaysOpenUntilTheWorkspaceChanges(t *testing.T) {
 	click(filepath.Base(firstPath))
 	awaitDesktopWorkspace(t, d, dispatcher)
 	tester.Frame()
-	clickAssetListItem(t, tester, d, first.ID, filepath.Base(first.FilePath))
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
 	assertInfo(false)
-	click("Image info")
+	click("Show info panel")
 	assertInfo(true)
 	tester.Key(0, ui.KeyEscape)
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
 	assertInfo(true)
 
-	click("Image info")
+	click("Hide info panel")
 	tester.Key(0, ui.KeyEscape)
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
 	assertInfo(false)
-	click("Image info")
+	click("Show info panel")
 	tester.Key(0, ui.KeyEscape)
 
 	switchWorkspaceJourneyRepository(t, d, dispatcher, tester, filepath.Base(otherPath), otherPath)
-	clickAssetListItem(t, tester, d, other.ID, filepath.Base(other.FilePath))
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, other.ID)
 	assertInfo(false)
 }

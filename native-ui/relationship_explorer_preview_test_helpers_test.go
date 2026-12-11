@@ -74,7 +74,7 @@ func newRelationshipPreviewJourney(t *testing.T) (*Desktop, *queuedDispatcher, *
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	clickCanvasAsset(t, tester, desktop, source.ID, "source.png")

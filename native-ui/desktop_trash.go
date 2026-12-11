@@ -22,6 +22,8 @@ type assetTrashConfirmation struct {
 	generation, statusVersion uint64
 	folder                    *assetFolderView
 	canvasMenu                *canvasContextMenu
+	canvasInspector           *inspectorState
+	assetsInspector           *inspectorState
 }
 
 func (d *Desktop) trashViewOnUI() bool {
@@ -123,6 +125,14 @@ func (d *Desktop) trashConfirmationValidOnUI(confirm *assetTrashConfirmation) bo
 		target, ok := d.canvasContextTrashTargetOnUI(menu.target.id)
 		return ok && d.canvasContextMenuCurrentOnUI(menu) &&
 			slices.Equal(confirm.request.batchTargets, []service.TrashBatchTarget{target})
+	}
+	if inspector := confirm.assetsInspector; inspector != nil {
+		request := d.inspectorAssetLifecycleRequestOnUI(inspector, confirm.request.action, confirm)
+		return request != nil && request.batchRevision == confirm.request.batchRevision &&
+			slices.Equal(confirm.request.batchTargets, request.batchTargets)
+	}
+	if inspector := confirm.canvasInspector; inspector != nil {
+		return slices.Equal(confirm.request.batchTargets, d.canvasInspectorTrashTargetsOnUI(inspector))
 	}
 	if id := confirm.request.assetMenuID; id != 0 {
 		request := d.assetMenuLifecycleRequestOnUI(id, confirm.request.action, confirm.request.menuDrawer)

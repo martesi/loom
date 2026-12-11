@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"fmt"
 	"reflect"
 	"testing"
 
@@ -57,26 +56,7 @@ func TestNativeViewLayoutWidthPersistsAcrossReopen(t *testing.T) {
 	desktop.changeCamera(zoomed)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, &service.ImageService{}, zoomed)
 
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("return to Recent before reopening: %v; texts=%q", err, tester.Texts())
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if desktop.workspace != nil || len(desktop.recent) != 1 {
-		t.Fatalf("Recent did not clear the active workspace: workspace=%#v recent=%#v", desktop.workspace, desktop.recent)
-	}
-	recent := desktop.recent[0]
-	row := fmt.Sprintf("%s, %s, %d images, %s", recent.Name, recent.Path, recent.ImageCount, recent.OpenedAt)
-	if err := tester.Click(row); err != nil {
-		t.Fatalf("reopen repository from Recent: %v; texts=%q", err, tester.Texts())
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatalf("open Canvas after reopen: %v; texts=%q", err, tester.Texts())
-	}
-	tester.Frame()
-	tester.Frame()
+	desktop, tester = reopenNativeArrangeThroughRecent(t, desktop, fixture, nil)
 	if desktop.workspace == nil || desktop.workspace.Mode != string(workspaceToolbarView) || desktop.workspace.LayoutWidthSetting != "" {
 		t.Fatalf("reopened workspace mode/settings = %#v", desktop.workspace)
 	}

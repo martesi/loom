@@ -104,6 +104,8 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	}
 
 	writePNG(t, filepath.Join(path, "empty", "newly-added.png"), pixel)
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
 	click("Folders")
 	awaitFolder(root)
 	row(root, true)
@@ -120,7 +122,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 
 	label := assetListItemLabel(ids[delta], delta)
 	click(label)
-	if desktop.selectedID != ids[delta] || desktop.lightbox != nil {
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{ids[delta]}) || desktop.lightbox != nil {
 		t.Fatal("single click did not select without opening a preview")
 	}
 	click(label)
@@ -135,7 +137,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 		}
 	}
 	assertSlide(delta)
-	click("Image info")
+	click("Show info panel")
 	for _, name := range []string{epsilon, zeta, delta} {
 		click("Next image")
 		assertSlide(name)
@@ -154,7 +156,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	row(root, true)
 	click("Folder: empty")
 	awaitFolder("newly-added.png")
-	click("All assets")
+	click("All Assets")
 	row(root, true)
 	row(delta, true)
 	if _, found := tester.Access("Asset sort"); !found {
@@ -204,6 +206,8 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 		}
 		return folder
 	}
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
 	click("Folders")
 	awaitFolder("")
 	click("Folder: album")
@@ -242,7 +246,7 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 		!tester.HasText("new-subfolder") || !found || !keptRow.Checked {
 		t.Fatalf("rescan did not refresh album contents and retain the selected row: %q", tester.Texts())
 	}
-	click("Open image preview")
+	openSelectedFolderPreview(t, desktop, dispatcher, tester)
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); !found || desktop.lightbox.position.id != keptID {
 		t.Fatalf("rescan lost the selected slide: %q", tester.Texts())
 	}

@@ -10,6 +10,7 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	isolateConfigDir(t)
 	fixture := seedArchivedAssetsFixture(t, "Assets history")
 	d, dispatch, window := openArchivedAssetBrowser(t, fixture.path)
+	openCatalogDrawer(t, window)
 	const name = "active-plain.png"
 	id := fixture.images[name].ID
 	label := assetListItemLabel(id, name)
@@ -18,8 +19,8 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 		if _, visible := window.AccessByRole(ui.RoleButton, label); visible != want {
 			t.Fatalf("asset visibility=%v, want %v: %q", visible, want, window.Texts())
 		}
-		if d.page != assetsPage {
-			t.Fatal("history switched away from Assets")
+		if d.page != canvasPage || !d.drawerAssetsVisibleOnUI() {
+			t.Fatal("history did not retain the Assets drawer and Canvas")
 		}
 	}
 	assertVisible(true)
@@ -76,24 +77,26 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	assertVisible(false)
 }
 
-func TestNativeRepositoryHistoryWithPinnedAndModalInspector(t *testing.T) {
+func TestNativeRepositoryHistoryWithPinnedInspectorAndTrashConfirmation(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Frame()
-	clickNativeBatchTrashControl(t, tester, "Pin Inspector")
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	clickNativeBatchTrashControl(t, tester, "Pin Inspector drawer")
 	awaitInspectorReady(t, d, dispatch, tester)
 	assertInspectorName := func(name string) {
 		t.Helper()
-		if s := d.inspector; s == nil || !s.docked || len(s.records) != 1 || s.records[0].image.FileName != name || s.draftName != name {
+		if s := d.inspector; s == nil || !s.docked || len(s.records) != 1 || s.records[0].image.FileName != name {
 			t.Fatalf("docked Inspector does not show %q: %q", name, tester.Texts())
 		}
 	}
 	assertInspectorName("a.png")
-	clickNativeBatchTrashControl(t, tester, "Rename file")
+	clickNativeBatchTrashControl(t, tester, "File path")
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("renamed.png")
-	clickNativeBatchTrashControl(t, tester, "Rename")
+	clickNativeBatchTrashControl(t, tester, "Move or rename")
 	tester.Key(ui.Cmd, ui.KeyZ)
 	tester.Frame()
 	if d.arrangeCommandID != 0 {
@@ -106,7 +109,7 @@ func TestNativeRepositoryHistoryWithPinnedAndModalInspector(t *testing.T) {
 	awaitInspectorReady(t, d, dispatch, tester)
 	assertInspectorName("a.png")
 
-	clickNativeBatchTrashControl(t, tester, "Unpin Inspector")
+	clickNativeBatchTrashControl(t, tester, "Unpin Inspector drawer")
 	if _, ok := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !ok || d.inspectorModalOnUI() {
 		t.Fatal("unpinning should leave the wide Inspector drawer open and nonmodal")
 	}
@@ -114,23 +117,26 @@ func TestNativeRepositoryHistoryWithPinnedAndModalInspector(t *testing.T) {
 
 	tester.SetSize(680, 800)
 	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); !ok {
-		t.Fatal("narrow Inspector did not use its modal fallback")
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !ok || d.inspectorModalOnUI() {
+		t.Fatal("narrow Inspector should still be a nonmodal drawer")
+	}
+	card = canvasPointerCard(t, tester, fixture, "a.png", true)
+	tester.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
+	clickCanvasMenuItem(t, tester, "Move to trash")
+	if d.trashConfirmation == nil {
+		t.Fatal("the real Canvas Trash confirmation did not open")
 	}
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	tester.Frame()
-	if d.arrangeCommandID != 0 || !tester.HasText("Undo complete.") {
-		t.Fatal("history escaped modal Inspector")
+	if d.arrangeCommandID != 0 || d.arrangeStatus != "Undo complete." || d.trashConfirmation == nil {
+		t.Fatal("history escaped the active Trash confirmation")
 	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
+	clickNativeBatchTrashControl(t, tester, "Cancel")
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
 	tester.SetSize(1440, 960)
 	tester.Frame()
-	clickNativeBatchTrashControl(t, tester, "Pin Inspector")
+	clickNativeBatchTrashControl(t, tester, "Pin Inspector drawer")
 	awaitInspectorReady(t, d, dispatch, tester)
 	assertInspectorName("renamed.png")
 }

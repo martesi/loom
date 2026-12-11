@@ -22,8 +22,8 @@ func windowMediaPicker(window *mygo.Window) mediaPicker {
 }
 
 type nativeMediaImportResult struct {
-	ids           []int64
-	place, drawer bool
+	ids   []int64
+	place bool
 }
 
 func (d *Desktop) mediaPickerReadyOnUI() bool {
@@ -116,12 +116,12 @@ func (d *Desktop) installNativeMediaImportOnUI(result *nativeMediaImportResult) 
 		d.setCanvasSelectionOnUI(result.ids)
 		return
 	}
-	if result.drawer {
+	if d.page == canvasPage {
 		if d.preparePaletteAssetRevealOnUI(result.ids[0]) {
 			drawers := &d.canvasDrawers
 			drawers.assetsWorkspace = d.workspace
 			drawers.assetsSelection = slices.Clone(result.ids)
-			drawers.assetsAnchor, drawers.assetsActive, drawers.focus = result.ids[0], true, assetsDrawerFocus
+			drawers.assetsAnchor, drawers.assetsActive, drawers.assetsRevealID = result.ids[0], true, result.ids[0]
 		}
 		return
 	}

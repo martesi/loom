@@ -38,6 +38,7 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 			seedPreviewCache(t, fixture.path, row, canvasPosterTier)
 		}
 	}
+	t.Setenv("PATH", t.TempDir())
 	first, last := canvasPosterKey{id: fixture.ids[firstName]}, canvasPosterKey{id: fixture.ids[lastName]}
 	miss := canvasPosterKey{id: fixture.ids[names[1]+".png"]}
 	desktop := NewDesktop(nil)
@@ -55,9 +56,10 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 
 	desktop.openRepository(fixture.path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	desktop.runOnUI(func() { desktop.assetSortActionOnUI()(assetsNameAscending) })
 	tester := ui.NewTester(desktop.View, 1200, 1200)
 	tester.Frame()
+	desktop.runOnUI(func() { desktop.assetSortActionOnUI()(assetsNameAscending) })
+	openCatalogDrawer(t, tester)
 	demand := func() []canvasPosterKey {
 		desktop.preview.mu.Lock()
 		defer desktop.preview.mu.Unlock()
@@ -92,7 +94,7 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 	assertPixels := func(key canvasPosterKey, name string, want bool) {
 		t.Helper()
 		node, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(key.id, name))
-		well := ui.Rect{X: node.Bounds.X + 8, Y: node.Bounds.Y + (node.Bounds.H-36)/2, W: 50, H: 36}
+		well := assetDrawerPosterWell(node.Bounds)
 		if !found || canvasPosterHasFixturePixels(tester.Image(), well) != want {
 			t.Fatalf("card %s present=%t, want displayed cached pixels=%t", name, found, want)
 		}
@@ -115,17 +117,14 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 		tester.Frame()
 	}
 	keys = demand()
-	if !slices.Contains(keys, last) || slices.Contains(keys, first) || desktop.assetPosterOnUI(first) != nil {
+	if !slices.Contains(keys, last) || slices.Contains(keys, first) || desktop.canvasPosterOnUI(first) != nil {
 		t.Fatalf("scroll did not replace demand and discard the old poster: first=%v last=%v keys=%v", first, last, keys)
 	}
 	awaitCanvasPosters(t, desktop, dispatcher, tester, bitmaps, len(keys))
 	assertPixels(last, lastName, bitmaps != 0)
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if desktop.posterSource.assets.workspace != nil || desktop.assetPosterOnUI(last) != nil {
-		t.Fatal("Canvas navigation retained the Assets poster surface")
+	clickShelfControl(t, tester, "Collapse Assets shelf")
+	if len(desktop.canvasPosterDemand.drawerKeys) != 0 || desktop.canvasPosterOnUI(last) != nil {
+		t.Fatal("closing the Assets drawer retained its poster slots")
 	}
 	if files, err := os.ReadDir(filepath.Join(fixture.path, ".loom", "thumbs")); err != nil || len(files) != 2 {
 		t.Fatalf("read-only lookups changed the two seeded cache entries: %v, %v", files, err)

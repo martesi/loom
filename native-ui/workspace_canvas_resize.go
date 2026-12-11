@@ -43,15 +43,16 @@ func canvasResizeControls(bounds ui.Rect, zoom float32) [8]canvasResizeControl {
 	}
 }
 
-func drawCanvasResizeControls(c *ui.Context, bounds ui.Rect, zoom float32, theme *ui.Theme) {
+func drawCanvasResizeControls(c *ui.Context, bounds ui.Rect, zoom float32, _ *ui.Theme) {
+	accent := ui.RGB(0, 103, 198)
 	for _, control := range canvasResizeControls(bounds, zoom) {
 		r := control.rect
 		grip := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
 			Role(ui.RoleNone).Cursor(control.cursor)
 		if control.x != 0 && control.y != 0 {
-			grip.Background(ui.RGB(255, 255, 255)).Border(1, theme.Accent)
+			grip.Background(ui.RGB(255, 255, 255)).Border(1, accent).Radius(4 * max(1, zoom))
 		} else {
-			grip.Background(theme.Accent)
+			grip.Background(accent)
 		}
 	}
 }

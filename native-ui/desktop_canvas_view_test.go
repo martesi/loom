@@ -94,7 +94,7 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	for _, width := range []float32{1000, 680} {
 		tester.SetSize(int(width), 480)
 		tester.Frame()
-		for _, label := range []string{"Focus Canvas", "Fit", "Fit selection", "Reset camera", "Arrange", "Undo", "Redo"} {
+		for _, label := range []string{"Fit all", "Fit selection", "Reset 100%", "Auto-arrange", "View", "Edit", "Show commands"} {
 			control, ok := tester.Access(label)
 			if !ok || control.Bounds.X < 0 || control.Bounds.X+control.Bounds.W > width {
 				t.Fatalf("%q is clipped at %.0f px: %+v found=%v", label, width, control.Bounds, ok)
@@ -102,12 +102,10 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 		}
 	}
 	normal := committedCanvasBounds(t, tester)
-	if err := tester.Click("Focus Canvas"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(ui.Cmd, ui.KeyBackslash)
 	tester.Frame()
 	focused := committedCanvasBounds(t, tester)
-	if !desktop.focusCanvas || focused.W <= normal.W || focused.H <= normal.H || !tester.Focused("Canvas viewport") {
+	if !desktop.focusCanvas || focused != normal || !tester.Focused("Canvas viewport") {
 		t.Fatalf("Focus Canvas bounds or focus: normal=%+v focused=%+v active=%v text=%q", normal, focused, desktop.focusCanvas, tester.Texts())
 	}
 	if tester.HasText("Show commands") {
@@ -166,21 +164,26 @@ func TestNativeFocusCanvasKeepsPinnedDrawersWhenRestored(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	click("Pin Assets")
-	click("Pin Inspector")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	click("Pin Inspector drawer")
 	click("Search Assets")
 	tester.Type("b.png")
 	tester.Frame()
 	click(assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	awaitInspectorReady(t, d, dispatcher, tester)
-	click("Focus Canvas")
-	for _, label := range []string{"Pinned Assets", "Pinned Inspector", "Canvas relationships"} {
+	tester.Key(ui.Cmd, ui.KeyBackslash)
+	tester.Frame()
+	for _, label := range []string{"Pinned Assets", "Pinned Inspector"} {
 		if _, ok := tester.AccessByRole(ui.RoleRegion, label); ok {
 			t.Fatalf("Focus Canvas kept %q", label)
 		}
 	}
 	click("Exit Focus Canvas")
-	for _, label := range []string{"Pinned Assets", "Pinned Inspector", "Canvas relationships"} {
+	for _, label := range []string{"Pinned Assets", "Pinned Inspector"} {
 		if _, ok := tester.AccessByRole(ui.RoleRegion, label); !ok {
 			t.Fatalf("Exit Focus Canvas did not restore %q", label)
 		}

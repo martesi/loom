@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,6 +47,7 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
+	openCatalogFilters(t, tester)
 
 	missingSnapshot := make(map[int64]service.LibraryRow, len(missingRows))
 	for _, row := range desktop.workspace.Assets {
@@ -63,25 +65,25 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	if len(missingSnapshot) != len(missingRows) {
 		t.Fatalf("removed sources missing from opened snapshot: %#v", missingSnapshot)
 	}
-	if !tester.HasText("4 shown of 4 active") || !tester.HasText("Availability uses the snapshot from the last repository load.") {
+	if !tester.HasText("4 assets") {
 		t.Fatalf("availability snapshot explanation/count missing: %q", tester.Texts())
 	}
-	control, ok := tester.Access("Source availability")
-	if !ok || control.Value != "All active assets" || control.HasPopup != ui.PopupListBox || !control.Focusable {
+	control, ok := tester.Access("Asset status")
+	if !ok || control.Value != "Active" || control.Role != ui.RolePopUpButton || !control.Focusable {
 		t.Fatalf("source availability control = %#v, found=%v", control, ok)
 	}
-	if err := tester.Click("Source availability"); err != nil {
+	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
-	if expanded, found := tester.Access("Source availability"); !found || !expanded.Expanded {
+	if expanded, found := tester.Access("Asset status"); !found || !expanded.Expanded {
 		t.Fatalf("availability popup did not open: %#v, found=%v", expanded, found)
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if closed, found := tester.Access("Source availability"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
+	if closed, found := tester.Access("Asset status"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
 		t.Fatalf("Escape did not dismiss availability popup: %#v, found=%v filter=%v", closed, found, desktop.availabilityFilter)
 	}
-	if err := tester.Click("Source availability"); err != nil {
+	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
 	popup, found := tester.AccessByRole(ui.RoleListBox, "")
@@ -95,7 +97,7 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	}
 	tester.ClickAt(outsideX, outsideY)
 	tester.Frame()
-	if closed, found := tester.Access("Source availability"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
+	if closed, found := tester.Access("Asset status"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
 		t.Fatalf("outside click changed availability or left popup open: %#v, found=%v filter=%v", closed, found, desktop.availabilityFilter)
 	}
 
@@ -103,21 +105,20 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	// already-loaded Missing snapshot used by this filter.
 	writePNG(t, images["oldest.png"].FilePath, color.RGBA{R: 70, G: 90, B: 170, A: 255})
 	selected := images["tie-a.png"]
-	desktop.selectAsset(selected.ID)
-	desktop.ensurePreviewBitmap()
-	desktop.previewPixels.Set(0, 0, color.RGBA{R: 255, A: 255})
-	if err := tester.Click("Source availability"); err != nil {
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(selected.ID, "tie-a.png"))
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected.ID}) {
+		t.Fatal("starting selection did not reach the drawer")
+	}
+	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
-	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnd)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.availabilityFilter != availabilityMissingActive || desktop.selectedID != 0 ||
-		desktop.previewStatus.Kind != previewViewIdle || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
-		t.Fatalf("missing filter did not clear excluded selection normally: filter=%v selected=%d preview=%+v pixel=%v",
-			desktop.availabilityFilter, desktop.selectedID, desktop.previewStatus, desktop.previewPixels.RGBAAt(0, 0))
+	if desktop.availabilityFilter != availabilityMissingActive || desktop.selectedID != 0 || len(desktop.canvasDrawers.assetsSelection) != 0 {
+		t.Fatal("missing filter changed Canvas or retained the excluded drawer selection")
 	}
-	if !tester.HasText("2 shown of 4 active") {
+	if !tester.HasText("2 assets") {
 		t.Fatalf("missing-only count incorrect: %q", tester.Texts())
 	}
 	for _, missing := range missingRows {
@@ -135,7 +136,7 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 			t.Fatalf("missing-only Assets list unexpectedly included non-missing row %q", label)
 		}
 	}
-	assertAssetNamesInOrder(t, tester, "newest.png", "oldest.png")
+	assertCatalogRowsInOrder(t, tester, "newest.png", "oldest.png")
 	for _, row := range desktop.workspace.Assets {
 		if (row.ID == images["oldest.png"].ID || row.ID == images["newest.png"].ID) && !row.Missing {
 			t.Fatalf("filter refreshed Missing after source recreation: %+v", row)
@@ -150,7 +151,7 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	if desktop.assetSort != assetsOldestFirst {
 		t.Fatalf("Oldest first sort was not applied with Missing active: %v", desktop.assetSort)
 	}
-	assertAssetNamesInOrder(t, tester, "oldest.png", "newest.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "newest.png")
 
 	// Availability and pairing intersect without changing the active count.
 	if err := tester.Click("Asset pairing"); err != nil {
@@ -159,19 +160,19 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 shown of 4 active") {
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 assets") {
 		t.Fatalf("paired missing count incorrect: pairing=%v availability=%v text=%q",
 			desktop.pairingFilter, desktop.availabilityFilter, tester.Texts())
 	}
-	assertAssetNamesInOrder(t, tester, "oldest.png", "newest.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "newest.png")
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyEnd)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("0 shown of 4 active") ||
-		!tester.HasText("No active assets match these filters.") {
+	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("0 assets") ||
+		!tester.HasText("No assets match these filters.") {
 		t.Fatalf("composed empty state incorrect: pairing=%v availability=%v text=%q",
 			desktop.pairingFilter, desktop.availabilityFilter, tester.Texts())
 	}
@@ -183,17 +184,17 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	tester.Key(0, ui.KeyHome)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	desktop.selectAsset(images["oldest.png"].ID)
-	if err := tester.Click("Source availability"); err != nil {
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(images["oldest.png"].ID, "oldest.png"))
+	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyHome)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.selectedID != images["oldest.png"].ID || desktop.availabilityFilter != availabilityAllActive {
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || desktop.selectedID != 0 || desktop.availabilityFilter != availabilityAllActive {
 		t.Fatalf("restoring All did not preserve visible selection: selected=%d availability=%v", desktop.selectedID, desktop.availabilityFilter)
 	}
-	if !tester.HasText("4 shown of 4 active") {
+	if !tester.HasText("4 assets") {
 		t.Fatalf("restoring All count incorrect: %q", tester.Texts())
 	}
 }

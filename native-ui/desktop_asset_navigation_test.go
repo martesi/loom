@@ -11,6 +11,13 @@ func TestNativeAssetsNavigatorCommands(t *testing.T) {
 	d, dispatcher, tester := openArchivedAssetBrowser(t, repo)
 	tester.SetSize(680, 800)
 	tester.Frame()
+	host := committedCanvasBounds(t, tester)
+	assertRow := func(id int64, name string) {
+		t.Helper()
+		if _, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, name)); !ok {
+			t.Fatalf("missing drawer row %q: %q", name, tester.Texts())
+		}
+	}
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -28,15 +35,14 @@ func TestNativeAssetsNavigatorCommands(t *testing.T) {
 		}
 		tester.Key(0, ui.KeyEnter)
 		tester.Frame()
-		if d.palette.Open || d.page != assetsPage {
-			t.Fatalf("%s did not navigate to Assets", label)
+		if d.palette.Open || d.page != canvasPage || !d.drawerAssetsVisibleOnUI() || committedCanvasBounds(t, tester) != host {
+			t.Fatalf("%s did not retain Canvas and open the Assets drawer", label)
 		}
 	}
-	click("Canvas")
 	run("Show Folders")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "root folder")
 	tester.Frame()
-	if d.assetFolder == nil || d.assetFolder.path != "" || !tester.HasText("Repository root") {
+	if d.assetFolder == nil || d.assetFolder.path != "" {
 		t.Fatal("Show Folders did not open the repository root")
 	}
 	run("Show All Assets")
@@ -55,17 +61,17 @@ func TestNativeAssetsNavigatorCommands(t *testing.T) {
 	tester.Type("OLDEST")
 	tester.Frame()
 	old, newest := images["oldest.png"], images["newest.png"]
-	requirePageButton(t, tester, d, assetsPage, assetListItemLabel(old.ID, "oldest.png"))
+	assertRow(old.ID, "oldest.png")
 	if _, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(newest.ID, "newest.png")); ok {
 		t.Fatal("Gallery showed an asset excluded by the search")
 	}
-	click("Canvas")
+	click("Assets")
 	tester.Key(ui.Cmd|ui.Shift, ui.Key2)
 	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Asset list"); !ok || d.page != assetsPage {
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Asset list"); !ok || d.page != canvasPage || committedCanvasBounds(t, tester) != host {
 		t.Fatal("List shortcut did not open the Assets list from Canvas")
 	}
-	requirePageButton(t, tester, d, assetsPage, assetListItemLabel(old.ID, "oldest.png"))
+	assertRow(old.ID, "oldest.png")
 	if _, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(newest.ID, "newest.png")); ok {
 		t.Fatal("switching to List lost the search filter")
 	}

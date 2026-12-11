@@ -39,8 +39,8 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	assertFound(t, tester, "Density")
 	assertFound(t, tester, "Show titles")
 	assertFound(t, tester, "Show resolution")
-	appearanceTab, ok := tester.AccessByRole(ui.RoleTab, "Appearance")
-	if !ok || !appearanceTab.Selected || !appearanceTab.Focusable {
+	appearanceTab, ok := tester.AccessByRole(ui.RoleButton, "Appearance")
+	if !ok || appearanceTab.Current != ui.CurrentPage || !appearanceTab.Focusable {
 		t.Fatalf("Appearance tab accessibility = %#v found=%v", appearanceTab, ok)
 	}
 	assertContained(t, tester, "Show titles", 900, 700)
@@ -64,20 +64,24 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 		t.Fatalf("theme callback = %q, want dark", changedTheme)
 	}
 
-	// Arrow-key navigation changes the active section without a mouse.
+	// Tab and Enter follow the Settings section links without a mouse.
 	if err := tester.Click("Appearance"); err != nil {
 		t.Fatal(err)
 	}
 	if !tester.Focused("Appearance") {
 		t.Fatal("clicking Appearance did not focus the tab")
 	}
-	tester.Key(0, ui.KeyRight)
-	if !tester.HasText("Keyboard") || !tester.HasText("Open settings") {
-		t.Fatalf("keyboard section did not appear after arrow navigation: %q", tester.Texts())
+	tester.Key(0, ui.KeyTab)
+	if !tester.Focused("Keyboard") {
+		t.Fatal("Tab did not focus the next section link")
 	}
-	keyboardTab, ok := tester.AccessByRole(ui.RoleTab, "Keyboard")
-	if !ok || !keyboardTab.Selected {
-		t.Fatalf("arrow navigation did not select the Keyboard tab: %#v found=%v", keyboardTab, ok)
+	tester.Key(0, ui.KeyEnter)
+	if !tester.HasText("Keyboard") || !tester.HasText("Open settings") {
+		t.Fatalf("keyboard section did not appear after keyboard navigation: %q", tester.Texts())
+	}
+	keyboardTab, ok := tester.AccessByRole(ui.RoleButton, "Keyboard")
+	if !ok || keyboardTab.Current != ui.CurrentPage {
+		t.Fatalf("keyboard navigation did not mark the Keyboard section current: %#v found=%v", keyboardTab, ok)
 	}
 	if err := tester.Click("Change shortcut for Open settings"); err != nil {
 		t.Fatalf("activate shortcut change: %v", err)
@@ -94,6 +98,9 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.SetSize(520, 720)
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatal(err)
+	}
 	for _, text := range []string{"Import files as", "View layout width", "Group spacing", "Rescan repository", "Invalidate cache"} {
 		assertFound(t, tester, text)
 	}

@@ -89,7 +89,7 @@ func createZoomJourneyRepository(t *testing.T) (string, int64) {
 	return repositoryPath, placedID
 }
 
-func clickAndAwaitZoom(
+func pressAndAwaitZoom(
 	t *testing.T,
 	desktop *Desktop,
 	dispatcher *queuedDispatcher,
@@ -97,15 +97,13 @@ func clickAndAwaitZoom(
 	serviceAPI *service.ImageService,
 	canvas *zoomJourneyCanvas,
 	placedID int64,
-	name, label string,
+	key ui.Key,
 	factor, canvasX, canvasY float64,
 ) service.Viewport {
 	t.Helper()
 	current := desktop.workspace.Viewport
 	want := zoomJourneyNext(current, factor)
-	if err := tester.Click(label); err != nil {
-		t.Fatalf("click %s native zoom button: %v; texts=%q", name, err, tester.Texts())
-	}
+	tester.Key(ui.Cmd, key)
 	tester.Frame()
 	canvas.assert(t, desktop, tester, placedID, canvasX, canvasY, want)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, serviceAPI, want)
@@ -153,8 +151,8 @@ func (canvas *zoomJourneyCanvas) assert(
 	if !stored.Placed || stored.CanvasX != canvasX || stored.CanvasY != canvasY {
 		t.Fatalf("camera movement changed stored placement = %#v, want (%g, %g)", stored, canvasX, canvasY)
 	}
-	if !tester.HasText(fmt.Sprintf("Canvas · 2 visible · 1 relationships · camera %.2f×", want.Zoom)) {
-		t.Fatalf("native camera zoom label does not match %.2f: %q", want.Zoom, tester.Texts())
+	if tester.HasText(fmt.Sprintf("Canvas · 2 visible · 1 relationships · camera %.2f×", want.Zoom)) {
+		t.Fatalf("Canvas shows obsolete persistent camera metrics: %q", tester.Texts())
 	}
 	label := fmt.Sprintf("placed.png · %d", placedID)
 	card, found := tester.AccessByRole(ui.RoleButton, label)
@@ -215,24 +213,18 @@ func queueRapidZoomInputs(
 		t.Fatalf("rapid sequence must distinguish its first and final viewports: first=%#v final=%#v", firstWant, finalWant)
 	}
 	started, releaseFirst, finalStarted, releaseFinal := installHeldZoomSaves(t, desktop, finalWant)
-	if err := tester.Click("+"); err != nil {
-		t.Fatalf("first rapid native zoom input: %v", err)
-	}
+	tester.Key(ui.Cmd, ui.KeyEqual)
 	tester.Frame()
 	firstID := desktop.cameraCommandID
 	canvas.assert(t, desktop, tester, placedID, 40, 35, firstWant)
 	awaitSignal(t, started, "held real rapid camera save")
 
-	if err := tester.Click("+"); err != nil {
-		t.Fatalf("intermediate rapid native zoom input: %v", err)
-	}
+	tester.Key(ui.Cmd, ui.KeyEqual)
 	tester.Frame()
 	intermediateID := desktop.cameraCommandID
 	canvas.assert(t, desktop, tester, placedID, 40, 35, intermediateWant)
 
-	if err := tester.Click("−"); err != nil {
-		t.Fatalf("final rapid native zoom input: %v", err)
-	}
+	tester.Key(ui.Cmd, ui.KeyMinus)
 	tester.Frame()
 	finalID := desktop.cameraCommandID
 	canvas.assert(t, desktop, tester, placedID, 40, 35, finalWant)

@@ -46,7 +46,7 @@ func TestRelationshipBackWaitsForFailedCameraBeforeCancelingPreview(t *testing.T
 			lookupDecision <- current
 		}
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	select {
 	case result := <-lookupReady:
 		if result.Outcome != service.PreviewReady || result.Image == nil {
@@ -70,9 +70,7 @@ func TestRelationshipBackWaitsForFailedCameraBeforeCancelingPreview(t *testing.T
 	desktop.changeCamera(service.Viewport{Zoom: 0})
 	cameraID := desktop.cameraCommandID
 	awaitSignal(t, started, "held invalid camera save")
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("Back while camera save is pending: %v; texts=%q", err, tester.Texts())
-	}
+	desktop.backToRecent()
 	navigationID := desktop.activeID
 	if slot := desktop.owner.CurrentNavigationOutcome(); slot.ID != navigationID || slot.Terminal || slot.Transition.kind != navigationBackToRecent {
 		t.Fatalf("Back did not wait on the camera command: %#v", slot)
@@ -140,7 +138,7 @@ func TestRelationshipBackQueueRejectionKeepsGatedPreviewActive(t *testing.T) {
 		}
 		return result, err
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	select {
 	case result := <-lookupReady:
 		if result.Outcome != service.PreviewReady || result.Image == nil {
@@ -175,9 +173,7 @@ func TestRelationshipBackQueueRejectionKeepsGatedPreviewActive(t *testing.T) {
 		}
 		queuedIDs = append(queuedIDs, id)
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("Back with a full command queue: %v; texts=%q", err, tester.Texts())
-	}
+	desktop.backToRecent()
 	if desktop.activeID != 0 || desktop.loading || desktop.workspace == nil || desktop.selectedID != derivedID || !strings.Contains(desktop.errorText, "unavailable") {
 		t.Fatalf("rejected Back changed the mounted selection or navigation: active=%d loading=%v workspace=%#v selection=%d error=%q",
 			desktop.activeID, desktop.loading, desktop.workspace, desktop.selectedID, desktop.errorText)
@@ -246,7 +242,7 @@ func TestSupersededBackDoesNotCancelPreviewBeforeReplacementCommit(t *testing.T)
 		}
 		return execute(command)
 	})
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	select {
 	case result := <-lookupReady:
 		if result.Outcome != service.PreviewReady || result.Image == nil {
@@ -255,14 +251,10 @@ func TestSupersededBackDoesNotCancelPreviewBeforeReplacementCommit(t *testing.T)
 	case <-time.After(5 * time.Second):
 		t.Fatal("real cached preview did not reach the gate")
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("start first Back: %v", err)
-	}
+	desktop.backToRecent()
 	firstID := desktop.activeID
 	awaitSignal(t, firstStarted, "first Back load gate")
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("replace Back while its load is gated: %v", err)
-	}
+	desktop.backToRecent()
 	secondID := desktop.activeID
 	if firstID == 0 || secondID == 0 || secondID == firstID {
 		t.Fatalf("second Back did not supersede the first: first=%d second=%d", firstID, secondID)
@@ -332,7 +324,7 @@ func TestCloseBeforeBackCommitFencesPreviewAndNavigation(t *testing.T) {
 		}
 		return result, err
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	select {
 	case result := <-lookupReady:
 		if result.Outcome != service.PreviewReady || result.Image == nil {
@@ -341,9 +333,7 @@ func TestCloseBeforeBackCommitFencesPreviewAndNavigation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("real cached preview did not reach the gate")
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("start Back before Close: %v", err)
-	}
+	desktop.backToRecent()
 	navigationID := desktop.activeID
 	awaitSignal(t, backStarted, "gated Back load")
 	desktop.Close()
@@ -409,7 +399,7 @@ func TestRelationshipFailedBackKeepsMountedPreviewActive(t *testing.T) {
 			decisions <- current
 		}
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	select {
 	case result := <-lookupReady:
 		if result.Outcome != service.PreviewReady || result.Image == nil {
@@ -419,9 +409,7 @@ func TestRelationshipFailedBackKeepsMountedPreviewActive(t *testing.T) {
 		t.Fatal("real cached preview did not reach its gate")
 	}
 	mountedWorkspace := desktop.workspace
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("Back with an invalid recent-list config: %v", err)
-	}
+	desktop.backToRecent()
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
 	}

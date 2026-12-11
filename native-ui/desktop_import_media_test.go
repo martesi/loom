@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,9 +74,13 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		t.Helper()
 		awaitDesktopLoad(t, desktop, dispatcher)
 		tester.Frame()
-		result, err := (&service.ImageService{}).GetImage(fixture.path, desktop.selectedID)
+		selection := desktop.canvasDrawers.assetsSelection
+		if len(selection) == 0 {
+			t.Fatal("picker did not select the imported asset in Assets")
+		}
+		result, err := (&service.ImageService{}).GetImage(fixture.path, selection[0])
 		wantPath := filepath.Join(fixture.path, filepath.Base(path))
-		if err != nil || result.FilePath != wantPath || result.Placed || desktop.page != assetsPage || desktop.assetFolder != nil {
+		if err != nil || result == nil || result.FilePath != wantPath || result.Placed || desktop.page != canvasPage || desktop.assetFolder != nil {
 			t.Fatalf("import did not reveal an unplaced repository-root file: %+v (%v)", result, err)
 		}
 		row, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(result.ID, result.FileName))
@@ -132,13 +137,13 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		t.Fatalf("picker did not identify the destination: %q", title)
 	}
 	assertImport(copyPath, false)
-	if len(desktop.selectedCanvasIDs) != 1 {
-		t.Fatalf("picker did not select both files: %v", desktop.selectedCanvasIDs)
+	if len(desktop.canvasDrawers.assetsSelection) != 2 {
+		t.Fatalf("picker did not select both files: %v", desktop.canvasDrawers.assetsSelection)
 	}
 	if slices.ContainsFunc(desktop.workspace.Assets, func(row service.LibraryRow) bool { return row.FilePath == unselected }) {
 		t.Fatal("picker discovered an unselected file")
 	}
-	second, err := (&service.ImageService{}).GetImage(fixture.path, desktop.selectedCanvasIDs[0])
+	second, err := (&service.ImageService{}).GetImage(fixture.path, desktop.canvasDrawers.assetsSelection[1])
 	if err != nil || second.FilePath != filepath.Join(fixture.path, filepath.Base(secondCopy)) {
 		t.Fatalf("second picked file was not included in the selection: %+v (%v)", second, err)
 	}
@@ -186,16 +191,11 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 		t.Run(transition, func(t *testing.T) {
 			desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 			source := filepath.Join(t.TempDir(), "Do not import.png")
-			if err := os.WriteFile(source, []byte("owned test source"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writePNG(t, source, color.RGBA{R: 240, A: 255})
 			other, _, _ := seedCachedPreviewRepositoryAt(t, filepath.Join(t.TempDir(), "Other repository"))
-			tester.Frame()
-			if err := tester.Click("Assets"); err != nil {
-				t.Fatal(err)
-			}
-			tester.Frame()
-			clickAssetListItem(t, tester, desktop, fixture.ids["a.png"], "a.png")
+			openCatalogDrawer(t, tester)
+			selected := fixture.ids["a.png"]
+			clickShelfControl(t, tester, assetListItemLabel(selected, "a.png"))
 			called := false
 			generation := desktop.generation
 			desktop.runOnUI(func() {
@@ -209,7 +209,11 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 					case "Inspector":
 						desktop.runOnUI(func() { desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "") })
 					case "Trash confirmation":
-						desktop.runOnUI(func() { desktop.requestTrashActionOnUI(trashAssetsAction) })
+						desktop.runOnUI(func() {
+							if request := desktop.drawerAssetLifecycleRequestOnUI(trashAssetsAction); request != nil {
+								desktop.startTrashRequestOnUI(request)
+							}
+						})
 					case "Rescan":
 						desktop.runOnUI(func() {
 							desktop.paletteRescan = func(ctx context.Context, _ string) (int, error) {
@@ -244,7 +248,7 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 				transition == "Rescan" && (!desktop.paletteRescanPending || desktop.paletteRescanCommandID == 0) {
 				t.Fatalf("picker interrupted the %s transition", transition)
 			}
-			if transition == "cancel" && (desktop.selectedID != fixture.ids["a.png"] || desktop.errorText != "") {
+			if transition == "cancel" && (desktop.selectedID != 0 || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected}) || desktop.errorText != "") {
 				t.Fatal("cancel changed selection or reported an error")
 			}
 			for _, repo := range []string{fixture.path, other} {

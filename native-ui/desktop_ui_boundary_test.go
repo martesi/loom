@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"runtime"
 	"sync"
 	"testing"
@@ -38,7 +37,7 @@ func TestRelationshipBackWaitsForSuccessfulCameraBeforeCancelingPreview(t *testi
 		}
 		return result, err
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	awaitReadyPreviewResult(t, lookupReady)
 
 	cameraStarted, releaseCamera := make(chan struct{}), make(chan struct{})
@@ -55,9 +54,7 @@ func TestRelationshipBackWaitsForSuccessfulCameraBeforeCancelingPreview(t *testi
 	desktop.changeCamera(service.Viewport{Zoom: 1.25})
 	cameraID := desktop.cameraCommandID
 	awaitSignal(t, cameraStarted, "held successful camera save")
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("Back while camera save is pending: %v; texts=%q", err, tester.Texts())
-	}
+	desktop.backToRecent()
 	navigationID := desktop.activeID
 	if slot := desktop.owner.CurrentNavigationOutcome(); slot.ID != navigationID || slot.Terminal || slot.Transition.kind != navigationBackToRecent {
 		t.Fatalf("Back did not wait on the camera command: %#v", slot)
@@ -105,7 +102,7 @@ func TestSuccessfulBackRunsPreviewCancellationAfterBoundaryUnlock(t *testing.T) 
 		}
 		return result, err
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	awaitReadyPreviewResult(t, lookupReady)
 
 	desktop.preview.mu.Lock()
@@ -139,9 +136,7 @@ func TestSuccessfulBackRunsPreviewCancellationAfterBoundaryUnlock(t *testing.T) 
 	}
 	desktop.preview.mu.Unlock()
 
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("Back with a reentrant cancellation callback: %v", err)
-	}
+	desktop.backToRecent()
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	reenteredSeen := false

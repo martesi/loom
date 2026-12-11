@@ -23,19 +23,29 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 	click := func(label string) {
 		t.Helper()
 		view.Advance(time.Second)
+		exposeInspectorControl(view, label)
 		if err := view.Click(label); err != nil {
 			t.Fatalf("click %q: %v; %q", label, err, view.Texts())
 		}
 		view.Frame()
 	}
+	click("Assets")
 	click("Asset gallery view")
-	click(assetListItemLabel(assets["tie-a.png"].ID, "tie-a.png"))
-	second := requirePageButton(t, view, d, assetsPage, assetListItemLabel(assets["tie-b.png"].ID, "tie-b.png")).Bounds
+	first := assetListItemLabel(assets["tie-a.png"].ID, "tie-a.png")
+	secondLabel := assetListItemLabel(assets["tie-b.png"].ID, "tie-b.png")
+	exposeMetadataJourneyControl(view, "Asset gallery", first)
+	click(first)
+	exposeMetadataJourneyControl(view, "Asset gallery", secondLabel)
+	secondRow, found := view.AccessByRole(ui.RoleButton, secondLabel)
+	if !found || secondRow.Offscreen {
+		t.Fatal("second asset not visible in the Gallery")
+	}
+	second := secondRow.Bounds
 	view.ClickAtWith(ui.Ctrl, second.X+second.W/2, second.Y+second.H/2)
 	view.Frame()
-	click("Edit metadata")
+	openPaletteCommand(t, view, "add tag")
 	awaitInspectorReady(t, d, dispatch, view)
-	if !view.HasText("2 selected assets") || !view.HasText("Mixed prompts") {
+	if !view.HasText("2 assets selected") || !view.HasText("Mixed prompts") {
 		t.Fatalf("Inspector did not load the selected Assets: %q", view.Texts())
 	}
 	for _, name := range []string{"Rename file", "Move file", "Compress copy", "Replace original", "Show in Folders", "Show in file manager", "Reuse prompt"} {
@@ -46,9 +56,9 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 
 	click("New tag")
 	view.Type("reviewed")
-	click("Add tag")
+	click("Add to selected assets")
 	awaitInspectorReady(t, d, dispatch, view)
-	if !view.HasText("reviewed · 2 of 2") {
+	if !view.HasText("reviewed — All selected assets") {
 		t.Fatalf("bulk tag did not update Inspector: %q", view.Texts())
 	}
 	click("Prompt text")
@@ -59,9 +69,9 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 	}
 	click("Confirm prompt save")
 	awaitInspectorReady(t, d, dispatch, view)
-	click("Close Inspector")
-	if d.selectedID != assets["tie-a.png"].ID || !slices.Equal(d.selectedAssetIDs, []int64{assets["tie-b.png"].ID}) {
-		t.Fatalf("Inspector changed the Gallery selection: %d %v", d.selectedID, d.selectedAssetIDs)
+	click("Collapse Inspector shelf")
+	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{assets["tie-a.png"].ID, assets["tie-b.png"].ID}) {
+		t.Fatalf("Inspector changed the Gallery selection: %v", d.canvasDrawers.assetsSelection)
 	}
 
 	for name, asset := range assets {

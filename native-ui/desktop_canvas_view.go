@@ -7,6 +7,32 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
+var canvasViewShortcuts = [...]struct {
+	id string
+	shortcutChord
+}{
+	{"fit-all", shortcutChord{ui.Shift, ui.Key1}},
+	{"fit-selection", shortcutChord{ui.Shift, ui.Key2}},
+	{"reset-zoom", shortcutChord{ui.Cmd, ui.Key0}},
+	{"zoom-in", shortcutChord{ui.Cmd, ui.KeyEqual}},
+	{"zoom-out", shortcutChord{ui.Cmd, ui.KeyMinus}},
+}
+
+func (d *Desktop) canvasControlShortcut(id string) shortcutChord {
+	if id == "open-inspector" {
+		id = "toggle-inspector"
+	}
+	if chord, ok := d.effectiveShortcut(id); ok {
+		return chord
+	}
+	for _, shortcut := range canvasViewShortcuts {
+		if id == shortcut.id {
+			return shortcut.shortcutChord
+		}
+	}
+	return shortcutChord{}
+}
+
 func (d *Desktop) installCanvasViewShortcuts(c *ui.Context) {
 	canUse := func() bool {
 		return d.page == canvasPage && !d.competingTrashModalOnUI() && d.trashConfirmation == nil &&
@@ -15,17 +41,7 @@ func (d *Desktop) installCanvasViewShortcuts(c *ui.Context) {
 	if !canUse() {
 		return
 	}
-	for _, shortcut := range []struct {
-		mods ui.Modifiers
-		key  ui.Key
-		id   string
-	}{
-		{ui.Shift, ui.Key1, "fit-all"},
-		{ui.Shift, ui.Key2, "fit-selection"},
-		{ui.Cmd, ui.Key0, "reset-zoom"},
-		{ui.Cmd, ui.KeyEqual, "zoom-in"},
-		{ui.Cmd, ui.KeyMinus, "zoom-out"},
-	} {
+	for _, shortcut := range canvasViewShortcuts {
 		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() {
 			d.runOnUI(func() {
 				if canUse() && !c.ShortcutRepeated() {

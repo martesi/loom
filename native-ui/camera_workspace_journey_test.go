@@ -2,10 +2,10 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -70,58 +70,54 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatal(err)
 	}
 
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
-	rowLabel := "Synthetic Native Workspace, " + repoPath + ", 2 images, Opened just now"
-	if err := tester.Click(rowLabel); err != nil {
-		t.Fatalf("open recent workspace: %v", err)
+	openRecent := func() (*Desktop, *queuedDispatcher, *ui.Tester) {
+		t.Helper()
+		d := NewDesktop(nil)
+		dispatch := newQueuedDispatcher()
+		d.attachDispatcher(dispatch)
+		t.Cleanup(func() { closeDesktopAndWait(t, d) })
+		uiTester := ui.NewTester(d.View, 1200, 800)
+		rowLabel := "Synthetic Native Workspace, " + repoPath + ", 2 images, Opened just now"
+		if err := uiTester.Click(rowLabel); err != nil {
+			t.Fatalf("open recent workspace: %v", err)
+		}
+		awaitDesktopLoad(t, d, dispatch)
+		uiTester.Frame()
+		return d, dispatch, uiTester
 	}
-	desktop.stateMu.Lock()
-	commandID := desktop.activeID
-	desktop.stateMu.Unlock()
-	awaitCommand(t, desktop.owner, commandID)
-	for desktop.loading {
-		awaitUpdate(t, dispatcher)()
-	}
-	tester.Frame()
+	desktop, dispatcher, tester := openRecent()
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 2 || len(desktop.workspace.Canvas.Images) != 2 {
 		t.Fatalf("workspace state = %#v", desktop.workspace)
 	}
-	if !tester.HasText("Opening may register images, repair dimensions, or permanently purge trash older than 30 days.") {
-		t.Fatalf("missing workspace side-effect disclosure: %q", tester.Texts())
+	assertCanvasGraph := func() {
+		t.Helper()
+		for id, name := range map[int64]string{placedID: "portrait.png", unplacedID: "unplaced.png"} {
+			if _, ok := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(id, name)); !ok {
+				t.Fatalf("Canvas card %s not mounted: %q", name, tester.Texts())
+			}
+		}
+		if !tester.HasText("Relationship: portrait.png to unplaced.png") {
+			t.Fatalf("SQLite relationship not mounted on Canvas: %q", tester.Texts())
+		}
 	}
-	clickAssetListItem(t, tester, desktop, placedID, "portrait.png")
-	if !tester.HasText("portrait.png") || !tester.HasText("unplaced.png") || !tester.HasText("synthetic prompt") {
-		t.Fatalf("asset data missing from workspace: %q", tester.Texts())
-	}
-
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
+	assertCanvasGraph()
+	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
-	if !tester.HasText("Canvas · 2 visible · 1 relationships · camera 1.00×") {
-		t.Fatalf("persisted canvas state missing: %q", tester.Texts())
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); !ok || desktop.page != canvasPage {
+		t.Fatal("Assets did not open over Canvas")
 	}
-	writeScreenshot(t, "workspace-canvas", tester.Image())
-	if err := tester.Click("Assets"); err != nil {
-		t.Fatal(err)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(placedID, "portrait.png"))
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{placedID}) {
+		t.Fatalf("SQLite asset was not selected in the drawer: %v", desktop.canvasDrawers.assetsSelection)
 	}
-	tester.Frame()
-	if got := imageIDLabel(t, desktop.workspace, "unplaced.png"); got != fmt.Sprint(unplacedID) {
-		t.Fatalf("unplaced fixture id = %s, want %d", got, unplacedID)
+	tester.Key(ui.Cmd, ui.KeyI)
+	awaitInspectorReady(t, desktop, dispatcher, tester)
+	if field, ok := tester.Access("Prompt text"); !ok || field.Value != "synthetic prompt" || !tester.HasText("Name: Fixture prompt") {
+		t.Fatalf("SQLite prompt missing from Inspector: %q", tester.Texts())
 	}
-	clickAssetListItem(t, tester, desktop, unplacedID, "unplaced.png")
-	tester.Frame()
-	if !tester.HasText("Placement is unavailable in this native preview.") {
-		t.Fatalf("missing placement limit: %q", tester.Texts())
-	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
+	clickNativeBatchTrashControl(t, tester, "Collapse Inspector shelf")
+	clickNativeBatchTrashControl(t, tester, "Collapse Assets shelf")
+	assertCanvasGraph()
 	if want := (service.Viewport{Zoom: 1}); desktop.workspace.Viewport != want {
 		t.Fatalf("camera journey initial viewport = %#v, want %#v", desktop.workspace.Viewport, want)
 	}
@@ -140,9 +136,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		}
 		return realExecute(command)
 	})
-	if err := tester.Click("+"); err != nil {
-		t.Fatalf("zoom native canvas: %v", err)
-	}
+	tester.Key(ui.Cmd, ui.KeyEqual)
 	tester.Frame()
 	awaitSignal(t, cameraStarted, "real camera service gate")
 	desktop.stateMu.Lock()
@@ -153,9 +147,11 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatalf("zoom input did not preserve the stored translation: got=%#v want=%#v",
 			desktop.workspace.Viewport, wantZoomedViewport)
 	}
-	if err := tester.Click("←"); err != nil {
-		t.Fatalf("pan native canvas while older save is held: %v", err)
-	}
+	canvas := committedCanvasBounds(t, tester)
+	x, y := canvas.X+canvas.W/2, canvas.Y+canvas.H/2
+	tester.PressButton(2, x, y)
+	tester.Move(x+120, y)
+	tester.ReleaseButton(2, x+120, y)
 	tester.Frame()
 	if desktop.workspace.Viewport.Zoom <= 1 {
 		t.Fatalf("in-memory camera did not zoom: %#v", desktop.workspace.Viewport)
@@ -175,44 +171,29 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatalf("owner did not retain the newest accepted full camera input (%s): got=%#v want id=%d camera=%#v",
 			cameraTestPathDetails(repoPath, latestCamera.TargetPath), latestCamera, cameraID, wantViewport)
 	}
-	if !tester.HasText("Canvas · 2 visible · 1 relationships · camera 1.20×") || !tester.HasText("Saving camera…") {
-		t.Fatalf("immediate mounted camera state missing: %q", tester.Texts())
-	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("queue Back while camera save is held: %v", err)
-	}
+	assertCanvasGraph()
+	desktop.Close()
 	releaseGate.Do(func() { close(releaseCamera) })
-	awaitCommand(t, desktop.owner, olderCameraID)
-	awaitCommand(t, desktop.owner, cameraID)
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
+	if err := desktop.WaitForShutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	assertCameraDidNotChangePlacementOrRelationships(t, repoPath, placedID, unplacedID)
 	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
 	if err != nil || viewport == nil || *viewport != wantViewport {
-		t.Fatalf("camera save before Back = %#v, %v; workspace=%#v, want saved view %#v", viewport, err, desktop.workspace, wantViewport)
+		t.Fatalf("camera save before Close = %#v, %v; want saved view %#v", viewport, err, wantViewport)
 	}
-	if desktop.loading || desktop.workspace != nil || !tester.HasText(rowLabel) {
-		t.Fatalf("Back did not finish on the recent-repositories page: loading=%t workspace=%#v texts=%q",
-			desktop.loading, desktop.workspace, tester.Texts())
-	}
-	if err := tester.Click(rowLabel); err != nil {
-		t.Fatalf("reopen saved workspace: %v", err)
-	}
-	tester.Frame()
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport || !tester.HasText("Canvas · 2 visible · 1 relationships · camera 1.20×") {
+	desktop, dispatcher, tester = openRecent()
+	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport {
 		t.Fatalf("reopened camera does not match persisted view: workspace=%#v texts=%q", desktop.workspace, tester.Texts())
 	}
+	assertCanvasGraph()
 	if err := tester.Click("Show commands"); err != nil {
 		t.Fatalf("open command palette from workspace header: %v", err)
 	}
-	if !tester.HasText("Open Assets") || !tester.HasText("Open Canvas") || !tester.HasText("Recent repositories") {
-		t.Fatalf("native palette commands = %q", tester.Texts())
+	for _, unsupported := range []string{"Open Canvas", "Recent repositories"} {
+		if _, found := tester.AccessByRole(ui.RoleListItem, unsupported); found {
+			t.Fatalf("reference does not offer %q", unsupported)
+		}
 	}
 	tester.Type("@portrait")
 	tester.Frame()
@@ -242,31 +223,17 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if !desktop.palette.Open || desktop.palette.Query != stateQuery {
 		t.Fatalf("repeated Mod+K changed an open palette: open=%t query=%q", desktop.palette.Open, desktop.palette.Query)
 	}
-	tester.Type("open canvas")
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if desktop.page != canvasPage || desktop.palette.Open || !tester.Focused("Workspace page") {
-		t.Fatalf("keyboard activation did not navigate to canvas: page=%d open=%t", desktop.page, desktop.palette.Open)
-	}
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
 	tester.Type("open assets")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); !ok || desktop.page != canvasPage || desktop.palette.Open {
 		t.Fatalf("keyboard activation did not open Assets beside Canvas: page=%d open=%t", desktop.page, desktop.palette.Open)
 	}
-	if err := tester.Click("Close Assets"); err != nil {
+	if err := tester.Click("Collapse Assets shelf"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if err := tester.Click("Assets"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if desktop.page != assetsPage {
-		t.Fatal("dedicated Assets navigation did not leave Canvas")
-	}
+	assertCanvasGraph()
 	if err := tester.Click("Show commands"); err != nil {
 		t.Fatalf("reopen palette after page transition: %v", err)
 	}
@@ -275,37 +242,16 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if desktop.palette.Open || !tester.Focused("Show commands") {
 		t.Fatalf("outside click did not dismiss and restore header focus: open=%t", desktop.palette.Open)
 	}
-	if err := tester.Click("Show commands"); err != nil {
-		t.Fatalf("reopen palette after outside dismissal: %v", err)
+	openPaletteCommand(t, tester, "switch repository")
+	if !desktop.repoSwitcherOpen || desktop.workspace == nil || desktop.page != canvasPage {
+		t.Fatal("Switch repository did not retain the current Canvas")
 	}
-	// The empty-query palette scrolls as additional commands become available.
-	// Use the pointer to bring the actual command into view before clicking it.
-	paletteViewport := mustFind(t, tester, "Palette result viewport")
-	recent := mustFind(t, tester, "Recent repositories")
-	if recent.W <= 0 || recent.H <= 0 || recent.Y < paletteViewport.Y || recent.Y+recent.H > paletteViewport.Y+paletteViewport.H {
-		delta := (recent.Y + recent.H/2) - (paletteViewport.Y + paletteViewport.H/2)
-		tester.Scroll(paletteViewport.X+paletteViewport.W/2, paletteViewport.Y+paletteViewport.H/2, 0, delta)
-		tester.Frame()
-		recent = mustFind(t, tester, "Recent repositories")
-		if recent.W <= 0 || recent.H <= 0 || recent.Y < paletteViewport.Y || recent.Y+recent.H > paletteViewport.Y+paletteViewport.H {
-			t.Fatalf("Recent repositories did not scroll into view: command=%+v paletteViewport=%+v", recent, paletteViewport)
-		}
-	}
-	if err := tester.Click("Recent repositories"); err != nil {
-		t.Fatalf("activate Recent repositories: %v", err)
-	}
-	if desktop.workspace == nil || !desktop.loading {
-		t.Fatalf("Recent repositories did not use desktop navigation: workspace=%#v loading=%t", desktop.workspace, desktop.loading)
-	}
-	recentCommandID := desktop.activeID
-	awaitCommand(t, desktop.owner, recentCommandID)
-	for desktop.loading {
-		awaitUpdate(t, dispatcher)()
-	}
+	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if desktop.workspace != nil || !tester.HasText("RECENT") || !tester.Focused("Recent repositories") {
-		t.Fatalf("Recent repositories route did not return focus to landing: workspace=%#v focused=%t text=%q", desktop.workspace, tester.Focused("Recent repositories"), tester.Texts())
+	if desktop.repoSwitcherOpen || !tester.Focused("Switch repository") {
+		t.Fatal("Escape did not restore focus to the picker trigger")
 	}
+
 }
 
 func assertCameraDidNotChangePlacementOrRelationships(t *testing.T, repositoryPath string, imageID, relatedID int64) {

@@ -73,3 +73,36 @@ func observePaletteAssetPointer(item ui.Element, state *CommandPaletteState, ind
 		return false
 	})
 }
+
+// MyGo's combobox starts at -1. The command palette starts at the first row
+// and moves from it on the first arrow key, like the repository asset picker.
+type paletteCommandNavigation struct {
+	index, renderedIndex               int
+	rendered, pendingEnter, interacted bool
+}
+
+func (navigation *paletteCommandNavigation) pointAt(item ui.Element, index int) {
+	item.HandleInput(func(event ui.InputEvent) bool {
+		if event.Kind == ui.InputPointerMove || event.Kind == ui.InputPointerDown {
+			navigation.index = index
+			navigation.interacted = true
+		}
+		return false
+	})
+}
+
+func (navigation *paletteCommandNavigation) key(event ui.InputEvent, count int) {
+	if event.Kind != ui.InputKeyDown || event.Mods != 0 || count == 0 {
+		return
+	}
+	switch event.Key {
+	case ui.KeyUp:
+		navigation.index = max(0, navigation.index-1)
+		navigation.interacted = true
+	case ui.KeyDown:
+		navigation.index = min(count-1, navigation.index+1)
+		navigation.interacted = true
+	case ui.KeyEnter:
+		navigation.pendingEnter = true
+	}
+}

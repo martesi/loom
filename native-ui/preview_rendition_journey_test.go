@@ -54,25 +54,22 @@ func TestNativeColdRenditionShowsJPEGInAssetsAndLightbox(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err == nil {
 		t.Fatal("FFmpeg is still available in the failed-encoder phase")
 	}
-	clickAssetListItem(t, tester, d, row.ID, name)
-	waitDesktopPreview(t, d, dispatch, tester, previewViewFailed)
-	if !tester.HasText("The preview could not be opened.") {
-		t.Fatal("missing encoder did not settle the loading state")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	awaitCanvasPosters(t, d, dispatch, tester, 0, 1)
+	if poster := d.assetPosterOnUI(canvasPosterKey{id: row.ID}); poster != nil || d.lightbox != nil {
+		t.Fatal("a missing encoder published an Assets poster or changed the active surface")
 	}
 
 	t.Setenv("PATH", encoderPath)
-	for _, label := range []string{"Canvas", "Assets"} {
-		if err := tester.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-	}
-	waitDesktopPreview(t, d, dispatch, tester, previewViewReady)
-	assertColdPNGVisible(t, d, tester, row.ID, name, path, report)
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	awaitCanvasPosters(t, d, dispatch, tester, 1, 1)
+	assertColdPNGVisible(t, tester, row.ID, name, path, report)
 
-	if err := tester.Click("Open image preview"); err != nil {
-		t.Fatal(err)
-	}
+	openFolderPreviewForID(t, d, dispatch, tester, row.ID)
 	tester.Frame()
 	awaitRepositoryPhase(t, dispatch, func() bool {
 		return d.lightbox == nil || d.lightbox.bitmap == nil

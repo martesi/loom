@@ -1,7 +1,7 @@
 package nativeui
 
 import (
-	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -39,9 +39,6 @@ const (
 )
 
 var paletteActionCapabilities = map[string]paletteCapability{
-	// Native-only navigation actions are explicitly allowed in both modes.
-	"open-canvas":                   paletteCapabilityNone,
-	"recent-repositories":           paletteCapabilityNone,
 	"auto-arrange-active":           paletteCapabilityGeometry,
 	"auto-arrange-selection":        paletteCapabilityGeometry,
 	"align-horizontal":              paletteCapabilityGeometry,
@@ -90,16 +87,16 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	if !state.ready {
 		return false, "Open a repository first."
 	}
-	if d.drawerOwnsAssetSelectionOnUI() {
+	if d.inspectorUsesAssetsSelectionOnUI() {
 		switch id {
-		case "fit-selection", alignCanvasHorizontal, alignCanvasVertical, arrangeCanvasSelected,
+		case "fit-selection", "preview-selection", alignCanvasHorizontal, alignCanvasVertical, arrangeCanvasSelected,
 			"reverse-relationship", "remove-relationship", "remove-selected-relationships":
 			return false, "Select items on Canvas first."
 		}
 	}
 
 	switch id {
-	case "open-assets", "open-canvas", "recent-repositories", "show-commands", "search-assets":
+	case "open-assets", "show-commands", "search-assets":
 		return true, ""
 	case "switch-repository":
 		return d.owner != nil && d.dispatcher != nil, "Repository switching is unavailable in this window."
@@ -131,10 +128,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "clear-selection":
-		if d.drawerOwnsAssetSelectionOnUI() {
-			return len(d.canvasDrawers.assetsSelection) != 0, "There is no active Assets selection."
-		}
-		return d.hasCanvasSelectionOnUI(), "There is no active Canvas selection."
+		return d.hasActiveCanvasWorkspaceSelectionOnUI(), "There is no active selection."
 	case "find-in-assets", "locate-selection":
 		if !state.selectedCanvas {
 			return false, "Select one Canvas item."
@@ -144,11 +138,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "go-to-source", "go-to-derived":
-		if !state.selectedCanvas {
-			return false, "Select one Canvas item."
-		}
-		_, reason := d.paletteRelationshipTarget(id, d.selectedID)
-		return reason == "", reason
+		return d.paletteRelationshipTarget(id) > 0, "Select a related image or relationship."
 	case "rescan-repository":
 		if d.paletteRescanPending {
 			return false, "Rescan already in progress."
@@ -164,21 +154,18 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		if !d.canvasDrawersAvailableOnUI() {
 			return false, "Open Canvas first."
 		}
-		pinned := d.canvasDrawers.assetsPinned
+		open, pinned := d.canvasDrawers.assetsOpen, d.canvasDrawers.assetsPinned
 		if strings.HasSuffix(id, "inspector") {
-			pinned = d.canvasDrawers.inspectorPinned
+			open, pinned = d.canvasDrawers.inspectorOpen, d.canvasDrawers.inspectorPinned
 		}
-		return pinned == strings.HasPrefix(id, "unpin-"), "The drawer is already in this state."
+		return open && pinned == strings.HasPrefix(id, "unpin-"), "Open the drawer before changing its pin."
 	case "toggle-assets":
 		return d.canvasDrawersAvailableOnUI(), "Open Canvas first."
 	case "close-assets":
 		return d.canvasDrawersAvailableOnUI() && d.canvasDrawers.assetsOpen, "Assets is already closed."
 	case "open-inspector", "toggle-inspector":
 		if d.canvasDrawersAvailableOnUI() && c != nil {
-			width, _ := c.Size()
-			if width >= canvasDrawerMinWidth {
-				return true, ""
-			}
+			return true, ""
 		}
 		if d.inspectorScopeOnUI().path == "" {
 			return false, "Select available assets."
@@ -208,9 +195,14 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "select-all-canvas":
 		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "select-all":
-		drawer := d.drawerOwnsAssetSelectionOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
+		drawer := d.canvasSelectionUsesAssetsOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
 		if state.canvasOpen && !drawer {
 			return state.canvasHasItems, canvasUnavailableReason(true, state.canvasHasItems)
+		}
+		if drawer && state.canvasHasItems {
+			// Reference action stays visible if Canvas has items, but execution
+			// still addresses only the active Assets surface.
+			return true, ""
 		}
 		if d.page == assetsPage || drawer {
 			_, indices := d.currentVisibleAssetRowsOnUI()
@@ -219,6 +211,8 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 			}
 		}
 		return false, "There are no selectable items."
+	case "preview-selection":
+		return state.selectedCanvas && len(d.selectedCanvasIDs) == 0 && d.lightboxOpenActionOnUI() != nil, "Select one Canvas item."
 	case "fit-selection":
 		_, ready := d.fitSelectionViewportOnUI(c)
 		return ready, "Select a Canvas item when the Canvas is ready."
@@ -232,18 +226,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 			return false, "Select a Canvas item in Edit mode."
 		}
 		return true, ""
-	case "preview-selection":
-		if d.dispatcher == nil || d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() || state.canvasOpen && !state.selectedCanvas {
-			return false, "Select one available image."
-		}
-		if _, exists := lightboxAsset(d.workspace, d.selectedID); exists {
-			return true, ""
-		}
-		return false, "Select one available image."
-	case "move-rename-file", "move-file":
-		if id == "move-file" && !service.InspectorMoveSupported() {
-			return false, "Move is available on Windows and Linux."
-		}
+	case "move-rename-file":
 		scope := d.inspectorScopeOnUI()
 		if len(scope.ids) != 1 || !d.inspectorFileSelectionReadyOnUI() {
 			return false, "Select one available file."
@@ -264,25 +247,13 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "compress-selection":
-		scope, _ := d.assetFolderRevealTargetOnUI()
-		if _, ready := d.inspectorCompressionAssetOnUI(scope); !ready {
-			return false, "Select one available image or video that supports compression."
-		}
-		return true, ""
-	case "show-in-file-manager":
-		if d.revealInFileManager == nil {
-			return false, "The system file manager is unavailable in this window."
-		}
-		if _, path := d.assetFolderRevealTargetOnUI(); path == "" {
-			return false, "Select one available file."
-		}
-		return true, ""
+		return d.assetLifecycleReadyOnUI() && len(d.paletteCompressionRowsOnUI()) > 0, "Select a non-trashed image Asset."
 	case "archive-selection", "unarchive-selection":
 		if !d.assetLifecycleReadyOnUI() {
 			return false, "Wait for the repository to finish updating."
 		}
 		archive := id == "archive-selection"
-		if d.drawerOwnsAssetSelectionOnUI() {
+		if d.inspectorUsesAssetsSelectionOnUI() {
 			if d.drawerAssetLifecycleRequestOnUI(id) != nil {
 				return true, ""
 			}
@@ -294,7 +265,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return false, "Select an archived Asset."
 	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
-		if id != purgeAssetsAction && d.drawerOwnsAssetSelectionOnUI() {
+		if d.inspectorUsesAssetsSelectionOnUI() {
 			return d.drawerAssetLifecycleRequestOnUI(id) != nil, "Select applicable assets in the Assets drawer."
 		}
 		if len(d.trashTargetsOnUI(id)) != 0 {
@@ -310,11 +281,11 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "remove-selected-relationships":
 		return d.canUnlinkSelectedCanvasEdgesOnUI(d.canvasWorkspaceScopeOnUI()), "Select Canvas relationships in Edit mode."
 	case "show-in-folders":
-		_, path := d.assetFolderRevealTargetOnUI()
 		if d.assetFolderMovePendingOnUI() {
 			return false, "Wait for the folder move to finish."
 		}
-		return path != "" && d.inspector == nil && d.assetFolderReveal == nil, "Select one available file outside Inspector."
+		_, path := d.allowedAssetFolderRevealOnUI(d.inspector)
+		return path != "", "Select one available file."
 	case "copy-original":
 		if d.currentClipboardScopeOnUI(true).path == "" || d.clipboardStageDir == "" || d.clipboardCopyPending {
 			return false, "Select available files to copy."
@@ -372,31 +343,37 @@ func (d *Desktop) paletteFindAsset(id int64) (bool, bool) {
 	return false, false
 }
 
-func (d *Desktop) paletteRelationshipTarget(actionID string, selectedID int64) (int64, string) {
+func (d *Desktop) paletteRelationshipTarget(actionID string) int64 {
 	if d.workspace == nil || d.workspace.Canvas == nil {
-		return 0, "Open Canvas first."
+		return 0
 	}
-	var relationships []int64
-	switch actionID {
-	case "go-to-source":
-		for _, relationship := range d.workspace.relations.sources[selectedID] {
-			relationships = append(relationships, relationship.SourceImageID)
+	scope := d.inspectorScopeOnUI()
+	var edges []int64
+	if d.page == canvasPage && !scope.drawer {
+		edges = d.selectedCanvasEdges
+	}
+	var imageID int64
+	if len(edges) == 0 && len(scope.ids) == 1 {
+		imageID = scope.ids[0]
+	} else if len(edges) == 0 {
+		return 0
+	}
+	for _, edge := range d.workspace.Canvas.Relationships {
+		if len(edges) != 0 {
+			if !slices.Contains(edges, edge.ID) {
+				continue
+			}
+		} else if edge.SourceImageID != imageID && edge.DerivedImageID != imageID {
+			continue
 		}
-	case "go-to-derived":
-		for _, relationship := range d.workspace.relations.derived[selectedID] {
-			relationships = append(relationships, relationship.DerivedImageID)
+		target := edge.DerivedImageID
+		if actionID == "go-to-source" {
+			target = edge.SourceImageID
 		}
+		if _, available := d.paletteFindAsset(target); available {
+			return target
+		}
+		return 0
 	}
-	if len(relationships) == 0 {
-		return 0, fmt.Sprintf("The selected item has no %s asset.", strings.TrimPrefix(actionID, "go-to-"))
-	}
-	if len(relationships) != 1 {
-		return 0, "The selected item has more than one matching relationship."
-	}
-	target := relationships[0]
-	archived, available := d.paletteFindAsset(target)
-	if !available || archived {
-		return 0, "The related asset is archived, trashed, or unavailable."
-	}
-	return target, ""
+	return 0
 }

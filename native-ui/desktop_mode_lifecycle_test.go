@@ -115,7 +115,7 @@ func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *t
 	if card, ok := tester.AccessByRole(ui.RoleButton, "a.png · "+fmt.Sprint(fixture.ids["a.png"])); !ok || !card.Disabled {
 		t.Fatalf("stale canvas card remained interactive: %#v found=%t", card, ok)
 	}
-	if fit, ok := tester.Access("Fit"); !ok || !fit.Disabled {
+	if fit, ok := tester.Access("Fit all"); !ok || !fit.Disabled {
 		t.Fatalf("Fit remained enabled during reconciliation: %#v found=%t", fit, ok)
 	}
 	if value, err := (&service.SettingsService{}).Get(fixture.path, canvasModeSetting); err != nil || value != "edit" {
@@ -227,11 +227,11 @@ func TestNativeModeFitIntentOrderingPreservesLatestRequest(t *testing.T) {
 		started, release := holdNativeModeCommit(t, desktop)
 		modeID := startNativeCanvasMode(t, desktop, tester, "edit")
 		awaitSignal(t, started, "held Edit geometry transaction")
-		fitButton, found := tester.Access("Fit")
+		fitButton, found := tester.Access("Fit all")
 		if !found || fitButton.Disabled {
 			t.Fatalf("Fit was unavailable while Edit was pending: %#v found=%t", fitButton, found)
 		}
-		if err := tester.Click("Fit"); err != nil {
+		if err := tester.Click("Fit all"); err != nil {
 			t.Fatalf("click later Fit: %v", err)
 		}
 		tester.Frame()
@@ -283,7 +283,7 @@ func TestNativeModeFitIntentOrderingPreservesLatestRequest(t *testing.T) {
 			}
 			return realExecute(command)
 		})
-		if err := tester.Click("Fit"); err != nil {
+		if err := tester.Click("Fit all"); err != nil {
 			t.Fatalf("click earlier Fit: %v", err)
 		}
 		tester.Frame()

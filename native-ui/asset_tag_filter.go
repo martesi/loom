@@ -266,6 +266,20 @@ func (catalog assetTagFilterCatalog) labelForKey(key int) string {
 	return catalog.options[key-1].label
 }
 
+func (catalog assetTagFilterCatalog) displayNameForKey(key int) string {
+	switch {
+	case key == savedAssetTagKey && catalog.saved != nil:
+		if catalog.saved.found {
+			return assetTagDisplayName(catalog.saved.name)
+		}
+		return catalog.saved.label
+	case key > 0 && key <= len(catalog.options):
+		return assetTagDisplayName(catalog.options[key-1].name)
+	default:
+		return allAssetTagsLabel
+	}
+}
+
 func (catalog assetTagFilterCatalog) keyForLabel(label string) (int, bool) {
 	key, ok := catalog.keysByLabel[label]
 	return key, ok

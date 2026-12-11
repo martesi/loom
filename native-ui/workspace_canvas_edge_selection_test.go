@@ -106,11 +106,6 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 		if !pixelChanged {
 			t.Fatal("selecting the edge did not change the painted stroke")
 		}
-		for _, text := range []string{"Selected relationship", "Source: a.png", "Derived: b.png"} {
-			if !tester.HasText(text) {
-				t.Fatalf("selection feedback omits %q: %q", text, tester.Texts())
-			}
-		}
 		return point
 	}
 
@@ -131,7 +126,7 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	tester.Press(midpoint.X, midpoint.Y)
 	tester.Move(target.X+target.W/2, target.Y+target.H/2)
 	tester.Frame()
-	if tester.HasText("Selected relationship") {
+	if tester.HasText("1 relationship") {
 		t.Fatal("edge feedback stayed visible during the marquee preview")
 	}
 	tester.Release(target.X+target.W/2, target.Y+target.H/2)
@@ -143,12 +138,17 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	selectEdge()
 	host := committedCanvasBounds(t, tester)
 	tester.ClickAt(host.X+5, host.Y+host.H-10)
-	if len(desktop.selectedCanvasEdges) != 0 || tester.HasText("Selected relationship") {
+	if len(desktop.selectedCanvasEdges) != 0 || tester.HasText("1 relationship") {
 		t.Fatal("blank canvas click did not clear edge selection")
 	}
 
 	selectEdge()
 	host = committedCanvasBounds(t, tester)
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	if !tester.HasText("1 relationship") {
+		t.Fatal("opened Inspector did not show the painted edge selection")
+	}
 	if err := tester.Click("Go to derived"); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,9 @@ func TestCanvasSelectsRenderedRelationshipAfterBatchedWheelBeforeRepaint(t *test
 		t.Fatalf("painted relationship not selected: edges=%v asset=%d", desktop.selectedCanvasEdges, desktop.selectedID)
 	}
 	awaitCurrentCamera(t, desktop, dispatcher, tester, &service.ImageService{}, want)
-	if !tester.HasText("Selected relationship") {
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	if !tester.HasText("1 relationship") {
 		t.Fatal("painted relationship has no selection feedback")
 	}
 }

@@ -41,6 +41,7 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 	desktop, dispatcher, tester := openArchivedAssetBrowser(t, first.path)
 	click := func(label string) {
 		t.Helper()
+		exposeInspectorControl(tester, label)
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
 		}
@@ -49,15 +50,15 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 	openPicker := func(id int64, name string) {
 		t.Helper()
 		click(assetListItemLabel(id, name))
-		click("Edit metadata")
+		openPaletteCommand(t, tester, "save prompt")
 		awaitInspectorReady(t, desktop, dispatcher, tester)
 		click("Reuse prompt")
 		awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
 		if _, found := tester.AccessByRole(ui.RoleDialog, "Prompt library"); !found {
 			t.Fatalf("Inspector did not open the picker: %q", tester.Texts())
 		}
-		if _, found := tester.AccessByRole(ui.RoleDialog, "Inspector"); found {
-			t.Fatal("Inspector covered the attachment picker")
+		if !tester.Focused("Search prompts") {
+			t.Fatal("the attachment picker did not take focus from the drawer")
 		}
 	}
 	assertAttachment := func(fixture nativeArrangeFixture, imageName string, want *service.PromptInfo) {
@@ -69,6 +70,7 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 		}
 	}
 
+	click("Assets")
 	openPicker(first.ids["b.png"], "b.png")
 	writePNG(t, filepath.Join(first.path, "keep-unregistered.png"), color.RGBA{R: 130, A: 255})
 	replacePromptLibrarySearch(t, tester, "AVOID BLUR")
@@ -91,7 +93,7 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("attachment refresh discovered unrelated files: %d rows, %v", len(rows), err)
 	}
-	click("Close Inspector")
+	click("Collapse Inspector shelf")
 	openPromptLibraryFromToolbar(t, tester)
 	awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
 	if !tester.HasText("Shared prompt, 2 uses") || !tester.HasText("Prior Beta prompt, 0 uses") {
@@ -111,9 +113,9 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 	}
 
 	desktop.runOnUI(func() {
-		desktop.selectedID = first.ids["a.png"]
+		desktop.canvasDrawers.assetsSelection = []int64{first.ids["a.png"]}
 		staleUse(replaced.ID)
-		desktop.selectedID = first.ids["b.png"]
+		desktop.canvasDrawers.assetsSelection = []int64{first.ids["b.png"]}
 	})
 	if desktop.inspector.busy {
 		t.Fatal("the old picker admitted an attachment after a selection change")
@@ -125,6 +127,7 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 	desktop.openRepository(second.path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
+	click("Assets")
 	openPicker(second.ids[otherBetaFile], otherBetaFile)
 	click("Destination Beta, 1 uses")
 	desktop.runOnUI(func() { staleUse(otherB.ID) })
@@ -137,7 +140,7 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 	assertAttachment(second, otherBetaFile, otherB)
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	_, inspectorVisible := tester.AccessByRole(ui.RoleDialog, "Inspector")
+	_, inspectorVisible := tester.AccessByRole(ui.RoleRegion, "Inspector drawer")
 	if desktop.promptLibrary.open || !inspectorVisible || desktop.inspector == nil {
 		t.Fatalf("cancel did not return to the active Inspector without writing: %q", tester.Texts())
 	}

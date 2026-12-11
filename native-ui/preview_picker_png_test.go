@@ -2,8 +2,10 @@ package nativeui
 
 import (
 	"bytes"
+	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -43,11 +45,18 @@ func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 	row := rowForName(desktop.workspace.Assets, name)
-	if row.ID == 0 || row.ID != desktop.selectedID || desktop.paletteRescanRequest != 0 {
-		t.Fatalf("Picker Copy did not select the new PNG without Rescan: %+v", row)
+	if row.ID == 0 || desktop.page != canvasPage || desktop.selectedID != 0 ||
+		!slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{row.ID}) || desktop.paletteRescanRequest != 0 {
+		t.Fatalf("Picker Copy did not reveal the new PNG in Assets without changing Canvas selection or Rescan: %+v", row)
 	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	assertColdPNGVisible(t, desktop, tester, row.ID, name, repoPath, report)
+	if !desktop.drawerAssetsVisibleOnUI() {
+		tester.Key(ui.Cmd, ui.KeyB)
+		tester.Frame()
+	}
+	awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 1)
+	assertColdPNGVisible(t, tester, row.ID, name, repoPath, report)
+	openFolderPreviewForID(t, desktop, dispatcher, tester, row.ID)
+	assertWindowPreviewColor(t, desktop, dispatcher, tester, color.RGBA{G: 245, A: 255})
 	published, err := os.ReadFile(filepath.Join(repoPath, name))
 	original, sourceErr := os.ReadFile(source)
 	if err != nil || sourceErr != nil || !bytes.Equal(published, content) || !bytes.Equal(original, content) {

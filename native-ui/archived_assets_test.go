@@ -125,14 +125,16 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	desktop := NewDesktop(nil)
 	desktop.attachDispatcher(newQueuedDispatcher())
 	desktop.workspace = workspace
+	desktop.page = canvasPage
 	desktop.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
 	desktop.assetTagFilterCatalog = desktop.tagFilterCatalog
 	desktop.rebuildAssetOrder()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
+	openCatalogFilters(t, tester)
 	status, found := tester.Access("Asset status")
-	if !found || status.Value != "Active" || !tester.HasText("3 shown of 3 active") {
+	if !found || status.Value != "Active" || !tester.HasText("3 assets") {
 		t.Fatalf("default Asset status control = %#v found=%t texts=%q; want Active mode", status, found, tester.Texts())
 	}
 	assertVisibleAssetNames(t, tester, fixture, "active-missing.png", "active-paired.png", "active-plain.png")
@@ -143,10 +145,10 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	}
 
 	chooseAssetSortWithKeyboard(t, tester, assetsNameAscending)
-	assertAssetNamesInOrder(t, tester, "active-missing.png", "active-paired.png", "active-plain.png")
+	assertCatalogRowsInOrder(t, tester, "active-missing.png", "active-paired.png", "active-plain.png")
 	activeTagKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, "Active only")
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, "Active only")
-	if desktop.tagFilterKey != activeTagKey || !tester.HasText("1 shown of 3 active") {
+	if desktop.tagFilterKey != activeTagKey || !tester.HasText("1 asset") {
 		t.Fatalf("active tag filter key/count = %d/%q, want %d and one row", desktop.tagFilterKey, tester.Texts(), activeTagKey)
 	}
 	activePalette, _ := desktop.activePaletteAssets()
@@ -155,19 +157,17 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	}
 
 	activeRow := rowForName(workspace.Assets, "active-plain.png")
-	clickAssetListItem(t, tester, desktop, activeRow.ID, activeRow.FileName)
-	desktop.ensurePreviewBitmap()
-	desktop.previewPixels.Set(0, 0, color.RGBA{R: 240, A: 255})
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(activeRow.ID, activeRow.FileName))
 	staleStatusAction := desktop.assetStatusAction()
 	staleSelectAction := desktop.selectAssetActionOnUI()
 	chooseAssetStatusWithKeyboard(t, tester, assetStatusArchived)
 	staleStatusAction(assetStatusActive)
 	staleSelectAction(activeRow.ID)
-	if desktop.assetStatus != assetStatusArchived || desktop.selectedID != 0 || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
-		t.Fatalf("mode switch or stale callbacks retained state: status=%v selection=%d pixel=%v", desktop.assetStatus, desktop.selectedID, desktop.previewPixels.RGBAAt(0, 0))
+	if desktop.assetStatus != assetStatusArchived || desktop.selectedID != 0 || len(desktop.canvasDrawers.assetsSelection) != 0 {
+		t.Fatalf("mode switch or stale callbacks retained state: status=%v selection=%d drawer=%v", desktop.assetStatus, desktop.selectedID, desktop.canvasDrawers.assetsSelection)
 	}
 	status, found = tester.Access("Asset status")
-	if !found || status.Value != "Archived" || !tester.HasText("3 shown of 3 archived") {
+	if !found || status.Value != "Archived" || !tester.HasText("3 assets") {
 		t.Fatalf("archived status/count = %#v found=%t texts=%q", status, found, tester.Texts())
 	}
 	assertVisibleAssetNames(t, tester, fixture, "archived-missing.png", "archived-paired.png", "archived-plain.png")
@@ -182,7 +182,7 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	}
 
 	chooseArchivedAssetTagWithKeyboard(t, tester, desktop, "Archived only")
-	if !tester.HasText("1 shown of 3 archived") || !hasVisibleAsset(tester, fixture, "archived-plain.png") {
+	if !tester.HasText("1 asset") || !hasVisibleAsset(tester, fixture, "archived-plain.png") {
 		t.Fatalf("archived tag filter did not use archived rows: %q", tester.Texts())
 	}
 	activePalette, _ = desktop.activePaletteAssets()
@@ -190,31 +190,16 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 		t.Fatalf("archived tag filter changed active-only palette: %#v", activePalette)
 	}
 
-	if err := tester.Click("Clear asset filters"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
+	clickDrawerPaletteControl(t, tester, "Remove tag filter: Archived only")
 	choosePairingFilter(t, tester, pairingPaired)
-	if !tester.HasText("2 shown of 3 archived") || !hasVisibleAsset(tester, fixture, "archived-paired.png") ||
+	if !tester.HasText("2 assets") || !hasVisibleAsset(tester, fixture, "archived-paired.png") ||
 		!hasVisibleAsset(tester, fixture, "archived-plain.png") || hasVisibleAsset(tester, fixture, "archived-missing.png") {
 		t.Fatalf("archived pairing filter mismatch: %q", tester.Texts())
 	}
-	chooseAvailabilityFilter(t, tester, availabilityMissingActive)
-	if !tester.HasText("0 shown of 3 archived") || !tester.HasText("No archived assets match these filters.") {
-		t.Fatalf("archived composed empty state mismatch: %q", tester.Texts())
-	}
 	choosePairingFilter(t, tester, pairingAll)
-	if !tester.HasText("1 shown of 3 archived") || !hasVisibleAsset(tester, fixture, "archived-missing.png") {
-		t.Fatalf("archived Missing filter dropped a missing row: %q", tester.Texts())
-	}
-	if err := tester.Click("Clear asset filters"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	assertAssetNamesInOrder(t, tester, "archived-missing.png", "archived-paired.png", "archived-plain.png")
-
+	assertCatalogRowsInOrder(t, tester, "archived-missing.png", "archived-paired.png", "archived-plain.png")
 	chooseAssetStatusWithKeyboard(t, tester, assetStatusActive)
-	if !tester.HasText("1 shown of 3 active") || !hasVisibleAsset(tester, fixture, "active-plain.png") ||
+	if !tester.HasText("1 asset") || !hasVisibleAsset(tester, fixture, "active-plain.png") ||
 		hasVisibleAsset(tester, fixture, "active-paired.png") {
 		t.Fatalf("switching back to Active did not restore its tag key: %q", tester.Texts())
 	}

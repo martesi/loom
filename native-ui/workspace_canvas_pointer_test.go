@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func canvasPointerCard(t *testing.T, tester *ui.Tester, fixture nativeArrangeFix
 	return card.Bounds
 }
 
-func TestCanvasPointerMarqueeSynchronizesWithAssets(t *testing.T) {
+func TestCanvasPointerMarqueeKeepsAssetsSelectionIndependent(t *testing.T) {
 	desktop, _, tester, fixture := openCanvasPointerFixture(t)
 	first := canvasPointerCard(t, tester, fixture, "a.png", false)
 	second := canvasPointerCard(t, tester, fixture, "b.png", false)
@@ -67,35 +68,38 @@ func TestCanvasPointerMarqueeSynchronizesWithAssets(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
 
-	if err := tester.Click("Assets"); err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range []struct {
-		name    string
-		checked bool
-	}{{"a.png", true}, {"b.png", true}, {"c.png", false}} {
-		row, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids[item.name], item.name))
-		if !ok || row.Checked != item.checked {
-			t.Fatalf("Assets selection for %s: %+v, found=%v, want selected=%v", item.name, row, ok, item.checked)
+	clickDrawerPaletteControl(t, tester, "Assets")
+	for _, name := range []string{"a.png", "b.png", "c.png"} {
+		row, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids[name], name))
+		if !ok || row.Checked {
+			t.Fatalf("Canvas marquee leaked into Assets row %s: %+v", name, row)
 		}
 	}
-	clickAssetListItem(t, tester, desktop, fixture.ids["c.png"], "c.png")
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["c.png"], "c.png"))
+	if !desktop.drawerOwnsAssetSelectionOnUI() || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{fixture.ids["c.png"]}) {
+		t.Fatalf("Assets row did not acquire its own selection: %v", desktop.canvasDrawers.assetsSelection)
 	}
-	canvasPointerCard(t, tester, fixture, "a.png", false)
-	canvasPointerCard(t, tester, fixture, "b.png", false)
-	canvasPointerCard(t, tester, fixture, "c.png", true)
+	canvasPointerCard(t, tester, fixture, "a.png", true)
+	canvasPointerCard(t, tester, fixture, "b.png", true)
+	canvasPointerCard(t, tester, fixture, "c.png", false)
+	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
 
 	tester.Press(x0, y0)
 	tester.Move(x1, y1)
 	tester.CancelPress()
-	canvasPointerCard(t, tester, fixture, "c.png", true)
-	canvasPointerCard(t, tester, fixture, "b.png", false)
+	canvasPointerCard(t, tester, fixture, "a.png", true)
+	canvasPointerCard(t, tester, fixture, "b.png", true)
 	tester.ClickAt(x0, y0)
-	canvasPointerCard(t, tester, fixture, "c.png", false)
+	tester.Frame()
+	canvasPointerCard(t, tester, fixture, "a.png", false)
+	canvasPointerCard(t, tester, fixture, "b.png", false)
 	if desktop.selectedID != 0 || len(desktop.selectedCanvasIDs) != 0 {
-		t.Fatalf("blank click did not clear shared selection: %d + %v", desktop.selectedID, desktop.selectedCanvasIDs)
+		t.Fatalf("blank click did not clear the Canvas selection: %d + %v", desktop.selectedID, desktop.selectedCanvasIDs)
+	}
+	clickDrawerPaletteControl(t, tester, "Assets")
+	row, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids["c.png"], "c.png"))
+	if !ok || !row.Checked {
+		t.Fatal("blank Canvas click cleared unrelated Assets selection")
 	}
 }
 
@@ -344,7 +348,7 @@ func TestCanvasPointerModifiedMarqueeAndStaleScope(t *testing.T) {
 	}
 }
 
-func TestCanvasPointerSecondPressOutsideViewportCancelsPan(t *testing.T) {
+func TestCanvasPointerSecondPressOverFloatingToolbarCancelsPan(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	tester.SetScale(1.5)
 	host := committedCanvasBounds(t, tester)
@@ -359,14 +363,14 @@ func TestCanvasPointerSecondPressOutsideViewportCancelsPan(t *testing.T) {
 
 	// A second physical button press on a sibling takes MyGo's retained
 	// pointer target without sending the Canvas a release.
-	toolbar, ok := tester.AccessByRole(ui.RoleButton, "Assets")
+	toolbar, ok := tester.AccessByRole(ui.RoleToggleButton, "Assets")
 	tx, ty := toolbar.Bounds.X+toolbar.Bounds.W/2, toolbar.Bounds.Y+toolbar.Bounds.H/2
-	if !ok || pointInsideCanvasRect(host, ui.Point{X: tx, Y: ty}) {
-		t.Fatalf("missing Assets button outside the Canvas: %+v", toolbar)
+	if !ok || !pointInsideCanvasRect(host, ui.Point{X: tx, Y: ty}) {
+		t.Fatalf("missing floating Assets button over Canvas: %+v", toolbar)
 	}
 	tester.Press(tx, ty)
 	if d.canvasPointer.scope.workspace != nil {
-		t.Fatal("second press outside the viewport left a stale Canvas gesture")
+		t.Fatal("second press over the floating toolbar left a stale Canvas gesture")
 	}
 	tester.CancelPress()
 	tester.ReleaseButton(2, tx, ty)

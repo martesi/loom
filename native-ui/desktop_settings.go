@@ -93,6 +93,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	}
 	d.paletteDismissedFromHeader = false
 	d.settingsState.ActiveTab = max(settingsTabAppearance, min(tab, settingsTabRepository))
+	d.settingsState.jumpToSection = true
 	d.settingsState.cancelShortcutRecording()
 	d.settingsPaletteRecentID = recentID
 	if d.settingsOpen {
@@ -429,12 +430,15 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 	}
 }
 
+// The Wails Settings header uses Lucide's X icon.
+var settingsCloseIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
+
 func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	open := d.settingsOpen
 	if open {
 		d.syncAppearanceSettingsOnUI()
 	}
-	if open && d.settingsState.ActiveTab == settingsTabKeyboard {
+	if open {
 		state := d.shortcutState()
 		if d.settingsShortcutRevision != state.revision {
 			d.settingsShortcutRevision = state.revision
@@ -453,23 +457,31 @@ func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	if d.paletteRescanError != "" {
 		d.settingsSnapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
 	}
-	modal := ui.Modal(c, &open, func() {
+	modal := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		width, height := c.Size()
-		contentWidth := min(float32(720), max(float32(0), width-32))
-		contentHeight := min(float32(680), max(float32(0), height-32))
-		ui.Column(c).Width(contentWidth).MaxWidth(contentWidth).MaxHeight(contentHeight).
-			Background(c.Theme().Surface).Children(func() {
-			ui.Row(c).FillWidth().Padding(8, 12).AlignItems(ui.Center).Children(func() {
-				ui.Spacer(c).Grow(1)
-				close := ui.Button(c, "Close settings")
-				if close.Clicked() {
-					open = false
-				}
+		contentWidth := min(float32(704), max(float32(0), width-32))
+		contentHeight := max(float32(0), height-32)
+		theme := c.Theme()
+		backdrop.Background(ui.RGBA(0, 0, 0, .30))
+		panel.Label("Settings").Width(contentWidth).Height(contentHeight).
+			Radius(8).Background(theme.Surface).Border(1, theme.Border).Shadow(0, 10, 24, 0, ui.RGBA(0, 0, 0, .25)).
+			Children(func() {
+				ui.Row(c).FillWidth().Shrink(0).Padding(12, 16).AlignItems(ui.Center).
+					BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+					ui.Text(c, "Settings").FontSize(16).FontWeight(600).Role(ui.RoleHeading).Level(2)
+					ui.Spacer(c).Grow(1)
+					close := ui.ButtonBase(c).Label("Close settings").Tooltip("Close").Size(32, 32).Center().Radius(4)
+					if close.Hovered() {
+						close.Background(theme.SurfaceHover)
+					}
+					close.Children(func() { ui.Icon(c, settingsCloseIcon).Size(16, 16).AccessHidden(true) })
+					if close.Clicked() {
+						open = false
+					}
+				})
+				settingsViewWithState(&d.settingsSnapshot, d.settingsActionsOnUI(), &d.settingsState, false)(c)
 			})
-			SettingsViewWithState(&d.settingsSnapshot, d.settingsActionsOnUI(), &d.settingsState)(c)
-		})
 	})
-	modal.Label("Settings")
 	if modal.Dismissed() || d.settingsOpen && !open {
 		d.closeSettingsOnUI(c)
 	}

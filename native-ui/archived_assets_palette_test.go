@@ -2,13 +2,12 @@ package nativeui
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func TestNativeArchivedModeCommandPaletteSearchesAllNonTrashedAssets(t *testing.T) {
 	fixture := seedArchivedAssetsFixture(t, "archived palette UI")
 	desktop, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	openCatalogFilters(t, tester)
 	chooseAssetStatusWithKeyboard(t, tester, assetStatusArchived)
 	if desktop.assetStatus != assetStatusArchived {
 		t.Fatal("fixture did not enter Archived mode")
@@ -40,22 +39,15 @@ func TestNativeArchivedModeCommandPaletteSearchesAllNonTrashedAssets(t *testing.
 	trashed := fixture.images["archived-trashed.png"]
 	assertPaletteAssetListItem(t, tester, PaletteAsset{FileName: "archived-trashed.png", FilePath: trashed.FilePath}, false)
 
-	chosen := rowForName(desktop.workspace.ArchivedAssets, "archived-plain.png")
-	desktop.palette.Query = "@archived-plain.png"
+	chosen := rowForName(desktop.workspace.ArchivedAssets, "archived-missing.png")
+	desktop.palette.Query = "@archived-missing.png"
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	clickPaletteAsset(t, tester, PaletteAsset{FileName: chosen.FileName, FilePath: chosen.FilePath})
 	tester.Frame()
 	row := rowForName(desktop.workspace.ArchivedAssets, chosen.FileName)
-	if desktop.palette.Open || desktop.assetStatus != assetStatusArchived || desktop.page != assetsPage || desktop.selectedID != row.ID {
-		t.Fatalf("archived palette activation left palette=%t status=%v page=%v selected=%d; want archived Assets row %q (%d)",
-			desktop.palette.Open, desktop.assetStatus, desktop.page, desktop.selectedID, chosen.FileName, row.ID)
+	if desktop.assetStatus != assetStatusArchived {
+		t.Fatal("archived palette activation left the Archived shelf")
 	}
-	if _, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(row.ID, row.FileName)); !found {
-		t.Fatalf("chosen archived asset is not visible after palette activation: %q", tester.Texts())
-	}
-	identity, _, _, _ := desktop.preview.current()
-	if identity.imageID != row.ID {
-		t.Fatalf("palette activation preview identity = %d, want active asset %d", identity.imageID, row.ID)
-	}
+	assertPaletteRevealedDrawerAsset(t, desktop, tester, row.ID, row.FileName)
 }

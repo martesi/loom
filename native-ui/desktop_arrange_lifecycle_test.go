@@ -53,6 +53,20 @@ func TestNativeArrangeRejectsStaleRevisionReloadsAndAllowsRetry(t *testing.T) {
 	if countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatal("stale Arrange committed a geometry history entry in addition to the injected write")
 	}
+	tester.Key(ui.Cmd, ui.KeyBackslash)
+	tester.Frame()
+	if !tester.HasText(desktop.arrangeStatus) {
+		t.Fatal("Focus Canvas hid the failure alert")
+	}
+	if err := tester.Click("Dismiss"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if tester.HasText(desktop.arrangeStatus) || !strings.HasPrefix(desktop.arrangeStatus, "Arrange failed:") {
+		t.Fatal("dismissal did not hide only the alert while preserving the operation result")
+	}
+	tester.Key(ui.Cmd, ui.KeyBackslash)
+	tester.Frame()
 	desktop.arrangeCommit = nil
 	retry := clickNativeArrange(t, desktop, dispatcher, tester)
 	retryOutcome, ok := desktop.owner.Outcome(retry)
@@ -79,10 +93,10 @@ func TestNativeArrangeReloadFailureFencesCanvasAndRecovers(t *testing.T) {
 		t.Fatalf("committed Arrange left a stale interactive canvas: gate=%t status=%q history=%d",
 			desktop.modeReconciliationRequired, desktop.modeStatus, countNativeArrangeHistory(t, fixture.path))
 	}
-	if fit, ok := tester.Access("Fit"); !ok || !fit.Disabled {
+	if fit, ok := tester.Access("Fit all"); !ok || !fit.Disabled {
 		t.Fatalf("Fit remained enabled while canvas reload was required: %#v found=%t", fit, ok)
 	}
-	if arrange, ok := tester.Access("Arrange"); !ok || !arrange.Disabled {
+	if arrange, ok := tester.Access("Auto-arrange"); !ok || !arrange.Disabled {
 		t.Fatalf("Arrange remained enabled while canvas reload was required: %#v found=%t", arrange, ok)
 	}
 	if reload, ok := tester.Access("Reload canvas"); !ok || reload.Disabled {
@@ -159,7 +173,7 @@ func TestNativeArrangeCommitSurvivesFailedNavigation(t *testing.T) {
 		t.Fatalf("failed navigation did not restore the retained workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
 	if !strings.Contains(desktop.errorText, "Repository switch failed") || desktop.arrangeStatus != "Arrange complete." ||
-		!tester.HasText("Arrange complete.") {
+		!tester.HasText("Repository switch failed") || tester.HasText("Arrange complete.") {
 		t.Fatalf("navigation failure or committed Arrange status was lost: error=%q arrange=%q texts=%q",
 			desktop.errorText, desktop.arrangeStatus, tester.Texts())
 	}
@@ -248,13 +262,7 @@ func holdNativeArrangeCommit(t *testing.T, desktop *Desktop) (<-chan struct{}, f
 
 func clickNativeArrangeUntilRunning(t *testing.T, desktop *Desktop, tester *ui.Tester) uint64 {
 	t.Helper()
-	button, found := tester.AccessByRole(ui.RoleButton, "Arrange")
-	if !found || button.Disabled {
-		t.Fatalf("Arrange control unavailable before held command: %#v found=%v", button, found)
-	}
-	if err := tester.Click("Arrange"); err != nil {
-		t.Fatalf("start held Arrange command: %v", err)
-	}
+	startNativeAutoArrange(t, desktop, tester)
 	tester.Frame()
 	id := desktop.arrangeCommandID
 	if id == 0 {

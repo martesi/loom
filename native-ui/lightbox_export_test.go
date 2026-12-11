@@ -38,15 +38,14 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	clickAssetListItem(t, tester, d, fixture.ids["a.png"], "a.png")
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatch, tester, fixture.ids["a.png"])
 	state := d.lightbox
 	if state == nil || state.bitmap != nil {
 		t.Fatal("fixture must begin with a real, uncached Lightbox slide")
 	}
 	before := countNativeArrangeHistory(t, fixture.path)
 	next = func() string { return dest }
-	click("Save original")
+	click("Download")
 	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "Lightbox export")
 	if !tester.HasText("Original saved.") || call != 1 {
 		t.Fatalf("Save did not finish: picker=%d, texts=%q", call, tester.Texts())
@@ -63,14 +62,14 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		t.Fatalf("saved file has the wrong format: %v", err)
 	}
 	// Give the save dialog an existing filename. Existing bytes must survive.
-	click("Save original")
+	click("Download")
 	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "existing output refusal")
 	if current, err := os.ReadFile(dest); err != nil || !bytes.Equal(current, want) ||
 		!tester.HasText("A file with that name already exists. Choose another name.") {
 		t.Fatalf("Save clobbered existing output or omitted collision feedback: %v, texts=%q", err, tester.Texts())
 	}
 	next = func() string { return "" }
-	click("Save original")
+	click("Download")
 	if state.export != nil || d.lightboxSavePending || call != 3 {
 		t.Fatal("cancel kept an export active")
 	}
@@ -96,7 +95,7 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		}
 		return filepath.Join(chosenDir, "changed-original.png")
 	}
-	click("Save original")
+	click("Download")
 	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "same-path revision refusal")
 	if call != 4 || d.lightbox != state || state.position.id != visible.ID ||
 		!tester.HasText("The original changed or is unavailable.") {
@@ -107,7 +106,7 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		d.runOnUI(func() { d.stepLightboxOnUI(1) })
 		return filepath.Join(chosenDir, "stale.png")
 	}
-	click("Save original")
+	click("Download")
 	if state.position.id != fixture.ids["b.png"] || state.export != nil || d.lightboxSavePending || call != 5 {
 		t.Fatal("the stale save did not yield to the new slide")
 	}
@@ -125,7 +124,7 @@ func TestNativeLightboxSaveUnavailableOnUnsupportedHost(t *testing.T) {
 		t.Skip("requires a host without held-file publication")
 	}
 	fixture := seedNativeArchiveFixture(t)
-	d, _, tester := openArchivedAssetBrowser(t, fixture.path)
+	d, dispatch, tester := openArchivedAssetBrowser(t, fixture.path)
 	if windowLightboxSavePicker(nil) != nil {
 		t.Fatal("the unsupported window adapter exposed a native save dialog")
 	}
@@ -133,12 +132,9 @@ func TestNativeLightboxSaveUnavailableOnUnsupportedHost(t *testing.T) {
 		t.Fatal("unsupported Save reached a dialog")
 		return "", nil
 	}
-	clickAssetListItem(t, tester, d, fixture.ids["a.png"], "a.png")
-	if err := tester.Click("Open image preview"); err != nil {
-		t.Fatal(err)
-	}
+	openFolderPreviewForID(t, d, dispatch, tester, fixture.ids["a.png"])
 	tester.Frame()
-	button, found := tester.AccessByRole(ui.RoleButton, "Save original")
+	button, found := tester.AccessByRole(ui.RoleButton, "Download")
 	if !found || !button.Disabled || !tester.HasText("Saving originals is unavailable on this platform.") {
 		t.Fatalf("unsupported Lightbox did not explain the disabled action: %q", tester.Texts())
 	}

@@ -36,8 +36,12 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 	if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
-	drawer := d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
-	if !drawer {
+	drawer := d.canvasDrawersAvailableOnUI()
+	if drawer {
+		if !d.setCanvasDrawerOpenOnUI(c, false, true) {
+			return
+		}
+	} else {
 		d.changePageOnUI(assetsPage)
 	}
 	switch id {
@@ -52,7 +56,6 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 		d.setAssetGalleryOnUI(id == "assets-gallery-view")
 	case "assets-gallery-smaller", "assets-gallery-larger":
 		d.showAllAssetsOnUI()
-		d.setAssetGalleryOnUI(true)
 		delta := 1
 		if id == "assets-gallery-smaller" {
 			delta = -1
@@ -81,6 +84,9 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 		return
 	}
 	d.assetSearch = query
+	if d.drawerAssetsVisibleOnUI() {
+		d.canvasDrawers.assetsActive = true
+	}
 	d.bumpPaletteContextOnUI()
 	d.pruneAssetListSelectionOnUI()
 	if d.page == canvasPage {

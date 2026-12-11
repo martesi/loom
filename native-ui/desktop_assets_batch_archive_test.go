@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,24 +20,25 @@ func TestNativeAssetsBatchArchiveAndUnarchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	camera := d.workspace.Viewport
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	queueArchivePaletteAction(t, tester, "Archive")
 	// The queued command keeps both selected IDs even if selection changes
 	// before the command's outcome reaches the mounted Assets list.
-	clickAssetListItem(t, tester, d, fixture.ids["c.png"], "c.png")
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["c.png"], "c.png"))
 	awaitTrashLifecycle(t, d, dispatch, tester, "archive-selection")
-	if d.selectedID != fixture.ids["c.png"] || len(d.selectedAssetIDs) != 0 {
+	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["c.png"]}) {
 		t.Fatal("Archive did not preserve the new visible selection")
 	}
 	assertNativeBatchArchiveState(t, api, fixture, "a.png", true)
 	assertNativeBatchArchiveState(t, api, fixture, "b.png", true)
 	assertNativeBatchArchiveState(t, api, fixture, "c.png", false)
 
+	openCatalogFilters(t, tester)
 	chooseAssetStatusWithKeyboard(t, tester, assetStatusArchived)
-	selectNativeAssetsBatch(t, d, tester, fixture, ui.Shift, "a.png", "b.png")
+	selectNativeAssetsBatch(t, d, tester, fixture, ui.Cmd, "a.png", "b.png")
 	launchArchivePaletteAction(t, d, dispatch, tester, "unarchive-selection", "Unarchive")
-	if d.selectedID != 0 || len(d.selectedAssetIDs) != 0 || len(d.workspace.ArchivedAssets) != 0 {
+	if len(d.canvasDrawers.assetsSelection) != 0 || len(d.workspace.ArchivedAssets) != 0 {
 		t.Fatal("Unarchive left hidden rows selected or visible")
 	}
 	for _, name := range []string{"a.png", "b.png", "c.png"} {
@@ -58,7 +60,7 @@ func TestNativeAssetsBatchArchiveReconcilesPartialSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	queueArchivePaletteAction(t, tester, "Archive")
 	err := awaitNativeAssetsBatchFailure(t, d, dispatch, tester)
@@ -70,7 +72,7 @@ func TestNativeAssetsBatchArchiveReconcilesPartialSuccess(t *testing.T) {
 	assertNativeBatchArchiveState(t, api, fixture, "a.png", false)
 	assertNativeBatchArchiveState(t, api, fixture, "b.png", true)
 	assertNativeBatchArchiveState(t, api, fixture, "c.png", false)
-	if d.selectedID != first || len(d.selectedAssetIDs) != 0 ||
+	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{first}) ||
 		rowForName(d.workspace.ArchivedAssets, "b.png").ID != fixture.ids["b.png"] {
 		t.Fatal("Archive did not reconcile the successful row and keep the failed row selected")
 	}
@@ -80,27 +82,27 @@ func TestNativeAssetsBatchArchiveReconcilesPartialSuccess(t *testing.T) {
 	}
 }
 
-func TestNativeAssetsBatchArchiveLeavesFoldersUnchanged(t *testing.T) {
+func TestNativeFolderDrawerArchivesExactSelectedRows(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
-	clickCreateFolderFixture(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	clickCreateFolderFixture(t, tester, "Folders")
 	awaitCreateFolderParent(t, d, dispatch, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
+	folder := d.assetFolder
 
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("hide assets")
-	option, found := tester.AccessByRole(ui.RoleListItem, "Archive")
-	if !found || !option.Disabled {
-		t.Fatalf("Archive should stay disabled for multiple Folders rows: %+v found=%t", option, found)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if d.assetLifecycleCommandID != 0 {
-		t.Fatal("disabled Folders Archive queued a partial mutation")
-	}
+	// Wails admits Archive for the active Assets selection regardless of browsing mode.
+	launchArchivePaletteAction(t, d, dispatch, tester, "archive-selection", "Archive")
 	api := &service.ImageService{}
-	assertNativeBatchArchiveState(t, api, fixture, "a.png", false)
-	assertNativeBatchArchiveState(t, api, fixture, "b.png", false)
+	assertNativeBatchArchiveState(t, api, fixture, "a.png", true)
+	assertNativeBatchArchiveState(t, api, fixture, "b.png", true)
+	assertNativeBatchArchiveState(t, api, fixture, "c.png", false)
+	if d.assetFolder != folder || len(d.assetFolder.rows) != 3 || len(d.canvasDrawers.assetsSelection) != 2 {
+		t.Fatalf("Archive disturbed the physical folder or unrelated rows: %q", tester.Texts())
+	}
+	launchArchivePaletteAction(t, d, dispatch, tester, "unarchive-selection", "Unarchive")
+	for _, name := range []string{"a.png", "b.png", "c.png"} {
+		assertNativeBatchArchiveState(t, api, fixture, name, false)
+	}
 }
 
 func assertNativeBatchArchiveState(t *testing.T, api *service.ImageService, fixture nativeArrangeFixture, name string, archived bool) {

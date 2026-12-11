@@ -18,10 +18,10 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 		"fit-all", "fit-selection", "reset-zoom", "zoom-in", "zoom-out", "auto-arrange-active",
 		"auto-arrange-selection", "select-all", "select-all-canvas", "clear-selection", "preview-selection",
 		"locate-selection", "align-horizontal", "align-vertical", "trash-selection", "archive-selection",
-		"unarchive-selection", "find-in-assets", "show-in-folders", "show-in-file-manager", "move-rename-file", "move-file", "add-tag",
+		"unarchive-selection", "find-in-assets", "show-in-folders", "move-rename-file", "add-tag",
 		"save-prompt", "restore-from-trash", "compress-selection", "go-to-source", "go-to-derived",
 		"remove-selected-relationships", "reverse-relationship", "remove-relationship", "purge-selection",
-		"copy-original", "copy-converted", "paste-media", "undo", "redo", "open-canvas", "recent-repositories",
+		"copy-original", "copy-converted", "paste-media", "undo", "redo",
 	}
 	want := make(map[string]struct{}, len(expected))
 	for _, id := range expected {
@@ -116,11 +116,11 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 	desktop.palette = CommandPaletteState{Open: true}
 	tester.Frame()
 	tester.Type("import media")
-	if option, ok := tester.AccessByRole(ui.RoleListItem, "Import media"); !ok || !option.Disabled {
-		t.Fatalf("import without a native picker was not visible and disabled: %#v found=%t", option, ok)
+	if option, ok := tester.AccessByRole(ui.RoleListItem, "Import media"); ok {
+		t.Fatalf("import without a native picker must be absent: %#v", option)
 	}
-	if !tester.HasText("The native file picker is not ready.") {
-		t.Fatalf("missing picker reason is not visible: %q", tester.Texts())
+	if !tester.HasText("No matching commands") {
+		t.Fatalf("missing picker did not produce the empty search state: %q", tester.Texts())
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
@@ -131,13 +131,13 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 
 func TestNativePaletteRecentsStaySessionLocalAndBounded(t *testing.T) {
 	desktop := &Desktop{}
-	for _, id := range []string{"open-assets", "open-canvas", "clear-selection", "fit-all", "go-to-source", "open-settings", "rescan-repository", "show-shortcuts", "show-commands", "search-assets"} {
+	for _, id := range []string{"open-assets", "toggle-assets", "clear-selection", "fit-all", "go-to-source", "open-settings", "rescan-repository", "show-shortcuts", "show-commands", "search-assets"} {
 		desktop.recordPaletteRecentOnUI(id)
 	}
 	if len(desktop.paletteRecentIDs) != 6 {
 		t.Fatalf("session recent count = %d; want six", len(desktop.paletteRecentIDs))
 	}
-	want := []string{"rescan-repository", "open-settings", "go-to-source", "fit-all", "clear-selection", "open-canvas"}
+	want := []string{"rescan-repository", "open-settings", "go-to-source", "fit-all", "clear-selection", "toggle-assets"}
 	for index, id := range want {
 		if desktop.paletteRecentIDs[index] != id {
 			t.Fatalf("recent IDs = %v; want %v", desktop.paletteRecentIDs, want)

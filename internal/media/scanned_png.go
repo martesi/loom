@@ -13,7 +13,7 @@ import (
 // PreviewPNG uses the Wails/libwebp still-image rendition settings but receives
 // only already validated bytes. Neither the source nor destination is a path.
 func (FFmpegProcessor) PreviewPNG(ctx context.Context, png []byte, width, outputLimit int) ([]byte, error) {
-	if width != 640 || outputLimit <= 0 {
+	if (width != 320 && width != 640) || outputLimit <= 0 {
 		return nil, errors.New("invalid scanned PNG rendition bounds")
 	}
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-loglevel", "error",

@@ -3,11 +3,12 @@ package nativeui
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"image"
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
@@ -29,27 +30,25 @@ func TestSuccessfulBackCommitRejectsQueuedPreviewCallback(t *testing.T) {
 		}
 		return result, err
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	awaitReadyPreviewResult(t, lookupReady)
 	firstCallback := awaitQueuedCallback(t, dispatcher, "first preview result")
 	firstCallback()
 	if desktop.previewStatus.Kind != previewViewReady {
 		t.Fatalf("preview callback before Back did not commit: %#v", desktop.previewStatus)
 	}
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
 	clickCanvasAsset(t, tester, desktop, sourceID, "source.png")
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	awaitReadyPreviewResult(t, lookupReady)
 	latePreviewCallback := awaitQueuedCallback(t, dispatcher, "second preview result")
 	if derivedLookups != 2 {
 		t.Fatalf("derived preview requests = %d, want two independently published requests", derivedLookups)
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("start Back with preview callback queued: %v", err)
-	}
+	desktop.backToRecent()
 	navigationID := desktop.activeID
 	awaitCommand(t, desktop.owner, navigationID)
 	navigationCallback := awaitQueuedCallback(t, dispatcher, "successful Back result")
@@ -80,7 +79,7 @@ func TestCloseFencesQueuedPreviewCallbackBeforeCommit(t *testing.T) {
 		}
 		return result, err
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	awaitReadyPreviewResult(t, lookupReady)
 	callback := awaitQueuedCallback(t, dispatcher, "preview result before Close")
 	if desktop.previewStatus.Kind == previewViewReady {
@@ -120,7 +119,7 @@ func TestCloseAfterPreviewCallbackCommitPreservesCommittedState(t *testing.T) {
 		}
 		return result, err
 	}
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	enterRelationshipPreviewLifecycle(t, tester, desktop, derivedID)
 	awaitReadyPreviewResult(t, lookupReady)
 	callback := awaitQueuedCallback(t, dispatcher, "preview result before Close")
 	callback()
@@ -164,5 +163,23 @@ func drainQueuedUpdates(dispatcher *queuedDispatcher) {
 		default:
 			return
 		}
+	}
+}
+
+// The Wails Canvas has no legacy standalone preview or Recent control. This
+// harness enters the retained reducer to test owner/worker publication order;
+// mounted relationship, preview and hosted window routes are covered separately.
+func enterRelationshipPreviewLifecycle(t *testing.T, tester *ui.Tester, desktop *Desktop, id int64) {
+	t.Helper()
+	desktop.runOnUI(func() {
+		action := desktop.relationshipNavigationActionOnUI()
+		if action == nil {
+			t.Fatal("relationship preview reducer unavailable")
+		}
+		action(id)
+	})
+	tester.Frame()
+	if desktop.page != assetsPage || desktop.selectedID != id {
+		t.Fatalf("retained preview reducer did not select %d: page=%v selected=%d", id, desktop.page, desktop.selectedID)
 	}
 }

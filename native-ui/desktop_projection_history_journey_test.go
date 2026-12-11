@@ -3,6 +3,8 @@ package nativeui
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"loom/internal/service"
 )
 
@@ -39,9 +41,7 @@ func TestNativeModeProjectionUndoRedoRestoresLegacyBaselines(t *testing.T) {
 		t.Fatalf("projection transition history = %d; want %d", got, initialHistory+1)
 	}
 
-	if err := tester.Click("Undo"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(ui.Cmd, ui.KeyZ)
 	awaitCanvasEdit(t, desktop, dispatcher, tester, "Undo complete.")
 	loaded := desktop.workspace
 	if loaded.Mode != string(workspaceToolbarView) || loaded.CanvasLayoutWidth != 1800 || loaded.GroupSpacing != 120 {
@@ -56,9 +56,7 @@ func TestNativeModeProjectionUndoRedoRestoresLegacyBaselines(t *testing.T) {
 		canvasLegacyGroupSpacingSetting:     "120",
 	})
 
-	if err := tester.Click("Redo"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	awaitCanvasEdit(t, desktop, dispatcher, tester, "Redo complete.")
 	loaded = desktop.workspace
 	if loaded.Mode != string(workspaceToolbarView) || loaded.CanvasLayoutWidth != 2400 || loaded.GroupSpacing != 240 {

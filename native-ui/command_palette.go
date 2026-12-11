@@ -17,6 +17,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		state.inputFocused = false
 		state.emission = paletteEmission{}
 		state.assetNavigation = paletteAssetNavigation{}
+		state.commandNavigation = paletteCommandNavigation{}
 		state.resultViewport.reset()
 		state.rejectedChoiceID = ""
 		state.rejectedChoiceContext = paletteEmissionContext{}
@@ -32,6 +33,11 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	ownerCurrentAtRender := paletteOwnerCurrent(data, actions)
 	queryAtRenderBounded, queryTooLongAtRender := boundedPaletteInput(queryAtRender)
 	contextAtRender := paletteActivationContext(state, data, queryAtRenderBounded, queryTooLongAtRender, snapshot)
+	commandNav := &state.commandNavigation
+	if state.emission.Context != contextAtRender || snapshot.assetMode || !contextAtRender.Ready {
+		*commandNav = paletteCommandNavigation{}
+	}
+	commandNav.index = min(commandNav.index, max(0, snapshot.resultCount-1))
 	resultCountLabel := paletteResultCount(snapshot.resultCount)
 	if snapshot.report.CoverageIncomplete || snapshot.report.InvalidIdentity {
 		resultCountLabel = strings.TrimSuffix(resultCountLabel, " result")
@@ -47,12 +53,18 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	var currentOptions []paletteEmittedOption
 	var popupEmitted bool
 	var liveContext paletteEmissionContext
-	modal := ui.Modal(c, &state.Open, func() {
+	modal := ui.DialogBase(c, &state.Open, func(backdrop, dialog ui.Element) {
 		theme := c.Theme()
+		background := paletteCardBackground(theme)
 		windowWidth, windowHeight := c.Size()
-		panelWidth := min(float32(640), max(float32(0), windowWidth-80))
-		panelHeight = min(panelHeight, max(float32(0), windowHeight-80))
-		listHeight = min(listHeight, max(float32(0), panelHeight-160-float32(statusRows)*24))
+		panelWidth := min(float32(640), max(float32(0), windowWidth-24))
+		panelTop := min(float32(140), windowHeight*.18)
+		panelHeight = min(panelHeight, min(float32(620), windowHeight*.75))
+		backdrop.Background(ui.RGBA(0, 0, 0, .25))
+		dialog.Absolute().Left((windowWidth-panelWidth)/2).Top(panelTop).Width(panelWidth).
+			MaxHeight(panelHeight).Radius(12).Background(background).Border(1, theme.Border).
+			Shadow(0, 15, 30, 0, ui.RGBA(0, 0, 0, .25))
+		listHeight = min(listHeight, max(float32(0), panelHeight-paletteChromeHeight-float32(statusRows)*24))
 		title := titleForPalette(snapshot.assetMode, data.ShortcutsOnly)
 		description := "Search commands by name, description, category, or shortcut; type @ to check asset-search availability."
 		if !data.AssetSearchUnavailable {
@@ -69,13 +81,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		} else if data.ShortcutsOnly {
 			description = "Search available keyboard shortcuts."
 		}
-		panel := ui.Column(c).Width(panelWidth).MaxWidth(panelWidth).MinHeight(panelHeight).Gap(10).Padding(16).
-			Background(theme.Surface).Border(1, theme.Border).Label(title)
+		dialog.Label(title).Description(description)
+		panel := ui.Column(c).Width(panelWidth).MaxWidth(panelWidth).MinHeight(panelHeight).Gap(4)
 		panel.Children(func() {
-			ui.Text(c, title).Role(ui.RoleHeading).Level(2).FontSize(17).FontWeight(650).TextColor(theme.Text)
-			ui.Text(c, description).FontSize(12).TextColor(theme.TextMuted)
-
-			combobox := ui.ComboboxBase(c, &state.Query)
 			label, placeholder := "Search commands", "Commands · > commands · @ availability"
 			if !data.AssetSearchUnavailable {
 				placeholder = "Commands · > commands · @ assets"
@@ -93,41 +101,62 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			} else if data.ShortcutsOnly {
 				label, placeholder = "Search keyboard shortcuts", "Search shortcuts"
 			}
-			combobox.Input.FillWidth().Label(label).Placeholder(placeholder).AutoComplete(ui.AutoCompleteList).
-				AutoFocus().Padding(10, 12).Background(theme.Background).Border(1, theme.Border)
-			combobox.Input.ObserveInput(func(event ui.InputEvent) {
-				if event.Kind == ui.InputKeyDown || event.Kind == ui.InputPointerDown {
-					state.rejectedChoiceID = ""
-					state.rejectedChoiceContext = paletteEmissionContext{}
+			var combobox ui.ComboboxParts
+			ui.Row(c).FillWidth().Height(44).Shrink(0).Gap(8).AlignItems(ui.Center).Padding(0, 14).
+				BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
+				switch {
+				case snapshot.assetMode:
+					ui.Text(c, "@").FontSize(14).FontWeight(650).TextColor(theme.TextMuted).AccessHidden(true)
+				case strings.HasPrefix(strings.TrimSpace(queryAtRender), ">"):
+					ui.Icon(c, paletteCommandIcon).Size(16, 16).TextColor(theme.TextMuted).AccessHidden(true)
+				default:
+					ui.Icon(c, paletteSearchIcon).Size(16, 16).TextColor(theme.TextMuted).AccessHidden(true)
 				}
+				combobox = ui.ComboboxBase(c, &state.Query)
+				combobox.Input.Grow(1).MinWidth(0).Label(label).Placeholder(placeholder).
+					AutoComplete(ui.AutoCompleteList).AutoFocus().Padding(0, 4)
+			})
+			section := "Commands"
+			if snapshot.assetMode {
+				section = "Repository assets"
+			} else if data.ShortcutsOnly {
+				section = "Keyboard shortcuts"
+			}
+			sectionHeader := ui.Row(c).FillWidth().Padding(8, 16).Justify(ui.SpaceBetween).Shrink(0).Children(func() {
+				ui.Text(c, section).FontSize(11).TextColor(theme.TextMuted)
+				ui.Text(c, resultCountLabel).Role(ui.RoleStatus).FontSize(11).TextColor(theme.TextMuted)
 			})
 			if state.restoreFocus {
 				combobox.Input.Focus()
 				state.restoreFocus = false
 			}
-			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady {
-				// Observe keys before ComboboxBase consumes them for its own
-				// separate -1-based highlight movement.
-				combobox.Input.ObserveInput(func(event ui.InputEvent) {
-					if event.Kind != ui.InputKeyDown || event.Mods != 0 {
-						return
+			// Read the key before the combobox moves its independent highlight.
+			combobox.Input.ObserveInput(func(event ui.InputEvent) {
+				if event.Kind == ui.InputKeyDown || event.Kind == ui.InputPointerDown {
+					state.rejectedChoiceID = ""
+					state.rejectedChoiceContext = paletteEmissionContext{}
+				}
+				if event.Kind != ui.InputKeyDown || event.Mods != 0 || inputComposing || !paletteOwnerCurrent(data, actions) {
+					return
+				}
+				if !snapshot.assetMode {
+					if contextAtRender.Ready {
+						commandNav.key(event, snapshot.resultCount)
 					}
-					if event.Key != ui.KeyDown && event.Key != ui.KeyUp && event.Key != ui.KeyEnter {
-						return
-					}
-					if inputComposing || !paletteOwnerCurrent(data, actions) {
-						return
-					}
-					switch event.Key {
-					case ui.KeyDown:
-						movePaletteAssetNavigation(state, len(snapshot.assets), 1)
-					case ui.KeyUp:
-						movePaletteAssetNavigation(state, len(snapshot.assets), -1)
-					case ui.KeyEnter:
-						state.assetNavigation.pendingEnter = true
-					}
-				})
-			}
+					return
+				}
+				if snapshot.assetState != paletteAssetsReady {
+					return
+				}
+				switch event.Key {
+				case ui.KeyDown:
+					movePaletteAssetNavigation(state, len(snapshot.assets), 1)
+				case ui.KeyUp:
+					movePaletteAssetNavigation(state, len(snapshot.assets), -1)
+				case ui.KeyEnter:
+					state.assetNavigation.pendingEnter = true
+				}
+			})
 			inputFocused := combobox.Input.Focused()
 			inputSubmitted = combobox.Input.Submitted()
 			inputComposing = combobox.Input.Composing()
@@ -185,27 +214,46 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			if snapshot.assetMode && data.AssetResultTotal > len(snapshot.assets) {
 				paletteStatus(c, fmt.Sprintf("Showing top %d of %d results.", len(snapshot.assets), data.AssetResultTotal), theme)
 			}
-			if snapshot.noMatchText != "" {
-				paletteStatus(c, snapshot.noMatchText, theme)
+			var activeAssetOption, activeCommandOption ui.Element
+			renderCommand := func(result paletteResult) {
+				index := len(currentOptions)
+				item := renderCommandOption(c, combobox, result, paletteQuery(queryAtRenderBounded), data.ShortcutsOnly, ownerCurrent, &currentOptions)
+				if ownerCurrent {
+					commandNav.pointAt(item, index)
+				}
+				active := ownerCurrent && index == commandNav.index
+				item.Checked(active)
+				if active {
+					activeCommandOption = item
+					item.Background(paletteActiveBackground(theme))
+					if !commandNav.rendered || commandNav.renderedIndex != index {
+						item.ScrollIntoView()
+					}
+				}
 			}
-
-			var activeAssetOption ui.Element
 			hasActiveAssetOption := false
 			popup := combobox.Popup(func(list ui.Element) {
-				list.Width(max(float32(0), panelWidth-32)).Padding(0).Background(theme.Surface).Border(1, theme.Border)
-				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(4).Gap(2).
+				list.AttachTo(sectionHeader, ui.AnchorBottomStart, ui.AnchorTopStart).
+					Width(panelWidth).Padding(0).Background(background)
+				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(6).Gap(0).
 					TrackScroll(&state.resultViewport.scroll).
 					Label("Palette result viewport").Children(func() {
 					switch {
 					case snapshot.queryTooLong, snapshot.commandError != "", snapshot.assetError != "":
 					case snapshot.assetMode && snapshot.assetState != paletteAssetsReady:
+					case snapshot.noMatchText != "":
+						ui.Column(c).FillWidth().Height(listHeight).Justify(ui.Center).AlignItems(ui.Center).
+							Children(func() {
+								ui.Text(c, snapshot.noMatchText).Role(ui.RoleStatus).FontSize(13).
+									TextColor(theme.TextMuted).TextAlign(ui.Center).Wrap()
+							})
 					case snapshot.assetMode:
 						for assetIndex, result := range snapshot.assets {
 							result := result
 							id := assetOptionID(result.id)
 							item := combobox.Item(id)
 							currentOptions = append(currentOptions, paletteEmittedOption{ID: id, Enabled: ownerCurrent})
-							item.FillWidth().Padding(9, 10).Label(result.label)
+							item.FillWidth().Padding(10, 12).Radius(6).Label(result.label)
 							item.Disabled(!ownerCurrent)
 							if snapshot.assetState == paletteAssetsReady {
 								observePaletteAssetPointer(item, state, assetIndex, data, actions)
@@ -213,22 +261,25 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 								item.Checked(active)
 								if active {
 									activeAssetOption, hasActiveAssetOption = item, true
-									item.Background(theme.Selection)
+									item.Background(paletteActiveBackground(theme))
 									if assetSelectionChanged {
 										item.ScrollIntoView()
 									}
 								}
 							} else if item.Highlighted() {
 								optionHighlighted = true
-								item.Background(theme.Selection)
+								item.Background(paletteActiveBackground(theme))
 							}
 							item.Children(func() {
-								ui.Column(c).FillWidth().MinWidth(0).Gap(3).Children(func() {
-									ui.Text(c, result.name).FontSize(13).FontWeight(600).TextColor(theme.Text)
-									ui.Text(c, result.path).FontSize(11).TextColor(theme.TextMuted)
-									if result.tags != "" {
-										ui.Text(c, result.tags).FontSize(10).TextColor(theme.TextMuted)
-									}
+								ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Children(func() {
+									ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+										ui.Text(c, result.name).FontSize(13).FontWeight(500).TextColor(theme.Text).SingleLine()
+										ui.Text(c, result.path).FontSize(11).TextColor(theme.TextMuted).SingleLine()
+										if result.tags != "" {
+											ui.Text(c, result.tags).FontSize(10).TextColor(theme.TextMuted).SingleLine()
+										}
+									})
+									ui.Text(c, "ASSET").FontSize(10).FontWeight(500).TextColor(theme.TextMuted).Shrink(0)
 								})
 							})
 						}
@@ -237,12 +288,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 							ui.Text(c, group.Category).Role(ui.RoleHeading).Level(3).
 								Padding(8, 10, 4, 10).FontSize(10).FontWeight(650).TextColor(theme.TextMuted)
 							for _, result := range group.Results {
-								renderCommandOption(c, combobox, result, &optionHighlighted, ownerCurrent, &currentOptions)
+								renderCommand(result)
 							}
 						}
 					default:
 						for _, result := range snapshot.commands {
-							renderCommandOption(c, combobox, result, &optionHighlighted, ownerCurrent, &currentOptions)
+							renderCommand(result)
 						}
 					}
 				})
@@ -250,6 +301,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			popupEmitted = popup.Valid()
 			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady && hasActiveAssetOption {
 				combobox.Input.ActiveDescendant(activeAssetOption)
+			} else if activeCommandOption.Valid() {
+				combobox.Input.ActiveDescendant(activeCommandOption)
+				commandNav.rendered, commandNav.renderedIndex = true, commandNav.index
 			}
 			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady {
 				state.assetNavigation.lastRenderedIndex = state.assetNavigation.activeIndex
@@ -287,6 +341,12 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				chosenID, hasChosen = keyboardChosenID, true
 			}
 			inputStillFocused = combobox.Input.Focused()
+			commandEnter := commandNav.pendingEnter
+			commandNav.pendingEnter = false
+			if !snapshot.assetMode && commandEnter && (!data.ShortcutsOnly || commandNav.interacted) &&
+				inputStillFocused && !inputComposing && commandNav.index < len(currentOptions) {
+				chosenID, hasChosen = currentOptions[commandNav.index].ID, true
+			}
 			assetEnter := state.assetNavigation.pendingEnter
 			state.assetNavigation.pendingEnter = false
 			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady && (assetEnter || inputSubmitted) && inputStillFocused && !inputComposing {
@@ -315,6 +375,9 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 					contextAtRender != liveContext || inputComposing || !ownerCurrent || !chosenOptionFound || !chosenOption.Enabled) {
 				// A stale chosen value closes MyGo's popup. Reopen it, but keep the
 				// raw choice marked so the transaction cannot turn it into fallback.
+				if commandEnter {
+					commandNav.index, commandNav.interacted = 0, false
+				}
 				state.rejectedChoiceID = chosenID
 				state.rejectedChoiceContext = contextAtRender
 				hasChosen = false
@@ -323,12 +386,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			}
 			dismissOnEscape = wasFocused && inputFocused && !combobox.Open() && !hasChosen
 			ui.Spacer(c).Grow(1)
-			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, resultCountLabel).Role(ui.RoleStatus).FontSize(10).TextColor(theme.TextMuted).Grow(1)
-				if ui.Button(c, "Close").Clicked() {
-					dismissCommandPalette(state, actions)
-				}
-			})
+			paletteKeyboardFooter(c, data.ShortcutsOnly)
 		})
 	})
 	modal.Label(titleForPalette(snapshot.assetMode, data.ShortcutsOnly))

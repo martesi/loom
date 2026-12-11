@@ -20,16 +20,14 @@ import (
 func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 	isolateConfigDir(t)
 	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Source Project"))
+	sourceID, _ := addRelatedImageFixture(t, first.Path, "source-child.png")
 	second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Target Project"))
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
 	d.openRepository(first.Path)
 	awaitDesktopLoad(t, d, dispatcher)
 	tester := ui.NewTester(d.View, 1200, 800)
-	clickAssetListItem(t, tester, d, 1, "portrait.png")
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
+	clickCanvasAsset(t, tester, d, sourceID, "portrait.png")
 	d.pairingFilter = pairingPaired
 	source, generation := d.workspace, d.generation
 	var requested []string
@@ -51,7 +49,7 @@ func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 	if len(requested) != 2 || requested[0] != second.Path || requested[1] != second.Path {
 		t.Fatalf("header requests = %q, want only the two requests for %s", requested, second.Path)
 	}
-	if d.workspace != source || d.generation != generation || d.loading || d.selectedID != 1 ||
+	if d.workspace != source || d.generation != generation || d.loading || d.selectedID != sourceID ||
 		d.page != canvasPage || d.pairingFilter != pairingPaired {
 		t.Fatalf("source state changed: loading %v; selection %d; page %v; pairing %v",
 			d.loading, d.selectedID, d.page, d.pairingFilter)
@@ -61,16 +59,9 @@ func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 func TestLandingRecentFocusesExistingRepositoryWithoutLoadingIt(t *testing.T) {
 	isolateConfigDir(t)
 	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Source Project"))
-	second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Target Project"))
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
-	d.openRepository(second.Path)
-	awaitDesktopLoad(t, d, dispatcher)
 	tester := ui.NewTester(d.View, 1200, 800)
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatal(err)
-	}
-	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()
 
 	requested := make(chan string, 1)
@@ -146,7 +137,7 @@ func TestClosedWindowReservesRepositoryUntilAcceptedCameraSaveDrains(t *testing.
 	}
 }
 
-func TestHostedRecentKeepsClaimWhileSettingsWriteIsPending(t *testing.T) {
+func TestRecentControllerKeepsClaimWhileSettingsWriteIsPending(t *testing.T) {
 	isolateConfigDir(t)
 	repo := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Settings Project"))
 	d := NewDesktop(nil)
@@ -172,9 +163,8 @@ func TestHostedRecentKeepsClaimWhileSettingsWriteIsPending(t *testing.T) {
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatal(err)
-	}
+	d.backToRecent()
+	tester.Frame()
 	if d.loading || d.workspace == nil || !tester.HasText("Wait for repository work to finish, then open Recent.") {
 		t.Fatal("Recent released the repository while a Settings change was pending")
 	}
@@ -187,9 +177,8 @@ func TestHostedRecentKeepsClaimWhileSettingsWriteIsPending(t *testing.T) {
 	if d.pendingBackgroundWork() {
 		t.Fatal("accepted Settings change did not drain")
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatal(err)
-	}
+	d.backToRecent()
+	tester.Frame()
 	awaitDesktopLoad(t, d, dispatcher)
 	if d.workspace != nil {
 		t.Fatal("Recent did not open after the Settings change finished")
@@ -226,6 +215,11 @@ func TestPaletteRepositorySwitcherPreservesMountedWorkspace(t *testing.T) {
 	}
 	if d.workspace != workspace || d.generation != generation {
 		t.Fatal("closing the repository picker unloaded the source repository")
+	}
+	view.Key(0, ui.KeyEnter)
+	view.Frame()
+	if _, ok := view.AccessByRole(ui.RoleMenuItem, target.Name); !ok {
+		t.Fatal("Enter on the restored trigger did not reopen the repository picker")
 	}
 }
 

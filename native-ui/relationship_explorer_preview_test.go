@@ -2,147 +2,153 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
-	"runtime"
+	"image/color"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
 
 func TestRelationshipNavigationBackRejectsGatedRealPreviewResult(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the real cached preview session is verified on Linux")
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("native media preview requires Linux or Windows")
 	}
-	desktop, dispatcher, tester, _, _, derivedID := newRelationshipPreviewJourney(t)
-	type lookupResult struct {
-		result service.PreviewResult
-		err    error
-	}
-	firstLookupFinished := make(chan lookupResult, 1)
-	lookupCanceled := make(chan struct{})
-	lookupDecision := make(chan bool, 1)
-	releaseFirst := make(chan struct{})
-	var releaseFirstOnce sync.Once
-	releaseFirstGate := func() { releaseFirstOnce.Do(func() { close(releaseFirst) }) }
-	t.Cleanup(releaseFirstGate)
-	realLookup := desktop.preview.lookup
-	desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
-		result, lookupErr := realLookup(ctx, session, request)
-		firstLookupFinished <- lookupResult{result: result, err: lookupErr}
-		<-ctx.Done()
-		close(lookupCanceled)
-		<-releaseFirst
-		return result, lookupErr
-	}
-	desktop.preview.afterLookup = func(_ previewIdentity, current bool) { lookupDecision <- current }
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
-	if desktop.selectedID != derivedID {
-		t.Fatalf("relationship navigation selected %d, want %d", desktop.selectedID, derivedID)
-	}
-	select {
-	case outcome := <-firstLookupFinished:
-		if outcome.err != nil || outcome.result.Outcome != service.PreviewReady || outcome.result.Image == nil {
-			t.Fatalf("real cached preview did not produce a ready image before gating: outcome=%#v", outcome)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("real cached preview lookup did not finish before the gate")
-	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("Back while real preview result is gated: %v", err)
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	select {
-	case <-lookupCanceled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Back did not cancel the gated real preview request")
+	d, queue, tester, _, source, derived := newRelationshipPreviewJourney(t)
+	release, canceled, decision := openGatedRelatedPreview(t, d, queue, tester, source, derived)
+	defer release()
+	viewer := d.lightbox
+	if err := tester.Click("Back"); err != nil {
+		t.Fatal(err)
 	}
 	tester.Frame()
-	if desktop.workspace != nil || desktop.selectedID != 0 || desktop.previewStatus.Kind == previewViewReady {
-		t.Fatalf("Back did not leave Recent before releasing the real preview: workspace=%#v selection=%d preview=%#v",
-			desktop.workspace, desktop.selectedID, desktop.previewStatus)
+	if d.lightbox != viewer || viewer.position.id != source || d.selectedID != source || viewer.bitmap != nil {
+		t.Fatal("Lightbox history did not return to the source without changing the Canvas selection")
 	}
-	releaseFirstGate()
-	select {
-	case current := <-lookupDecision:
-		if current {
-			t.Fatal("late real preview lookup remained current after Back")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("preview worker did not decide the gated real result was stale after Back")
-	}
-	select {
-	case update := <-dispatcher.updates:
-		update()
-		t.Fatal("stale preview queued a UI update after Back")
-	default:
-	}
-	tester.Frame()
-	if desktop.workspace != nil || desktop.selectedID != 0 || desktop.previewStatus.Kind == previewViewReady {
-		t.Fatalf("stale real preview changed workspace state after Back: workspace=%#v selection=%d preview=%#v",
-			desktop.workspace, desktop.selectedID, desktop.previewStatus)
+	awaitSignal(t, canceled, "Back canceled the real derived lookup")
+	release()
+	assertObsoleteRelatedResult(t, decision)
+	assertWindowPreviewColor(t, d, queue, tester, color.RGBA{R: 180, G: 90, B: 60, A: 255})
+	if d.lightbox.position.id != source || d.selectedID != source || d.lightbox.position.id == derived {
+		t.Fatal("late related pixels changed the Lightbox history or underlying Canvas selection")
 	}
 }
 
 func TestRelationshipPreviewCloseRejectsGatedRealPreviewResult(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the real cached preview session is verified on Linux")
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("native media preview requires Linux or Windows")
 	}
-	desktop, dispatcher, tester, _, _, derivedID := newRelationshipPreviewJourney(t)
-	type lookupResult struct {
-		result service.PreviewResult
-		err    error
+	d, queue, tester, _, source, derived := newRelationshipPreviewJourney(t)
+	release, canceled, decision := openGatedRelatedPreview(t, d, queue, tester, source, derived)
+	defer release()
+	viewer := d.lightbox
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if d.lightbox != nil || d.selectedID != source {
+		t.Fatal("Escape did not close the related preview and preserve the Canvas selection")
 	}
-	lookupFinished := make(chan lookupResult, 1)
-	lookupCanceled := make(chan struct{})
-	lookupDecision := make(chan bool, 1)
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseGate := func() { releaseOnce.Do(func() { close(release) }) }
-	t.Cleanup(releaseGate)
-	realLookup := desktop.preview.lookup
-	desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
-		result, lookupErr := realLookup(ctx, session, request)
-		lookupFinished <- lookupResult{result: result, err: lookupErr}
-		<-ctx.Done()
-		close(lookupCanceled)
-		<-release
-		return result, lookupErr
-	}
-	desktop.preview.afterLookup = func(_ previewIdentity, current bool) { lookupDecision <- current }
-	clickRelationshipAction(t, tester, desktop, canvasPage, "derived.png · "+fmt.Sprint(derivedID))
+	d.Close()
+	awaitSignal(t, canceled, "Close canceled the real derived lookup")
+	release()
+	assertObsoleteRelatedResult(t, decision)
 	select {
-	case outcome := <-lookupFinished:
-		if outcome.err != nil || outcome.result.Outcome != service.PreviewReady || outcome.result.Image == nil {
-			t.Fatalf("real cached preview did not produce a ready image before gating: outcome=%#v", outcome)
+	case <-d.lightboxPreview.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closed window did not drain the related preview")
+	}
+	if !d.closed || d.lightbox != nil || viewer.bitmap != nil || d.selectedID != source {
+		t.Fatal("late related pixels changed the closed window state")
+	}
+}
+
+// Wrap the native session only to hold the result between its real lookup and
+// UI publication. The lookup still uses the active row's verified provenance.
+type gatedRelatedPreviewSession struct {
+	*service.PreviewSession
+}
+
+func openGatedRelatedPreview(t *testing.T, d *Desktop, queue *queuedDispatcher, tester *ui.Tester, source, derived int64) (func(), <-chan struct{}, <-chan bool) {
+	t.Helper()
+	sourceRow, okSource := lightboxAsset(d.workspace, source)
+	derivedRow, okDerived := lightboxAsset(d.workspace, derived)
+	if !okSource || !okDerived {
+		t.Fatal("real related preview rows are missing from the loaded workspace")
+	}
+	d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI, false)
+	result := make(chan service.PreviewResult, 1)
+	decision := make(chan bool, 1)
+	canceled, gate := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	d.lightboxPreview.openSession = func(path string) (desktopPreviewSession, error) {
+		session, err := service.OpenPreviewSession(path)
+		if err != nil {
+			return nil, err
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("real cached preview lookup did not finish before the Close gate")
+		return &gatedRelatedPreviewSession{session}, nil
 	}
-	desktop.Close()
-	select {
-	case <-lookupCanceled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Close did not cancel the gated real preview request")
+	d.lightboxPreview.lookup = func(ctx context.Context, session desktopPreviewSession, req service.PreviewRequest) (service.PreviewResult, error) {
+		row := sourceRow
+		if req.ImageID == derived {
+			row = derivedRow
+		}
+		found, err := session.(*gatedRelatedPreviewSession).LookupLightboxRendition(ctx, req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
+		if req.ImageID == derived {
+			result <- found
+			<-ctx.Done()
+			close(canceled)
+			<-gate
+		}
+		return found, err
 	}
-	releaseGate()
+	d.lightboxPreview.afterLookup = func(identity previewIdentity, current bool) {
+		if identity.imageID == derived {
+			decision <- current
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		tester.Frame()
+	}
+	click("Preview")
+	if d.lightbox == nil || d.lightbox.position.id != source {
+		t.Fatal("Canvas dock did not preview the selected source")
+	}
+	waitLightboxBitmap(t, d.lightbox, queue, tester)
+	click("Show info panel")
+	click("derived.png")
+	if d.lightbox.position.id != derived || d.lightbox.bitmap != nil || d.selectedID != source {
+		t.Fatal("related tile did not open its own still while preserving Canvas selection")
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case actual := <-result:
+			if actual.Outcome != service.PreviewReady || actual.Image == nil {
+				t.Fatalf("real derived pixels did not decode before the gate: %+v", actual)
+			}
+			return release, canceled, decision
+		case update := <-queue.updates:
+			update()
+		case <-deadline:
+			t.Fatal("real derived preview did not reach the publication gate")
+		}
+	}
+}
+
+func assertObsoleteRelatedResult(t *testing.T, decision <-chan bool) {
+	t.Helper()
 	select {
-	case current := <-lookupDecision:
+	case current := <-decision:
 		if current {
-			t.Fatal("late real preview lookup remained current after Close")
+			t.Fatal("late related pixels were still current after navigation")
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("preview worker did not decide the gated real result was stale after Close")
-	}
-	select {
-	case update := <-dispatcher.updates:
-		update()
-		t.Fatal("stale preview queued a UI update after Close")
-	default:
-	}
-	if !desktop.closed || desktop.selectedID != derivedID || desktop.previewStatus.Kind == previewViewReady {
-		t.Fatalf("stale real preview changed the closed desktop state: closed=%v selection=%d preview=%#v",
-			desktop.closed, desktop.selectedID, desktop.previewStatus)
+		t.Fatal("preview worker did not adjudicate the canceled request")
 	}
 }

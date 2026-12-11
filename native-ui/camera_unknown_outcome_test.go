@@ -87,8 +87,13 @@ func TestUnknownCameraOutcomeRequiresExplicitRetryBeforeNavigation(t *testing.T)
 	initialWorkspace := desktop.workspace
 	initialGeneration := desktop.generation
 	tester.Frame()
-	if desktop.cameraStatus != "Saving camera…" || !tester.HasText("Saving camera…") {
-		t.Fatalf("in-flight write was reported as successful before acknowledgement: status=%q texts=%q", desktop.cameraStatus, tester.Texts())
+	if slot := desktop.owner.CurrentCameraOutcome(); slot.ID != unknownID || slot.Terminal ||
+		desktop.cameraStatus != "Saving camera…" || tester.HasText("Camera saved.") {
+		t.Fatalf("in-flight write was reported as successful before acknowledgement: slot=%#v status=%q texts=%q",
+			slot, desktop.cameraStatus, tester.Texts())
+	}
+	if got, err := serviceAPI.GetViewport(firstPath); err != nil || got == nil || *got != previous {
+		t.Fatalf("pending viewport altered SQLite before the held save: got=%#v err=%v want=%#v", got, err, previous)
 	}
 	// Queue navigation while the save is still running. Its dependency must
 	// block it if the save completes with an unknown outcome.
@@ -112,7 +117,7 @@ func TestUnknownCameraOutcomeRequiresExplicitRetryBeforeNavigation(t *testing.T)
 		t.Fatal("unknown camera result cleared the mounted workspace")
 	}
 	if desktop.workspace != initialWorkspace || desktop.workspace.Viewport != want || desktop.page != canvasPage ||
-		desktop.loading || !tester.HasText("Canvas ·") {
+		desktop.loading || committedCanvasBounds(t, tester).W <= 0 {
 		t.Fatalf("unknown camera result replaced or stranded the mounted workspace view: workspace=%#v page=%v loading=%v texts=%q",
 			desktop.workspace, desktop.page, desktop.loading, tester.Texts())
 	}

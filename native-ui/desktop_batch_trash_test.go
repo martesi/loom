@@ -14,7 +14,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestNativeBatchTrashFromCanvasSelectionUndoRedo(t *testing.T) {
+func TestNativeBatchTrashFromDrawerSelectionUndoRedo(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	assertUnrelatedState := seedUnrelatedCanvasEditState(t, fixture.path)
 	repo, before, files := readNativeBatchTrashFixture(t, fixture)
@@ -33,8 +33,10 @@ func TestNativeBatchTrashFromCanvasSelectionUndoRedo(t *testing.T) {
 	}
 
 	// Canvas's mounted Undo and Redo use the real repository history.
-	clickNativeBatchTrashControl(t, tester, "Canvas")
-	clickNativeBatchTrashControl(t, tester, "Undo")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyZ)
+	tester.Frame()
 	awaitCanvasEdit(t, d, dispatch, tester, "Undo complete.")
 	assertUnrelatedState()
 	assertNativeBatchTrashFiles(t, repo, files, false)
@@ -45,19 +47,17 @@ func TestNativeBatchTrashFromCanvasSelectionUndoRedo(t *testing.T) {
 		t.Fatalf("Undo changed the history rather than replaying it: %+v", undone)
 	}
 
-	clickNativeBatchTrashControl(t, tester, "Redo")
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	tester.Frame()
 	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
 	assertUnrelatedState()
 	assertNativeBatchTrashFiles(t, repo, files, true)
 	if replayed := readNativeBatchTrashHistory(t, repo); !reflect.DeepEqual(replayed, after) {
 		t.Fatalf("Redo did not restore the same committed history: %+v", replayed)
 	}
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	assertNativeBatchTrashAssets(t, tester, fixture, false)
-	clickNativeBatchTrashControl(t, tester, "Asset status")
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	chooseNativeDrawerTrash(t, tester)
 	for _, name := range []string{"a.png", "b.png"} {
 		if _, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids[name], name)); !ok {
 			t.Fatalf("replayed file %q missing from mounted Trash: %q", name, tester.Texts())
@@ -117,18 +117,22 @@ func clickNativeBatchTrashControl(t *testing.T, tester *ui.Tester, label string)
 
 func openNativeBatchTrashConfirmation(t *testing.T, tester *ui.Tester, fixture nativeArrangeFixture) {
 	t.Helper()
-	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	b := canvasPointerCard(t, tester, fixture, "b.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	c := canvasPointerCard(t, tester, fixture, "c.png", false)
+	tester.ClickAt(c.X+c.W/2, c.Y+c.H/2)
+	openCatalogDrawer(t, tester)
+	clickNativeBatchTrashControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
+	if err := tester.ClickWith(ui.Cmd, assetListItemLabel(fixture.ids["b.png"], "b.png")); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 	for _, name := range []string{"a.png", "b.png", "c.png"} {
 		row, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids[name], name))
 		if !ok || row.Checked != (name != "c.png") {
 			t.Fatalf("mounted Assets selection for %q: found=%v checked=%v", name, ok, row.Checked)
 		}
 	}
-	clickNativeBatchTrashControl(t, tester, "Move to trash")
+	tester.Key(0, ui.KeyDelete)
+	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Move 2 assets to trash?"); !ok {
 		t.Fatalf("missing exact two-item confirmation: %q", tester.Texts())
 	}

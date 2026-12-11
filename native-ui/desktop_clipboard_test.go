@@ -79,7 +79,7 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyV)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	pasted, err := assets.GetImage(path, desktop.selectedID)
+	pasted, err := assets.GetImage(path, clipboardDrawerSelection(t, desktop))
 	if err != nil || pasted.ID == id || pasted.FilePath == filepath.Join(path, "a.png") || pasted.Placed || pasted.PromptText != "" {
 		t.Fatalf("Assets paste did not select a fresh unplaced identity: %+v (%v)", pasted, err)
 	}
@@ -104,10 +104,8 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 	if err := clipboard.WriteFiles(external); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
+	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
+	clickCanvasAsset(t, tester, desktop, id, "a.png")
 	bounds := committedCanvasBounds(t, tester)
 	view := desktop.workspace.Viewport
 	tester.Key(ui.Cmd, ui.KeyV)
@@ -145,31 +143,46 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 }
 
 func TestNativeClipboardPasteRejectsAStaleSurface(t *testing.T) {
-	desktop, _, tester, _ := openCanvasPointerFixture(t)
+	desktop, _, tester, fixture := openCanvasPointerFixture(t)
 	clipboard := &fixtureFileClipboard{}
 	external := filepath.Join(t.TempDir(), "Do not import.png")
-	if err := os.WriteFile(external, []byte("clipboard bytes"), 0o600); err != nil {
+	original, err := os.ReadFile(filepath.Join(fixture.path, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(external, original, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := clipboard.WriteFiles(external); err != nil {
 		t.Fatal(err)
 	}
+	clickDrawerPaletteControl(t, tester, "Assets")
+	// The open shelf overlays the cards at the left. Defocus it through
+	// the unobstructed Canvas, not through an underlay card.
+	tester.ClickAt(950, 400)
+	tester.Frame()
+	if desktop.drawerOwnsAssetSelectionOnUI() {
+		t.Fatal("the Canvas did not claim the original Paste")
+	}
 	var read bool
 	clipboard.onRead = func() {
 		read = true
-		// Clipboard reads can reenter the main loop on native platforms.
-		desktop.runOnUI(func() { desktop.changePageOnUI(assetsPage) })
+		// A platform read can pump an event that selects a mounted drawer row.
+		desktop.runOnUI(func() {
+			id := fixture.ids["b.png"]
+			desktop.setDrawerAssetSelectionOnUI([]int64{id}, id)
+		})
 	}
 	desktop.runOnUI(func() { desktop.fileClipboard = clipboard })
 	tester.Frame()
 	loadGeneration := desktop.generation
 	tester.Key(ui.Cmd, ui.KeyV)
 	tester.Frame()
-	if !read || desktop.page != assetsPage || desktop.loading || desktop.generation != loadGeneration {
-		t.Fatalf("paste submitted a write after the clipboard changed surfaces: read=%v page=%v loading=%v",
-			read, desktop.page, desktop.loading)
+	if !read || desktop.page != canvasPage || !desktop.drawerOwnsAssetSelectionOnUI() || desktop.loading || desktop.generation != loadGeneration {
+		t.Fatalf("paste did not respect the reentrant surface change: read=%v active=%v loading=%v",
+			read, desktop.drawerOwnsAssetSelectionOnUI(), desktop.loading)
 	}
-	if _, err := os.Stat(filepath.Join(desktop.workspace.Repository.Path, filepath.Base(external))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(external))); !os.IsNotExist(err) {
 		t.Fatalf("stale paste left an imported file: %v", err)
 	}
 }
@@ -305,7 +318,7 @@ func TestNativeClipboardCopiesFolderAssetAndRevealsRootPaste(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyV)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	imported, err := (&service.ImageService{}).GetImage(fixture.path, desktop.selectedID)
+	imported, err := (&service.ImageService{}).GetImage(fixture.path, clipboardDrawerSelection(t, desktop))
 	if err != nil || filepath.Clean(imported.FilePath) != filepath.Join(fixture.path, name) || imported.Placed {
 		t.Fatalf("folder paste did not select a new root-level import: %+v (%v)", imported, err)
 	}
@@ -321,6 +334,24 @@ func TestNativeClipboardCopiesFolderAssetAndRevealsRootPaste(t *testing.T) {
 			t.Fatalf("clipboard paste did not preserve fixture bytes: %v", err)
 		}
 	}
+}
+
+func clickClipboardAsset(t *testing.T, d *Desktop, tester *ui.Tester, id int64, name string) {
+	t.Helper()
+	action := assetListItemLabel(id, name)
+	requirePageButton(t, tester, d, canvasPage, action)
+	clickDrawerPaletteControl(t, tester, action)
+	if !d.drawerOwnsAssetSelectionOnUI() || !slices.Contains(d.canvasDrawers.assetsSelection, id) {
+		t.Fatalf("mounted Assets did not select %q: %v", action, d.canvasDrawers.assetsSelection)
+	}
+}
+
+func clipboardDrawerSelection(t *testing.T, d *Desktop) int64 {
+	t.Helper()
+	if d.page != canvasPage || !d.drawerOwnsAssetSelectionOnUI() || len(d.canvasDrawers.assetsSelection) != 1 {
+		t.Fatalf("expected one mounted Assets target, got page=%v active=%v selection=%v", d.page, d.drawerOwnsAssetSelectionOnUI(), d.canvasDrawers.assetsSelection)
+	}
+	return d.canvasDrawers.assetsSelection[0]
 }
 
 func awaitFixtureClipboardWrite(t *testing.T, dispatcher *queuedDispatcher, tester *ui.Tester, clipboard *fixtureFileClipboard) {
@@ -343,7 +374,11 @@ func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
 		t.Run(owner, func(t *testing.T) {
 			desktop, _, tester, fixture := openCanvasPointerFixture(t)
 			source := filepath.Join(t.TempDir(), "Do not import.png")
-			if err := os.WriteFile(source, []byte("owned clipboard fixture"), 0o600); err != nil {
+			original, err := os.ReadFile(filepath.Join(fixture.path, "b.png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(source, original, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			clipboard := &fixtureFileClipboard{}
@@ -354,7 +389,7 @@ func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
 				t.Fatal(err)
 			}
 			tester.Frame()
-			clickAssetListItem(t, tester, desktop, fixture.ids["a.png"], "a.png")
+			clickClipboardAsset(t, desktop, tester, fixture.ids["a.png"], "a.png")
 			var entered bool
 			clipboard.onRead = func() {
 				// Native reads may pump an event that claims the workspace.
@@ -364,7 +399,9 @@ func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
 						desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "")
 						entered = desktop.inspector != nil
 					case "Trash confirmation":
-						desktop.requestTrashActionOnUI(trashAssetsAction)
+						if request := desktop.drawerAssetLifecycleRequestOnUI(trashAssetsAction); request != nil {
+							desktop.startTrashRequestOnUI(request)
+						}
 						entered = desktop.trashConfirmation != nil
 					case "Rescan":
 						desktop.paletteRescan = func(ctx context.Context, _ string) (int, error) {
@@ -374,7 +411,9 @@ func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
 						desktop.startPaletteRescanOnUI("rescan-repository")
 						entered = desktop.paletteRescanPending && desktop.paletteRescanCommandID != 0
 					case "Trash command":
-						desktop.requestTrashActionOnUI(trashAssetsAction)
+						if request := desktop.drawerAssetLifecycleRequestOnUI(trashAssetsAction); request != nil {
+							desktop.startTrashRequestOnUI(request)
+						}
 						if confirm := desktop.trashConfirmation; confirm != nil {
 							desktop.trashConfirmation = nil
 							desktop.submitAssetLifecycleOnUI(confirm.request)

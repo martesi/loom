@@ -41,10 +41,6 @@ func paletteCatalogSpecs() []CommandAction {
 	} {
 		catalog = append(catalog, part()...)
 	}
-	catalog = append(catalog,
-		CommandAction{ID: "open-canvas", Label: "Open Canvas", Description: "Show placed assets", Category: "Workspace", Aliases: []string{"canvas"}, Context: "Workspace"},
-		CommandAction{ID: "recent-repositories", Label: "Recent repositories", Description: "Return to recent repositories", Category: "Workspace", Aliases: []string{"projects", "repository picker"}, Context: "Workspace"},
-	)
 	return catalog
 }
 

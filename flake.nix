@@ -101,6 +101,8 @@
           pkgs.xvfb-run
           pkgs.xdotool
           pkgs.xprop
+          pkgs.imagemagick
+          pkgs.ffmpeg
           pkgs.gsettings-desktop-schemas
           pkgs.dejavu_fonts
           pkgs.liberation_ttf

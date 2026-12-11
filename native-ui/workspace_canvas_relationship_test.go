@@ -22,15 +22,16 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 	original := before.Relationships[0]
 	writePNG(t, filepath.Join(fixture.path, "not-discovered.png"), color.RGBA{R: 50, G: 30, B: 20, A: 255})
 	selectPaintedRelationship(t, d, tester, recorder, original.ID)
-	if err := tester.Click("Reverse relationship"); err != nil {
-		t.Fatal(err)
-	}
+	rightClickPaintedContextEdge(t, d, tester, recorder, original.ID)
+	clickCanvasMenuItem(t, tester, "Reverse relationship")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Reverse relationship complete.")
 	reversed := original
 	reversed.SourceImageID, reversed.DerivedImageID = original.DerivedImageID, original.SourceImageID
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{reversed}, camera)
-	if !tester.HasText("Source: b.png") || !tester.HasText("Derived: a.png") {
-		t.Fatal("reverse did not update the selected edge's endpoints")
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	if !tester.HasText("1 relationship") || !tester.HasText("Go to source") || !tester.HasText("Go to derived") {
+		t.Fatal("Inspector did not show endpoint controls for the selected reversed edge")
 	}
 
 	clickCanvasRelationshipUndo(t, d, dispatcher, tester)
@@ -39,8 +40,8 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 	awaitCanvasEdit(t, d, dispatcher, tester, "Redo complete.")
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{reversed}, camera)
 
-	selectPaintedRelationship(t, d, tester, recorder, original.ID)
-	openPaletteCommand(t, tester, "remove relationship")
+	rightClickPaintedContextEdge(t, d, tester, recorder, original.ID)
+	clickCanvasMenuItem(t, tester, "Remove selected relationships")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Unlink relationship complete.")
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{}, camera)
 	if len(d.selectedCanvasEdges) != 0 || rowForName(d.workspace.Assets, "a.png").Paired {
@@ -61,7 +62,9 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 
 	reopened, _, window := openNativeArrangeJourney(t, fixture.path, 1440, 960, reopenedRecorder)
 	selectPaintedRelationship(t, reopened, window, reopenedRecorder, original.ID)
-	if reopened.workspace.Viewport != camera || !window.HasText("Source: b.png") {
+	window.Key(ui.Cmd, ui.KeyI)
+	window.Frame()
+	if reopened.workspace.Viewport != camera || !window.HasText("1 relationship") {
 		t.Fatalf("reopen lost the reversed relationship or camera: camera=%+v texts=%q", reopened.workspace.Viewport, window.Texts())
 	}
 }
@@ -122,9 +125,8 @@ func TestCanvasRelationshipRejectsStaleAndCyclicReverse(t *testing.T) {
 			t.Fatalf("rejected edit changed history cursor: %d, %v, want %d", got, err, cursor)
 		}
 	}
-	if err := tester.Click("Reverse relationship"); err != nil {
-		t.Fatal(err)
-	}
+	rightClickPaintedContextEdge(t, d, tester, recorder, edgeID)
+	clickCanvasMenuItem(t, tester, "Reverse relationship")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Reverse relationship failed: stale layout revision")
 	assertUnchanged()
 	if d.workspace.Canvas.Layout.Revision != before.Revision {
@@ -132,9 +134,8 @@ func TestCanvasRelationshipRejectsStaleAndCyclicReverse(t *testing.T) {
 	}
 
 	// Reversing A→C would close the existing A→B→C path into a cycle.
-	if err := tester.Click("Reverse relationship"); err != nil {
-		t.Fatal(err)
-	}
+	rightClickPaintedContextEdge(t, d, tester, recorder, edgeID)
+	clickCanvasMenuItem(t, tester, "Reverse relationship")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Reverse relationship failed: linking would create a cycle")
 	assertUnchanged()
 }
@@ -148,12 +149,15 @@ func TestCanvasRelationshipMutationsAreDisabledInView(t *testing.T) {
 	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	layout := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	selectPaintedRelationship(t, d, tester, recorder, layout.Relationships[0].ID)
-	for _, label := range []string{"Reverse relationship", "Unlink relationship"} {
-		button, ok := tester.AccessByRole(ui.RoleButton, label)
+	rightClickPaintedContextEdge(t, d, tester, recorder, layout.Relationships[0].ID)
+	for _, label := range []string{"Reverse relationship", "Remove selected relationships"} {
+		button, ok := tester.AccessByRole(ui.RoleMenuItem, label)
 		if !ok || !button.Disabled {
 			t.Fatalf("%s is not disabled in View: %+v, found=%v", label, button, ok)
 		}
 	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
 	tester.Key(0, ui.KeyDelete)
 	tester.Key(0, ui.KeyBackspace)
 	if d.arrangeCommandID != 0 || !reflect.DeepEqual(layout, canvasRelationshipFixtureSnapshot(t, fixture.path)) {
@@ -185,9 +189,7 @@ func selectPaintedRelationship(t *testing.T, d *Desktop, tester *ui.Tester, reco
 
 func clickCanvasRelationshipUndo(t *testing.T, d *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester) {
 	t.Helper()
-	if err := tester.Click("Undo"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(ui.Cmd, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatcher, tester, "Undo complete.")
 }
 
@@ -218,9 +220,8 @@ func TestCanvasRelationshipRefreshKeepsNewInspectorPreviewPaths(t *testing.T) {
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	original := canvasRelationshipFixtureSnapshot(t, fixture.path).Relationships[0]
 	selectPaintedRelationship(t, d, tester, recorder, original.ID)
-	if err := tester.Click("Reverse relationship"); err != nil {
-		t.Fatal(err)
-	}
+	rightClickPaintedContextEdge(t, d, tester, recorder, original.ID)
+	clickCanvasMenuItem(t, tester, "Reverse relationship")
 	command := d.arrangeCommandID
 	if command == 0 {
 		t.Fatal("reverse did not queue")
@@ -252,7 +253,7 @@ func TestCanvasRelationshipRefreshKeepsNewInspectorPreviewPaths(t *testing.T) {
 				t.Fatalf("relationship result restored stale Canvas preview metadata: %+v", image)
 			}
 			canvasPointerCard(t, tester, fixtureWithRenamedCanvasCard(fixture, old.ID), "renamed.png", false)
-			if !tester.HasText("Derived: renamed.png") || d.workspace.Viewport != viewport {
+			if !tester.HasText("Relationship: b.png to renamed.png") || d.workspace.Viewport != viewport {
 				t.Fatalf("relationship result lost the renamed endpoint or camera: %q", tester.Texts())
 			}
 			return

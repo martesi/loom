@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,6 +95,10 @@ func TestAssetNameSortStableIndexesWithDeterministicCollation(t *testing.T) {
 
 func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
+	selected := images["tie-b.png"]
+	if cachedPreviewFixtureSupported() {
+		seedPreviewCache(t, path, selected, canvasPosterTier)
+	}
 	application := repoapp.New(nil)
 	if _, err := application.Open(path); err != nil {
 		t.Fatal(err)
@@ -109,7 +113,8 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	if !tester.HasText("5 shown of 5 active") || !tester.HasText("Some timestamps are not canonical UTC values") {
+	openCatalogDrawer(t, tester)
+	if !tester.HasText("5 assets") {
 		t.Fatalf("active snapshot count missing: %q", tester.Texts())
 	}
 	tieFirst, tieSecond := "tie-a.png", "tie-b.png"
@@ -118,7 +123,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	}
 	// The SQLite snapshot breaks equal created_at values by descending ID;
 	// stable oldest/newest sorts retain that tie order in both directions.
-	assertAssetNamesInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png", "undated.png")
+	assertCatalogRowsInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png", "undated.png")
 
 	trigger, ok := tester.Access("Asset sort")
 	if !ok || trigger.HasPopup != ui.PopupListBox || trigger.Expanded {
@@ -156,13 +161,16 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 		t.Fatalf("outside click changed sort or left popup open: %#v sort=%v", trigger, desktop.assetSort)
 	}
 
-	var previewCalls atomic.Int64
-	if desktop.preview != nil {
-		lookup := desktop.preview.lookup
-		desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
-			previewCalls.Add(1)
-			return lookup(ctx, session, request)
-		}
+	// Modify SQLite after launch to prove sort uses the already loaded snapshot.
+	local, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := local.DB.Exec("UPDATE images SET created_at = ? WHERE id = ?", "2200-01-01T00:00:00.000Z", images["oldest.png"].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := local.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
@@ -173,15 +181,23 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if desktop.assetSort != assetsOldestFirst {
 		t.Fatalf("keyboard selection did not choose Oldest first: %v", desktop.assetSort)
 	}
-	assertAssetNamesInOrder(t, tester, "oldest.png", tieFirst, tieSecond, "newest.png", "undated.png")
-	selected := images["tie-a.png"]
-	clickAssetListItem(t, tester, desktop, selected.ID, "tie-a.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", tieFirst, tieSecond, "newest.png", "undated.png")
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(selected.ID, "tie-b.png"))
+	key := assetPosterKey(rowForName(desktop.workspace.Assets, "tie-b.png"))
+	var warm *ui.Bitmap
 	if cachedPreviewFixtureSupported() {
-		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
+		warm = awaitCatalogPoster(t, desktop, dispatcher, tester, key)
 	}
-	selectedID := desktop.selectedID
-	requestID := previewRequestID(desktop.preview)
-	callsBeforeSort := previewCalls.Load()
+	assertSelected := func() {
+		t.Helper()
+		row, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(selected.ID, "tie-b.png"))
+		if !found || !row.Checked || desktop.selectedID != 0 || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected.ID}) {
+			t.Fatalf("sort did not retain exact drawer selection: %q", tester.Texts())
+		}
+		if warm != nil && desktop.canvasPosterBitmaps[key] != warm {
+			t.Fatal("sorting removed the already painted thumbnail for the still-visible selected row")
+		}
+	}
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
@@ -190,13 +206,11 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	assertAssetNamesInOrder(t, tester, "newest.png", "oldest.png", "tie-a.png", "tie-b.png", "undated.png")
-	if desktop.assetSort != assetsNameAscending || tester.HasText("Some timestamps are not canonical UTC values") {
-		t.Fatalf("name sort or undated notice is wrong: sort=%v text=%q", desktop.assetSort, tester.Texts())
+	assertCatalogRowsInOrder(t, tester, "newest.png", "oldest.png", "tie-a.png", "tie-b.png", "undated.png")
+	if desktop.assetSort != assetsNameAscending {
+		t.Fatalf("Name A to Z sort wrong: %v", desktop.assetSort)
 	}
-	if desktop.selectedID != selectedID || previewRequestID(desktop.preview) != requestID || previewCalls.Load() != callsBeforeSort {
-		t.Fatal("name sort changed the selected preview or requested another preview")
-	}
+	assertSelected()
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
@@ -204,11 +218,11 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 		t.Fatalf("choose Name Z to A: %v", err)
 	}
 	tester.Frame()
-	assertAssetNamesInOrder(t, tester, "undated.png", "tie-b.png", "tie-a.png", "oldest.png", "newest.png")
-	if desktop.assetSort != assetsNameDescending || desktop.selectedID != selectedID ||
-		previewRequestID(desktop.preview) != requestID || previewCalls.Load() != callsBeforeSort {
-		t.Fatal("descending name sort changed the selected preview or requested another preview")
+	assertCatalogRowsInOrder(t, tester, "undated.png", "tie-b.png", "tie-a.png", "oldest.png", "newest.png")
+	if desktop.assetSort != assetsNameDescending {
+		t.Fatalf("Name Z to A sort wrong: %v", desktop.assetSort)
 	}
+	assertSelected()
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
@@ -216,27 +230,22 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 		t.Fatalf("choose Newest first: %v", err)
 	}
 	tester.Frame()
-	if desktop.assetSort != assetsNewestFirst || desktop.selectedID != selectedID || previewRequestID(desktop.preview) != requestID {
-		t.Fatalf("sort changed selection/preview identity: sort=%v selected=%d request=%d (before %d)", desktop.assetSort, desktop.selectedID, previewRequestID(desktop.preview), requestID)
+	if desktop.assetSort != assetsNewestFirst {
+		t.Fatalf("Newest first sort wrong: %v", desktop.assetSort)
 	}
-	if calls := previewCalls.Load(); calls != callsBeforeSort {
-		t.Fatalf("sort triggered an extra preview lookup: %d -> %d", callsBeforeSort, calls)
-	}
-	assertAssetNamesInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png", "undated.png")
-	if !tester.HasText("Some timestamps are not canonical UTC values") {
-		t.Fatal("chronological sort did not restore the undated notice")
-	}
-
+	assertSelected()
+	assertCatalogRowsInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png", "undated.png")
+	openCatalogFilters(t, tester)
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 shown of 5 active") {
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 assets") {
 		t.Fatalf("pairing intersection/count after sort = %v, %q", desktop.pairingFilter, tester.Texts())
 	}
-	assertAssetNamesInOrder(t, tester, "tie-a.png", "oldest.png")
+	assertCatalogRowsInOrder(t, tester, "tie-a.png", "oldest.png")
 }
 
 func TestAssetSortRepositoryLifecycleKeepsFailedSwitchAndRejectsStaleAction(t *testing.T) {
@@ -413,15 +422,6 @@ func assertAssetNamesInOrder(t *testing.T, tester *ui.Tester, expected ...string
 		}
 		last = position
 	}
-}
-
-func previewRequestID(preview *desktopPreview) uint64 {
-	if preview == nil {
-		return 0
-	}
-	preview.mu.Lock()
-	defer preview.mu.Unlock()
-	return preview.requestID
 }
 
 func equalIntSlice(left, right []int) bool {

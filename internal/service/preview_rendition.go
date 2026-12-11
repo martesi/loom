@@ -33,7 +33,7 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 	return s.lookupRenditionFor(ctx, r, (media.FFmpegProcessor{}).PreviewStaged, &source, false)
 }
 
-// PrefetchLightboxRendition fills the same cache as the foreground lookup.
+// PrefetchLightboxRendition warms the fallback cache, not original pixels.
 // Owned Picker Copy PNGs keep their separate, stricter original proof.
 func (s *PreviewSession) PrefetchLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
@@ -92,10 +92,20 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 			return scannedPNGError(result, err)
 		}
 	}
+	var pixels image.Image
+	if original != nil && !prefetch {
+		pixels, err = p.lightboxOriginal(work, r, row, token)
+		if err != nil {
+			return scannedPNGError(result, err)
+		}
+	}
+	fullDetail := pixels != nil
 	key := renditionKey{r.ImageID, token, row.fingerprint, r.Tier, r.IsVideo, original != nil}
-	p.mu.Lock()
-	pixels := p.renditions.get(key)
-	p.mu.Unlock()
+	if pixels == nil {
+		p.mu.Lock()
+		pixels = p.renditions.get(key)
+		p.mu.Unlock()
+	}
 	if pixels == nil {
 		if original != nil {
 			img, revision, outcome, cleanupFailed, lookupErr := p.lookupRevisionAdmitted(work, r.ImageID, r.Tier, token, false)
@@ -111,12 +121,12 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 				}
 				pixels = warm.Image
 			case warm.Outcome == PreviewMiss && errors.Is(warmErr, os.ErrNotExist):
-				pixels, err = p.smallLightboxOriginal(work, r, row, token)
+				// Continue to the bounded rendition; do not decode originals for neighbors.
 			default:
 				return warm, warmErr
 			}
 		}
-		if pixels == nil && err == nil {
+		if pixels == nil {
 			pixels, err = p.renderMissingRendition(work, r, row, token, encode)
 		}
 		if err != nil {
@@ -139,7 +149,11 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 		result.Outcome = PreviewCanceled
 		return result, errors.Join(work.Err(), p.ctx.Err())
 	}
-	p.renditions.put(key, pixels)
+	// Keep full-detail pixels owned by the selected slide and its clipboard
+	// action. Only ordinary renditions enter the shared neighbor cache.
+	if !fullDetail {
+		p.renditions.put(key, pixels)
+	}
 	p.mu.Unlock()
 	result.Outcome, result.Image, result.Revision = PreviewReady, pixels, token
 	return result, nil

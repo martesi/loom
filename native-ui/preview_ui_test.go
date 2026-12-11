@@ -20,46 +20,46 @@ import (
 )
 
 func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
-	repoPath, asset, _ := seedCachedPreviewRepository(t, "typed preview outcomes")
-	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, []service.LibraryRow{{
-		ID: asset.ID, FileName: filepath.Base(asset.FilePath), FilePath: asset.FilePath,
-	}})
-	var calls atomic.Int32
-	outcomes := []service.PreviewOutcome{service.PreviewBusy, service.PreviewFailed, service.PreviewMiss}
-	desktop.preview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
-		index := int(calls.Add(1) - 1)
-		outcome := outcomes[min(index, len(outcomes)-1)]
-		return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: outcome}, errors.New("synthetic preview diagnostic")
-	}
-	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewBusy)
-	if !tester.HasText("The preview is busy. Switch assets and return here to retry.") {
-		t.Fatalf("busy message missing: %q", tester.Texts())
-	}
-	for _, want := range []previewViewKind{previewViewFailed, previewViewMiss} {
-		if err := tester.Click("Canvas"); err != nil {
-			t.Fatal(err)
+	path, asset, _ := seedCachedPreviewRepository(t, "typed preview outcomes")
+	d, dispatcher, tester := openPreviewWindowMedia(t, path)
+	d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI, false)
+	var unsupported atomic.Bool
+	var outcome atomic.Uint32
+	d.lightboxPreview.platformState = func() (previewViewKind, bool) {
+		if unsupported.Load() {
+			return previewPlatformState("darwin")
 		}
+		return previewViewLoading, true
+	}
+	d.lightboxPreview.openSession = func(string) (desktopPreviewSession, error) { return newFakePreviewSession(nil), nil }
+	d.lightboxPreview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		return service.PreviewResult{
+			ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo,
+			RequestID: request.RequestID, Version: request.Version,
+			Outcome: service.PreviewOutcome(outcome.Load()),
+		}, errors.New("synthetic preview diagnostic")
+	}
+	for _, tc := range []struct {
+		outcome     service.PreviewOutcome
+		message     string
+		unsupported bool
+	}{
+		{outcome: service.PreviewBusy, message: "Preview is busy. Close and reopen to retry."},
+		{outcome: service.PreviewFailed, message: "The preview could not be read."},
+		{outcome: service.PreviewMiss, message: "No preview is available."},
+		{unsupported: true, message: "Cached previews are unavailable on this platform."},
+	} {
+		outcome.Store(uint32(tc.outcome))
+		unsupported.Store(tc.unsupported)
+		openFolderPreviewForID(t, d, dispatcher, tester, asset.ID)
+		awaitRepositoryPhase(t, dispatcher, func() bool {
+			return d.lightbox.status == "Loading preview…"
+		}, tester.Frame, "typed Lightbox result")
+		if d.lightbox.bitmap != nil || !tester.HasText(tc.message) {
+			t.Fatalf("typed Lightbox result %v not shown: %q", tc.outcome, tester.Texts())
+		}
+		tester.Key(0, ui.KeyEscape)
 		tester.Frame()
-		if err := tester.Click("Assets"); err != nil {
-			t.Fatal(err)
-		}
-		waitDesktopPreview(t, desktop, dispatcher, tester, want)
-		if want == previewViewFailed && !tester.HasText("The preview could not be opened.") {
-			t.Fatalf("failure message missing: %q", tester.Texts())
-		}
-		if want == previewViewMiss && !tester.HasText("No preview is available. Rescan to refresh the source.") {
-			t.Fatalf("miss message missing: %q", tester.Texts())
-		}
-	}
-	if kind, supported := previewPlatformState("darwin"); supported || kind != previewViewUnsupported {
-		t.Fatalf("unsupported platform state = %d, %t", kind, supported)
-	}
-	identity, _, _, _ := desktop.preview.current()
-	desktop.applyPreview(identity, service.PreviewResult{}, nil, previewViewUnsupported)
-	tester.Frame()
-	if !tester.HasText("Previews are unavailable on this platform.") {
-		t.Fatalf("unsupported-platform message missing: %q", tester.Texts())
 	}
 }
 
@@ -268,9 +268,11 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 
 func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	repoPath, asset, _ := seedCachedPreviewRepository(t, "preview close drain")
-	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, []service.LibraryRow{{
-		ID: asset.ID, FileName: filepath.Base(asset.FilePath), FilePath: asset.FilePath,
-	}})
+	desktop, dispatcher, tester := openPreviewWindowMedia(t, repoPath)
+	desktop.lightboxPreview = newDesktopPreviewWithPresentation(desktop, desktop.applyLightboxPreviewOnUI, false)
+	preview := desktop.lightboxPreview
+	preview.platformState = func() (previewViewKind, bool) { return previewViewLoading, true }
+	preview.openSession = func(string) (desktopPreviewSession, error) { return newFakePreviewSession(nil), nil }
 	secondPath := filepath.Join(t.TempDir(), "second repository")
 	if err := os.MkdirAll(secondPath, 0o755); err != nil {
 		t.Fatal(err)
@@ -292,7 +294,7 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	})
 	var calls atomic.Int32
 	closeCleanupErr := errors.New("close-time preview cleanup failure")
-	desktop.preview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+	preview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		call := calls.Add(1)
 		started <- call
 		switch call {
@@ -306,13 +308,15 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 			return service.PreviewResult{ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo, RequestID: request.RequestID, Version: request.Version, Outcome: service.PreviewFailed, CleanupFailed: true}, closeCleanupErr
 		}
 	}
-	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
+	openFolderPreviewForID(t, desktop, dispatcher, tester, asset.ID)
 	if got := awaitPreviewCall(t, started); got != 1 {
 		t.Fatalf("first preview call = %d", got)
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	// Keep the internal same-window Back drain contract without adding a
+	// Recent button to the Wails shell. Hosted window Close is tested separately.
+	desktop.backToRecent()
 	if desktop.workspace == nil || !desktop.loading {
 		t.Fatalf("Back did not retain the current workspace while navigation was pending: workspace=%#v loading=%t", desktop.workspace, desktop.loading)
 	}
@@ -337,39 +341,37 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 		t.Fatalf("second workspace not loaded: %#v", desktop.workspace)
 	}
 	secondAsset := desktop.workspace.Assets[0]
-	clickAssetListItem(t, tester, desktop, secondAsset.ID, secondAsset.FileName)
+	openFolderPreviewForID(t, desktop, dispatcher, tester, secondAsset.ID)
 	releaseOld()
 	if got := awaitPreviewCall(t, started); got != 2 {
 		t.Fatalf("second-repository preview call = %d", got)
 	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewMiss)
-	if desktop.workspace.Repository.Path != secondRepo.Path || desktop.previewStatus.Kind != previewViewMiss {
+	awaitRepositoryPhase(t, dispatcher, func() bool {
+		return desktop.lightbox.status == "Loading preview…"
+	}, tester.Frame, "second repository preview")
+	if desktop.workspace.Repository.Path != secondRepo.Path || desktop.lightbox.status != "No preview is available." || desktop.lightbox.bitmap != nil {
 		t.Fatal("late first-repository completion replaced the second repository state")
 	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if err := tester.Click("Assets"); err != nil {
-		t.Fatal(err)
-	}
+	openFolderPreviewForID(t, desktop, dispatcher, tester, secondAsset.ID)
 	if got := awaitPreviewCall(t, started); got != 3 {
 		t.Fatalf("third preview call = %d", got)
 	}
 	desktop.Close()
 	select {
-	case <-desktop.preview.done:
+	case <-preview.done:
 		t.Fatal("close blocked/did not wait for delayed lookup before release")
 	default:
 	}
 	releaseWindowClose()
 	select {
-	case <-desktop.preview.done:
+	case <-preview.done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("preview session did not drain after close")
 	}
 	var summary previewShutdownError
-	if err := desktop.preview.wait(context.Background()); !errors.As(err, &summary) || summary.diagnostics.cleanupFailures != 1 {
+	if err := preview.wait(context.Background()); !errors.As(err, &summary) || summary.diagnostics.cleanupFailures != 1 {
 		t.Fatalf("close-time cleanup diagnostic = %v, want one bounded cleanup failure", err)
 	}
 }

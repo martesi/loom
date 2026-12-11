@@ -24,6 +24,7 @@ func TestNativeFolderBreadcrumbsNavigateAndDropToAncestors(t *testing.T) {
 		writePNG(t, filepath.Join(path, deepest, name), color.RGBA{R: 90, G: 145, B: 75, A: 255})
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
+	openCatalogDrawer(t, tester)
 	tester.SetSize(1240, 1040)
 	tester.Frame()
 	open := func(label, target string) {
@@ -53,8 +54,8 @@ func TestNativeFolderBreadcrumbsNavigateAndDropToAncestors(t *testing.T) {
 			t.Helper()
 			tester.Advance(time.Second)
 			row := rowForName(d.assetFolder.rows, name)
-			src := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(row.ID, name)).Bounds
-			dst := requirePageButton(t, tester, d, assetsPage, target).Bounds
+			src := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(row.ID, name)).Bounds
+			dst := requirePageButton(t, tester, d, canvasPage, target).Bounds
 			x, y := dst.X+dst.W/2, dst.Y+dst.H/2
 			tester.Press(src.X+src.W/2, src.Y+src.H/2)
 			tester.Move(x, y)

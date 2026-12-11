@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 )
 
 func TestNativeClipboardCopiesAllSelectedAssets(t *testing.T) {
@@ -20,18 +22,21 @@ func TestNativeClipboardCopiesAllSelectedAssets(t *testing.T) {
 		d.fileClipboard = clipboard
 		d.clipboardStageDir = stage
 	})
+	clickCanvasAsset(t, tester, d, fixture.ids["c.png"], "c.png")
 	if err := tester.Click("Assets"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	clickAssetListItem(t, tester, d, fixture.ids["a.png"], "a.png")
+	clickClipboardAsset(t, d, tester, fixture.ids["a.png"], "a.png")
 	tester.Frame()
 	tester.Advance(time.Second)
-	row := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(fixture.ids["b.png"], "b.png"))
+	row := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	tester.ClickAtWith(ui.Cmd, row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 	tester.Frame()
-	if d.selectedID != fixture.ids["a.png"] || !slices.Equal(d.selectedAssetIDs, []int64{fixture.ids["b.png"]}) {
-		t.Fatalf("expected exactly two selected Assets: primary=%d extras=%v", d.selectedID, d.selectedAssetIDs)
+	if !d.drawerOwnsAssetSelectionOnUI() || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["a.png"], fixture.ids["b.png"]}) ||
+		d.selectedID != fixture.ids["c.png"] {
+		t.Fatalf("drawer selection did not preserve independent Canvas selection: drawer=%v canvas=%d",
+			d.canvasDrawers.assetsSelection, d.selectedID)
 	}
 
 	checkFiles := func() {
@@ -83,4 +88,92 @@ func mustClipboardRelative(t *testing.T, root, path string) string {
 		t.Fatal(err)
 	}
 	return relative
+}
+
+func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	clipboard := &fixtureFileClipboard{}
+	d.runOnUI(func() {
+		d.fileClipboard = clipboard
+		d.clipboardStageDir = t.TempDir()
+	})
+	tester.SetSize(680, 480)
+	tester.Frame()
+	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
+	clickCanvasAsset(t, tester, d, a, "a.png")
+	clickDrawerPaletteControl(t, tester, "Assets")
+	clickDrawerPaletteControl(t, tester, "Asset gallery view")
+	row := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(b, "b.png"))
+	gallery, ok := tester.AccessByRole(ui.RoleList, "Asset gallery")
+	top, bottom := max(row.Bounds.Y, gallery.Bounds.Y), min(row.Bounds.Y+row.Bounds.H, gallery.Bounds.Y+gallery.Bounds.H)
+	if !ok || bottom-top < 12 {
+		t.Fatalf("fixture row could not be selected: row=%+v gallery=%+v", row.Bounds, gallery.Bounds)
+	}
+	tester.ClickAt(row.Bounds.X+row.Bounds.W/2, top+min(16, (bottom-top)/2))
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	awaitInspectorReady(t, d, dispatcher, tester)
+	if d.drawerAssetsVisibleOnUI() || !d.inspector.docked || !d.inspector.scope.drawer ||
+		!slices.Equal(d.inspector.scope.ids, []int64{b}) || d.selectedID != a {
+		t.Fatalf("narrow Inspector did not retain Assets independently of Canvas: assets=%v inspector=%+v canvas=%d",
+			d.canvasDrawers.assetsSelection, d.inspector.scope, d.selectedID)
+	}
+	want, err := os.ReadFile(filepath.Join(fixture.path, "b.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCopy := func() {
+		t.Helper()
+		awaitFixtureClipboardWrite(t, dispatcher, tester, clipboard)
+		paths, err := clipboard.ReadFiles()
+		if err != nil || len(paths) != 1 || filepath.Base(paths[0]) != "b.png" || paths[0] == filepath.Join(fixture.path, "b.png") {
+			t.Fatalf("Copy offered the wrong detached asset: %v (%v)", paths, err)
+		}
+		got, err := os.ReadFile(paths[0])
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("Copy offered the wrong media bytes: %v", err)
+		}
+		clipboard.data = transfer.Data{}
+	}
+	tester.Key(ui.Cmd, ui.KeyC)
+	checkCopy()
+	openPaletteCommand(t, tester, "Copy original media")
+	checkCopy()
+
+	// A stale retained selection cannot fall through to the remembered Canvas.
+	d.runOnUI(func() { d.setAssetSearchOnUI("non-matching filename") })
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyC)
+	tester.Frame()
+	if d.clipboardCopyPending || len(clipboard.data.Formats()) != 0 {
+		t.Fatal("an unavailable Inspector selection started another clipboard offer")
+	}
+	d.runOnUI(func() { d.setAssetSearchOnUI("") })
+	tester.Frame()
+	awaitInspectorReady(t, d, dispatcher, tester)
+
+	// The retained surface also controls Paste placement in Edit.
+	external := filepath.Join(t.TempDir(), "Inspector paste.png")
+	if err := os.WriteFile(external, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := clipboard.WriteFiles(external); err != nil {
+		t.Fatal(err)
+	}
+	view := d.workspace.Viewport
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, d, dispatcher)
+	tester.Frame()
+	selection := d.canvasDrawers.assetsSelection
+	if len(selection) != 1 || selection[0] == b || d.selectedID != a || d.workspace.Viewport != view {
+		t.Fatalf("Paste did not retain Canvas and select the new Assets item: assets=%v canvas=%d camera=%+v",
+			selection, d.selectedID, d.workspace.Viewport)
+	}
+	pasted, err := (&service.ImageService{}).GetImage(fixture.path, selection[0])
+	if err != nil || pasted.Placed || pasted.FileName != filepath.Base(external) {
+		t.Fatalf("Paste used the remembered Canvas instead of the retained Assets surface: %+v (%v)", pasted, err)
+	}
+	if data, err := os.ReadFile(pasted.FilePath); err != nil || !bytes.Equal(data, want) {
+		t.Fatalf("Paste changed the original media bytes: %v", err)
+	}
 }

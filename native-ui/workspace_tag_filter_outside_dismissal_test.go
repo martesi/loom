@@ -6,6 +6,7 @@ import (
 	"image/draw"
 	"math"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -23,6 +24,9 @@ const (
 // routing isolated from the broader catalog and filter journey.
 func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	path, images, _, _ := seedTagFilterRepository(t)
+	if cachedPreviewFixtureSupported() {
+		seedPreviewCache(t, path, images["tie-a.png"], canvasPosterTier)
+	}
 	if _, err := repoapp.New(nil).Open(path); err != nil {
 		t.Fatal(err)
 	}
@@ -72,30 +76,28 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 		t.Fatalf("neutral target click count = %d, want 1 before popup test", neutralTargetClicks)
 	}
 
+	openCatalogFilters(t, tester)
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.assetViews.busy }, tester.Frame, "saved view display")
+	tester.Frame()
 	tieA := images["tie-a.png"]
-	clickAssetListItem(t, tester, desktop, tieA.ID, filepath.Base(tieA.FilePath))
-	previewKind := previewViewReady
-	if !cachedPreviewFixtureSupported() {
-		previewKind = previewViewUnsupported
-	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewKind)
-	if desktop.selectedID != tieA.ID || desktop.previewStatus.Kind != previewKind || desktop.previewPixels == nil || desktop.previewBitmap == nil {
-		t.Fatalf("seeded preview was not active before popup test: selected=%d want=%d status=%+v bitmap=%t pixels=%t",
-			desktop.selectedID, tieA.ID, desktop.previewStatus, desktop.previewBitmap != nil, desktop.previewPixels != nil)
-	}
+	label := assetListItemLabel(tieA.ID, filepath.Base(tieA.FilePath))
+	clickDrawerPaletteControl(t, tester, label)
+	key := canvasPosterKey{id: tieA.ID}
+	var poster *ui.Bitmap
 	if cachedPreviewFixtureSupported() {
-		if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
-			t.Fatal("seeded cached preview did not produce the expected visible bitmap")
-		}
-	} else if desktop.previewStatus.Text != "Cached previews are unavailable on this platform." {
-		t.Fatalf("unsupported-platform preview status = %+v", desktop.previewStatus)
+		poster = awaitCatalogPoster(t, desktop, dispatcher, tester, key)
 	}
-	previewBitmapBefore := desktop.previewBitmap
-	previewPixelsBefore := bytes.Clone(desktop.previewPixels.Pix)
-	previewRegionBefore := snapshotTagFilterPreviewRegion(t, tester, desktop.previewPixels)
+	row, ok := tester.AccessByRole(ui.RoleButton, label)
+	if !ok || !row.Checked || desktop.selectedID != 0 || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{tieA.ID}) {
+		t.Fatal("fixture did not select the exact drawer row")
+	}
+	if poster != nil && !canvasPosterHasFixturePixels(tester.Image(), row.Bounds) {
+		t.Fatal("selected row did not paint the real cached poster")
+	}
+	posterBefore := snapshotTagFilterPoster(t, tester, label)
 
 	control, ok := tester.Access("Asset tags")
-	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox ||
+	if !ok || control.Role != ui.RolePopUpButton ||
 		!validTagFilterTestRect(control.Bounds) || control.Value != allAssetTagsLabel {
 		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
 	}
@@ -118,13 +120,12 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	}
 	keyBefore := desktop.tagFilterKey
 	valueBefore := control.Value
-	selectionBefore := desktop.selectedID
+	selectionBefore := slices.Clone(desktop.canvasDrawers.assetsSelection)
 	pairingBefore := desktop.pairingFilter
 	sortBefore := desktop.assetSort
 	pageBefore := desktop.page
 	repositoryBefore := desktop.workspace.Repository.Path
-	previewRequestBefore := previewRequestID(desktop.preview)
-	previewStatusBefore := desktop.previewStatus
+	posterDemandBefore := slices.Clone(desktop.canvasPosterDemand.drawerKeys)
 
 	// The modal backdrop must consume this measured outside press. It must not
 	// activate the sibling button or change the active preview.
@@ -132,51 +133,34 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	tester.Frame()
 	control, triggerFound = tester.Access("Asset tags")
 	_, popupStillFound := tester.AccessByRole(ui.RoleListBox, "")
-	previewRegionAfter := snapshotTagFilterPreviewRegion(t, tester, desktop.previewPixels)
+	posterAfter := snapshotTagFilterPoster(t, tester, label)
 	repositoryAfter := ""
 	if desktop.workspace != nil {
 		repositoryAfter = desktop.workspace.Repository.Path
 	}
 	unchanged := triggerFound && !control.Expanded && !popupStillFound && neutralTargetClicks == 1 &&
 		desktop.tagFilterKey == keyBefore && control.Value == valueBefore &&
-		desktop.selectedID == selectionBefore && desktop.pairingFilter == pairingBefore &&
-		desktop.assetSort == sortBefore && desktop.page == pageBefore && repositoryAfter == repositoryBefore &&
-		previewRequestID(desktop.preview) == previewRequestBefore && desktop.previewStatus == previewStatusBefore &&
-		desktop.previewBitmap == previewBitmapBefore && desktop.previewPixels != nil && bytes.Equal(desktop.previewPixels.Pix, previewPixelsBefore) &&
-		bytes.Equal(previewRegionAfter, previewRegionBefore)
+		slices.Equal(desktop.canvasDrawers.assetsSelection, selectionBefore) && desktop.selectedID == 0 &&
+		desktop.pairingFilter == pairingBefore && desktop.assetSort == sortBefore && desktop.page == pageBefore &&
+		repositoryAfter == repositoryBefore && desktop.canvasPosterBitmaps[key] == poster &&
+		slices.Equal(desktop.canvasPosterDemand.drawerKeys, posterDemandBefore) && bytes.Equal(posterAfter, posterBefore)
 	if !unchanged {
-		previewPixelsSame := desktop.previewPixels != nil && bytes.Equal(desktop.previewPixels.Pix, previewPixelsBefore)
-		t.Fatalf("outside press changed popup, workspace, or preview: trigger=%#v found=%v popup=%v neutralClicks=%d key=%d selected=%d pair=%d sort=%d page=%d repo=%q preview=%d/%+v bitmapSame=%t pixelsSame=%t displaySame=%t",
-			control, triggerFound, popupStillFound, neutralTargetClicks, desktop.tagFilterKey, desktop.selectedID,
-			desktop.pairingFilter, desktop.assetSort, desktop.page, repositoryAfter,
-			previewRequestID(desktop.preview), desktop.previewStatus, desktop.previewBitmap == previewBitmapBefore,
-			previewPixelsSame, bytes.Equal(previewRegionAfter, previewRegionBefore))
-	}
-	if cachedPreviewFixtureSupported() && !hasExpectedPreviewPixels(tester.Image(), desktop.previewPixels) {
-		t.Fatal("outside popup dismissal changed the visible cached-preview colors")
+		t.Fatalf("outside press changed popup, canvas/drawer selection, or painted asset poster: open=%v clicks=%d selection=%v", popupStillFound, neutralTargetClicks, desktop.canvasDrawers.assetsSelection)
 	}
 }
 
-// Capture the fixture's rendered bounds and a one-pixel margin around its edges.
-func snapshotTagFilterPreviewRegion(t *testing.T, tester *ui.Tester, bitmap *image.RGBA) []byte {
+func snapshotTagFilterPoster(t *testing.T, tester *ui.Tester, label string) []byte {
 	t.Helper()
-	screenshot := tester.Image()
-	var region image.Rectangle
-	if cachedPreviewFixtureSupported() {
-		geometry, ok := locatePreviewScreenshotGeometry(screenshot, bitmap)
-		if !ok {
-			t.Fatal("could not locate the rendered preview fixture for the popup-preservation snapshot")
-		}
-		region = geometry.content.Inset(-1)
-	} else {
-		// Unsupported platforms clear the bitmap, so preserve the card and status text.
-		pane, ok := locatePreviewPane(screenshot)
-		if !ok {
-			t.Fatal("could not locate the unsupported preview pane for the popup-preservation snapshot")
-		}
-		region = pane
+	row, ok := tester.AccessByRole(ui.RoleButton, label)
+	if !ok || row.Bounds.W < 44 || row.Bounds.H < 30 {
+		t.Fatalf("selected drawer row has no poster area: %+v", row)
 	}
-	region = region.Intersect(screenshot.Bounds())
+	x, y := int(row.Bounds.X)+14, int(row.Bounds.Y+row.Bounds.H/2)-12
+	region := image.Rect(x, y, x+24, y+24)
+	screenshot := tester.Image()
+	if !region.In(screenshot.Bounds()) {
+		t.Fatal("poster crop is outside the viewport")
+	}
 	crop := image.NewRGBA(image.Rect(0, 0, region.Dx(), region.Dy()))
 	draw.Draw(crop, crop.Bounds(), screenshot, region.Min, draw.Src)
 	return bytes.Clone(crop.Pix)

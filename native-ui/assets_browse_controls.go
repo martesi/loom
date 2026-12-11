@@ -8,10 +8,11 @@ import (
 
 func renderAssetBrowseControls(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount, pendingTrash int) {
 	renderAssetFolderNavigation(c, actions, theme)
-	renderAssetBrowseOptions(c, actions, theme, assetCount, visibleCount, pendingTrash)
+	renderAssetBrowseOptions(c, actions, theme, pendingTrash)
+	renderAssetBrowseStatus(c, actions, theme, assetCount, visibleCount)
 }
 
-func renderAssetBrowseOptions(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount, pendingTrash int) {
+func renderAssetBrowseOptions(c *ui.Context, actions workspaceActions, theme *ui.Theme, pendingTrash int) {
 	renderAssetSavedViews(c, actions.AssetViews, theme)
 	renderPendingTrashCleanup(c, pendingTrash, actions, theme)
 	if actions.SetAssetStatus != nil {
@@ -88,7 +89,6 @@ func renderAssetBrowseOptions(c *ui.Context, actions workspaceActions, theme *ui
 		ui.Text(c, "Some timestamps are not canonical UTC values; those assets remain after dated assets in loaded order.").
 			FontSize(11).TextColor(theme.TextMuted).Wrap()
 	}
-	renderAssetBrowseStatus(c, actions, theme, assetCount, visibleCount)
 }
 
 func renderAssetBrowseStatus(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount int) {
@@ -96,6 +96,10 @@ func renderAssetBrowseStatus(c *ui.Context, actions workspaceActions, theme *ui.
 		ui.Textf(c, "%d shown of %d %s", visibleCount, assetCount, actions.AssetStatus.labelLower()).
 			FontSize(11).TextColor(theme.TextMuted).Wrap()
 	}
+	renderAssetEmptyStatus(c, actions, theme, assetCount, visibleCount)
+}
+
+func renderAssetEmptyStatus(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount int) {
 	if actions.AssetFolder != nil {
 		if !actions.AssetFolder.pending && !actions.AssetFolder.failed && assetCount == 0 {
 			ui.Text(c, "No image assets in this folder.").TextColor(theme.TextMuted).Wrap()

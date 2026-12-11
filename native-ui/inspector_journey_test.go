@@ -26,6 +26,7 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	}
 	click := func(label string) {
 		t.Helper()
+		exposeInspectorControl(tester, label)
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
 		}
@@ -77,9 +78,9 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	tester.Type("add tag")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	await("partial · 1 of 2")
+	await("partial — 1 of 2 assets")
 	await("Mixed prompts")
-	if _, found := tester.AccessByRole(ui.RoleDialog, "Inspector"); !found {
+	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !found {
 		t.Fatal("palette did not open Inspector")
 	}
 	field, ok := tester.Access("Prompt text")
@@ -94,14 +95,13 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	tester.Type(" shared ")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	await("shared · 2 of 2")
+	await("shared — All selected assets")
 	assertTags("a.png", "partial", "shared")
 	assertTags("b.png", "shared")
 	assertTags("c.png")
-	click("Remove tag partial")
-	await("Metadata saved.")
-	assertTags("a.png", "shared")
-	assertTags("b.png", "shared")
+	if _, found := tester.AccessByRole(ui.RoleButton, "Remove tag partial"); found {
+		t.Fatal("the Wails Inspector tag summary has no inline removal")
+	}
 
 	click("Prompt text")
 	tester.Type("replacement")
@@ -117,8 +117,8 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	assertPrompt("a.png", "", "replacement", "first negative")
 	assertPrompt("b.png", "", "replacement", "second negative")
 	assertPrompt("c.png", "", "", "")
-	click("Close Inspector")
-	if _, found := tester.AccessByRole(ui.RoleDialog, "Inspector"); found {
+	click("Collapse Inspector shelf")
+	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); found {
 		t.Fatal("Inspector did not close")
 	}
 	canvasPointerCard(t, tester, fixture, "a.png", true)
@@ -135,37 +135,35 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 
 	click("Assets")
 	click(assetListItemLabel(ids["c.png"], "c.png"))
-	click("Edit metadata")
+	openPaletteCommand(t, tester, "add tag")
 	await("c.png")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	click("New tag")
 	tester.Type("solo")
-	click("Add tag")
-	await("solo · 1 of 1")
+	click("Add to selected assets")
+	await("solo — All selected assets")
 	assertTags("c.png", "solo")
-	click("Remove tag solo")
-	await("Metadata saved.")
-	assertTags("c.png")
 
 	// Hold the real service read's queued UI callback before it can admit
 	// a write. Changing selection at this boundary must discard the edit.
 	click("New tag")
 	tester.Type("old-selection")
-	click("Add tag")
+	click("Add to selected assets")
 	waitInspectorWorker(t, desktop)
 	if desktop.inspector == nil || !desktop.inspector.busy || len(dispatcher.updates) == 0 {
 		t.Fatal("expected a queued Inspector admission after the real read")
 	}
-	assertTags("c.png")
-	desktop.runOnUI(func() { desktop.selectAssetOnUI(ids["a.png"]) })
+	assertTags("c.png", "solo")
+	stale := desktop.inspector
+	click(assetListItemLabel(ids["a.png"], "a.png"))
 	drainInspectorUpdates(dispatcher)
 	waitInspectorWorker(t, desktop)
 	tester.Frame()
-	if desktop.inspector != nil {
-		t.Fatal("stale Inspector draft remained open after a selection change")
+	if desktop.inspector == stale {
+		t.Fatal("stale Inspector draft remained active after a selection change")
 	}
-	assertTags("a.png", "shared")
-	assertTags("c.png")
+	assertTags("a.png", "partial", "shared")
+	assertTags("c.png", "solo")
 
 	other, otherAsset, _ := seedCachedPreviewRepositoryAt(t, filepath.Join(t.TempDir(), "Other repository"))
 	var overlapping string
@@ -179,11 +177,10 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 		t.Fatal("fixture requires an overlapping asset ID across repositories")
 	}
 	click(assetListItemLabel(otherAsset.ID, overlapping))
-	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	click("New tag")
 	tester.Type("old-repository")
-	click("Add tag")
+	click("Add to selected assets")
 	waitInspectorWorker(t, desktop)
 	if desktop.inspector == nil || !desktop.inspector.busy || len(dispatcher.updates) == 0 {
 		t.Fatal("expected a queued Inspector admission after the real read")
@@ -211,7 +208,7 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 		}
 	}
 
-	assertTags("a.png", "shared")
+	assertTags("a.png", "partial", "shared")
 	otherTags, err := tags.TagsForImage(other, otherAsset.ID)
 	if err != nil || len(otherTags) != 0 {
 		t.Fatalf("stale draft changed the new repository: %v (%v)", otherTags, err)

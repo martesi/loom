@@ -183,22 +183,11 @@ func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T)
 		!d.canvasPointer.linkStarted() || d.canvasPointer.linkTarget != fixture.ids["b.png"] {
 		t.Fatal("fixture did not capture an eligible link before opening the modal")
 	}
-	// Use the mounted Repository popup by keyboard so no new pointer
-	// press overwrites the capture before this independent modal opens.
-	for attempts := 0; !tester.Focused("Repository actions") && attempts < 40; attempts++ {
-		tester.Key(0, ui.KeyTab)
-	}
-	if !tester.Focused("Repository actions") {
-		t.Fatalf("keyboard did not reach Repository actions: %q", tester.Texts())
-	}
-	tester.Key(0, ui.KeyEnter)
-	for attempts := 0; !tester.Focused("Prompt library…") && attempts < 4; attempts++ {
-		tester.Key(0, ui.KeyDown)
-	}
-	if !tester.Focused("Prompt library…") {
-		t.Fatal("keyboard did not reach the standalone Prompt Library")
-	}
-	tester.Key(0, ui.KeyEnter)
+	// Open the real command palette without another pointer press, so the
+	// test retains the previously captured Canvas action.
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	openPaletteCommand(t, tester, "open prompt library")
 	awaitPromptLibraryLoaded(t, d, dispatcher, tester)
 	if _, open := tester.AccessByRole(ui.RoleDialog, "Prompt library"); !open || d.inspector != nil {
 		t.Fatal("standalone Prompt Library did not mount")

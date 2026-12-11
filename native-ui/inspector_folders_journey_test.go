@@ -22,6 +22,7 @@ func TestNativeInspectorEditsFolderOnlyAssetAndUpdatesMountedDetails(t *testing.
 	writePNG(t, filepath.Join(album, name), color.RGBA{G: 177, A: 255})
 	click := func(label string) {
 		t.Helper()
+		exposeInspectorControl(tester, label)
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
 		}
@@ -38,6 +39,7 @@ func TestNativeInspectorEditsFolderOnlyAssetAndUpdatesMountedDetails(t *testing.
 		}
 	}
 
+	click("Assets")
 	click("Folders")
 	awaitFolder()
 	click("Folder: album")
@@ -51,13 +53,13 @@ func TestNativeInspectorEditsFolderOnlyAssetAndUpdatesMountedDetails(t *testing.
 		t.Fatal("fixture must exist only in the folder catalog until the workspace is reloaded")
 	}
 	click(assetListItemLabel(id, name))
-	click("Edit metadata")
+	openPaletteCommand(t, tester, "add tag")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	click("New tag")
 	tester.Type("album-tag")
-	click("Add tag")
+	click("Add to selected assets")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
-	if !tester.HasText("album-tag · 1 of 1") {
+	if !tester.HasText("album-tag — All selected assets") {
 		t.Fatalf("Inspector did not save the tag: %q", tester.Texts())
 	}
 	click("Prompt text")
@@ -67,9 +69,9 @@ func TestNativeInspectorEditsFolderOnlyAssetAndUpdatesMountedDetails(t *testing.
 	if !tester.HasText("Metadata saved.") {
 		t.Fatalf("Inspector did not confirm the prompt save: %q", tester.Texts())
 	}
-	click("Close Inspector")
-	if desktop.assetFolder != folder || desktop.selectedID != id ||
-		!tester.HasText("Tags: album-tag") || !tester.HasText("A prompt from the album") {
+	click("Collapse Inspector shelf")
+	if desktop.assetFolder != folder || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{id}) ||
+		len(folder.rows) != 1 || !slices.Equal(folder.rows[0].Tags, []string{"album-tag"}) || folder.rows[0].PromptText != "A prompt from the album" {
 		t.Fatalf("mounted details did not refresh without reopening the folder: %q", tester.Texts())
 	}
 	if _, inCanonical := desktop.workspace.relations.active[id]; inCanonical || len(desktop.workspace.Assets) != 0 {

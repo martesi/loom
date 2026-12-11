@@ -40,9 +40,6 @@ type inspectorState struct {
 	draftMove                        string
 	moveField                        ui.Handle
 	move                             *inspectorMoveRequest
-	compressionFormat                string
-	compressionButton                ui.Handle
-	confirmCompression               bool
 }
 
 type inspectorEdit struct {
@@ -60,7 +57,7 @@ func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
 	case assetsPage:
 		return !d.trashViewOnUI() && !d.hasMultipleAssetListRowsOnUI() && d.selectedAssetMatchesFilters()
 	case canvasPage:
-		if d.drawerOwnsAssetSelectionOnUI() {
+		if d.inspectorUsesAssetsSelectionOnUI() {
 			return len(d.inspectorScopeOnUI().ids) == 1
 		}
 		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
@@ -70,12 +67,16 @@ func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
 }
 
 func (d *Desktop) inspectorScopeOnUI() inspectorScope {
+	return d.inspectorScopeForLifecycleOnUI(nil)
+}
+
+func (d *Desktop) inspectorScopeForLifecycleOnUI(confirm *assetTrashConfirmation) inspectorScope {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil ||
-		d.lightbox != nil || d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.modeReconciliationRequired {
+		d.lightbox != nil || d.trashConfirmation != confirm || d.assetLifecycleCommandID != 0 || d.modeReconciliationRequired {
 		return inspectorScope{}
 	}
 	scope := inspectorScope{path: d.workspace.Repository.Path, generation: d.generation, page: d.page}
-	if d.drawerOwnsAssetSelectionOnUI() {
+	if d.inspectorUsesAssetsSelectionOnUI() {
 		scope.page, scope.drawer = assetsPage, true
 		scope.ids = slices.Clone(d.canvasDrawers.assetsSelection)
 	} else if d.selectedID > 0 {
@@ -104,6 +105,10 @@ func (d *Desktop) inspectorScopeOnUI() inspectorScope {
 		// Do not silently edit just the primary row or a subset after the
 		// Assets filter, status or folder changes.
 		rows, indices := d.currentVisibleAssetRowsOnUI()
+		if scope.drawer && scope.folder != nil && !d.drawerAssetsVisibleOnUI() {
+			rows = scope.folder.rows
+			indices = visibleAssetIndices(rows, nil, func(service.LibraryRow) bool { return true })
+		}
 		remaining := len(scope.ids)
 		for i := range indices {
 			row := rows[i]
@@ -148,6 +153,38 @@ func (d *Desktop) inspectorActionOnUI() func() {
 	}
 }
 
+func (d *Desktop) inspectorUsesAssetsSelectionOnUI() bool {
+	drawers := &d.canvasDrawers
+	return d.drawerOwnsAssetSelectionOnUI() ||
+		d.page == canvasPage && drawers.inspectorOpen && !drawers.assetsOpen && drawers.assetsActive
+}
+
+func (d *Desktop) requestPaletteInspectorOnUI(c *ui.Context, target string) bool {
+	scope := d.inspectorScopeOnUI()
+	if scope.path == "" {
+		return false
+	}
+	docked := d.canvasDrawersAvailableOnUI()
+	if docked && (!d.canvasDrawers.inspectorOpen || d.focusCanvas) {
+		if !d.setCanvasDrawerOpenOnUI(c, true, true) {
+			return false
+		}
+		// At narrow widths the opposite drawer closes, but an Inspector
+		// command must keep the asset selection that launched it.
+		if scope.drawer {
+			d.canvasDrawers.assetsActive = true
+		}
+	}
+	d.openInspectorOnUI(scope, target)
+	if d.inspector == nil || !d.inspector.scope.matches(scope) {
+		return false
+	}
+	if docked {
+		d.inspector.docked = true
+	}
+	return true
+}
+
 func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 	if !d.inspectorScopeCurrentOnUI(scope) {
 		return
@@ -157,7 +194,7 @@ func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 		return
 	}
 	d.closeInspectorOnUI()
-	s := &inspectorState{scope: scope, docked: d.canvasDrawers.inspectorVisible, focusTarget: focus, compressionFormat: "WebP"}
+	s := &inspectorState{scope: scope, docked: d.canvasDrawers.inspectorVisible, focusTarget: focus}
 	d.inspector = s
 	d.runInspectorWorkOnUI(s, inspectorEdit{})
 }

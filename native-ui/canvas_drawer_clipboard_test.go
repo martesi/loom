@@ -21,7 +21,9 @@ func TestNativeCanvasDrawerClipboardTargetsAssetsWithoutMovingCanvas(t *testing.
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
-	for _, label := range []string{"Pin Assets", assetListItemLabel(b, "b.png")} {
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	for _, label := range []string{"Pin Assets drawer", assetListItemLabel(b, "b.png")} {
 		if err := tester.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +76,9 @@ func TestNativeCanvasDrawerClipboardDiscardsPasteWhenDrawerCloses(t *testing.T) 
 		t.Fatal(err)
 	}
 	d.runOnUI(func() { d.fileClipboard = clipboard })
-	for _, label := range []string{"Pin Assets", assetListItemLabel(fixture.ids["b.png"], "b.png")} {
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	for _, label := range []string{"Pin Assets drawer", assetListItemLabel(fixture.ids["b.png"], "b.png")} {
 		if err := tester.Click(label); err != nil {
 			t.Fatal(err)
 		}

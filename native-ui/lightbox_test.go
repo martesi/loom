@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -40,10 +41,12 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	click(filepath.Base(repoPath))
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	clickAssetListItem(t, tester, desktop, first.ID, filepath.Base(first.FilePath))
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click(assetListItemLabel(first.ID, filepath.Base(first.FilePath)))
 	var staleSelect func(int64)
 	desktop.runOnUI(func() { staleSelect = desktop.selectAssetActionOnUI() })
-	click("Open image preview")
+	openSelectedFolderPreview(t, desktop, dispatcher, tester)
 	s := desktop.lightbox
 	if s == nil || s.position.id != first.ID || len(s.position.deck) != 2 || s.info {
 		t.Fatalf("expected first fixture with a two-item folder deck and closed info panel, got %+v", s)
@@ -54,13 +57,13 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	desktop.runOnUI(func() { staleSelect(second.ID) })
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
-	if desktop.palette.Open || desktop.selectedID != first.ID {
+	if desktop.palette.Open || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{first.ID}) {
 		t.Fatal("Lightbox permitted an underlying selection or global palette shortcut")
 	}
 
 	if cachedPreviewFixtureSupported() {
 		waitLightboxBitmap(t, s, dispatcher, tester)
-		click("Zoom in image")
+		click("Zoom in")
 		if s.camera.zoom <= 1 {
 			t.Fatal("lightbox zoom control did not change the image scale")
 		}
@@ -80,7 +83,7 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		if s.position.id != first.ID {
 			t.Fatal("Right arrow changed slide while zoomed instead of panning")
 		}
-		click("Zoom out image")
+		click("Zoom out")
 		swipe := func(dx, dy float32, cancel bool) {
 			t.Helper()
 			tester.Advance(time.Second)
@@ -111,8 +114,8 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		waitLightboxBitmap(t, s, dispatcher, tester)
 		tester.Scroll(x, y, 40, 0)
 		tester.Scroll(x, y, stage.Bounds.W*0.12, 0)
-		click("Zoom in image")
-		click("Zoom out image")
+		click("Zoom in")
+		click("Zoom out")
 		tester.Scroll(x, y, stage.Bounds.W*0.10, 0)
 		if s.position.id != first.ID {
 			t.Fatal("unfinished trackpad gesture survived manual zoom and changed the slide")
@@ -147,10 +150,10 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		click("Previous image")
 	}
 	seedPreviewCache(t, repoPath, outside, canvasPosterTier)
-	click("Image info")
-	if _, found := tester.AccessByRole(ui.RoleRegion, "Image information"); !found ||
-		!tester.HasText("Placement: Library") {
-		t.Fatalf("info panel or Library placement missing: %q", tester.Texts())
+	click("Show info panel")
+	if _, found := tester.AccessByRole(ui.RoleRegion, "Image info"); !found ||
+		!tester.HasText("Canvas") {
+		t.Fatalf("info panel or connected Canvas placement missing: %q", tester.Texts())
 	}
 	related := canvasPosterKey{id: outside.ID}
 	desktop.preview.mu.Lock()
@@ -179,22 +182,32 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	if s.position.id != outside.ID || !slices.Contains(s.position.deck, outside.ID) {
 		t.Fatal("related jump did not open the image outside the folder deck")
 	}
-	click("Preview back")
-	if s.position.id != first.ID || !slices.Contains(s.position.deck, second.ID) {
-		t.Fatal("history did not restore the original folder and image")
+	click("Back")
+	if s.position.id != first.ID || slices.Contains(s.position.deck, second.ID) {
+		t.Fatal("Back did not return to the source image in the connected Canvas deck")
 	}
-	click("Preview forward")
+	click("Forward")
 	if s.position.id != outside.ID {
 		t.Fatal("forward history did not restore the related image")
 	}
+	click("Back")
+	click("Next image")
+	if s.position.id != outside.ID {
+		t.Fatalf("Next after Back did not stay in the connected Canvas deck: %v", s.position.deck)
+	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if desktop.lightbox != nil || desktop.selectedID != first.ID || desktop.posterSource.lightbox != nil {
+	if desktop.lightbox != nil || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{first.ID}) || desktop.posterSource.lightbox != nil {
 		t.Fatal("Escape did not close the lightbox, release related poster demand, and retain selection")
 	}
 }
 
 func seedLightboxFixture(t *testing.T) (string, store.Image, store.Image, store.Image) {
+	t.Helper()
+	return lightboxFixture(t, true)
+}
+
+func lightboxFixture(t *testing.T, cache bool) (string, store.Image, store.Image, store.Image) {
 	t.Helper()
 	repoPath := t.TempDir()
 	name := "first.png"
@@ -202,7 +215,10 @@ func seedLightboxFixture(t *testing.T) (string, store.Image, store.Image, store.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(png.Encode(file, image.NewRGBA(image.Rect(0, 0, 1600, 800))), file.Close()); err != nil {
+	bitmap := image.NewRGBA(image.Rect(0, 0, 1600, 800))
+	draw.Draw(bitmap, image.Rect(0, 0, 800, 800), image.NewUniform(color.RGBA{R: 240, A: 255}), image.Point{}, draw.Src)
+	draw.Draw(bitmap, image.Rect(800, 0, 1600, 800), image.NewUniform(color.RGBA{G: 240, A: 255}), image.Point{}, draw.Src)
+	if err := errors.Join(png.Encode(file, bitmap), file.Close()); err != nil {
 		t.Fatal(err)
 	}
 	folder := filepath.Join(repoPath, "other")
@@ -243,8 +259,10 @@ func seedLightboxFixture(t *testing.T) (string, store.Image, store.Image, store.
 	if err := (&service.ImageService{}).LinkSource(repoPath, first.ID, outside.ID); err != nil {
 		t.Fatal(err)
 	}
-	seedPreviewCache(t, repoPath, first, previewTier)
-	seedPreviewCache(t, repoPath, second, previewTier)
+	if cache {
+		seedPreviewCache(t, repoPath, first, previewTier)
+		seedPreviewCache(t, repoPath, second, previewTier)
+	}
 	return repoPath, first, second, outside
 }
 
@@ -275,20 +293,24 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 		t.Helper()
 		b, ok := tester.AccessByRole(ui.RoleButton, label)
 		if !ok {
+			b, ok = tester.AccessByRole(ui.RoleToggleButton, label)
+		}
+		if !ok {
 			t.Fatalf("missing button %q: %q", label, tester.Texts())
 		}
 		return b
 	}
 	hasInfo := func(want bool) {
 		t.Helper()
-		if _, got := tester.AccessByRole(ui.RoleRegion, "Image information"); got != want {
+		if _, got := tester.AccessByRole(ui.RoleRegion, "Image info"); got != want {
 			t.Fatalf("image information visible = %t, want %t", got, want)
 		}
 	}
 	assertImage := func(asset store.Image) {
 		t.Helper()
+		stage, found := tester.AccessByRole(ui.RoleRegion, "Preview image")
 		if desktop.lightbox == nil || desktop.lightbox.position.id != asset.ID ||
-			!slices.Contains(tester.Texts(), filepath.Base(asset.FilePath)) {
+			!found || stage.Description != filepath.Base(asset.FilePath) {
 			t.Fatalf("preview did not show %q: %q", asset.FilePath, tester.Texts())
 		}
 	}
@@ -307,27 +329,27 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 		t.Fatal("double-click did not open the accessible preview dialog")
 	}
 	close := button("Close preview").Bounds
-	info := button("Image info").Bounds
-	if middle := float32(width / 2); close.X+close.W >= middle || info.X <= middle || close.Y != info.Y {
+	info := button("Show info panel").Bounds
+	if middle := float32(width / 2); close.X+close.W >= middle || info.X <= middle || close.Y+4 != info.Y {
 		t.Fatalf("top controls do not span the window: dialog=%+v close=%+v info=%+v", dialog.Bounds, close, info)
 	}
 	hasInfo(false)
-	click("Image info")
+	click("Show info panel")
 	hasInfo(true)
-	if !slices.Contains(tester.Texts(), "Derived from") || !button("Preview back").Disabled || !button("Preview forward").Disabled {
+	if !slices.Contains(tester.Texts(), "Derived from") || !button("Back").Disabled || !button("Forward").Disabled {
 		t.Fatal("initial image info/history state is incorrect")
 	}
 	click(filepath.Base(first.FilePath))
 	assertImage(first)
-	if button("Preview back").Disabled || !button("Preview forward").Disabled {
+	if button("Back").Disabled || !button("Forward").Disabled {
 		t.Fatal("related jump did not enable only Back")
 	}
-	click("Preview back")
+	click("Back")
 	assertImage(outside)
-	if !button("Preview back").Disabled || button("Preview forward").Disabled {
+	if !button("Back").Disabled || button("Forward").Disabled {
 		t.Fatal("Back did not enable only Forward")
 	}
-	click("Preview forward")
+	click("Forward")
 	assertImage(first)
 	for _, step := range []struct {
 		button string
@@ -341,7 +363,7 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 		click(step.button)
 		assertImage(step.asset)
 	}
-	if !slices.Contains(tester.Texts(), "1 / 2") && !slices.Contains(tester.Texts(), "2 / 2") {
+	if len(desktop.lightbox.position.deck) != 2 {
 		t.Fatal("unrelated Canvas image entered the two-item carousel")
 	}
 	tester.Key(0, ui.KeyI)
@@ -361,7 +383,7 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 		tester.Wheel(stage.Bounds.X+stage.Bounds.W/2, stage.Bounds.Y+stage.Bounds.H/2, 0, -600)
 		tester.Frame()
 		after := previewFixtureColorPixels(tester.Image(), stage.Bounds)
-		if before == 0 || after <= before || !slices.Contains(tester.Texts(), "200%") {
+		if before == 0 || after <= before || desktop.lightbox.camera.zoom != 2 {
 			t.Fatalf("wheel did not enlarge the painted fixture: fixture pixels %d → %d; %q", before, after, tester.Texts())
 		}
 	} else {
@@ -376,7 +398,7 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 				t.Fatalf("missing unsupported preview status: %q", tester.Texts())
 			}
 		}
-		if !button("Zoom in image").Disabled || !button("Zoom out image").Disabled {
+		if !button("Zoom in").Disabled || !button("Zoom out").Disabled {
 			t.Fatal("zoom is available without preview pixels")
 		}
 	}

@@ -21,6 +21,7 @@ type assetFolderView struct {
 	dirs                  []string
 	rows                  []service.LibraryRow
 	deck                  []int64
+	order                 folderAssetOrder
 	pending               bool
 	failed                bool
 	cancel                context.CancelFunc
@@ -91,6 +92,8 @@ func (d *Desktop) finishAssetFolderLoadOnUI(repo string, folder *assetFolderView
 		log.Printf("loom: load asset folder: %v", err)
 		if d.page == assetsPage {
 			d.selectAssetOnUI(0)
+		} else {
+			d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor = nil, 0
 		}
 		return
 	}
@@ -105,6 +108,8 @@ func (d *Desktop) finishAssetFolderLoadOnUI(repo string, folder *assetFolderView
 	}
 	if d.page == assetsPage && d.selectedID > 0 && !shown[d.selectedID] {
 		d.selectAssetOnUI(0)
+	} else {
+		d.pruneDrawerSelectionAfterReloadOnUI()
 	}
 }
 
@@ -158,6 +163,10 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 	if ui.Button(c, "All assets").Clicked() {
 		actions.ShowAllAssets()
 	}
+	renderAssetFolderEntries(c, folder, actions, theme)
+}
+
+func renderAssetFolderEntries(c *ui.Context, folder *assetFolderView, actions workspaceActions, theme *ui.Theme) {
 	renderAssetFolderBreadcrumbs(c, folder.path, actions, theme)
 	switch {
 	case folder.pending:

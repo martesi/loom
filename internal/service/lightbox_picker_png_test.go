@@ -51,13 +51,20 @@ func TestLightboxPickerPNGRequiresDisplayedProof(t *testing.T) {
 func TestLightboxPickerPNGDecodeBounds(t *testing.T) {
 	hdr := image.NewRGBA64(image.Rect(0, 0, 2, 2))
 	hdr.SetRGBA64(0, 0, color.RGBA64{R: 0x1234, A: 0xffff})
-	for _, src := range []image.Image{hdr, image.NewGray(image.Rect(0, 0, 3000, 1400))} {
+	for _, tc := range []struct {
+		src  image.Image
+		want bool
+	}{
+		{hdr, false},
+		{image.NewGray(image.Rect(0, 0, 3000, 1400)), true},
+		{image.NewGray(image.Rect(0, 0, 4096, 2049)), false},
+	} {
 		var out bytes.Buffer
-		if err := png.Encode(&out, src); err != nil {
+		if err := png.Encode(&out, tc.src); err != nil {
 			t.Fatal(err)
 		}
-		if decodeLightboxPNG(out.Bytes()) != nil {
-			t.Fatalf("unsupported original decoded: %T %v", src, src.Bounds())
+		if got := decodeLightboxPNG(out.Bytes()) != nil; got != tc.want {
+			t.Fatalf("original admission = %t for %T %v, want %t", got, tc.src, tc.src.Bounds(), tc.want)
 		}
 	}
 }

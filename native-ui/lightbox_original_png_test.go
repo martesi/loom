@@ -60,10 +60,8 @@ func TestLightboxShowsProvenPickerPNGAtNaturalSize(t *testing.T) {
 	desktop.openRepository(repoPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	// The selected Assets card stays on the unmarked asset throughout; the
-	// Lightbox alone requests the full Picker Copy PNG.
-	clickAssetListItem(t, tester, desktop, first.ID, filepath.Base(first.FilePath))
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
+	// Preserve the Folders selection without changing the underlying Canvas.
+	canvasSelection := desktop.selectedID
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -71,14 +69,14 @@ func TestLightboxShowsProvenPickerPNGAtNaturalSize(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	click("Open image preview")
+	openFolderPreviewForID(t, desktop, dispatcher, tester, first.ID)
 	s := desktop.lightbox
 	if s == nil || s.position.id != first.ID || !slices.Contains(s.position.deck, pickedID) {
 		t.Fatalf("wrong folder Lightbox: %+v", s)
 	}
 	waitLightboxBitmap(t, s, dispatcher, tester)
-	if w, h := s.bitmap.Size(); w >= width || h >= height {
-		t.Fatalf("unmarked asset did not retain its small cached bitmap: %d×%d", w, h)
+	if w, h := s.bitmap.Size(); w != 1600 || h != 800 {
+		t.Fatalf("ordinary still did not retain its original dimensions: %d×%d", w, h)
 	}
 
 	for range len(s.position.deck) {
@@ -136,7 +134,8 @@ func TestLightboxShowsProvenPickerPNGAtNaturalSize(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("delayed original did not reach the UI dispatcher")
 	}
-	if desktop.lightbox != nil || s.bitmap != nil || desktop.selectedID != first.ID {
+	if desktop.lightbox != nil || s.bitmap != nil || desktop.selectedID != canvasSelection ||
+		!slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{first.ID}) {
 		t.Fatal("a delayed original painted after dismissing its Lightbox")
 	}
 	after, err := os.ReadDir(cache)

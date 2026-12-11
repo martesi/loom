@@ -257,17 +257,6 @@ func linkedCanvasImageIDs(relationships []service.RelationshipInfo) map[int64]bo
 	return linked
 }
 
-func placedLooseCanvasCount(images []service.ImageInfo, relationships []service.RelationshipInfo) int {
-	linked := linkedCanvasImageIDs(relationships)
-	count := 0
-	for _, image := range images {
-		if image.Placed && !linked[image.ID] {
-			count++
-		}
-	}
-	return count
-}
-
 func canvasFloatRect(x, y, width, height float64) ui.Rect {
 	return ui.Rect{X: float32(x), Y: float32(y), W: float32(width), H: float32(height)}
 }

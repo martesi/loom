@@ -81,16 +81,14 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			awaitDesktopLoad(t, desktop, dispatcher)
 			tester := ui.NewTester(desktop.View, 1100, 720)
 			tester.Frame()
-			if err := tester.Click("Canvas"); err != nil {
+			if err := openCanvasInJourney(tester); err != nil {
 				t.Fatal(err)
 			}
 			awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 2)
 			card := canvasPointerCard(t, tester, fixture, "poster.png", false)
 			tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 			assertCanvasPromotionPixels(t, tester, fixture, false)
-			if err := tester.Click("+"); err != nil {
-				t.Fatal(err)
-			}
+			tester.Key(ui.Cmd, ui.KeyEqual)
 			tester.Frame()
 			// At 1.2× camera zoom the cover width is only 240 DIPs.
 			tester.Advance(canvasPromotionDelay)
@@ -119,9 +117,7 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			if action == "stale viewport" {
 				// A new camera intent cancels even while its projected tier
 				// stays 640. Return to DPR 1 before allowing that result back.
-				if err := tester.Click("−"); err != nil {
-					t.Fatal(err)
-				}
+				tester.Key(ui.Cmd, ui.KeyMinus)
 				if loaded.context.Err() != context.Canceled {
 					t.Fatal("obsolete projected viewport did not cancel")
 				}
@@ -172,7 +168,7 @@ func seedCanvasPromotionFixture(t *testing.T, warm bool) nativeArrangeFixture {
 	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: 1}); err != nil {
+	if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Y: 90, Zoom: 1}); err != nil {
 		t.Fatal(err)
 	}
 	// The poster sources match the display metadata; cached WebPs remain separate.

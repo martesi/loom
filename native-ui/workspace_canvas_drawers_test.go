@@ -33,17 +33,24 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 			t.Fatalf("pinned Inspector did not follow %q; texts=%q", name, tester.Texts())
 		}
 	}
-	click("Pin Assets")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
 	if !region("Pinned Assets").Focused {
 		t.Fatal("pinning Assets did not focus the drawer")
 	}
-	click("Pin Inspector")
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Type("pin inspector drawer")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
 	if !region("Pinned Inspector").Focused {
 		t.Fatal("pinning Inspector did not focus the drawer")
 	}
 	canvas, assets, inspector := region("Canvas viewport").Bounds, region("Pinned Assets").Bounds, region("Pinned Inspector").Bounds
-	if canvas.W < 260 || assets.X+assets.W > canvas.X || canvas.X+canvas.W > inspector.X {
-		t.Fatalf("drawers obscure Canvas: assets=%+v canvas=%+v inspector=%+v", assets, canvas, inspector)
+	if assets.X <= canvas.X || inspector.X+inspector.W >= canvas.X+canvas.W || assets.X+assets.W > inspector.X {
+		t.Fatalf("drawers must overlay opposite Canvas edges: assets=%+v canvas=%+v inspector=%+v", assets, canvas, inspector)
 	}
 
 	click("Search Assets")
@@ -57,36 +64,14 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 	if replace, ok := tester.AccessByRole(ui.RoleButton, "Replace original"); ok && replace.Bounds.X+replace.Bounds.W > inspector.X+inspector.W {
 		t.Fatalf("pinned Inspector clips Replace original: button=%+v drawer=%+v", replace.Bounds, inspector)
 	}
-	card := canvasPointerCard(t, tester, fixture, "a.png", false)
+	card := canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Frame()
-	expectInspector("a.png")
+	expectInspector("c.png")
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); ok {
 		t.Fatal("pinned Inspector blocked Canvas with a modal")
 	}
 
-	tester.SetSize(680, 800)
-	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Pinned Inspector"); ok {
-		t.Fatal("pinned Inspector obscures narrow Canvas")
-	}
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Pinned Assets"); ok {
-		t.Fatal("pinned Assets obscures narrow Canvas")
-	}
-	if !region("Canvas viewport").Focused {
-		t.Fatal("narrow layout did not return focus to Canvas")
-	}
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); !ok {
-		t.Fatal("standard Inspector dialog did not open at narrow width")
-	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	tester.SetSize(1440, 960)
-	tester.Frame()
-	region("Pinned Assets")
-	expectInspector("a.png")
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("unpin assets")
 	tester.Frame()
@@ -97,7 +82,10 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 	tester.Frame()
 	region("Assets drawer")
 	region("Pinned Inspector")
-	click("Unpin Inspector")
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Type("unpin inspector drawer")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
 	region("Inspector drawer")
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
@@ -149,7 +137,7 @@ func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
 	region("Assets drawer", false)
 	command("Open Assets")
 	region("Assets drawer", true)
-	card := canvasPointerCard(t, tester, fixture, "a.png", false)
+	card := canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Frame()
 	command("Open Inspector")
@@ -161,7 +149,7 @@ func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
 	key(0, ui.KeyEscape)
 	region("Inspector drawer", false)
 	region("Assets drawer", true)
-	if d.selectedID != fixture.ids["a.png"] {
+	if d.selectedID != fixture.ids["c.png"] {
 		t.Fatal("first Escape cleared Canvas selection")
 	}
 	key(ui.Cmd, ui.KeyI)
@@ -183,9 +171,51 @@ func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
 		t.Fatalf("narrow Assets drawer resized Canvas: %v, want %v", canvas.Bounds, before.Bounds)
 	}
 	key(ui.Cmd, ui.KeyI)
-	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); !ok {
-		t.Fatal("narrow Inspector did not open")
+	region("Inspector drawer", true)
+	region("Assets drawer", false)
+	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); ok {
+		t.Fatal("narrow Inspector opened as a modal")
 	}
 	key(0, ui.KeyEscape)
+	region("Inspector drawer", false)
 	region("Assets drawer", false)
+}
+
+func TestNativeFocusDrawerToggleUsesOpenStateNotVisibility(t *testing.T) {
+	for _, drawer := range []struct {
+		name, pin string
+		key       ui.Key
+	}{
+		{"Assets", "Pin Assets drawer", ui.KeyB},
+		{"Inspector", "Pin Inspector drawer", ui.KeyI},
+	} {
+		t.Run(drawer.name, func(t *testing.T) {
+			d, _, tester, _ := openCanvasPointerFixture(t)
+			press := func(key ui.Key) {
+				t.Helper()
+				tester.Advance(time.Second)
+				tester.Key(ui.Cmd, key)
+				tester.Frame()
+			}
+			expectDrawerPaletteAvailability(t, tester, drawer.pin, false)
+			press(drawer.key)
+			if _, found := tester.AccessByRole(ui.RoleRegion, drawer.name+" drawer"); !found {
+				t.Fatal("toggle did not open the drawer")
+			}
+			press(ui.KeyBackslash)
+			press(drawer.key)
+			if !d.focusCanvas {
+				t.Fatal("closing an open but hidden drawer incorrectly exited Focus Canvas")
+			}
+			press(ui.KeyBackslash)
+			if _, found := tester.AccessByRole(ui.RoleRegion, drawer.name+" drawer"); found {
+				t.Fatal("restoring the Canvas brought back a drawer closed during Focus mode")
+			}
+			press(ui.KeyBackslash)
+			press(drawer.key)
+			if _, found := tester.AccessByRole(ui.RoleRegion, drawer.name+" drawer"); !found || d.focusCanvas {
+				t.Fatal("opening a closed drawer did not exit Focus and show the drawer")
+			}
+		})
+	}
 }

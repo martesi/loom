@@ -66,12 +66,8 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			slot.Outcome.Status = commandFailed
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
 		} else if len(placedSelection) != 0 {
-			if result.ShelfPlacement.press.source.shelf.drawer {
-				if !d.canvasDrawers.assetsPinned {
-					d.setCanvasDrawerOpenOnUI(nil, false, false)
-				}
-			} else {
-				d.canvasAssetsShelf = nil
+			if !d.canvasDrawers.assetsPinned {
+				d.setCanvasDrawerOpenOnUI(nil, false, false)
 			}
 			d.setCanvasSelectionOnUI(placedSelection)
 			d.restoreCanvasFocus = true

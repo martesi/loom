@@ -13,15 +13,15 @@ import (
 	"loom/internal/media"
 )
 
-// LookupPickerCopyPNG is only for the selected Assets preview. Handled is
-// false for records outside this capability; those use the normal lookup.
+// LookupPickerCopyPNG serves bounded previews of owned Picker Copy PNGs.
+// Other records and tiers have no access to its managed-file capability.
 func (s *PreviewSession) LookupPickerCopyPNG(ctx context.Context, r PreviewRequest) (PreviewResult, bool, error) {
 	return s.lookupPickerCopyPNG(ctx, r, (media.FFmpegProcessor{}).PreviewPNG)
 }
 
 func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewRequest, encode encodeScannedPNG) (result PreviewResult, handled bool, err error) {
 	result = PreviewResult{ImageID: r.ImageID, Tier: r.Tier, IsVideo: r.IsVideo, RequestID: r.RequestID, Version: r.Version}
-	if r.ImageID <= 0 || r.IsVideo || r.Tier != 640 {
+	if r.ImageID <= 0 || r.IsVideo || r.Tier != 320 && r.Tier != 640 {
 		return result, false, nil
 	}
 	p := s.inner

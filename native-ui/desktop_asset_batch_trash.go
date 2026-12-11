@@ -94,6 +94,25 @@ func (d *Desktop) installAssetTrashShortcut(c *ui.Context) {
 	if c.FocusTakesText() || d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
+	if d.drawerOwnsAssetSelectionOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c) {
+		if purge := d.drawerAssetLifecycleRequestOnUI(purgeAssetsAction); purge != nil {
+			for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
+				c.OnWindowShortcut(ui.Shift, key, func() {
+					if c.FocusTakesText() || c.ShortcutRepeated() {
+						return
+					}
+					d.runOnUI(func() {
+						current := d.drawerAssetLifecycleRequestOnUI(purgeAssetsAction)
+						if current != nil && current.source == purge.source && current.batchRevision == purge.batchRevision &&
+							slices.Equal(current.purgeTargets, purge.purgeTargets) && d.canvasDrawers.assetsHandle.FocusWithin(c) &&
+							d.trashConfirmation == nil && !d.competingTrashModalOnUI() {
+							d.startTrashRequestOnUI(current)
+						}
+					})
+				})
+			}
+		}
+	}
 	drawer := d.drawerAssetTrashShortcutRequestOnUI(c)
 	batch := d.assetListTrashActionOnUI(trashAssetsAction)
 	if drawer == nil && batch.run == nil && len(d.trashTargetsOnUI(trashAssetsAction)) == 0 {

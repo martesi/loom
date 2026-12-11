@@ -46,8 +46,15 @@ func TestNativeExternalFileDropMatchesCanvasMode(t *testing.T) {
 			awaitDesktopLoad(t, desktop, dispatcher)
 			tester.Frame()
 
-			dropped, err := images.GetImage(path, desktop.selectedID)
-			if err != nil || dropped.FilePath != filepath.Join(path, filepath.Base(source)) {
+			id := desktop.selectedID
+			if mode == workspaceToolbarView {
+				if len(desktop.canvasDrawers.assetsSelection) != 1 || desktop.drawerAssetsVisibleOnUI() {
+					t.Fatal("View drop did not queue one Assets selection while keeping the drawer closed")
+				}
+				id = desktop.canvasDrawers.assetsSelection[0]
+			}
+			dropped, err := images.GetImage(path, id)
+			if err != nil || dropped == nil || dropped.FilePath != filepath.Join(path, filepath.Base(source)) {
 				t.Fatalf("drop did not reveal a new repository-root media file: %+v (%v)", dropped, err)
 			}
 			if mode == workspaceToolbarEdit {
@@ -57,9 +64,11 @@ func TestNativeExternalFileDropMatchesCanvasMode(t *testing.T) {
 					t.Fatalf("editable Canvas did not place at the world center: %+v", dropped)
 				}
 			} else {
-				if desktop.page != assetsPage || dropped.Placed {
+				if desktop.page != canvasPage || dropped.Placed {
 					t.Fatalf("View placed geometry instead of revealing an unplaced asset: %+v", dropped)
 				}
+				tester.Key(ui.Cmd, ui.KeyB)
+				tester.Frame()
 				row, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(dropped.ID, dropped.FileName))
 				if !found || !row.Checked {
 					t.Fatalf("View did not select the revealed Assets row: %+v", row)
@@ -116,6 +125,7 @@ func TestNativeExternalFileDropYieldsToSurfaceAndRepositoryChanges(t *testing.T)
 			desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 			source, _ := nativeFileDropFixture(t, fixture.path, "Do not import.png")
 			bounds := committedCanvasBounds(t, tester)
+			dropX, dropY := bounds.X+8, bounds.Y+8
 			generation := desktop.generation
 			var other string
 			switch transition {
@@ -124,6 +134,11 @@ func TestNativeExternalFileDropYieldsToSurfaceAndRepositoryChanges(t *testing.T)
 					t.Fatal(err)
 				}
 				tester.Frame()
+				drawer, ok := tester.AccessByRole(ui.RoleRegion, "Assets drawer")
+				if !ok {
+					t.Fatal("Assets drawer did not open")
+				}
+				dropX, dropY = drawer.Bounds.X+drawer.Bounds.W/2, drawer.Bounds.Y+drawer.Bounds.H/2
 			case "Picker":
 				// Leave the old Canvas hit target mounted for the native
 				// event. The app must recheck its owner before accepting it.
@@ -132,7 +147,7 @@ func TestNativeExternalFileDropYieldsToSurfaceAndRepositoryChanges(t *testing.T)
 				other, _, _ = seedCachedPreviewRepositoryAt(t, filepath.Join(t.TempDir(), "Next repository"))
 				desktop.openRepository(other)
 			}
-			taken := tester.DropFiles(bounds.X+8, bounds.Y+8, source)
+			taken := tester.DropFiles(dropX, dropY, source)
 			if transition == "Assets" && taken {
 				t.Fatal("external file drops reached a non-Canvas surface")
 			}

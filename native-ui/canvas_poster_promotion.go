@@ -56,6 +56,9 @@ func canvasWailsPreviewTier(card ui.Rect, sourceWidth, sourceHeight int, scale f
 // Include only in-frame baseline demand, with the focused card first when
 // present. All other entries use the same Wails tier calculation.
 func projectedCanvasPosters(boxes []displayedCanvasBox, keys []canvasPosterKey, selected int64, viewport service.Viewport, host ui.Rect, scale float32, mode string) []canvasPosterProjection {
+	// More visible cards can use small posters at overview scale, but
+	// only the detailed working set can retain full-sized promotions.
+	keys = keys[:min(len(keys), canvasPosterLimit)]
 	result := make([]canvasPosterProjection, 0, len(keys))
 	for _, box := range boxes {
 		key := posterKey(box.item)
@@ -113,6 +116,7 @@ func (up *canvasPosterPromotion) reset() {
 // Draw supplies the actual projected geometry and backing scale. Keep
 // one request in flight and advance to the next card on completion.
 func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, keys []canvasPosterKey, projections []canvasPosterProjection) {
+	keys = keys[:min(len(keys), canvasPosterLimit)]
 	for key, upgrade := range d.canvasPosterPromotions {
 		if !slices.Contains(keys, key) {
 			delete(d.canvasPosterPromotions, key)

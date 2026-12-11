@@ -31,6 +31,7 @@ type WorkspaceToolbarData struct {
 	FocusCanvas   bool
 	AssetsOpen    bool
 	InspectorOpen bool
+	Compact       bool
 }
 
 // WorkspaceToolbarActions routes user intent to the parent. A nil callback
@@ -171,14 +172,29 @@ func switchRepository(c *ui.Context, data WorkspaceToolbarData, actions Workspac
 	enabled := actions.RefreshRepoSwitcher != nil || actions.SelectRepository != nil && slices.ContainsFunc(data.Repositories, func(repo repoapp.Repository) bool {
 		return repo.Path != "" && repo.Path != data.Repository.Path
 	})
-	button := toolbarButton(c, "Switch repository", "Switch to another repository", "", theme, enabled)
+	var button ui.Element
+	if data.Compact {
+		width, _ := c.Size()
+		button = ui.ButtonBase(c.Key("canvas-repository-switcher")).Label("Switch repository").
+			Description(data.Repository.Path).Tooltip(data.Repository.Path).Width(min(208, width*.34)).Height(32).
+			Padding(0, 12).Radius(16).Border(1, theme.Border).Disabled(!enabled)
+		button.Children(func() {
+			ui.Row(c).Fill().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, repositoryDisplayName(data.Repository)).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12)
+				ui.Box(c).Size(12, 12).Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(chevronDownIcon, b, theme.TextMuted) })
+			})
+		})
+	} else {
+		button = toolbarButton(c, "Switch repository", "Switch to another repository", "", theme, enabled)
+	}
 	if actions.RepoSwitcherFocus != nil {
 		button.Bind(actions.RepoSwitcherFocus)
 	}
 	open := actions.RepoSwitcherOpen
 	wasOpen := open != nil && *open
 	button.PopoverMenuButton(func(menu *ui.Menu) {
-		menu.Item(truncateRepositoryLabel(repositoryDisplayName(data.Repository)+" · Current", repositoryMenuLabelLimit)).Disabled(true)
+		menu.MaxWidth(280)
+		menu.Item(truncateRepositoryLabel(repositoryDisplayName(data.Repository), repositoryMenuLabelLimit)).Disabled(true).Trailing("Current")
 		menu.Separator()
 		// The native popover scrolls within the window. Build the full list
 		// here, not during the closed toolbar's normal frame build.
@@ -187,14 +203,27 @@ func switchRepository(c *ui.Context, data WorkspaceToolbarData, actions Workspac
 		for i, repository := range choices {
 			item := menu.Item(labels[i]).ID(repository.Path).Disabled(actions.SelectRepository == nil)
 			if actions.RepoWindowIsOpen != nil && actions.RepoWindowIsOpen(repository.Path) {
-				item.Subtitle("Open")
+				item.Trailing("Open")
 			}
 			if item.Chosen() && actions.SelectRepository != nil {
 				actions.SelectRepository(repository.Path)
 			}
 		}
+		if path := data.Repository.Path; path != "" {
+			const hint = "Imports land at the repository root without placing them on the Canvas."
+			menu.Separator()
+			menu.Item(path).Disabled(true).Tooltip(path).Subtitle(hint).Content(func(item ui.MenuItemContent) {
+				ui.Text(item.Context, path).FillWidth().SingleLine().Ellipsis("…").FontSize(11).FontWeight(600).TextColor(theme.Text)
+				ui.Text(item.Context, hint).FillWidth().Wrap().FontSize(11).TextColor(theme.TextMuted)
+			})
+		}
 	}, ui.PopoverMenuButtonOptions{Open: open})
-	if !wasOpen && open != nil && *open && actions.RefreshRepoSwitcher != nil {
+	if open == nil {
+		return
+	}
+	if wasOpen && !*open {
+		button.Focus()
+	} else if !wasOpen && *open && actions.RefreshRepoSwitcher != nil {
 		actions.RefreshRepoSwitcher()
 	}
 }
@@ -229,7 +258,7 @@ func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Rep
 
 	labels := make([]string, len(repositories))
 	used := make(map[string]bool, len(repositories))
-	currentLabel := truncateRepositoryLabel(repositoryDisplayName(current)+" · Current", repositoryMenuLabelLimit)
+	currentLabel := currentBase
 	for i, repository := range repositories {
 		label := bases[i]
 		if counts[label] > 1 {

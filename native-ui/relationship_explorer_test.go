@@ -6,6 +6,8 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,27 +147,13 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	observer := openReadOnlyDataVersion(t, filepath.Join(repoPath, ".loom", "db.sqlite"))
 	baselineVersion := observer.dataVersion(t)
 
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
+	fitProjectedCanvas(t, desktop, dispatcher, tester)
+	clickCanvasAsset(t, tester, desktop, placedID, "placed.png")
+	openRelationshipInspector(t, desktop, dispatcher, tester)
 	requireDesktopPage(t, desktop, canvasPage)
-	canvasRegion, canvasRegionFound := tester.AccessByRole(ui.RoleRegion, "Canvas relationships")
-	if !canvasRegionFound || canvasRegion.Bounds.W <= 0 || canvasRegion.Bounds.H <= 0 ||
-		!rectContainedBy(canvasRegion.Bounds, ui.Rect{W: 1400, H: 900}) {
-		t.Fatalf("large-window Canvas scroll owner is outside the physical window: owner=%#v found=%v window=%#v",
-			canvasRegion, canvasRegionFound, ui.Rect{W: 1400, H: 900})
-	}
-	clickVisibleWorkspaceTarget(t, tester, desktop, canvasPage, canvasAssetLabel(placedID, "placed.png"), windowBounds)
-	if !tester.HasText("Sources") || !tester.HasText("Derived") || !tester.HasText(fmt.Sprintf("archived.png · %d · archived", archivedID)) {
-		t.Fatalf("Canvas relationship directions or archived endpoint missing: %q", tester.Texts())
-	}
-	writeScreenshot(t, "relationship-explorer-canvas", tester.Image())
-	requireDesktopPage(t, desktop, canvasPage)
-	if _, available := tester.AccessByRole(ui.RoleButton, relationshipActionName(fmt.Sprintf("archived.png · %d · archived", archivedID))); available {
-		t.Fatal("archived relationship endpoint is actionable")
-	}
-	if _, found := desktop.workspace.relations.endpoints[derivedID]; !found {
-		t.Fatal("snapshot endpoint index omitted the unplaced derived asset")
+	relationshipInspectorScroll(t, tester, windowBounds)
+	if !tester.HasText("Sources") || !tester.HasText("Derived") {
+		t.Fatalf("Inspector did not mount both relationship directions: %q", tester.Texts())
 	}
 	ordered := desktop.workspace.relations.sources[derivedID]
 	if len(ordered) != 25 {
@@ -173,319 +161,75 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	}
 	for i := 1; i < len(ordered); i++ {
 		if ordered[i-1].PairingOrder >= ordered[i].PairingOrder || ordered[i-1].ID >= ordered[i].ID {
-			t.Fatalf("real repository relationships are not in stable unique pairing order at %d: %#v then %#v", i, ordered[i-1], ordered[i])
+			t.Fatalf("real repository relationships are not in stable pairing order at %d", i)
 		}
 	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Canvas relationships", &desktop.canvasRelScroll, &desktop.assetDetailsScroll, ui.Rect{W: 1400, H: 900})
-	if desktop.page != assetsPage || desktop.selectedID != derivedID || !tester.HasText("Placement is unavailable in this native preview.") {
-		t.Fatalf("unplaced endpoint navigation: page=%v selected=%d texts=%q", desktop.page, desktop.selectedID, tester.Texts())
-	}
-	if !tester.HasText(longPrompt) || !tester.HasText("Read-only relationships. This preview cannot edit links or placement.") {
-		t.Fatalf("Assets details omit the full prompt body or read-only disclosure: promptBody=%v readOnly=%v",
-			tester.HasText(longPrompt), tester.HasText("Read-only relationships. This preview cannot edit links or placement."))
-	}
-	region, regionFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
-	window := windowBounds
-	if !regionFound || region.Bounds.W <= 0 || region.Bounds.H <= 0 || !rectContainedBy(region.Bounds, window) ||
-		desktop.assetDetailsScroll.MaxY <= 0 || desktop.assetDetailsScroll.Y != 0 {
-		t.Fatalf("Assets detail scroll surface is not mounted at its initial position: region=%#v found=%v scroll=%#v",
-			region, regionFound, desktop.assetDetailsScroll)
-	}
-	// Resolve the relationship control by its accessible button name, not the
-	// duplicate asset-row label in the left-hand list.
-	deepLabel := fmt.Sprintf("source-15.png · %d · missing file", deepSourceID)
-	deepAction := relationshipActionName(deepLabel)
-	requirePageButton(t, tester, desktop, assetsPage, deepAction)
-	beforeButton, beforeFound := tester.Find(deepLabel)
-	if !beforeFound || !rectOutside(beforeButton, region.Bounds) {
-		t.Fatalf("deep relationship action must start outside the Assets viewport: clippedText=%#v found=%v region=%#v window=%#v",
-			beforeButton, beforeFound, region, window)
-	}
-	if err := tester.Click(deepAction); err == nil {
-		t.Fatalf("deep Assets action was hit-testable before scrolling: text=%#v region=%#v selection=%d",
-			beforeButton, region, desktop.selectedID)
-	}
-	pointX, pointY := region.Bounds.X+region.Bounds.W/2, region.Bounds.Y+region.Bounds.H/2
-	otherOwnerY := desktop.canvasRelScroll.Y
-	initialScrollY := desktop.assetDetailsScroll.Y
-	lastScrollY := initialScrollY
-	var regionAfter ui.AccessInfo
-	var afterButton ui.Rect
-	regionAfterFound, afterFound := false, false
-	for event := 0; event < 12; event++ {
-		tester.Scroll(pointX, pointY, 0, 180)
-		tester.Frame()
-		regionAfter, regionAfterFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
-		afterButton, afterFound = tester.Find(deepLabel)
-		if !regionAfterFound || !afterFound || !rectContainedBy(regionAfter.Bounds, window) {
-			t.Fatalf("pointer event %d lost the Assets scroll owner or deep action: point=(%.1f,%.1f) owner=%#v found=%v text=%#v found=%v window=%#v scroll=%#v",
-				event+1, pointX, pointY, regionAfter, regionAfterFound, afterButton, afterFound, window, desktop.assetDetailsScroll)
+	graph := canvasRelationshipFixtureSnapshot(t, repoPath)
+	history := countNativeArrangeHistory(t, repoPath)
+	zoom := desktop.workspace.Viewport.Zoom
+	goTo := func(label string, id int64, filename string) {
+		t.Helper()
+		scrollToRelationshipAction(t, desktop, tester, label, windowBounds, false)
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
 		}
-		if (afterButton.W <= 0 || afterButton.H <= 0) && !rectOutside(afterButton, regionAfter.Bounds) {
-			t.Fatalf("pointer event %d left the clipped Assets target without an outside anchor: target=%#v owner=%#v scroll=%#v",
-				event+1, afterButton, regionAfter, desktop.assetDetailsScroll)
-		}
-		if desktop.assetDetailsScroll.Y <= lastScrollY || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY || desktop.canvasRelScroll.Y != otherOwnerY {
-			t.Fatalf("pointer event %d did not advance only the Assets owner: point=(%.1f,%.1f) beforeY=%.1f assets=%#v canvasY=%.1f target=%#v",
-				event+1, pointX, pointY, lastScrollY, desktop.assetDetailsScroll, desktop.canvasRelScroll.Y, afterButton)
-		}
-		lastScrollY = desktop.assetDetailsScroll.Y
-		if rectContainedBy(afterButton, regionAfter.Bounds) {
-			break
-		}
+		requireCenteredRelationshipEndpoint(t, desktop, dispatcher, tester, id, filename, zoom)
+		awaitInspectorReady(t, desktop, dispatcher, tester)
 	}
-	if !regionAfterFound || !afterFound || !rectContainedBy(afterButton, regionAfter.Bounds) || desktop.assetDetailsScroll.Y <= initialScrollY {
-		t.Fatalf("bounded precise pointer scroll did not reveal the deep Assets action: point=(%.1f,%.1f) initial=%#v final=%#v owner=%#v target=%#v window=%#v",
-			pointX, pointY, beforeButton, desktop.assetDetailsScroll, regionAfter, afterButton, window)
+	goTo("Go to derived asset derived.png", derivedID, "derived.png")
+	// The endpoint is unplaced in the database but projected in View; Wails
+	// uses the current displayed node before falling back to Assets.
+	if prompt, ok := tester.Access("Prompt text"); !ok || prompt.Value != longPrompt {
+		t.Fatal("Inspector lost the related asset's persisted prompt")
 	}
-	coverageBounds, found := tester.Find("Showing 20 of 25 relationships; 5 not shown.")
-	if !found || !rectContainedBy(coverageBounds, regionAfter.Bounds) {
-		t.Fatalf("relationship truncation notice is not reachable after scrolling: bounds=%#v found=%v", coverageBounds, found)
+	goTo("Go to source asset source-15.png", deepSourceID, "source-15.png")
+	goTo("Go to derived asset derived.png", derivedID, "derived.png")
+	goTo("Go to source asset placed.png", placedID, "placed.png")
+	goTo("Go to derived asset derived.png", derivedID, "derived.png")
+	goTo("Go to source asset missing-source.png", missingID, "missing-source.png")
+	goTo("Go to derived asset derived.png", derivedID, "derived.png")
+	if got := observer.dataVersion(t); got == baselineVersion {
+		t.Fatal("the observer did not detect the committed camera navigation")
 	}
-	clickRelationshipAction(t, tester, desktop, assetsPage, deepLabel)
-	if desktop.selectedID != deepSourceID {
-		t.Fatalf("hit-tested deep relationship action selected=%d want=%d", desktop.selectedID, deepSourceID)
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != derivedID {
-		t.Fatalf("return to derived asset after scrolling check: selected=%d", desktop.selectedID)
-	}
-	if cachedPreviewFixtureSupported() {
-		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-		if !hasExpectedPreviewBitmap(desktop.previewPixels) {
-			t.Fatal("Assets navigation did not load the real cached preview")
-		}
-		writeScreenshot(t, "relationship-explorer-assets", tester.Image())
-	}
-	placedAction := relationshipActionName(fmt.Sprintf("placed.png · %d", placedID))
-	placedButton := requirePageButton(t, tester, desktop, assetsPage, placedAction)
-	placedFound := true
-	placedBounds := placedButton.Bounds
-	region, regionFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
-	if !placedFound || !regionFound || !rectContainedBy(region.Bounds, window) || desktop.assetDetailsScroll.MaxY <= 0 {
-		t.Fatalf("duplicate source traversal is missing its Assets scroll owner or target: owner=%#v found=%v target=%#v found=%v scroll=%#v",
-			region, regionFound, placedBounds, placedFound, desktop.assetDetailsScroll)
-	}
-	lastAssetsY := desktop.assetDetailsScroll.Y
-	otherCanvasY := desktop.canvasRelScroll.Y
-	for event := 0; event < 12 && !rectContainedBy(placedBounds, region.Bounds); event++ {
-		pointX, pointY := region.Bounds.X+region.Bounds.W/2, region.Bounds.Y+region.Bounds.H/2
-		deltaY := float32(180)
-		if placedBounds.Y < region.Bounds.Y {
-			deltaY = -deltaY
-		}
-		tester.Scroll(pointX, pointY, 0, deltaY)
-		tester.Frame()
-		region, regionFound = tester.AccessByRole(ui.RoleRegion, "Asset details")
-		placedButton, placedFound = tester.AccessByRole(ui.RoleButton, placedAction)
-		placedBounds = placedButton.Bounds
-		if !regionFound || !placedFound || !rectContainedBy(region.Bounds, window) {
-			t.Fatalf("duplicate source scroll event %d lost the Assets owner or target: point=(%.1f,%.1f) owner=%#v found=%v target=%#v found=%v scroll=%#v",
-				event+1, pointX, pointY, region, regionFound, placedBounds, placedFound, desktop.assetDetailsScroll)
-		}
-		if (placedBounds.W <= 0 || placedBounds.H <= 0) && !rectOutside(placedBounds, region.Bounds) {
-			t.Fatalf("duplicate source scroll event %d left a clipped target anchor inside its owner: target=%#v owner=%#v scroll=%#v",
-				event+1, placedBounds, region, desktop.assetDetailsScroll)
-		}
-		movedTowardTarget := (deltaY > 0 && desktop.assetDetailsScroll.Y > lastAssetsY) ||
-			(deltaY < 0 && desktop.assetDetailsScroll.Y < lastAssetsY)
-		if !movedTowardTarget || desktop.assetDetailsScroll.Y < 0 || desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY || desktop.canvasRelScroll.Y != otherCanvasY {
-			t.Fatalf("duplicate source scroll event %d did not move only the Assets owner: beforeY=%.1f assets=%#v canvasY=%.1f target=%#v",
-				event+1, lastAssetsY, desktop.assetDetailsScroll, desktop.canvasRelScroll.Y, placedBounds)
-		}
-		lastAssetsY = desktop.assetDetailsScroll.Y
-	}
-	if !rectContainedBy(placedBounds, region.Bounds) {
-		t.Fatalf("bounded Assets scrolling did not reveal duplicate source action: owner=%#v target=%#v scroll=%#v",
-			region, placedBounds, desktop.assetDetailsScroll)
-	}
-	clickRelationshipAction(t, tester, desktop, assetsPage, fmt.Sprintf("placed.png · %d", placedID))
-	if desktop.selectedID != placedID {
-		t.Fatalf("duplicate source endpoint selection = %d, want %d", desktop.selectedID, placedID)
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != derivedID {
-		t.Fatalf("duplicate derived endpoint selection = %d, want %d", desktop.selectedID, derivedID)
-	}
-	if cachedPreviewFixtureSupported() {
-		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	}
-	if !tester.HasText(fmt.Sprintf("missing-source.png · %d · missing file", missingID)) {
-		t.Fatalf("missing active source is not inspectable: %q", tester.Texts())
-	}
-	if !tester.HasText("Showing 20 of 25 relationships; 5 not shown.") || !tester.HasText("Read-only relationships. This preview cannot edit links or placement.") {
-		t.Fatalf("scrollable relationship details missing the coverage or read-only notice: %q", tester.Texts())
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("missing-source.png · %d · missing file", missingID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != missingID || !tester.HasText("The source file is missing from disk.") {
-		t.Fatalf("missing active source selection = %d, texts=%q", desktop.selectedID, tester.Texts())
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != derivedID {
-		t.Fatalf("return from missing source to its actual derived endpoint: selected=%d want=%d", desktop.selectedID, derivedID)
-	}
-
-	// All filter changes below use their mounted selectors and real keyboard input.
-	chooseRelationshipFilter(t, tester, desktop, "Asset pairing", ui.KeyDown)
-	chooseRelationshipFilter(t, tester, desktop, "Asset tags", ui.KeyDown)
-	if desktop.pairingFilter != pairingPaired || desktop.tagFilterKey == 0 || desktop.filterNotice != "" {
-		t.Fatalf("compatible filter setup changed selection/notice unexpectedly: pairing=%v tag=%d notice=%q", desktop.pairingFilter, desktop.tagFilterKey, desktop.filterNotice)
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("other-source.png · %d", otherID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != otherID || desktop.pairingFilter != pairingPaired || desktop.availabilityFilter != availabilityAllActive ||
-		desktop.tagFilterKey == 0 || desktop.filterNotice != "" {
-		t.Fatalf("compatible filters were not preserved: selection=%d pairing=%v availability=%v tag=%d notice=%q",
-			desktop.selectedID, desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, desktop.filterNotice)
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != derivedID || desktop.filterNotice != "" {
-		t.Fatalf("compatible return did not retain selection and filters: selected=%d notice=%q", desktop.selectedID, desktop.filterNotice)
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("missing-source.png · %d · missing file", missingID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != missingID || desktop.pairingFilter != pairingPaired || desktop.availabilityFilter != availabilityAllActive ||
-		desktop.tagFilterKey != 0 || !tester.HasText("Cleared incompatible Asset tags filters to show the related asset.") {
-		t.Fatalf("tag incompatibility cleared compatible filters incorrectly: selection=%d pairing=%v availability=%v tag=%d texts=%q",
-			desktop.selectedID, desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
-	}
-	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyEnd)
-	chooseRelationshipFilter(t, tester, desktop, "Asset tags", ui.KeyDown, ui.KeyDown)
-	if desktop.selectedID != missingID || desktop.availabilityFilter != availabilityMissingActive || desktop.tagFilterKey == 0 {
-		t.Fatalf("filters compatible with the missing source were not retained: selected=%d availability=%v tag=%d",
-			desktop.selectedID, desktop.availabilityFilter, desktop.tagFilterKey)
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != derivedID || desktop.pairingFilter != pairingPaired || desktop.availabilityFilter != availabilityAllActive ||
-		desktop.tagFilterKey == 0 || !tester.HasText("Cleared incompatible Source availability filters to show the related asset.") {
-		t.Fatalf("availability incompatibility cleared compatible filters incorrectly: selected=%d pairing=%v availability=%v tag=%d texts=%q",
-			desktop.selectedID, desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
-	}
-	chooseRelationshipFilter(t, tester, desktop, "Asset pairing", ui.KeyEnd)
-	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyEnd)
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
-	clickVisibleWorkspaceTarget(t, tester, desktop, canvasPage, canvasAssetLabel(placedID, "placed.png"), windowBounds)
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Canvas relationships", &desktop.canvasRelScroll, &desktop.assetDetailsScroll, window)
-	if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey == 0 ||
-		!tester.HasText("Cleared incompatible Pairing, Source availability filters to show the related asset.") {
-		t.Fatalf("mixed compatibility was not applied per filter: pairing=%v availability=%v tag=%d texts=%q",
-			desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey, tester.Texts())
-	}
-	clickAssetListItem(t, tester, desktop, derivedID, "derived.png")
-	if desktop.filterNotice != "" {
-		t.Fatalf("ordinary selection did not reset the navigation notice: %q", desktop.filterNotice)
-	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("missing-source.png · %d · missing file", missingID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyEnd)
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.filterNotice != "Cleared incompatible Source availability filters to show the related asset." ||
-		!tester.HasText(desktop.filterNotice) {
-		t.Fatalf("real relationship navigation did not show the incompatible-availability notice: notice=%q text=%q", desktop.filterNotice, tester.Texts())
-	}
-	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyEnd)
-	if desktop.filterNotice != "" {
-		t.Fatalf("ordinary mounted filter change did not reset the real navigation notice: %q", desktop.filterNotice)
-	}
-	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyHome)
-	chooseRelationshipFilter(t, tester, desktop, "Asset tags", ui.KeyHome)
-	if desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 {
-		t.Fatalf("mounted filter controls did not restore all active assets and tags: availability=%v tag=%d",
-			desktop.availabilityFilter, desktop.tagFilterKey)
-	}
-	chooseRelationshipFilter(t, tester, desktop, "Asset pairing", ui.KeyEnd)
-	if desktop.pairingFilter != pairingUnpaired {
-		t.Fatalf("unpaired filter was not applied before selecting the fixture's unpaired asset: pairing=%v", desktop.pairingFilter)
-	}
-	clickAssetListItem(t, tester, desktop, emptyID, "empty.png")
-	if desktop.selectedID != emptyID {
-		t.Fatalf("unpaired asset selection = %d, want %d", desktop.selectedID, emptyID)
-	}
-	texts := tester.Texts()
-	noneSections := 0
-	for _, text := range texts {
-		if text == "None" {
-			noneSections++
-		}
-	}
-	if !tester.HasText("Sources") || !tester.HasText("Derived") || noneSections != 2 {
-		t.Fatalf("unpaired asset relationship sections are not both empty: None sections=%d texts=%q", noneSections, texts)
-	}
-	chooseRelationshipFilter(t, tester, desktop, "Asset pairing", ui.KeyHome)
-	relatedTagKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, "related")
-	chooseRelationshipFilter(t, tester, desktop, "Asset tags", ui.KeyDown, ui.KeyDown)
-	if desktop.tagFilterKey != relatedTagKey {
-		t.Fatalf("mounted Asset tags control selected key %d, want related tag key %d", desktop.tagFilterKey, relatedTagKey)
-	}
-	clickVisibleAssetListItem(t, tester, desktop, derivedID, "derived.png", windowBounds)
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("missing-source.png · %d · missing file", missingID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	chooseRelationshipFilter(t, tester, desktop, "Source availability", ui.KeyEnd)
-	clickRelationshipActionInScrollRegion(t, tester, desktop, relationshipActionName(fmt.Sprintf("derived.png · %d", derivedID)),
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.filterNotice != "Cleared incompatible Source availability filters to show the related asset." || !tester.HasText(desktop.filterNotice) {
-		t.Fatalf("real relationship navigation did not leave a visible notice before Back: notice=%q text=%q", desktop.filterNotice, tester.Texts())
-	}
-
-	if got := observer.dataVersion(t); got != baselineVersion {
-		t.Fatalf("relationship UI actions wrote to SQLite after repository open: data_version %d -> %d", baselineVersion, got)
+	baselineVersion = observer.dataVersion(t)
+	if !reflect.DeepEqual(graph, canvasRelationshipFixtureSnapshot(t, repoPath)) || countNativeArrangeHistory(t, repoPath) != history {
+		t.Fatal("Go changed the persisted graph, layout, or undo history")
 	}
 	if _, err := os.Stat(cachePath); err != nil {
 		t.Fatalf("relationship traversal removed the existing preview cache: %v", err)
 	}
-	viewport, err := (&service.ImageService{}).GetViewport(repoPath)
-	if err != nil || viewport != nil {
-		t.Fatalf("relationship navigation persisted a camera change: viewport=%#v err=%v", viewport, err)
+
+	// A registered endpoint can exist in the relationship snapshot before its
+	// current mode exposes a node. Keep its real DB/index/catalog records and
+	// sample that renderer boundary with no board node for the endpoint.
+	desktop.runOnUI(func() {
+		desktop.workspace.Canvas.Images = slices.DeleteFunc(slices.Clone(desktop.workspace.Canvas.Images),
+			func(image service.ImageInfo) bool { return image.ID == archivedID })
+		desktop.workspace.canvasProjection = canvasWorldProjection{}
+		// Model the already-selected saved view independently of the query
+		// transport so the mounted Go action must also reset its marker.
+		desktop.assetSavedViewActionsOnUI().State.selected = "saved-archived"
+		desktop.setAssetSearchOnUI("archived.png")
+	})
+	camera, cameraCommand := desktop.workspace.Viewport, desktop.cameraCommandID
+	tester.Frame()
+	fallback := "Go to source asset archived.png"
+	scrollToRelationshipAction(t, desktop, tester, fallback, windowBounds, false)
+	if err := tester.Click(fallback); err != nil {
+		t.Fatal(err)
 	}
-	staleAfterBack := desktop.relationshipNavigationAction()
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("Back to Recent: %v", err)
-	}
-	if desktop.workspace == nil || desktop.selectedID != derivedID || !desktop.loading {
-		t.Fatalf("Back did not retain the current workspace while navigation was pending: workspace=%t selection=%d loading=%v", desktop.workspace != nil, desktop.selectedID, desktop.loading)
-	}
-	if desktop.filterNotice != "" {
-		t.Fatalf("Back retained a relationship navigation notice: %q", desktop.filterNotice)
-	}
-	staleAfterBack(derivedID)
-	if desktop.workspace == nil || desktop.selectedID != derivedID {
-		t.Fatalf("mounted relationship action changed state while Back was pending: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	if desktop.workspace != nil || desktop.selectedID != 0 {
-		t.Fatalf("successful Back retained workspace selection: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
-	}
-	staleAfterBack(derivedID)
-	if desktop.workspace != nil || desktop.selectedID != 0 {
-		t.Fatalf("mounted relationship action changed state after Back completed: workspace=%t selection=%d", desktop.workspace != nil, desktop.selectedID)
+	tester.Frame()
+	requireDesktopPage(t, desktop, canvasPage)
+	if !desktop.drawerOwnsAssetSelectionOnUI() || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{archivedID}) ||
+		desktop.selectedID != derivedID || desktop.assetSearch != "" || desktop.assetStatus != assetStatusAll ||
+		desktop.assetViews.selected != defaultAssetSavedViews[0].ID || desktop.workspace.Viewport != camera || desktop.cameraCommandID != cameraCommand {
+		t.Fatalf("fallback did not reveal the exact related file without filters or camera motion: owns=%t drawer=%v want=%d canvasID=%d want=%d search=%q status=%v view=%q committed=%+v want=%+v pending=%d",
+			desktop.drawerOwnsAssetSelectionOnUI(), desktop.canvasDrawers.assetsSelection, archivedID, desktop.selectedID, derivedID,
+			desktop.assetSearch, desktop.assetStatus, desktop.assetViews.selected, desktop.workspace.Viewport, camera, desktop.cameraCommandID)
 	}
 	if got := observer.dataVersion(t); got != baselineVersion {
-		t.Fatalf("Back wrote to SQLite after repository open: data_version %d -> %d", baselineVersion, got)
+		t.Fatalf("Drawer fallback wrote to SQLite: data_version %d -> %d", baselineVersion, got)
 	}
-}
-
-func chooseRelationshipFilter(t *testing.T, tester *ui.Tester, desktop *Desktop, label string, keys ...ui.Key) {
-	t.Helper()
-	requireDesktopPage(t, desktop, assetsPage)
-	if err := tester.Click(label); err != nil {
-		t.Fatalf("open %s filter: %v; texts=%q", label, err, tester.Texts())
-	}
-	for _, key := range keys {
-		tester.Key(0, key)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
 }
 
 func TestRelationshipIndexBoundsRowsAndHandlesMissingDuplicateEndpoints(t *testing.T) {
@@ -532,7 +276,7 @@ func TestRelationshipIndexBoundsRowsAndHandlesMissingDuplicateEndpoints(t *testi
 	}
 	largeWorkspace.relations = buildRelationshipIndex(largeCanvas, largeAssets)
 	tester := ui.NewTester(func(c *ui.Context) {
-		workspaceView(c, largeWorkspace, canvasPage, 1, "", false, workspaceActions{}, previewPane{})
+		renderRelationshipPanel(c, largeWorkspace, 1, workspaceActions{}, c.Theme())
 	}, 1400, 900)
 	tester.Frame()
 	if !tester.HasText(fmt.Sprintf("Showing %d of %d relationships; 1 not shown.", relationshipPanelLimit, relationshipPanelLimit+1)) ||

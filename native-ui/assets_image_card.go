@@ -12,7 +12,7 @@ import (
 )
 
 // assetImageCard reuses the inspector's selected bitmap; other rows use cached posters.
-func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool, options assetGalleryOptions) ui.Element {
+func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool, options assetGalleryOptions, drawer bool) ui.Element {
 	kind := "Image"
 	if store.IsVideoFile(asset.FilePath) {
 		kind = "Video"
@@ -33,21 +33,40 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		border = theme.Accent
 		description = "Selected. " + description
 	}
-	return ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Padding(theme.Space(2)).Radius(6).Background(theme.Surface).
-		Border(1, border).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
-		Description(description).Children(func() {
+	row := ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
+		Description(description)
+	if drawer && !gallery {
+		row.Padding(6, 8)
+		if selected || row.Hovered() {
+			row.Background(theme.Selection)
+		}
+	} else if drawer {
+		row.Radius(6).Background(theme.Surface).Border(1, border)
+	} else {
+		row.Padding(theme.Space(2)).Radius(6).Background(theme.Surface).Border(1, border)
+	}
+	return row.Children(func() {
 		var body ui.Element
 		if gallery {
 			body = ui.Column(c)
 		} else {
 			body = ui.Row(c).AlignItems(ui.Center)
 		}
-		body.FillWidth().MinWidth(0).Gap(theme.Space(2)).Children(func() {
+		gap := theme.Space(2)
+		if drawer && gallery {
+			gap = 0
+		}
+		body.FillWidth().MinWidth(0).Gap(gap).Children(func() {
 			well := ui.Box(c).Shrink(0).Radius(4).Background(theme.Background).Clip()
-			if gallery {
+			switch {
+			case drawer && gallery:
+				well.FillWidth().AspectRatio(1)
+			case gallery:
 				_, _, imageHeight := options.dimensions()
 				well.FillWidth().Height(imageHeight)
-			} else {
+			case drawer:
+				well.Size(36, 36)
+			default:
 				well.Size(50, 36)
 			}
 			if observe != nil {
@@ -71,15 +90,21 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 					return
 				}
 				ui.Row(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, kind).FontSize(10).TextColor(theme.TextMuted)
+					if !drawer {
+						ui.Text(c, kind).FontSize(10).TextColor(theme.TextMuted)
+					}
 				})
 			})
-			renderAssetCardCaption(c, asset, dimensions, gallery, options, theme)
+			renderAssetCardCaption(c, asset, dimensions, gallery, options, theme, drawer)
 		})
 	})
 }
 
-func renderAssetCardCaption(c *ui.Context, asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme) {
+func renderAssetCardCaption(c *ui.Context, asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme, drawer bool) {
+	if drawer && !gallery {
+		ui.Text(c, asset.FileName).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12).TextColor(theme.Text)
+		return
+	}
 	filename := !gallery || !options.hideFilename
 	status := dimensions
 	if gallery && options.hideDimensions {
@@ -87,6 +112,10 @@ func renderAssetCardCaption(c *ui.Context, asset service.LibraryRow, dimensions 
 	}
 	statusColor := theme.TextMuted
 	switch {
+	case drawer:
+		if status == "Unknown dimensions" {
+			status = ""
+		}
 	case asset.Missing:
 		status, statusColor = "Missing source", theme.Danger
 	case asset.Placed && status == "":
@@ -102,6 +131,9 @@ func renderAssetCardCaption(c *ui.Context, asset service.LibraryRow, dimensions 
 	caption := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
 	if gallery {
 		caption.FillWidth()
+		if drawer {
+			caption.Gap(2).Padding(6)
+		}
 	} else {
 		caption.Grow(1)
 	}
@@ -172,7 +204,7 @@ func renderAssetCard(c *ui.Context, asset service.LibraryRow, primary, selected 
 			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
 		}
 	}
-	row := assetImageCard(c, asset, selected, preview, poster, observe, theme, gallery, actions.GalleryOptions).Checked(selected)
+	row := assetImageCard(c, asset, selected, preview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible).Checked(selected)
 	if actions.AssetRowFocus != nil && row.Focused() {
 		row.Bind(actions.AssetRowFocus)
 	}

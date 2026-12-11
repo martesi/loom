@@ -182,7 +182,7 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 		t.Fatal("Tab did not focus Switch repository")
 	}
 	selection.Key(0, ui.KeyEnter)
-	if state, ok := selection.Access("Current repo · Current"); !ok || !state.Disabled {
+	if state, ok := selection.AccessByRole(ui.RoleMenuItem, "Current repo"); !ok || !state.Disabled || state.Description != "Current" {
 		t.Fatalf("current repository menu entry = %#v, found %v", state, ok)
 	}
 	for _, duplicate := range []string{"Duplicate current path", "Duplicate path"} {

@@ -44,15 +44,14 @@ func TestCommandPaletteRecentSearchAndRun(t *testing.T) {
 	writeScreenshot(t, "command-palette", tester.Image())
 	tester.Key(0, ui.KeyTab)
 	tester.Frame()
-	if !tester.Focused("Close") {
-		t.Fatal("Tab did not move focus away from command search")
+	if !state.Open {
+		t.Fatal("Tab escaped the modal focus scope")
 	}
 	tester.Key(ui.Shift, ui.KeyTab)
 	tester.Frame()
 	if !tester.Focused("Search commands") || !tester.HasText("Open Assets") {
 		t.Fatalf("results did not reopen when focus returned: %q", tester.Texts())
 	}
-	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	if ran != "open-assets" || state.Open {
 		t.Fatalf("run=%q open=%t, want open-assets and closed", ran, state.Open)

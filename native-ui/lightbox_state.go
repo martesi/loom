@@ -33,8 +33,8 @@ type lightboxState struct {
 	repository   *WorkspaceData
 	folder       *assetFolderView
 	position     lightboxPosition
-	back         []lightboxPosition
-	forward      []lightboxPosition
+	back         []int64
+	forward      []int64
 	bitmap       *ui.Bitmap
 	copySource   image.Image // Immutable pixels of the accepted slide.
 	copyStatus   string
@@ -58,19 +58,6 @@ func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
 			return
 		}
 		d.openLightboxOnUI(id)
-	}
-}
-
-func (d *Desktop) previewSelectedAssetActionOnUI() func() {
-	open := d.lightboxOpenActionOnUI()
-	id := d.selectedID
-	if open == nil || id <= 0 || d.hasMultipleAssetListRowsOnUI() {
-		return nil
-	}
-	return func() {
-		if d.selectedID == id && !d.hasMultipleAssetListRowsOnUI() {
-			open(id)
-		}
 	}
 }
 
@@ -284,6 +271,12 @@ func (d *Desktop) jumpLightboxOnUI(id int64) {
 	if _, ok := lightboxAsset(s.repository, id); !ok {
 		return
 	}
+	s.back = append(s.back, s.position.id)
+	s.forward = nil
+	d.showLightboxPositionOnUI(s.positionForJump(id))
+}
+
+func (s *lightboxState) positionForJump(id int64) lightboxPosition {
 	deck := s.position.deck
 	if !slices.Contains(deck, id) {
 		deck = canvasLightboxDeck(s.repository, id)
@@ -291,9 +284,7 @@ func (d *Desktop) jumpLightboxOnUI(id int64) {
 			deck = []int64{id}
 		}
 	}
-	s.back = append(s.back, s.position)
-	s.forward = nil
-	d.showLightboxPositionOnUI(lightboxPosition{deck, id})
+	return lightboxPosition{deck, id}
 }
 
 func (d *Desktop) lightboxHistoryOnUI(back bool) {
@@ -305,10 +296,10 @@ func (d *Desktop) lightboxHistoryOnUI(back bool) {
 	if len(*from) == 0 {
 		return
 	}
-	pos := (*from)[len(*from)-1]
+	id := (*from)[len(*from)-1]
 	*from = (*from)[:len(*from)-1]
-	*to = append(*to, s.position)
-	d.showLightboxPositionOnUI(pos)
+	*to = append(*to, s.position.id)
+	d.showLightboxPositionOnUI(s.positionForJump(id))
 }
 
 func (d *Desktop) dismissLightboxOnUI() {

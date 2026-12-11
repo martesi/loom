@@ -33,8 +33,7 @@ func TestLightboxSwipeShowsAndCancelsLiveOffset(t *testing.T) {
 	click(filepath.Base(repoPath))
 	awaitDesktopWorkspace(t, d, dispatcher)
 	tester.Frame()
-	clickAssetListItem(t, tester, d, first.ID, filepath.Base(first.FilePath))
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
 	box := d.lightbox
 	waitLightboxBitmap(t, box, dispatcher, tester)
 	stage, ok := tester.AccessByRole(ui.RoleRegion, "Preview image")

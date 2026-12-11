@@ -105,30 +105,11 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 
 func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
 	theme := c.Theme()
+	if page == canvasPage {
+		renderCanvasShell(c, data, selectedID, actions, errorText, loading, theme)
+		return
+	}
 	ui.Column(c).Fill().Background(theme.Background).Children(func() {
-		if page == canvasPage && actions.FocusCanvas {
-			_, height := c.Size()
-			canvasWorkspace(c, data, selectedID, actions, theme)
-			if actions.RenderCanvasConnect != nil {
-				actions.RenderCanvasConnect(c)
-			}
-			ui.Row(c).Absolute().Left(0).Top(max(0, height/2-17)).Children(func() {
-				exit := ui.ButtonBase(c.Key("exit-focus-canvas")).Label("Exit Focus Canvas").Height(34).Padding(0, 8).Radius(6).
-					Background(theme.Surface).Border(1, theme.Border).Disabled(actions.ToggleFocusCanvas == nil)
-				reveal := exit.Hovered() || exit.Focused()
-				exit.Children(func() {
-					label := "›"
-					if reveal {
-						label = "Exit Focus Canvas"
-					}
-					ui.Text(c, label).FontSize(12).TextColor(theme.Text).SingleLine()
-				})
-				if exit.Clicked() && actions.ToggleFocusCanvas != nil {
-					actions.ToggleFocusCanvas()
-				}
-			})
-			return
-		}
 		ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "Recent").Clicked() && actions.Back != nil {
 				actions.Back()
@@ -168,19 +149,6 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			if ui.Button(c, "Canvas").Clicked() && actions.SetPage != nil {
 				actions.SetPage(canvasPage)
 			}
-			if page == canvasPage {
-				modeControls(c, WorkspaceToolbarData{
-					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
-				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
-				if focus := ui.Button(c.Key("enter-focus-canvas"), "Focus Canvas").Disabled(actions.ToggleFocusCanvas == nil); focus.Clicked() && actions.ToggleFocusCanvas != nil {
-					actions.ToggleFocusCanvas()
-				}
-				if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) {
-					if ui.Button(c, "Assets shelf").Checked(actions.CanvasAssetsShelf != nil).Disabled(actions.ToggleCanvasAssets == nil).Clicked() && actions.ToggleCanvasAssets != nil {
-						actions.ToggleCanvasAssets()
-					}
-				}
-			}
 			repositoryActions(c, WorkspaceToolbarActions{
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
 				ImportMedia: actions.ImportMedia, RepositoryActionsFocus: actions.RepositoryActionsFocus,
@@ -194,51 +162,28 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				renderAssetLayoutChoice(c, actions)
 			}
 		})
-		if page == canvasPage {
-			width, _ := c.Size()
-			renderHistory := func() {
-				arrangeControl(c, actions, theme)
-				canvasHistoryControls(c, actions.CanvasHistory)
-				if actions.ReconciliationRequired {
-					if reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil); reload.Clicked() && actions.ReloadCanvas != nil {
-						actions.ReloadCanvas()
-					}
-				}
-			}
-			ui.Row(c.Key("canvas-camera-tools")).FillWidth().Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-				cameraControls(c, data.Viewport, actions, theme)
-				if width >= 900 {
-					ui.Spacer(c).Grow(1)
-					renderHistory()
-				}
-			})
-			if width < 900 {
-				ui.Row(c.Key("canvas-history-tools")).FillWidth().Padding(4, 16).Gap(8).AlignItems(ui.Center).Children(renderHistory)
-			}
-		}
-		workspaceFeedback(c, page, data.Mode, errorText, actions, theme)
-		if page == canvasPage {
-			renderCanvasDrawerControls(c, actions.Drawers, theme)
-		}
+		assetWorkspaceFeedback(c, errorText, actions, theme)
 		ui.Text(c, "Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
 			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
 		if loading {
 			ui.Text(c, "Loading repository data…").Padding(10, 16).TextColor(theme.TextMuted)
 		}
-		if page == canvasPage {
-			canvasWorkspace(c, data, selectedID, actions, theme)
-			if actions.RenderCanvasConnect != nil {
-				actions.RenderCanvasConnect(c)
-			}
-		} else {
-			assetsWorkspace(c, data, selectedID, actions, theme, preview)
-		}
+		assetsWorkspace(c, data, selectedID, actions, theme, preview)
 	})
 }
 
 type workspaceActions struct {
 	Back                   func()
 	OpenCommandPalette     func()
+	CanvasAction           func(string)
+	CanvasShortcut         func(string) shortcutChord
+	CanvasDismissedNotice  *string
+	CanvasCanReset         bool
+	CanvasCanConnect       bool
+	CanvasConnectAction    func(canvasConnectTool)
+	CanvasAssetsOpen       bool
+	CanvasInspectorOpen    bool
+	AssetsOwnSelection     bool
 	CommandPaletteFocus    *ui.Handle
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
@@ -247,7 +192,6 @@ type workspaceActions struct {
 	AssetRowMenu           func(ui.Element, int64)
 	SelectedAssetIDs       []int64
 	OpenLightbox           func(int64)
-	PreviewSelectedAsset   func()
 	OpenInspector          func()
 	SetCanvasPosters       func(*ui.Painter, *service.CanvasData, []canvasPosterKey, []canvasPosterProjection)
 	SetAssetsPosters       func([]canvasPosterKey)
@@ -260,9 +204,7 @@ type workspaceActions struct {
 	RenderCanvasEdgeKeys   func(*ui.Context, ui.Element, []canvasDrawnCurve)
 	RenderCanvasConnect    func(*ui.Context)
 	CanvasConnect          canvasConnectTool
-	CanvasAssetsShelf      *canvasAssetsShelfView
 	Drawers                canvasDrawerActions
-	ToggleCanvasAssets     func()
 	CanvasDrop             func(*ui.Context, []string)
 	WorkspaceGeneration    uint64
 	CanvasCardFocus        *ui.Handle
@@ -279,8 +221,6 @@ type workspaceActions struct {
 	TagFilterCatalog       assetTagFilterCatalog
 	SetTagFilter           func(int)
 	ClearAssetFilters      func()
-	ChangeCamera           func(service.Viewport)
-	ModeReady              bool
 	ChangeMode             func(string)
 	ModeStatus             string
 	ReconciliationRequired bool
@@ -295,11 +235,8 @@ type workspaceActions struct {
 	Arrange                func()
 	ArrangeEnabled         bool
 	ArrangeStatus          string
-	CanvasHistory          func(string)
 	EditCanvasSelection    func(string)
 	SelectedCanvasEdges    []int64
-	NavigateCanvasEdge     func(*ui.Context, int64)
-	EditCanvasEdge         func(canvasRelationshipEdit)
 	ObserveCanvasCurves    func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
@@ -335,7 +272,6 @@ type workspaceActions struct {
 	AssetOrder             []int
 	AssetOrderStatus       assetStatusMode
 	AssetDetailsScroll     *ui.ScrollState
-	CanvasRelScroll        *ui.ScrollState
 	UndatedAssetCount      bool
 	SetAssetSort           func(assetSortOrder)
 	NavigateAsset          func(int64)
@@ -346,13 +282,18 @@ func assetNavigatorRows(data *WorkspaceData, actions workspaceActions) ([]servic
 	assets := data.assetSnapshot(actions.AssetStatus)
 	if folder := actions.AssetFolder; folder != nil {
 		assets = folder.rows
+		actions.AssetGallery = false
 		actions.AssetOrder = nil
 		actions.PairingFilter, actions.AvailabilityFilter, actions.TagFilterKey = pairingAll, availabilityAllActive, 0
 		actions.SetAssetStatus, actions.SetAssetSort = nil, nil
 		actions.SetPairingFilter, actions.SetAvailabilityFilter, actions.SetTagFilter, actions.ClearAssetFilters = nil, nil, nil, nil
+	} else {
+		actions.OpenLightbox = nil
 	}
 	order := actions.AssetOrder
-	if actions.AssetOrderStatus != actions.AssetStatus {
+	if folder := actions.AssetFolder; folder != nil {
+		order = folder.visibleOrder(actions.AssetSort)
+	} else if actions.AssetOrderStatus != actions.AssetStatus {
 		order = nil
 	}
 	search := newAssetSearchFilter(actions.AssetSearch, data.Repository.Path)

@@ -3,6 +3,8 @@ package nativeui
 import (
 	"slices"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 	"time"
 
 	"loom/internal/service"
@@ -20,9 +22,11 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 		}
 		tester.Frame()
 	}
-	click("Pin Assets")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
 	click(assetListItemLabel(b, "b.png"))
-	openPaletteCommand(t, tester, "archive")
+	openDrawerPaletteCommand(t, tester, "archive")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetLifecycleCommandID != 0 }, nil, "drawer palette archive")
 	tester.Frame()
 	api := &service.ImageService{}
@@ -36,19 +40,19 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 		}
 	}
 	assertStates(true, false)
-	click("Browse controls")
+	click("Filters")
 	chooseStatus := func(status string) {
 		click("Asset status")
 		click(status)
 		click(assetListItemLabel(b, "b.png"))
 	}
 	chooseStatus("Archived")
-	openPaletteCommand(t, tester, "unarchive")
+	openDrawerPaletteCommand(t, tester, "unarchive")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetLifecycleCommandID != 0 }, nil, "drawer palette unarchive")
 	tester.Frame()
 	assertStates(false, false)
 	chooseStatus("Active")
-	openPaletteCommand(t, tester, "trash selected assets")
+	openDrawerPaletteCommand(t, tester, "trash selected assets")
 	if confirm := d.trashConfirmation; confirm == nil || !confirm.request.menuDrawer ||
 		!slices.Equal(confirm.request.ids, []int64{b}) {
 		t.Fatal("drawer palette Trash missed the exact drawer selection")
@@ -57,7 +61,16 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
 	assertStates(false, true)
 	chooseStatus("Trash")
-	openPaletteCommand(t, tester, "restore from trash")
+	openDrawerPaletteCommand(t, tester, "restore from trash")
 	awaitTrashLifecycle(t, d, dispatcher, tester, restoreAssetsAction)
 	assertStates(false, false)
+}
+
+func openDrawerPaletteCommand(t *testing.T, tester *ui.Tester, query string) {
+	t.Helper()
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	tester.Type(query)
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
 }

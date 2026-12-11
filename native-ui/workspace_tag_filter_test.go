@@ -2,9 +2,8 @@ package nativeui
 
 import (
 	"bytes"
-	"context"
 	"path/filepath"
-	"sync/atomic"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -71,6 +70,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
+	openCatalogFilters(t, tester)
 	if len(desktop.workspace.Assets) != 4 || desktop.tagFilterCatalog.totalUnique != uint64(len(names)) {
 		t.Fatalf("loaded tag snapshot/catalog = %d assets, %d tags; want 4/%d", len(desktop.workspace.Assets), desktop.tagFilterCatalog.totalUnique, len(names))
 	}
@@ -125,12 +125,11 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		t.Fatalf("catalog build changed >%d-tag palette order: before=%q after=%q reports=%+v/%+v",
 			commandPaletteMaxTags, paletteBefore, paletteAfter, paletteBeforeReport, paletteAfterReport)
 	}
-	if desktop.tagFilterCatalog.omittedUnique != 0 || !tester.HasText("4 shown of 4 active") ||
-		!tester.HasText("Tag options come from loaded active assets") {
+	if desktop.tagFilterCatalog.omittedUnique != 0 || !tester.HasText("4 assets") {
 		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
 	}
 	control, ok := tester.Access("Asset tags")
-	if !ok || control.Role != ui.RolePopUpButton || control.HasPopup != ui.PopupListBox || !validTagFilterTestRect(control.Bounds) ||
+	if !ok || control.Role != ui.RolePopUpButton || !validTagFilterTestRect(control.Bounds) ||
 		control.Value != allAssetTagsLabel || !control.Focusable {
 		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
 	}
@@ -176,63 +175,34 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["long"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
 
-	// No-op and a changed filter that keeps the selection both leave the current
-	// preview request alone. A later excluded selection is cleared normally.
+	// A no-op or another matching filter keeps exact drawer selection; an
+	// excluding filter prunes it without selecting the underlying Canvas.
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
-	var previewCalls atomic.Int64
-	if desktop.preview != nil {
-		lookup := desktop.preview.lookup
-		desktop.preview.lookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
-			previewCalls.Add(1)
-			return lookup(ctx, session, request)
-		}
-	}
-	clickAssetListItem(t, tester, desktop, images["tie-a.png"].ID, "tie-a.png")
-	if cachedPreviewFixtureSupported() {
-		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	}
-	selectedID := desktop.selectedID
-	requestID := previewRequestID(desktop.preview)
-	calls := previewCalls.Load()
+	selected := images["tie-a.png"].ID
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(selected, "tie-a.png"))
 	sharedKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, names["Shared"])
-	if action := desktop.tagFilterAction(); action != nil {
-		action(sharedKey)
-	}
+	desktop.tagFilterAction()(sharedKey)
 	tester.Frame()
-	if desktop.selectedID != selectedID {
-		t.Fatal("selecting the current tag changed the selected asset")
-	}
-	if cachedPreviewFixtureSupported() &&
-		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
-		t.Fatal("selecting the current tag requested another preview")
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected}) || desktop.selectedID != 0 {
+		t.Fatal("selecting the current tag changed the active row or Canvas")
 	}
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names[""])
 	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)
-	if desktop.selectedID != selectedID {
-		t.Fatal("changing to another matching tag changed selection")
-	}
-	if cachedPreviewFixtureSupported() &&
-		(previewRequestID(desktop.preview) != requestID || previewCalls.Load() != calls) {
-		t.Fatal("changing to another matching tag changed preview identity")
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected}) || desktop.selectedID != 0 {
+		t.Fatal("another matching tag changed the active row or Canvas")
 	}
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Case"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
-	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle || previewCalls.Load() != calls {
-		t.Fatalf("excluded selection was not cleared: selected=%d preview=%+v", desktop.selectedID, desktop.previewStatus)
-	}
-	if !tester.HasText("2 shown of 4 active") || !tester.HasText("newest.png") || !tester.HasText("tie-b.png") {
-		t.Fatalf("Case filter count/row incorrect: %q", tester.Texts())
-	}
-	if desktop.previewPixels == nil || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
-		t.Fatal("clearing an excluded tag selection did not clear the preview")
+	if len(desktop.canvasDrawers.assetsSelection) != 0 || desktop.selectedID != 0 {
+		t.Fatal("excluded row retained selection or changed Canvas")
 	}
 
 	// Shared is attached to Oldest and tie-a. Pairing and chronological sorting
 	// remain independent intersections over the same loaded rows.
 	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
-	if !tester.HasText("2 shown of 4 active") {
+	if !tester.HasText("2 assets") {
 		t.Fatalf("Shared tag count incorrect: %q", tester.Texts())
 	}
 	if err := tester.Click("Asset sort"); err != nil {
@@ -241,24 +211,24 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 shown of 4 active") {
+	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 assets") {
 		t.Fatalf("tag/pairing composition count incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
 	}
-	assertAssetNamesInOrder(t, tester, "oldest.png", "tie-a.png")
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyEnd)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("0 shown of 4 active") ||
+	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("0 assets") ||
 		!tester.HasText("No active assets match these filters.") {
 		t.Fatalf("empty tag/pairing state incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
 	}
