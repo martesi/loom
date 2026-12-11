@@ -12,7 +12,7 @@ import (
 )
 
 // assetImageCard reuses the inspector's selected bitmap; other rows use cached posters.
-func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme) ui.Element {
+func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool) ui.Element {
 	kind := "Image"
 	if store.IsVideoFile(asset.FilePath) {
 		kind = "Video"
@@ -36,8 +36,19 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 	return ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Padding(theme.Space(2)).Radius(6).Background(theme.Surface).
 		Border(1, border).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
 		Description(description).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			well := ui.Box(c).Size(50, 36).Shrink(0).Radius(4).Background(theme.Background).Clip()
+		var body ui.Element
+		if gallery {
+			body = ui.Column(c)
+		} else {
+			body = ui.Row(c).AlignItems(ui.Center)
+		}
+		body.FillWidth().MinWidth(0).Gap(theme.Space(2)).Children(func() {
+			well := ui.Box(c).Shrink(0).Radius(4).Background(theme.Background).Clip()
+			if gallery {
+				well.FillWidth().Height(96)
+			} else {
+				well.Size(50, 36)
+			}
 			if observe != nil {
 				well.Draw(observe)
 			}
@@ -54,7 +65,13 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 					ui.Text(c, kind).FontSize(10).TextColor(theme.TextMuted)
 				})
 			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space(1)).Children(func() {
+			caption := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
+			if gallery {
+				caption.FillWidth()
+			} else {
+				caption.Grow(1)
+			}
+			caption.Children(func() {
 				ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
 				status, statusColor := dimensions, theme.TextMuted
 				if asset.Missing {
@@ -96,37 +113,50 @@ func renderAssetListRows(c *ui.Context, assets []service.LibraryRow, visible ite
 		asset := assets[i]
 		primary := asset.ID == selectedID
 		isSelected := primary || extraSelection[asset.ID] || slices.Contains(actions.SelectedCanvasIDs, asset.ID)
-		cardPreview := previewPane{}
 		if primary {
 			selected = &assets[i]
-			cardPreview = preview
 		}
-		var poster *ui.Bitmap
-		var observe func(*ui.Painter, ui.Rect)
-		if paint != nil && !primary && asset.ID > 0 && !asset.Missing && !asset.Trashed {
-			key := assetPosterKey(asset)
-			poster = actions.AssetsPoster(key)
-			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
-		}
-		row := assetImageCard(c, asset, isSelected, cardPreview, poster, observe, theme).Checked(isSelected)
-		if actions.AssetRowFocus != nil && row.Focused() {
-			row.Bind(actions.AssetRowFocus)
-		}
-		if actions.AssetRowDrag != nil {
-			actions.AssetRowDrag(row, asset)
-		}
-		if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
-			row.Focus()
-			row.ScrollIntoView()
-		}
-		if row.DoubleClicked() && actions.OpenLightbox != nil {
-			actions.OpenLightbox(asset.ID)
-		}
-		if row.Clicked() && actions.ClickAssetListRow != nil {
-			actions.ClickAssetListRow(asset.ID, row.ClickModifiers())
-		}
+		renderAssetCard(c, asset, primary, isSelected, actions, theme, preview, paint, false)
 	}
 	return selected
+}
+
+func renderAssetCard(c *ui.Context, asset service.LibraryRow, primary, selected bool, actions workspaceActions,
+	theme *ui.Theme, preview previewPane, paint *assetPosterPaint, gallery bool,
+) ui.Element {
+	if !primary {
+		preview = previewPane{}
+	}
+	var poster *ui.Bitmap
+	var observe func(*ui.Painter, ui.Rect)
+	if paint != nil && !primary && asset.ID > 0 && !asset.Missing && !asset.Trashed {
+		key := assetPosterKey(asset)
+		poster = actions.AssetsPoster(key)
+		observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
+	}
+	row := assetImageCard(c, asset, selected, preview, poster, observe, theme, gallery).Checked(selected)
+	if actions.AssetRowFocus != nil && row.Focused() {
+		row.Bind(actions.AssetRowFocus)
+	}
+	if actions.AssetRowDrag != nil {
+		actions.AssetRowDrag(row, asset)
+	}
+	if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
+		row.Focus()
+		row.ScrollIntoView()
+	}
+	if row.DoubleClicked() && actions.OpenLightbox != nil {
+		actions.OpenLightbox(asset.ID)
+	}
+	if row.Clicked() && actions.ClickAssetListRow != nil {
+		actions.ClickAssetListRow(asset.ID, row.ClickModifiers())
+	}
+	return row
+}
+
+func observeAssetPosters(surface ui.Element, actions workspaceActions, paint *assetPosterPaint) {
+	surface.Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).
+		DrawOver(func(_ *ui.Painter, _ ui.Rect) { actions.SetAssetsPosters(paint.keys[:paint.len]) })
 }
 
 // Focus the containing surface if the previously focused asset was omitted
