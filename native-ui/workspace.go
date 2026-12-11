@@ -156,7 +156,11 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
 				ImportMedia: actions.ImportMedia, RepositoryActionsFocus: actions.RepositoryActionsFocus,
 			}, theme)
-			ui.Spacer(c).Grow(1)
+			if page == assetsPage && actions.AssetFolder == nil && actions.SetAssetSearch != nil {
+				renderAssetSearch(c, actions)
+			} else {
+				ui.Spacer(c).Grow(1)
+			}
 			if page == canvasPage {
 				if actions.ReconciliationRequired {
 					reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil)
@@ -180,9 +184,6 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		if page == canvasPage {
 			canvasWorkspace(c, data, selectedID, actions, theme)
 		} else {
-			if actions.AssetFolder == nil && actions.SetAssetSearch != nil {
-				renderAssetSearch(c, actions)
-			}
 			assetsWorkspace(c, data, selectedID, actions, theme, preview)
 		}
 	})

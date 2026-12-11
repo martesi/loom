@@ -9,6 +9,8 @@ import (
 func TestNativeAssetsNavigatorCommands(t *testing.T) {
 	repo, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, repo)
+	tester.SetSize(680, 800)
+	tester.Frame()
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -46,8 +48,9 @@ func TestNativeAssetsNavigatorCommands(t *testing.T) {
 		t.Fatal("Gallery command did not mount the Gallery")
 	}
 	run("Focus asset search")
-	if !tester.Focused("Search Assets") {
-		t.Fatalf("search command did not focus the actual filter: %q", tester.Texts())
+	input, found := tester.AccessByRole(ui.RoleTextField, "Search Assets")
+	if !found || !input.Focused || input.Bounds.W < 96 || input.Bounds.X+input.Bounds.W > 680 {
+		t.Fatalf("search command did not focus a usable filter at 680 px: %#v", input)
 	}
 	tester.Type("OLDEST")
 	tester.Frame()

@@ -65,16 +65,14 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 }
 
 func renderAssetSearch(c *ui.Context, actions workspaceActions) {
-	ui.Row(c).FillWidth().Padding(4, 16).Children(func() {
-		query := actions.AssetSearch
-		input := ui.TextInput(c, &query).FillWidth().Label("Search Assets").Placeholder("Search names, tags, paths, or prompts")
-		if actions.AssetSearchFocus != nil {
-			input.Bind(actions.AssetSearchFocus)
-		}
-		if input.Changed() {
-			actions.SetAssetSearch(query)
-		}
-	})
+	query := actions.AssetSearch
+	input := ui.TextInput(c, &query).Grow(1).MinWidth(0).Label("Search Assets").Placeholder("Search Assets")
+	if actions.AssetSearchFocus != nil {
+		input.Bind(actions.AssetSearchFocus)
+	}
+	if input.Changed() {
+		actions.SetAssetSearch(query)
+	}
 }
 
 type assetSearchFilter struct {
