@@ -103,13 +103,24 @@ func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
 	clickCanvasAsset(t, tester, d, a, "a.png")
 	clickDrawerPaletteControl(t, tester, "Assets")
 	clickDrawerPaletteControl(t, tester, "Asset gallery view")
-	row := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(b, "b.png"))
 	gallery, ok := tester.AccessByRole(ui.RoleList, "Asset gallery")
-	top, bottom := max(row.Bounds.Y, gallery.Bounds.Y), min(row.Bounds.Y+row.Bounds.H, gallery.Bounds.Y+gallery.Bounds.H)
-	if !ok || bottom-top < 12 {
-		t.Fatalf("fixture row could not be selected: row=%+v gallery=%+v", row.Bounds, gallery.Bounds)
+	if !ok {
+		t.Fatal("Assets Gallery is not visible")
 	}
-	tester.ClickAt(row.Bounds.X+row.Bounds.W/2, top+min(16, (bottom-top)/2))
+	label := assetListItemLabel(b, "b.png")
+	row := requirePageButton(t, tester, d, canvasPage, label).Bounds
+	viewport := gallery.Bounds
+	// The default sort can place the target on the second row.
+	if row.Y < viewport.Y || row.Y+12 > viewport.Y+viewport.H {
+		tester.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, row.Y-viewport.Y)
+		tester.Frame()
+		row = requirePageButton(t, tester, d, canvasPage, label).Bounds
+	}
+	top, bottom := max(row.Y, viewport.Y), min(row.Y+row.H, viewport.Y+viewport.H)
+	if bottom-top < 12 {
+		t.Fatalf("fixture row could not be selected: row=%+v gallery=%+v", row, viewport)
+	}
+	tester.ClickAt(row.X+row.W/2, top+min(16, (bottom-top)/2))
 	tester.Key(ui.Cmd, ui.KeyI)
 	tester.Frame()
 	awaitInspectorReady(t, d, dispatcher, tester)
