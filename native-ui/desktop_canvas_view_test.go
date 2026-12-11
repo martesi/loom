@@ -29,8 +29,13 @@ func TestNativeFitSelectionFramesCardsWithoutMovingThem(t *testing.T) {
 			host := committedCanvasBounds(t, tester)
 			w := desktop.workspace
 			width := workspaceCanvasLayoutWidth(w, float64(host.W)/w.Viewport.Zoom)
-			id := fixture.ids["a.png"]
-			label := fmt.Sprintf("a.png · %d", id)
+			name := "a.png"
+			if mode == "edit" {
+				// Saved Edit can stack the loose card over a.png at the origin.
+				name = "c.png"
+			}
+			id := fixture.ids[name]
+			label := fmt.Sprintf("%s · %d", name, id)
 			if err := tester.Click(label); err != nil {
 				t.Fatal(err)
 			}

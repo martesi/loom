@@ -15,6 +15,7 @@ import (
 
 	"loom/internal/service"
 	"loom/internal/store"
+	"loom/native-ui/chronolayout"
 )
 
 type fixtureFileClipboard struct {
@@ -139,6 +140,57 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 	}
 	if b, err := os.ReadFile(external); err != nil || !bytes.Equal(b, original) {
 		t.Fatalf("rejecting Cut changed its original: %v", err)
+	}
+}
+
+func TestNativeSavedEditKeepsRestoredLooseCardAfterAssetsPaste(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Saved Edit with loose asset",
+		chronolayout.Input{Nodes: []chronolayout.Node{{ID: "placed", Width: 120, Height: 90}}},
+		nativeArrangeFixtureOptions{orphanIDs: []string{"loose"}, unplacedIDs: map[string]bool{"loose": true}})
+	images := &service.ImageService{}
+	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := images.SetViewport(fixture.path, service.Viewport{X: 170, Y: 120, Zoom: 1}); err != nil {
+		t.Fatal(err)
+	}
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800)
+	oldID := fixture.ids["loose.png"]
+	before := nativeCanvasCardBounds(t, tester, findCanvasImage(t, desktop.workspace.Canvas, oldID))
+
+	clipboard := &fixtureFileClipboard{}
+	newFile := filepath.Join(t.TempDir(), "new.png")
+	data, err := os.ReadFile(filepath.Join(fixture.path, "loose.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newFile, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := clipboard.WriteFiles(newFile); err != nil {
+		t.Fatal(err)
+	}
+	desktop.runOnUI(func() { desktop.fileClipboard = clipboard })
+	openCatalogDrawer(t, tester)
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	newID := clipboardDrawerSelection(t, desktop)
+	if newID == oldID {
+		t.Fatal("Assets paste did not select the new image")
+	}
+	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
+	old := findCanvasImage(t, desktop.workspace.Canvas, oldID)
+	pasted := findCanvasImage(t, desktop.workspace.Canvas, newID)
+	newBounds := nativeCanvasCardBounds(t, tester, pasted)
+	if after := nativeCanvasCardBounds(t, tester, old); after != before || old.Placed || pasted.Placed ||
+		newBounds.X >= before.X || newBounds.Y >= before.Y {
+		t.Fatalf("restored and newly staged cards changed placement: old=%+v new=%+v", old, pasted)
+	}
+	tester.ClickAt(before.X+before.W*0.75, before.Y+before.H*0.75)
+	tester.Frame()
+	if desktop.selectedID != oldID {
+		t.Fatalf("new paste covered the restored selection: selected=%d want=%d", desktop.selectedID, oldID)
 	}
 }
 

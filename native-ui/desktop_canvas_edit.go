@@ -124,6 +124,9 @@ func (d *Desktop) executeCanvasEditCommand(command repositoryCommand) (commandSt
 				operationErr = images.SetGeometryFromDisplayAtRevisionWithSettings(
 					path, request.revision, request.expected, request.before, after, nil,
 				)
+				if operationErr == nil {
+					payload.EditedGeometry = after
+				}
 			}
 		}
 	case "Undo", "Redo":

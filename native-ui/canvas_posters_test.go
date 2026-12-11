@@ -42,7 +42,7 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 		}
 		boxes = append(boxes, box, box)
 	}
-	keys := visibleCanvasPosterKeys(boxes, 100, 100, 0)
+	keys := visibleCanvasPosterKeys(boxes, 100, 100, 0, nil)
 	if len(keys) != canvasPosterOverviewLimit || keys[0] != (canvasPosterKey{10, true}) {
 		t.Fatalf("bounded visible keys = %#v", keys)
 	}
@@ -51,15 +51,18 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 			t.Fatalf("demand order after culling and deduplication = %#v", keys)
 		}
 	}
-	if keys := visibleCanvasPosterKeys(boxes, 0, 100, 0); len(keys) != 0 {
+	if keys := visibleCanvasPosterKeys(boxes, 0, 100, 0, nil); len(keys) != 0 {
 		t.Fatalf("zero-size canvas demanded posters %v", keys)
 	}
-	focused := visibleCanvasPosterKeys(boxes, 100, 100, focusID)
+	focused := visibleCanvasPosterKeys(boxes, 100, 100, focusID, nil)
 	if len(focused) != canvasPosterOverviewLimit || focused[0].id != focusID || !reflect.DeepEqual(focused[1:], keys[:canvasPosterOverviewLimit-1]) {
 		t.Fatalf("selection outside the initial budget displaced more than one key: %v", focused)
 	}
-	if hidden := visibleCanvasPosterKeys(boxes, 100, 100, 1); !reflect.DeepEqual(hidden, keys) {
+	if hidden := visibleCanvasPosterKeys(boxes, 100, 100, 1, nil); !reflect.DeepEqual(hidden, keys) {
 		t.Fatalf("offscreen selection changed visible demand: %v", hidden)
+	}
+	if edit := visibleCanvasPosterKeys(boxes, 100, 100, 0, map[int64]bool{5: true}); len(edit) != canvasPosterOverviewLimit || edit[0].id != 5 {
+		t.Fatalf("Edit lost visible restored poster demand: %v", edit[:min(len(edit), 2)])
 	}
 }
 

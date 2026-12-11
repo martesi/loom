@@ -29,7 +29,9 @@ type WorkspaceData struct {
 	GroupSpacing             float64 // Committed spacing used by the active projection.
 	relations                relationshipIndex
 	canvasProjection         canvasWorldProjection
+	canvasNudges             map[int64]canvasNudge
 	restoredView             bool
+	restoredEdit             map[int64]bool
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
@@ -170,6 +172,9 @@ func loadWorkspaceContextWithSettings(
 		ConfiguredGroupSpacing: projection.configuredGroupSpacing,
 		GroupSpacing:           projection.groupSpacing,
 		restoredView:           projection.savedView,
+	}
+	if projection.mode == string(workspaceToolbarEdit) {
+		data.restoredEdit = restoredLooseEditIDs(canvas)
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {

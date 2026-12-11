@@ -8,6 +8,7 @@ import (
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
+	"loom/native-ui/chronolayout"
 )
 
 type workspacePage uint8
@@ -212,6 +213,8 @@ type workspaceActions struct {
 	CanvasCardFocus        *ui.Handle
 	AssetRowFocus          *ui.Handle
 	CanvasGesture          canvasPointerGesture
+	CanvasNudge            func(chronolayout.Point)
+	CanvasNudgeMarquee     bool
 	CanvasResize           bool
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)

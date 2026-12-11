@@ -129,13 +129,19 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 	fallbackWidth := float64(bounds.W) / d.workspace.Viewport.Zoom
 	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, fallbackWidth)
 	groupSpacing := workspaceCanvasGroupSpacing(d.workspace)
+	var restore restoredCanvasPose
+	var nudges canvasNudgeSnapshot
+	if dependsOn == 0 {
+		restore = d.workspace.restoredCanvasPoseForMode(mode)
+		nudges = d.workspace.captureCanvasNudges()
+	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: setCameraCommand, generation: generation,
 		session: fmt.Sprintf("%s#%d", path, generation), targetPath: path,
 		fitMode: mode, fitWidth: float64(bounds.W), fitHeight: float64(bounds.H),
 		fitLayoutWidth: layoutWidth, fitGroupSpacing: groupSpacing,
-		fitRestoredView: dependsOn == 0 && d.workspace.restoredView,
-		cameraIntent:    intent, dependsOn: dependsOn,
+		fitRestoredMode: restore,
+		cameraIntent:    intent, dependsOn: dependsOn, canvasNudges: nudges,
 	})
 	if !accepted {
 		if previousID != 0 {
@@ -189,10 +195,11 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 	if err != nil {
 		return service.Viewport{}, fmt.Errorf("read displayed layout: %w", err)
 	}
-	boxes, err := restoredModeBoxes(snapshot, command.fitMode, layoutWidth, groupSpacing, command.fitRestoredView)
+	boxes, err := restoredModeBoxes(snapshot, command.fitMode, layoutWidth, groupSpacing, command.fitRestoredMode)
 	if err != nil {
 		return service.Viewport{}, err
 	}
+	command.canvasNudges.applyFit(snapshot.Revision, boxes)
 	return fitViewportForBoxes(boxes, command.fitWidth, command.fitHeight)
 }
 

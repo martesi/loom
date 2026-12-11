@@ -414,6 +414,8 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 		return
 	}
 	d.settingsOpen = false
+	d.settingsState.ConfirmCacheInvalidation = false
+	d.settingsState.restoreCacheOpener = false
 	d.settingsState.cancelShortcutRecording()
 	d.settingsSession++
 	d.settingsPaletteRecentID = ""

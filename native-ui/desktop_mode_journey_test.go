@@ -168,6 +168,15 @@ func TestNativeModeStartupRestoresSavedEditWithoutArranging(t *testing.T) {
 	if desktop.workspace.Mode != "edit" || desktop.workspace.Viewport != viewport {
 		t.Fatalf("startup restored mode/camera = %q/%#v, want edit/%#v", desktop.workspace.Mode, desktop.workspace.Viewport, viewport)
 	}
+	loose := findCanvasImage(t, desktop.workspace.Canvas, fixture.ids["loose.png"])
+	if loose.Placed {
+		t.Fatal("opening saved Edit placed the loose asset")
+	}
+	host := committedCanvasBounds(t, tester)
+	card := nativeCanvasCardBounds(t, tester, loose)
+	if wantX, wantY := host.X+float32(viewport.X), host.Y+float32(viewport.Y); card.X != wantX || card.Y != wantY {
+		t.Fatalf("loose card starts at (%g, %g), want the restored origin (%g, %g)", card.X, card.Y, wantX, wantY)
+	}
 	assertNativeGeometryEqual(t, before, nativeGeometrySnapshot(t, fixture.path))
 	if countNativeArrangeHistory(t, fixture.path) != history {
 		t.Fatal("restoring saved Edit mode wrote geometry or history")

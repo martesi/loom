@@ -19,6 +19,7 @@ type desktopArrangePayload struct {
 	RelationshipState      *canvasRelationshipState
 	GeometryLayout         *service.LayoutSnapshot
 	GeometryProjection     *workspaceProjection
+	EditedGeometry         []service.GeometryUpdate
 	ShelfPlacement         *canvasShelfPlacement
 	GeometryCommitted      bool
 	Center                 *arrangeViewCenter
@@ -62,6 +63,11 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			err = d.installCanvasRelationshipStateOnUI(result.RelationshipState)
 		case result.GeometryLayout != nil:
 			err = d.installCanvasGeometryOnUI(result.GeometryLayout, result.GeometryProjection)
+			if err == nil {
+				for _, changed := range result.EditedGeometry {
+					delete(d.workspace.canvasNudges, changed.ImageID)
+				}
+			}
 		}
 		if err != nil {
 			reconciliationRequired = true
@@ -80,6 +86,10 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		replayed := *result.ReplayedWorkspace
 		replayed.Viewport, replayed.ViewportSaved = d.workspace.Viewport, d.workspace.ViewportSaved
 		replayed.SampledCanvasLayoutWidth = d.workspace.SampledCanvasLayoutWidth
+		replayed.restoredEdit = nil
+		if replayed.Mode == d.workspace.Mode {
+			replayed.restoredEdit = d.workspace.restoredEdit
+		}
 		if d.workspace.Mode != replayed.Mode {
 			d.canvasMarquee = nil
 		}
@@ -106,6 +116,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
 		d.workspace.restoredView = false
+		d.workspace.canvasNudges = nil
 	}
 	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true

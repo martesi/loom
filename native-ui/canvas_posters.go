@@ -32,7 +32,7 @@ func posterKey(item service.ImageInfo) canvasPosterKey {
 	return canvasPosterKey{item.ID, store.IsVideoFile(item.FilePath)}
 }
 
-func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, selected int64) []canvasPosterKey {
+func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, selected int64, restoredLoose map[int64]bool) []canvasPosterKey {
 	if width <= 0 || height <= 0 || !finiteCanvasBound(width) || !finiteCanvasBound(height) {
 		return nil
 	}
@@ -41,7 +41,7 @@ func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, 
 	seen := make(map[canvasPosterKey]bool, min(len(boxes), canvasPosterOverviewLimit))
 	for _, box := range boxes {
 		b := box.bounds
-		if !box.item.Placed || box.item.Missing || box.item.Trashed || box.item.ID <= 0 ||
+		if (!box.item.Placed && !restoredLoose[box.item.ID]) || box.item.Missing || box.item.Trashed || box.item.ID <= 0 ||
 			!finiteCanvasBound(b.X) || !finiteCanvasBound(b.Y) || !finiteCanvasBound(b.W) || !finiteCanvasBound(b.H) ||
 			b.W <= 0 || b.H <= 0 || b.X >= width || b.Y >= height || b.X+b.W <= 0 || b.Y+b.H <= 0 {
 			continue
