@@ -380,3 +380,60 @@ func TestCommandPaletteInitialEnterRepeatRunsOnlyOnce(t *testing.T) {
 		t.Fatalf("Enter repeat dispatched %d times; want exactly once", calls)
 	}
 }
+
+func TestCommandPaletteTabMovesResultFocusAndEnterActivatesIt(t *testing.T) {
+	for _, assetMode := range []bool{false, true} {
+		name := "commands"
+		input := "Search commands"
+		first, second := "First", "Second"
+		state := &CommandPaletteState{Open: true}
+		data := CommandPaletteData{
+			Actions: []CommandAction{
+				{ID: "first", Label: first, Enabled: true},
+				{ID: "disabled", Label: "Middle", Enabled: false},
+				{ID: "second", Label: second, Enabled: true},
+			},
+		}
+		if assetMode {
+			name, input = "assets", "Search repository assets"
+			first, second = "First.png", "Second.png"
+			state.Query, state.AssetRepositoryID, state.AssetRequestID = "@", "repo", "request"
+			data.AssetRepositoryID, data.AssetRequestID = "repo", "request"
+			data.Assets = []PaletteAsset{{ID: "first", FileName: first}, {ID: "second", FileName: second}}
+		}
+		t.Run(name, func(t *testing.T) {
+			var chosen []string
+			tester := ui.NewTester(func(c *ui.Context) {
+				CommandPalette(c, state, data, CommandPaletteActions{
+					Run:         func(action CommandAction) { chosen = append(chosen, action.ID) },
+					ChooseAsset: func(asset PaletteAsset) { chosen = append(chosen, asset.ID) },
+				})
+			}, 900, 700)
+			assertFocus := func(label string) {
+				t.Helper()
+				tester.Frame()
+				if !tester.Focused(label) {
+					t.Fatalf("focus is not on %q; text: %v", label, tester.Texts())
+				}
+			}
+			assertFocus(input)
+			tester.Key(0, ui.KeyTab)
+			assertFocus(first)
+			tester.Key(0, ui.KeyTab)
+			assertFocus(second)
+			tester.Key(0, ui.KeyUp)
+			assertFocus(first)
+			tester.Key(ui.Shift, ui.KeyTab)
+			assertFocus(input)
+			tester.Key(0, ui.KeyTab)
+			assertFocus(first)
+			tester.Key(0, ui.KeyDown)
+			assertFocus(second)
+			tester.Key(0, ui.KeyEnter)
+			tester.Frame()
+			if len(chosen) != 1 || chosen[0] != "second" || state.Open {
+				t.Fatalf("Enter chose %v, open=%t; want the second row once", chosen, state.Open)
+			}
+		})
+	}
+}
