@@ -121,7 +121,7 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 							placement := s.camera.imageBounds(bounds)
 							p.Clip(bounds, 0, func() { p.Image(s.bitmap, placement, ui.Contain) })
 						}).HandleInput(func(event ui.InputEvent) bool {
-							return d.lightbox == s && s.bitmap != nil && s.camera.input(event)
+							return d.lightboxStageInput(s, event)
 						})
 					}
 					if s.info {

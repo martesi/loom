@@ -81,6 +81,49 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 			t.Fatal("Right arrow changed slide while zoomed instead of panning")
 		}
 		click("Zoom out image")
+		swipe := func(dx, dy float32, cancel bool) {
+			t.Helper()
+			tester.Advance(time.Second)
+			tester.Press(x, y)
+			tester.Move(x+dx/4, y+dy/4)
+			tester.Move(x+dx, y+dy)
+			if cancel {
+				tester.CancelPress()
+			} else {
+				tester.Release(x+dx, y+dy)
+			}
+		}
+		swipe(-16, 0, false)
+		swipe(-40, 140, false)
+		swipe(-200, 0, true)
+		if s.position.id != first.ID {
+			t.Fatal("short, vertical, or canceled drag changed the carousel")
+		}
+		swipe(-200, 0, false)
+		if s.position.id != second.ID {
+			t.Fatal("unzoomed drag did not advance the carousel")
+		}
+		waitLightboxBitmap(t, s, dispatcher, tester)
+		swipe(200, 0, false)
+		if s.position.id != first.ID {
+			t.Fatal("reverse drag did not return to the previous image")
+		}
+		waitLightboxBitmap(t, s, dispatcher, tester)
+		tester.Scroll(x, y, 40, 0)
+		if s.position.id != first.ID {
+			t.Fatal("trackpad navigated before reaching the swipe threshold")
+		}
+		tester.Scroll(x, y, stage.Bounds.W/3, 0)
+		if s.position.id != second.ID {
+			t.Fatal("horizontal trackpad swipe did not advance the carousel")
+		}
+		waitLightboxBitmap(t, s, dispatcher, tester)
+		tester.Scroll(x, y, stage.Bounds.W/3, 0)
+		tester.Scroll(x, y, stage.Bounds.W/3, 0)
+		if s.position.id != second.ID {
+			t.Fatal("the tail of one trackpad swipe advanced more than one slide")
+		}
+		click("Previous image")
 	}
 	seedPreviewCache(t, repoPath, outside, canvasPosterTier)
 	click("Image info")
