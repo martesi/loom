@@ -108,7 +108,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	if invalidations != 0 {
 		t.Fatalf("invalidation callback fired before confirmation: %d", invalidations)
 	}
-	assertFound(t, tester, "This removes generated renditions only. It does not delete or change source files.")
+	assertFound(t, tester, "This deletes generated renditions only. It never deletes source files.")
 	if err := tester.Click("Cancel"); err != nil {
 		t.Fatalf("cancel invalidation: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	if err := tester.Click("Invalidate cache"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("Confirm invalidation"); err != nil {
+	if err := tester.Click("Invalidate cache"); err != nil {
 		t.Fatalf("confirm invalidation: %v", err)
 	}
 	if rescans != 1 || invalidations != 1 {
@@ -253,10 +253,10 @@ func TestSettingsViewConfirmationCanBeDismissedWithEscapeAndFitsNarrowWindow(t *
 	if err := tester.Click("Invalidate cache"); err != nil {
 		t.Fatal(err)
 	}
-	assertFound(t, tester, "Confirm invalidation")
+	assertFound(t, tester, "Invalidate generated renditions?")
 	writeScreenshot(t, "settings-narrow-confirmation", tester.Image())
 	tester.Key(0, ui.KeyEscape)
-	if invalidations != 0 || tester.HasText("Confirm invalidation") {
+	if invalidations != 0 || tester.HasText("Invalidate generated renditions?") {
 		t.Fatalf("Escape did not cancel confirmation: calls=%d text=%q", invalidations, tester.Texts())
 	}
 }
@@ -359,28 +359,27 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 	if !tester.Focused("Cancel") {
 		t.Fatalf("confirmation did not move focus inside: %q", tester.Texts())
 	}
-	for _, name := range []string{"Invalidate generated renditions?", "Cancel", "Confirm invalidation"} {
+	for _, name := range []string{"Invalidate generated renditions?", "Cancel", "Invalidate cache"} {
 		access, ok := tester.Access(name)
 		if !ok || access.Bounds.W <= 0 || access.Bounds.H <= 0 || access.Bounds.X < 0 || access.Bounds.X+access.Bounds.W > 900 || access.Bounds.Y < 0 || access.Bounds.Y+access.Bounds.H > 700 {
 			t.Fatalf("confirmation element %q bounds = %#v found=%v", name, access, ok)
 		}
 	}
-	var dialog ui.AccessInfo
-	dialogFound := false
-	for _, access := range tester.AccessAll() {
-		if access.Role == ui.RoleDialog {
-			dialog, dialogFound = access, true
-			break
-		}
-	}
+	dialog, dialogFound := tester.AccessByRole(ui.RoleDialog, "Invalidate generated renditions?")
 	if !dialogFound || dialog.Bounds.W <= 0 || dialog.Bounds.H <= 0 || dialog.Bounds.X < 0 || dialog.Bounds.X+dialog.Bounds.W > 900 || dialog.Bounds.Y < 0 || dialog.Bounds.Y+dialog.Bounds.H > 700 {
 		t.Fatalf("confirmation dialog bounds = %#v found=%v", dialog, dialogFound)
 	}
-	for _, name := range []string{"Cancel", "Confirm invalidation"} {
+	for _, name := range []string{"Cancel", "Invalidate cache"} {
 		access, _ := tester.AccessByRole(ui.RoleButton, name)
 		if access.Bounds.X < dialog.Bounds.X || access.Bounds.Y < dialog.Bounds.Y || access.Bounds.X+access.Bounds.W > dialog.Bounds.X+dialog.Bounds.W || access.Bounds.Y+access.Bounds.H > dialog.Bounds.Y+dialog.Bounds.H {
 			t.Fatalf("confirmation action %q escapes dialog bounds: action=%#v dialog=%#v", name, access.Bounds, dialog.Bounds)
 		}
+	}
+	cancel, _ := tester.AccessByRole(ui.RoleButton, "Cancel")
+	confirm, _ := tester.AccessByRole(ui.RoleButton, "Invalidate cache")
+	if cancel.Bounds.Y != confirm.Bounds.Y || cancel.Bounds.X+cancel.Bounds.W >= confirm.Bounds.X ||
+		confirm.Bounds.X+confirm.Bounds.W < dialog.Bounds.X+dialog.Bounds.W-24 {
+		t.Fatalf("confirmation actions do not share a right-aligned footer: cancel=%+v confirm=%+v", cancel.Bounds, confirm.Bounds)
 	}
 	writeScreenshot(t, "settings-nested-panel-confirmation", tester.Image())
 	if err := tester.Click("Cancel"); err != nil {
@@ -393,7 +392,7 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyTab)
-	if !tester.Focused("Confirm invalidation") {
+	if !tester.Focused("Invalidate cache") {
 		t.Fatal("Tab did not move focus to confirmation action")
 	}
 	tester.Key(0, ui.KeyEnter)
@@ -404,7 +403,7 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 		t.Fatal(err)
 	}
 	tester.ClickAt(880, 680)
-	if invalidations != 1 || tester.HasText("Confirm invalidation") || !tester.Focused("Invalidate cache") {
+	if invalidations != 1 || tester.HasText("Invalidate generated renditions?") || !tester.Focused("Invalidate cache") {
 		t.Fatalf("outside click did not dismiss and restore focus: calls=%d text=%q focused=%v", invalidations, tester.Texts(), tester.Focused("Invalidate cache"))
 	}
 }
