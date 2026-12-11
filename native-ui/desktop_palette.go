@@ -114,7 +114,13 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 				d.paletteFromHeader = false
 			}
 		},
-		Run: func(action CommandAction) { d.runPaletteActionOnUI(action.ID, c) },
+		Run: func(action CommandAction) {
+			d.runPaletteActionOnUI(action.ID, c)
+			if action.ID == "show-commands" && d.palette.Open {
+				d.palette.Query = ""
+				d.recordPaletteRecentOnUI(action.ID)
+			}
+		},
 		ChooseAsset: func(asset PaletteAsset) {
 			id, found := assetIDs[asset.ID]
 			if !found || d.closed || d.loading || d.workspace == nil || d.generation != generation ||

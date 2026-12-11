@@ -41,6 +41,50 @@ func TestNativePaletteRowsUseActiveFocusAndPlatformKeycaps(t *testing.T) {
 	}
 }
 
+func TestNativeShowCommandsReopensBlankAndLeadsRecent(t *testing.T) {
+	isolateConfigDir(t)
+	repo := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Alpha"))
+	desktop, _, tester := openNativeArrangeJourney(t, repo.Path, 1200, 800)
+	if err := tester.Click("Show commands"); err != nil {
+		t.Fatal(err)
+	}
+	if len(desktop.paletteRecentIDs) != 0 {
+		t.Fatalf("opening from the toolbar added a Recent command: %v", desktop.paletteRecentIDs)
+	}
+
+	tester.Key(0, ui.KeyEscape)
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if !desktop.palette.Open || desktop.palette.Query != "" || len(desktop.paletteRecentIDs) != 0 {
+		t.Fatal("opening with the shortcut did not show a blank palette without a Recent command")
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.RightClickAt(1100, 400)
+	clickCanvasMenuItem(t, tester, "Show commands")
+	if len(desktop.paletteRecentIDs) != 0 {
+		t.Fatalf("the Canvas context menu added a Recent command: %v", desktop.paletteRecentIDs)
+	}
+	if desktop.palette.Open {
+		tester.Key(0, ui.KeyEscape)
+	}
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Type("show commands")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	row, found := tester.AccessByRole(ui.RoleListItem, "Show commands")
+	if !desktop.palette.Open || desktop.palette.Query != "" || !found || !row.Selected || row.PosInSet != 1 ||
+		len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "show-commands" {
+		t.Fatalf("Show commands did not reopen blank at the first Recent row: query=%q row=%+v", desktop.palette.Query, row)
+	}
+
+	tester.Type(">appearance settings")
+	tester.Frame()
+	row, found = tester.AccessByRole(ui.RoleListItem, "Appearance settings")
+	if desktop.palette.Query != ">appearance settings" || !found || !row.Selected || row.SetSize != 1 {
+		t.Fatalf("explicit command search failed or promoted Recent: query=%q row=%+v", desktop.palette.Query, row)
+	}
+}
+
 func TestNativePaletteArrowKeysStartAtFirstAndClampToVisibleResults(t *testing.T) {
 	isolateConfigDir(t)
 	repo := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Alpha"))
