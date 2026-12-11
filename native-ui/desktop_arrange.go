@@ -86,7 +86,7 @@ func (d *Desktop) arrangeCanvasOnUI(c *ui.Context) {
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: arrangeCommand, generation: generation, session: session,
 		targetPath: path, layoutWidth: fallbackWidth,
-		stagingCenter: stagingCenter, arrangeCenter: center, canvasNudges: workspace.captureCanvasNudges(),
+		stagingCenter: stagingCenter, arrangeCenter: center, canvasEditPoses: workspace.captureCanvasEditPoses(),
 	})
 	if !accepted {
 		d.arrangeStatus = "Arrange failed: command queue is unavailable."
@@ -134,13 +134,16 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 		return commandFailed, errors.New("arrange is missing its repository identity")
 	}
 	settings := &service.SettingsService{}
-	configuredWidth, err := settings.Get(command.targetPath, arrangeLayoutWidthSetting)
-	if err != nil {
-		return commandFailed, fmt.Errorf("read canvas layout width: %w", err)
-	}
-	layoutWidth, err := resolveArrangeLayoutWidth(configuredWidth, command.layoutWidth)
-	if err != nil {
-		return commandFailed, err
+	var layoutWidth float64
+	if command.stagingCenter == nil {
+		configuredWidth, err := settings.Get(command.targetPath, arrangeLayoutWidthSetting)
+		if err != nil {
+			return commandFailed, fmt.Errorf("read canvas layout width: %w", err)
+		}
+		layoutWidth, err = resolveArrangeLayoutWidth(configuredWidth, command.layoutWidth)
+		if err != nil {
+			return commandFailed, err
+		}
 	}
 	configuredSpacing, err := settings.Get(command.targetPath, arrangeGroupSpacingSetting)
 	if err != nil {
@@ -162,16 +165,21 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if err != nil {
 		return commandFailed, fmt.Errorf("build canvas arrangement: %w", err)
 	}
-	command.canvasNudges.applyHistoryBefore(snapshot.Revision, before)
+	command.canvasEditPoses.applyHistoryBefore(snapshot.Revision, before)
 	if d.arrangeCommit != nil {
 		if err := d.arrangeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
 			return commandFailed, fmt.Errorf("prepare canvas arrangement: %w", err)
 		}
 	}
-	settingsToPersist := canvasProjectionSettingValues(layoutWidth, groupSpacing)
-	if d.viewLayoutWidthSet != nil {
-		if err := d.viewLayoutWidthSet(command.targetPath, layoutWidth); err != nil {
-			return commandFailed, fmt.Errorf("prepare View layout width: %w", err)
+	settingsToPersist := map[string]string{
+		canvasProjectionGroupSpacingSetting: canvasProjectionGroupSpacingValue(groupSpacing),
+	}
+	if command.stagingCenter == nil {
+		settingsToPersist[canvasViewLayoutWidthSetting] = canvasViewLayoutWidthValue(layoutWidth)
+		if d.viewLayoutWidthSet != nil {
+			if err := d.viewLayoutWidthSet(command.targetPath, layoutWidth); err != nil {
+				return commandFailed, fmt.Errorf("prepare View layout width: %w", err)
+			}
 		}
 	}
 	if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
@@ -311,7 +319,11 @@ func arrangeInput(
 		expected = append(expected, image.Geometry)
 		before = append(before, image.Geometry)
 	}
-	input := chronolayout.Input{Nodes: nodes, Edges: edges, LayoutWidth: &layoutWidth, GroupSpacing: &groupSpacing, StagingCenter: stagingCenter}
+	input := chronolayout.Input{Nodes: nodes, Edges: edges, GroupSpacing: &groupSpacing, StagingCenter: stagingCenter}
+	// The Edit projection packs with its intrinsic width; View uses the sampled or configured width.
+	if stagingCenter == nil {
+		input.LayoutWidth = &layoutWidth
+	}
 	projection, err := chronolayout.LayoutChronologicalGraph(input)
 	if err != nil {
 		return chronolayout.Input{}, nil, nil, nil, err

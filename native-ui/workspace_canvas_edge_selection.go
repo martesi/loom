@@ -61,26 +61,33 @@ func selectedCanvasRelationships(canvas *service.CanvasData, ids []int64) []serv
 }
 
 func (d *Desktop) navigateCanvasEndpointOnUI(c *ui.Context, scope canvasPointerScope, endpoint int64) bool {
-	bounds := d.canvasHost.Bounds(c)
-	viewport := scope.viewport
-	if scope.canvas == nil || !validArrangeBounds(viewport, bounds) {
+	viewport, ok := d.centeredCanvasAssetViewport(c, scope, endpoint)
+	if !ok {
 		return false
+	}
+	d.selectCanvasAssetOnUI(endpoint)
+	d.changeCameraOnUI(viewport)
+	d.canvasHost.Focus(c)
+	return true
+}
+
+func (d *Desktop) centeredCanvasAssetViewport(c *ui.Context, scope canvasPointerScope, id int64) (service.Viewport, bool) {
+	if c == nil || scope.canvas == nil {
+		return service.Viewport{}, false
+	}
+	bounds, viewport := d.canvasHost.Bounds(c), scope.viewport
+	if !validArrangeBounds(viewport, bounds) {
+		return service.Viewport{}, false
 	}
 	width := workspaceCanvasLayoutWidth(scope.workspace, float64(bounds.W)/viewport.Zoom)
 	spacing := workspaceCanvasGroupSpacing(scope.workspace)
 	for _, box := range scope.workspace.canvasWorldBoxes(scope.mode, width, spacing) {
-		if box.item.ID != endpoint {
+		if box.item.ID != id {
 			continue
 		}
 		viewport.X = float64(bounds.W)/2 - (box.layout.X+box.layout.Width/2)*viewport.Zoom
 		viewport.Y = float64(bounds.H)/2 - (box.layout.Y+box.layout.Height/2)*viewport.Zoom
-		if validViewport(viewport) {
-			d.selectCanvasAssetOnUI(endpoint)
-			d.changeCameraOnUI(viewport)
-			d.canvasHost.Focus(c)
-			return true
-		}
-		return false
+		return viewport, validViewport(viewport)
 	}
-	return false
+	return service.Viewport{}, false
 }

@@ -130,10 +130,10 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, fallbackWidth)
 	groupSpacing := workspaceCanvasGroupSpacing(d.workspace)
 	var restore restoredCanvasPose
-	var nudges canvasNudgeSnapshot
+	var nudges canvasEditPoseSnapshot
 	if dependsOn == 0 {
 		restore = d.workspace.restoredCanvasPoseForMode(mode)
-		nudges = d.workspace.captureCanvasNudges()
+		nudges = d.workspace.captureCanvasEditPoses()
 	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: setCameraCommand, generation: generation,
@@ -141,7 +141,7 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 		fitMode: mode, fitWidth: float64(bounds.W), fitHeight: float64(bounds.H),
 		fitLayoutWidth: layoutWidth, fitGroupSpacing: groupSpacing,
 		fitRestoredMode: restore,
-		cameraIntent:    intent, dependsOn: dependsOn, canvasNudges: nudges,
+		cameraIntent:    intent, dependsOn: dependsOn, canvasEditPoses: nudges,
 	})
 	if !accepted {
 		if previousID != 0 {
@@ -180,10 +180,14 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 			}
 			layoutWidth, groupSpacing = dependency.Mode.LayoutWidth, dependency.Mode.GroupSpacing
 		case dependency.Arrange != nil && dependency.Arrange.GeometryCommitted && dependency.Arrange.Canvas != nil:
-			if !validModeLayoutWidth(dependency.Arrange.LayoutWidth) || !validModeLayoutWidth(dependency.Arrange.GroupSpacing) {
+			view := command.fitMode == string(workspaceToolbarView)
+			if !validModeLayoutWidth(dependency.Arrange.GroupSpacing) || (view && !validModeLayoutWidth(dependency.Arrange.LayoutWidth)) {
 				return service.Viewport{}, fmt.Errorf("Fit dependency %d has invalid arranged layout settings", command.dependsOn)
 			}
-			layoutWidth, groupSpacing = dependency.Arrange.LayoutWidth, dependency.Arrange.GroupSpacing
+			if view {
+				layoutWidth = dependency.Arrange.LayoutWidth
+			}
+			groupSpacing = dependency.Arrange.GroupSpacing
 		default:
 			return service.Viewport{}, fmt.Errorf("Fit dependency %d did not complete the requested canvas mode or arrangement", command.dependsOn)
 		}
@@ -199,7 +203,7 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 	if err != nil {
 		return service.Viewport{}, err
 	}
-	command.canvasNudges.applyFit(snapshot.Revision, boxes)
+	command.canvasEditPoses.applyFit(snapshot.Revision, boxes)
 	return fitViewportForBoxes(boxes, command.fitWidth, command.fitHeight)
 }
 

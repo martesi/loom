@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,15 +144,27 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 	}
 }
 
-func TestNativeSavedEditKeepsRestoredLooseCardAfterAssetsPaste(t *testing.T) {
-	fixture := seedNativeArrangeFixture(t, "Saved Edit with loose asset",
-		chronolayout.Input{Nodes: []chronolayout.Node{{ID: "placed", Width: 120, Height: 90}}},
-		nativeArrangeFixtureOptions{orphanIDs: []string{"loose"}, unplacedIDs: map[string]bool{"loose": true}})
+func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T) {
+	checkRealPixels := os.Getenv("LOOM_TEST_COLD_PNG") == "1"
+	if checkRealPixels {
+		requireColdPNGEncoder(t)
+	}
+	fixture := seedNativeArrangeFixture(t, "Saved Edit with loose asset", chronolayout.Input{Nodes: []chronolayout.Node{
+		{ID: "upper", Width: 110, Height: 90}, {ID: "lower", Width: 165, Height: 120},
+	}}, nativeArrangeFixtureOptions{orphanIDs: []string{"loose"}, unplacedIDs: map[string]bool{"loose": true}})
 	images := &service.ImageService{}
 	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
 	}
 	if err := images.SetViewport(fixture.path, service.Viewport{X: 170, Y: 120, Zoom: 1}); err != nil {
+		t.Fatal(err)
+	}
+	upperX, upperY, upperW, upperH := 335.0, 185.0, 110.0, 90.0
+	lowerX, lowerY, lowerW, lowerH := 360.0, 345.0, 165.0, 120.0
+	if err := images.SetGeometry(fixture.path, []service.GeometryUpdate{
+		{ImageID: fixture.ids["upper.png"], X: &upperX, Y: &upperY, W: &upperW, H: &upperH},
+		{ImageID: fixture.ids["lower.png"], X: &lowerX, Y: &lowerY, W: &lowerW, H: &lowerH},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800)
@@ -160,13 +173,7 @@ func TestNativeSavedEditKeepsRestoredLooseCardAfterAssetsPaste(t *testing.T) {
 
 	clipboard := &fixtureFileClipboard{}
 	newFile := filepath.Join(t.TempDir(), "new.png")
-	data, err := os.ReadFile(filepath.Join(fixture.path, "loose.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(newFile, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writePNG(t, newFile, color.RGBA{G: 235, A: 255})
 	if err := clipboard.WriteFiles(newFile); err != nil {
 		t.Fatal(err)
 	}
@@ -183,14 +190,98 @@ func TestNativeSavedEditKeepsRestoredLooseCardAfterAssetsPaste(t *testing.T) {
 	old := findCanvasImage(t, desktop.workspace.Canvas, oldID)
 	pasted := findCanvasImage(t, desktop.workspace.Canvas, newID)
 	newBounds := nativeCanvasCardBounds(t, tester, pasted)
-	if after := nativeCanvasCardBounds(t, tester, old); after != before || old.Placed || pasted.Placed ||
-		newBounds.X >= before.X || newBounds.Y >= before.Y {
-		t.Fatalf("restored and newly staged cards changed placement: old=%+v new=%+v", old, pasted)
+	// The Wails packing sweep chooses the free space above the upper card.
+	want := ui.Rect{X: 525, Y: 135, W: 150, H: 110}
+	if nativeCanvasCardBounds(t, tester, old) != before || old.Placed || pasted.Placed || newBounds != want {
+		t.Fatalf("restored or staged pose changed: old=%+v pasted=%+v, want pasted=%+v", before, newBounds, want)
 	}
+	checkStagedPNG := func() {
+		t.Helper()
+		item := findCanvasImage(t, desktop.workspace.Canvas, newID)
+		if bounds := nativeCanvasCardBounds(t, tester, item); bounds != want || item.Placed {
+			t.Fatalf("Assets-pasted image lost its transient position: placed=%t bounds=%+v; want %+v", item.Placed, bounds, want)
+		}
+		if !checkRealPixels {
+			return
+		}
+		for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
+			drainQueuedUpdates(dispatcher)
+			tester.Frame()
+			if canvasPosterHasFixturePixels(tester.Image(), want) {
+				return
+			}
+		}
+		t.Fatal("the registered clipboard PNG did not paint any real pixels")
+	}
+	checkStagedPNG()
 	tester.ClickAt(before.X+before.W*0.75, before.Y+before.H*0.75)
 	tester.Frame()
 	if desktop.selectedID != oldID {
 		t.Fatalf("new paste covered the restored selection: selected=%d want=%d", desktop.selectedID, oldID)
+	}
+
+	canvasFile := filepath.Join(t.TempDir(), "inside.png")
+	writePNG(t, canvasFile, color.RGBA{B: 235, A: 255})
+	if err := clipboard.WriteFiles(canvasFile); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	placed := findCanvasImage(t, desktop.workspace.Canvas, desktop.selectedID)
+	if placed.FileName != filepath.Base(canvasFile) || !placed.Placed || placed.CanvasX != 430 || placed.CanvasY != 280 {
+		t.Fatalf("Canvas-focused paste did not save the expected center: %+v", placed)
+	}
+	checkStagedPNG()
+
+	beforeRescan := desktop.workspace
+	openPaletteCommand(t, tester, "rescan repository")
+	awaitPaletteRescan(t, desktop, tester, dispatcher)
+	if desktop.workspace == beforeRescan || desktop.paletteRescanError != "" {
+		t.Fatalf("Rescan did not refresh the workspace: %s", desktop.paletteRescanError)
+	}
+	checkStagedPNG()
+
+	geometry := func() []service.GeometryUpdate {
+		t.Helper()
+		rows, err := images.GetGeometry(fixture.path, []int64{oldID, newID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	mounted := desktop.workspace
+	var boxes []chronolayout.Box
+	for _, box := range mounted.canvasWorldBoxes("edit", workspaceCanvasLayoutWidth(mounted, 1200), workspaceCanvasGroupSpacing(mounted)) {
+		boxes = append(boxes, box.layout)
+	}
+	fit, err := fitViewportForBoxes(boxes, 1200, 800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := countNativeArrangeHistory(t, fixture.path)
+	openPaletteCommand(t, tester, "fit all")
+	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera saved.")
+	actualFit, err := images.GetViewport(fixture.path)
+	if err != nil || actualFit == nil || *actualFit != fit {
+		t.Fatalf("Fit All: got %+v, want staged bounds %+v; %v", actualFit, fit, err)
+	}
+	for _, row := range geometry() {
+		if row.X != nil || row.Y != nil {
+			t.Fatal("Paste or Fit wrote a temporary Edit position")
+		}
+	}
+	openPaletteCommand(t, tester, "auto-arrange canvas")
+	awaitCanvasEdit(t, desktop, dispatcher, tester, "Arrange complete.")
+	if countNativeArrangeHistory(t, fixture.path) != history+1 {
+		t.Fatal("Arrange did not make one history entry")
+	}
+	tester.Key(ui.Cmd, ui.KeyZ)
+	awaitCanvasEdit(t, desktop, dispatcher, tester, "Undo complete.")
+	rows := geometry()
+	if rows[0].X == nil || rows[0].Y == nil || *rows[0].X != 0 || *rows[0].Y != 0 ||
+		rows[1].X == nil || rows[1].Y == nil || *rows[1].X != 355 || *rows[1].Y != 15 {
+		t.Fatalf("Undo did not restore the displayed loose and pasted poses: %+v", rows)
 	}
 }
 

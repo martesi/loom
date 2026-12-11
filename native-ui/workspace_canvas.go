@@ -22,6 +22,7 @@ type displayedCanvasBox struct {
 	layoutBox chronolayout.Box
 	bounds    ui.Rect // Canvas-host coordinates, after the viewport transform.
 	selected  bool    // The selection painted in this frame, not live selection at input time.
+	staged    bool    // Registered media staged for this Edit session without saved coordinates.
 }
 
 func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) func() {

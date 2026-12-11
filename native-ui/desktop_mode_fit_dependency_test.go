@@ -224,6 +224,54 @@ func TestNativeFitAfterArrangeUsesCommittedLayout(t *testing.T) {
 	}
 }
 
+func TestNativeFitQueuedBehindWholeEditArrange(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Edit Arrange then Fit", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{layoutWidth: "1800"})
+	seedNativeRepositorySettings(t, fixture.path, map[string]string{canvasModeSetting: string(workspaceToolbarEdit)})
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	setNativeWorkspaceZoom(t, d, dispatcher, tester, 3)
+	host := committedCanvasBounds(t, tester)
+	if err := (&service.SettingsService{}).Set(fixture.path, arrangeGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
+
+	started, release := holdNativeArrangeCommit(t, d)
+	arrangeID := clickNativeArrangeUntilRunning(t, d, tester)
+	awaitSignal(t, started, "held Edit Arrange before Fit")
+	if err := tester.Click("Fit all"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	fitID := d.cameraCommandID
+	if fitID == 0 || !nativeCommandDependsOn(d.owner, fitID, arrangeID) {
+		t.Fatalf("Edit Fit command %d did not queue behind Arrange %d", fitID, arrangeID)
+	}
+	release()
+	awaitCommand(t, d.owner, arrangeID)
+	awaitCommand(t, d.owner, fitID)
+	finishNativeCameraUI(t, d, dispatcher, tester, fitID)
+	arrange, found := d.owner.Outcome(arrangeID)
+	if !found || arrange.Status != commandSucceeded || arrange.Arrange == nil ||
+		arrange.Arrange.LayoutWidth != 0 || arrange.Arrange.GroupSpacing != 240 {
+		t.Fatalf("Edit Arrange did not publish only its committed spacing: %#v", arrange)
+	}
+	fit, found := d.owner.Outcome(fitID)
+	if !found || fit.Status != commandSucceeded {
+		t.Fatalf("queued Edit Fit failed: %#v", fit)
+	}
+	committed := nativeGeometrySnapshot(t, fixture.path)
+	boxes, err := displayedModeBoxes(committed, string(workspaceToolbarEdit), float64(host.W)/3, 240)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := fitViewportForBoxes(boxes, float64(host.W), float64(host.H))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted := mustGetNativeViewport(t, fixture.path); persisted == nil || *persisted != want || d.workspace.Viewport != want {
+		t.Fatalf("queued Edit Fit did not use committed geometry: persisted=%#v live=%#v want=%#v", persisted, d.workspace.Viewport, want)
+	}
+}
+
 func TestNativeArrangeWidthFailureRollsBackGeometryAndFitUsesCommittedProjection(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Native Fit Partial Arrange Width", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{})
 	settings := &service.SettingsService{}

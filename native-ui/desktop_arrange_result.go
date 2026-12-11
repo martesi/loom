@@ -65,7 +65,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			err = d.installCanvasGeometryOnUI(result.GeometryLayout, result.GeometryProjection)
 			if err == nil {
 				for _, changed := range result.EditedGeometry {
-					delete(d.workspace.canvasNudges, changed.ImageID)
+					delete(d.workspace.canvasEditPoses, changed.ImageID)
 				}
 			}
 		}
@@ -116,7 +116,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
 		d.workspace.restoredView = false
-		d.workspace.canvasNudges = nil
+		d.workspace.canvasEditPoses = nil
 	}
 	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true

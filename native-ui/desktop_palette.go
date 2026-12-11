@@ -157,27 +157,30 @@ func (d *Desktop) navigateWorkspaceAssetOnUI(c *ui.Context, id int64) {
 	}
 }
 
-func (d *Desktop) revealWorkspaceAssetOnUI(c *ui.Context, id int64) {
+func (d *Desktop) revealWorkspaceAssetOnUI(c *ui.Context, id int64) bool {
 	if !d.canvasDrawersAvailableOnUI() {
-		d.revealPaletteAssetOnUI(id)
+		revealed := d.revealPaletteAssetOnUI(id)
 		d.pageFocus.Focus(c)
-		return
+		return revealed
 	}
 	if !d.preparePaletteAssetRevealOnUI(id) || !d.setCanvasDrawerOpenOnUI(c, false, true) {
-		return
+		return false
 	}
 	drawers := &d.canvasDrawers
 	drawers.assetsWorkspace = d.workspace
 	drawers.assetsSelection, drawers.assetsAnchor, drawers.assetsActive = []int64{id}, id, true
 	drawers.assetsRevealID = id
 	drawers.focus = noCanvasDrawerFocus // The mounted target receives focus and scrolls into view.
+	return true
 }
 
-func (d *Desktop) revealPaletteAssetOnUI(id int64) {
-	if d.preparePaletteAssetRevealOnUI(id) {
-		d.changePageOnUI(assetsPage)
-		d.selectAssetOnUI(id)
+func (d *Desktop) revealPaletteAssetOnUI(id int64) bool {
+	if !d.preparePaletteAssetRevealOnUI(id) {
+		return false
 	}
+	d.changePageOnUI(assetsPage)
+	d.selectAssetOnUI(id)
+	return true
 }
 
 func (d *Desktop) preparePaletteAssetRevealOnUI(id int64) bool {
@@ -363,7 +366,12 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 			d.recordPaletteRecentOnUI(id)
 		}
 	case "find-in-assets", "locate-selection":
-		d.revealWorkspaceAssetOnUI(c, d.selectedID)
+		target, scope := d.selectedID, d.canvasWorkspaceScopeOnUI()
+		if d.revealWorkspaceAssetOnUI(c, target) && id == "locate-selection" {
+			if viewport, ok := d.centeredCanvasAssetViewport(c, scope, target); ok {
+				d.changeCameraOnUI(viewport)
+			}
+		}
 		d.recordPaletteRecentOnUI(id)
 	case "show-in-folders":
 		d.showInAssetFolderOnUI(d.inspector)

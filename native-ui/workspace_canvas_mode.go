@@ -28,6 +28,7 @@ type canvasWorldMode struct {
 type canvasWorldBox struct {
 	item   service.ImageInfo
 	layout chronolayout.Box
+	staged bool
 }
 
 type restoredCanvasPose struct {
@@ -80,7 +81,7 @@ func (w *WorkspaceData) canvasWorldBoxes(mode string, width, spacing float64) []
 		}
 		boxes := projectCanvasWorld(w.Canvas.Images, snapshot, mode, width, spacing, restore)
 		if mode == string(workspaceToolbarEdit) {
-			w.restoreCanvasNudges(boxes)
+			w.restoreCanvasEditPoses(boxes)
 		}
 		*entry = canvasWorldMode{
 			width: width, spacing: spacing, valid: true, restoredMode: restoredMode, boxes: boxes,
@@ -144,7 +145,7 @@ func displayCanvasWorld(world []canvasWorldBox, viewport service.Viewport) []dis
 	displayed := make([]displayedCanvasBox, 0, len(world))
 	for _, box := range world {
 		if bounds, ok := box.displayedBounds(viewport); ok {
-			displayed = append(displayed, displayedCanvasBox{item: box.item, layoutBox: box.layout, bounds: bounds})
+			displayed = append(displayed, displayedCanvasBox{item: box.item, layoutBox: box.layout, bounds: bounds, staged: box.staged})
 		}
 	}
 	return displayed

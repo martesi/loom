@@ -247,16 +247,17 @@ func TestNativeFailedModeWriteKeepsCommittedProjectionOnReopen(t *testing.T) {
 		layoutWidth: "1800", groupSpacing: "120",
 	})
 	settings := &service.SettingsService{}
-	if err := settings.Set(fixture.path, canvasModeSetting, string(workspaceToolbarEdit)); err != nil {
-		t.Fatal(err)
-	}
+	seedNativeRepositorySettings(t, fixture.path, map[string]string{
+		canvasModeSetting:            string(workspaceToolbarEdit),
+		canvasViewLayoutWidthSetting: "1800",
+	})
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
 	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
 	if outcome, ok := desktop.owner.Outcome(arrangeID); !ok || outcome.Status != commandSucceeded {
 		t.Fatalf("initial Edit Arrange = %#v found=%t", outcome, ok)
 	}
-	if desktop.workspace.CanvasLayoutWidth != 1800 || desktop.workspace.GroupSpacing != 120 {
-		t.Fatalf("initial committed projection = %g/%g, want 1800/120", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
+	if desktop.workspace.CanvasLayoutWidth != 0 || desktop.workspace.GroupSpacing != 120 {
+		t.Fatalf("initial committed projection = %g/%g, want 0/120 in Edit", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
 	}
 	initialGeometry := nativeGeometrySnapshot(t, fixture.path)
 	history := countNativeArrangeHistory(t, fixture.path)
@@ -278,7 +279,7 @@ func TestNativeFailedModeWriteKeepsCommittedProjectionOnReopen(t *testing.T) {
 	if !found || outcome.Status != commandFailed || outcome.Mode == nil || outcome.Mode.GeometryCommitted || !errors.Is(outcome.Err, wantErr) {
 		t.Fatalf("failed View transition = %#v found=%t, want injected settings error", outcome, found)
 	}
-	if desktop.workspace.Mode != string(workspaceToolbarEdit) || desktop.workspace.CanvasLayoutWidth != 1800 || desktop.workspace.GroupSpacing != 120 {
+	if desktop.workspace.Mode != string(workspaceToolbarEdit) || desktop.workspace.CanvasLayoutWidth != 0 || desktop.workspace.GroupSpacing != 120 {
 		t.Fatalf("failed transition changed live source projection: mode=%q width=%g spacing=%g",
 			desktop.workspace.Mode, desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
 	}

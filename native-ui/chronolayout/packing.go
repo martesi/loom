@@ -16,6 +16,28 @@ func translateBoxes(boxes []Box, dx, dy float64) []Box {
 	return translated
 }
 
+// StageOrphans packs new unlinked nodes around the mounted Edit geometry.
+func StageOrphans(nodes []Node, obstacles []Box, center Point) ([]Box, error) {
+	if len(nodes) == 0 {
+		return nil, nil
+	}
+	if _, err := validateInput(Input{Nodes: nodes, StagingCenter: &center}); err != nil {
+		return nil, err
+	}
+	nodes = append([]Node(nil), nodes...)
+	sortNodes(nodes, func(a, b Node) int { return compareIDs(a.ID, b.ID) })
+	staged, err := stageOrphans(nodes, obstacles, center)
+	if err != nil {
+		return nil, err
+	}
+	for _, box := range staged {
+		if err := validateBoxRange(box); err != nil {
+			return nil, err
+		}
+	}
+	return staged, nil
+}
+
 func stageOrphans(nodes []Node, obstacles []Box, center Point) ([]Box, error) {
 	if len(nodes) == 0 {
 		return []Box{}, nil

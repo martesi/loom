@@ -10,11 +10,11 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-// React Flow moves selected Edit cards by world units, without a drag
-// transaction. Only explicit geometry operations may write these poses.
-type canvasNudge struct {
+// An Edit pose is visible without changing the registered geometry.
+// Only an explicit geometry command can add that pose to history.
+type canvasEditPose struct {
 	savedX, savedY float64
-	placed         bool
+	placed, staged bool
 	position       chronolayout.Point
 }
 
@@ -69,61 +69,68 @@ func (d *Desktop) canvasNudgeActionOnUI(c *ui.Context) (func(chronolayout.Point)
 			if !finiteCanvasValue(next.X) || !finiteCanvasValue(next.Y) {
 				continue
 			}
-			if w.canvasNudges == nil {
-				w.canvasNudges = make(map[int64]canvasNudge)
+			if w.canvasEditPoses == nil {
+				w.canvasEditPoses = make(map[int64]canvasEditPose)
 			}
-			w.canvasNudges[item.ID] = canvasNudge{item.CanvasX, item.CanvasY, item.Placed, next}
+			w.canvasEditPoses[item.ID] = canvasEditPose{
+				savedX: item.CanvasX, savedY: item.CanvasY, placed: item.Placed,
+				staged: w.canvasEditPoses[item.ID].staged, position: next,
+			}
 			box.layout.X, box.layout.Y = next.X, next.Y
 		}
 		c.Invalidate()
 	}, d.canvasMarqueeCurrentOnUI(scope)
 }
 
-func (w *WorkspaceData) restoreCanvasNudges(boxes []canvasWorldBox) {
-	if len(w.canvasNudges) == 0 {
+func (w *WorkspaceData) restoreCanvasEditPoses(boxes []canvasWorldBox) {
+	if len(w.canvasEditPoses) == 0 {
 		return
 	}
 	// Keep other cards' temporary positions if a saved edit touched only
 	// part of the board. A changed or removed card gets its new base pose.
-	remaining := make(map[int64]canvasNudge, len(w.canvasNudges))
+	remaining := make(map[int64]canvasEditPose, len(w.canvasEditPoses))
 	for i := range boxes {
 		box := &boxes[i]
 		item := box.item
-		nudge, ok := w.canvasNudges[item.ID]
+		nudge, ok := w.canvasEditPoses[item.ID]
 		if ok && nudge.matches(item) {
 			box.layout.X, box.layout.Y = nudge.position.X, nudge.position.Y
+			box.staged = nudge.staged
 			remaining[item.ID] = nudge
 		}
 	}
-	w.canvasNudges = remaining
+	w.canvasEditPoses = remaining
 }
 
-func (n canvasNudge) matches(item service.ImageInfo) bool {
+func (n canvasEditPose) matches(item service.ImageInfo) bool {
 	return item.Placed == n.placed && item.CanvasX == n.savedX && item.CanvasY == n.savedY
 }
 
 // Commands run after the UI frame. Carry a copy of its Edit poses only
 // for the layout revision that produced them, never a live workspace map.
-type canvasNudgeSnapshot struct {
+type canvasEditPoseSnapshot struct {
 	revision string
-	byID     map[int64]canvasNudge
+	byID     map[int64]canvasEditPose
 }
 
-func (w *WorkspaceData) captureCanvasNudges() canvasNudgeSnapshot {
+func (w *WorkspaceData) captureCanvasEditPoses() canvasEditPoseSnapshot {
 	if normalizeCanvasMode(w.Mode) != string(workspaceToolbarEdit) || w.Canvas == nil ||
-		w.Canvas.Layout == nil || len(w.canvasNudges) == 0 {
-		return canvasNudgeSnapshot{}
+		w.Canvas.Layout == nil || len(w.canvasEditPoses) == 0 {
+		return canvasEditPoseSnapshot{}
 	}
-	byID := make(map[int64]canvasNudge, len(w.canvasNudges))
+	byID := make(map[int64]canvasEditPose, len(w.canvasEditPoses))
+	linked := linkedCanvasImageIDs(w.Canvas.Relationships)
 	for _, item := range w.Canvas.Images {
-		if nudge, ok := w.canvasNudges[item.ID]; ok && nudge.matches(item) {
-			byID[item.ID] = nudge
+		if pose, ok := w.canvasEditPoses[item.ID]; ok && pose.matches(item) {
+			byID[item.ID] = pose
+		} else if w.restoredEdit[item.ID] && !item.Placed && !linked[item.ID] {
+			byID[item.ID] = canvasEditPose{} // Restored loose cards are displayed at the origin.
 		}
 	}
-	return canvasNudgeSnapshot{w.Canvas.Layout.Revision, byID}
+	return canvasEditPoseSnapshot{w.Canvas.Layout.Revision, byID}
 }
 
-func (n canvasNudgeSnapshot) applyFit(revision string, boxes []chronolayout.Box) {
+func (n canvasEditPoseSnapshot) applyFit(revision string, boxes []chronolayout.Box) {
 	if revision != n.revision || len(n.byID) == 0 {
 		return
 	}
@@ -138,7 +145,7 @@ func (n canvasNudgeSnapshot) applyFit(revision string, boxes []chronolayout.Box)
 	}
 }
 
-func (n canvasNudgeSnapshot) applyHistoryBefore(revision string, before []service.GeometryUpdate) {
+func (n canvasEditPoseSnapshot) applyHistoryBefore(revision string, before []service.GeometryUpdate) {
 	if revision != n.revision || len(n.byID) == 0 {
 		return
 	}
@@ -146,6 +153,9 @@ func (n canvasNudgeSnapshot) applyHistoryBefore(revision string, before []servic
 		if item, ok := n.byID[before[i].ImageID]; ok {
 			position := item.position
 			before[i].X, before[i].Y = &position.X, &position.Y
+			width := layoutGeometryDimension(before[i].W, canvasDefaultNodeWidth)
+			height := layoutGeometryDimension(before[i].H, canvasDefaultNodeHeight)
+			before[i].W, before[i].H = &width, &height
 		}
 	}
 }
