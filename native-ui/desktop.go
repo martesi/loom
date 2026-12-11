@@ -53,6 +53,7 @@ type Desktop struct {
 	tagFilterCatalog             assetTagFilterCatalog
 	assetTagFilterKey            int
 	assetTagFilterCatalog        assetTagFilterCatalog
+	savedAssetTag                *assetSavedTag
 	selectedID                   int64
 	selectedCanvasEdges          []int64
 	selectedCanvasIDs            []int64
@@ -62,7 +63,8 @@ type Desktop struct {
 	canvasMarquee                *canvasMarqueeSelection
 	canvasDrawers                canvasDrawerState
 	canvasAssetsShelf            *canvasAssetsShelfState
-	focusCanvasAfterDrop         bool
+	focusCanvas                  bool
+	restoreCanvasFocus           bool
 	assetFolder                  *assetFolderView
 	assetFolderMove              *assetFolderMoveState
 	folderCreate                 *assetFolderCreate
@@ -76,6 +78,8 @@ type Desktop struct {
 	assetSearch                  string
 	assetSearchFocus             ui.Handle
 	focusAssetSearch             bool
+	galleryOptions               assetGalleryOptions
+	assetViews                   assetSavedViewsState
 	canvasRelScroll              ui.ScrollState
 	undatedAssetCount            bool
 	errorText                    string
@@ -103,6 +107,8 @@ type Desktop struct {
 	promptLibraryReturnToCommand bool
 	appearance                   desktopAppearance
 	shortcuts                    desktopShortcuts
+	sharedShortcuts              *desktopShortcuts
+	settingsShortcutRevision     uint64
 	settingsOpen                 bool
 	settingsSession              uint64
 	settingsState                SettingsViewState
@@ -152,6 +158,9 @@ type Desktop struct {
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
+	openRepositoryWindow         func(string) error
+	claimRepositoryWindow        func(context.Context, string) (bool, error)
+	repositoryWindowChanged      func(repoapp.Repository)
 	focusLanding                 bool
 	generation                   uint64
 	repositorySessionID          uint64 // Advances when the mounted repository changes, not on failed navigation.
@@ -163,6 +172,7 @@ type Desktop struct {
 	shutdownDone                 <-chan struct{}
 	shutdownReady                chan struct{}
 	noOwnerWork                  sync.WaitGroup
+	noOwnerWorkPending           int
 	noOwnerWorkDone              <-chan struct{}
 	lightbox                     *lightboxState
 	lightboxPreview              *desktopPreview
@@ -209,7 +219,15 @@ type desktopNavigationPayload struct {
 }
 
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
-	desktop := &Desktop{
+	desktop := newDesktop(picker)
+	recent, err := desktop.repositories.ListRecent()
+	desktop.recent = recent
+	desktop.setRecentWarning(err)
+	return desktop
+}
+
+func newDesktop(picker repoapp.DirectoryPicker) *Desktop {
+	return &Desktop{
 		repositories:           repoapp.New(picker),
 		appearance:             loadDesktopAppearance(),
 		shortcuts:              loadDesktopShortcuts(),
@@ -217,10 +235,6 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 		assetTagFilterCatalog:  buildAssetTagFilterCatalog(nil),
 		paletteContextRevision: 1,
 	}
-	recent, err := desktop.repositories.ListRecent()
-	desktop.recent = recent
-	desktop.setRecentWarning(err)
-	return desktop
 }
 
 // AttachWindow enables background database and native-dialog work to publish
@@ -272,7 +286,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
 			}
-			if d.canvasDrawers.inspectorVisible {
+			if !d.focusCanvas && d.canvasDrawers.inspectorVisible {
 				d.canvasDrawers.focus = inspectorDrawerFocus
 				return
 			}
@@ -336,6 +350,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		return
 	}
 	d.installRepositoryHistoryShortcuts(c)
+	d.installCanvasViewShortcuts(c)
 	d.installAssetLayoutShortcuts(c)
 	var selectionGeometry func(string)
 	if d.canvasSelectionGeometryReadyOnUI() {
@@ -389,6 +404,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if d.canFitCanvasOnUI(c) {
 		fitCamera = func() { d.fitCanvasOnUI(c) }
 	}
+	var fitSelection func()
+	if _, ok := d.fitSelectionViewportOnUI(c); ok {
+		fitSelection = func() { d.fitSelectionOnUI(c) }
+	}
+	var toggleFocusCanvas func()
+	if d.canToggleFocusCanvasOnUI() {
+		toggleFocusCanvas = func() { d.toggleFocusCanvasOnUI() }
+	}
 	var changeCamera func(service.Viewport)
 	if !d.modeReconciliationRequired {
 		changeCamera = d.changeCameraOnUI
@@ -397,6 +420,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if d.canReloadCanvasModeOnUI() {
 		reloadCanvas = d.reloadCanvasModeOnUI
 	}
+	focusCanvas := d.focusCanvas
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).ObserveInput(observeCanvasPointer).Children(func() {
 		trashAction := trashAssetsAction
 		if d.trashViewOnUI() {
@@ -461,6 +485,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ReconciliationRequired: d.modeReconciliationRequired,
 			ReloadCanvas:           reloadCanvas,
 			Fit:                    fitCamera,
+			FitSelection:           fitSelection,
+			FocusCanvas:            focusCanvas,
+			ToggleFocusCanvas:      toggleFocusCanvas,
 			CanvasInteractive:      !d.modeReconciliationRequired,
 			CanvasHost:             &d.canvasHost,
 			CameraStatus:           d.cameraStatus,
@@ -496,6 +523,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			AssetSearch:            d.assetSearch,
 			AssetSearchFocus:       &d.assetSearchFocus,
 			SetAssetSearch:         d.setAssetSearchOnUI,
+			AssetViews:             d.assetSavedViewActionsOnUI(),
+			GalleryOptions:         d.galleryOptions,
+			SetGalleryOptions:      func(options assetGalleryOptions) { d.galleryOptions = options },
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,
@@ -508,8 +538,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
 	d.focusCanvasDrawerOnUI(c)
-	if d.focusCanvasAfterDrop {
-		d.focusCanvasAfterDrop = false
+	if d.restoreCanvasFocus && focusCanvas == d.focusCanvas {
+		d.restoreCanvasFocus = false
 		if d.canvasPointerScopeOnUI().workspace != nil {
 			d.canvasHost.Focus(c)
 		}
@@ -534,6 +564,18 @@ func (d *Desktop) switchRecentRepository(path string) {
 
 func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 	if d.closed || d.loading || d.owner == nil || d.dispatcher == nil || d.workspace == nil || path == "" || path == d.workspace.Repository.Path {
+		return
+	}
+	if open := d.openRepositoryWindow; open != nil {
+		d.deferUIEffect(func() {
+			err := open(path)
+			d.runOnUI(func() {
+				if !d.closed && (err != nil || d.errorText == "Workspace error: "+errRepositoryWindowClosing.Error()) {
+					d.setError(err)
+					d.deferUIEffect(d.dispatcher.Invalidate)
+				}
+			})
+		})
 		return
 	}
 	d.openRepositoryForSwitchOnUI(path)

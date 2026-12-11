@@ -13,7 +13,7 @@ func nativePaletteCatalog(d *Desktop, c *ui.Context) []CommandAction {
 	state := d.paletteEligibilityOnUI(c)
 	for index := range catalog {
 		action := &catalog[index]
-		if override := d.shortcuts.overrides[action.ID]; override != "" {
+		if override := d.shortcutState().overrides[action.ID]; override != "" {
 			if _, rebindable := customizableShortcuts[action.ID]; rebindable {
 				action.Shortcut = override
 				action.Shortcuts = nil

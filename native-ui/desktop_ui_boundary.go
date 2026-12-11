@@ -60,5 +60,17 @@ func (d *Desktop) trackNoOwnerWork() func() {
 		return nil
 	}
 	d.noOwnerWork.Add(1)
-	return d.noOwnerWork.Done
+	d.noOwnerWorkPending++
+	return func() {
+		d.stateMu.Lock()
+		d.noOwnerWorkPending--
+		d.stateMu.Unlock()
+		d.noOwnerWork.Done()
+	}
+}
+
+func (d *Desktop) pendingBackgroundWork() bool {
+	d.stateMu.Lock()
+	defer d.stateMu.Unlock()
+	return d.noOwnerWorkPending != 0
 }

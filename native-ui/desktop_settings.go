@@ -41,8 +41,9 @@ type settingsLoadRequest struct {
 }
 
 type settingsQueueOperation struct {
-	save *settingsSaveRequest
-	load *settingsLoadRequest
+	save       *settingsSaveRequest
+	load       *settingsLoadRequest
+	assetViews func()
 }
 
 func (d *Desktop) canOpenWorkspaceSettingsOnUI() bool {
@@ -100,6 +101,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	d.settingsSession++
 	d.settingsOpen = true
 	d.bumpPaletteContextOnUI()
+	d.settingsShortcutRevision = d.shortcutState().revision
 	d.settingsSnapshot = SettingsSnapshot{
 		ImportMode:      "copy",
 		ViewLayoutWidth: "", GroupSpacing: "120", RepositoryOpen: true,
@@ -121,9 +123,9 @@ func (d *Desktop) settingsShortcutsFromCatalog() []SettingsShortcut {
 	for _, action := range paletteCatalogSpecs() {
 		shortcut := action.Shortcut
 		_, rebindable := customizableShortcuts[action.ID]
-		override := rebindable && d.shortcuts.overrides[action.ID] != ""
+		override := rebindable && d.shortcutState().overrides[action.ID] != ""
 		if override {
-			shortcut = d.shortcuts.overrides[action.ID]
+			shortcut = d.shortcutState().overrides[action.ID]
 		} else if len(action.Shortcuts) > 1 {
 			shortcut = strings.Join(action.Shortcuts, " / ")
 		}
@@ -305,6 +307,8 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 		d.settingsQueueMu.Unlock()
 
 		switch {
+		case operation.assetViews != nil:
+			operation.assetViews()
 		case operation.save != nil:
 			request := *operation.save
 			err := request.set(request.path, request.storeKey, request.value)
@@ -428,8 +432,13 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	open := d.settingsOpen
 	if open && d.settingsState.ActiveTab == settingsTabKeyboard {
-		d.settingsSnapshot.ShortcutFeedback = d.shortcuts.feedback
-		d.settingsSnapshot.RebindingUnavailable = d.shortcuts.loadErr || d.shortcuts.saving
+		state := d.shortcutState()
+		if d.settingsShortcutRevision != state.revision {
+			d.settingsShortcutRevision = state.revision
+			d.settingsSnapshot.Shortcuts = d.settingsShortcutsFromCatalog()
+		}
+		d.settingsSnapshot.ShortcutFeedback = state.feedback
+		d.settingsSnapshot.RebindingUnavailable = state.loadErr || state.saving
 	}
 	if d.cacheInvalidating {
 		d.settingsSnapshot.BusyOperation = "invalidate"

@@ -46,7 +46,6 @@ var paletteActionCapabilities = map[string]paletteCapability{
 	"auto-arrange-selection":        paletteCapabilityGeometry,
 	"align-horizontal":              paletteCapabilityGeometry,
 	"align-vertical":                paletteCapabilityGeometry,
-	"fit-selection":                 paletteCapabilityGeometry,
 	"remove-selected-relationships": paletteCapabilityRelationship,
 	"reverse-relationship":          paletteCapabilityRelationship,
 	"remove-relationship":           paletteCapabilityRelationship,
@@ -171,7 +170,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "close-inspector":
 		return false, "The native preview does not have an Inspector drawer."
 	case "toggle-focus-canvas":
-		return false, "Focus Canvas chrome is not available in the native preview."
+		return d.canToggleFocusCanvasOnUI(), "Open Canvas first."
 	case "import-media":
 		if d.mediaPickerPending || !d.mediaPickerReadyOnUI() {
 			return false, "The native file picker is not ready."
@@ -183,13 +182,14 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "assets-gallery-smaller", "assets-gallery-larger":
-		return false, "The native Assets page does not have this navigator control."
+		return true, ""
 	case "select-all-canvas":
 		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "select-all":
 		return false, "Use Select all on Canvas."
 	case "fit-selection":
-		return false, "Selection framing is not available in the native preview."
+		_, ready := d.fitSelectionViewportOnUI(c)
+		return ready, "Select a Canvas item when the Canvas is ready."
 	case alignCanvasHorizontal, alignCanvasVertical:
 		if !d.canvasSelectionGeometryReadyOnUI() || len(d.selectedCanvasIDs) == 0 {
 			return false, "Select at least two Canvas items in Edit mode."

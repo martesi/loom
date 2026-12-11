@@ -46,6 +46,9 @@ func cameraControls(c *ui.Context, viewport service.Viewport, actions workspaceA
 	if fit.Clicked() && actions.Fit != nil {
 		actions.Fit()
 	}
+	if selection := ui.Button(c.Key("fit-selection"), "Fit selection").Disabled(actions.FitSelection == nil); selection.Clicked() && actions.FitSelection != nil {
+		actions.FitSelection()
+	}
 	reset := ui.Button(c, "Reset camera").Disabled(actions.ChangeCamera == nil || !validViewport(viewport))
 	if reset.Clicked() && actions.ChangeCamera != nil && actions.CanvasHost != nil {
 		if next, ok := resetCameraViewport(viewport, actions.CanvasHost.Bounds(c)); ok {

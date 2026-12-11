@@ -24,6 +24,18 @@ func (d *Desktop) backToRecent() {
 }
 
 func (d *Desktop) backToRecentOnUI() {
+	// The command owner drains its own FIFO before navigation. Work in
+	// separate native queues must also finish before releasing the registry
+	// claim, or a new window could write over an accepted save.
+	if d.claimRepositoryWindow != nil && d.workspace != nil && d.pendingBackgroundWork() {
+		d.focusLanding = false
+		d.palettePendingSwitchRecent = ""
+		d.errorText = "Wait for repository work to finish, then open Recent."
+		if d.dispatcher != nil {
+			d.deferUIEffect(d.dispatcher.Invalidate)
+		}
+		return
+	}
 	d.startNavigationOnUI(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		recent, err := d.repositories.ListRecent()
 		return nil, recent, err
@@ -259,6 +271,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.selectedCanvasIDs = nil
 			d.assetStatus = assetStatusActive
 			d.assetTagFilterKey = 0
+			d.savedAssetTag = nil
 			d.pairingFilter = pairingAll
 			d.availabilityFilter = availabilityAllActive
 			d.page = assetsPage
@@ -273,6 +286,9 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		}
 		d.assetStatusVersion++
 		d.workspace = workspace
+		if d.assetStatus == assetStatusAll {
+			workspace.prepareAllAssetsOnUI()
+		}
 		if pendingCameraID != 0 {
 			if pendingCameraViewport != workspace.Viewport {
 				workspace.ViewportSaved = false
@@ -326,6 +342,13 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		if workspace == nil && result.transition.kind == navigationBackToRecent {
 			d.clearWorkspaceForRecent()
 		}
+	}
+	if changed := d.repositoryWindowChanged; changed != nil {
+		var repository repoapp.Repository
+		if d.workspace != nil {
+			repository = d.workspace.Repository
+		}
+		d.deferUIEffect(func() { changed(repository) })
 	}
 	if d.palettePendingSwitchRecent != "" && result.transition.kind == navigationBackToRecent {
 		if err == nil && recent != nil {
@@ -382,6 +405,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
+	d.focusCanvas = false
 	d.resetAssetListSelectionOnUI()
 	d.selectedCanvasEdges = nil
 	if d.workspace != nil {
@@ -415,6 +439,7 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0
 	d.assetTagFilterKey = 0
+	d.savedAssetTag = nil
 	d.tagFilterCatalog = assetTagFilterCatalog{}
 	d.assetTagFilterCatalog = assetTagFilterCatalog{}
 	d.page = assetsPage

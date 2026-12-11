@@ -133,10 +133,19 @@ func (chord shortcutChord) rebindable() bool {
 }
 
 type desktopShortcuts struct {
-	overrides repoconfig.ShortcutOverrides
-	loadErr   bool
-	saving    bool
-	feedback  string
+	overrides         repoconfig.ShortcutOverrides
+	loadErr           bool
+	saving            bool
+	feedback          string
+	revision          uint64
+	invalidateWindows func()
+}
+
+func (d *Desktop) shortcutState() *desktopShortcuts {
+	if d.sharedShortcuts != nil {
+		return d.sharedShortcuts
+	}
+	return &d.shortcuts
 }
 
 func loadDesktopShortcuts() desktopShortcuts {
@@ -160,7 +169,7 @@ func loadDesktopShortcuts() desktopShortcuts {
 	}
 	if len(rejected) > 0 {
 		log.Printf("loom: ignored %d malformed or conflicting shortcuts", len(rejected))
-		d.shortcuts.feedback = "Invalid or conflicting shortcuts use their defaults."
+		d.shortcutState().feedback = "Invalid or conflicting shortcuts use their defaults."
 	}
 	return d.shortcuts
 }
@@ -178,7 +187,7 @@ func (d *Desktop) shortcutConflict(id string, chord shortcutChord) string {
 				return action.Label
 			}
 		}
-		if _, customizable := customizableShortcuts[action.ID]; customizable && parseShortcutChord(d.shortcuts.overrides[action.ID]) == chord {
+		if _, customizable := customizableShortcuts[action.ID]; customizable && parseShortcutChord(d.shortcutState().overrides[action.ID]) == chord {
 			return action.Label
 		}
 	}
@@ -202,7 +211,7 @@ func (d *Desktop) effectiveShortcut(id string) (shortcutChord, bool) {
 	if !ok {
 		return shortcutChord{}, false
 	}
-	if override := parseShortcutChord(d.shortcuts.overrides[id]); override.rebindable() {
+	if override := parseShortcutChord(d.shortcutState().overrides[id]); override.rebindable() {
 		return override, true
 	}
 	return fallback, true
@@ -220,17 +229,18 @@ func (d *Desktop) onCustomizableShortcut(c *ui.Context, id string, fn func()) {
 
 func (d *Desktop) saveShortcutOnUI(id string, chord shortcutChord) {
 	fallback, ok := customizableShortcuts[id]
-	if !ok || !d.settingsOpen || d.shortcuts.saving || d.shortcuts.loadErr || d.dispatcher == nil {
+	state := d.shortcutState()
+	if !ok || !d.settingsOpen || state.saving || state.loadErr || d.dispatcher == nil {
 		return
 	}
 	if chord.key != ui.KeyUnknown && !chord.rebindable() {
-		d.shortcuts.feedback = "Choose a different key or add a command modifier."
+		state.feedback = "Choose a different key or add a command modifier."
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
 	if chord.key != ui.KeyUnknown && chord != fallback {
 		if conflict := d.shortcutConflict(id, chord); conflict != "" {
-			d.shortcuts.feedback = fmt.Sprintf("%s is reserved for %s.", chord.label(), conflict)
+			state.feedback = fmt.Sprintf("%s is reserved for %s.", chord.label(), conflict)
 			d.deferUIEffect(d.dispatcher.Invalidate)
 			return
 		}
@@ -239,16 +249,17 @@ func (d *Desktop) saveShortcutOnUI(id string, chord shortcutChord) {
 	if workDone == nil {
 		return
 	}
-	next := make(repoconfig.ShortcutOverrides, len(d.shortcuts.overrides)+1)
-	maps.Copy(next, d.shortcuts.overrides)
+	next := make(repoconfig.ShortcutOverrides, len(state.overrides)+1)
+	maps.Copy(next, state.overrides)
 	if chord.key == ui.KeyUnknown || chord == fallback {
 		delete(next, id)
 	} else {
 		next[id] = chord.label()
 	}
-	d.shortcuts.saving = true
-	d.shortcuts.feedback = "Saving shortcut…"
+	state.saving = true
+	state.feedback = "Saving shortcut…"
 	dispatcher := d.dispatcher
+	d.deferUIEffect(state.invalidateWindows)
 	d.deferUIEffect(dispatcher.Invalidate)
 	go func() {
 		defer workDone()
@@ -258,18 +269,18 @@ func (d *Desktop) saveShortcutOnUI(id string, chord shortcutChord) {
 		}
 		dispatcher.Dispatch(func() {
 			d.runOnUI(func() {
-				if d.closed {
-					return
-				}
-				d.shortcuts.saving = false
+				state.saving = false
 				if err != nil {
-					d.shortcuts.feedback = "Could not save shortcut. Try again."
+					state.feedback = "Could not save shortcut. Try again."
 				} else {
-					d.shortcuts.overrides = next
-					d.settingsSnapshot.Shortcuts = d.settingsShortcutsFromCatalog()
-					d.shortcuts.feedback = ""
+					state.overrides = next
+					state.revision++
+					state.feedback = ""
 				}
-				d.deferUIEffect(dispatcher.Invalidate)
+				d.deferUIEffect(state.invalidateWindows)
+				if !d.closed {
+					d.deferUIEffect(dispatcher.Invalidate)
+				}
 			})
 		})
 	}()

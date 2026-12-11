@@ -29,7 +29,17 @@ type assetTagFilterOption struct {
 	label string
 }
 
+// A preset can reference a repository tag absent from a status-local menu.
+const savedAssetTagKey = -1
+
+type assetSavedTag struct {
+	id          int64
+	name, label string
+	found       bool
+}
+
 type assetTagFilterCatalog struct {
+	saved         *assetSavedTag
 	options       []assetTagFilterOption
 	labels        []string
 	keysByLabel   map[string]int
@@ -210,6 +220,10 @@ func assetTagFilterLabelWorkCost(name string) (uint64, bool) {
 }
 
 func assetTagFilterLabel(key int, name string) string {
+	return fmt.Sprintf("Tag option %d: %s", key, assetTagDisplayName(name))
+}
+
+func assetTagDisplayName(name string) string {
 	display := name
 	if name == "" {
 		display = "<empty name>"
@@ -223,7 +237,7 @@ func assetTagFilterLabel(key int, name string) string {
 	} else if clipped, ok := clipAssetTagLabel(name); ok {
 		display = clipped + fmt.Sprintf("… [%d bytes]", len(name))
 	}
-	return fmt.Sprintf("Tag option %d: %s", key, display)
+	return display
 }
 
 func clipAssetTagLabel(value string) (string, bool) {
@@ -240,6 +254,9 @@ func clipAssetTagLabel(value string) (string, bool) {
 }
 
 func (catalog assetTagFilterCatalog) labelForKey(key int) string {
+	if key == savedAssetTagKey && catalog.saved != nil {
+		return catalog.saved.label
+	}
 	if key == 0 {
 		return allAssetTagsLabel
 	}
@@ -258,10 +275,18 @@ func (catalog assetTagFilterCatalog) matches(asset service.LibraryRow, key int) 
 	if key == 0 {
 		return true
 	}
-	if catalog.unavailable || key < 1 || key > len(catalog.options) {
-		return false
+	var want string
+	if key == savedAssetTagKey {
+		if catalog.saved == nil || !catalog.saved.found {
+			return false
+		}
+		want = catalog.saved.name
+	} else {
+		if catalog.unavailable || key < 1 || key > len(catalog.options) {
+			return false
+		}
+		want = catalog.options[key-1].name
 	}
-	want := catalog.options[key-1].name
 	for _, name := range asset.Tags {
 		if name == want {
 			return true

@@ -153,6 +153,7 @@ func (d *Desktop) changePage(page workspacePage) {
 
 func (d *Desktop) changePageOnUI(page workspacePage) {
 	if d.page != page {
+		d.focusCanvas = false
 		d.resetAssetListSelectionOnUI()
 		d.canvasAssetsShelf = nil
 		d.clearPostersOnUI()

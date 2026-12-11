@@ -183,7 +183,7 @@ func (state *SettingsViewState) cancelShortcutRecording() {
 }
 
 func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
-	if state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
+	if !data.RebindingUnavailable && state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
 		id, chord := state.recordingShortcut, state.pendingShortcut
 		state.cancelShortcutRecording()
 		actions.OnShortcutSave(id, chord)

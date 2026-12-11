@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"loom/internal/repoconfig"
@@ -33,6 +34,10 @@ type Application struct {
 	picker DirectoryPicker
 }
 
+// Native repository windows can open concurrently. Serialize the shared
+// recent-list read-modify-write without locking unrelated workspace loads.
+var recentConfigMu sync.Mutex
+
 func New(picker DirectoryPicker) *Application {
 	return &Application{picker: picker}
 }
@@ -41,7 +46,9 @@ func New(picker DirectoryPicker) *Application {
 // A non-nil list can have a warning for skipped entries. A configuration
 // load failure returns a nil list.
 func (a *Application) ListRecent() ([]Repository, error) {
+	recentConfigMu.Lock()
 	cfg, err := repoconfig.Load()
+	recentConfigMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -140,14 +147,7 @@ func (a *Application) OpenContext(ctx context.Context, path string) (*Repository
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cfg, err := repoconfig.Load()
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := cfg.TouchRecent(repo.Path); err != nil {
+	if err := touchRecent(ctx, repo.Path); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -157,6 +157,22 @@ func (a *Application) OpenContext(ctx context.Context, path string) (*Repository
 		ID: repo.Path, Name: repo.Name(), Path: repo.Path,
 		ImageCount: count, OpenedAt: "Opened just now",
 	}, nil
+}
+
+func touchRecent(ctx context.Context, path string) error {
+	recentConfigMu.Lock()
+	defer recentConfigMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	cfg, err := repoconfig.Load()
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return cfg.TouchRecent(path)
 }
 
 func (a *Application) OpenFolder() (*Repository, error) {
