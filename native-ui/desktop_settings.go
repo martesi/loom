@@ -218,6 +218,7 @@ func (d *Desktop) settingsActionsOnUI() SettingsActions {
 		OnViewLayoutWidthChange: func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) },
 		OnGroupSpacingChange:    func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) },
 		OnRescan:                func() { d.startPaletteRescanOnUI("rescan-repository") },
+		OnInvalidateCache:       d.invalidateCacheActionOnUI(),
 	}
 }
 
@@ -420,7 +421,9 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 
 func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	open := d.settingsOpen
-	if d.paletteRescanPending {
+	if d.cacheInvalidating {
+		d.settingsSnapshot.BusyOperation = "invalidate"
+	} else if d.paletteRescanPending {
 		d.settingsSnapshot.BusyOperation = "rescan"
 	} else {
 		d.settingsSnapshot.BusyOperation = ""

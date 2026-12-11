@@ -32,7 +32,7 @@ jobs:
       - name: Require real FFmpeg native previews and Inspector compression
         env:
           LOOM_TEST_COLD_PNG: '1'
-        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo)$" -count=1 -v'
+        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo)$" -count=1 -v'
 
   windows-clipboard:
     runs-on: windows-latest
@@ -83,7 +83,7 @@ jobs:
             throw 'The pinned FFmpeg executable is missing'
           }
           $env:PATH = "$bin;$env:PATH"
-          go test . -run '^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)$' -count=1 -v
+          go test . -run '^TestNative(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)$' -count=1 -v
       - name: Require Windows alias ACL denial test to pass
         shell: pwsh
         working-directory: native-ui

@@ -84,6 +84,7 @@ type Desktop struct {
 	paletteAssetSearch           paletteAssetSearchState
 	paletteAssetSearchLoad       paletteAssetSearchLoader
 	paletteRescanPending         bool
+	cacheInvalidating            bool
 	paletteRescanError           string
 	paletteRescanRequest         uint64
 	paletteRescanCommandID       uint64

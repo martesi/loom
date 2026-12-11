@@ -102,7 +102,7 @@ func TestNativeRescanPreservesSettingsSettledWhileReplacementLoads(t *testing.T)
 	}
 	desktop.runOnUI(func() {
 		desktop.finishPaletteRescanOnUI(
-			7, "rescan-repository", current.Repository, 4, &replacement, nil,
+			7, "rescan-repository", current.Repository, 4, &replacement, nil, 0,
 		)
 	})
 	if desktop.workspace != &replacement || desktop.workspace.LayoutWidthSetting != "1400" ||
@@ -139,7 +139,7 @@ func TestNativeRescanKeepsNewProjectionWhenModeChangesDuringLoad(t *testing.T) {
 	}
 	desktop.runOnUI(func() {
 		desktop.finishPaletteRescanOnUI(
-			8, "rescan-repository", current.Repository, 4, &replacement, nil,
+			8, "rescan-repository", current.Repository, 4, &replacement, nil, 0,
 		)
 	})
 	if desktop.workspace != &replacement || desktop.workspace.Mode != string(workspaceToolbarEdit) ||

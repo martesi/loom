@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +31,55 @@ func (s *ImageService) mediaProcessor() media.Processor {
 // It removes generated cache files, clears in-memory rendition metadata, and
 // serializes with active encodes so the next request regenerates every tier.
 func (s *ImageService) InvalidateRenditions(repoPath string) (int, error) {
-	repo, unlock, err := openOperationRepo(repoPath)
+	return s.invalidateRenditions(context.Background(), repoPath, (*store.Repo).RefreshFingerprints)
+}
+
+// InvalidateRegisteredRenditionsContext removes generated previews without registering new sources.
+func (s *ImageService) InvalidateRegisteredRenditionsContext(ctx context.Context, repoPath string) (int, error) {
+	// Validate cache paths before opening metadata for writes. Deletion checks
+	// the paths again and operates on a pinned directory handle.
+	for _, rel := range []string{".loom", filepath.Join(".loom", "thumbs"), filepath.Join(".loom", "previews")} {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		dir, err := openPurgePathDir(repoPath, filepath.Join(repoPath, rel))
+		if rel != ".loom" && os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if err := dir.Close(); err != nil {
+			return 0, err
+		}
+	}
+	return s.invalidateRenditions(ctx, repoPath, refreshNativeRenditionSources)
+}
+
+func refreshNativeRenditionSources(repo *store.Repo, ctx context.Context) (int, error) {
+	p, err := openConfinedPreview(repo.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer p.Close()
+	return repo.RefreshRegisteredFingerprints(ctx, func(path string) (*os.File, error) {
+		rel, err := filepath.Rel(repo.Path, path)
+		if err != nil || !filepath.IsLocal(rel) || rel == "." ||
+			strings.EqualFold(strings.SplitN(rel, string(filepath.Separator), 2)[0], ".loom") {
+			return nil, os.ErrNotExist
+		}
+		file, err := openRenditionSource(p, rel)
+		if err != nil {
+			// Unavailable or inadmissible sources cannot produce native
+			// renditions. They do not prevent other cache entries being removed.
+			return nil, os.ErrNotExist
+		}
+		return file, nil
+	})
+}
+
+func (s *ImageService) invalidateRenditions(ctx context.Context, repoPath string, refresh func(*store.Repo, context.Context) (int, error)) (int, error) {
+	repo, unlock, err := openOperationRepoContext(ctx, repoPath)
 	if err != nil {
 		return 0, err
 	}
@@ -43,7 +92,7 @@ func (s *ImageService) InvalidateRenditions(repoPath string) (int, error) {
 			releases[i]()
 		}
 	}()
-	rows, err := repo.DB.Query(`SELECT id FROM images`)
+	rows, err := repo.DB.QueryContext(ctx, `SELECT id FROM images`)
 	if err != nil {
 		return 0, err
 	}
@@ -62,36 +111,56 @@ func (s *ImageService) InvalidateRenditions(repoPath string) (int, error) {
 	}
 	_ = rows.Close()
 	for _, id := range imageIDs {
-		release, ok := acquirePreviewLock(context.Background(), fmt.Sprintf("%s\x00%d", repo.Path, id))
+		release, ok := acquirePreviewLock(ctx, fmt.Sprintf("%s\x00%d", repo.Path, id))
 		if !ok {
-			return count, fmt.Errorf("rendition lock unavailable for image %d", id)
+			return count, ctx.Err()
 		}
 		releases = append(releases, release)
 	}
 	unlockRenditionRepository := lockRenditionRepository(repo.Path)
 	defer unlockRenditionRepository()
-	if _, err := repo.RefreshFingerprints(context.Background()); err != nil {
+	if _, err := refresh(repo, ctx); err != nil {
 		return count, err
 	}
 	clearRenditionMetadataLocked(repo.Path)
-	for _, dir := range []string{filepath.Join(repo.Path, ".loom", "thumbs"), filepath.Join(repo.Path, ".loom", "previews")} {
-		entries, readErr := os.ReadDir(dir)
-		if os.IsNotExist(readErr) {
+	for _, name := range []string{"thumbs", "previews"} {
+		dir := filepath.Join(repo.Path, ".loom", name)
+		removed, err := removeGeneratedPreviews(ctx, repo.Path, dir)
+		count += removed
+		if err != nil && !os.IsNotExist(err) {
+			return count, err
+		}
+	}
+	return count, nil
+}
+
+// Pin the generated directory without following redirects into source folders.
+func removeGeneratedPreviews(ctx context.Context, repoPath, dirPath string) (int, error) {
+	dir, err := openPurgePathDir(repoPath, dirPath)
+	if err != nil {
+		return 0, err
+	}
+	defer dir.Close()
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return count, err
+		}
+		name := entry.Name()
+		if entry.IsDir() || !(strings.HasSuffix(name, ".webp") || strings.HasSuffix(name, ".avif")) {
 			continue
 		}
-		if readErr != nil {
-			return count, readErr
-		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || !(strings.HasSuffix(name, ".webp") || strings.HasSuffix(name, ".avif")) {
+		if err := dir.Remove(name); err != nil {
+			if os.IsNotExist(err) {
 				continue
 			}
-			if removeErr := os.Remove(filepath.Join(dir, name)); removeErr != nil && !os.IsNotExist(removeErr) {
-				return count, removeErr
-			}
-			count++
+			return count, err
 		}
+		count++
 	}
 	return count, nil
 }

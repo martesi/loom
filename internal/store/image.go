@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -86,6 +87,38 @@ func (r *Repo) ScanAndRegisterImages(ctx context.Context) (int, error) {
 // at their current URL.
 func (r *Repo) RefreshFingerprints(ctx context.Context) (int, error) {
 	return r.scanAndRegisterImages(ctx, false)
+}
+
+// RefreshRegisteredFingerprints updates existing source baselines only. The
+// opener must confine access and report unavailable sources as os.ErrNotExist.
+func (r *Repo) RefreshRegisteredFingerprints(ctx context.Context, open func(string) (*os.File, error)) (int, error) {
+	rows, err := r.DB.QueryContext(ctx, `SELECT file_path FROM images WHERE trashed = 0 AND import_undone = 0`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return 0, err
+		}
+		paths = append(paths, path)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	stat := func(path string) (os.FileInfo, error) {
+		file, err := open(path)
+		if err != nil {
+			return nil, err
+		}
+		info, err := file.Stat()
+		return info, errors.Join(err, file.Close())
+	}
+	return r.refreshImagePaths(ctx, paths, false, false, func(ctx context.Context, path string) (string, os.FileInfo, error) {
+		return fingerprintOpenedFile(ctx, path, open, stat, nil)
+	})
 }
 
 // RegisterImages discovers files during normal canvas loading. It only hashes
@@ -192,6 +225,10 @@ func (r *Repo) scanAndRegisterImagesWithFingerprint(ctx context.Context, advance
 	if err != nil {
 		return 0, err
 	}
+	return r.refreshImagePaths(ctx, found, advanceRevision, true, fingerprint)
+}
+
+func (r *Repo) refreshImagePaths(ctx context.Context, found []string, advanceRevision, registerNew bool, fingerprint func(context.Context, string) (string, os.FileInfo, error)) (int, error) {
 	type result struct {
 		path, fingerprint string
 		info              os.FileInfo
@@ -209,6 +246,9 @@ func (r *Repo) scanAndRegisterImagesWithFingerprint(ctx context.Context, advance
 			defer wg.Done()
 			for path := range jobs {
 				contentFingerprint, info, hashErr := fingerprint(workCtx, path)
+				if !registerNew && errors.Is(hashErr, os.ErrNotExist) {
+					continue
+				}
 				results <- result{path: path, fingerprint: contentFingerprint, info: info, err: hashErr}
 				if hashErr != nil {
 					cancel()
@@ -243,27 +283,29 @@ func (r *Repo) scanAndRegisterImagesWithFingerprint(ctx context.Context, advance
 			continue
 		}
 		statMarker := fmt.Sprintf("stat:%d:%d", item.info.Size(), item.info.ModTime().UnixNano())
-		res, err := r.DB.Exec(`INSERT OR IGNORE INTO images (file_path, file_size, content_hash, source_fingerprint, source_revision) VALUES (?, ?, ?, ?, 1)`, item.path, item.info.Size(), statMarker, item.fingerprint)
-		if err != nil {
-			return changed, err
-		}
-		rowsChanged, err := res.RowsAffected()
-		if err != nil {
-			return changed, err
-		}
-		changed += int(rowsChanged)
-		if rowsChanged != 0 {
-			continue
+		if registerNew {
+			res, err := r.DB.Exec(`INSERT OR IGNORE INTO images (file_path, file_size, content_hash, source_fingerprint, source_revision) VALUES (?, ?, ?, ?, 1)`, item.path, item.info.Size(), statMarker, item.fingerprint)
+			if err != nil {
+				return changed, err
+			}
+			rowsChanged, err := res.RowsAffected()
+			if err != nil {
+				return changed, err
+			}
+			changed += int(rowsChanged)
+			if rowsChanged != 0 {
+				continue
+			}
 		}
 		increment := 0
 		if advanceRevision {
 			increment = 1
 		}
-		res, err = r.DB.Exec(`UPDATE images SET file_size = ?, width = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE width END, height = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE height END, content_hash = ?, source_revision = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN source_revision + ? WHEN source_revision = 0 THEN 1 ELSE source_revision END, source_fingerprint = ? WHERE file_path = ? AND (file_size IS NOT ? OR COALESCE(content_hash, '') != ? OR source_fingerprint IS NOT ? OR source_revision = 0)`, item.info.Size(), item.fingerprint, item.fingerprint, statMarker, item.fingerprint, increment, item.fingerprint, item.path, item.info.Size(), statMarker, item.fingerprint)
+		res, err := r.DB.ExecContext(ctx, `UPDATE images SET file_size = ?, width = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE width END, height = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN NULL ELSE height END, content_hash = ?, source_revision = CASE WHEN source_fingerprint IS NOT NULL AND source_fingerprint != ? THEN source_revision + ? WHEN source_revision = 0 THEN 1 ELSE source_revision END, source_fingerprint = ? WHERE file_path = ? AND (file_size IS NOT ? OR COALESCE(content_hash, '') != ? OR source_fingerprint IS NOT ? OR source_revision = 0)`, item.info.Size(), item.fingerprint, item.fingerprint, statMarker, item.fingerprint, increment, item.fingerprint, item.path, item.info.Size(), statMarker, item.fingerprint)
 		if err != nil {
 			return changed, err
 		}
-		rowsChanged, err = res.RowsAffected()
+		rowsChanged, err := res.RowsAffected()
 		if err != nil {
 			return changed, err
 		}
@@ -338,7 +380,11 @@ func fingerprintFile(ctx context.Context, path string) (string, os.FileInfo, err
 }
 
 func fingerprintFileWithReadComplete(ctx context.Context, path string, readComplete func()) (string, os.FileInfo, error) {
-	file, err := os.Open(path)
+	return fingerprintOpenedFile(ctx, path, os.Open, os.Stat, readComplete)
+}
+
+func fingerprintOpenedFile(ctx context.Context, path string, open func(string) (*os.File, error), stat func(string) (os.FileInfo, error), readComplete func()) (string, os.FileInfo, error) {
+	file, err := open(path)
 	if err != nil {
 		return "", nil, err
 	}
@@ -347,7 +393,7 @@ func fingerprintFileWithReadComplete(ctx context.Context, path string, readCompl
 	if err != nil {
 		return "", nil, err
 	}
-	pathBefore, err := os.Stat(path)
+	pathBefore, err := stat(path)
 	if err != nil || !os.SameFile(before, pathBefore) {
 		return "", nil, fmt.Errorf("source changed before hashing")
 	}
@@ -375,7 +421,7 @@ func fingerprintFileWithReadComplete(ctx context.Context, path string, readCompl
 	if err != nil {
 		return "", nil, err
 	}
-	pathAfter, err := os.Stat(path)
+	pathAfter, err := stat(path)
 	if err != nil || !os.SameFile(before, after) || !os.SameFile(after, pathAfter) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || before.Size() != pathAfter.Size() || !before.ModTime().Equal(pathAfter.ModTime()) {
 		return "", nil, fmt.Errorf("source changed during hashing")
 	}
