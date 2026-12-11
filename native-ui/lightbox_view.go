@@ -101,10 +101,29 @@ func (d *Desktop) renderLightboxStage(c *ui.Context, s *lightboxState, asset ser
 	}
 	stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
 		placement := s.camera.imageBounds(bounds)
+		offset := float32(0)
 		if s.camera.zoom == 1 {
-			placement.X += s.swipe.paintOffset(p)
+			offset = s.swipe.paintOffset(p)
+			placement.X += offset
 		}
-		p.Clip(bounds, 0, func() { p.Image(s.bitmap, placement, ui.Contain) })
+		p.Clip(bounds, 0, func() {
+			p.Image(s.bitmap, placement, ui.Contain)
+			if offset == 0 {
+				return
+			}
+			slot := 0
+			if offset > 0 && len(s.position.deck) > 2 {
+				slot = 1
+			}
+			neighbor := s.neighbors[slot]
+			if neighbor.bitmap == nil {
+				return
+			}
+			stage := bounds
+			stage.X += offset + float32(lightboxSwipeDirection(float64(offset)))*bounds.W
+			camera := lightboxCamera{zoom: 1, sourceW: neighbor.width, sourceH: neighbor.height}
+			p.Image(neighbor.bitmap, camera.imageBounds(stage), ui.Contain)
+		})
 	}).HandleInput(func(event ui.InputEvent) bool {
 		return d.lightboxStageInput(s, event)
 	})

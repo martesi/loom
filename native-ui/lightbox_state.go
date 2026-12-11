@@ -19,6 +19,19 @@ type lightboxPosition struct {
 	id   int64
 }
 
+func (pos lightboxPosition) neighbor(step int) int64 {
+	index := slices.Index(pos.deck, pos.id)
+	if index < 0 || len(pos.deck) < 2 {
+		return 0
+	}
+	return pos.deck[(index+step+len(pos.deck))%len(pos.deck)]
+}
+
+type lightboxNeighbor struct {
+	bitmap        *ui.Bitmap
+	width, height int
+}
+
 type lightboxPreviewSource struct {
 	path        string
 	revision    int64
@@ -36,6 +49,7 @@ type lightboxState struct {
 	back          []int64
 	forward       []int64
 	bitmap        *ui.Bitmap
+	neighbors     [2]lightboxNeighbor // Display only. Never a selected preview or export source.
 	thumbnailOnly bool
 	copySource    image.Image // Immutable pixels of the accepted slide.
 	copyStatus    string
@@ -247,6 +261,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
 	s.bitmap = nil
+	s.neighbors = [2]lightboxNeighbor{}
 	s.thumbnailOnly = false
 	s.copySource = nil
 	s.copyStatus = ""
@@ -256,13 +271,12 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 
 func (d *Desktop) stepLightboxOnUI(step int) {
 	s := d.lightbox
-	deck := s.position.deck
-	if len(deck) < 2 {
+	id := s.position.neighbor(step)
+	if id == 0 {
 		return
 	}
-	index := slices.Index(deck, s.position.id)
 	s.forward = nil
-	d.showLightboxPositionOnUI(lightboxPosition{deck, deck[(index+step+len(deck))%len(deck)]})
+	d.showLightboxPositionOnUI(lightboxPosition{s.position.deck, id})
 }
 
 func (d *Desktop) jumpLightboxOnUI(id int64) {
@@ -339,7 +353,7 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		} else {
 			s.copySource = result.Image
 		}
-		d.lightboxPreview.queueLightboxNeighbors(s)
+		d.lightboxPreview.queueLightboxNeighbors(s, identity)
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
 			s.camera.sourceW, s.camera.sourceH = s.bitmap.Size()
 		}
