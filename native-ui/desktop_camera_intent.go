@@ -180,10 +180,14 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 			}
 			layoutWidth, groupSpacing = dependency.Mode.LayoutWidth, dependency.Mode.GroupSpacing
 		case dependency.Arrange != nil && dependency.Arrange.GeometryCommitted && dependency.Arrange.Canvas != nil:
-			if !validModeLayoutWidth(dependency.Arrange.LayoutWidth) || !validModeLayoutWidth(dependency.Arrange.GroupSpacing) {
+			view := command.fitMode == string(workspaceToolbarView)
+			if !validModeLayoutWidth(dependency.Arrange.GroupSpacing) || (view && !validModeLayoutWidth(dependency.Arrange.LayoutWidth)) {
 				return service.Viewport{}, fmt.Errorf("Fit dependency %d has invalid arranged layout settings", command.dependsOn)
 			}
-			layoutWidth, groupSpacing = dependency.Arrange.LayoutWidth, dependency.Arrange.GroupSpacing
+			if view {
+				layoutWidth = dependency.Arrange.LayoutWidth
+			}
+			groupSpacing = dependency.Arrange.GroupSpacing
 		default:
 			return service.Viewport{}, fmt.Errorf("Fit dependency %d did not complete the requested canvas mode or arrangement", command.dependsOn)
 		}

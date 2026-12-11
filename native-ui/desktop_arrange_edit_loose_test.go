@@ -28,7 +28,10 @@ func TestNativeWholeEditArrangeRestagesLooseCardsAndReplays(t *testing.T) {
 	if err := api.SetViewport(fixture.path, camera); err != nil {
 		t.Fatal(err)
 	}
-	seedNativeRepositorySettings(t, fixture.path, map[string]string{canvasModeSetting: string(workspaceToolbarEdit)})
+	seedNativeRepositorySettings(t, fixture.path, map[string]string{
+		canvasModeSetting:            string(workspaceToolbarEdit),
+		canvasViewLayoutWidthSetting: "765",
+	})
 	names := []string{"a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png", "h.png"}
 	var ids []int64
 	for _, name := range names {
@@ -76,9 +79,17 @@ func TestNativeWholeEditArrangeRestagesLooseCardsAndReplays(t *testing.T) {
 	if d.workspace.Viewport != camera || countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatalf("whole Edit Arrange changed camera %v or did not write exactly one history entry", d.workspace.Viewport)
 	}
+	settings := &service.SettingsService{}
+	if err := settings.Set(fixture.path, arrangeLayoutWidthSetting, "2400"); err != nil {
+		t.Fatal(err)
+	}
 	clickNativeArrange(t, d, dispatcher, tester)
+	assertAlignmentGeometry(t, api, fixture.path, ids, want)
 	if countNativeArrangeHistory(t, fixture.path) != history+1 {
-		t.Fatal("unchanged whole Edit Arrange added history")
+		t.Fatal("changing the View width affected Edit Arrange history")
+	}
+	if width, err := settings.Get(fixture.path, canvasViewLayoutWidthSetting); err != nil || width != "765" {
+		t.Fatalf("Edit Arrange changed the saved View width: %q (%v)", width, err)
 	}
 	tester.Key(ui.Cmd, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatcher, tester, "Undo complete.")
