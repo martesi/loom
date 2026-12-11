@@ -263,6 +263,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.availabilityFilter = availabilityAllActive
 			d.page = assetsPage
 			d.assetSort = assetsNewestFirst
+			d.assetSearch = ""
+			d.focusAssetSearch = false
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
 		}
@@ -395,6 +397,8 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetSort = assetsNewestFirst
+	d.assetSearch = ""
+	d.focusAssetSearch = false
 	if d.preview != nil {
 		d.deferUIEffect(d.preview.setRepository(""))
 	}

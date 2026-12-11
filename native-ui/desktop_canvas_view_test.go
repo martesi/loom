@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -151,5 +152,39 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	tester.Frame()
 	if !desktop.focusCanvas || !tester.Focused("Canvas viewport") {
 		t.Fatal("palette command did not enter Focus Canvas with Canvas focus")
+	}
+}
+
+func TestNativeFocusCanvasKeepsPinnedDrawersWhenRestored(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	click := func(label string) {
+		t.Helper()
+		tester.Advance(time.Second)
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v; texts=%q", label, err, tester.Texts())
+		}
+		tester.Frame()
+	}
+	click("Pin Assets")
+	click("Pin Inspector")
+	click("Search pinned Assets")
+	tester.Type("b.png")
+	tester.Frame()
+	click(assetListItemLabel(fixture.ids["b.png"], "b.png"))
+	awaitInspectorReady(t, d, dispatcher, tester)
+	click("Focus Canvas")
+	for _, label := range []string{"Pinned Assets", "Pinned Inspector", "Canvas relationships"} {
+		if _, ok := tester.AccessByRole(ui.RoleRegion, label); ok {
+			t.Fatalf("Focus Canvas kept %q", label)
+		}
+	}
+	click("Exit Focus Canvas")
+	for _, label := range []string{"Pinned Assets", "Pinned Inspector", "Canvas relationships"} {
+		if _, ok := tester.AccessByRole(ui.RoleRegion, label); !ok {
+			t.Fatalf("Exit Focus Canvas did not restore %q", label)
+		}
+	}
+	if d.selectedID != fixture.ids["b.png"] || d.inspector == nil || !d.inspector.docked || !tester.Focused("Canvas viewport") {
+		t.Fatal("Focus Canvas did not restore the drawers with the same selection and Canvas focus")
 	}
 }

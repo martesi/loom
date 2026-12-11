@@ -60,10 +60,12 @@ type Desktop struct {
 	assetSelectionAnchor         int64
 	canvasPointer                canvasPointerGesture
 	canvasMarquee                *canvasMarqueeSelection
+	canvasDrawers                canvasDrawerState
 	canvasAssetsShelf            *canvasAssetsShelfState
 	focusCanvas                  bool
 	restoreCanvasFocus           bool
 	assetFolder                  *assetFolderView
+	assetFolderMove              *assetFolderMoveState
 	folderCreate                 *assetFolderCreate
 	assetFolderFocus             *assetFolderView
 	assetFolderReveal            *assetFolderReveal
@@ -72,6 +74,9 @@ type Desktop struct {
 	assetOrderStatus             assetStatusMode
 	assetDetailsScroll           ui.ScrollState
 	assetGallery                 bool
+	assetSearch                  string
+	assetSearchFocus             ui.Handle
+	focusAssetSearch             bool
 	canvasRelScroll              ui.ScrollState
 	undatedAssetCount            bool
 	errorText                    string
@@ -98,6 +103,7 @@ type Desktop struct {
 	paletteDismissedFromHeader   bool
 	promptLibraryReturnToCommand bool
 	appearance                   desktopAppearance
+	shortcuts                    desktopShortcuts
 	settingsOpen                 bool
 	settingsSession              uint64
 	settingsState                SettingsViewState
@@ -207,6 +213,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	desktop := &Desktop{
 		repositories:           repoapp.New(picker),
 		appearance:             loadDesktopAppearance(),
+		shortcuts:              loadDesktopShortcuts(),
 		tagFilterCatalog:       buildAssetTagFilterCatalog(nil),
 		assetTagFilterCatalog:  buildAssetTagFilterCatalog(nil),
 		paletteContextRevision: 1,
@@ -247,9 +254,10 @@ func (d *Desktop) View(c *ui.Context) {
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.applyAppearanceOnUI(c)
+	d.syncCanvasDrawersOnUI(c)
 	d.dismissStaleCanvasContextMenuOnUI(c)
 	d.installWorkspaceSettingsShortcut(c)
-	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() {
+	d.onCustomizableShortcut(c, "show-commands", func() {
 		d.runOnUI(func() {
 			if d.folderCreate != nil {
 				return
@@ -260,16 +268,34 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.openCommandPaletteOnUI()
 		})
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyI, func() {
+	d.onCustomizableShortcut(c, "toggle-inspector", func() {
 		d.runOnUI(func() {
 			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
 			}
-			if d.inspector != nil && (!d.inspector.busy || len(d.inspector.records) == 0) {
+			if !d.focusCanvas && d.canvasDrawers.inspectorVisible {
+				d.canvasDrawers.focus = inspectorDrawerFocus
+				return
+			}
+			if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
 				d.closeInspectorOnUI()
 				return
 			}
 			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+		})
+	})
+	d.onCustomizableShortcut(c, "show-shortcuts", func() {
+		d.runOnUI(func() {
+			if d.canOpenWorkspaceSettingsOnUI() {
+				d.openSettingsOnUI(settingsTabKeyboard, "")
+			}
+		})
+	})
+	d.onCustomizableShortcut(c, "auto-arrange-active", func() {
+		d.runOnUI(func() {
+			if d.page == canvasPage && d.canOpenWorkspaceSettingsOnUI() {
+				d.runPaletteActionOnUI("auto-arrange-active", c)
+			}
 		})
 	})
 	if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {
@@ -312,6 +338,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	}
 	d.installCanvasHistoryShortcuts(c)
 	d.installCanvasViewShortcuts(c)
+	d.installAssetLayoutShortcuts(c)
 	var selectionGeometry func(string)
 	if d.canvasSelectionGeometryReadyOnUI() {
 		selectionGeometry = func(action string) { d.canvasSelectionGeometryOnUI(c, action) }
@@ -405,6 +432,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetPage:                d.changePageOnUI,
 			SelectAsset:            selectAsset,
 			ClickAssetListRow:      d.clickAssetListRowActionOnUI(),
+			AssetRowDrag:           d.bindAssetFolderDragOnUI,
 			SelectedAssetIDs:       d.selectedAssetIDs,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
 			PreviewSelectedAsset:   d.previewSelectedAssetActionOnUI(),
@@ -419,6 +447,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RenderCanvasMenu:       d.renderCanvasContextMenu,
 			RenderCanvasEdgeKeys:   d.renderCanvasEdgeKeyboardOnUI,
 			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
+			Drawers:                d.canvasDrawerActionsOnUI(),
 			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),
 			WorkspaceGeneration:    d.generation,
@@ -466,6 +495,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
 			ImportMedia:            importMedia,
 			AssetFolder:            d.assetFolder,
+			AssetFolderDrop:        d.assetFolderDropActionOnUI(c.Theme()),
+			AssetFolderMoveNotice:  d.assetFolderMoveNoticeOnUI(),
 			RevealAssetID:          d.assetFolderRevealFocusIDOnUI(),
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
 			NewAssetFolder:         d.newAssetFolderActionOnUI(),
@@ -475,7 +506,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			PurgeTrash:             purgeTrash,
 			RetryTrashCleanup:      retryTrashCleanup,
 			AssetGallery:           d.assetGallery,
-			SetAssetGallery:        func(gallery bool) { d.assetGallery = gallery },
+			SetAssetGallery:        d.setAssetGalleryOnUI,
+			AssetSearch:            d.assetSearch,
+			AssetSearchFocus:       &d.assetSearchFocus,
+			SetAssetSearch:         d.setAssetSearchOnUI,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,
@@ -487,11 +521,16 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			FilterNotice:           d.filterNotice,
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
+	d.focusCanvasDrawerOnUI(c)
 	if d.restoreCanvasFocus && focusCanvas == d.focusCanvas {
 		d.restoreCanvasFocus = false
 		if d.canvasPointerScopeOnUI().workspace != nil {
 			d.canvasHost.Focus(c)
 		}
+	}
+	if d.focusAssetSearch && d.page == assetsPage && d.assetFolder == nil {
+		d.focusAssetSearch = false
+		d.assetSearchFocus.Focus(c)
 	}
 	d.renderCommandPalette(c)
 	d.renderPromptLibrary(c)

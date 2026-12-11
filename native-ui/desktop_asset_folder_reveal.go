@@ -46,14 +46,14 @@ func (d *Desktop) renderInspectorShowInFolders(c *ui.Context, owner *inspectorSt
 	}
 	_, path := d.assetFolderRevealTargetOnUI()
 	if ui.Button(c, "Show in Folders").
-		Disabled(path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil).Clicked() {
+		Disabled(path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()).Clicked() {
 		d.showInAssetFolderOnUI(owner)
 	}
 }
 
 func (d *Desktop) showInAssetFolderOnUI(owner *inspectorState) {
 	scope, path := d.assetFolderRevealTargetOnUI()
-	if path == "" || d.assetFolderReveal != nil || d.palette.Open || d.inspector != owner ||
+	if path == "" || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI() || d.palette.Open || d.inspector != owner ||
 		owner != nil && (owner.busy || owner.confirm || !d.inspectorScopeCurrentOnUI(owner.scope)) {
 		return
 	}
@@ -125,7 +125,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 
 func (d *Desktop) assetFolderFocusCurrentOnUI() bool {
 	return d.assetFolderFocus != nil && d.assetFolder == d.assetFolderFocus &&
-		d.folderCreate == nil && d.assetFolderCreateReadyOnUI()
+		d.folderCreate == nil && d.assetFolderMutationReadyOnUI()
 }
 
 func (d *Desktop) assetFolderRevealFocusIDOnUI() int64 {

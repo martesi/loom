@@ -342,13 +342,19 @@ func commandMatch(query string, action CommandAction, report *paletteRenderRepor
 	fields = append(fields, action.Shortcuts[:min(len(action.Shortcuts), commandPaletteMaxSearchTerms)]...)
 	fields = append(fields, action.Aliases[:min(len(action.Aliases), commandPaletteMaxSearchTerms)]...)
 	best, found := 0, false
-	for _, field := range fields {
+	for index, field := range fields {
 		normalized, clipped := normalizePaletteTextBounded(field)
 		if clipped {
 			report.CoverageIncomplete = true
 		}
-		if score, ok := subsequenceScoreNormalized(needleRunes, normalized); ok && (!found || score > best) {
-			best, found = score, true
+		if score, ok := subsequenceScoreNormalized(needleRunes, normalized); ok {
+			if index == 0 && normalized == needle {
+				// An exact label must rank before the same phrase in a description.
+				score++
+			}
+			if !found || score > best {
+				best, found = score, true
+			}
 		}
 	}
 	return found, best

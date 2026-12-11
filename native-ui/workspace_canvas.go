@@ -54,6 +54,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
 		}
 		ui.Row(c.Key("canvas-surface")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+			if !actions.FocusCanvas && actions.Drawers.assetsVisible {
+				renderPinnedCanvasAssets(c, data.Assets, selectedID, actions, theme)
+			}
 			// MyGo buffers native files until the next frame. A drop
 			// targeted at an old generation or mode must not reach this one.
 			host := ui.Box(c.Key(struct {
@@ -197,31 +200,42 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			if actions.FocusCanvas {
 				return
 			}
-			relationships := ui.Scroll(c).Width(300).MinHeight(0).FillHeight().Padding(12).Background(theme.Surface)
-			if actions.CanvasRelScroll != nil {
-				relationships = relationships.TrackScroll(actions.CanvasRelScroll)
-			}
-			relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
-				edges := selectedCanvasRelationships(canvas, selectedEdges)
-				switch len(edges) {
-				case 0:
-				case 1:
-					renderSelectedCanvasEdge(c, edges[0], displayed, actions.NavigateCanvasEdge, actions.EditCanvasEdge)
-					return
-				default:
-					renderSelectedCanvasEdges(c, edges, displayed)
-					return
+			ui.Column(c).Width(canvasInspectorDrawerWidth).MinHeight(0).FillHeight().Children(func() {
+				if actions.Drawers.renderInspector != nil {
+					actions.Drawers.renderInspector(c)
 				}
-				if selectedID == 0 {
-					ui.Text(c, "Select an asset or a relationship.").TextColor(theme.TextMuted)
-					return
-				}
-				renderRelationshipPanel(c, data, selectedID, actions, theme)
+				renderCanvasRelationships(c, canvas, data, selectedID, actions, theme, displayed, selectedEdges)
 			})
 			if shelf := actions.CanvasAssetsShelf; shelf != nil {
 				renderCanvasAssetsShelf(c, data.Assets, shelf, theme)
 			}
 		})
+	})
+}
+
+func renderCanvasRelationships(c *ui.Context, canvas *service.CanvasData, data *WorkspaceData, selectedID int64,
+	actions workspaceActions, theme *ui.Theme, displayed []displayedCanvasBox, selectedEdges []int64,
+) {
+	relationships := ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(12).Background(theme.Surface)
+	if actions.CanvasRelScroll != nil {
+		relationships = relationships.TrackScroll(actions.CanvasRelScroll)
+	}
+	relationships.Role(ui.RoleRegion).Label("Canvas relationships").Children(func() {
+		edges := selectedCanvasRelationships(canvas, selectedEdges)
+		switch len(edges) {
+		case 0:
+		case 1:
+			renderSelectedCanvasEdge(c, edges[0], displayed, actions.NavigateCanvasEdge, actions.EditCanvasEdge)
+			return
+		default:
+			renderSelectedCanvasEdges(c, edges, displayed)
+			return
+		}
+		if selectedID == 0 {
+			ui.Text(c, "Select an asset or a relationship.").TextColor(theme.TextMuted)
+			return
+		}
+		renderRelationshipPanel(c, data, selectedID, actions, theme)
 	})
 }
 

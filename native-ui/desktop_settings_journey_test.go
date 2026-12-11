@@ -102,8 +102,8 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if !ok || !keyboard.Selected || !tester.HasText("Show commands") {
 		t.Fatalf("persistent keyboard shortcut reference is missing: tab=%#v texts=%q", keyboard, tester.Texts())
 	}
-	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Show commands"); !ok || !rebind.Disabled {
-		t.Fatalf("unwired shortcut rebinding is not visibly disabled: %#v found=%t", rebind, ok)
+	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Show commands"); !ok || rebind.Disabled {
+		t.Fatalf("supported shortcut rebinding is not available: %#v found=%t", rebind, ok)
 	}
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatalf("close shortcut reference: %v", err)
