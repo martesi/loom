@@ -44,6 +44,7 @@ type repositoryCommand struct {
 	fitHeight         float64
 	fitLayoutWidth    float64
 	fitGroupSpacing   float64
+	arrangeCenter     *arrangeViewCenter
 	mode              string
 	modeSource        string
 	modeSourceWidth   float64

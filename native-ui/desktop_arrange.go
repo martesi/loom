@@ -25,6 +25,12 @@ const (
 
 type arrangeGeometryCommit func(string, string, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate) error
 
+type arrangeViewCenter struct {
+	viewport service.Viewport
+	bounds   ui.Rect
+	intent   uint64
+}
+
 type arrangeInputCalculator func(
 	*service.LayoutSnapshot,
 	float64,
@@ -65,14 +71,21 @@ func (d *Desktop) arrangeCanvasOnUI(c *ui.Context) {
 	generation := d.generation
 	d.stateMu.Unlock()
 	session := fmt.Sprintf("%s#%d", path, generation)
+	var center *arrangeViewCenter
+	if normalizeCanvasMode(workspace.Mode) == string(workspaceToolbarView) {
+		center = &arrangeViewCenter{viewport: viewport, bounds: bounds, intent: d.cameraIntentSequence + 1}
+	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: arrangeCommand, generation: generation, session: session,
-		targetPath: path, layoutWidth: fallbackWidth,
+		targetPath: path, layoutWidth: fallbackWidth, arrangeCenter: center,
 	})
 	if !accepted {
 		d.arrangeStatus = "Arrange failed: command queue is unavailable."
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
+	}
+	if center != nil {
+		d.cameraIntentSequence = center.intent
 	}
 	d.arrangeCommandID = id
 	d.arrangeCommandPath = path
@@ -82,7 +95,7 @@ func (d *Desktop) arrangeCanvasOnUI(c *ui.Context) {
 }
 
 func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status commandStatus, resultErr error) {
-	payload := &desktopArrangePayload{Path: command.targetPath, Generation: command.generation}
+	payload := &desktopArrangePayload{Path: command.targetPath, Generation: command.generation, Center: command.arrangeCenter}
 	defer func() {
 		if command.targetPath != "" {
 			reload := d.arrangeReload

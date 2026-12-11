@@ -41,6 +41,7 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			curves := &canvasCurveRecorder{}
 			desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, curves)
 			initialCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
+			initialCamera := desktop.workspace.Viewport
 			calculate := arrangeInput
 			calculationCalls := 0
 			desktop.arrangeCalculate = func(snapshot *service.LayoutSnapshot, width, spacing float64) (
@@ -87,6 +88,15 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			assertNativeArrangePositions(t, fixture, fixture.input, firstOutcome.Arrange.LayoutWidth, firstOutcome.Arrange.GroupSpacing, firstOutcome.Arrange.Canvas)
 			assertNativeRenderedCurves(t, desktop, tester, fixture, curves)
 			firstCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
+			firstCamera := desktop.workspace.Viewport
+			if firstCamera.Zoom != initialCamera.Zoom {
+				t.Fatalf("View Arrange changed zoom: %v → %v", initialCamera.Zoom, firstCamera.Zoom)
+			}
+			for id, bounds := range initialCardBounds {
+				bounds.X += float32(firstCamera.X - initialCamera.X)
+				bounds.Y += float32(firstCamera.Y - initialCamera.Y)
+				initialCardBounds[id] = bounds
+			}
 			assertNativeCardBoundsEqual(t, initialCardBounds, firstCardBounds)
 			firstCurves := curves.snapshot()
 			if runtime.GOOS == "linux" {
