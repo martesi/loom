@@ -224,9 +224,10 @@ func openNativeArrangeJourney(t *testing.T, path string, width, height int, reco
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != path {
-		t.Fatalf("native Arrange did not load its real repository: %#v", desktop.workspace)
+	if desktop.workspace == nil {
+		t.Fatal("native Arrange did not load its repository")
 	}
+	assertRepositoryPathSameFile(t, path, desktop.workspace.Repository.Path)
 	tester := ui.NewTester(desktop.View, width, height)
 	tester.Frame()
 	if err := openCanvasInJourney(tester); err != nil {
