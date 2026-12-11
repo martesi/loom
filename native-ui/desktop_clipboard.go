@@ -88,7 +88,7 @@ func (d *Desktop) clipboardBaseScopeOnUI() clipboardScope {
 }
 
 func (d *Desktop) clipboardAssetsOwnSelectionOnUI() bool {
-	return d.drawerOwnsAssetSelectionOnUI() ||
+	return d.drawerOwnsAssetSelectionOnUI() || d.focusKeepsAssetsSelectionOnUI() ||
 		d.canvasDrawers.inspectorVisible && !d.focusCanvas && d.inspectorUsesAssetsSelectionOnUI()
 }
 
@@ -115,7 +115,7 @@ func (d *Desktop) clipboardScopeOnSurfaceOnUI(copySelection, drawer bool) clipbo
 	if drawer {
 		scope.folder, scope.drawer = d.assetFolder, true
 		if copySelection {
-			if d.drawerAssetsVisibleOnUI() {
+			if d.drawerAssetsVisibleOnUI() || d.focusKeepsAssetsSelectionOnUI() {
 				scope.ids = d.visibleClipboardIDsOnUI(d.canvasDrawers.assetsSelection)
 			} else {
 				// In the compact shell, the opposite drawer is closed, but

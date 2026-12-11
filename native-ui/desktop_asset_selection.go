@@ -14,10 +14,13 @@ func (d *Desktop) hasCanvasSelectionOnUI() bool {
 }
 
 func (d *Desktop) canvasSelectionUsesAssetsOnUI() bool {
-	// The compact Inspector can hide Assets without changing the active surface.
+	// Focus and the compact Inspector can hide Assets without changing the active surface.
 	drawers := &d.canvasDrawers
-	return d.canvasDrawersAvailableOnUI() && !d.focusCanvas && drawers.assetsActive &&
-		drawers.assetsWorkspace == d.workspace
+	return d.canvasDrawersAvailableOnUI() && drawers.assetsActive && drawers.assetsWorkspace == d.workspace
+}
+
+func (d *Desktop) focusKeepsAssetsSelectionOnUI() bool {
+	return d.focusCanvas && d.canvasSelectionUsesAssetsOnUI()
 }
 
 func (d *Desktop) hasActiveCanvasWorkspaceSelectionOnUI() bool {
