@@ -19,22 +19,22 @@ type canvasPointerScope struct {
 }
 
 type canvasPointerGesture struct {
-	scope           canvasPointerScope
-	start, end      ui.Point
-	button          int
-	node            int64
-	shift           bool
-	group           bool
-	pan             bool
-	dragged         bool
-	mayMove         bool
-	forceSingleMove bool
-	move            *canvasMove
-	resize          *canvasResize
-	anchor          []int64
-	link            bool
-	linkTarget      int64
-	linkError       string
+	scope      canvasPointerScope
+	start, end ui.Point
+	button     int
+	node       int64
+	shift      bool
+	group      bool
+	pan        bool
+	dragged    bool
+	mayMove    bool
+	fromAssets bool
+	move       *canvasMove
+	resize     *canvasResize
+	anchor     []int64
+	link       bool
+	linkTarget int64
+	linkError  string
 }
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
@@ -192,9 +192,9 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		}
 		d.canvasPointer = canvasPointerGesture{
 			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift,
-			group: group, pan: pan, mayMove: mayMove, link: link, forceSingleMove: frameAssetsOwnSelection,
+			group: group, pan: pan, mayMove: mayMove, link: link, fromAssets: frameAssetsOwnSelection,
 		}
-		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
+		if !frameAssetsOwnSelection && !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 		}
 		return true
@@ -274,7 +274,12 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				if event.Clicks == 2 && d.openLightboxOnUI(g.node) {
 					return true
 				}
-				d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
+				if g.fromAssets {
+					// The first Canvas action starts a new visible selection.
+					d.selectCanvasAssetOnUI(g.node)
+				} else {
+					d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
+				}
 			}
 		} else if !g.group {
 			if !g.moved() && scope.canvas != nil {

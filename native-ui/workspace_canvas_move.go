@@ -20,7 +20,7 @@ func (d *Desktop) beginCanvasMoveOnUI(g canvasPointerGesture, boxes []displayedC
 	}
 	// A real drag that starts from Assets ownership grabs only its visible
 	// card, not the Canvas group remembered while its outline was hidden.
-	if !g.group && (g.forceSingleMove || d.selectedID != g.node && !slices.Contains(d.selectedCanvasIDs, g.node)) {
+	if !g.group && (g.fromAssets || d.selectedID != g.node && !slices.Contains(d.selectedCanvasIDs, g.node)) {
 		d.selectCanvasAssetOnUI(g.node)
 	}
 	baseline := make(map[int64]service.GeometryUpdate, len(g.scope.canvas.Layout.Images))
