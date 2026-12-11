@@ -11,6 +11,13 @@ import (
 	"loom/internal/store"
 )
 
+func TestNativeSettingsCacheInvalidationMatchesPlatformSupport(t *testing.T) {
+	d := &Desktop{}
+	if available := d.settingsActionsOnUI().OnInvalidateCache != nil; available != cachedPreviewFixtureSupported() {
+		t.Fatalf("cache invalidation available = %t on this platform", available)
+	}
+}
+
 func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	requireColdPNGEncoder(t)
 	isolateConfigDir(t)

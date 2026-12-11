@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime"
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
@@ -29,6 +30,9 @@ type desktopRescanPayload struct {
 var errRepositoryRescanQueueUnavailable = errors.New("repository rescan queue is unavailable")
 
 func (d *Desktop) invalidateCacheActionOnUI() func() {
+	if _, supported := previewPlatformState(runtime.GOOS); !supported {
+		return nil
+	}
 	if folder := d.assetFolder; folder != nil && folder.pending {
 		return nil
 	}
