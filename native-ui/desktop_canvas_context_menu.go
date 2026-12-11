@@ -101,6 +101,10 @@ func (d *Desktop) openCanvasContextMenuOnUI(scope canvasPointerScope, target can
 	case canvasContextCard:
 		d.selectCanvasAssetOnUI(target.id)
 	case canvasContextEdge:
+		// An explicit edge menu starts a fresh Canvas selection from Assets.
+		if d.canvasSelectionUsesAssetsOnUI() {
+			d.selectCanvasAssetOnUI(0)
+		}
 		if !slices.Contains(d.selectedCanvasEdges, target.id) {
 			d.selectCanvasEdgeOnUI(target.id, false)
 		}
