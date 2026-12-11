@@ -258,6 +258,9 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		return d.canUnlinkSelectedCanvasEdgesOnUI(d.canvasWorkspaceScopeOnUI()), "Select Canvas relationships in Edit mode."
 	case "show-in-folders":
 		_, path := d.assetFolderRevealTargetOnUI()
+		if d.assetFolderMovePendingOnUI() {
+			return false, "Wait for the folder move to finish."
+		}
 		return path != "" && d.inspector == nil && d.assetFolderReveal == nil, "Select one available file outside Inspector."
 	case "copy-original":
 		if d.currentClipboardScopeOnUI(true).path == "" || d.clipboardStageDir == "" || d.clipboardCopyPending {

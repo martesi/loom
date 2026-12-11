@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -75,15 +76,14 @@ func (d *Desktop) assetFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, st
 }
 
 type assetFolderMoveFile struct {
-	id      int64
-	oldPath string
+	row     service.LibraryRow
 	newPath string
 }
 
 type assetFolderMoveResult struct {
-	oldPath string
-	image   *service.ImageInfo
-	err     error
+	before service.LibraryRow
+	image  *service.ImageInfo
+	err    error
 }
 
 func (d *Desktop) startAssetFolderMoveOnUI(source assetFolderDrag, destination string) {
@@ -102,7 +102,7 @@ func (d *Desktop) startAssetFolderMoveOnUI(source assetFolderDrag, destination s
 	for _, row := range source.folder.rows {
 		if slices.Contains(ids, row.ID) {
 			files = append(files, assetFolderMoveFile{
-				id: row.ID, oldPath: row.FilePath, newPath: filepath.Join(destination, row.FileName),
+				row: row, newPath: filepath.Join(destination, row.FileName),
 			})
 		}
 	}
@@ -116,6 +116,7 @@ func (d *Desktop) startAssetFolderMoveOnUI(source assetFolderDrag, destination s
 	generation, repo := source.generation, d.workspace.Repository.Path
 	state := &assetFolderMoveState{generation: generation, pending: true, notice: "Moving assets…"}
 	d.assetFolderMove = state
+	d.cancelAssetFolderRevealOnUI()
 	go func() {
 		defer done()
 		results := make([]assetFolderMoveResult, 0, len(files))
@@ -135,15 +136,15 @@ func (d *Desktop) startAssetFolderMoveOnUI(source assetFolderDrag, destination s
 }
 
 func moveAssetToFolder(repo string, file assetFolderMoveFile) assetFolderMoveResult {
-	result := assetFolderMoveResult{oldPath: file.oldPath}
-	identity := store.MoveFileIdentity(repo, file.oldPath)
-	move, err := service.PrepareInspectorMove(context.Background(), repo, file.id, file.oldPath, identity, file.newPath)
+	result := assetFolderMoveResult{before: file.row}
+	identity := store.MoveFileIdentity(repo, file.row.FilePath)
+	move, err := service.PrepareInspectorMove(context.Background(), repo, file.row.ID, file.row.FilePath, identity, file.newPath)
 	if err == nil {
 		path, moveErr := move.Apply()
 		move.Close()
 		err = moveErr
 		if err == nil {
-			image, lookupErr := (&service.ImageService{}).GetImage(repo, file.id)
+			image, lookupErr := (&service.ImageService{}).GetImage(repo, file.row.ID)
 			if lookupErr != nil || image == nil || image.FilePath != path || image.Trashed || image.Missing ||
 				store.MoveFileIdentity(repo, path) != identity {
 				err = errors.Join(store.ErrMoveUnconfirmed, lookupErr)
@@ -153,7 +154,7 @@ func moveAssetToFolder(repo string, file assetFolderMoveFile) assetFolderMoveRes
 		}
 	}
 	if err != nil {
-		log.Printf("native folder operation=move asset_id=%d cause_type=%T", file.id, err)
+		log.Printf("native folder operation=move asset_id=%d cause_type=%T", file.row.ID, err)
 	}
 	result.err = err
 	return result
@@ -164,7 +165,20 @@ func (d *Desktop) finishAssetFolderMoveOnUI(state *assetFolderMoveState, results
 	for _, result := range results {
 		switch {
 		case result.image != nil:
-			d.updateRenamedAssetOnUI(result.oldPath, *result.image)
+			d.updateRenamedAssetOnUI(result.before.FilePath, *result.image)
+			if folder := d.assetFolder; folder != nil && !folder.failed {
+				after := result.before
+				after.FileName, after.FilePath, after.ThumbURL = result.image.FileName, result.image.FilePath, result.image.ThumbURL
+				change := assetFolderPathChange{result.before.FilePath, after}
+				repo := d.workspace.Repository.Path
+				if folder.containsPath(repo, change.before) || folder.containsPath(repo, change.after.FilePath) {
+					if folder.pending {
+						folder.pendingMoves = append(folder.pendingMoves, change)
+					} else {
+						folder.applyPathChange(repo, change)
+					}
+				}
+			}
 			moved++
 		case errors.Is(result.err, store.ErrMoveCollision):
 			collisions++
@@ -183,4 +197,43 @@ func (d *Desktop) finishAssetFolderMoveOnUI(state *assetFolderMoveState, results
 		state.notice += " Check the source files and folder permissions before trying again."
 	}
 	d.deferUIEffect(d.dispatcher.Invalidate)
+}
+
+// Replay only proven moves into a listing that may have been read before
+// those moves committed. Applying an arrival is safe if the listing already
+// contains its new path; leave the listing's newer metadata intact.
+type assetFolderPathChange struct {
+	before string
+	after  service.LibraryRow
+}
+
+func (folder *assetFolderView) containsPath(repo, path string) bool {
+	rel, err := filepath.Rel(filepath.Join(repo, folder.path), filepath.Dir(path))
+	return err == nil && rel == "."
+}
+
+func (folder *assetFolderView) applyPathChange(repo string, change assetFolderPathChange) {
+	id := change.after.ID
+	index := slices.IndexFunc(folder.rows, func(row service.LibraryRow) bool { return row.ID == id })
+	if folder.containsPath(repo, change.after.FilePath) {
+		if index >= 0 {
+			return
+		}
+		folder.rows = append(folder.rows, change.after)
+		slices.SortFunc(folder.rows, func(a, b service.LibraryRow) int {
+			if date := cmp.Compare(b.CreatedAt, a.CreatedAt); date != 0 {
+				return date
+			}
+			return cmp.Compare(b.ID, a.ID)
+		})
+		paths := make(map[int64]string, len(folder.rows))
+		for _, row := range folder.rows {
+			paths[row.ID] = row.FilePath
+		}
+		folder.deck = append(folder.deck, id)
+		slices.SortFunc(folder.deck, func(a, b int64) int { return cmp.Compare(paths[a], paths[b]) })
+	} else if index >= 0 && folder.rows[index].FilePath == change.before {
+		folder.rows = slices.Delete(folder.rows, index, index+1)
+		folder.deck = slices.DeleteFunc(folder.deck, func(member int64) bool { return member == id })
+	}
 }
