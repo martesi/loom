@@ -28,7 +28,7 @@ type assetFolderCreate struct {
 	nameField  ui.Handle
 }
 
-func (d *Desktop) assetFolderCreateReadyOnUI() bool {
+func (d *Desktop) assetFolderMutationReadyOnUI() bool {
 	return d.assetLifecycleReadyOnUI() && d.page == assetsPage && d.assetFolder != nil &&
 		!d.assetFolder.pending && !d.assetFolder.failed && d.assetFolder.mount != nil &&
 		d.inspector == nil && !d.palette.Open && !d.promptLibrary.open && d.trashConfirmation == nil &&
@@ -36,12 +36,12 @@ func (d *Desktop) assetFolderCreateReadyOnUI() bool {
 }
 
 func (d *Desktop) newAssetFolderActionOnUI() func() {
-	if !d.assetFolderCreateReadyOnUI() || d.folderCreate != nil {
+	if !d.assetFolderMutationReadyOnUI() || d.folderCreate != nil {
 		return nil
 	}
 	workspace, folder, generation := d.workspace, d.assetFolder, d.generation
 	return func() {
-		if !d.assetFolderCreateReadyOnUI() || d.folderCreate != nil ||
+		if !d.assetFolderMutationReadyOnUI() || d.folderCreate != nil ||
 			d.workspace != workspace || d.assetFolder != folder || d.generation != generation {
 			return
 		}
@@ -54,7 +54,7 @@ func (d *Desktop) newAssetFolderActionOnUI() func() {
 }
 
 func (d *Desktop) assetFolderCreateCurrentOnUI(s *assetFolderCreate) bool {
-	return d.folderCreate == s && d.assetFolderCreateReadyOnUI() &&
+	return d.folderCreate == s && d.assetFolderMutationReadyOnUI() &&
 		d.workspace == s.workspace && d.workspace.Repository.Path == s.repoPath &&
 		d.assetFolder == s.folder && d.assetFolder.path == s.parent && d.generation == s.generation &&
 		d.selectedID == s.selected && slices.Equal(d.selectedCanvasIDs, s.other)

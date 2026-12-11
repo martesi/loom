@@ -23,6 +23,7 @@ type assetFolderView struct {
 	failed          bool
 	cancel          context.CancelFunc
 	pendingMetadata map[int64]inspectorRecord
+	pendingMoves    []assetFolderPathChange
 }
 
 func (d *Desktop) changeAssetFolderOnUI(path string) {
@@ -64,32 +65,41 @@ func (d *Desktop) loadAssetFolderOnUI(path string) bool {
 			mount = nil
 		}
 		d.dispatch(generation, func() {
-			if d.assetFolder != folder {
-				return
-			}
-			folder.pending = false
-			folder.failed = err != nil
-			updateInspectorRows(listing.Rows, folder.pendingMetadata)
-			folder.pendingMetadata = nil
-			if err != nil {
-				log.Printf("loom: load asset folder: %v", err)
-				if d.page == assetsPage {
-					d.selectAssetOnUI(0)
-				}
-				return
-			}
-			folder.path, folder.dirs, folder.rows, folder.deck = listing.RelPath, listing.Dirs, listing.Rows, listing.Deck
-			folder.mount = mount
-			shown := make(map[int64]bool, len(listing.Rows))
-			for _, row := range listing.Rows {
-				shown[row.ID] = true
-			}
-			if d.page == assetsPage && d.selectedID > 0 && !shown[d.selectedID] {
-				d.selectAssetOnUI(0)
-			}
+			d.finishAssetFolderLoadOnUI(repo, folder, listing, mount, err)
 		})
 	}()
 	return true
+}
+
+func (d *Desktop) finishAssetFolderLoadOnUI(repo string, folder *assetFolderView, listing service.AssetFolderListing, mount *os.Root, err error) {
+	if d.assetFolder != folder {
+		return
+	}
+	folder.pending = false
+	folder.failed = err != nil
+	updateInspectorRows(listing.Rows, folder.pendingMetadata)
+	folder.pendingMetadata = nil
+	moves := folder.pendingMoves
+	folder.pendingMoves = nil
+	if err != nil {
+		log.Printf("loom: load asset folder: %v", err)
+		if d.page == assetsPage {
+			d.selectAssetOnUI(0)
+		}
+		return
+	}
+	folder.path, folder.dirs, folder.rows, folder.deck = listing.RelPath, listing.Dirs, listing.Rows, listing.Deck
+	folder.mount = mount
+	for _, move := range moves {
+		folder.applyPathChange(repo, move)
+	}
+	shown := make(map[int64]bool, len(folder.rows))
+	for _, row := range folder.rows {
+		shown[row.ID] = true
+	}
+	if d.page == assetsPage && d.selectedID > 0 && !shown[d.selectedID] {
+		d.selectAssetOnUI(0)
+	}
 }
 
 func (d *Desktop) resetAssetFolderOnUI() {
@@ -134,11 +144,15 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 		ui.Text(c, "Repository root").FontWeight(650)
 	} else {
 		ui.Text(c, filepath.ToSlash(folder.path)).FontWeight(650).SingleLine().TruncateMiddle()
-		if ui.Button(c, "Parent folder").Clicked() {
-			parent := filepath.Dir(folder.path)
-			if parent == "." {
-				parent = ""
-			}
+		parent := filepath.Dir(folder.path)
+		if parent == "." {
+			parent = ""
+		}
+		button := ui.Button(c, "Parent folder")
+		if actions.AssetFolderDrop != nil {
+			actions.AssetFolderDrop(button, parent)
+		}
+		if button.Clicked() {
 			actions.ChangeAssetFolder(parent)
 		}
 	}
@@ -155,8 +169,13 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 			actions.NewAssetFolder()
 		}
 		for _, dir := range folder.dirs {
-			if ui.Button(c.Key(dir), dir).Label("Folder: " + dir).FillWidth().Clicked() {
-				actions.ChangeAssetFolder(filepath.Join(folder.path, dir))
+			path := filepath.Join(folder.path, dir)
+			button := ui.Button(c.Key(dir), dir).Label("Folder: " + dir).FillWidth()
+			if actions.AssetFolderDrop != nil {
+				actions.AssetFolderDrop(button, path)
+			}
+			if button.Clicked() {
+				actions.ChangeAssetFolder(path)
 			}
 		}
 	}

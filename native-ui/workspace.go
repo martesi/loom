@@ -255,6 +255,8 @@ type workspaceActions struct {
 	RepositoryActionsFocus *ui.Handle
 	ImportMedia            func()
 	AssetFolder            *assetFolderView
+	AssetFolderDrop        func(ui.Element, string)
+	AssetFolderMoveNotice  string
 	RevealAssetID          int64
 	ChangeAssetFolder      func(string)
 	NewAssetFolder         func()
