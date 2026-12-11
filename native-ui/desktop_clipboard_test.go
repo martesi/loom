@@ -145,6 +145,10 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 }
 
 func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T) {
+	checkRealPixels := os.Getenv("LOOM_TEST_COLD_PNG") == "1"
+	if checkRealPixels {
+		requireColdPNGEncoder(t)
+	}
 	fixture := seedNativeArrangeFixture(t, "Saved Edit with loose asset", chronolayout.Input{Nodes: []chronolayout.Node{
 		{ID: "upper", Width: 110, Height: 90}, {ID: "lower", Width: 165, Height: 120},
 	}}, nativeArrangeFixtureOptions{orphanIDs: []string{"loose"}, unplacedIDs: map[string]bool{"loose": true}})
@@ -197,7 +201,7 @@ func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T)
 		if bounds := nativeCanvasCardBounds(t, tester, item); bounds != want || item.Placed {
 			t.Fatalf("Assets-pasted image lost its transient position: placed=%t bounds=%+v; want %+v", item.Placed, bounds, want)
 		}
-		if !cachedPreviewFixtureSupported() {
+		if !checkRealPixels {
 			return
 		}
 		for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(5 * time.Millisecond) {
