@@ -82,9 +82,25 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		}
 		click("Zoom out image")
 	}
+	seedPreviewCache(t, repoPath, outside, canvasPosterTier)
 	click("Image info")
-	if _, found := tester.AccessByRole(ui.RoleRegion, "Image information"); !found {
-		t.Fatal("info region did not open")
+	if _, found := tester.AccessByRole(ui.RoleRegion, "Image information"); !found ||
+		!tester.HasText("Placement: Library") {
+		t.Fatalf("info panel or Library placement missing: %q", tester.Texts())
+	}
+	related := canvasPosterKey{id: outside.ID}
+	desktop.preview.mu.Lock()
+	demand := slices.Clone(desktop.preview.canvasPosters.keys)
+	desktop.preview.mu.Unlock()
+	if !slices.Equal(demand, []canvasPosterKey{related}) {
+		t.Fatalf("related preview demand = %v, want only %v", demand, related)
+	}
+	if cachedPreviewFixtureSupported() {
+		awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 1)
+		node, found := tester.AccessByRole(ui.RoleButton, "outside.png")
+		if !found || !canvasPosterHasFixturePixels(tester.Image(), node.Bounds) {
+			t.Fatal("related button did not paint its thumbnail")
+		}
 	}
 	tester.Key(0, ui.KeyRight)
 	tester.Frame()
@@ -109,8 +125,8 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if desktop.lightbox != nil || desktop.selectedID != first.ID {
-		t.Fatal("Escape did not close the lightbox with the underlying selection intact")
+	if desktop.lightbox != nil || desktop.selectedID != first.ID || desktop.posterSource.lightbox != nil {
+		t.Fatal("Escape did not close the lightbox, release related poster demand, and retain selection")
 	}
 }
 

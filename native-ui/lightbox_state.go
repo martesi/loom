@@ -246,6 +246,9 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	}
 	if pos.id != s.position.id {
 		d.cancelLightboxExportOnUI(s)
+		if d.posterSource.lightbox == s {
+			d.clearPostersOnUI()
+		}
 	}
 	s.position = pos
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
@@ -308,6 +311,9 @@ func (d *Desktop) dismissLightboxOnUI() {
 	}
 	d.cancelLightboxExportOnUI(d.lightbox)
 	d.lightbox = nil
+	if d.posterSource.lightbox != nil {
+		d.clearPostersOnUI()
+	}
 	d.deferUIEffect(d.lightboxPreview.setRepository(""))
 	if d.preview != nil && d.page == assetsPage && !d.closed && !d.loading {
 		d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
