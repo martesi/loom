@@ -218,22 +218,19 @@ func (d *Desktop) registerFileClipboardShortcuts(c *ui.Context) {
 	})
 }
 
-func (d *Desktop) paletteActionAllowedOnUI(id string) bool {
-	return id == "paste-media" && (d.page == assetsPage || d.drawerOwnsAssetSelectionOnUI()) || paletteActionAllowedInMode(id, d.currentCanvasMode())
+func (scope clipboardScope) placesOnCanvas() bool {
+	return scope.page == canvasPage && !scope.drawer && scope.mode == string(workspaceToolbarEdit)
 }
 
 func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosition, bool) {
-	drawer := d.clipboardDrawerTargetOnUI(c)
-	if d.clipboardScopeOnSurfaceOnUI(false, drawer).path == "" {
+	scope := d.clipboardScopeOnSurfaceOnUI(false, d.clipboardDrawerTargetOnUI(c))
+	if scope.path == "" {
 		return clipboardPastePosition{}, false
 	}
-	if d.page == assetsPage || drawer {
-		return clipboardPastePosition{}, true
+	if scope.placesOnCanvas() {
+		return d.canvasMediaCenterOnUI(c)
 	}
-	if !paletteActionAllowedInMode("paste-media", d.currentCanvasMode()) {
-		return clipboardPastePosition{}, false
-	}
-	return d.canvasMediaCenterOnUI(c)
+	return clipboardPastePosition{}, true
 }
 
 func (d *Desktop) canvasMediaCenterOnUI(c *ui.Context) (clipboardPastePosition, bool) {
@@ -343,7 +340,7 @@ func removeUnpublishedClipboard(staged service.ClipboardCopy) {
 
 func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 	scope := d.currentClipboardScopeOnUI(false)
-	if scope.path == "" || position.place != (scope.page == canvasPage && !scope.drawer) {
+	if scope.path == "" || position.place != scope.placesOnCanvas() {
 		return
 	}
 	clipboard, repository := d.fileClipboard, d.workspace.Repository
@@ -362,7 +359,8 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				return
 			}
 			selected := slices.Clone(paths)
-			d.startNativeMediaImportToOnUI(repository, nativeMediaImportResult{place: position.place, drawer: scope.drawer}, func(context.Context) ([]int64, error) {
+			result := nativeMediaImportResult{place: position.place, drawer: scope.page == canvasPage && !position.place}
+			d.startNativeMediaImportToOnUI(repository, result, func(context.Context) ([]int64, error) {
 				return service.ImportClipboardFiles(scope.path, selected, position.place, position.x, position.y)
 			})
 		})

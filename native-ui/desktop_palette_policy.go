@@ -49,7 +49,7 @@ var paletteActionCapabilities = map[string]paletteCapability{
 	"remove-selected-relationships": paletteCapabilityRelationship,
 	"reverse-relationship":          paletteCapabilityRelationship,
 	"remove-relationship":           paletteCapabilityRelationship,
-	"paste-media":                   paletteCapabilityCanvasDrop,
+	"paste-media":                   paletteCapabilityNone, // View imports to Assets without placing on Canvas.
 	"place-media":                   paletteCapabilityCanvasDrop,
 	"create-relationship":           paletteCapabilityRelationship,
 	"unlink-relationship":           paletteCapabilityRelationship,
@@ -322,7 +322,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		return true, ""
 	case "paste-media":
 		if _, allowed := d.clipboardPastePositionOnUI(c); !allowed {
-			return false, "Open Assets or an editable Canvas to paste files."
+			return false, "Open a ready repository to paste files."
 		}
 		return true, ""
 	case "copy-converted":

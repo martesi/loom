@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -49,10 +48,9 @@ func TestNativeCanvasDrawerOnlyAdmitsVisiblePostersInSpareSlots(t *testing.T) {
 	if closeErr := repo.Close(); err != nil || closeErr != nil {
 		t.Fatalf("fixture catalog: %v / %v", err, closeErr)
 	}
+	// Test poster admission and painting without requiring a cold FFmpeg render.
 	for _, row := range rows {
-		if name := filepath.Base(row.FilePath); name == "canvas.png" || name == "drawer-00.png" {
-			seedPreviewCache(t, fixture.path, row, canvasPosterTier)
-		}
+		seedPreviewCache(t, fixture.path, row, canvasPosterTier)
 	}
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
 	d.runOnUI(func() { d.assetSortActionOnUI()(assetsNameAscending) })

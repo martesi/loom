@@ -191,7 +191,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 			break
 		}
 	}
-	if action == nil || !action.Enabled || !d.paletteActionAllowedOnUI(id) {
+	if action == nil || !action.Enabled || !paletteActionAllowedInMode(id, d.currentCanvasMode()) {
 		return
 	}
 	switch id {

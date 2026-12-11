@@ -72,7 +72,7 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 }
 
 func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
-	for _, id := range []string{"auto-arrange-selection", "align-horizontal", "align-vertical", "remove-relationship", "reverse-relationship", "paste-media"} {
+	for _, id := range []string{"auto-arrange-selection", "align-horizontal", "align-vertical", "remove-relationship", "reverse-relationship"} {
 		if paletteActionAllowedInMode(id, string(workspaceToolbarView)) {
 			t.Errorf("View mode allowed edit-only action %q", id)
 		}
@@ -85,6 +85,9 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 	}
 	if !paletteActionAllowedInMode("open-assets", string(workspaceToolbarView)) {
 		t.Fatal("navigation was rejected in View mode")
+	}
+	if !paletteActionAllowedInMode("paste-media", string(workspaceToolbarView)) {
+		t.Fatal("unplaced clipboard import was rejected in View mode")
 	}
 	if got := paletteModeDisabledReason("align-horizontal"); got != "Canvas geometry changes are disabled in View mode." {
 		t.Fatalf("View geometry reason = %q", got)

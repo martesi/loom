@@ -143,6 +143,7 @@ func TestSavedAssetViewAppliesTagWithNoMatchesInSavedStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	tester.SetSize(680, 480)
 	click := func(label string) {
 		t.Helper()
 		tester.Advance(time.Second)
@@ -150,6 +151,32 @@ func TestSavedAssetViewAppliesTagWithNoMatchesInSavedStatus(t *testing.T) {
 			t.Fatalf("click %q: %v", label, err)
 		}
 		tester.Frame()
+	}
+	clickInDetails := func(label string) {
+		t.Helper()
+		rail, ok := tester.AccessByRole(ui.RoleRegion, "Asset details")
+		if !ok || rail.Bounds.W <= 0 || rail.Bounds.H <= 0 {
+			t.Fatal("Gallery details scroll region is unavailable")
+		}
+		top, bottom := rail.Bounds.Y, rail.Bounds.Y+rail.Bounds.H
+		for range 6 {
+			button, found := tester.AccessByRole(ui.RoleButton, label)
+			if !found {
+				t.Fatalf("%q is missing from Gallery details", label)
+			}
+			center := button.Bounds.Y + button.Bounds.H/2
+			if center >= top && center < bottom {
+				click(label)
+				return
+			}
+			delta := rail.Bounds.H / 3
+			if center < top {
+				delta = -delta
+			}
+			tester.Scroll(rail.Bounds.X+rail.Bounds.W/2, (top+bottom)/2, 0, delta)
+			tester.Frame()
+		}
+		t.Fatalf("scrolling Gallery details did not reveal %q", label)
 	}
 	click("Saved views")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetViews.busy }, nil, "load saved views")
@@ -162,7 +189,7 @@ func TestSavedAssetViewAppliesTagWithNoMatchesInSavedStatus(t *testing.T) {
 	if !tester.HasText("0 shown of 3 active") || len(d.currentVisibleAssetIDsOnUI()) != 0 {
 		t.Fatalf("the saved tag must filter out all unrelated assets: %q", tester.Texts())
 	}
-	click("Save changes")
+	clickInDetails("Save changes")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetViews.busy }, nil, "save unmatched tag view")
 	persisted, err := settings.Get(fixture.path, savedAssetViewsKey)
 	if err != nil {
@@ -173,7 +200,7 @@ func TestSavedAssetViewAppliesTagWithNoMatchesInSavedStatus(t *testing.T) {
 		t.Fatalf("saving an empty view must preserve its tag ID: %+v, %v", views, err)
 	}
 	tester.Frame()
-	click("Clear asset filters")
+	clickInDetails("Clear asset filters")
 	if len(d.currentVisibleAssetIDsOnUI()) == 0 {
 		t.Fatal("clearing the saved filter did not return active assets")
 	}
