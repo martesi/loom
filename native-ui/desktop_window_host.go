@@ -48,6 +48,7 @@ type desktopWindow struct {
 type desktopWindows struct {
 	open       map[*mygo.Window]desktopWindow
 	shortcuts  *desktopShortcuts
+	appearance *desktopAppearance
 	draining   sync.WaitGroup
 	shutdownMu sync.Mutex
 	closing    map[*mygo.Window]desktopWindow
@@ -138,22 +139,34 @@ func (windows *desktopWindows) claimRepository(ctx context.Context, window *mygo
 	return proceed, err
 }
 
-// The native main thread owns shortcut edits for all windows in this app.
+func (windows *desktopWindows) invalidateAll() {
+	for window := range windows.open {
+		window.Invalidate()
+	}
+}
+
+// The native main thread owns preference edits for all windows in this app.
+func (windows *desktopWindows) shareAppearance(desktop *Desktop) {
+	if windows.appearance == nil {
+		appearance := desktop.appearance
+		appearance.invalidateWindows = windows.invalidateAll
+		windows.appearance = &appearance
+	}
+	desktop.sharedAppearance = windows.appearance
+}
+
 func (windows *desktopWindows) shareShortcuts(desktop *Desktop) {
 	if windows.shortcuts == nil {
 		state := desktop.shortcuts
 		windows.shortcuts = &state
-		windows.shortcuts.invalidateWindows = func() {
-			for window := range windows.open {
-				window.Invalidate()
-			}
-		}
+		windows.shortcuts.invalidateWindows = windows.invalidateAll
 	}
 	desktop.sharedShortcuts = windows.shortcuts
 }
 
 func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPicker, path string) {
 	windows.shareShortcuts(desktop)
+	windows.shareAppearance(desktop)
 	window := mygo.NewWindow(mygo.WindowOptions{
 		Title: nativeWorkspaceTitle,
 		Width: 1200, Height: 800, MinWidth: 680, MinHeight: 480,
