@@ -144,7 +144,10 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			switchRepository(c, WorkspaceToolbarData{
 				Repository: data.Repository, Repositories: actions.Repositories,
 			}, WorkspaceToolbarActions{
-				SelectRepository: actions.SelectRepository, OpenRecentRepositories: actions.OpenRecentRepositories,
+				SelectRepository: actions.SelectRepository,
+				RepoSwitcherOpen: actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
+				RefreshRepoSwitcher: actions.RefreshRepoSwitcher,
+				RepoWindowIsOpen:    actions.RepoWindowIsOpen,
 			}, theme)
 			assetCount := len(data.Assets)
 			if page == assetsPage {
@@ -291,7 +294,10 @@ type workspaceActions struct {
 	ObserveCanvasCurves    func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
-	OpenRecentRepositories func()
+	RepoSwitcherOpen       *bool
+	RepoSwitcherFocus      *ui.Handle
+	RefreshRepoSwitcher    func()
+	RepoWindowIsOpen       func(string) bool
 	OpenPromptLibrary      func()
 	OpenSettings           func()
 	RepositoryActionsFocus *ui.Handle

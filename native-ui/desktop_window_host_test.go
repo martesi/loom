@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -195,5 +196,78 @@ func TestHostedRecentKeepsClaimWhileSettingsWriteIsPending(t *testing.T) {
 	}
 	if got, err := settings.Get(repo.Path, settingsImportModeKey); err != nil || got != "move" {
 		t.Fatalf("accepted Settings change was not durable: %q, %v", got, err)
+	}
+}
+
+func TestPaletteRepositorySwitcherPreservesMountedWorkspace(t *testing.T) {
+	isolateConfigDir(t)
+	source := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Source Workspace"))
+	target := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Target Workspace"))
+	d := NewDesktop(nil)
+	dispatcher := attachPaletteTestDispatcher(t, d)
+	d.openRepository(source.Path)
+	awaitDesktopLoad(t, d, dispatcher)
+	view := ui.NewTester(d.View, 1200, 800)
+	view.Frame()
+	workspace, generation := d.workspace, d.generation
+	openPaletteCommand(t, view, "switch repository")
+	awaitDesktopLoad(t, d, dispatcher)
+	view.Frame()
+	if d.workspace != workspace || d.generation != generation {
+		t.Fatal("switching through the palette unloaded the source repository")
+	}
+	if _, ok := view.AccessByRole(ui.RoleMenuItem, target.Name); !ok {
+		t.Fatal("palette command did not open the header repository picker")
+	}
+	view.Key(0, ui.KeyEscape)
+	view.Frame()
+	if button, ok := view.AccessByRole(ui.RoleMenuButton, "Switch repository"); !ok || button.Expanded || !button.Focused {
+		t.Fatalf("Escape should close the picker and focus its header button: %#v found=%t", button, ok)
+	}
+	if d.workspace != workspace || d.generation != generation {
+		t.Fatal("closing the repository picker unloaded the source repository")
+	}
+}
+
+func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
+	isolateConfigDir(t)
+	source := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Source Workspace"))
+	d := NewDesktop(nil)
+	dispatcher := attachPaletteTestDispatcher(t, d)
+	d.openRepository(source.Path)
+	awaitDesktopLoad(t, d, dispatcher)
+	view := ui.NewTester(d.View, 1200, 800)
+	view.Frame()
+	target := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "New Other Window"))
+	targetWindow := &mygo.Window{}
+	host := desktopWindows{open: map[*mygo.Window]desktopWindow{targetWindow: {path: target.Path}}}
+	d.repoWindowIsOpen = host.repositoryIsOpen
+	focused := 0
+	d.openRepositoryWindow = func(path string) error {
+		if host.findRepository(path, nil) != targetWindow {
+			t.Fatalf("picker requested a repository other than the existing window: %s", path)
+		}
+		focused++
+		return nil
+	}
+
+	workspace, generation := d.workspace, d.generation
+	if err := view.Click("Switch repository"); err != nil {
+		t.Fatal(err)
+	}
+	for !slices.ContainsFunc(d.recent, func(r repoapp.Repository) bool { return r.Path == target.Path }) {
+		awaitUpdate(t, dispatcher)()
+		view.Frame()
+	}
+	item, ok := view.AccessByRole(ui.RoleMenuItem, target.Name)
+	if !ok || item.Description != "Open" {
+		t.Fatalf("recent target is missing or not marked open: %+v, found=%t", item, ok)
+	}
+	if err := view.Click(target.Name); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if focused != 1 || d.workspace != workspace || d.generation != generation {
+		t.Fatalf("picking an already-open target changed the source or did not focus it: focus requests=%d", focused)
 	}
 }

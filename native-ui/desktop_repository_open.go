@@ -133,3 +133,32 @@ func (d *Desktop) createRepoOnUI() {
 		return workspace, recent, err
 	})
 }
+
+// Refresh the header's recent choices without navigating or blocking its frame.
+func (d *Desktop) refreshRepoSwitcherOnUI() {
+	if !d.repoSwitcherOpen || d.closed || d.loading || d.workspace == nil || d.dispatcher == nil {
+		return
+	}
+	done := d.trackNoOwnerWork()
+	if done == nil {
+		return
+	}
+	d.repoSwitcherRefresh++
+	request, generation, dispatcher := d.repoSwitcherRefresh, d.generation, d.dispatcher
+	go func() {
+		defer done()
+		recent, err := d.repositories.ListRecent()
+		dispatcher.Dispatch(func() {
+			d.runOnUI(func() {
+				if d.closed || d.generation != generation || d.repoSwitcherRefresh != request {
+					return
+				}
+				if recent != nil {
+					d.recent = recent
+				}
+				d.setRecentWarning(err)
+				d.deferUIEffect(dispatcher.Invalidate)
+			})
+		})
+	}()
+}

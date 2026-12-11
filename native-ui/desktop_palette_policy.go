@@ -92,8 +92,10 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	}
 
 	switch id {
-	case "open-assets", "open-canvas", "recent-repositories", "switch-repository", "show-commands", "search-assets":
+	case "open-assets", "open-canvas", "recent-repositories", "show-commands", "search-assets":
 		return true, ""
+	case "switch-repository":
+		return d.owner != nil && d.dispatcher != nil, "Repository switching is unavailable in this window."
 	case "open-settings", "open-appearance-settings":
 		if d.dispatcher == nil {
 			return false, "Settings are unavailable in this window."

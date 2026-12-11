@@ -58,6 +58,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	if d.closed {
 		return
 	}
+	d.repoSwitcherOpen = false
 	if transition.kind != navigationBackToRecent {
 		d.palettePendingSwitchRecent = ""
 	}
