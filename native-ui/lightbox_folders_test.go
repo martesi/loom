@@ -149,7 +149,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	row(zeta, true)
 	row(root, false)
 
-	click("Parent folder")
+	click("Repository root")
 	awaitFolder(root)
 	row(root, true)
 	click("Folder: empty")

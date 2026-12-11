@@ -83,7 +83,7 @@ func TestNativeCreateFolderUpdatesOnlyTheMountedParent(t *testing.T) {
 	if err := os.Remove(unrelated); err != nil {
 		t.Fatal(err)
 	}
-	clickCreateFolderFixture(t, tester, "Parent folder")
+	clickCreateFolderFixture(t, tester, "Folder path: Album")
 	awaitCreateFolderParent(t, d, dispatcher, tester)
 	if _, found := tester.AccessByRole(ui.RoleButton, "Folder: Child"); !found {
 		t.Fatal("created child did not persist after reopening its parent")
