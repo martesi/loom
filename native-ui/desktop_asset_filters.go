@@ -60,13 +60,18 @@ func parseAssetStatusMode(label string) (assetStatusMode, bool) {
 }
 
 func (d *Desktop) currentAssetTagCatalog() assetTagFilterCatalog {
-	if d.assetStatus == assetStatusActive || d.assetTagFilterCatalog.labels == nil {
-		return d.tagFilterCatalog
+	catalog := d.assetTagFilterCatalog
+	if d.assetStatus == assetStatusActive || catalog.labels == nil {
+		catalog = d.tagFilterCatalog
 	}
-	return d.assetTagFilterCatalog
+	catalog.saved = d.savedAssetTag
+	return catalog
 }
 
 func (d *Desktop) currentAssetTagKey() int {
+	if d.savedAssetTag != nil {
+		return savedAssetTagKey
+	}
 	if d.assetStatus == assetStatusActive || d.assetTagFilterCatalog.labels == nil {
 		return d.tagFilterKey
 	}
@@ -118,6 +123,7 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 		return
 	}
 	d.assetStatus = status
+	d.savedAssetTag = nil
 	if status == assetStatusAll {
 		d.workspace.prepareAllAssetsOnUI()
 	}
@@ -359,6 +365,7 @@ func (d *Desktop) tagFilterActionOnUI() func(int) {
 			return
 		}
 		d.filterNotice = ""
+		d.savedAssetTag = nil
 		d.assetTagFilterKey = key
 		if status == assetStatusActive {
 			d.tagFilterKey = key
@@ -405,6 +412,7 @@ func (d *Desktop) clearAssetFiltersActionOnUI() func() {
 		d.assetSearch = ""
 		d.pairingFilter = pairingAll
 		d.availabilityFilter = availabilityAllActive
+		d.savedAssetTag = nil
 		d.assetTagFilterKey = 0
 		d.bumpPaletteContextOnUI()
 		if status == assetStatusActive {

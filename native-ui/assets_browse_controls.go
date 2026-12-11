@@ -1,6 +1,10 @@
 package nativeui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
 
 func renderAssetBrowseControls(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount, pendingTrash int) {
 	renderAssetFolderNavigation(c, actions, theme)
@@ -45,7 +49,11 @@ func renderAssetBrowseControls(c *ui.Context, actions workspaceActions, theme *u
 	}
 	if actions.SetTagFilter != nil {
 		value := actions.TagFilterCatalog.labelForKey(actions.TagFilterKey)
-		control := ui.Select(c, &value, actions.TagFilterCatalog.labels).
+		labels := actions.TagFilterCatalog.labels
+		if actions.TagFilterKey == savedAssetTagKey {
+			labels = append(slices.Clone(labels), value)
+		}
+		control := ui.Select(c, &value, labels).
 			Label("Asset tags").HasPopup(ui.PopupListBox)
 		if control.Changed() {
 			if key, ok := actions.TagFilterCatalog.keyForLabel(value); ok {

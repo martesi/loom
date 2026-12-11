@@ -259,6 +259,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.selectedCanvasIDs = nil
 			d.assetStatus = assetStatusActive
 			d.assetTagFilterKey = 0
+			d.savedAssetTag = nil
 			d.pairingFilter = pairingAll
 			d.availabilityFilter = availabilityAllActive
 			d.page = assetsPage
@@ -418,6 +419,7 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	d.availabilityFilter = availabilityAllActive
 	d.tagFilterKey = 0
 	d.assetTagFilterKey = 0
+	d.savedAssetTag = nil
 	d.tagFilterCatalog = assetTagFilterCatalog{}
 	d.assetTagFilterCatalog = assetTagFilterCatalog{}
 	d.page = assetsPage

@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -111,5 +112,70 @@ func TestSavedAssetViewsRejectMalformedRecordsAndMigratePlacement(t *testing.T) 
 		if _, err := parseSavedAssetViews(raw); err == nil {
 			t.Errorf("accepted malformed saved views: %s", raw)
 		}
+	}
+}
+
+func TestSavedAssetViewAppliesTagWithNoMatchesInSavedStatus(t *testing.T) {
+	isolateConfigDir(t)
+	fixture := seedArchivedAssetsFixture(t, "saved tag")
+	tags, err := (&service.TagService{}).ListTags(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tagID int64
+	for _, tag := range tags {
+		if tag.Name == "Archived only" {
+			tagID = tag.ID
+		}
+	}
+	if tagID == 0 {
+		t.Fatal("missing archived-only tag")
+	}
+	views := []assetSavedView{
+		{ID: "from-wails", Name: "Filtered active", Search: "active", Status: "active", TagID: tagID, Sort: "name-desc", Layout: "gallery"},
+	}
+	raw, err := json.Marshal(views)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := &service.SettingsService{}
+	if err := settings.Set(fixture.path, savedAssetViewsKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	click := func(label string) {
+		t.Helper()
+		tester.Advance(time.Second)
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		tester.Frame()
+	}
+	click("Saved views")
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetViews.busy }, nil, "load saved views")
+	tester.Frame()
+	click("Saved asset view")
+	click("Filtered active")
+	if !d.assetGallery || d.assetStatus != assetStatusActive || d.assetSort != assetsNameDescending || d.assetSearch != "active" {
+		t.Fatal("the valid saved view did not apply its controls")
+	}
+	if !tester.HasText("0 shown of 3 active") || len(d.currentVisibleAssetIDsOnUI()) != 0 {
+		t.Fatalf("the saved tag must filter out all unrelated assets: %q", tester.Texts())
+	}
+	click("Browse controls")
+	click("Save changes")
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetViews.busy }, nil, "save unmatched tag view")
+	persisted, err := settings.Get(fixture.path, savedAssetViewsKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err = parseSavedAssetViews(persisted)
+	if err != nil || len(views) != 1 || views[0].TagID != tagID {
+		t.Fatalf("saving an empty view must preserve its tag ID: %+v, %v", views, err)
+	}
+	tester.Frame()
+	click("Clear asset filters")
+	if len(d.currentVisibleAssetIDsOnUI()) == 0 {
+		t.Fatal("clearing the saved filter did not return active assets")
 	}
 }

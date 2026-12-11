@@ -123,8 +123,11 @@ func (d *Desktop) saveCurrentAssetViewOnUI() {
 		id = s.views[index].ID
 	}
 	var tagName string
+	var tagID int64
 	catalog, tagKey := d.currentAssetTagCatalog(), d.currentAssetTagKey()
-	if tagKey > 0 && tagKey <= len(catalog.options) {
+	if d.savedAssetTag != nil {
+		tagID = d.savedAssetTag.id
+	} else if tagKey > 0 && tagKey <= len(catalog.options) {
 		tagName = catalog.options[tagKey-1].name
 	}
 	fit := "cover"
@@ -139,7 +142,7 @@ func (d *Desktop) saveCurrentAssetViewOnUI() {
 	view := assetSavedView{
 		ID: id, Name: name, Search: d.assetSearch,
 		Status: savedAssetStatusIDs[d.assetStatus], Pairing: savedAssetPairingIDs[d.pairingFilter],
-		Sort: savedAssetSortIDs[d.assetSort], Layout: layout, Size: &size, Fit: &fit,
+		TagID: tagID, Sort: savedAssetSortIDs[d.assetSort], Layout: layout, Size: &size, Fit: &fit,
 		OnlyMissing: d.availabilityFilter == availabilityMissingActive,
 	}
 	if view.OnlyMissing && view.Status == "all" {
@@ -214,30 +217,6 @@ func (d *Desktop) applyAssetSavedViewOnUI(view assetSavedView) {
 	if view.Status == "missing" {
 		status = assetStatusAll
 	}
-	var tagKey int
-	if view.TagID != 0 {
-		tags := d.assetViews.tags
-		i := slices.IndexFunc(tags, func(tag service.TagInfo) bool { return tag.ID == view.TagID })
-		if status == assetStatusAll {
-			d.workspace.prepareAllAssetsOnUI()
-		}
-		if i >= 0 {
-			catalog := d.currentAssetTagCatalog()
-			if status != d.assetStatus {
-				catalog = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(status))
-			}
-			for _, option := range catalog.options {
-				if option.name == tags[i].Name {
-					tagKey = option.key
-					break
-				}
-			}
-		}
-		if tagKey == 0 {
-			d.assetViews.feedback = "The tag for this saved view is not available."
-			return
-		}
-	}
 	d.showAllAssetsOnUI()
 	d.setAssetStatusOnUI(status)
 	d.pairingFilter = assetPairingFilter(slices.Index(savedAssetPairingIDs, view.Pairing))
@@ -245,9 +224,21 @@ func (d *Desktop) applyAssetSavedViewOnUI(view assetSavedView) {
 	if view.OnlyMissing || view.Status == "missing" {
 		d.availabilityFilter = availabilityMissingActive
 	}
-	d.assetTagFilterKey = tagKey
+	d.assetTagFilterKey = 0
 	if status == assetStatusActive {
-		d.tagFilterKey = tagKey
+		d.tagFilterKey = 0
+	}
+	d.savedAssetTag = nil
+	if view.TagID != 0 {
+		saved := &assetSavedTag{id: view.TagID, label: "Unavailable saved tag"}
+		for _, tag := range d.assetViews.tags {
+			if tag.ID == view.TagID {
+				saved.name, saved.found = tag.Name, true
+				saved.label = "Saved tag: " + assetTagDisplayName(tag.Name)
+				break
+			}
+		}
+		d.savedAssetTag = saved
 	}
 	d.assetSort = assetSortOrder(slices.Index(savedAssetSortIDs, view.Sort))
 	d.assetGallery = view.Layout == "gallery"

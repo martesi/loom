@@ -53,6 +53,7 @@ type Desktop struct {
 	tagFilterCatalog             assetTagFilterCatalog
 	assetTagFilterKey            int
 	assetTagFilterCatalog        assetTagFilterCatalog
+	savedAssetTag                *assetSavedTag
 	selectedID                   int64
 	selectedCanvasEdges          []int64
 	selectedCanvasIDs            []int64

@@ -165,6 +165,7 @@ func (d *Desktop) revealPaletteAssetOnUI(id int64) {
 	if d.pairingFilter != pairingAll || d.availabilityFilter != availabilityAllActive || d.currentAssetTagKey() != 0 {
 		d.pairingFilter = pairingAll
 		d.availabilityFilter = availabilityAllActive
+		d.savedAssetTag = nil
 		d.tagFilterKey = 0
 		d.assetTagFilterKey = 0
 		d.filterNotice = ""
