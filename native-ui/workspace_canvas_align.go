@@ -16,7 +16,7 @@ const (
 )
 
 func (d *Desktop) canvasSelectionGeometryReadyOnUI() bool {
-	if !d.assetLifecycleReadyOnUI() || d.page != canvasPage || d.inspector != nil ||
+	if !d.assetLifecycleReadyOnUI() || d.page != canvasPage || d.inspectorModalOnUI() ||
 		d.paletteRescanPending || d.trashConfirmation != nil || d.promptLibrary.open {
 		return false
 	}
@@ -134,6 +134,8 @@ func canvasSelectionGeometryControls(c *ui.Context, action func(string)) {
 func workspaceFeedback(c *ui.Context, page workspacePage, mode, errorText string, actions workspaceActions, theme *ui.Theme) {
 	if page == canvasPage {
 		canvasFeedbackBar(c, mode, actions, theme)
+	} else if actions.AssetFolderMoveNotice != "" {
+		ui.Text(c, actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Padding(4, 16).FontSize(12).Wrap()
 	}
 	if errorText != "" {
 		ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)

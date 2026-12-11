@@ -29,6 +29,7 @@ type inspectorRecord struct {
 }
 
 type inspectorState struct {
+	docked                           bool
 	scope                            inspectorScope
 	records                          []inspectorRecord
 	busy, dirty, mixed, confirm      bool
@@ -58,7 +59,7 @@ func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
 	case assetsPage:
 		return !d.trashViewOnUI() && d.selectedAssetMatchesFilters()
 	case canvasPage:
-		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
+		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID) || d.pinnedCanvasAssetOnUI(d.selectedID)
 	default:
 		return false
 	}
@@ -91,7 +92,10 @@ func (d *Desktop) inspectorScopeOnUI() inspectorScope {
 }
 
 func (d *Desktop) inspectorScopeCurrentOnUI(want inspectorScope) bool {
-	current := d.inspectorScopeOnUI()
+	return want.matches(d.inspectorScopeOnUI())
+}
+
+func (want inspectorScope) matches(current inspectorScope) bool {
 	return want.path != "" && want.path == current.path && want.generation == current.generation &&
 		want.page == current.page && want.folder == current.folder && slices.Equal(want.ids, current.ids)
 }
@@ -117,7 +121,7 @@ func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 		return
 	}
 	d.closeInspectorOnUI()
-	s := &inspectorState{scope: scope, focusTarget: focus, compressionFormat: "WebP"}
+	s := &inspectorState{scope: scope, docked: d.canvasDrawers.inspectorVisible, focusTarget: focus, compressionFormat: "WebP"}
 	d.inspector = s
 	d.runInspectorWorkOnUI(s, inspectorEdit{})
 }

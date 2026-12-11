@@ -24,7 +24,7 @@ func (d *Desktop) openCommandPaletteOnUI() {
 }
 
 func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
-	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspector != nil || d.trashConfirmation != nil {
+	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspectorModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
 	d.palette.Open = true
@@ -158,6 +158,7 @@ func (d *Desktop) revealPaletteAssetOnUI(id int64) {
 		status = assetStatusArchived
 	}
 	d.resetAssetFolderOnUI()
+	d.assetSearch = ""
 	if d.assetStatus != status {
 		d.setAssetStatusOnUI(status)
 	}
@@ -191,6 +192,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.changePageOnUI(assetsPage)
 		d.pageFocus.Focus(c)
 		d.recordPaletteRecentOnUI(id)
+	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "focus-asset-search":
+		d.runAssetNavigatorCommandOnUI(c, id)
 	case "open-canvas":
 		d.changePageOnUI(canvasPage)
 		d.pageFocus.Focus(c)
@@ -202,6 +205,9 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.focusLanding = true
 		d.palettePendingSwitchRecent = id
 		d.backToRecentOnUI()
+	case "pin-assets", "unpin-assets", "pin-inspector", "unpin-inspector":
+		d.setCanvasDrawerPinnedOnUI(strings.HasSuffix(id, "inspector"), strings.HasPrefix(id, "pin-"))
+		d.recordPaletteRecentOnUI(id)
 	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt", "move-rename-file", "move-file", "compress-selection":
 		focus := ""
 		switch id {

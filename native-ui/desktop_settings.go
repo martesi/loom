@@ -47,7 +47,7 @@ type settingsQueueOperation struct {
 
 func (d *Desktop) canOpenWorkspaceSettingsOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.dispatcher != nil && !d.settingsOpen &&
-		!d.palette.Open && !d.promptLibrary.open && d.inspector == nil && d.lightbox == nil &&
+		!d.palette.Open && !d.promptLibrary.open && !d.inspectorModalOnUI() && d.lightbox == nil &&
 		d.trashConfirmation == nil && d.folderCreate == nil && !d.mediaPickerPending &&
 		d.canvasPointer.scope.workspace == nil
 }
@@ -60,7 +60,7 @@ func (d *Desktop) repositorySettingsActionOnUI() func() {
 }
 
 func (d *Desktop) installWorkspaceSettingsShortcut(c *ui.Context) {
-	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
+	d.onCustomizableShortcut(c, "open-settings", func() {
 		d.runOnUI(func() {
 			focus := &d.pageFocus
 			if d.canvasHost.FocusWithin(c) {
@@ -92,6 +92,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	}
 	d.paletteDismissedFromHeader = false
 	d.settingsState.ActiveTab = max(settingsTabAppearance, min(tab, settingsTabRepository))
+	d.settingsState.cancelShortcutRecording()
 	d.settingsPaletteRecentID = recentID
 	if d.settingsOpen {
 		return
@@ -99,11 +100,11 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	d.settingsSession++
 	d.settingsOpen = true
 	d.bumpPaletteContextOnUI()
+	d.settingsShortcutRevision = d.shortcutState().revision
 	d.settingsSnapshot = SettingsSnapshot{
 		ImportMode:      "copy",
 		ViewLayoutWidth: "", GroupSpacing: "120", RepositoryOpen: true,
-		RebindingUnavailable: true,
-		Shortcuts:            settingsShortcutsFromCatalog(), Availability: map[SettingKey]SettingAvailability{
+		Shortcuts: d.settingsShortcutsFromCatalog(), Availability: map[SettingKey]SettingAvailability{
 			SettingShowTitle: {Unavailable: true}, SettingShowResolution: {Unavailable: true},
 			SettingImportMode: {Loading: true}, SettingViewLayoutWidth: {Loading: true},
 			SettingGroupSpacing: {Loading: true},
@@ -116,11 +117,15 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	}
 }
 
-func settingsShortcutsFromCatalog() []SettingsShortcut {
+func (d *Desktop) settingsShortcutsFromCatalog() []SettingsShortcut {
 	var shortcuts []SettingsShortcut
 	for _, action := range paletteCatalogSpecs() {
 		shortcut := action.Shortcut
-		if len(action.Shortcuts) > 1 {
+		_, rebindable := customizableShortcuts[action.ID]
+		override := rebindable && d.shortcutState().overrides[action.ID] != ""
+		if override {
+			shortcut = d.shortcutState().overrides[action.ID]
+		} else if len(action.Shortcuts) > 1 {
 			shortcut = strings.Join(action.Shortcuts, " / ")
 		}
 		if shortcut == "" {
@@ -129,7 +134,7 @@ func settingsShortcutsFromCatalog() []SettingsShortcut {
 		shortcuts = append(shortcuts, SettingsShortcut{
 			ID: action.ID, Label: action.Label, Context: action.Context,
 			Category: action.Category, Shortcut: shortcut,
-			Customizable: action.Customizable, Rebindable: false,
+			Customizable: action.Customizable, Rebindable: rebindable, Overridden: override,
 		})
 	}
 	return shortcuts
@@ -219,6 +224,7 @@ func (d *Desktop) settingsActionsOnUI() SettingsActions {
 		OnGroupSpacingChange:    func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) },
 		OnRescan:                func() { d.startPaletteRescanOnUI("rescan-repository") },
 		OnInvalidateCache:       d.invalidateCacheActionOnUI(),
+		OnShortcutSave:          d.saveShortcutOnUI,
 	}
 }
 
@@ -405,6 +411,7 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 		return
 	}
 	d.settingsOpen = false
+	d.settingsState.cancelShortcutRecording()
 	d.settingsSession++
 	d.settingsPaletteRecentID = ""
 	d.bumpPaletteContextOnUI()
@@ -421,6 +428,15 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 
 func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	open := d.settingsOpen
+	if open && d.settingsState.ActiveTab == settingsTabKeyboard {
+		state := d.shortcutState()
+		if d.settingsShortcutRevision != state.revision {
+			d.settingsShortcutRevision = state.revision
+			d.settingsSnapshot.Shortcuts = d.settingsShortcutsFromCatalog()
+		}
+		d.settingsSnapshot.ShortcutFeedback = state.feedback
+		d.settingsSnapshot.RebindingUnavailable = state.loadErr || state.saving
+	}
 	if d.cacheInvalidating {
 		d.settingsSnapshot.BusyOperation = "invalidate"
 	} else if d.paletteRescanPending {

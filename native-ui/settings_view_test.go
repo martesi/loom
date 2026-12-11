@@ -22,7 +22,9 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	tester := ui.NewTester(SettingsView(data, SettingsActions{
 		OnThemeChange:     func(value string) { changedTheme = value; data.Theme = value },
 		OnShowTitleChange: func(value bool) { showTitleChange = &value; data.ShowTitle = value },
-		OnShortcutChange:  func(id string) { changedShortcut = id },
+		OnShortcutSave: func(id string, chord shortcutChord) {
+			changedShortcut = id + ":" + chord.label()
+		},
 		OnGroupSpacingChange: func(value string) {
 			groupSpacingChange = value
 			data.GroupSpacing = value
@@ -80,8 +82,11 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	if err := tester.Click("Change shortcut for Open settings"); err != nil {
 		t.Fatalf("activate shortcut change: %v", err)
 	}
-	if changedShortcut != "open" {
-		t.Fatalf("shortcut callback = %q, want open", changedShortcut)
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	if changedShortcut != "open:Mod+B" {
+		t.Fatalf("shortcut callback = %q, want open:Mod+B", changedShortcut)
 	}
 	writeScreenshot(t, "settings-keyboard", tester.Image())
 

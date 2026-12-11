@@ -51,7 +51,7 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 			}
 		}
 		if c.Shortcut(0, ui.KeyI) && !c.ShortcutRepeated() {
-			s.info = !s.info
+			d.toggleLightboxInfoOnUI(s)
 		}
 		width, height := c.Size()
 		// Modal leaves five theme spaces on each side, then adds its own padding.
@@ -79,7 +79,7 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 						s.camera.changeZoom(s.camera.zoom*lightboxZoomMultiplier, 0, 0)
 					}
 					if ui.Button(c, "Image info").Clicked() {
-						s.info = !s.info
+						d.toggleLightboxInfoOnUI(s)
 					}
 				})
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(4, 12).Gap(6).Children(func() {

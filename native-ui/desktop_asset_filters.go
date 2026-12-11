@@ -64,13 +64,14 @@ func (d *Desktop) selectedAssetMatchesFilters() bool {
 		return false
 	}
 	catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
+	search := newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path)
 	for _, asset := range d.assetSelectionRowsOnUI() {
 		if asset.ID == d.selectedID {
 			if d.page == assetsPage && d.assetFolder != nil {
 				return true
 			}
 			return d.pairingFilter.matches(asset) && d.availabilityFilter.matches(asset) &&
-				catalog.matches(asset, key)
+				catalog.matches(asset, key) && search.matches(asset)
 		}
 	}
 	return false
@@ -384,6 +385,7 @@ func (d *Desktop) clearAssetFiltersActionOnUI() func() {
 			return
 		}
 		d.filterNotice = ""
+		d.assetSearch = ""
 		d.pairingFilter = pairingAll
 		d.availabilityFilter = availabilityAllActive
 		d.assetTagFilterKey = 0

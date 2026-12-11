@@ -72,7 +72,7 @@ type clipboardPastePosition struct {
 
 func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
 	if d.closed || d.loading || d.dispatcher == nil || d.workspace == nil || d.fileClipboard == nil ||
-		d.lightbox != nil || d.inspector != nil || d.promptLibrary.open || d.settingsOpen || d.folderCreate != nil ||
+		d.lightbox != nil || d.inspectorModalOnUI() || d.promptLibrary.open || d.settingsOpen || d.folderCreate != nil ||
 		d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.mediaPickerPending || d.modeReconciliationRequired {
 		return clipboardScope{}
 	}
