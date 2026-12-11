@@ -110,3 +110,62 @@ func TestNativeCanvasMarqueeMenuDoesNotReturnAfterModeRoundTrip(t *testing.T) {
 	}
 	assertGapMenu(canvasContextPane)
 }
+
+func TestNativeCanvasContextMenuIgnoresGroupWhileAssetsOwnSelection(t *testing.T) {
+	d, _, tester, fixture := openCanvasPointerFixture(t)
+	tester.SetSize(1200, 800)
+	tester.Frame()
+	b := canvasPointerCard(t, tester, fixture, "b.png", false)
+	c := canvasPointerCard(t, tester, fixture, "c.png", false)
+	x0, y0 := b.X-8, b.Y+b.H/2
+	x1, y1 := c.X+c.W/2, c.Y+c.H/2+12
+	tester.Press(x0, y0)
+	tester.Move(x1, y1)
+	tester.Release(x1, y1)
+	canvasPointerCard(t, tester, fixture, "b.png", true)
+	canvasPointerCard(t, tester, fixture, "c.png", true)
+	x, y := (b.X+b.W+c.X)/2, b.Y+b.H/2
+	tester.RightClickAt(x, y)
+	requireCanvasMenuItem(t, tester, "Auto-arrange selection")
+	tester.Key(0, ui.KeyEscape)
+	assertCanvasMenuClosed(t, d, tester)
+
+	openCatalogDrawer(t, tester)
+	assetID := fixture.ids["a.png"]
+	assetLabel := assetListItemLabel(assetID, "a.png")
+	clickDrawerPaletteControl(t, tester, assetLabel)
+	if !d.canvasSelectionUsesAssetsOnUI() || d.canvasMarquee == nil {
+		t.Fatal("fixture must keep the remembered Canvas group while Assets owns selection")
+	}
+	tester.RightClickAt(x, y)
+	tester.Frame()
+	if menu := d.canvasContextMenu; menu == nil || menu.target.kind != canvasContextPane {
+		t.Fatalf("empty Canvas gap opened the wrong menu: %+v", menu)
+	}
+	requireCanvasMenuItem(t, tester, "Select all")
+	requireCanvasMenuItem(t, tester, "Auto-arrange Canvas")
+	if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Auto-arrange selection"); ok {
+		t.Fatal("the pane menu offered to arrange the remembered Canvas group")
+	}
+	if !d.canvasSelectionUsesAssetsOnUI() || d.canvasMarquee == nil {
+		t.Fatal("opening the Canvas pane menu changed ownership or forgot the Canvas group")
+	}
+	tester.Key(0, ui.KeyEscape)
+	assertCanvasMenuClosed(t, d, tester)
+
+	tester.RightClickAt(c.X+c.W/2, c.Y+c.H/2)
+	tester.Frame()
+	cardID := fixture.ids["c.png"]
+	if menu := d.canvasContextMenu; menu == nil || menu.target != (canvasContextTarget{kind: canvasContextCard, id: cardID}) {
+		t.Fatalf("right-click on a remembered group member did not target the actual card: %+v", menu)
+	}
+	requireCanvasMenuItem(t, tester, "Move to trash")
+	if d.canvasSelectionUsesAssetsOnUI() || d.selectedID != cardID {
+		t.Fatal("the clicked card did not become the Canvas selection")
+	}
+	tester.Key(0, ui.KeyEscape)
+	assertCanvasMenuClosed(t, d, tester)
+	if row, ok := tester.AccessByRole(ui.RoleButton, assetLabel); !ok || !row.Checked {
+		t.Fatal("the Canvas card menu changed the remembered Assets selection")
+	}
+}
