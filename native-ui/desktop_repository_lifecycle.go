@@ -325,6 +325,13 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.clearWorkspaceForRecent()
 		}
 	}
+	if changed := d.repositoryWindowChanged; changed != nil {
+		var repository repoapp.Repository
+		if d.workspace != nil {
+			repository = d.workspace.Repository
+		}
+		d.deferUIEffect(func() { changed(repository) })
+	}
 	if d.palettePendingSwitchRecent != "" && result.transition.kind == navigationBackToRecent {
 		if err == nil && recent != nil {
 			d.recordPaletteRecentOnUI(d.palettePendingSwitchRecent)
