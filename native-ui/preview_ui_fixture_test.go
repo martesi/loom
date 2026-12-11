@@ -93,6 +93,11 @@ func seedCachedVideoRepository(t *testing.T, name string) (string, store.Image, 
 
 func seedPreviewCache(t *testing.T, repoPath string, asset store.Image, tier int) string {
 	t.Helper()
+	return seedPreviewCacheBytes(t, repoPath, asset, tier, mustPreviewFixture(t))
+}
+
+func seedPreviewCacheBytes(t *testing.T, repoPath string, asset store.Image, tier int, webp []byte) string {
+	t.Helper()
 	info, err := os.Stat(asset.FilePath)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +108,7 @@ func seedPreviewCache(t *testing.T, repoPath string, asset store.Image, tier int
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cachePath, mustPreviewFixture(t), 0o600); err != nil {
+	if err := os.WriteFile(cachePath, webp, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return cachePath

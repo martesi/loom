@@ -222,7 +222,11 @@ func (p *previewSession) pickerCopyPathRow(ctx context.Context, id int64) (strin
 }
 
 func (p *previewSession) ownedPNGCopyPathRow(ctx context.Context, id int64, clipboard bool) (path string, err error) {
+	// Use ordinary preview handling for rescanned or oversized clipboard files.
 	err = p.repo.DB.QueryRowContext(ctx, `SELECT i.file_path FROM images i
-		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ? AND CASE WHEN ? THEN o.clipboard_png = 1 ELSE o.picker_copy = 1 END`, id, clipboard).Scan(&path)
+		JOIN import_file_ownership o ON o.image_id = i.id WHERE i.id = ?
+		AND CASE WHEN ? THEN o.clipboard_png = 1 AND i.source_fingerprint = o.active_sha256
+		AND i.file_size BETWEEN 1 AND ?
+		ELSE o.picker_copy = 1 END`, id, clipboard, scannedPNGByteLimit).Scan(&path)
 	return path, err
 }

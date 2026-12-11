@@ -4,7 +4,9 @@ package service
 
 import (
 	"bytes"
+	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,5 +62,64 @@ func TestClipboardPNGPosterRequiresCurrentOwnedBytes(t *testing.T) {
 	after, err := os.ReadFile(cache)
 	if err != nil || !bytes.Equal(after, cached) {
 		t.Fatalf("the stale lookup changed the existing cache: %v", err)
+	}
+
+	// A fresh regular replacement becomes ordinary media after an explicit
+	// rescan. The old clipboard ownership must not mask its new preview.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&ImageService{}).RescanRepositoryContext(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	_, rescannedRevision := seedPickerCopyWarmCacheTier(t, root, id, path, 2, 320, cached)
+	ordinary, err := s.Lookup(t.Context(), request)
+	if err != nil || ordinary.Outcome != PreviewReady || ordinary.Image == nil || ordinary.Revision != rescannedRevision {
+		t.Fatalf("ordinary preview cannot read the rescanned replacement: %+v / %v", ordinary, err)
+	}
+	rescanned, err := s.LookupPosterRendition(t.Context(), request)
+	if err != nil || rescanned.Outcome != PreviewReady || rescanned.Image == nil || rescanned.Revision != rescannedRevision {
+		t.Fatalf("clipboard provenance blocked the rescanned preview: %+v / %v", rescanned, err)
+	}
+}
+
+func TestClipboardPNGAboveProofLimitUsesOrdinaryCachedPoster(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "large.png")
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := image.NewGray16(image.Rect(0, 0, 2048, 2048))
+	enc := png.Encoder{CompressionLevel: png.NoCompression}
+	if err, closeErr := enc.Encode(file, fixture), file.Close(); err != nil || closeErr != nil {
+		t.Fatalf("encode: %v / %v", err, closeErr)
+	}
+	info, err := os.Stat(source)
+	if err != nil || info.Size() <= scannedPNGByteLimit || info.Size() >= maxClipboardItemBytes {
+		t.Fatalf("unexpected fixture length: %v / %v", info, err)
+	}
+	root := t.TempDir()
+	ids, err := ImportClipboardFiles(root, []string{source}, false, 0, 0)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("paste: %v / %v", ids, err)
+	}
+	path := filepath.Join(root, "large.png")
+	_, token := seedPickerCopyWarmCacheTier(t, root, ids[0], path, 1, 320, previewFixture(t))
+	s, err := OpenPreviewSession(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseError()
+	request := PreviewRequest{ImageID: ids[0], Tier: 320}
+	ordinary, err := s.Lookup(t.Context(), request)
+	if err != nil || ordinary.Outcome != PreviewReady || ordinary.Image == nil || ordinary.Revision != token {
+		t.Fatalf("ordinary cached preview unexpectedly failed: %+v / %v", ordinary, err)
+	}
+	poster, err := s.LookupPosterRendition(t.Context(), request)
+	if err != nil || poster.Outcome != PreviewReady || poster.Image == nil || poster.Revision != token {
+		t.Fatalf("clipboard ownership masked an ordinary cached preview (%d-byte PNG): %+v / %v", info.Size(), poster, err)
 	}
 }
