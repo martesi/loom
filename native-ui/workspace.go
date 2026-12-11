@@ -110,7 +110,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			_, height := c.Size()
 			canvasWorkspace(c, data, selectedID, actions, theme)
 			ui.Row(c).Absolute().Left(0).Top(max(0, height/2-17)).Children(func() {
-				exit := ui.ButtonBase(c).Label("Exit Focus Canvas").Height(34).Padding(0, 8).Radius(6).
+				exit := ui.ButtonBase(c.Key("exit-focus-canvas")).Label("Exit Focus Canvas").Height(34).Padding(0, 8).Radius(6).
 					Background(theme.Surface).Border(1, theme.Border).Disabled(actions.ToggleFocusCanvas == nil)
 				reveal := exit.Hovered() || exit.Focused()
 				exit.Children(func() {
@@ -166,7 +166,7 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				modeControls(c, WorkspaceToolbarData{
 					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
 				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
-				if focus := ui.Button(c, "Focus Canvas").Disabled(actions.ToggleFocusCanvas == nil); focus.Clicked() && actions.ToggleFocusCanvas != nil {
+				if focus := ui.Button(c.Key("enter-focus-canvas"), "Focus Canvas").Disabled(actions.ToggleFocusCanvas == nil); focus.Clicked() && actions.ToggleFocusCanvas != nil {
 					actions.ToggleFocusCanvas()
 				}
 				if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) {
@@ -179,21 +179,33 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
 				ImportMedia: actions.ImportMedia, RepositoryActionsFocus: actions.RepositoryActionsFocus,
 			}, theme)
-			ui.Spacer(c).Grow(1)
-			if page == canvasPage {
-				if actions.ReconciliationRequired {
-					reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil)
-					if reload.Clicked() && actions.ReloadCanvas != nil {
-						actions.ReloadCanvas()
-					}
-				}
-				cameraControls(c, data.Viewport, actions, theme)
-				arrangeControl(c, actions, theme)
-				canvasHistoryControls(c, actions.CanvasHistory)
-			} else if actions.SetAssetGallery != nil {
+			if page == assetsPage && actions.SetAssetGallery != nil {
+				ui.Spacer(c).Grow(1)
 				renderAssetLayoutChoice(c, actions)
 			}
 		})
+		if page == canvasPage {
+			width, _ := c.Size()
+			renderHistory := func() {
+				arrangeControl(c, actions, theme)
+				canvasHistoryControls(c, actions.CanvasHistory)
+				if actions.ReconciliationRequired {
+					if reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil); reload.Clicked() && actions.ReloadCanvas != nil {
+						actions.ReloadCanvas()
+					}
+				}
+			}
+			ui.Row(c.Key("canvas-camera-tools")).FillWidth().Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+				cameraControls(c, data.Viewport, actions, theme)
+				if width >= 900 {
+					ui.Spacer(c).Grow(1)
+					renderHistory()
+				}
+			})
+			if width < 900 {
+				ui.Row(c.Key("canvas-history-tools")).FillWidth().Padding(4, 16).Gap(8).AlignItems(ui.Center).Children(renderHistory)
+			}
+		}
 		workspaceFeedback(c, page, data.Mode, errorText, actions, theme)
 		ui.Text(c, "Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
 			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)

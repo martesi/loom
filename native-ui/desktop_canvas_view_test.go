@@ -89,6 +89,16 @@ func TestNativeFitSelectionFramesCardsWithoutMovingThem(t *testing.T) {
 func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	fixture := seedNativeModeFixture(t, "Focus mode fixture")
 	desktop, _, tester := openNativeArrangeJourney(t, fixture.path, 680, 480)
+	for _, width := range []float32{1000, 680} {
+		tester.SetSize(int(width), 480)
+		tester.Frame()
+		for _, label := range []string{"Focus Canvas", "Fit", "Fit selection", "Reset camera", "Arrange", "Undo", "Redo"} {
+			control, ok := tester.Access(label)
+			if !ok || control.Bounds.X < 0 || control.Bounds.X+control.Bounds.W > width {
+				t.Fatalf("%q is clipped at %.0f px: %+v found=%v", label, width, control.Bounds, ok)
+			}
+		}
+	}
 	normal := committedCanvasBounds(t, tester)
 	if err := tester.Click("Focus Canvas"); err != nil {
 		t.Fatal(err)
