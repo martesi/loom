@@ -200,9 +200,20 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 			if item.Clicked() && action.Enabled && d.canvasContextMenu == menu && d.canvasContextMenuCurrentOnUI(menu) {
 				d.canvasContextMenu = nil
 				d.restoreCanvasContextMenuFocusOnUI(c, menu)
-				if id == trashAssetsAction {
+				switch id {
+				case trashAssetsAction:
 					d.requestCanvasContextTrashOnUI(menu)
-				} else {
+				case "show-commands":
+					// Open after this click's frame so the new dialog cannot dismiss itself.
+					d.deferUIEffect(func() {
+						d.runOnUI(func() {
+							if d.canvasContextMenuCurrentOnUI(menu) {
+								d.openCommandPaletteOnUI()
+								d.deferUIEffect(c.Invalidate)
+							}
+						})
+					})
+				default:
 					d.runPaletteActionOnUI(id, c)
 				}
 			}
