@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"iter"
 	"math"
 	"runtime"
 	"slices"
@@ -364,10 +365,21 @@ func (g canvasPointerGesture) marqueeSelection(boxes []displayedCanvasBox) []int
 	return append(slices.Clone(g.anchor), canvasMarqueeAssets(boxes, g.rect())...)
 }
 
+// Match the painted ZIndex order without changing Tab, marquee or model order.
+func canvasCardHitOrder(boxes []displayedCanvasBox) iter.Seq[displayedCanvasBox] {
+	return func(yield func(displayedCanvasBox) bool) {
+		for _, selected := range [...]bool{true, false} {
+			for _, box := range slices.Backward(boxes) {
+				if box.selected == selected && !yield(box) {
+					return
+				}
+			}
+		}
+	}
+}
+
 func canvasAssetAt(boxes []displayedCanvasBox, point ui.Point) int64 {
-	// Later cards are drawn over earlier ones.
-	for i := len(boxes) - 1; i >= 0; i-- {
-		box := boxes[i]
+	for box := range canvasCardHitOrder(boxes) {
 		if pointInsideCanvasRect(box.bounds, point) {
 			return box.item.ID
 		}

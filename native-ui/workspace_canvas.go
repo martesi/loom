@@ -14,12 +14,14 @@ import (
 const (
 	canvasDefaultNodeWidth  = 150.0
 	canvasDefaultNodeHeight = 110.0
+	canvasSelectedCardZ     = 1
 )
 
 type displayedCanvasBox struct {
 	item      service.ImageInfo
 	layoutBox chronolayout.Box
 	bounds    ui.Rect // Canvas-host coordinates, after the viewport transform.
+	selected  bool    // The selection painted in this frame, not live selection at input time.
 }
 
 func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) func() {
@@ -54,6 +56,10 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	posterPrimary, paintedEdges := primary, selectedEdges
 	if !marquee && actions.Drawers.assetsOwnSelection {
 		primary, selected, paintedEdges = 0, nil, nil
+	}
+	for i := range displayed {
+		id := displayed[i].item.ID
+		displayed[i].selected = id == primary || slices.Contains(selected, id)
 	}
 	ui.Column(c.Key("canvas-workspace")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
 		ui.Row(c.Key("canvas-surface")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
@@ -125,7 +131,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					}
 					item := box.item
 					label := fmt.Sprintf("%s · %d", item.FileName, item.ID)
-					isSelected := item.ID == primary || slices.Contains(selected, item.ID)
+					isSelected := box.selected
 					corner := min(8*zoom, box.bounds.W/2, box.bounds.H/2)
 					node := ui.ButtonBase(c.Key(item.ID)).Absolute().Left(box.bounds.X).Top(box.bounds.Y).Checked(isSelected).
 						Disabled(!actions.CanvasInteractive).
@@ -158,6 +164,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						node.Description("File not found on disk")
 					}
 					if isSelected {
+						node.ZIndex(canvasSelectedCardZ)
 						canvasSelectionRing(c, item.ID, box.bounds, zoom, theme)
 					}
 					if node.DoubleClicked() && actions.CanvasInteractive && actions.OpenLightbox != nil &&
@@ -174,7 +181,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				restoreMissingAssetFocus(c, actions.CanvasCardFocus, host)
 				if marquee {
 					box := gesture.rect()
-					ui.Box(c).Absolute().Left(box.X).Top(box.Y).Width(box.W).Height(box.H).Border(1, theme.Accent)
+					ui.Box(c).Absolute().Left(box.X).Top(box.Y).Width(box.W).Height(box.H).
+						ZIndex(canvasSelectedCardZ+1).Border(1, theme.Accent)
 				}
 			})
 
@@ -215,7 +223,7 @@ func finiteCanvasBound(value float32) bool {
 
 func canvasSelectionRing(c *ui.Context, id int64, bounds ui.Rect, zoom float32, theme *ui.Theme) {
 	offset := 4 * zoom
-	ui.Box(c.Key(struct{ selectedID int64 }{id})).Absolute().IgnoreInput(true).
+	ui.Box(c.Key(struct{ selectedID int64 }{id})).Absolute().IgnoreInput(true).ZIndex(canvasSelectedCardZ).
 		Left(bounds.X - offset).Top(bounds.Y - offset).Width(bounds.W + 2*offset).Height(bounds.H + 2*offset).
 		Draw(func(p *ui.Painter, ring ui.Rect) {
 			radius := min(12*zoom, ring.W/2, ring.H/2)

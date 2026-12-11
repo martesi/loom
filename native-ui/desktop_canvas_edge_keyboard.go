@@ -44,7 +44,7 @@ func (d *Desktop) renderCanvasEdgeKeyboardOnUI(c *ui.Context, host ui.Element, c
 			Absolute().Left(point.X-canvasKeyboardEdgeRadius).Top(point.Y-canvasKeyboardEdgeRadius).
 			Size(canvasKeyboardEdgeRadius*2, canvasKeyboardEdgeRadius*2).Radius(canvasKeyboardEdgeRadius).
 			Role(ui.RoleButton).Label(label).Checked(slices.Contains(d.selectedCanvasEdges, id)).
-			Focusable().PassThrough().HandleInput(func(event ui.InputEvent) bool {
+			Focusable().PassThrough().ZIndex(canvasSelectedCardZ + 1).HandleInput(func(event ui.InputEvent) bool {
 			return d.handleCanvasEdgeKeyboard(scope, id, point, event)
 		})
 		switch {
