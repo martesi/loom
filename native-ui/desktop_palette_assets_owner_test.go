@@ -1,10 +1,13 @@
 package nativeui
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 )
 
 func TestNativePaletteFindUsesActiveCanvasSelection(t *testing.T) {
@@ -89,4 +92,53 @@ func TestNativePaletteFindRevealsExplicitCanvasSelection(t *testing.T) {
 	}
 	openPaletteCommand(t, tester, "find in assets")
 	assertPaletteRevealedDrawerAsset(t, d, tester, edge.DerivedImageID, "c.png")
+}
+
+func TestNativePaletteLocateCentersDisplayedCardWithoutChangingLayout(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	tester.SetSize(1200, 800)
+	tester.Frame()
+	api := &service.ImageService{}
+	start := service.Viewport{X: 70, Y: 90, Zoom: 2}
+	d.changeCamera(start)
+	awaitCurrentCamera(t, d, dispatcher, tester, api, start)
+	id := fixture.ids["a.png"]
+	ids := []int64{id, fixture.ids["b.png"], fixture.ids["c.png"]}
+	before, err := api.GetGeometry(fixture.path, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := countNativeArrangeHistory(t, fixture.path)
+
+	clickCanvasAsset(t, tester, d, id, "a.png")
+	openPaletteCommand(t, tester, "find in assets")
+	assertPaletteRevealedDrawerAsset(t, d, tester, id, "a.png")
+	if d.workspace.Viewport != start {
+		t.Fatal("Find in Assets moved the Canvas")
+	}
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+
+	clickCanvasAsset(t, tester, d, id, "a.png")
+	tester.Key(ui.Shift, ui.KeyRight)
+	card := canvasPointerCard(t, tester, fixture, "a.png", true)
+	host := committedCanvasBounds(t, tester)
+	want := service.Viewport{
+		X:    start.X + float64(host.X+host.W/2-card.X-card.W/2),
+		Y:    start.Y + float64(host.Y+host.H/2-card.Y-card.H/2),
+		Zoom: start.Zoom,
+	}
+	openPaletteCommand(t, tester, "locate in assets")
+	assertPaletteRevealedDrawerAsset(t, d, tester, id, "a.png")
+	if d.workspace.Viewport != want {
+		t.Fatalf("Locate did not center the displayed card: got %+v; want %+v", d.workspace.Viewport, want)
+	}
+	awaitCurrentCamera(t, d, dispatcher, tester, api, want)
+	after, err := api.GetGeometry(fixture.path, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(after, before) || countNativeArrangeHistory(t, fixture.path) != history {
+		t.Fatal("Locate changed stored image geometry or undo history")
+	}
 }
