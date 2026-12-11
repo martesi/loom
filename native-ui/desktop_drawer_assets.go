@@ -83,7 +83,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(c *ui.Context, data *WorkspaceData
 	if drawers.assetsPinned {
 		label = "Pinned Assets"
 	}
-	panel := ui.Column(c.Key("pinned-assets")).FillWidth().FillHeight().MinHeight(0).Padding(10).
+	panel := ui.Column(c.Key("pinned-assets")).FillWidth().FillHeight().MinHeight(0).Padding(2, 8, 10).
 		Gap(6).Clip().Role(ui.RoleRegion).Label(label).Focusable()
 	panel.Bind(&drawers.assetsHandle)
 
@@ -130,7 +130,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(c *ui.Context, data *WorkspaceData
 					})
 				}
 			}).Children(func() {
-			ui.Row(c).FillWidth().Gap(4).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
+			ui.Row(c).FillWidth().Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
 				if renderCanvasAssetTab(c, "All Assets", folder == nil).Clicked() && folder != nil {
 					actions.ShowAllAssets()
 				}
@@ -143,7 +143,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(c *ui.Context, data *WorkspaceData
 			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
 				ui.Text(c, actions.AssetFolderMoveNotice).Wrap().TextColor(theme.TextMuted)
 			}
-			ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 				label := "%d assets"
 				if visibleCount == 1 {
 					label = "%d asset"
@@ -173,7 +173,11 @@ func (d *Desktop) renderCanvasAssetsNavigator(c *ui.Context, data *WorkspaceData
 					observeAssetPosters(list, actions, paint)
 				}
 				list.Children(func() {
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
+					rows := ui.Column(c).FillWidth()
+					if folder != nil {
+						rows.Gap(4)
+					}
+					rows.Children(func() {
 						if folder != nil {
 							renderAssetFolderEntries(c, folder, actions, theme)
 						}

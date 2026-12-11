@@ -8,25 +8,30 @@ import (
 )
 
 func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
-	panel := ui.Column(c.Key("canvas-asset-controls")).FillWidth().MinWidth(0).Gap(5)
+	panel := ui.Column(c.Key("canvas-asset-controls")).FillWidth().MinWidth(0).Gap(4)
 	filtersOpen := ui.Local(panel, "filters", func() bool { return false })
 	panel.Children(func() {
-		renderAssetSavedViewFields(c, actions.AssetViews, theme, true)
-		ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
-			renderCanvasAssetLayoutChoice(c, actions)
-			renderCanvasGallerySize(c, actions, theme)
-			if actions.SetAssetSort != nil {
+		ui.Column(c).FillWidth().MinWidth(0).Padding(17, 8, 4).Gap(8).Children(func() {
+			renderAssetSavedViewFields(c, actions.AssetViews, theme, true)
+			ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
+				renderCanvasAssetLayoutChoice(c, actions)
+				renderCanvasGallerySize(c, actions, theme)
+				if actions.SetAssetSort == nil {
+					return
+				}
 				order := actions.AssetSort.label()
 				control := ui.Select(c, &order, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
-					Label("Asset sort").HasPopup(ui.PopupListBox).Grow(1).MinWidth(0)
+					Label("Asset sort").HasPopup(ui.PopupListBox).MarginStart(ui.Auto).
+					Width(98).MinWidth(0).Height(28).Padding(0, 8).Gap(4).Radius(4).FontSize(11).Background(theme.Background)
 				if control.Changed() {
 					if sort, ok := parseAssetSortOrder(order); ok {
 						actions.SetAssetSort(sort)
 					}
 				}
-			}
+			})
+			renderCanvasGalleryCaptions(c, actions, theme)
 		})
-		renderCanvasGalleryCaptions(c, actions, theme)
+		ui.Box(c).FillWidth().Height(1).Margin(0, 0, 4).Background(theme.Border)
 		chipCount := 0
 		for _, active := range []bool{actions.AssetSearch != "", actions.AssetStatus != assetStatusActive ||
 			actions.AvailabilityFilter != availabilityAllActive, actions.PairingFilter != pairingAll, actions.TagFilterKey != 0} {
@@ -34,13 +39,16 @@ func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActi
 				chipCount++
 			}
 		}
-		ui.Row(c).FillWidth().Gap(4).Children(func() {
-			renderAssetSearch(c, actions)
+		ui.Row(c).FillWidth().Gap(6).Children(func() {
+			renderAssetSearch(c, actions).Height(32).Padding(0, 8).Radius(4).FontSize(12).
+				Background(theme.Background).Placeholder("Search assets")
 			label := "Filters"
 			if chipCount > 0 {
 				label = fmt.Sprintf("Filters %d", chipCount)
 			}
-			if ui.Button(c, label).Label("Filters").Expanded(*filtersOpen).Clicked() {
+			if ui.Button(c, label).Label("Filters").Expanded(*filtersOpen).
+				MinWidth(58).Height(32).Padding(0, 10).Radius(4).FontSize(11).FontWeight(600).
+				TextColor(theme.TextMuted).Background(theme.Background).Clicked() {
 				*filtersOpen = !*filtersOpen
 			}
 		})

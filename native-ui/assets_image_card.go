@@ -36,7 +36,7 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 	row := ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
 		Description(description)
 	if drawer && !gallery {
-		row.Padding(6, 8)
+		row.Padding(6, 0)
 		if selected || row.Hovered() {
 			row.Background(theme.Selection)
 		}

@@ -29,7 +29,11 @@ func renderAssetSavedViewFields(c *ui.Context, actions assetSavedViewActions, th
 	if compact && !s.loaded && !s.busy && s.feedback == "" {
 		actions.Load()
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space(1)).Children(func() {
+	gap := theme.Space(1)
+	if compact {
+		gap = 8
+	}
+	ui.Column(c).FillWidth().MinWidth(0).Gap(gap).Children(func() {
 		if s.feedback != "" {
 			ui.Text(c, s.feedback).Role(ui.RoleStatus).TextColor(theme.TextMuted).Wrap()
 		}
@@ -71,8 +75,14 @@ func renderAssetSavedViewFields(c *ui.Context, actions assetSavedViewActions, th
 			}
 		}
 		exists := slices.ContainsFunc(s.views, func(view assetSavedView) bool { return view.ID == s.selected })
+		style := func(control ui.Element) ui.Element {
+			if compact {
+				control.Height(28).Padding(0, 8).Radius(4).FontSize(11).Background(theme.Background)
+			}
+			return control
+		}
 		selectView := func() {
-			control := ui.Select(c, &current, labels).Label("Saved asset view").Grow(1).MinWidth(0).Disabled(disabled)
+			control := style(ui.Select(c, &current, labels).Label("Saved asset view").Grow(1).MinWidth(0).Disabled(disabled))
 			if s.focusPicker {
 				s.focusPicker = false
 				control.Focus()
@@ -86,23 +96,23 @@ func renderAssetSavedViewFields(c *ui.Context, actions assetSavedViewActions, th
 			}
 		}
 		deleteView := func() {
-			if exists && ui.Button(c, "Delete").Label("Delete saved view").Disabled(s.busy).Clicked() {
+			if exists && style(ui.Button(c, "Delete").Label("Delete saved view").Disabled(s.busy)).Clicked() {
 				actions.Delete()
 			}
 		}
 		nameAndSave := func() {
-			ui.TextInput(c, &s.name).Grow(1).MinWidth(0).Label("Saved view name").Placeholder("Name this view").Disabled(s.busy)
+			style(ui.TextInput(c, &s.name).Grow(1).MinWidth(0).Label("Saved view name").Placeholder("Name this view").Disabled(s.busy))
 			label := "Save view"
 			if exists {
 				label = "Save changes"
 			}
-			if ui.Button(c, label).Disabled(disabled || strings.TrimSpace(s.name) == "").Clicked() {
+			if style(ui.Button(c, label).Disabled(disabled || strings.TrimSpace(s.name) == "")).Clicked() {
 				actions.Save()
 			}
 		}
 		if compact {
-			ui.Row(c).FillWidth().Gap(4).Children(func() { selectView(); deleteView() })
-			ui.Row(c).FillWidth().Gap(4).Children(nameAndSave)
+			ui.Row(c).FillWidth().Gap(6).Children(func() { selectView(); deleteView() })
+			ui.Row(c).FillWidth().Gap(6).Children(nameAndSave)
 		} else {
 			selectView()
 			nameAndSave()
