@@ -216,7 +216,7 @@ func (d *Desktop) assetMenuClipboardForRowsOnUI(id int64, rows []service.Library
 	}
 	scope.assetMenuID, scope.drawer = id, drawer
 	if drawer {
-		scope.folder = d.assetFolder
+		scope.folder, scope.drawerVisible = d.assetFolder, d.drawerClipboardVisibleOnUI()
 	}
 	for _, row := range rows {
 		if !row.Missing && !row.Trashed && row.FilePath != "" {

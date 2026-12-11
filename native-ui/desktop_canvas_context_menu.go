@@ -74,13 +74,14 @@ func (d *Desktop) canvasMarqueeContainsOnUI(scope canvasPointerScope, boxes []di
 }
 
 func (d *Desktop) canvasContextTargetOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, viewport service.Viewport, point ui.Point) (canvasContextTarget, bool) {
+	canvasOwnsSelection := !d.canvasSelectionUsesAssetsOnUI()
 	if id := canvasAssetAt(boxes, point); id != 0 {
-		if len(d.selectedCanvasIDs) > 0 && (id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id)) {
+		if canvasOwnsSelection && len(d.selectedCanvasIDs) > 0 && (id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id)) {
 			return canvasContextTarget{kind: canvasContextSelection, id: id}, true
 		}
 		return canvasContextTarget{kind: canvasContextCard, id: id}, true
 	}
-	if d.canvasMarqueeContainsOnUI(scope, boxes, point) {
+	if canvasOwnsSelection && d.canvasMarqueeContainsOnUI(scope, boxes, point) {
 		return canvasContextTarget{kind: canvasContextSelection}, true
 	}
 	if scope.canvas != nil {
