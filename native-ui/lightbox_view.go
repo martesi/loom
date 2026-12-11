@@ -87,8 +87,10 @@ func (d *Desktop) lightboxShortcuts(c *ui.Context, s *lightboxState) {
 			s.zoomAtCenter(1)
 		}
 	}
-	if c.Shortcut(0, ui.KeyI) && !c.ShortcutRepeated() {
-		d.toggleLightboxInfoOnUI(s)
+	for _, mods := range []ui.Modifiers{0, ui.Shift} {
+		if c.Shortcut(mods, ui.KeyI) && !c.ShortcutRepeated() {
+			d.toggleLightboxInfoOnUI(s)
+		}
 	}
 }
 
