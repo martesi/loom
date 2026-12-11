@@ -38,6 +38,7 @@ type canvasDrawerState struct {
 
 type canvasDrawerActions struct {
 	assetsVisible               bool
+	hiddenAssetsOwnSelection    bool
 	assetsWidth, inspectorWidth *float32
 	placement                   *canvasAssetsShelfView
 	renderAssets                func(*ui.Context, *WorkspaceData, workspaceActions, *ui.Theme)
@@ -235,8 +236,9 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 		return d.canvasDrawersAvailableOnUI() && d.workspace == workspace && d.generation == generation
 	}
 	actions := canvasDrawerActions{
-		assetsVisible: drawers.assetsVisible,
-		assetsWidth:   &drawers.assetsWidth, inspectorWidth: &drawers.inspectorWidth,
+		assetsVisible:            drawers.assetsVisible,
+		hiddenAssetsOwnSelection: !drawers.assetsVisible && d.canvasSelectionUsesAssetsOnUI(),
+		assetsWidth:              &drawers.assetsWidth, inspectorWidth: &drawers.inspectorWidth,
 		renderAssets: func(c *ui.Context, data *WorkspaceData, workspace workspaceActions, theme *ui.Theme) {
 			if valid() {
 				d.renderCanvasAssetsNavigator(c, data, workspace, theme)
