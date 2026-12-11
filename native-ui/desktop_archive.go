@@ -23,7 +23,7 @@ type assetLifecycleRequest struct {
 func (d *Desktop) assetLifecycleReadyOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.owner != nil && d.dispatcher != nil &&
 		d.lightbox == nil && !d.settingsOpen && d.assetLifecycleCommandID == 0 && d.paletteRescanCommandID == 0 &&
-		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && d.modeCommandID == 0
+		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && d.modeCommandID == 0 && !d.assetFolderMovePendingOnUI()
 }
 
 func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {

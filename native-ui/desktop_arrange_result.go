@@ -83,6 +83,9 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		d.refreshHistoryFolderOnUI()
 		d.refreshAssetCatalogOnUI()
 		d.reconcileSelectionAfterReload(d.workspace)
+		if inspector := d.inspector; inspector != nil && inspector.docked {
+			d.runInspectorWorkOnUI(inspector, inspectorEdit{})
+		}
 		if d.preview != nil && d.page == assetsPage {
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
 		}

@@ -123,8 +123,9 @@ func (d *Desktop) currentVisibleAssetIDsOnUI() []int64 {
 	if d.assetFolder == nil && d.assetOrderStatus == d.assetStatus {
 		order = d.assetOrder
 	}
+	search := newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path)
 	indices := visibleAssetIndices(rows, order, func(row service.LibraryRow) bool {
-		return d.assetFolder != nil || d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key)
+		return d.assetFolder != nil || d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key) && search.matches(row)
 	})
 	var ids []int64
 	for index := range indices {

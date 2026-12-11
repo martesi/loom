@@ -53,7 +53,7 @@ func renderAssetBrowseControls(c *ui.Context, actions workspaceActions, theme *u
 		}
 	}
 	if actions.ClearAssetFilters != nil && (actions.PairingFilter != pairingAll ||
-		actions.AvailabilityFilter != availabilityAllActive || actions.TagFilterKey != 0) {
+		actions.AvailabilityFilter != availabilityAllActive || actions.TagFilterKey != 0 || actions.AssetSearch != "") {
 		if ui.Button(c, "Clear filters").Label("Clear asset filters").Clicked() {
 			actions.ClearAssetFilters()
 		}
@@ -97,7 +97,9 @@ func renderAssetBrowseStatus(c *ui.Context, actions workspaceActions, theme *ui.
 		}
 	} else if visibleCount == 0 {
 		message := "No " + actions.AssetStatus.noun() + " match these filters."
-		if actions.AvailabilityFilter == availabilityMissingActive &&
+		if actions.AssetSearch != "" {
+			message = "No " + actions.AssetStatus.noun() + " match this search."
+		} else if actions.AvailabilityFilter == availabilityMissingActive &&
 			actions.TagFilterKey == 0 && actions.PairingFilter == pairingAll {
 			message = "No missing " + actions.AssetStatus.noun() + " in this repository."
 		} else if actions.AvailabilityFilter == availabilityAllActive &&

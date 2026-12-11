@@ -75,3 +75,53 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	awaitCanvasEdit(t, d, dispatch, window, "Redo complete.")
 	assertVisible(false)
 }
+
+func TestNativeRepositoryHistoryWithPinnedAndModalInspector(t *testing.T) {
+	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
+	card := canvasPointerCard(t, tester, fixture, "a.png", false)
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.Frame()
+	clickNativeBatchTrashControl(t, tester, "Pin Inspector")
+	awaitInspectorReady(t, d, dispatch, tester)
+	assertInspectorName := func(name string) {
+		t.Helper()
+		if s := d.inspector; s == nil || !s.docked || len(s.records) != 1 || s.records[0].image.FileName != name || s.draftName != name {
+			t.Fatalf("docked Inspector does not show %q: %q", name, tester.Texts())
+		}
+	}
+	assertInspectorName("a.png")
+	clickNativeBatchTrashControl(t, tester, "Rename file")
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("renamed.png")
+	clickNativeBatchTrashControl(t, tester, "Rename")
+	tester.Key(ui.Cmd, ui.KeyZ)
+	tester.Frame()
+	if d.arrangeCommandID != 0 {
+		t.Fatal("history started before the active Inspector operation finished")
+	}
+	awaitInspectorReady(t, d, dispatch, tester)
+	assertInspectorName("renamed.png")
+	tester.Key(ui.Cmd, ui.KeyZ)
+	awaitCanvasEdit(t, d, dispatch, tester, "Undo complete.")
+	awaitInspectorReady(t, d, dispatch, tester)
+	assertInspectorName("a.png")
+
+	clickNativeBatchTrashControl(t, tester, "Unpin Inspector")
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); !ok {
+		t.Fatal("Inspector is not modal after unpinning")
+	}
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	tester.Frame()
+	if d.arrangeCommandID != 0 || !tester.HasText("Undo complete.") {
+		t.Fatal("history escaped modal Inspector")
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
+	clickNativeBatchTrashControl(t, tester, "Pin Inspector")
+	awaitInspectorReady(t, d, dispatch, tester)
+	assertInspectorName("renamed.png")
+}
