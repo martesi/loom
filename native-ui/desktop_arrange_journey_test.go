@@ -233,7 +233,7 @@ func openNativeArrangeJourney(t *testing.T, path string, width, height int, reco
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(path)
-	awaitDesktopLoad(t, desktop, dispatcher)
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.loading }, nil, "native Arrange repository load")
 	if desktop.workspace == nil {
 		t.Fatal("native Arrange did not load its repository")
 	}
