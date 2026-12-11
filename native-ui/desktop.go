@@ -71,6 +71,9 @@ type Desktop struct {
 	assetOrderStatus             assetStatusMode
 	assetDetailsScroll           ui.ScrollState
 	assetGallery                 bool
+	assetSearch                  string
+	assetSearchFocus             ui.Handle
+	focusAssetSearch             bool
 	canvasRelScroll              ui.ScrollState
 	undatedAssetCount            bool
 	errorText                    string
@@ -310,6 +313,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		return
 	}
 	d.installCanvasHistoryShortcuts(c)
+	d.installAssetLayoutShortcuts(c)
 	var selectionGeometry func(string)
 	if d.canvasSelectionGeometryReadyOnUI() {
 		selectionGeometry = func(action string) { d.canvasSelectionGeometryOnUI(c, action) }
@@ -461,7 +465,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			PurgeTrash:             purgeTrash,
 			RetryTrashCleanup:      retryTrashCleanup,
 			AssetGallery:           d.assetGallery,
-			SetAssetGallery:        func(gallery bool) { d.assetGallery = gallery },
+			SetAssetGallery:        d.setAssetGalleryOnUI,
+			AssetSearch:            d.assetSearch,
+			AssetSearchFocus:       &d.assetSearchFocus,
+			SetAssetSearch:         d.setAssetSearchOnUI,
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,
@@ -478,6 +485,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		if d.canvasPointerScopeOnUI().workspace != nil {
 			d.canvasHost.Focus(c)
 		}
+	}
+	if d.focusAssetSearch && d.page == assetsPage && d.assetFolder == nil {
+		d.focusAssetSearch = false
+		d.assetSearchFocus.Focus(c)
 	}
 	d.renderCommandPalette(c)
 	d.renderPromptLibrary(c)

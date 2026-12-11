@@ -168,7 +168,12 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 			return false, "The native file picker is not ready."
 		}
 		return true, ""
-	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search":
+	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "focus-asset-search":
+		if id == "show-folders" && (d.dispatcher == nil || d.assetLifecycleCommandID != 0) {
+			return false, "Folder browsing is unavailable during this operation."
+		}
+		return true, ""
+	case "assets-gallery-smaller", "assets-gallery-larger":
 		return false, "The native Assets page does not have this navigator control."
 	case "select-all-canvas":
 		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
