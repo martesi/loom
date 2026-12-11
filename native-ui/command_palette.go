@@ -49,7 +49,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 	var hasChosen bool
 	var dismissOnEscape bool
 	var inputSubmitted, inputComposing, optionHighlighted bool
-	var inputStillFocused bool
+	var inputStillFocused, resultFocused bool
 	var currentOptions []paletteEmittedOption
 	var popupEmitted bool
 	var liveContext paletteEmissionContext
@@ -178,6 +178,13 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			}
 			state.inputFocused = inputFocused
 			ownerCurrent := paletteOwnerCurrent(data, actions)
+			resultHadFocus := state.resultList.FocusWithin(c)
+			// The base combobox closes on blur; preserve options while a row has focus.
+			if resultHadFocus && contextAtRender.Ready && ownerCurrent && snapshot.resultCount > 0 {
+				combobox.SetOpen(true)
+			} else if resultHadFocus {
+				combobox.Input.Focus()
+			}
 			if !ownerCurrent {
 				paletteStatus(c, paletteOwnerNotice, theme)
 			}
@@ -215,13 +222,32 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				paletteStatus(c, fmt.Sprintf("Showing top %d of %d results.", len(snapshot.assets), data.AssetResultTotal), theme)
 			}
 			var activeAssetOption, activeCommandOption ui.Element
+			var resultRows []ui.Element
+			focusedRow := -1
+			registerResult := func(item ui.Element, index int) bool {
+				option := currentOptions[index]
+				resultRows = append(resultRows, item)
+				if !option.Enabled || !contextAtRender.Ready {
+					return false
+				}
+				item.Focusable().FocusRing(true).FocusRingOffset(-1)
+				if !item.Focused() {
+					return false
+				}
+				focusedRow = index
+				return true
+			}
 			renderCommand := func(result paletteResult) {
 				index := len(currentOptions)
 				item := renderCommandOption(c, combobox, result, paletteQuery(queryAtRenderBounded), data.ShortcutsOnly, ownerCurrent, &currentOptions)
-				if ownerCurrent {
+				focused := registerResult(item, index)
+				if focused {
+					commandNav.index = index
+					commandNav.interacted = true
+				} else if ownerCurrent && !resultHadFocus {
 					commandNav.pointAt(item, index)
 				}
-				active := ownerCurrent && index == commandNav.index
+				active := focused || ownerCurrent && !resultHadFocus && index == commandNav.index
 				item.Checked(active)
 				if active {
 					activeCommandOption = item
@@ -233,6 +259,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 			}
 			hasActiveAssetOption := false
 			popup := combobox.Popup(func(list ui.Element) {
+				list.Bind(&state.resultList)
 				list.AttachTo(sectionHeader, ui.AnchorBottomStart, ui.AnchorTopStart).
 					Width(panelWidth).Padding(0).Background(background)
 				ui.Scroll(c).FillWidth().MaxHeight(listHeight).Padding(6).Gap(0).
@@ -255,9 +282,14 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 							currentOptions = append(currentOptions, paletteEmittedOption{ID: id, Enabled: ownerCurrent})
 							item.FillWidth().Padding(10, 12).Radius(6).Label(result.label)
 							item.Disabled(!ownerCurrent)
+							focused := registerResult(item, assetIndex)
 							if snapshot.assetState == paletteAssetsReady {
-								observePaletteAssetPointer(item, state, assetIndex, data, actions)
-								active := assetIndex == state.assetNavigation.activeIndex
+								if focused {
+									state.assetNavigation.activeIndex = assetIndex
+								} else if !resultHadFocus {
+									observePaletteAssetPointer(item, state, assetIndex, data, actions)
+								}
+								active := focused || !resultHadFocus && assetIndex == state.assetNavigation.activeIndex
 								item.Checked(active)
 								if active {
 									activeAssetOption, hasActiveAssetOption = item, true
@@ -299,6 +331,30 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 				})
 			})
 			popupEmitted = popup.Valid()
+			resultFocused = focusedRow >= 0
+			if resultFocused && (state.emission.Context != contextAtRender || !slices.Equal(state.emission.Options, currentOptions)) {
+				// A different result can reuse a list position. Return focus to
+				// search instead of activating a replacement row selected by Tab.
+				combobox.Input.Focus()
+				resultFocused = false
+			}
+			if resultFocused {
+				row := resultRows[focusedRow]
+				delta := 0
+				if row.Shortcut(0, ui.KeyUp) {
+					delta = -1
+				} else if row.Shortcut(0, ui.KeyDown) {
+					delta = 1
+				}
+				if delta != 0 {
+					for i := focusedRow + delta; i >= 0 && i < len(resultRows); i += delta {
+						if currentOptions[i].Enabled {
+							resultRows[i].Focus()
+							break
+						}
+					}
+				}
+			}
 			if snapshot.assetMode && snapshot.assetState == paletteAssetsReady && hasActiveAssetOption {
 				combobox.Input.ActiveDescendant(activeAssetOption)
 			} else if activeCommandOption.Valid() {
@@ -408,7 +464,7 @@ func CommandPalette(c *ui.Context, state *CommandPaletteState, data CommandPalet
 		Previous: state.emission, Current: paletteEmission{
 			Context: contextAtRender, Options: currentOptions, PopupEmitted: popupEmitted,
 		}, LiveContext: liveContext,
-		Open: state.Open, Focused: inputStillFocused, Composing: inputComposing,
+		Open: state.Open, Focused: inputStillFocused || resultFocused, Composing: inputComposing,
 		ChosenID: chosenID, HasChosen: hasChosen, Submitted: inputSubmitted,
 		OptionHighlighted: optionHighlighted,
 	})

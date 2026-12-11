@@ -99,17 +99,32 @@ func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 			}
 			settingsSections(c, data, actions, state)
 
-			ui.Modal(c, &state.ConfirmCacheInvalidation, func() {
-				ui.Column(c).Width(280).MaxWidth(280).Padding(16).Gap(12).Background(theme.Surface).Border(1, theme.Border).Children(func() {
-					ui.Text(c, "Invalidate generated renditions?").FontSize(16).FontWeight(650).TextColor(theme.Text)
-					ui.Text(c, "This removes generated renditions only. It does not delete or change source files.").FontSize(13).TextColor(theme.TextMuted).Wrap()
-					ui.Column(c).FillWidth().Gap(8).Children(func() {
-						cancel := ui.Button(c, "Cancel").FillWidth()
+			ui.DialogBase(c, &state.ConfirmCacheInvalidation, func(_, panel ui.Element) {
+				width, _ := c.Size()
+				const title = "Invalidate generated renditions?"
+				panel.Label(title).Width(min(448, max(0, width-32))).Padding(20).Gap(8).Radius(8).
+					Background(canvasShellCard(theme)).Border(1, theme.Border).
+					Shadow(0, 10, 24, 0, ui.RGBA(0, 0, 0, .18)).Children(func() {
+					ui.Text(c, title).Role(ui.RoleHeading).FontSize(14).FontWeight(650).TextColor(theme.Text)
+					ui.Text(c, "This deletes generated renditions only. It never deletes source files.").
+						FontSize(13).LineHeight(1.5).TextColor(theme.TextMuted).Wrap()
+					ui.Row(c).FillWidth().Wrap().Gap(8).Justify(ui.End).Margin(12, 0, 0, 0).Children(func() {
+						cancel := ui.Button(c, "Cancel").Height(32).Padding(0, 12).FontSize(12).FontWeight(600)
+						if !cancel.Hovered() {
+							cancel.Background(ui.Transparent)
+						}
 						if cancel.Clicked() {
 							state.ConfirmCacheInvalidation = false
 						}
-						confirm := ui.Button(c, "Confirm invalidation").FillWidth().Disabled(data.BusyOperation != "" || !data.RepositoryOpen)
-						if confirm.Clicked() && data.BusyOperation == "" && data.RepositoryOpen {
+						busy := data.BusyOperation != "" || !data.RepositoryOpen
+						confirm := ui.Button(c, "Invalidate cache").Height(32).Padding(0, 12).FontSize(12).FontWeight(600).
+							TextColor(theme.Danger).Border(1, theme.Danger.Alpha(.30)).Disabled(busy)
+						if confirm.Hovered() && !busy {
+							confirm.Background(theme.Danger.Alpha(.08))
+						} else {
+							confirm.Background(ui.Transparent)
+						}
+						if confirm.Clicked() && !busy {
 							state.ConfirmCacheInvalidation = false
 							if actions.OnInvalidateCache != nil {
 								actions.OnInvalidateCache()

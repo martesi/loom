@@ -1,5 +1,7 @@
 package nativeui
 
+import "github.com/egoist/mygo/ui"
+
 const paletteCoverageNotice = "Some results or ordering may be incomplete due to palette search limits."
 const paletteDetailsNotice = "Some displayed or accessible details were truncated due to palette limits."
 const paletteDiagnosticNotice = "Error details were truncated."
@@ -46,6 +48,7 @@ type CommandPaletteState struct {
 	assetNavigation       paletteAssetNavigation
 	commandNavigation     paletteCommandNavigation
 	resultViewport        paletteResultViewportState
+	resultList            ui.Handle
 }
 
 // CommandPaletteData is the command and asset data to show. RecentIDs are

@@ -91,7 +91,7 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 
 	writeColdFixturePNG(t, filepath.Join(path, "not-registered.png"))
 	click("Invalidate cache")
-	click("Confirm invalidation")
+	click("Invalidate cache")
 	awaitPaletteRescan(t, d, tester, dispatch)
 	if !tester.HasText("Generated preview files removed: 1.") {
 		t.Fatalf("missing generated-preview removal feedback: %q", tester.Texts())
