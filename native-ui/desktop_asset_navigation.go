@@ -9,23 +9,26 @@ import (
 )
 
 func (d *Desktop) installAssetLayoutShortcuts(c *ui.Context) {
+	d.installSelectAllShortcut(c)
+	run := func(id string) {
+		d.runOnUI(func() {
+			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil {
+				d.runPaletteActionOnUI(id, c)
+			}
+		})
+	}
+	for _, id := range [...]string{"assets-gallery-view", "assets-list-view"} {
+		d.onCustomizableShortcut(c, id, func() { run(id) })
+	}
 	for _, shortcut := range [...]struct {
 		mods ui.Modifiers
 		key  ui.Key
 		id   string
 	}{
-		{ui.Cmd | ui.Shift, ui.Key1, "assets-gallery-view"},
-		{ui.Cmd | ui.Shift, ui.Key2, "assets-list-view"},
 		{ui.Cmd | ui.Alt, ui.KeyDown, "assets-gallery-smaller"},
 		{ui.Cmd | ui.Alt, ui.KeyUp, "assets-gallery-larger"},
 	} {
-		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() {
-			d.runOnUI(func() {
-				if !d.competingTrashModalOnUI() && d.trashConfirmation == nil {
-					d.runPaletteActionOnUI(shortcut.id, c)
-				}
-			})
-		})
+		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() { run(shortcut.id) })
 	}
 }
 
@@ -33,7 +36,10 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 	if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
-	d.changePageOnUI(assetsPage)
+	drawer := d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
+	if !drawer {
+		d.changePageOnUI(assetsPage)
+	}
 	switch id {
 	case "show-folders":
 		if d.assetFolder == nil {
@@ -57,7 +63,11 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 		d.focusAssetSearch = true
 	}
 	if !d.focusAssetSearch {
-		d.pageFocus.Focus(c)
+		if drawer {
+			d.canvasDrawers.focus = assetsDrawerFocus
+		} else {
+			d.pageFocus.Focus(c)
+		}
 	}
 	d.recordPaletteRecentOnUI(id)
 }
@@ -73,6 +83,10 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 	d.assetSearch = query
 	d.bumpPaletteContextOnUI()
 	d.pruneAssetListSelectionOnUI()
+	if d.page == canvasPage {
+		d.pruneDrawerAssetSelectionOnUI()
+		return
+	}
 	if d.selectedID > 0 && !d.selectedAssetMatchesFilters() {
 		d.selectAssetOnUI(0)
 	}

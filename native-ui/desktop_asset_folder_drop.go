@@ -22,6 +22,7 @@ type assetFolderDrag struct {
 	folder               *assetFolderView
 	generation, revision uint64
 	id                   int64
+	drawer               bool
 }
 
 type assetFolderMoveState struct {
@@ -42,27 +43,33 @@ func (d *Desktop) assetFolderMoveNoticeOnUI() string {
 	return ""
 }
 
-func (d *Desktop) assetFolderDropReadyOnUI() bool {
-	return service.InspectorMoveSupported() && d.assetFolderMutationReadyOnUI() && d.folderCreate == nil
+func (d *Desktop) assetFolderDropReadyOnUI(drawer bool) bool {
+	return service.InspectorMoveSupported() && d.assetFolderMutationReadyForSurfaceOnUI(drawer) && d.folderCreate == nil
+}
+
+func (d *Desktop) assetFolderDragSourceOnUI(asset service.LibraryRow, drawer bool) assetFolderDrag {
+	if !d.assetFolderDropReadyOnUI(drawer) || asset.ID <= 0 || asset.Trashed || asset.Missing {
+		return assetFolderDrag{}
+	}
+	return assetFolderDrag{
+		workspace: d.workspace, folder: d.assetFolder, generation: d.generation,
+		revision: d.paletteContextRevision, id: asset.ID, drawer: drawer,
+	}
 }
 
 func (d *Desktop) bindAssetFolderDragOnUI(row ui.Element, asset service.LibraryRow) {
-	if !d.assetFolderDropReadyOnUI() || asset.ID <= 0 || asset.Trashed || asset.Missing {
-		return
+	if source := d.assetFolderDragSourceOnUI(asset, false); source.id != 0 {
+		row.Drag(source)
 	}
-	row.Drag(assetFolderDrag{
-		workspace: d.workspace, folder: d.assetFolder, generation: d.generation,
-		revision: d.paletteContextRevision, id: asset.ID,
-	})
 }
 
 func (d *Desktop) assetFolderDragCurrentOnUI(source assetFolderDrag) bool {
-	return d.assetFolderDropReadyOnUI() && source.id > 0 && source.workspace == d.workspace &&
+	return d.assetFolderDropReadyOnUI(source.drawer) && source.id > 0 && source.workspace == d.workspace &&
 		source.folder == d.assetFolder && source.generation == d.generation && source.revision == d.paletteContextRevision
 }
 
 func (d *Desktop) assetFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, string) {
-	if !d.assetFolderDropReadyOnUI() {
+	if !d.assetFolderDropReadyOnUI(false) {
 		return nil
 	}
 	return func(button ui.Element, destination string) {
@@ -71,6 +78,20 @@ func (d *Desktop) assetFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, st
 		}
 		if source, ok := ui.Drop[assetFolderDrag](button); ok {
 			d.startAssetFolderMoveOnUI(source, destination)
+		}
+	}
+}
+
+func (d *Desktop) drawerFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, string) {
+	if !d.assetFolderDropReadyOnUI(true) {
+		return nil
+	}
+	return func(button ui.Element, destination string) {
+		if source, ok := ui.DragOver[canvasShelfAssetSource](button); ok && d.assetFolderDragCurrentOnUI(source.folderMove) {
+			button.Background(theme.Selection)
+		}
+		if source, ok := ui.Drop[canvasShelfAssetSource](button); ok && source.folderMove.drawer {
+			d.startAssetFolderMoveOnUI(source.folderMove, destination)
 		}
 	}
 }
@@ -95,6 +116,11 @@ func (d *Desktop) startAssetFolderMoveOnUI(source assetFolderDrag, destination s
 		return
 	}
 	ids := d.visibleAssetListSelectionOnUI(visible)
+	if source.drawer {
+		ids = slices.DeleteFunc(slices.Clone(d.canvasDrawers.assetsSelection), func(id int64) bool {
+			return !slices.Contains(visible, id)
+		})
+	}
 	if !slices.Contains(ids, source.id) {
 		ids = []int64{source.id}
 	}
@@ -186,6 +212,7 @@ func (d *Desktop) finishAssetFolderMoveOnUI(state *assetFolderMoveState, results
 			uncertain++
 		}
 	}
+	d.pruneDrawerAssetSelectionOnUI()
 	state.pending = false
 	state.notice = fmt.Sprintf("%d of %d assets moved.", moved, len(results))
 	if collisions > 0 {

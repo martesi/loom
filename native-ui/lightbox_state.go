@@ -75,12 +75,16 @@ func (d *Desktop) previewSelectedAssetActionOnUI() func() {
 }
 
 func (d *Desktop) openLightboxOnUI(id int64) bool {
+	return d.openLightboxFromAssetsOnUI(id, d.page == assetsPage)
+}
+
+func (d *Desktop) openLightboxFromAssetsOnUI(id int64, fromAssets bool) bool {
 	if d.closed || d.loading || d.cacheInvalidating || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil ||
 		d.assetLifecycleCommandID != 0 || d.trashConfirmation != nil {
 		return false
 	}
-	s := &lightboxState{repository: d.workspace}
-	if d.page == assetsPage {
+	s := &lightboxState{repository: d.workspace, info: d.lightboxInfoOpen}
+	if fromAssets {
 		s.folder = d.assetFolder
 	}
 	asset, ok := s.asset(id)
@@ -88,7 +92,7 @@ func (d *Desktop) openLightboxOnUI(id int64) bool {
 		return false
 	}
 	deck := canvasLightboxDeck(d.workspace, id)
-	if d.page == assetsPage {
+	if fromAssets {
 		if s.folder == nil {
 			deck = d.folderLightboxDeck(asset)
 		} else {

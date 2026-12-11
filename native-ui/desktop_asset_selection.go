@@ -9,6 +9,32 @@ import (
 	"loom/internal/service"
 )
 
+func (d *Desktop) hasCanvasSelectionOnUI() bool {
+	return d.page == canvasPage && (d.selectedID > 0 || len(d.selectedCanvasIDs) > 0 || len(d.selectedCanvasEdges) > 0)
+}
+
+func (d *Desktop) installCanvasClearSelectionShortcut(c *ui.Context) {
+	canClear := func() bool {
+		return (d.hasCanvasSelectionOnUI() || d.drawerOwnsAssetSelectionOnUI() && len(d.canvasDrawers.assetsSelection) != 0) &&
+			d.canvasPointerScopeOnUI().workspace != nil &&
+			d.canvasContextMenu == nil && d.canvasPointer.scope.workspace == nil &&
+			d.currentCanvasAssetsShelfOnUI() == nil && !c.FocusTakesText()
+	}
+	if canClear() {
+		c.OnWindowShortcut(0, ui.KeyEscape, func() {
+			d.runOnUI(func() {
+				if canClear() && !c.ShortcutRepeated() {
+					if d.drawerOwnsAssetSelectionOnUI() {
+						d.setDrawerAssetSelectionOnUI(nil, 0)
+					} else {
+						d.selectCanvasAssetOnUI(0)
+					}
+				}
+			})
+		})
+	}
+}
+
 func (d *Desktop) clickAssetListRowActionOnUI() func(int64, ui.Modifiers) {
 	if d.page != assetsPage || d.closed || d.loading || d.workspace == nil || d.modeReconciliationRequired || d.lightbox != nil {
 		return nil
@@ -117,21 +143,72 @@ func (d *Desktop) visibleAssetListSelectionOnUI(visible []int64) []int64 {
 }
 
 func (d *Desktop) currentVisibleAssetIDsOnUI() []int64 {
+	rows, indices := d.currentVisibleAssetRowsOnUI()
+	var ids []int64
+	for index := range indices {
+		ids = append(ids, rows[index].ID)
+	}
+	return ids
+}
+
+func (d *Desktop) currentVisibleAssetRowsOnUI() ([]service.LibraryRow, iter.Seq[int]) {
 	rows := d.assetSelectionRowsOnUI()
+	if d.drawerAssetsVisibleOnUI() && d.assetFolder != nil {
+		rows = d.assetFolder.rows
+	}
 	catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
 	var order []int
 	if d.assetFolder == nil && d.assetOrderStatus == d.assetStatus {
 		order = d.assetOrder
 	}
 	search := newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path)
-	indices := visibleAssetIndices(rows, order, func(row service.LibraryRow) bool {
+	return rows, visibleAssetIndices(rows, order, func(row service.LibraryRow) bool {
 		return d.assetFolder != nil || d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key) && search.matches(row)
 	})
-	var ids []int64
-	for index := range indices {
-		ids = append(ids, rows[index].ID)
+}
+
+func (d *Desktop) canSelectActiveSurfaceOnUI() bool {
+	return d.workspace != nil && !d.closed && !d.loading && !d.modeReconciliationRequired &&
+		!d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil &&
+		d.canvasPointer.scope.workspace == nil
+}
+
+func (d *Desktop) selectAllActiveSurfaceOnUI(c *ui.Context) bool {
+	if !d.canSelectActiveSurfaceOnUI() {
+		return false
 	}
-	return ids
+	switch d.page {
+	case canvasPage:
+		if d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c) {
+			return d.selectAllDrawerAssetsOnUI(c)
+		}
+		if d.canvasWorkspaceScopeOnUI().canvas == nil || !d.paletteCanvasHasItems() {
+			return false
+		}
+		d.selectAllCanvasAssetsOnUI(c)
+	case assetsPage:
+		ids := d.currentVisibleAssetIDsOnUI()
+		if len(ids) == 0 {
+			return false
+		}
+		d.setAssetListSelectionOnUI(ids, d.assetSelectionAnchor)
+		d.pageFocus.Focus(c)
+	default:
+		return false
+	}
+	return true
+}
+
+func (d *Desktop) installSelectAllShortcut(c *ui.Context) {
+	if c.FocusTakesText() || !d.canSelectActiveSurfaceOnUI() {
+		return
+	}
+	c.OnWindowShortcut(ui.Cmd, ui.KeyA, func() {
+		if c.FocusTakesText() || c.ShortcutRepeated() {
+			return
+		}
+		d.runOnUI(func() { d.selectAllActiveSurfaceOnUI(c) })
+	})
 }
 
 func visibleAssetIndices(rows []service.LibraryRow, order []int, include func(service.LibraryRow) bool) iter.Seq[int] {

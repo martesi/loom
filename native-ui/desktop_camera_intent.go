@@ -86,10 +86,14 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 	d.cameraStatus = "Camera saved."
 }
 
+func (d *Desktop) canNavigateCanvasCameraOnUI(c *ui.Context) bool {
+	return c != nil && !d.closed && !d.loading && !d.modeReconciliationRequired && d.workspace != nil &&
+		d.page == canvasPage && d.owner != nil && d.dispatcher != nil && d.workspace.Canvas != nil &&
+		validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds(c))
+}
+
 func (d *Desktop) canFitCanvasOnUI(c *ui.Context) bool {
-	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.page != canvasPage ||
-		d.owner == nil || d.dispatcher == nil || d.workspace.Canvas == nil || !validViewport(d.workspace.Viewport) ||
-		!validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds(c)) {
+	if !d.canNavigateCanvasCameraOnUI(c) {
 		return false
 	}
 	mode := normalizeCanvasMode(d.workspace.Mode)

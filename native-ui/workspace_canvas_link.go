@@ -32,13 +32,17 @@ func (d *Desktop) finishCanvasLinkOnUI(g canvasPointerGesture, target int64) {
 	if target == 0 {
 		return // released over the background
 	}
-	if reason := canvasLinkRejection(g.scope.canvas, g.node, target); reason != "" {
+	d.queueCanvasLinkOnUI(g.scope, g.node, target)
+}
+
+func (d *Desktop) queueCanvasLinkOnUI(scope canvasPointerScope, source, target int64) {
+	if reason := canvasLinkRejection(scope.canvas, source, target); reason != "" {
 		d.arrangeStatus = "Link relationship failed: " + reason
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
 	d.queueCanvasEditOnUI(canvasEditRequest{
-		relationship: linkCanvasRelationship, linkSource: g.node, linkTarget: target, revision: g.scope.canvas.Layout.Revision,
+		relationship: linkCanvasRelationship, linkSource: source, linkTarget: target, revision: scope.canvas.Layout.Revision,
 	})
 }
 

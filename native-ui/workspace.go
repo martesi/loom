@@ -109,6 +109,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		if page == canvasPage && actions.FocusCanvas {
 			_, height := c.Size()
 			canvasWorkspace(c, data, selectedID, actions, theme)
+			if actions.RenderCanvasConnect != nil {
+				actions.RenderCanvasConnect(c)
+			}
 			ui.Row(c).Absolute().Left(0).Top(max(0, height/2-17)).Children(func() {
 				exit := ui.ButtonBase(c.Key("exit-focus-canvas")).Label("Exit Focus Canvas").Height(34).Padding(0, 8).Radius(6).
 					Background(theme.Surface).Border(1, theme.Border).Disabled(actions.ToggleFocusCanvas == nil)
@@ -224,6 +227,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		}
 		if page == canvasPage {
 			canvasWorkspace(c, data, selectedID, actions, theme)
+			if actions.RenderCanvasConnect != nil {
+				actions.RenderCanvasConnect(c)
+			}
 		} else {
 			assetsWorkspace(c, data, selectedID, actions, theme, preview)
 		}
@@ -238,6 +244,7 @@ type workspaceActions struct {
 	SelectAsset            func(int64)
 	ClickAssetListRow      func(int64, ui.Modifiers)
 	AssetRowDrag           func(ui.Element, service.LibraryRow)
+	AssetRowMenu           func(ui.Element, int64)
 	SelectedAssetIDs       []int64
 	OpenLightbox           func(int64)
 	PreviewSelectedAsset   func()
@@ -251,6 +258,8 @@ type workspaceActions struct {
 	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
 	RenderCanvasMenu       func(*ui.Context)
 	RenderCanvasEdgeKeys   func(*ui.Context, ui.Element, []canvasDrawnCurve)
+	RenderCanvasConnect    func(*ui.Context)
+	CanvasConnect          canvasConnectTool
 	CanvasAssetsShelf      *canvasAssetsShelfView
 	Drawers                canvasDrawerActions
 	ToggleCanvasAssets     func()
@@ -314,6 +323,7 @@ type workspaceActions struct {
 	PurgeTrash             func()
 	RetryTrashCleanup      func()
 	AssetGallery           bool
+	SelectAllAssets        func()
 	SetAssetGallery        func(bool)
 	AssetSearch            string
 	AssetSearchFocus       *ui.Handle
@@ -332,7 +342,7 @@ type workspaceActions struct {
 	FilterNotice           string
 }
 
-func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
+func assetNavigatorRows(data *WorkspaceData, actions workspaceActions) ([]service.LibraryRow, iter.Seq[int], workspaceActions) {
 	assets := data.assetSnapshot(actions.AssetStatus)
 	if folder := actions.AssetFolder; folder != nil {
 		assets = folder.rows
@@ -350,6 +360,11 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		return actions.PairingFilter.matches(row) && actions.AvailabilityFilter.matches(row) &&
 			actions.TagFilterCatalog.matches(row, actions.TagFilterKey) && (actions.AssetFolder != nil || search.matches(row))
 	})
+	return assets, visible, actions
+}
+
+func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
+	assets, visible, actions := assetNavigatorRows(data, actions)
 	var selected *service.LibraryRow
 	visibleCount := 0
 	for range visible {
@@ -407,6 +422,9 @@ func renderAssetDetails(c *ui.Context, selected *service.LibraryRow, data *Works
 	details.Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Gap(12).Children(func() {
 			if actions.AssetGallery {
+				if views := actions.AssetViews.State; views != nil && views.focusPicker {
+					*showControls = true
+				}
 				if ui.Button(c, "Browse controls").Expanded(*showControls).Clicked() {
 					*showControls = !*showControls
 				}

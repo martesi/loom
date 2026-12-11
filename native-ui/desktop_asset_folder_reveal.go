@@ -11,12 +11,13 @@ import (
 )
 
 type assetFolderReveal struct {
-	workspace *WorkspaceData
-	owner     *inspectorState
-	scope     inspectorScope
-	revision  uint64
-	path      string
-	cancel    context.CancelFunc
+	workspace   *WorkspaceData
+	owner       *inspectorState
+	scope       inspectorScope
+	revision    uint64
+	path        string
+	cancel      context.CancelFunc
+	assetMenuID int64
 }
 
 func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
@@ -57,12 +58,16 @@ func (d *Desktop) showInAssetFolderOnUI(owner *inspectorState) {
 		owner != nil && (owner.busy || owner.confirm || !d.inspectorScopeCurrentOnUI(owner.scope)) {
 		return
 	}
+	d.startAssetFolderRevealOnUI(owner, scope, path, 0)
+}
+
+func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspectorScope, path string, assetMenuID int64) {
 	done := d.trackNoOwnerWork()
 	if done == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	request := &assetFolderReveal{d.workspace, owner, scope, d.paletteContextRevision, path, cancel}
+	request := &assetFolderReveal{d.workspace, owner, scope, d.paletteContextRevision, path, cancel, assetMenuID}
 	d.assetFolderReveal = request
 	go func() {
 		defer done()
@@ -89,8 +94,18 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	}
 	d.assetFolderReveal = nil
 	_, path := d.assetFolderRevealTargetOnUI()
-	if d.workspace != request.workspace || d.inspector != request.owner || d.palette.Open ||
-		d.paletteContextRevision != request.revision || path != request.path || !d.inspectorScopeCurrentOnUI(request.scope) ||
+	current := d.inspectorScopeCurrentOnUI(request.scope)
+	if request.assetMenuID != 0 {
+		var scope inspectorScope
+		if request.scope.drawer {
+			scope, path = d.assetMenuRevealTargetForRowsOnUI(request.assetMenuID, d.assetMenuRowsForSurfaceOnUI(request.assetMenuID, true), true)
+		} else {
+			scope, path = d.assetMenuRevealTargetOnUI(request.assetMenuID)
+		}
+		current = request.scope.matches(scope)
+	}
+	if d.workspace != request.workspace || (!request.scope.drawer || request.owner != nil) && d.inspector != request.owner || d.palette.Open ||
+		d.paletteContextRevision != request.revision || path != request.path || !current ||
 		request.owner != nil && (request.owner.busy || request.owner.confirm) {
 		d.deferUIEffect(request.cancel)
 		return
@@ -110,13 +125,26 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	for _, row := range location.Rows {
 		deck = append(deck, row.ID)
 	}
+	extras, anchor := d.selectedAssetIDs, d.assetSelectionAnchor
 	d.resetAssetFolderOnUI()
 	d.assetFolder = &assetFolderView{path: location.Parent, dirs: location.Dirs, rows: location.Rows,
-		deck: deck, mount: location.Mount, revealID: request.scope.ids[0], cancel: request.cancel}
+		deck: deck, mount: location.Mount, revealID: request.scope.ids[0], cancel: request.cancel,
+		preserveMenuSelection: request.assetMenuID != 0}
+	if request.assetMenuID != 0 {
+		d.selectedAssetIDs, d.assetSelectionAnchor = extras, anchor
+	}
 	d.assetFolderFocus = d.assetFolder
-	d.closeInspectorOnUI()
-	d.changePageOnUI(assetsPage)
-	d.selectAssetOnUI(request.scope.ids[0])
+	if !request.scope.drawer || request.owner != nil {
+		d.closeInspectorOnUI()
+	}
+	if request.assetMenuID == 0 {
+		if request.scope.drawer {
+			d.setDrawerAssetSelectionOnUI([]int64{request.scope.ids[0]}, request.scope.ids[0])
+		} else {
+			d.changePageOnUI(assetsPage)
+			d.selectAssetOnUI(request.scope.ids[0])
+		}
+	}
 	d.bumpPaletteContextOnUI()
 	if request.owner == nil {
 		d.recordPaletteRecentOnUI("show-in-folders")
@@ -124,8 +152,8 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 }
 
 func (d *Desktop) assetFolderFocusCurrentOnUI() bool {
-	return d.assetFolderFocus != nil && d.assetFolder == d.assetFolderFocus &&
-		d.folderCreate == nil && d.assetFolderMutationReadyOnUI()
+	return d.assetFolderFocus != nil && d.assetFolder == d.assetFolderFocus && d.folderCreate == nil &&
+		(d.assetFolderMutationReadyOnUI() || d.drawerAssetsVisibleOnUI())
 }
 
 func (d *Desktop) assetFolderRevealFocusIDOnUI() int64 {
@@ -138,7 +166,11 @@ func (d *Desktop) assetFolderRevealFocusIDOnUI() int64 {
 func (d *Desktop) restoreAssetFolderFocusOnUI(c *ui.Context) {
 	if folder := d.assetFolderFocus; folder != nil {
 		if folder.revealID == 0 && d.assetFolderFocusCurrentOnUI() {
-			d.pageFocus.Focus(c)
+			if d.drawerAssetsVisibleOnUI() {
+				d.canvasDrawers.assetsHandle.Focus(c)
+			} else {
+				d.pageFocus.Focus(c)
+			}
 		}
 		folder.revealID = 0
 		d.assetFolderFocus = nil

@@ -20,6 +20,7 @@ type assetSavedViewsState struct {
 	selected           string
 	name               string
 	feedback           string
+	focusPicker        bool
 }
 
 type assetSavedViewActions struct {
@@ -47,7 +48,11 @@ func (d *Desktop) assetSavedViewActionsOnUI() assetSavedViewActions {
 		Load:   d.loadAssetSavedViewsOnUI,
 		Save:   d.saveCurrentAssetViewOnUI,
 		Delete: d.deleteAssetSavedViewOnUI,
-		Apply:  d.applyAssetSavedViewOnUI,
+		Apply: func(view assetSavedView) {
+			oldLayout := d.assetGallery
+			d.applyAssetSavedViewOnUI(view)
+			s.focusPicker = oldLayout != d.assetGallery
+		},
 	}
 }
 
@@ -213,6 +218,11 @@ func (d *Desktop) writeAssetSavedViewsOnUI(views []assetSavedView, index int, vi
 }
 
 func (d *Desktop) applyAssetSavedViewOnUI(view assetSavedView) {
+	var selection []int64
+	if d.page == assetsPage && d.selectedID > 0 {
+		selection = append([]int64{d.selectedID}, d.selectedAssetIDs...)
+	}
+	anchor := d.assetSelectionAnchor
 	status := assetStatusMode(slices.Index(savedAssetStatusIDs, view.Status))
 	if view.Status == "missing" {
 		status = assetStatusAll
@@ -250,7 +260,19 @@ func (d *Desktop) applyAssetSavedViewOnUI(view assetSavedView) {
 	}
 	d.setAssetSearchOnUI(view.Search)
 	d.rebuildAssetOrder()
-	d.selectAssetOnUI(0)
+	if d.page == canvasPage {
+		d.pruneDrawerAssetSelectionOnUI()
+	} else if len(selection) == 0 {
+		d.selectAssetOnUI(0)
+	} else {
+		visible := d.currentVisibleAssetIDsOnUI()
+		shown := make(map[int64]bool, len(visible))
+		for _, id := range visible {
+			shown[id] = true
+		}
+		selection = slices.DeleteFunc(selection, func(id int64) bool { return !shown[id] })
+		d.setAssetListSelectionOnUI(selection, anchor)
+	}
 	d.bumpPaletteContextOnUI()
 	d.assetViews.selected, d.assetViews.name, d.assetViews.feedback = view.ID, view.Name, ""
 	if slices.ContainsFunc(defaultAssetSavedViews, func(item assetSavedView) bool { return item.ID == view.ID }) {

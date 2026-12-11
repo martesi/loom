@@ -258,7 +258,7 @@ func TestCanvasEdgeReleaseCannotChangeSelectionBehindInspector(t *testing.T) {
 	if len(desktop.selectedCanvasEdges) != 0 || desktop.selectedID != fixture.ids["a.png"] {
 		t.Fatalf("Canvas changed behind Inspector: edges=%v asset=%d", desktop.selectedCanvasEdges, desktop.selectedID)
 	}
-	if _, found := tester.AccessByRole(ui.RoleDialog, "Inspector"); !found {
+	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !found {
 		t.Fatal("captured Canvas release dismissed Inspector")
 	}
 }

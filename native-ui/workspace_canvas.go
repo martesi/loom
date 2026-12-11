@@ -54,8 +54,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				Padding(8, 16).FontSize(12).TextColor(theme.TextMuted)
 		}
 		ui.Row(c.Key("canvas-surface")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-			if !actions.FocusCanvas && actions.Drawers.assetsVisible {
-				renderPinnedCanvasAssets(c, data.Assets, selectedID, actions, theme)
+			if !actions.FocusCanvas && actions.Drawers.assetsVisible && !actions.Drawers.assetsFloating && actions.Drawers.renderAssets != nil {
+				actions.Drawers.renderAssets(c, data, actions, theme)
 			}
 			// MyGo buffers native files until the next frame. A drop
 			// targeted at an old generation or mode must not reach this one.
@@ -72,10 +72,22 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					return actions.CanvasPointer(event, displayed)
 				})
 			}
-			if shelf := actions.CanvasAssetsShelf; shelf != nil && !actions.FocusCanvas {
-				host.ObserveInput(func(event ui.InputEvent) { shelf.observe(event, viewport) })
+			if shelf, drawer := actions.CanvasAssetsShelf, actions.Drawers.placement; !actions.FocusCanvas && (shelf != nil || drawer != nil) {
+				host.ObserveInput(func(event ui.InputEvent) {
+					if shelf != nil {
+						shelf.observe(event, viewport)
+					}
+					if drawer != nil {
+						drawer.observe(event, viewport)
+					}
+				})
 				source, _ := ui.Drop[canvasShelfAssetSource](host)
-				shelf.drop(source)
+				if shelf != nil {
+					shelf.drop(source)
+				}
+				if drawer != nil {
+					drawer.drop(source)
+				}
 			}
 			if actions.CanvasDrop != nil {
 				if files := host.DroppedFiles(); len(files) != 0 {
@@ -181,7 +193,8 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					if isSelected {
 						node.Border(1, theme.Accent)
 					}
-					if node.DoubleClicked() && actions.CanvasInteractive && actions.OpenLightbox != nil {
+					if node.DoubleClicked() && actions.CanvasInteractive && actions.OpenLightbox != nil &&
+						(actions.CanvasConnect == noCanvasConnect || actions.CanvasConnect == connectCanvasReverse) {
 						actions.OpenLightbox(item.ID)
 					}
 					if node.Clicked() && actions.CanvasInteractive && actions.SelectAsset != nil {
@@ -206,6 +219,10 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				}
 				renderCanvasRelationships(c, canvas, data, selectedID, actions, theme, displayed, selectedEdges)
 			})
+			if actions.Drawers.assetsVisible && actions.Drawers.assetsFloating && actions.Drawers.renderAssets != nil {
+				ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(canvasAssetsDrawerWidth).
+					Children(func() { actions.Drawers.renderAssets(c, data, actions, theme) })
+			}
 			if shelf := actions.CanvasAssetsShelf; shelf != nil {
 				renderCanvasAssetsShelf(c, data.Assets, shelf, theme)
 			}

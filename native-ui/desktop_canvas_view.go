@@ -8,14 +8,38 @@ import (
 )
 
 func (d *Desktop) installCanvasViewShortcuts(c *ui.Context) {
-	if d.page != canvasPage || d.competingTrashModalOnUI() || d.trashConfirmation != nil {
+	canUse := func() bool {
+		return d.page == canvasPage && !d.competingTrashModalOnUI() && d.trashConfirmation == nil &&
+			d.canvasContextMenu == nil && !c.FocusTakesText()
+	}
+	if !canUse() {
 		return
 	}
-	c.OnWindowShortcut(ui.Shift, ui.Key2, func() {
-		d.runOnUI(func() { d.fitSelectionOnUI(c) })
-	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyBackslash, func() {
-		d.runOnUI(func() { d.toggleFocusCanvasOnUI() })
+	for _, shortcut := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+		id   string
+	}{
+		{ui.Shift, ui.Key1, "fit-all"},
+		{ui.Shift, ui.Key2, "fit-selection"},
+		{ui.Cmd, ui.Key0, "reset-zoom"},
+		{ui.Cmd, ui.KeyEqual, "zoom-in"},
+		{ui.Cmd, ui.KeyMinus, "zoom-out"},
+	} {
+		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() {
+			d.runOnUI(func() {
+				if canUse() && !c.ShortcutRepeated() {
+					d.runPaletteActionOnUI(shortcut.id, c)
+				}
+			})
+		})
+	}
+	d.onCustomizableShortcut(c, "toggle-focus-canvas", func() {
+		d.runOnUI(func() {
+			if canUse() && !c.ShortcutRepeated() {
+				d.toggleFocusCanvasOnUI()
+			}
+		})
 	})
 }
 

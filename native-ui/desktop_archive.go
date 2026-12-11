@@ -18,12 +18,16 @@ type assetLifecycleRequest struct {
 	purgeTargets   []service.TrashPurgeTarget
 	batchTargets   []service.TrashBatchTarget
 	batchRevision  uint64
+	assetMenuID    int64
+	menuDrawer     bool
+	compression    *assetCompressionBatch
 }
 
 func (d *Desktop) assetLifecycleReadyOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.owner != nil && d.dispatcher != nil &&
 		d.lightbox == nil && !d.settingsOpen && d.assetLifecycleCommandID == 0 && d.paletteRescanCommandID == 0 &&
-		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && d.modeCommandID == 0 && !d.assetFolderMovePendingOnUI()
+		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && d.modeCommandID == 0 && !d.assetFolderMovePendingOnUI() &&
+		(d.assetFolderRename == nil || !d.assetFolderRename.running)
 }
 
 func (d *Desktop) archiveTargetsOnUI(archive bool) []int64 {
@@ -123,12 +127,23 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 	var failures []error
 	var canvasChange *canvasAssetChange
 	var purgeCommitted bool
+	var compression *assetCompressionOutcome
 	switch request.action {
+	case compressAssetMenuAction:
+		var err error
+		compression, err = runAssetCompressionBatch(command.targetPath, request.compression)
+		failures = append(failures, err)
+		if len(compression.affectedIDs) > 0 {
+			canvasChange, err = readCanvasAssetChange(images, command.targetPath, compression.affectedIDs, request.knownCanvasIDs, service.ReadLayoutSnapshot)
+			failures = append(failures, err)
+		}
 	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
 		switch request.action {
 		case trashAssetsAction, restoreAssetsAction:
 			if request.action == trashAssetsAction && len(request.batchTargets) == 1 {
 				failures = append(failures, service.TrashSelectedAsset(command.targetPath, request.batchTargets[0]))
+			} else if request.action == restoreAssetsAction && len(request.batchTargets) == 1 {
+				failures = append(failures, service.RestoreSelectedAsset(command.targetPath, request.batchTargets[0]))
 			} else if request.batchTargets != nil {
 				failures = append(failures, service.SetSelectedAssetsTrashed(command.targetPath, request.batchTargets, request.action == trashAssetsAction))
 			} else if request.action == trashAssetsAction {
@@ -163,7 +178,7 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 	if err != nil {
 		failures = append(failures, err)
 	}
-	result := &desktopRescanPayload{lifecycle: request, lifecycleCatalog: catalog, trashCanvas: canvasChange, purgeCommitted: purgeCommitted, err: errors.Join(failures...)}
+	result := &desktopRescanPayload{lifecycle: request, lifecycleCatalog: catalog, trashCanvas: canvasChange, purgeCommitted: purgeCommitted, assetCompression: compression, err: errors.Join(failures...)}
 	d.owner.setRescanResult(command.id, result)
 	if result.err != nil {
 		return commandFailed, result.err
@@ -213,12 +228,27 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 			reconciliationErr = errors.New("Trash update has no authoritative layout")
 		}
 		if result.lifecycleCatalog != nil {
+			if folder := d.assetFolder; folder != nil && result.assetCompression != nil {
+				syncAssetCompressionFolder(folder, d.workspace.Repository.Path, result.assetCompression.affectedIDs, result.lifecycleCatalog)
+			}
 			d.removeTrashedFolderRowsOnUI(result.lifecycleCatalog.trashed)
 			d.installAssetLifecycleCatalogOnUI(result.lifecycleCatalog)
+			if folder := d.assetFolder; folder != nil && (result.lifecycle.action == "archive-selection" || result.lifecycle.action == "unarchive-selection") {
+				syncAssetFolderArchiveStates(folder.rows, result.lifecycle.ids, result.lifecycleCatalog)
+			}
 		}
 	}
 	if reconciliationErr != nil {
 		d.modeReconciliationRequired = true
+	}
+	if d.assetCompression != nil && d.assetCompression.commandID == slot.ID {
+		if err := errors.Join(slot.Outcome.Err, reconciliationErr); err != nil {
+			log.Printf("loom: Assets compression: %v", err)
+		}
+		d.finishAssetMenuCompressionOnUI(slot, result)
+		d.bumpPaletteContextOnUI()
+		d.deferUIEffect(d.dispatcher.Invalidate)
+		return
 	}
 	if slot.Outcome.Status == commandSucceeded && result != nil && reconciliationErr == nil {
 		if result.lifecycle.action != retryTrashCleanupAction {
@@ -250,6 +280,23 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
+func syncAssetFolderArchiveStates(folder []service.LibraryRow, ids []int64, catalog *assetLifecycleCatalog) {
+	archivedStates := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		archivedStates[id] = false
+	}
+	for _, asset := range catalog.archived {
+		if _, affected := archivedStates[asset.ID]; affected {
+			archivedStates[asset.ID] = true
+		}
+	}
+	for i, row := range folder {
+		if archived, affected := archivedStates[row.ID]; affected {
+			folder[i].Archived = archived
+		}
+	}
+}
+
 func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalog) {
 	d.workspace.Assets, d.workspace.ArchivedAssets, d.workspace.TrashedAssets = catalog.active, catalog.archived, catalog.trashed
 	d.workspace.allAssets = nil
@@ -278,6 +325,7 @@ func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalo
 	}
 	d.workspace.relations = buildRelationshipIndex(d.workspace.Canvas, d.workspace.Assets)
 	d.refreshAssetCatalogOnUI()
+	d.pruneDrawerAssetSelectionOnUI()
 	if d.page == assetsPage {
 		if d.hasAssetListSelectionOnUI() {
 			d.pruneAssetListSelectionOnUI()

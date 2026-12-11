@@ -21,8 +21,13 @@ func renderAssetLayoutChoice(c *ui.Context, actions workspaceActions) {
 }
 
 type assetGalleryState struct {
-	grid   ui.GridState
-	cursor int
+	grid               ui.GridState
+	chosen             ui.Selection[int64]
+	cursor             int
+	cursorID           int64
+	primary            int64
+	selectAllRequested bool
+	horizontal         ui.Key
 }
 
 func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
@@ -40,38 +45,111 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 		state.grid.Key = func(i int) any { return assets[indices[i]].ID }
 		state.grid.Label = func(i int) string { return assets[indices[i]].FileName }
 		state.grid.Selected = &state.cursor
-		selectedIndex, revealIndex := -1, -1
+		state.grid.Selection = &state.chosen
+		state.chosen.Clear()
+		if selectedID > 0 {
+			state.chosen.Add(selectedID)
+		}
+		for _, id := range actions.SelectedAssetIDs {
+			state.chosen.Add(id)
+		}
+		for _, id := range actions.SelectedCanvasIDs {
+			state.chosen.Add(id)
+		}
+		selectedIndex, cursorIndex, revealIndex := -1, -1, -1
 		for i, index := range indices {
-			if assets[index].ID == selectedID {
+			id := assets[index].ID
+			if id == selectedID {
 				selected, selectedIndex = &assets[index], i
 			}
-			if assets[index].ID == actions.RevealAssetID {
+			if id == state.cursorID {
+				cursorIndex = i
+			}
+			if id == actions.RevealAssetID {
 				revealIndex = i
 			}
 		}
-		width, height, _ := actions.GalleryOptions.dimensions()
+		switch {
+		case revealIndex >= 0:
+			state.cursor = revealIndex
+		case (state.primary != selectedID || cursorIndex < 0) && selectedIndex >= 0:
+			state.cursor = selectedIndex
+		case cursorIndex >= 0:
+			state.cursor = cursorIndex
+		case len(indices) != 0:
+			state.cursor = 0
+		default:
+			state.cursor = -1
+		}
+		state.primary = selectedID
+		options := actions.GalleryOptions
+		width, height, _ := options.dimensions()
+		// GridView rows are fixed height. Reserve room before building visible captions.
+		if options.showTags {
+			height += 16 + theme.Space(1)
+		}
+		if options.showPrompt {
+			height += 32 + theme.Space(1)
+		}
+		previousCursor := state.cursor
 		grid := ui.GridView(c, &state.grid, len(indices), width, height, func(i int) {
 			asset := assets[indices[i]]
 			primary := asset.ID == selectedID
-			checked := primary || slices.Contains(actions.SelectedAssetIDs, asset.ID) || slices.Contains(actions.SelectedCanvasIDs, asset.ID)
+			checked := state.chosen.Has(asset.ID)
 			renderAssetCard(c, asset, primary, checked, actions, theme, preview, paint, true).FillHeight()
 		}).Label("Asset gallery").Grow(1).MinWidth(0).MinHeight(0)
+		grid.ObserveInput(func(event ui.InputEvent) {
+			switch event.Kind {
+			case ui.InputKeyDown:
+				if event.Key == ui.KeyA && event.Mods == ui.Cmd && !event.Repeat {
+					state.selectAllRequested = true
+				}
+				if event.Mods & ^ui.Shift == 0 && (event.Key == ui.KeyLeft || event.Key == ui.KeyRight) {
+					state.horizontal = event.Key
+				}
+			case ui.InputCommand:
+				if event.Text == "selectAll" {
+					state.selectAllRequested = true
+				}
+			}
+		})
 		if paint != nil {
 			observeAssetPosters(grid, actions, paint)
 		}
-		// The grid uses the shared selection as its cursor. Its keyboard
-		// changes go through the same selection path as a list row.
-		switch {
-		case grid.Changed() && state.cursor >= 0 && state.cursor < len(indices):
-			if actions.ClickAssetListRow != nil {
-				actions.ClickAssetListRow(assets[indices[state.cursor]].ID, 0)
+		// GridView's own selection is a presentation copy. Arrows move its
+		// keyboard cursor without changing the application's selection.
+		if state.selectAllRequested {
+			state.selectAllRequested = false
+			if actions.SelectAllAssets != nil && !c.FocusTakesText() {
+				actions.SelectAllAssets()
 			}
-		case grid.Submitted() && state.cursor >= 0 && state.cursor < len(indices):
-			if actions.OpenLightbox != nil {
-				actions.OpenLightbox(assets[indices[state.cursor]].ID)
+		}
+		submitted := grid.Submitted()
+		key := state.horizontal
+		state.horizontal = ui.KeyUnknown
+		if key != ui.KeyUnknown && previousCursor >= 0 {
+			gap := theme.Space(2)
+			columns := max(1, int((grid.LayoutBounds().W+gap)/(width+gap)))
+			step := -1
+			if (key == ui.KeyRight) != (c.Direction() == ui.RightToLeft) {
+				step = 1
 			}
-		default:
-			state.cursor = selectedIndex
+			if next := galleryHorizontalNeighbor(previousCursor, step, columns, len(indices)); next != state.cursor {
+				state.cursor = next
+				state.grid.ScrollIntoView(next)
+				grid.SetChanged()
+			}
+		}
+		if state.cursor >= 0 && state.cursor < len(indices) {
+			state.cursorID = assets[indices[state.cursor]].ID
+			switch {
+			case submitted && actions.OpenLightbox != nil:
+				actions.OpenLightbox(state.cursorID)
+			case actions.ClickAssetListRow != nil && grid.Shortcut(0, ui.KeySpace):
+				actions.ClickAssetListRow(state.cursorID, 0)
+			}
+		} else {
+			state.cursorID = 0
 		}
 		if revealIndex >= 0 {
 			state.grid.ScrollIntoView(revealIndex)
@@ -81,4 +159,20 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 		}
 	})
 	return selected
+}
+
+// Choose a visual neighbor instead of wrapping across rows. When the
+// last row is short, its nearest neighbor can be in the row above it.
+func galleryHorizontalNeighbor(cursor, step, columns, count int) int {
+	if col := cursor%columns + step; col < 0 || col >= columns {
+		return cursor
+	}
+	next := cursor + step
+	if next >= count {
+		next -= columns
+	}
+	if next < 0 {
+		return cursor
+	}
+	return next
 }

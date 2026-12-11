@@ -107,10 +107,17 @@ func TestNativeRepositoryHistoryWithPinnedAndModalInspector(t *testing.T) {
 	assertInspectorName("a.png")
 
 	clickNativeBatchTrashControl(t, tester, "Unpin Inspector")
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !ok || d.inspectorModalOnUI() {
+		t.Fatal("unpinning should leave the wide Inspector drawer open and nonmodal")
+	}
+	assertInspectorName("a.png")
+
+	tester.SetSize(680, 800)
+	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyI)
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); !ok {
-		t.Fatal("Inspector is not modal after unpinning")
+		t.Fatal("narrow Inspector did not use its modal fallback")
 	}
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	tester.Frame()
@@ -121,6 +128,8 @@ func TestNativeRepositoryHistoryWithPinnedAndModalInspector(t *testing.T) {
 	tester.Frame()
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
+	tester.SetSize(1440, 960)
+	tester.Frame()
 	clickNativeBatchTrashControl(t, tester, "Pin Inspector")
 	awaitInspectorReady(t, d, dispatch, tester)
 	assertInspectorName("renamed.png")

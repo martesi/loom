@@ -1,12 +1,7 @@
 package nativeui
 
 import (
-	"slices"
-	"strings"
-
 	"github.com/egoist/mygo/ui"
-
-	"loom/internal/service"
 )
 
 const (
@@ -26,23 +21,27 @@ const (
 
 type canvasDrawerState struct {
 	assetsPinned, inspectorPinned   bool
+	assetsOpen, inspectorOpen       bool
+	assetsFloating                  bool
+	assetsPlacement                 *canvasAssetsShelfState
+	assetsWorkspace                 *WorkspaceData
+	assetsSelection                 []int64
+	assetsAnchor                    int64
+	assetsActive                    bool
 	assetsVisible, inspectorVisible bool
 	assetsHandle, inspectorHandle   ui.Handle
 	focus                           canvasDrawerFocus
 }
 
-type pinnedAssetsState struct {
-	query  string
-	list   ui.ListState
-	cursor int
-}
-
 type canvasDrawerActions struct {
 	assetsPinned, inspectorPinned bool
 	assetsVisible, narrow         bool
+	assetsFloating                bool
+	placement                     *canvasAssetsShelfView
+	closeAssets                   func()
 	assetsHandle                  *ui.Handle
 	toggleAssets, toggleInspector func()
-	selectAsset                   func(int64)
+	renderAssets                  func(*ui.Context, *WorkspaceData, workspaceActions, *ui.Theme)
 	renderInspector               func(*ui.Context)
 }
 
@@ -56,19 +55,32 @@ func (d *Desktop) canvasDrawersAvailableOnUI() bool {
 
 func (d *Desktop) syncCanvasDrawersOnUI(c *ui.Context) {
 	drawers := &d.canvasDrawers
+	if drawers.assetsWorkspace != d.workspace {
+		drawers.assetsWorkspace = d.workspace
+		drawers.assetsSelection, drawers.assetsAnchor, drawers.assetsActive = nil, 0, false
+	}
 	// Focus hides the drawers without closing the Inspector or changing pins.
 	if d.focusCanvas {
 		return
 	}
 	width, _ := c.Size()
 	wide := d.canvasDrawersAvailableOnUI() && width >= canvasDrawerMinWidth
-	assetsVisible, inspectorVisible := wide && drawers.assetsPinned, wide && drawers.inspectorPinned
+	if wide {
+		drawers.assetsFloating = false
+	}
+	assetsVisible := d.canvasDrawersAvailableOnUI() && drawers.assetsOpen && (wide || drawers.assetsFloating)
+	inspectorVisible := wide && drawers.inspectorOpen
 	if drawers.assetsVisible && !assetsVisible || drawers.inspectorVisible && !inspectorVisible {
 		if d.canvasDrawersAvailableOnUI() && d.lightbox == nil && !d.settingsOpen && !d.promptLibrary.open && !d.palette.Open {
 			drawers.focus = canvasViewportFocus
 		}
 	}
 	drawers.assetsVisible, drawers.inspectorVisible = assetsVisible, inspectorVisible
+	if !assetsVisible || d.currentCanvasMode() != string(workspaceToolbarEdit) {
+		drawers.assetsPlacement = nil
+	} else if placement := drawers.assetsPlacement; placement == nil || placement.workspace != d.workspace || placement.generation != d.generation {
+		drawers.assetsPlacement = &canvasAssetsShelfState{drawer: true, workspace: d.workspace, generation: d.generation}
+	}
 
 	if !inspectorVisible {
 		if d.inspector != nil && d.inspector.docked {
@@ -98,15 +110,79 @@ func (d *Desktop) setCanvasDrawerPinnedOnUI(inspector, pinned bool) {
 	drawers := &d.canvasDrawers
 	if inspector {
 		drawers.inspectorPinned = pinned
-		drawers.focus = inspectorDrawerFocus
+		if pinned {
+			drawers.inspectorOpen = true
+			drawers.focus = inspectorDrawerFocus
+		}
 	} else {
 		drawers.assetsPinned = pinned
-		drawers.focus = assetsDrawerFocus
+		if pinned {
+			drawers.assetsOpen = true
+			drawers.focus = assetsDrawerFocus
+		}
 	}
-	if !pinned {
+	d.bumpPaletteContextOnUI()
+}
+
+func (d *Desktop) setCanvasDrawerOpenOnUI(c *ui.Context, inspector, open bool) bool {
+	if !d.canvasDrawersAvailableOnUI() {
+		return false
+	}
+	drawers := &d.canvasDrawers
+	wide := true
+	if open {
+		width, _ := c.Size()
+		wide = width >= canvasDrawerMinWidth
+		if inspector && !wide && d.inspectorScopeOnUI().path == "" {
+			return false
+		}
+		d.focusCanvas = false
+		d.canvasPointer = canvasPointerGesture{}
+	}
+	if inspector {
+		if !open {
+			if d.inspector != nil && d.inspector.busy && len(d.inspector.records) > 0 {
+				return false
+			}
+			drawers.inspectorOpen = false
+			d.closeInspectorOnUI()
+		} else if !wide {
+			if drawers.assetsFloating {
+				drawers.assetsOpen, drawers.assetsFloating = false, false
+			}
+			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+		} else {
+			drawers.inspectorOpen = true
+			drawers.focus = inspectorDrawerFocus
+		}
+	} else {
+		drawers.assetsOpen = open
+		drawers.assetsFloating = open && !wide
+		if !open {
+			drawers.assetsActive = false
+		}
+		if open {
+			drawers.focus = assetsDrawerFocus
+		}
+	}
+	if !open {
 		drawers.focus = canvasViewportFocus
 	}
 	d.bumpPaletteContextOnUI()
+	return true
+}
+
+func (d *Desktop) canCloseTemporaryCanvasDrawerOnUI() bool {
+	s := d.canvasDrawers
+	return !d.focusCanvas && (s.inspectorVisible && !s.inspectorPinned || s.assetsVisible && !s.assetsPinned)
+}
+
+func (d *Desktop) closeTemporaryCanvasDrawerOnUI(c *ui.Context) bool {
+	if !d.canCloseTemporaryCanvasDrawerOnUI() {
+		return false
+	}
+	s := d.canvasDrawers
+	return d.setCanvasDrawerOpenOnUI(c, s.inspectorVisible && !s.inspectorPinned, false)
 }
 
 func (d *Desktop) focusCanvasDrawerOnUI(c *ui.Context) {
@@ -114,7 +190,7 @@ func (d *Desktop) focusCanvasDrawerOnUI(c *ui.Context) {
 	switch drawers.focus {
 	case assetsDrawerFocus:
 		if !drawers.assetsVisible {
-			if !drawers.assetsPinned {
+			if !drawers.assetsOpen {
 				drawers.focus = noCanvasDrawerFocus
 			}
 			return
@@ -125,7 +201,7 @@ func (d *Desktop) focusCanvasDrawerOnUI(c *ui.Context) {
 		drawers.assetsHandle.Focus(c)
 	case inspectorDrawerFocus:
 		if !drawers.inspectorVisible {
-			if !drawers.inspectorPinned {
+			if !drawers.inspectorOpen {
 				drawers.focus = noCanvasDrawerFocus
 			}
 			return
@@ -142,11 +218,6 @@ func (d *Desktop) focusCanvasDrawerOnUI(c *ui.Context) {
 	drawers.focus = noCanvasDrawerFocus
 }
 
-func (d *Desktop) pinnedCanvasAssetOnUI(id int64) bool {
-	return id > 0 && d.canvasDrawers.assetsVisible && d.workspace != nil &&
-		slices.ContainsFunc(d.workspace.Assets, func(row service.LibraryRow) bool { return row.ID == id && !row.Trashed })
-}
-
 func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 	if !d.canvasDrawersAvailableOnUI() {
 		return canvasDrawerActions{}
@@ -159,7 +230,14 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 	actions := canvasDrawerActions{
 		assetsPinned: drawers.assetsPinned, inspectorPinned: drawers.inspectorPinned,
 		assetsVisible: drawers.assetsVisible, assetsHandle: &drawers.assetsHandle,
-		narrow: drawers.assetsPinned && !drawers.assetsVisible || drawers.inspectorPinned && !drawers.inspectorVisible,
+		assetsFloating: drawers.assetsFloating,
+		closeAssets: func() {
+			if valid() {
+				d.setCanvasDrawerOpenOnUI(nil, false, false)
+			}
+		},
+		narrow: drawers.assetsPinned && drawers.assetsOpen && !drawers.assetsVisible ||
+			drawers.inspectorPinned && drawers.inspectorOpen && !drawers.inspectorVisible,
 		toggleAssets: func() {
 			if valid() {
 				d.setCanvasDrawerPinnedOnUI(false, !drawers.assetsPinned)
@@ -170,11 +248,14 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 				d.setCanvasDrawerPinnedOnUI(true, !drawers.inspectorPinned)
 			}
 		},
-		selectAsset: func(id int64) {
-			if valid() && d.lightbox == nil && d.trashConfirmation == nil && d.pinnedCanvasAssetOnUI(id) {
-				d.selectCanvasAssetOnUI(id)
+		renderAssets: func(c *ui.Context, data *WorkspaceData, workspace workspaceActions, theme *ui.Theme) {
+			if valid() {
+				d.renderCanvasAssetsNavigator(c, data, workspace, theme)
 			}
 		},
+	}
+	if drawers.assetsPlacement != nil {
+		actions.placement = d.canvasAssetPlacementViewOnUI(drawers.assetsPlacement)
 	}
 	if drawers.inspectorVisible {
 		actions.renderInspector = d.renderPinnedCanvasInspector
@@ -205,60 +286,22 @@ func drawerToggle(c *ui.Context, name string, pinned bool, toggle func()) {
 	}
 }
 
-func renderPinnedCanvasAssets(c *ui.Context, rows []service.LibraryRow, selectedID int64, actions workspaceActions, theme *ui.Theme) {
-	panel := ui.Column(c.Key("pinned-assets")).Width(canvasAssetsDrawerWidth).FillHeight().MinHeight(0).Padding(10).
-		Background(theme.Surface).Border(1, theme.Border).Gap(8).Clip().Role(ui.RoleRegion).Label("Pinned Assets").Focusable()
-	panel.Bind(actions.Drawers.assetsHandle)
-	state := ui.Local(panel, actions.WorkspaceGeneration, func() pinnedAssetsState { return pinnedAssetsState{cursor: -1} })
-	panel.Children(func() {
-		ui.Text(c, "Assets").Role(ui.RoleHeading).FontWeight(650)
-		ui.TextInput(c, &state.query).FillWidth().Label("Search pinned Assets")
-		query := strings.ToLower(strings.TrimSpace(state.query))
-		indices := slices.Collect(visibleAssetIndices(rows, nil, func(row service.LibraryRow) bool {
-			return query == "" || strings.Contains(strings.ToLower(row.FileName), query)
-		}))
-		if len(indices) == 0 {
-			ui.Text(c, "No matching assets.").TextColor(theme.TextMuted)
-			return
-		}
-		state.list.Key = func(i int) any { return rows[indices[i]].ID }
-		state.list.Label = func(i int) string { return rows[indices[i]].FileName }
-		state.list.Selected = &state.cursor
-		view := ui.List(c, &state.list, len(indices), func(i int) {
-			row := rows[indices[i]]
-			selected := row.ID == selectedID || slices.Contains(actions.SelectedCanvasIDs, row.ID)
-			// The full Assets page and Canvas share a bounded poster scheduler.
-			// Reuse cached Canvas posters without replacing its demand.
-			var poster *ui.Bitmap
-			if actions.CanvasPoster != nil && !row.Missing {
-				poster = actions.CanvasPoster(assetPosterKey(row))
-			}
-			item := assetImageCard(c, row, selected, previewPane{}, poster, nil, theme, false, assetGalleryOptions{}).Checked(selected)
-			if item.DoubleClicked() && actions.OpenLightbox != nil {
-				actions.OpenLightbox(row.ID)
-			}
-			if item.Clicked() && actions.Drawers.selectAsset != nil {
-				actions.Drawers.selectAsset(row.ID)
-			}
-		}).FillWidth().Grow(1).MinHeight(0).Label("Pinned Assets list")
-		validCursor := state.cursor >= 0 && state.cursor < len(indices)
-		switch {
-		case validCursor && view.Submitted() && actions.OpenLightbox != nil:
-			actions.OpenLightbox(rows[indices[state.cursor]].ID)
-		case validCursor && view.Changed() && actions.Drawers.selectAsset != nil:
-			actions.Drawers.selectAsset(rows[indices[state.cursor]].ID)
-		default:
-			state.cursor = slices.IndexFunc(indices, func(i int) bool { return rows[i].ID == selectedID })
-		}
-	})
-}
-
 func (d *Desktop) renderPinnedCanvasInspector(c *ui.Context) {
 	theme := c.Theme()
+	label := "Inspector drawer"
+	if d.canvasDrawers.inspectorPinned {
+		label = "Pinned Inspector"
+	}
 	ui.Column(c.Key("pinned-inspector")).FillWidth().Grow(2).MinHeight(0).Padding(10).Gap(8).Clip().
-		Background(theme.Surface).Border(1, theme.Border).Role(ui.RoleRegion).Label("Pinned Inspector").Focusable().
+		Background(theme.Surface).Border(1, theme.Border).Role(ui.RoleRegion).Label(label).Focusable().
 		Bind(&d.canvasDrawers.inspectorHandle).Children(func() {
-		ui.Text(c, "Inspector").Role(ui.RoleHeading).FontWeight(650)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "Inspector").Role(ui.RoleHeading).FontWeight(650)
+			ui.Spacer(c).Grow(1)
+			if ui.Button(c, "Close Inspector").Clicked() {
+				d.setCanvasDrawerOpenOnUI(c, true, false)
+			}
+		})
 		if s := d.inspector; s != nil && s.docked {
 			d.renderInspectorFields(c, s)
 		} else {

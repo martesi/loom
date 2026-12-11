@@ -49,7 +49,7 @@ var paletteActionCapabilities = map[string]paletteCapability{
 	"remove-selected-relationships": paletteCapabilityRelationship,
 	"reverse-relationship":          paletteCapabilityRelationship,
 	"remove-relationship":           paletteCapabilityRelationship,
-	"paste-media":                   paletteCapabilityCanvasDrop,
+	"paste-media":                   paletteCapabilityNone, // View imports to Assets without placing on Canvas.
 	"place-media":                   paletteCapabilityCanvasDrop,
 	"create-relationship":           paletteCapabilityRelationship,
 	"unlink-relationship":           paletteCapabilityRelationship,
@@ -90,6 +90,13 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	if !state.ready {
 		return false, "Open a repository first."
 	}
+	if d.drawerOwnsAssetSelectionOnUI() {
+		switch id {
+		case "fit-selection", alignCanvasHorizontal, alignCanvasVertical, arrangeCanvasSelected,
+			"reverse-relationship", "remove-relationship", "remove-selected-relationships":
+			return false, "Select items on Canvas first."
+		}
+	}
 
 	switch id {
 	case "open-assets", "open-canvas", "recent-repositories", "show-commands", "search-assets":
@@ -111,7 +118,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "fit-all":
 		return state.canvasHostReady, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "reset-zoom", "zoom-in", "zoom-out":
-		return state.canvasHostReady, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
+		return d.canNavigateCanvasCameraOnUI(c), canvasUnavailableReason(state.canvasOpen, true)
 	case "auto-arrange-active":
 		if !state.canvasHasItems {
 			return false, "There are no placed items."
@@ -124,10 +131,10 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "clear-selection":
-		if !state.selectedCanvas {
-			return false, "Select one Canvas item."
+		if d.drawerOwnsAssetSelectionOnUI() {
+			return len(d.canvasDrawers.assetsSelection) != 0, "There is no active Assets selection."
 		}
-		return true, ""
+		return d.hasCanvasSelectionOnUI(), "There is no active Canvas selection."
 	case "find-in-assets", "locate-selection":
 		if !state.selectedCanvas {
 			return false, "Select one Canvas item."
@@ -162,15 +169,28 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 			pinned = d.canvasDrawers.inspectorPinned
 		}
 		return pinned == strings.HasPrefix(id, "unpin-"), "The drawer is already in this state."
-	case "toggle-assets", "close-assets":
-		return false, "The native preview has an Assets page, not an Assets drawer."
-	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt":
+	case "toggle-assets":
+		return d.canvasDrawersAvailableOnUI(), "Open Canvas first."
+	case "close-assets":
+		return d.canvasDrawersAvailableOnUI() && d.canvasDrawers.assetsOpen, "Assets is already closed."
+	case "open-inspector", "toggle-inspector":
+		if d.canvasDrawersAvailableOnUI() && c != nil {
+			width, _ := c.Size()
+			if width >= canvasDrawerMinWidth {
+				return true, ""
+			}
+		}
+		if d.inspectorScopeOnUI().path == "" {
+			return false, "Select available assets."
+		}
+		return true, ""
+	case "add-tag", "save-prompt":
 		if d.inspectorScopeOnUI().path == "" {
 			return false, "Select available assets."
 		}
 		return true, ""
 	case "close-inspector":
-		return false, "The native preview does not have an Inspector drawer."
+		return d.canvasDrawersAvailableOnUI() && d.canvasDrawers.inspectorOpen || d.inspectorModalOnUI(), "Inspector is already closed."
 	case "toggle-focus-canvas":
 		return d.canToggleFocusCanvasOnUI(), "Open Canvas first."
 	case "import-media":
@@ -188,7 +208,17 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "select-all-canvas":
 		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "select-all":
-		return false, "Use Select all on Canvas."
+		drawer := d.drawerOwnsAssetSelectionOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
+		if state.canvasOpen && !drawer {
+			return state.canvasHasItems, canvasUnavailableReason(true, state.canvasHasItems)
+		}
+		if d.page == assetsPage || drawer {
+			_, indices := d.currentVisibleAssetRowsOnUI()
+			for range indices {
+				return true, ""
+			}
+		}
+		return false, "There are no selectable items."
 	case "fit-selection":
 		_, ready := d.fitSelectionViewportOnUI(c)
 		return ready, "Select a Canvas item when the Canvas is ready."
@@ -248,11 +278,15 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "archive-selection", "unarchive-selection":
-		archive := id == "archive-selection"
 		if !d.assetLifecycleReadyOnUI() {
 			return false, "Wait for the repository to finish updating."
 		}
-		if len(d.archiveTargetsOnUI(archive)) != 0 {
+		archive := id == "archive-selection"
+		if d.drawerOwnsAssetSelectionOnUI() {
+			if d.drawerAssetLifecycleRequestOnUI(id) != nil {
+				return true, ""
+			}
+		} else if len(d.archiveTargetsOnUI(archive)) != 0 {
 			return true, ""
 		}
 		if archive {
@@ -260,6 +294,9 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return false, "Select an archived Asset."
 	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
+		if id != purgeAssetsAction && d.drawerOwnsAssetSelectionOnUI() {
+			return d.drawerAssetLifecycleRequestOnUI(id) != nil, "Select applicable assets in the Assets drawer."
+		}
 		if len(d.trashTargetsOnUI(id)) != 0 {
 			return true, ""
 		}
@@ -285,7 +322,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		return true, ""
 	case "paste-media":
 		if _, allowed := d.clipboardPastePositionOnUI(c); !allowed {
-			return false, "Open Assets or an editable Canvas to paste files."
+			return false, "Open a ready repository to paste files."
 		}
 		return true, ""
 	case "copy-converted":

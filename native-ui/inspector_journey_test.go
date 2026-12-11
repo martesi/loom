@@ -92,7 +92,8 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 		t.Fatal("Add tag from the palette did not focus the Inspector tag field")
 	}
 	tester.Type(" shared ")
-	click("Add tag")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
 	await("shared · 2 of 2")
 	assertTags("a.png", "partial", "shared")
 	assertTags("b.png", "shared")

@@ -16,6 +16,10 @@ func (d *Desktop) selectedAssetIsVideo() bool {
 	if d.workspace == nil || d.selectedID <= 0 {
 		return false
 	}
+	if d.page == canvasPage {
+		asset, ok := lightboxAsset(d.workspace, d.selectedID)
+		return ok && store.IsVideoFile(asset.FilePath)
+	}
 	for _, asset := range d.assetSelectionRowsOnUI() {
 		if asset.ID == d.selectedID {
 			return store.IsVideoFile(asset.FilePath)

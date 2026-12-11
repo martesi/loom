@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/egoist/mygo/ui"
+
 	"loom/internal/service"
 )
 
@@ -12,8 +14,8 @@ type assetListTrashAction struct {
 	run   func()
 }
 
-// Only the explicit Assets action may admit this set. Keyboard, Preview,
-// Inspector and permanent Purge keep their existing selection rules.
+// Both the explicit command and Trash shortcuts use the matched Assets batch.
+// Permanent Purge keeps its separate selection and file-identity requirements.
 func (d *Desktop) assetListTrashTargetsOnUI(action string) []service.TrashBatchTarget {
 	trashView := d.trashViewOnUI()
 	if !d.assetLifecycleReadyOnUI() || d.assetFolder == nil && d.assetStatus == assetStatusAll || !d.hasMultipleAssetListRowsOnUI() || d.selectedID <= 0 ||
@@ -71,4 +73,52 @@ func (d *Desktop) assetListTrashActionOnUI(action string) assetListTrashAction {
 		}
 		d.startTrashRequestOnUI(&assetLifecycleRequest{source: source, action: action, ids: ids, batchTargets: targets, batchRevision: revision})
 	}}
+}
+
+func (d *Desktop) drawerAssetTrashShortcutRequestOnUI(c *ui.Context) *assetLifecycleRequest {
+	ids := d.canvasDrawers.assetsSelection
+	if len(ids) == 0 || !d.drawerOwnsAssetSelectionOnUI() || !d.canvasDrawers.assetsHandle.FocusWithin(c) ||
+		d.competingTrashModalOnUI() || d.trashConfirmation != nil || d.assetFolder == nil && d.assetStatus == assetStatusAll {
+		return nil
+	}
+	// Use the row menu's exact file targets and confirmation, but do not
+	// silently omit a selected row that changed or cannot be trashed.
+	request := d.assetMenuLifecycleRequestOnUI(ids[0], trashAssetsAction, true)
+	if request == nil || !slices.Equal(ids, request.ids) {
+		return nil
+	}
+	return request
+}
+
+func (d *Desktop) installAssetTrashShortcut(c *ui.Context) {
+	if c.FocusTakesText() || d.competingTrashModalOnUI() || d.trashConfirmation != nil {
+		return
+	}
+	drawer := d.drawerAssetTrashShortcutRequestOnUI(c)
+	batch := d.assetListTrashActionOnUI(trashAssetsAction)
+	if drawer == nil && batch.run == nil && len(d.trashTargetsOnUI(trashAssetsAction)) == 0 {
+		return
+	}
+	for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
+		c.OnWindowShortcut(0, key, func() {
+			if c.FocusTakesText() || c.ShortcutRepeated() {
+				return
+			}
+			d.runOnUI(func() {
+				if drawer != nil {
+					current := d.drawerAssetTrashShortcutRequestOnUI(c)
+					if current != nil && current.source == drawer.source && current.batchRevision == drawer.batchRevision &&
+						slices.Equal(current.batchTargets, drawer.batchTargets) {
+						d.startTrashRequestOnUI(current)
+					}
+					return
+				}
+				if batch.run != nil {
+					batch.run()
+					return
+				}
+				d.requestTrashActionOnUI(trashAssetsAction)
+			})
+		})
+	}
 }

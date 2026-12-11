@@ -9,6 +9,7 @@ import (
 )
 
 type canvasAssetsShelfState struct {
+	drawer        bool
 	workspace     *WorkspaceData
 	generation    uint64
 	selected      []int64
@@ -72,32 +73,37 @@ func (d *Desktop) canvasAssetsShelfViewOnUI() *canvasAssetsShelfView {
 	ready := func() bool {
 		return contextRevision == d.paletteContextRevision && shelf == d.currentCanvasAssetsShelfOnUI() && d.canvasAssetsShelfAvailableOnUI()
 	}
+	view := d.canvasAssetPlacementViewOnUI(shelf)
+	view.selected = shelf.selected
+	view.close = func() {
+		if ready() {
+			d.canvasAssetsShelf = nil
+			d.bumpPaletteContextOnUI()
+		}
+	}
+	view.click = func(id int64, mods ui.Modifiers) {
+		if !ready() {
+			return
+		}
+		var visible []int64
+		for _, row := range d.workspace.Assets {
+			visible = append(visible, row.ID)
+		}
+		current := slices.DeleteFunc(slices.Clone(shelf.selected), func(id int64) bool { return !slices.Contains(visible, id) })
+		if selected, anchor, valid := assetRowSelection(visible, current, shelf.anchor, id, mods); valid {
+			shelf.selected, shelf.anchor = selected, anchor
+		}
+	}
+	return view
+}
+
+func (d *Desktop) canvasAssetPlacementViewOnUI(shelf *canvasAssetsShelfState) *canvasAssetsShelfView {
 	return &canvasAssetsShelfView{
-		selected: shelf.selected,
 		bindDrag: func(row ui.Element, asset service.LibraryRow) { d.bindCanvasShelfAssetDragOnUI(shelf, row, asset) },
 		observe: func(event ui.InputEvent, painted service.Viewport) {
 			d.captureCanvasShelfRelease(shelf, event, painted)
 		},
 		drop: func(source canvasShelfAssetSource) { d.dropCanvasShelfAssetsOnUI(shelf, source) },
-		close: func() {
-			if ready() {
-				d.canvasAssetsShelf = nil
-				d.bumpPaletteContextOnUI()
-			}
-		},
-		click: func(id int64, mods ui.Modifiers) {
-			if !ready() {
-				return
-			}
-			var visible []int64
-			for _, row := range d.workspace.Assets {
-				visible = append(visible, row.ID)
-			}
-			current := slices.DeleteFunc(slices.Clone(shelf.selected), func(id int64) bool { return !slices.Contains(visible, id) })
-			if selected, anchor, valid := assetRowSelection(visible, current, shelf.anchor, id, mods); valid {
-				shelf.selected, shelf.anchor = selected, anchor
-			}
-		},
 	}
 }
 

@@ -1,0 +1,144 @@
+package nativeui
+
+import (
+	"image"
+	"image/color"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/webp"
+
+	"loom/internal/service"
+)
+
+func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
+	if !service.LightboxExportSupported() {
+		t.Skip("confined compression requires Linux or Windows")
+	}
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("FFmpeg is required")
+	}
+	for _, scenario := range []struct {
+		name, mode string
+		editSource bool
+	}{
+		{name: "copy", mode: "copy"},
+		{name: "replace", mode: "replace"},
+		{name: "changed source", mode: "copy", editSource: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			path, images := seedAssetSortAssets(t)
+			settings := &service.SettingsService{}
+			for key, value := range map[string]string{
+				"mode": scenario.mode, "format": "webp", "quality": "70", "max_width": "16", "max_height": "",
+			} {
+				if err := settings.Set(path, assetCompressionSettingsPrefix+key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d, dispatcher, tester := openArchivedAssetBrowser(t, path)
+			tester.SetSize(1250, 1040)
+			tester.Frame()
+			a, b := "newest.png", "tie-a.png"
+			clickAssetListItem(t, tester, d, images[a].ID, a)
+			bLabel := assetListItemLabel(images[b].ID, b)
+			if err := tester.ClickWith(ui.Cmd, bLabel); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if err := tester.RightClick(bLabel); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if err := tester.Click("Compress…"); err != nil {
+				t.Fatalf("open compression: %v; %q", err, tester.Texts())
+			}
+			tester.Frame()
+			awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetCompression != nil && d.assetCompression.loading }, nil, "compression preferences")
+			tester.Frame()
+			state := d.assetCompression
+			if state == nil || state.options.format != "WebP" || state.options.quality != 70 ||
+				state.options.width != 16 || state.options.replace() != (scenario.mode == "replace") ||
+				!tester.HasText("2 assets selected") {
+				t.Fatalf("wrong context selection or saved compression options: %+v; %q", state, tester.Texts())
+			}
+			if scenario.editSource {
+				writePNG(t, images[a].FilePath, color.RGBA{R: 211, G: 155, B: 46, A: 255})
+			}
+			if err := tester.Click("Compress"); err != nil {
+				t.Fatalf("start compression: %v; %q", err, tester.Texts())
+			}
+			tester.Key(0, ui.KeyEscape)
+			tester.Frame()
+			if d.assetCompression != state || state.commandID == 0 {
+				t.Fatal("Escape dismissed the in-flight compression")
+			}
+			timer := time.NewTimer(20 * time.Second)
+			defer timer.Stop()
+			for state.commandID != 0 {
+				select {
+				case update := <-dispatcher.updates:
+					update()
+					tester.Frame()
+				case <-timer.C:
+					t.Fatal("batch compression did not finish")
+				}
+			}
+			if d.selectedID != images[a].ID || !slices.Equal(d.selectedAssetIDs, []int64{images[b].ID}) ||
+				d.assetSelectionAnchor != images[b].ID {
+				t.Fatalf("context compression moved the original selection or anchor: primary=%d extras=%v anchor=%d",
+					d.selectedID, d.selectedAssetIDs, d.assetSelectionAnchor)
+			}
+			notice := "2 compressed"
+			if scenario.editSource {
+				notice = "1 compressed, 1 failed"
+			}
+			if !strings.HasPrefix(state.notice, notice) || !tester.HasText(state.notice) {
+				t.Fatalf("compression summary = %q, want %q", state.notice, notice)
+			}
+			for _, name := range []string{a, b} {
+				old := images[name]
+				row := rowForName(d.workspace.Assets, strings.TrimSuffix(name, ".png")+".webp")
+				if scenario.editSource && name == a {
+					if row.ID != 0 {
+						t.Fatal("the externally changed original produced a copy")
+					}
+					continue
+				}
+				if row.ID == 0 || (row.ID == old.ID) != (scenario.mode == "replace") {
+					t.Fatalf("wrong compression output identity: %+v", row)
+				}
+				file, err := os.Open(row.FilePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pixels, format, err := image.Decode(file)
+				_ = file.Close()
+				if err != nil || format != "webp" || pixels.Bounds().Size() != image.Pt(16, 12) {
+					t.Fatalf("output is not a 16 by 12 WebP: format=%q err=%v", format, err)
+				}
+				if scenario.mode == "copy" {
+					if _, err := os.Stat(old.FilePath); err != nil {
+						t.Fatalf("copy removed the original: %v", err)
+					}
+				}
+			}
+			if err := tester.Click("Close operation"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if scenario.mode == "replace" {
+				bLabel = assetListItemLabel(images[b].ID, filepath.Base(strings.TrimSuffix(b, ".png")+".webp"))
+			}
+			if d.assetCompression != nil || !tester.Focused(bLabel) {
+				t.Fatalf("close did not return focus to the invoking Assets row %q", bLabel)
+			}
+		})
+	}
+}

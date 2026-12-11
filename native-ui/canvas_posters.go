@@ -275,18 +275,54 @@ func scaleCanvasPoster(src image.Image, maxSide int) *image.RGBA {
 	return dst
 }
 
+type canvasAndDrawerPosterDemand struct {
+	canvas     *service.CanvasData
+	canvasKeys []canvasPosterKey
+	drawer     assetPosterScope
+	drawerKeys []canvasPosterKey
+}
+
+func spareDrawerPosterKeys(canvas, drawer []canvasPosterKey) []canvasPosterKey {
+	if len(canvas) >= canvasPosterLimit || len(drawer) == 0 {
+		return canvas
+	}
+	keys := canvas
+	for _, key := range drawer {
+		if !slices.Contains(keys, key) {
+			if len(keys) == len(canvas) {
+				keys = slices.Clone(canvas)
+			}
+			keys = append(keys, key)
+			if len(keys) == canvasPosterLimit {
+				break
+			}
+		}
+	}
+	return keys
+}
+
+func (d *Desktop) canvasPosterKeysWithDrawerOnUI(keys []canvasPosterKey) []canvasPosterKey {
+	demand := &d.canvasPosterDemand
+	if d.drawerAssetsVisibleOnUI() && demand.drawer == d.currentAssetPosterScopeOnUI() {
+		return spareDrawerPosterKeys(keys, demand.drawerKeys)
+	}
+	return keys
+}
+
 // Draw runs after View, when the host's current layout is known.
 func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasData, keys []canvasPosterKey, projections []canvasPosterProjection) {
 	d.runOnUI(func() {
 		scope := posterScope{canvas: canvas}
 		if d.posterScopeCurrentOnUI(scope) {
-			d.setPosterScopeOnUI(scope, keys)
+			d.canvasPosterDemand.canvas, d.canvasPosterDemand.canvasKeys = canvas, keys
+			d.setPosterScopeOnUI(scope, d.canvasPosterKeysWithDrawerOnUI(keys))
 			d.observeCanvasPosterPromotionOnUI(p, keys, projections)
 		}
 	})
 }
 
 func (d *Desktop) clearPostersOnUI() {
+	d.canvasPosterDemand = canvasAndDrawerPosterDemand{}
 	d.setPosterScopeOnUI(posterScope{}, nil)
 }
 

@@ -106,15 +106,20 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyC)
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
-	if d.clipboardCopyPending || d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 ||
-		tester.HasText("Edit metadata") || tester.HasText("Move to trash") {
-		t.Fatalf("multi-selection offered a partial mutation or copy: %q", tester.Texts())
+	if d.clipboardCopyPending || d.trashConfirmation == nil || d.assetLifecycleCommandID != 0 ||
+		len(d.trashConfirmation.request.batchTargets) != 4 || !tester.HasText("Move 4 assets to trash?") {
+		t.Fatalf("multi-selection offered a partial mutation, partial copy, or no confirmation: %q", tester.Texts())
+	}
+	click("Cancel")
+	assertSelection("tie-b.png", "tie-a.png", "oldest.png", "newest.png")
+	if !tester.HasText("Edit metadata") {
+		t.Fatal("details did not offer metadata editing for the Assets selection")
 	}
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("open inspector")
 	option, ok := tester.AccessByRole(ui.RoleListItem, "Open Inspector")
-	if !ok || !option.Disabled {
-		t.Fatalf("Open Inspector should require one Assets row: %+v found=%t", option, ok)
+	if !ok || option.Disabled {
+		t.Fatalf("Open Inspector must support an Assets selection: %+v found=%t", option, ok)
 	}
 	tester.Key(0, ui.KeyEscape)
 	if rows, err := service.ListImagesContext(t.Context(), path, service.LibraryQuery{Status: "active"}); err != nil ||

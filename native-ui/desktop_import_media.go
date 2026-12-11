@@ -22,8 +22,8 @@ func windowMediaPicker(window *mygo.Window) mediaPicker {
 }
 
 type nativeMediaImportResult struct {
-	ids   []int64
-	place bool
+	ids           []int64
+	place, drawer bool
 }
 
 func (d *Desktop) mediaPickerReadyOnUI() bool {
@@ -83,6 +83,10 @@ func (d *Desktop) startNativeMediaImportOnUI(repository repoapp.Repository, plac
 }
 
 func (d *Desktop) startNativeMediaImportWithContextOnUI(repository repoapp.Repository, place bool, run func(context.Context) ([]int64, error)) {
+	d.startNativeMediaImportToOnUI(repository, nativeMediaImportResult{place: place}, run)
+}
+
+func (d *Desktop) startNativeMediaImportToOnUI(repository repoapp.Repository, result nativeMediaImportResult, run func(context.Context) ([]int64, error)) {
 	canvas := *d.workspace.Canvas
 	canvas.Images = slices.Clone(canvas.Images)
 	d.startNavigationOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {
@@ -97,7 +101,8 @@ func (d *Desktop) startNativeMediaImportWithContextOnUI(repository repoapp.Repos
 		if err != nil {
 			return nil, nil, fmt.Errorf("files were imported, but the workspace could not refresh: %w", err)
 		}
-		workspace.nativeMediaImport = &nativeMediaImportResult{ids: ids, place: place}
+		result.ids = ids
+		workspace.nativeMediaImport = &result
 		return workspace, nil, nil
 	}, navigationTransition{kind: navigationNativeMediaImport})
 }
@@ -109,6 +114,15 @@ func (d *Desktop) installNativeMediaImportOnUI(result *nativeMediaImportResult) 
 	if result.place {
 		d.changePageOnUI(canvasPage)
 		d.setCanvasSelectionOnUI(result.ids)
+		return
+	}
+	if result.drawer {
+		if d.preparePaletteAssetRevealOnUI(result.ids[0]) {
+			drawers := &d.canvasDrawers
+			drawers.assetsWorkspace = d.workspace
+			drawers.assetsSelection = slices.Clone(result.ids)
+			drawers.assetsAnchor, drawers.assetsActive, drawers.focus = result.ids[0], true, assetsDrawerFocus
+		}
 		return
 	}
 	d.revealPaletteAssetOnUI(result.ids[0])
