@@ -43,7 +43,7 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 			initialCardBounds := captureNativeCanvasCardBounds(t, desktop, tester, fixture)
 			calculate := arrangeInput
 			calculationCalls := 0
-			desktop.arrangeCalculate = func(snapshot *service.LayoutSnapshot, width, spacing float64) (
+			desktop.arrangeCalculate = func(snapshot *service.LayoutSnapshot, width, spacing float64, center *chronolayout.Point) (
 				chronolayout.Input,
 				[]service.GeometryUpdate,
 				[]service.GeometryUpdate,
@@ -51,7 +51,7 @@ func TestNativeArrangeMatchesWailsFixturesAndRepeatsWithoutHistory(t *testing.T)
 				error,
 			) {
 				calculationCalls++
-				return calculate(snapshot, width, spacing)
+				return calculate(snapshot, width, spacing, center)
 			}
 			if fixture.input.Previous != nil {
 				t.Fatal("whole-canvas Arrange did not use a fresh layout")
