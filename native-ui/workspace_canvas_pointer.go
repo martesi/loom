@@ -288,7 +288,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 					if event.Mods == 0 && d.completeCanvasConnectOnUI(scope, id, true) {
 						return true
 					}
-					d.selectCanvasEdgeOnUI(id, event.Mods&ui.Shift != 0)
+					d.selectCanvasEdgeOnUI(id, !g.fromAssets && event.Mods&ui.Shift != 0)
 					d.canvasEdgeFocus.request(scope, id)
 					return true
 				}
