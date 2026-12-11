@@ -157,6 +157,8 @@ type Desktop struct {
 	modeSettingsSet              func(string, string, string) error // Optional pre-commit test hook; the atomic write remains authoritative.
 	modeReload                   func(string) (*service.CanvasData, string, service.Viewport, bool, error)
 	cameraIntentSequence         uint64
+	pendingCanvasFit             canvasFitKey
+	canvasFitFocusReady          bool
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
@@ -351,6 +353,8 @@ func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 		d.clearPostersOnUI()
 	}
 	if d.workspace == nil {
+		d.pendingCanvasFit = canvasFitKey{}
+		d.canvasFitFocusReady = false
 		d.folderCreate = nil
 		d.assetFolderFocus = nil
 		d.closeInspectorOnUI()
@@ -368,6 +372,7 @@ func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 		return
 	}
 	d.installRepositoryHistoryShortcuts(c)
+	d.runPendingCanvasFitOnUI(c)
 	d.installCanvasViewShortcuts(c)
 	if !connectActive && !d.canCloseTemporaryCanvasDrawerOnUI() {
 		d.installCanvasClearSelectionShortcut(c)
@@ -434,11 +439,22 @@ func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 		reloadCanvas = d.reloadCanvasModeOnUI
 	}
 	focusCanvas := d.focusCanvas
-	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).ObserveInput(func(event ui.InputEvent) {
+	page := ui.Box(c)
+	if canvasFitsByPosition {
+		// Do not reuse the landing page's mount and focus state.
+		page.Key("workspace-page")
+	}
+	page.Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus)
+	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
+		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
+		page.AutoFocus()
+	}
+	page.ObserveInput(func(event ui.InputEvent) {
 		if observeCanvasPointer != nil {
 			observeCanvasPointer(event)
 		}
 		d.observeKeyboardHelp(c, event, questionMark)
+		d.observeCanvasFitKeys(event)
 	}).Children(func() {
 		trashAction := trashAssetsAction
 		if d.trashViewOnUI() {
