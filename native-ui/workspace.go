@@ -169,10 +169,12 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			ui.Text(c, "Loading repository data…").Padding(10, 16).TextColor(theme.TextMuted)
 		}
 		assetsWorkspace(c, data, selectedID, actions, theme, preview)
+		renderRepositoryFocusNotice(c, actions.WindowFocusNotice, theme)
 	})
 }
 
 type workspaceActions struct {
+	WindowFocusNotice      *repositoryFocusNotice
 	Back                   func()
 	OpenCommandPalette     func()
 	CanvasAction           func(string)

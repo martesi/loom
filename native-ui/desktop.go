@@ -160,7 +160,9 @@ type Desktop struct {
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
-	openRepositoryWindow         func(string) error
+	openRepositoryWindow         func(string, func()) error
+	windowFocusRequest           uint64
+	windowFocusNotice            *repositoryFocusNotice
 	repoWindowIsOpen             func(string) bool
 	repoSwitcherOpen             bool
 	repoSwitcherFocus            ui.Handle
@@ -520,6 +522,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RepoSwitcherFocus:      &d.repoSwitcherFocus,
 			RefreshRepoSwitcher:    refreshRepositorySwitcher,
 			RepoWindowIsOpen:       d.repoWindowIsOpen,
+			WindowFocusNotice:      d.repositoryFocusNoticeOnUI(),
 			OpenPromptLibrary:      openPromptLibrary,
 			OpenSettings:           d.repositorySettingsActionOnUI(),
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
@@ -586,8 +589,27 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 		return
 	}
 	if open := d.openRepositoryWindow; open != nil {
+		var name string
+		for _, repository := range d.recent {
+			if repository.Path == path {
+				name = repository.Name
+				break
+			}
+		}
+		d.windowFocusRequest++
+		request, session := d.windowFocusRequest, d.repositorySessionID
+		if d.windowFocusNotice != nil {
+			d.windowFocusNotice = nil
+			d.deferUIEffect(d.dispatcher.Invalidate)
+		}
 		d.deferUIEffect(func() {
-			err := open(path)
+			err := open(path, func() {
+				d.runOnUI(func() {
+					if !d.closed && session == d.repositorySessionID && request == d.windowFocusRequest {
+						d.showRepositoryFocusNoticeOnUI(name, session)
+					}
+				})
+			})
 			d.runOnUI(func() {
 				if !d.closed && (err != nil || d.errorText == "Workspace error: "+errRepositoryWindowClosing.Error()) {
 					d.setError(err)

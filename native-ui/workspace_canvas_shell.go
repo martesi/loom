@@ -23,6 +23,7 @@ func renderCanvasShell(c *ui.Context, data *WorkspaceData, selectedID int64, act
 			canvasBottomDock(c, data.Mode, selectedID, actions, theme)
 		}
 		canvasShellNotice(c, actions, errorText, loading, theme)
+		renderRepositoryFocusNotice(c, actions.WindowFocusNotice, theme)
 	})
 }
 

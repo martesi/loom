@@ -528,7 +528,7 @@ func TestWorkspaceHeaderSelectsLateRepositoryWithoutLeavingSource(t *testing.T) 
 	awaitDesktopLoad(t, desktop, dispatcher)
 	workspace, generation := desktop.workspace, desktop.generation
 	var requested string
-	desktop.openRepositoryWindow = func(path string) error {
+	desktop.openRepositoryWindow = func(path string, _ func()) error {
 		requested = path
 		return nil
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -83,12 +84,21 @@ func RunDesktop() (err error) {
 	return mygo.App.Run()
 }
 
-func (windows *desktopWindows) openRepository(path string) error {
+func (windows *desktopWindows) openRepository(path string, confirmed func()) error {
 	if path == "" {
 		return nil
 	}
 	if window := windows.findRepository(path, nil); window != nil {
-		focusRepositoryWindow(window)
+		entry := windows.open[window]
+		if confirmed == nil {
+			focusRepositoryWindow(window)
+		} else {
+			entry.activate(window, func() { focusRepositoryWindow(window) }, func() {
+				if current := windows.open[window]; current.path == entry.path && current.loadingPath == "" {
+					confirmed()
+				}
+			})
+		}
 		return nil
 	}
 	if windows.repositoryClosing(path) {
@@ -101,6 +111,44 @@ func (windows *desktopWindows) openRepository(path string) error {
 	windows.add(desktop, picker, path)
 	desktop.openRepository(path)
 	return nil
+}
+
+const repositoryFocusConfirmationWindow = time.Second
+
+type repositoryFocusObserver interface {
+	IsFocused() bool
+	OnFocus(func()) func()
+}
+
+func (entry desktopWindow) activate(window repositoryFocusObserver, focus, confirmed func()) {
+	if entry.path == "" || entry.loadingPath != "" {
+		focus()
+		return
+	}
+	checkFocus := observeRepositoryWindowFocus(window, confirmed)
+	focus()
+	checkFocus()
+}
+
+func observeRepositoryWindowFocus(window repositoryFocusObserver, confirmed func()) func() {
+	until := time.Now().Add(repositoryFocusConfirmationWindow)
+	var once sync.Once
+	var stopListening func()
+	acknowledge := func() {
+		if time.Now().Before(until) {
+			once.Do(func() {
+				stopListening()
+				confirmed()
+			})
+		}
+	}
+	stopListening = window.OnFocus(acknowledge)
+	time.AfterFunc(time.Until(until), func() { once.Do(stopListening) })
+	return func() {
+		if window.IsFocused() {
+			acknowledge()
+		}
+	}
 }
 
 func focusRepositoryWindow(window *mygo.Window) {
