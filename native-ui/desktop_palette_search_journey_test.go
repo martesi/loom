@@ -45,8 +45,18 @@ func TestNativePaletteSearchMatchesFilenameTagsAndNestedPaths(t *testing.T) {
 	search("@vioset glass")
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "portrait.png"), true)
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "landscape.png"), false)
+	portrait := paletteAssetFromWorkspace(t, workspace, "portrait.png")
 	search("@nested/portrait.png")
-	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "portrait.png"), true)
+	assertPaletteAssetListItem(t, tester, portrait, true)
+	search("@ " + portrait.FilePath)
+	assertPaletteAssetListItem(t, tester, portrait, true)
+	if desktop.paletteAssetSearch.total != 1 {
+		t.Fatalf("full path returned %d rows, want one", desktop.paletteAssetSearch.total)
+	}
+	search("@ " + filepath.Join(workspace.Repository.Path, portrait.FileName))
+	if desktop.paletteAssetSearch.total != 0 {
+		t.Fatalf("unregistered full path returned %d rows", desktop.paletteAssetSearch.total)
+	}
 	search("@amber")
 	archived := paletteAssetFromRepositorySnapshot(t, workspace, "other.png")
 	assertPaletteAssetListItem(t, tester, archived, true)
@@ -80,6 +90,12 @@ func TestPaletteAssetSearchUsesFuzzyTokensAndStrictNumericBoundaries(t *testing.
 	assets, _, total := rankPaletteAssets(rows, "hostleak", repositoryPath)
 	if total != 0 || len(assets) != 0 {
 		t.Fatalf("repository host path leaked into search results: %#v total=%d", assets, total)
+	}
+	outsidePath := filepath.Join(filepath.Dir(repositoryPath), "outside.png")
+	rows = append(rows, service.LibraryRow{ID: 4, FileName: "outside.png", FilePath: outsidePath})
+	assets, _, total = rankPaletteAssets(rows, outsidePath, repositoryPath)
+	if total != 0 || len(assets) != 0 {
+		t.Fatalf("outside full path returned rows: %#v total=%d", assets, total)
 	}
 	assets, _, total = rankPaletteAssets(rows, "---", repositoryPath)
 	if total != 0 || len(assets) != 0 {

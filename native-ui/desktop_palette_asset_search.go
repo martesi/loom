@@ -190,14 +190,30 @@ type paletteAssetSearchField struct {
 }
 
 func rankPaletteAssets(rows []service.LibraryRow, query, repositoryPath string) ([]PaletteAsset, map[string]int64, int) {
-	terms := nativeAssetSearchTokens(query)
-	if strings.TrimSpace(query) != "" && len(terms) == 0 {
-		return nil, map[string]int64{}, 0
+	query = strings.TrimSpace(query)
+	absolute := filepath.IsAbs(query)
+	var terms []string
+	if absolute {
+		if repositoryRelativeAssetPath(repositoryPath, query) == "" {
+			return nil, map[string]int64{}, 0
+		}
+	} else {
+		terms = nativeAssetSearchTokens(query)
+		if query != "" && len(terms) == 0 {
+			return nil, map[string]int64{}, 0
+		}
 	}
 	matched := make([]rankedPaletteAsset, 0, len(rows))
 	for _, row := range rows {
 		if row.ID <= 0 || row.Trashed {
 			continue
+		}
+		if absolute {
+			// Compare registered paths lexically; the pasted path is not a file to open.
+			relative, err := filepath.Rel(query, row.FilePath)
+			if err != nil || relative != "." {
+				continue
+			}
 		}
 		if len(terms) == 0 {
 			matched = append(matched, rankedPaletteAsset{row: row})
