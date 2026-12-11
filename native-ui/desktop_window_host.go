@@ -14,37 +14,51 @@ import (
 	"loom/internal/repoapp"
 )
 
-type windowDirectoryPicker struct{ parent *mygo.Window }
+type windowDirectoryPicker struct {
+	parent *mygo.Window
+	claim  func(context.Context, string) (bool, error)
+}
 
-func (p *windowDirectoryPicker) PickDirectory(_ context.Context, title string) (string, error) {
+func (p *windowDirectoryPicker) PickDirectory(ctx context.Context, title string) (string, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: p.parent, Title: title, Directory: true, CreateDirectories: true,
 	})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
+	if p.claim != nil {
+		if proceed, err := p.claim(ctx, paths[0]); err != nil || !proceed {
+			return "", err
+		}
+	}
 	return paths[0], nil
 }
 
 const nativeWorkspaceTitle = "Loom — Native Workspace (Development)"
 
+var errRepositoryWindowClosing = errors.New("Repository is still closing. Try again.")
+
 type desktopWindow struct {
-	desktop *Desktop
-	path    string // Reserve a repository while its window loads.
+	desktop     *Desktop
+	path        string
+	loadingPath string
 }
 
 // The app thread owns the live windows. Only shutdown reporting runs off it.
 type desktopWindows struct {
-	open     map[*mygo.Window]desktopWindow
-	draining sync.WaitGroup
-	errMu    sync.Mutex
-	err      error
+	open       map[*mygo.Window]desktopWindow
+	draining   sync.WaitGroup
+	shutdownMu sync.Mutex
+	closing    map[*mygo.Window]desktopWindow
+	err        error
 }
 
 // RunDesktop launches the MyGo workspace and waits for accepted work from
 // every repository window to finish after the event loop stops.
 func RunDesktop() (err error) {
-	windows := desktopWindows{open: make(map[*mygo.Window]desktopWindow)}
+	windows := desktopWindows{
+		open: make(map[*mygo.Window]desktopWindow), closing: make(map[*mygo.Window]desktopWindow),
+	}
 	picker := &windowDirectoryPicker{}
 	desktop := NewDesktop(picker)
 	mygo.App.WhenReady(func() {
@@ -67,16 +81,16 @@ func RunDesktop() (err error) {
 	return mygo.App.Run()
 }
 
-func (windows *desktopWindows) openRepository(path string) {
+func (windows *desktopWindows) openRepository(path string) error {
 	if path == "" {
-		return
+		return nil
 	}
-	if window := windows.findRepository(path); window != nil {
-		if window.IsMinimized() {
-			window.Restore()
-		}
-		window.Focus()
-		return
+	if window := windows.findRepository(path, nil); window != nil {
+		focusRepositoryWindow(window)
+		return nil
+	}
+	if windows.repositoryClosing(path) {
+		return errRepositoryWindowClosing
 	}
 	picker := &windowDirectoryPicker{}
 	// The requested repo loads in the new window through the existing
@@ -84,6 +98,43 @@ func (windows *desktopWindows) openRepository(path string) {
 	desktop := newDesktop(picker)
 	windows.add(desktop, picker, path)
 	desktop.openRepository(path)
+	return nil
+}
+
+func focusRepositoryWindow(window *mygo.Window) {
+	if window.IsMinimized() {
+		window.Restore()
+	}
+	window.Focus()
+}
+
+// claimRepository runs before repoapp starts working on the repository,
+// for both known paths and selections returned from an OS picker.
+func (windows *desktopWindows) claimRepository(ctx context.Context, window *mygo.Window, path string) (bool, error) {
+	proceed, err := false, error(context.Canceled)
+	mygo.RunOnMain(func() {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+			return
+		}
+		entry, live := windows.open[window]
+		if !live {
+			return
+		}
+		if existing := windows.findRepository(path, window); existing != nil {
+			focusRepositoryWindow(existing)
+			err = nil
+			return
+		}
+		if windows.repositoryClosing(path) {
+			err = errRepositoryWindowClosing
+			return
+		}
+		entry.loadingPath = path
+		windows.open[window] = entry
+		proceed, err = true, nil
+	})
+	return proceed, err
 }
 
 func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPicker, path string) {
@@ -92,11 +143,15 @@ func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPick
 		Width: 1200, Height: 800, MinWidth: 680, MinHeight: 480,
 		Content: ui.View(desktop.View),
 	})
-	windows.open[window] = desktopWindow{desktop: desktop, path: path}
+	windows.open[window] = desktopWindow{desktop: desktop, loadingPath: path}
 	desktop.openRepositoryWindow = windows.openRepository
+	desktop.claimRepositoryWindow = func(ctx context.Context, path string) (bool, error) {
+		return windows.claimRepository(ctx, window, path)
+	}
+	picker.claim = desktop.claimRepositoryWindow
 	desktop.repositoryWindowChanged = func(repository repoapp.Repository) {
 		if entry, exists := windows.open[window]; exists {
-			entry.path = repository.Path
+			entry.path, entry.loadingPath = repository.Path, ""
 			windows.open[window] = entry
 			title := nativeWorkspaceTitle
 			if repository.Name != "" {
@@ -110,28 +165,45 @@ func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPick
 	window.OnClosed(func() { windows.remove(window) })
 }
 
-func (windows *desktopWindows) findRepository(path string) *mygo.Window {
-	path = filepath.Clean(path)
+func (windows *desktopWindows) findRepository(path string, exclude *mygo.Window) *mygo.Window {
+	info, _ := os.Stat(path)
 	for window, entry := range windows.open {
-		if entry.path != "" && filepath.Clean(entry.path) == path {
-			return window
-		}
-	}
-	// Different path spellings can refer to the same directory.
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil
-	}
-	for window, entry := range windows.open {
-		if entry.path == "" {
-			continue
-		}
-		existing, err := os.Stat(entry.path)
-		if err == nil && os.SameFile(info, existing) {
+		if window != exclude && entry.matches(path, info) {
 			return window
 		}
 	}
 	return nil
+}
+
+func (windows *desktopWindows) repositoryClosing(path string) bool {
+	info, _ := os.Stat(path)
+	windows.shutdownMu.Lock()
+	defer windows.shutdownMu.Unlock()
+	for _, entry := range windows.closing {
+		if entry.matches(path, info) {
+			return true
+		}
+	}
+	return false
+}
+
+func (entry desktopWindow) matches(path string, info os.FileInfo) bool {
+	for _, candidate := range []string{entry.path, entry.loadingPath} {
+		if candidate == "" {
+			continue
+		}
+		if filepath.Clean(candidate) == filepath.Clean(path) {
+			return true
+		}
+		// Different path spellings can refer to the same directory.
+		if info != nil {
+			existing, err := os.Stat(candidate)
+			if err == nil && os.SameFile(info, existing) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (windows *desktopWindows) remove(window *mygo.Window) {
@@ -140,12 +212,15 @@ func (windows *desktopWindows) remove(window *mygo.Window) {
 		return
 	}
 	delete(windows.open, window)
+	windows.shutdownMu.Lock()
+	windows.closing[window] = entry
+	windows.shutdownMu.Unlock()
 	entry.desktop.Close()
 	windows.draining.Go(func() {
-		if err := entry.desktop.WaitForShutdown(context.Background()); err != nil {
-			windows.errMu.Lock()
-			windows.err = errors.Join(windows.err, err)
-			windows.errMu.Unlock()
-		}
+		err := entry.desktop.WaitForShutdown(context.Background())
+		windows.shutdownMu.Lock()
+		defer windows.shutdownMu.Unlock()
+		delete(windows.closing, window)
+		windows.err = errors.Join(windows.err, err)
 	})
 }

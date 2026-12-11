@@ -146,7 +146,8 @@ type Desktop struct {
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
-	openRepositoryWindow         func(string)
+	openRepositoryWindow         func(string) error
+	claimRepositoryWindow        func(context.Context, string) (bool, error)
 	repositoryWindowChanged      func(repoapp.Repository)
 	focusLanding                 bool
 	generation                   uint64
@@ -504,7 +505,15 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 		return
 	}
 	if open := d.openRepositoryWindow; open != nil {
-		d.deferUIEffect(func() { open(path) })
+		d.deferUIEffect(func() {
+			err := open(path)
+			d.runOnUI(func() {
+				if !d.closed && (err != nil || d.errorText == "Workspace error: "+errRepositoryWindowClosing.Error()) {
+					d.setError(err)
+					d.deferUIEffect(d.dispatcher.Invalidate)
+				}
+			})
+		})
 		return
 	}
 	d.openRepositoryForSwitchOnUI(path)

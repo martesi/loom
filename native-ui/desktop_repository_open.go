@@ -39,6 +39,11 @@ func (d *Desktop) openRepositoryWithTransitionOnUI(path string, kind navigationK
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
+		if claim := d.claimRepositoryWindow; claim != nil {
+			if proceed, err := claim(ctx, path); err != nil || !proceed {
+				return nil, nil, err
+			}
+		}
 		repository, err := d.repositories.OpenContext(ctx, path)
 		if err != nil {
 			return nil, nil, err
