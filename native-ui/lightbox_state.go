@@ -41,6 +41,7 @@ type lightboxState struct {
 	status       string
 	info         bool
 	camera       lightboxCamera
+	swipe        lightboxSwipe
 	export       *lightboxExport
 	exportStatus string
 }
@@ -252,6 +253,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	}
 	s.position = pos
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
+	s.swipe.resetUnfinished()
 	s.bitmap = nil
 	s.copySource = nil
 	s.copyStatus = ""
