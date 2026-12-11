@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"loom/internal/repoapp"
@@ -14,12 +15,9 @@ import (
 type workspaceToolbarMode string
 
 const (
-	workspaceToolbarView      workspaceToolbarMode = "view"
-	workspaceToolbarEdit      workspaceToolbarMode = "edit"
-	repositoryMenuLimit                            = 24
-	repositoryMenuScanLimit                        = 128
-	repositoryMenuLabelLimit                       = 128
-	repositoryMenuRecentLabel                      = "Open all recent repositories…"
+	workspaceToolbarView     workspaceToolbarMode = "view"
+	workspaceToolbarEdit     workspaceToolbarMode = "edit"
+	repositoryMenuLabelLimit                      = 128
 )
 
 // WorkspaceToolbarData is the read-only state shown by the native toolbar.
@@ -48,16 +46,16 @@ type WorkspaceToolbarActions struct {
 	ImportMedia            func()
 	ToggleFocusCanvas      func()
 	SelectRepository       func(string)
-	OpenRecentRepositories func()
+	RepoSwitcherOpen       *bool
+	RepoSwitcherFocus      *ui.Handle
+	RefreshRepoSwitcher    func()
+	RepoWindowIsOpen       func(string) bool
 }
 
 // WorkspaceToolbar renders the canvas toolbar using injected state and
 // callbacks only. It does not access Desktop, navigation, configuration, or
-// storage. The parent must supply recent repositories and shortcut hints. It
-// does not refresh recent entries, focus another open window, or show the
-// Wails frontend's open-elsewhere badge and toast. The focus exit stays visible
-// at the left-center edge rather than revealing its label on hover. Shortcut
-// hints are omitted when the parent does not provide them.
+// storage. The parent supplies recent repositories, window state, and
+// shortcut hints. The toolbar asks it to refresh when the switcher opens.
 func WorkspaceToolbar(data WorkspaceToolbarData, actions WorkspaceToolbarActions) func(*ui.Context) {
 	return func(c *ui.Context) {
 		theme := c.Theme()
@@ -170,55 +168,56 @@ func repositoryActions(c *ui.Context, actions WorkspaceToolbarActions, theme *ui
 }
 
 func switchRepository(c *ui.Context, data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
-	choices, hasMore := repositoryMenuChoices(data.Repository, data.Repositories)
-	labels := repositoryMenuLabels(data.Repository, choices, hasMore)
-	button := toolbarButton(c, "Switch repository", "Switch to another repository", "", theme,
-		(actions.SelectRepository != nil && len(choices) > 0) || (actions.OpenRecentRepositories != nil && hasMore))
+	enabled := actions.RefreshRepoSwitcher != nil || actions.SelectRepository != nil && slices.ContainsFunc(data.Repositories, func(repo repoapp.Repository) bool {
+		return repo.Path != "" && repo.Path != data.Repository.Path
+	})
+	button := toolbarButton(c, "Switch repository", "Switch to another repository", "", theme, enabled)
+	if actions.RepoSwitcherFocus != nil {
+		button.Bind(actions.RepoSwitcherFocus)
+	}
+	open := actions.RepoSwitcherOpen
+	wasOpen := open != nil && *open
 	button.PopoverMenuButton(func(menu *ui.Menu) {
 		menu.Item(truncateRepositoryLabel(repositoryDisplayName(data.Repository)+" · Current", repositoryMenuLabelLimit)).Disabled(true)
 		menu.Separator()
+		// The native popover scrolls within the window. Build the full list
+		// here, not during the closed toolbar's normal frame build.
+		choices := repositoryMenuChoices(data.Repository, data.Repositories)
+		labels := repositoryMenuLabels(data.Repository, choices)
 		for i, repository := range choices {
-			label := labels[i]
-			if menu.Item(label).Disabled(actions.SelectRepository == nil).Chosen() && actions.SelectRepository != nil {
+			item := menu.Item(labels[i]).ID(repository.Path).Disabled(actions.SelectRepository == nil)
+			if actions.RepoWindowIsOpen != nil && actions.RepoWindowIsOpen(repository.Path) {
+				item.Subtitle("Open")
+			}
+			if item.Chosen() && actions.SelectRepository != nil {
 				actions.SelectRepository(repository.Path)
 			}
 		}
-		if hasMore {
-			if menu.Item(repositoryMenuRecentLabel).Disabled(actions.OpenRecentRepositories == nil).Chosen() && actions.OpenRecentRepositories != nil {
-				actions.OpenRecentRepositories()
-			}
-		}
-	})
+	}, ui.PopoverMenuButtonOptions{Open: open})
+	if !wasOpen && open != nil && *open && actions.RefreshRepoSwitcher != nil {
+		actions.RefreshRepoSwitcher()
+	}
 }
 
-// repositoryMenuChoices uses path identity and caps both candidate iteration
-// and menu size. Recent loading itself is owned by repoapp and is not bounded
-// by this menu.
-func repositoryMenuChoices(current repoapp.Repository, repositories []repoapp.Repository) ([]repoapp.Repository, bool) {
-	seenPaths := make(map[string]struct{}, repositoryMenuLimit+1)
-	if current.Path != "" {
-		seenPaths[current.Path] = struct{}{}
-	}
-	choices := make([]repoapp.Repository, 0, repositoryMenuLimit)
-	limit := min(len(repositories), repositoryMenuScanLimit)
-	for i := 0; i < limit; i++ {
-		repository := repositories[i]
+// repositoryMenuChoices preserves saved order, excluding the current workspace,
+// malformed paths and duplicate records for the same path.
+func repositoryMenuChoices(current repoapp.Repository, repositories []repoapp.Repository) []repoapp.Repository {
+	seen := map[string]struct{}{current.Path: {}}
+	choices := make([]repoapp.Repository, 0, len(repositories))
+	for _, repository := range repositories {
 		if repository.Path == "" {
 			continue
 		}
-		if _, exists := seenPaths[repository.Path]; exists {
+		if _, exists := seen[repository.Path]; exists {
 			continue
 		}
-		seenPaths[repository.Path] = struct{}{}
-		if len(choices) == repositoryMenuLimit {
-			return choices, true
-		}
+		seen[repository.Path] = struct{}{}
 		choices = append(choices, repository)
 	}
-	return choices, len(repositories) > limit
+	return choices
 }
 
-func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Repository, hasMore bool) []string {
+func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Repository) []string {
 	bases := make([]string, len(repositories))
 	currentBase := truncateRepositoryLabel(repositoryDisplayName(current), repositoryMenuLabelLimit)
 	counts := make(map[string]int, len(repositories)+1)
@@ -229,13 +228,8 @@ func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Rep
 	}
 
 	labels := make([]string, len(repositories))
-	used := make(map[string]int, len(repositories))
-	reserved := map[string]struct{}{
-		truncateRepositoryLabel(repositoryDisplayName(current)+" · Current", repositoryMenuLabelLimit): {},
-	}
-	if hasMore {
-		reserved[repositoryMenuRecentLabel] = struct{}{}
-	}
+	used := make(map[string]bool, len(repositories))
+	currentLabel := truncateRepositoryLabel(repositoryDisplayName(current)+" · Current", repositoryMenuLabelLimit)
 	for i, repository := range repositories {
 		label := bases[i]
 		if counts[label] > 1 {
@@ -248,19 +242,14 @@ func repositoryMenuLabels(current repoapp.Repository, repositories []repoapp.Rep
 			label = truncateRepositoryLabel(label, repositoryMenuLabelLimit-len([]rune(suffix))) + suffix
 		}
 		baseLabel := label
-		for duplicate := 2; used[label] > 0 || isReservedRepositoryMenuLabel(label, reserved); duplicate++ {
+		for duplicate := 2; used[label] || label == currentLabel; duplicate++ {
 			suffix := fmt.Sprintf(" · %d", duplicate)
 			label = truncateRepositoryLabel(baseLabel, repositoryMenuLabelLimit-len([]rune(suffix))) + suffix
 		}
-		used[label] = 1
+		used[label] = true
 		labels[i] = label
 	}
 	return labels
-}
-
-func isReservedRepositoryMenuLabel(label string, reserved map[string]struct{}) bool {
-	_, exists := reserved[label]
-	return exists
 }
 
 func repositoryDisplayName(repository repoapp.Repository) string {

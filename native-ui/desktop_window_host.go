@@ -174,6 +174,7 @@ func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPick
 	})
 	windows.open[window] = desktopWindow{desktop: desktop, loadingPath: path}
 	desktop.openRepositoryWindow = windows.openRepository
+	desktop.repoWindowIsOpen = windows.repositoryIsOpen
 	desktop.claimRepositoryWindow = func(ctx context.Context, path string) (bool, error) {
 		return windows.claimRepository(ctx, window, path)
 	}
@@ -191,7 +192,19 @@ func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPick
 	}
 	picker.parent = window
 	desktop.AttachWindow(window)
+	window.OnFocus(func() { desktop.runOnUI(desktop.refreshRepoSwitcherOnUI) })
 	window.OnClosed(func() { windows.remove(window) })
+}
+
+// The recent list and mounted windows share canonical repository paths.
+// This check runs while building the menu, so it does not inspect the disk.
+func (windows *desktopWindows) repositoryIsOpen(path string) bool {
+	for _, entry := range windows.open {
+		if entry.path == path {
+			return true
+		}
+	}
+	return false
 }
 
 func (windows *desktopWindows) findRepository(path string, exclude *mygo.Window) *mygo.Window {

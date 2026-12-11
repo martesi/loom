@@ -470,36 +470,63 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 	}
 }
 
-func TestWorkspaceHeaderOverflowRouteReturnsToRecent(t *testing.T) {
+func TestWorkspaceHeaderSelectsLateRepositoryWithoutLeavingSource(t *testing.T) {
 	isolateConfigDir(t)
-	recentFixture := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Saved recent"))
+	target := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Oldest target"))
+	base := t.TempDir()
+	for i := range 26 {
+		path := filepath.Join(base, fmt.Sprintf("Repository %02d", i))
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repoapp.New(nil).Open(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Source"))
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	desktop.workspace = &WorkspaceData{Repository: repoapp.Repository{
-		ID: "current", Name: "Current", Path: "/repos/current",
-	}, Canvas: &service.CanvasData{}}
-	desktop.recent = make([]repoapp.Repository, repositoryMenuLimit+1)
-	for i := range desktop.recent {
-		desktop.recent[i] = repoapp.Repository{
-			ID: "colliding-id", Name: fmt.Sprintf("Repository %02d", i), Path: fmt.Sprintf("/repos/%02d", i),
+	t.Cleanup(func() {
+		desktop.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := desktop.WaitForShutdown(ctx); err != nil {
+			t.Errorf("drain recent refresh: %v", err)
 		}
+	})
+	desktop.openRepository(source.Path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	workspace, generation := desktop.workspace, desktop.generation
+	var requested string
+	desktop.openRepositoryWindow = func(path string) error {
+		requested = path
+		return nil
 	}
-	desktop.recent = append(desktop.recent, recentFixture)
-	tester := ui.NewTester(desktop.View, 900, 600)
+
+	const width, height = 900, 480
+	tester := ui.NewTester(desktop.View, width, height)
 	if err := tester.Click("Switch repository"); err != nil {
-		t.Fatalf("open bounded repository menu: %v", err)
+		t.Fatalf("open repository picker: %v", err)
 	}
 	tester.Key(0, ui.KeyEnd)
-	if !tester.Focused("Open all recent repositories…") {
-		t.Fatal("overflow route is not reachable by keyboard")
+	row, ok := tester.AccessByRole(ui.RoleMenuItem, target.Name)
+	if !ok || !row.Focused || row.Offscreen || row.Bounds.X < 0 || row.Bounds.X+row.Bounds.W > width ||
+		row.Bounds.Y < 0 || row.Bounds.Y+row.Bounds.H > height {
+		t.Fatalf("End did not expose the late repository inside the picker: %+v found=%t", row, ok)
 	}
 	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if requested != target.Path || desktop.workspace != workspace || desktop.generation != generation || desktop.loading {
+		t.Fatalf("selecting late repository changed source or dispatched the wrong target: requested=%q", requested)
+	}
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatalf("open separate Recent action: %v", err)
+	}
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.workspace != nil || desktop.loading || !tester.HasText("RECENT") {
-		t.Fatalf("overflow route did not return to Recent: workspace=%#v loading=%v texts=%q", desktop.workspace, desktop.loading, tester.Texts())
+	if desktop.workspace != nil || !tester.HasText("RECENT") {
+		t.Fatal("the separate Recent action did not return to landing")
 	}
 }
 

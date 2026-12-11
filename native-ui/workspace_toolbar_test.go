@@ -407,8 +407,8 @@ func TestWorkspaceToolbarSwitchAvailabilityUsesDistinctEligibleAlternatives(t *t
 
 func TestWorkspaceToolbarLongRepositoryMenuScrollsAndKeepsSelectionReachable(t *testing.T) {
 	current := repoapp.Repository{ID: "current", Name: "Current repository with a long visible label", Path: "/repositories/current"}
-	repositories := make([]repoapp.Repository, 0, 25)
-	for i := 0; i < 24; i++ {
+	repositories := make([]repoapp.Repository, 0, 30)
+	for i := range 30 {
 		repositories = append(repositories, repoapp.Repository{
 			ID:   fmt.Sprintf("repo-%02d", i),
 			Name: fmt.Sprintf("Alternative repository %02d with a long menu label", i),

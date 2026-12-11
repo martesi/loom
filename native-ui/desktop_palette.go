@@ -199,7 +199,15 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.changePageOnUI(canvasPage)
 		d.pageFocus.Focus(c)
 		d.recordPaletteRecentOnUI(id)
-	case "recent-repositories", "switch-repository":
+	case "switch-repository":
+		if d.dispatcher != nil {
+			d.repoSwitcherFocus.Focus(c)
+			d.repoSwitcherOpen = true
+			d.refreshRepoSwitcherOnUI()
+			d.recordPaletteRecentOnUI(id)
+			d.deferUIEffect(d.dispatcher.Invalidate)
+		}
+	case "recent-repositories":
 		if strings.HasPrefix(d.cameraStatus, "Camera not saved:") {
 			return
 		}

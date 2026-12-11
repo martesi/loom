@@ -160,6 +160,10 @@ type Desktop struct {
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
 	openRepositoryWindow         func(string) error
+	repoWindowIsOpen             func(string) bool
+	repoSwitcherOpen             bool
+	repoSwitcherFocus            ui.Handle
+	repoSwitcherRefresh          uint64
 	claimRepositoryWindow        func(context.Context, string) (bool, error)
 	repositoryWindowChanged      func(repoapp.Repository)
 	focusLanding                 bool
@@ -364,18 +368,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	}
 	d.registerFileClipboardShortcuts(c)
 	var selectRepository func(string)
-	var openRecentRepositories func()
+	var refreshRepositorySwitcher func()
 	var openCommandPalette func()
 	if !d.closed && !d.loading && d.owner != nil && d.dispatcher != nil {
 		selectRepository = d.switchRecentRepositoryOnUI
+		refreshRepositorySwitcher = d.refreshRepoSwitcherOnUI
 		openCommandPalette = func() {
 			d.paletteFromHeader = true
 			d.openCommandPaletteOnUI()
-		}
-		openRecentRepositories = func() {
-			if !d.closed && !d.loading {
-				d.backToRecentOnUI()
-			}
 		}
 	}
 	var openPromptLibrary func()
@@ -487,7 +487,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ReloadCanvas:           reloadCanvas,
 			Fit:                    fitCamera,
 			FitSelection:           fitSelection,
-			FocusCanvas:            focusCanvas,
+			FocusCanvas:            focusCanvas && !d.repoSwitcherOpen,
 			ToggleFocusCanvas:      toggleFocusCanvas,
 			CanvasInteractive:      !d.modeReconciliationRequired,
 			CanvasHost:             &d.canvasHost,
@@ -503,7 +503,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ObserveCanvasCurves:    d.canvasCurveObserver,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
-			OpenRecentRepositories: openRecentRepositories,
+			RepoSwitcherOpen:       &d.repoSwitcherOpen,
+			RepoSwitcherFocus:      &d.repoSwitcherFocus,
+			RefreshRepoSwitcher:    refreshRepositorySwitcher,
+			RepoWindowIsOpen:       d.repoWindowIsOpen,
 			OpenPromptLibrary:      openPromptLibrary,
 			OpenSettings:           d.repositorySettingsActionOnUI(),
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
