@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -140,5 +142,58 @@ func TestClosedWindowReservesRepositoryUntilAcceptedCameraSaveDrains(t *testing.
 	awaitCommand(t, fresh.owner, fresh.cameraCommandID)
 	if got := getStoredZoomViewport(t, serviceAPI, path); got != final {
 		t.Fatalf("new owner's camera save was not the last write: %+v", got)
+	}
+}
+
+func TestHostedRecentKeepsClaimWhileSettingsWriteIsPending(t *testing.T) {
+	isolateConfigDir(t)
+	repo := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Settings Project"))
+	d := NewDesktop(nil)
+	dispatcher := attachPaletteTestDispatcher(t, d)
+	d.claimRepositoryWindow = func(context.Context, string) (bool, error) { return true, nil }
+	d.openRepository(repo.Path)
+	awaitDesktopLoad(t, d, dispatcher)
+	d.runOnUI(func() { d.openSettingsOnUI(settingsTabRepository, "") })
+	tester := ui.NewTester(d.View, 1200, 800)
+	awaitSettingsLoad(t, d, tester, dispatcher)
+
+	started, hold := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+	settings := &service.SettingsService{}
+	d.settingsSet = func(path, key, value string) error {
+		close(started)
+		<-hold
+		return settings.Set(path, key, value)
+	}
+	d.runOnUI(func() { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, "move") })
+	awaitSignal(t, started, "accepted settings write")
+	if err := tester.Click("Close settings"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatal(err)
+	}
+	if d.loading || d.workspace == nil || !tester.HasText("Wait for repository work to finish, then open Recent.") {
+		t.Fatal("Recent released the repository while a Settings change was pending")
+	}
+
+	release()
+	deadline := time.Now().Add(4 * time.Second)
+	for d.pendingBackgroundWork() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if d.pendingBackgroundWork() {
+		t.Fatal("accepted Settings change did not drain")
+	}
+	if err := tester.Click("Recent"); err != nil {
+		t.Fatal(err)
+	}
+	awaitDesktopLoad(t, d, dispatcher)
+	if d.workspace != nil {
+		t.Fatal("Recent did not open after the Settings change finished")
+	}
+	if got, err := settings.Get(repo.Path, settingsImportModeKey); err != nil || got != "move" {
+		t.Fatalf("accepted Settings change was not durable: %q, %v", got, err)
 	}
 }

@@ -160,6 +160,7 @@ type Desktop struct {
 	shutdownDone                 <-chan struct{}
 	shutdownReady                chan struct{}
 	noOwnerWork                  sync.WaitGroup
+	noOwnerWorkPending           int
 	noOwnerWorkDone              <-chan struct{}
 	lightbox                     *lightboxState
 	lightboxPreview              *desktopPreview
