@@ -95,7 +95,9 @@ func openGatedRelatedPreview(t *testing.T, d *Desktop, queue *queuedDispatcher, 
 			row = derivedRow
 		}
 		found, err := session.(*gatedRelatedPreviewSession).LookupLightboxRendition(ctx, req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
-		if req.ImageID == derived {
+		// Let the normal worker retry contention before holding the result.
+		transientBusy := found.Outcome == service.PreviewBusy && !found.CleanupFailed
+		if req.ImageID == derived && !transientBusy {
 			result <- found
 			<-ctx.Done()
 			close(canceled)

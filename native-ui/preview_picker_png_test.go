@@ -42,7 +42,7 @@ func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 	tester.Frame()
 
 	runPickerPaletteAction(tester)
-	awaitDesktopLoad(t, desktop, dispatcher)
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.loading }, nil, "Picker Copy import")
 	tester.Frame()
 	row := rowForName(desktop.workspace.Assets, name)
 	if row.ID == 0 || desktop.page != canvasPage || desktop.selectedID != 0 ||
