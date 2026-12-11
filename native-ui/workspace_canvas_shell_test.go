@@ -185,6 +185,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 			assertBounds()
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
+			click(fmt.Sprintf("a.png · %d", id))
 			click("Preview")
 			if desktop.lightbox == nil {
 				t.Fatal("Preview did not open the real Lightbox")

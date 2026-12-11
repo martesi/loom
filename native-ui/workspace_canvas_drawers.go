@@ -169,8 +169,6 @@ func (d *Desktop) setCanvasDrawerOpenOnUI(c *ui.Context, inspector, open bool) b
 		drawers.assetsOpen = open
 		if open {
 			drawers.focus = assetsDrawerFocus
-		} else {
-			drawers.assetsActive = false
 		}
 	}
 	if !open {

@@ -155,7 +155,7 @@ func (d *Desktop) inspectorActionOnUI() func() {
 
 func (d *Desktop) inspectorUsesAssetsSelectionOnUI() bool {
 	drawers := &d.canvasDrawers
-	return d.drawerOwnsAssetSelectionOnUI() || d.focusKeepsAssetsSelectionOnUI() ||
+	return d.drawerOwnsAssetSelectionOnUI() || d.retainedAssetsUseCatalogOnUI() ||
 		d.page == canvasPage && drawers.inspectorOpen && !drawers.assetsOpen && drawers.assetsActive
 }
 

@@ -60,7 +60,8 @@ func (d *Desktop) canvasEdgeEditActionOnUI() func(canvasRelationshipEdit) {
 
 func (d *Desktop) canUnlinkSelectedCanvasEdgesOnUI(scope canvasPointerScope) bool {
 	ids := d.selectedCanvasEdges
-	return d.canEditCanvasRelationshipsOnUI(scope) && d.trashConfirmation == nil && d.canvasPointer.scope.workspace == nil &&
+	return !d.canvasSelectionUsesAssetsOnUI() && d.canEditCanvasRelationshipsOnUI(scope) &&
+		d.trashConfirmation == nil && d.canvasPointer.scope.workspace == nil &&
 		len(ids) > 0 && len(selectedCanvasRelationships(scope.canvas, ids)) == len(ids)
 }
 
