@@ -180,6 +180,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 		if page == canvasPage {
 			canvasWorkspace(c, data, selectedID, actions, theme)
 		} else {
+			if actions.AssetFolder == nil && actions.SetAssetSearch != nil {
+				renderAssetSearch(c, actions)
+			}
 			assetsWorkspace(c, data, selectedID, actions, theme, preview)
 		}
 	})
@@ -261,6 +264,9 @@ type workspaceActions struct {
 	RetryTrashCleanup      func()
 	AssetGallery           bool
 	SetAssetGallery        func(bool)
+	AssetSearch            string
+	AssetSearchFocus       *ui.Handle
+	SetAssetSearch         func(string)
 	AssetSort              assetSortOrder
 	AssetOrder             []int
 	AssetOrderStatus       assetStatusMode
@@ -285,9 +291,10 @@ func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 	if actions.AssetOrderStatus != actions.AssetStatus {
 		order = nil
 	}
+	search := newAssetSearchFilter(actions.AssetSearch, data.Repository.Path)
 	visible := visibleAssetIndices(assets, order, func(row service.LibraryRow) bool {
 		return actions.PairingFilter.matches(row) && actions.AvailabilityFilter.matches(row) &&
-			actions.TagFilterCatalog.matches(row, actions.TagFilterKey)
+			actions.TagFilterCatalog.matches(row, actions.TagFilterKey) && (actions.AssetFolder != nil || search.matches(row))
 	})
 	var selected *service.LibraryRow
 	visibleCount := 0

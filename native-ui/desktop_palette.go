@@ -158,6 +158,7 @@ func (d *Desktop) revealPaletteAssetOnUI(id int64) {
 		status = assetStatusArchived
 	}
 	d.resetAssetFolderOnUI()
+	d.assetSearch = ""
 	if d.assetStatus != status {
 		d.setAssetStatusOnUI(status)
 	}
@@ -191,6 +192,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.changePageOnUI(assetsPage)
 		d.pageFocus.Focus(c)
 		d.recordPaletteRecentOnUI(id)
+	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "focus-asset-search":
+		d.runAssetNavigatorCommandOnUI(c, id)
 	case "open-canvas":
 		d.changePageOnUI(canvasPage)
 		d.pageFocus.Focus(c)
