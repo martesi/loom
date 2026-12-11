@@ -63,9 +63,11 @@ func TestNativeCanvasSelectionProjectionFollowsVisibleAssetsOwner(t *testing.T) 
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
-	if d.canvasSelectionUsesAssetsOnUI() || d.selectedID != a {
-		t.Fatal("closing the drawers did not restore Canvas selection ownership")
+	if !d.canvasSelectionUsesAssetsOnUI() || d.selectedID != a {
+		t.Fatal("closing the drawers changed the active selection surface")
 	}
+	canvasPointerCard(t, tester, fixture, "a.png", false)
+	clickCanvasAsset(t, tester, d, a, "a.png")
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 }
 

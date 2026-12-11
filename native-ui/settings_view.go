@@ -12,8 +12,6 @@ import (
 type SettingsSnapshot struct {
 	Theme                string
 	Density              string
-	ShowTitle            bool
-	ShowResolution       bool
 	ImportMode           string
 	ViewLayoutWidth      string
 	GroupSpacing         string
@@ -32,8 +30,6 @@ type SettingKey string
 const (
 	SettingTheme           SettingKey = "theme"
 	SettingDensity         SettingKey = "density"
-	SettingShowTitle       SettingKey = "show_title"
-	SettingShowResolution  SettingKey = "show_resolution"
 	SettingImportMode      SettingKey = "import_mode"
 	SettingViewLayoutWidth SettingKey = "view_layout_width"
 	SettingGroupSpacing    SettingKey = "group_spacing"
@@ -71,8 +67,6 @@ type SettingsShortcut struct {
 type SettingsActions struct {
 	OnThemeChange           func(string)
 	OnDensityChange         func(string)
-	OnShowTitleChange       func(bool)
-	OnShowResolutionChange  func(bool)
 	OnImportModeChange      func(string)
 	OnViewLayoutWidthChange func(string)
 	OnGroupSpacingChange    func(string)
@@ -226,16 +220,6 @@ func appearanceSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 			}
 			settingStatus(c, data, SettingDensity, "Density")
 		})
-		showTitle := data.ShowTitle
-		if control := ui.Checkbox(c, &showTitle, "Show titles").Disabled(settingDisabled(data, SettingShowTitle)); control.Changed() && actions.OnShowTitleChange != nil {
-			actions.OnShowTitleChange(showTitle)
-		}
-		settingStatus(c, data, SettingShowTitle, "Show titles")
-		showResolution := data.ShowResolution
-		if control := ui.Checkbox(c, &showResolution, "Show resolution").Disabled(settingDisabled(data, SettingShowResolution)); control.Changed() && actions.OnShowResolutionChange != nil {
-			actions.OnShowResolutionChange(showResolution)
-		}
-		settingStatus(c, data, SettingShowResolution, "Show resolution")
 	})
 }
 

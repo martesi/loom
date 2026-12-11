@@ -88,8 +88,8 @@ func TestCanvasPointerMarqueeKeepsAssetsSelectionIndependent(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "b.png", false)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
 	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
-	canvasPointerCard(t, tester, fixture, "a.png", true)
-	canvasPointerCard(t, tester, fixture, "b.png", true)
+	canvasPointerCard(t, tester, fixture, "a.png", false)
+	canvasPointerCard(t, tester, fixture, "b.png", false)
 
 	tester.Press(x0, y0)
 	tester.Move(x1, y1)

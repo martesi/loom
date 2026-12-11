@@ -31,12 +31,11 @@ func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 	d.pairingFilter = pairingPaired
 	source, generation := d.workspace, d.generation
 	var requested []string
-	d.openRepositoryWindow = func(path string) error {
-		requested = append(requested, path)
-		return nil
-	}
-
-	for range 2 {
+	for _, result := range []error{nil, errRepositoryWindowClosing} {
+		d.openRepositoryWindow = func(path string, _ func()) error {
+			requested = append(requested, path)
+			return result
+		}
 		if err := tester.Click("Switch repository"); err != nil {
 			t.Fatal(err)
 		}
@@ -44,6 +43,12 @@ func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 			t.Fatal(err)
 		}
 		tester.Frame()
+		if tester.HasText(repositoryFocusNoticeTitle) {
+			t.Fatalf("a first-open or failed request reported existing-window focus: %q", tester.Texts())
+		}
+		if result != nil && !tester.HasText("Workspace error: "+result.Error()) {
+			t.Fatalf("the failed request lost its error: %q", tester.Texts())
+		}
 	}
 	d.switchRecentRepository(first.Path)
 	if len(requested) != 2 || requested[0] != second.Path || requested[1] != second.Path {
@@ -116,7 +121,7 @@ func TestClosedWindowReservesRepositoryUntilAcceptedCameraSaveDrains(t *testing.
 	if !host.repositoryClosing(path) || host.findRepository(path, nil) != nil {
 		t.Fatal("closed window lost its reservation or is still focusable")
 	}
-	if err := host.openRepository(path); !errors.Is(err, errRepositoryWindowClosing) {
+	if err := host.openRepository(path, func() { t.Fatal("a closing repository reported focus") }); !errors.Is(err, errRepositoryWindowClosing) {
 		t.Fatalf("reopen while an accepted save is pending: %v", err)
 	}
 
@@ -237,11 +242,13 @@ func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 	host := desktopWindows{open: map[*mygo.Window]desktopWindow{targetWindow: {path: target.Path}}}
 	d.repoWindowIsOpen = host.repositoryIsOpen
 	focused := 0
-	d.openRepositoryWindow = func(path string) error {
+	var confirmFocus func()
+	d.openRepositoryWindow = func(path string, confirmed func()) error {
 		if host.findRepository(path, nil) != targetWindow {
 			t.Fatalf("picker requested a repository other than the existing window: %s", path)
 		}
 		focused++
+		confirmFocus = confirmed
 		return nil
 	}
 
@@ -263,5 +270,15 @@ func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 	view.Frame()
 	if focused != 1 || d.workspace != workspace || d.generation != generation {
 		t.Fatalf("picking an already-open target changed the source or did not focus it: focus requests=%d", focused)
+	}
+	if view.HasText(repositoryFocusNoticeTitle) || confirmFocus == nil {
+		t.Fatalf("the source reported focus before the native target reported it: %q", view.Texts())
+	}
+	confirmFocus()
+	view.Frame()
+	detail := fmt.Sprintf("Focused the window showing %q.", target.Name)
+	if status, ok := view.AccessByRole(ui.RoleStatus, repositoryFocusNoticeTitle); !ok ||
+		status.Description != detail || !view.HasText(detail) || !view.Focused("Switch repository") {
+		t.Fatalf("the source window did not confirm the successful focus without moving its control focus: %q", view.Texts())
 	}
 }

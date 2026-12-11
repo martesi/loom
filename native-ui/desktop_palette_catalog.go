@@ -68,7 +68,7 @@ func eligibleRecentPaletteIDs(actions []CommandAction, recent []string) []string
 }
 
 func (d *Desktop) recordPaletteRecentOnUI(id string) {
-	if id == "" || id == "show-commands" || id == "search-assets" || id == "show-shortcuts" {
+	if id == "" || id == "search-assets" || id == "show-shortcuts" {
 		return
 	}
 	filtered := make([]string, 0, 6)

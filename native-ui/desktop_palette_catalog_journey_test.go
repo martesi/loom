@@ -137,7 +137,7 @@ func TestNativePaletteRecentsStaySessionLocalAndBounded(t *testing.T) {
 	if len(desktop.paletteRecentIDs) != 6 {
 		t.Fatalf("session recent count = %d; want six", len(desktop.paletteRecentIDs))
 	}
-	want := []string{"rescan-repository", "open-settings", "go-to-source", "fit-all", "clear-selection", "toggle-assets"}
+	want := []string{"show-commands", "rescan-repository", "open-settings", "go-to-source", "fit-all", "clear-selection"}
 	for index, id := range want {
 		if desktop.paletteRecentIDs[index] != id {
 			t.Fatalf("recent IDs = %v; want %v", desktop.paletteRecentIDs, want)
@@ -148,7 +148,7 @@ func TestNativePaletteRecentsStaySessionLocalAndBounded(t *testing.T) {
 		t.Fatalf("recent deduplication failed: %v", desktop.paletteRecentIDs)
 	}
 	for _, id := range desktop.paletteRecentIDs {
-		if id == "show-commands" || id == "search-assets" || id == "show-shortcuts" {
+		if id == "search-assets" || id == "show-shortcuts" {
 			t.Fatalf("help/search action was promoted to recent: %v", desktop.paletteRecentIDs)
 		}
 	}

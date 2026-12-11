@@ -8,7 +8,7 @@ import (
 
 func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	data := &SettingsSnapshot{
-		Theme: "system", Density: "comfortable", ShowTitle: true, ShowResolution: true,
+		Theme: "system", Density: "comfortable",
 		RepositoryOpen: true, ImportMode: "copy", ViewLayoutWidth: "", GroupSpacing: "120",
 		Shortcuts: []SettingsShortcut{{
 			ID: "open", Label: "Open settings", Context: "Global", Category: "Application",
@@ -16,12 +16,10 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 		}},
 	}
 	var changedTheme, changedShortcut string
-	var showTitleChange *bool
 	var rescans, invalidations int
 	var groupSpacingChange string
 	tester := ui.NewTester(SettingsView(data, SettingsActions{
-		OnThemeChange:     func(value string) { changedTheme = value; data.Theme = value },
-		OnShowTitleChange: func(value bool) { showTitleChange = &value; data.ShowTitle = value },
+		OnThemeChange: func(value string) { changedTheme = value; data.Theme = value },
 		OnShortcutSave: func(id string, chord shortcutChord) {
 			changedShortcut = id + ":" + chord.label()
 		},
@@ -37,23 +35,13 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	assertFound(t, tester, "Appearance")
 	assertFound(t, tester, "Theme")
 	assertFound(t, tester, "Density")
-	assertFound(t, tester, "Show titles")
-	assertFound(t, tester, "Show resolution")
 	appearanceTab, ok := tester.AccessByRole(ui.RoleButton, "Appearance")
 	if !ok || appearanceTab.Current != ui.CurrentPage || !appearanceTab.Focusable {
 		t.Fatalf("Appearance tab accessibility = %#v found=%v", appearanceTab, ok)
 	}
-	assertContained(t, tester, "Show titles", 900, 700)
+	assertContained(t, tester, "Density", 900, 700)
 	writeScreenshot(t, "settings-appearance", tester.Image())
 
-	// Checkbox and select are shared UI primitives, so synthetic pointer input
-	// exercises their focus, selection, and callback paths.
-	if err := tester.Click("Show titles"); err != nil {
-		t.Fatal(err)
-	}
-	if showTitleChange == nil || *showTitleChange {
-		t.Fatalf("title change = %v, want false", showTitleChange)
-	}
 	if err := tester.Click("Theme"); err != nil {
 		t.Fatalf("open theme select: %v", err)
 	}
@@ -192,32 +180,31 @@ func TestSettingsViewRepositoryUnavailableAndBusyStates(t *testing.T) {
 
 func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	data := &SettingsSnapshot{
-		Theme: "system", Density: "comfortable", ShowTitle: true, ShowResolution: true,
+		Theme: "system", Density: "comfortable",
 		RepositoryOpen: true, ImportMode: "copy", ViewLayoutWidth: "", GroupSpacing: "120",
 		StorageFailed: true,
 		Availability: map[SettingKey]SettingAvailability{
-			SettingTheme:      {LoadFailed: true},
-			SettingDensity:    {Loading: true},
-			SettingShowTitle:  {Saving: true},
-			SettingImportMode: {SaveFailed: true},
+			SettingTheme:           {LoadFailed: true},
+			SettingDensity:         {Loading: true},
+			SettingViewLayoutWidth: {Saving: true},
+			SettingImportMode:      {SaveFailed: true},
 		},
 	}
-	var themeChanges, densityChanges, titleChanges, importChanges int
+	var themeChanges, densityChanges, widthChanges, importChanges int
 	tester := ui.NewTester(SettingsView(data, SettingsActions{
-		OnThemeChange:      func(string) { themeChanges++ },
-		OnDensityChange:    func(string) { densityChanges++ },
-		OnShowTitleChange:  func(bool) { titleChanges++ },
-		OnImportModeChange: func(string) { importChanges++ },
+		OnThemeChange:           func(string) { themeChanges++ },
+		OnDensityChange:         func(string) { densityChanges++ },
+		OnViewLayoutWidthChange: func(string) { widthChanges++ },
+		OnImportModeChange:      func(string) { importChanges++ },
 	}), 640, 520)
 
 	assertFound(t, tester, "Could not load the Theme setting.")
 	assertFound(t, tester, "Loading Density…")
-	assertFound(t, tester, "Saving Show titles…")
 	assertFound(t, tester, "Changes will not be saved on this device.")
 	for _, item := range []struct {
 		role ui.Role
 		name string
-	}{{ui.RolePopUpButton, "Theme"}, {ui.RolePopUpButton, "Density"}, {ui.RoleCheckBox, "Show titles"}} {
+	}{{ui.RolePopUpButton, "Theme"}, {ui.RolePopUpButton, "Density"}} {
 		access, ok := tester.AccessByRole(item.role, item.name)
 		if !ok || !access.Disabled {
 			t.Errorf("%q should be exposed as disabled, got %#v found=%v", item.name, access, ok)
@@ -226,8 +213,8 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	if err := tester.Click("Theme"); err != nil {
 		t.Logf("disabled Theme input rejected: %v", err)
 	}
-	if themeChanges != 0 || densityChanges != 0 || titleChanges != 0 {
-		t.Fatalf("unavailable controls fired callbacks: theme=%d density=%d title=%d", themeChanges, densityChanges, titleChanges)
+	if themeChanges != 0 || densityChanges != 0 {
+		t.Fatalf("unavailable controls fired callbacks: theme=%d density=%d", themeChanges, densityChanges)
 	}
 
 	if err := tester.Click("Repository"); err != nil {
@@ -235,6 +222,10 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	}
 	assertFound(t, tester, "Changes will not be saved on this device.")
 	assertFound(t, tester, "Could not save the Import files as setting.")
+	assertFound(t, tester, "Saving View layout width…")
+	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "View layout width"); !ok || !access.Disabled {
+		t.Fatalf("saving width selector should be disabled: %#v found=%v", access, ok)
+	}
 	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "Import files as"); !ok || access.Disabled {
 		t.Fatalf("save-failed import selector should allow a retry: %#v found=%v", access, ok)
 	}
@@ -242,8 +233,8 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertFound(t, tester, "Changes will not be saved on this device.")
-	if importChanges != 0 {
-		t.Fatalf("save-failed setting callback calls = %d, want none", importChanges)
+	if importChanges != 0 || widthChanges != 0 {
+		t.Fatalf("unexpected callbacks: import=%d width=%d", importChanges, widthChanges)
 	}
 }
 
@@ -272,7 +263,7 @@ func TestSettingsViewConfirmationCanBeDismissedWithEscapeAndFitsNarrowWindow(t *
 
 func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *testing.T) {
 	keys := []SettingKey{
-		SettingTheme, SettingDensity, SettingShowTitle, SettingShowResolution,
+		SettingTheme, SettingDensity,
 		SettingImportMode, SettingViewLayoutWidth, SettingGroupSpacing,
 	}
 	states := []struct {
@@ -291,8 +282,6 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 	}{
 		{SettingTheme, "Appearance", "Theme", ui.RolePopUpButton},
 		{SettingDensity, "Appearance", "Density", ui.RolePopUpButton},
-		{SettingShowTitle, "Appearance", "Show titles", ui.RoleCheckBox},
-		{SettingShowResolution, "Appearance", "Show resolution", ui.RoleCheckBox},
 		{SettingImportMode, "Repository", "Import files as", ui.RolePopUpButton},
 		{SettingViewLayoutWidth, "Repository", "View layout width", ui.RolePopUpButton},
 		{SettingGroupSpacing, "Repository", "Group spacing", ui.RolePopUpButton},
@@ -305,14 +294,13 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 					availability[key] = state.state
 				}
 				data := &SettingsSnapshot{
-					Theme: "system", Density: "comfortable", ShowTitle: true, ShowResolution: true,
+					Theme: "system", Density: "comfortable",
 					RepositoryOpen: true, ImportMode: "copy", ViewLayoutWidth: "", GroupSpacing: "120",
 					BusyOperation: "busy", Availability: availability,
 				}
 				callbacks := 0
 				actions := SettingsActions{
 					OnThemeChange: func(string) { callbacks++ }, OnDensityChange: func(string) { callbacks++ },
-					OnShowTitleChange: func(bool) { callbacks++ }, OnShowResolutionChange: func(bool) { callbacks++ },
 					OnImportModeChange: func(string) { callbacks++ }, OnViewLayoutWidthChange: func(string) { callbacks++ },
 					OnGroupSpacingChange: func(string) { callbacks++ },
 				}

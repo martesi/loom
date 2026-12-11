@@ -41,6 +41,14 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if density, ok := tester.AccessByRole(ui.RolePopUpButton, "Density"); !ok || density.Disabled || density.Value != "Comfortable" {
 		t.Fatalf("default Density is not visible and enabled: %#v found=%t", density, ok)
 	}
+	for _, label := range []string{"Show titles", "Show resolution"} {
+		if _, found := tester.AccessByRole(ui.RoleCheckBox, label); found || tester.HasText(label) {
+			t.Errorf("canceled hover control is present: %s", label)
+		}
+		if tester.HasText(label + " is not available in the native preview.") {
+			t.Errorf("canceled hover notice is present: %s", label)
+		}
+	}
 
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("select Repository settings: %v", err)

@@ -75,6 +75,45 @@ func TestNativeCanvasContextMenuStationaryReleaseAndDismissal(t *testing.T) {
 	}
 }
 
+func TestNativeCanvasContextShowCommandsOpensFocusedBlankPalette(t *testing.T) {
+	d, _, window, _ := openCanvasPointerFixture(t)
+	host := mustFind(t, window, "Canvas viewport")
+	x, y := host.X+760, host.Y+470
+	openFromMenu := func() {
+		t.Helper()
+		window.RightClickAt(x, y)
+		clickCanvasMenuItem(t, window, "Show commands")
+		assertCanvasMenuClosed(t, d, window)
+		if _, shown := window.AccessByRole(ui.RoleDialog, "Command palette"); !shown ||
+			!d.palette.Open || d.palette.Query != "" || !window.Focused("Search commands") {
+			t.Fatalf("one menu click did not leave a focused blank palette: open=%t query=%q texts=%q",
+				d.palette.Open, d.palette.Query, window.Texts())
+		}
+		if len(d.paletteRecentIDs) != 0 {
+			t.Fatalf("the Canvas context menu added a Recent command: %v", d.paletteRecentIDs)
+		}
+	}
+
+	openFromMenu()
+	window.Type("appearance settings")
+	window.Frame()
+	if item, found := window.AccessByRole(ui.RoleListItem, "Appearance settings"); !found || !item.Selected {
+		t.Fatalf("typing after the menu click did not search commands: %+v", item)
+	}
+	window.ClickAt(host.X+30, host.Y+250)
+	window.Frame()
+	if d.palette.Open {
+		t.Fatal("a later outside click did not dismiss the palette")
+	}
+
+	openFromMenu()
+	window.Key(0, ui.KeyEscape)
+	window.Frame()
+	if d.palette.Open {
+		t.Fatal("Escape did not dismiss the palette")
+	}
+}
+
 func TestNativeCanvasCardContextMenuCapturesTheClickedAsset(t *testing.T) {
 	d, _, window, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)

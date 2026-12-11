@@ -231,6 +231,30 @@ func (d *Desktop) onCustomizableShortcut(c *ui.Context, id string, fn func()) {
 	}
 }
 
+func (d *Desktop) openKeyboardSettingsOnUI() {
+	if d.canOpenWorkspaceSettingsOnUI() {
+		d.openSettingsOnUI(settingsTabKeyboard, "")
+	}
+}
+
+func (d *Desktop) observeKeyboardHelp(c *ui.Context, event ui.InputEvent, questionMark func() bool) {
+	// GTK's logical shortcut key cannot tell a literal slash from the
+	// question mark. Match the event's layout symbol, not its position.
+	if questionMark == nil || event.Kind != ui.InputKeyDown ||
+		(event.Key != ui.KeyUnknown && event.Key != ui.KeySlash) ||
+		event.Mods&^ui.Shift != 0 || event.Repeat || c.FocusTakesText() {
+		return
+	}
+	d.runOnUI(func() {
+		if d.canvasContextMenu != nil || !d.canOpenWorkspaceSettingsOnUI() {
+			return
+		}
+		if chord, _ := d.effectiveShortcut("show-shortcuts"); chord == customizableShortcuts["show-shortcuts"] && questionMark() {
+			d.openKeyboardSettingsOnUI()
+		}
+	})
+}
+
 func (d *Desktop) saveShortcutOnUI(id string, chord shortcutChord) {
 	fallback, ok := customizableShortcuts[id]
 	state := d.shortcutState()

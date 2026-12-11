@@ -74,13 +74,14 @@ func (d *Desktop) canvasMarqueeContainsOnUI(scope canvasPointerScope, boxes []di
 }
 
 func (d *Desktop) canvasContextTargetOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, viewport service.Viewport, point ui.Point) (canvasContextTarget, bool) {
+	canvasOwnsSelection := !d.canvasSelectionUsesAssetsOnUI()
 	if id := canvasAssetAt(boxes, point); id != 0 {
-		if len(d.selectedCanvasIDs) > 0 && (id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id)) {
+		if canvasOwnsSelection && len(d.selectedCanvasIDs) > 0 && (id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id)) {
 			return canvasContextTarget{kind: canvasContextSelection, id: id}, true
 		}
 		return canvasContextTarget{kind: canvasContextCard, id: id}, true
 	}
-	if d.canvasMarqueeContainsOnUI(scope, boxes, point) {
+	if canvasOwnsSelection && d.canvasMarqueeContainsOnUI(scope, boxes, point) {
 		return canvasContextTarget{kind: canvasContextSelection}, true
 	}
 	if scope.canvas != nil {
@@ -100,6 +101,10 @@ func (d *Desktop) openCanvasContextMenuOnUI(scope canvasPointerScope, target can
 	case canvasContextCard:
 		d.selectCanvasAssetOnUI(target.id)
 	case canvasContextEdge:
+		// An explicit edge menu starts a fresh Canvas selection from Assets.
+		if d.canvasSelectionUsesAssetsOnUI() {
+			d.selectCanvasAssetOnUI(0)
+		}
 		if !slices.Contains(d.selectedCanvasEdges, target.id) {
 			d.selectCanvasEdgeOnUI(target.id, false)
 		}
@@ -169,10 +174,24 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 	open := true
 	popup := ui.ContextMenuBase(c, anchor, &open)
 	catalog := nativePaletteCatalog(d, c)
+	const (
+		removeRelationshipsID = "remove-selected-relationships"
+		fontSize              = 12.5
+		panelPadding          = 6
+		itemPaddingX          = 12
+		borderWidth           = 1
+	)
+	width := float32(224)
+	if menu.target.kind == canvasContextEdge {
+		if i := slices.IndexFunc(catalog, func(action CommandAction) bool { return action.ID == removeRelationshipsID }); i >= 0 {
+			labelWidth, _ := c.MeasureText(0, ui.Span{Text: catalog[i].Label, Size: fontSize})
+			width = max(width, labelWidth+2*(panelPadding+itemPaddingX+borderWidth))
+		}
+	}
 	popup.Popup(func(panel ui.Element) {
 		theme := c.Theme()
-		panel.Label("Canvas context menu").Width(224).Padding(6).Gap(2).
-			Background(canvasShellCard(theme)).Border(1, theme.Border).Radius(8).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .16))
+		panel.Label("Canvas context menu").Width(width).Padding(panelPadding).Gap(2).
+			Background(canvasShellCard(theme)).Border(borderWidth, theme.Border).Radius(8).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .16))
 		for _, id := range d.canvasContextActionIDsOnUI(menu.target) {
 			i := slices.IndexFunc(catalog, func(action CommandAction) bool { return action.ID == id })
 			if i < 0 {
@@ -184,10 +203,17 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 				_, action.Enabled = d.canvasContextTrashTargetOnUI(menu.target.id)
 				ui.Divider(c).FillWidth().Margin(4, 0).Role(ui.RoleSeparator)
 			}
-			item := popup.Item().Label(action.Label).Disabled(!action.Enabled).FillWidth().Padding(8, 12).Radius(6)
+			item := popup.Item().Label(action.Label).Disabled(!action.Enabled).FillWidth().Padding(8, itemPaddingX).Radius(6)
+			removeRelationships := id == removeRelationshipsID
 			textColor := theme.Text
 			if !action.Enabled {
 				textColor = theme.TextMuted
+			} else if removeRelationships {
+				textColor = theme.Danger
+				if item.Highlighted() {
+					// An outline keeps destructive text on the contrast-safe menu background.
+					item.DrawOver(func(p *ui.Painter, bounds ui.Rect) { p.Stroke(bounds, theme.Danger, 6, 1) })
+				}
 			} else if id == trashAssetsAction {
 				textColor = theme.Danger
 				if item.Highlighted() {
@@ -196,13 +222,29 @@ func (d *Desktop) renderCanvasContextMenu(c *ui.Context) {
 			} else if item.Highlighted() {
 				item.Background(theme.SurfaceHover)
 			}
-			item.Children(func() { ui.Text(c, action.Label).FontSize(12.5).TextColor(textColor) })
+			item.Children(func() {
+				label := ui.Text(c, action.Label).FontSize(fontSize).TextColor(textColor)
+				if removeRelationships {
+					label.FillWidth().SingleLine().Ellipsis("…")
+				}
+			})
 			if item.Clicked() && action.Enabled && d.canvasContextMenu == menu && d.canvasContextMenuCurrentOnUI(menu) {
 				d.canvasContextMenu = nil
 				d.restoreCanvasContextMenuFocusOnUI(c, menu)
-				if id == trashAssetsAction {
+				switch id {
+				case trashAssetsAction:
 					d.requestCanvasContextTrashOnUI(menu)
-				} else {
+				case "show-commands":
+					// Open after this click's frame so the new dialog cannot dismiss itself.
+					d.deferUIEffect(func() {
+						d.runOnUI(func() {
+							if d.canvasContextMenuCurrentOnUI(menu) {
+								d.openCommandPaletteOnUI()
+								d.deferUIEffect(c.Invalidate)
+							}
+						})
+					})
+				default:
 					d.runPaletteActionOnUI(id, c)
 				}
 			}

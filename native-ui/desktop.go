@@ -160,7 +160,9 @@ type Desktop struct {
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
-	openRepositoryWindow         func(string) error
+	openRepositoryWindow         func(string, func()) error
+	windowFocusRequest           uint64
+	windowFocusNotice            *repositoryFocusNotice
 	repoWindowIsOpen             func(string) bool
 	repoSwitcherOpen             bool
 	repoSwitcherFocus            ui.Handle
@@ -266,12 +268,12 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 }
 
 func (d *Desktop) View(c *ui.Context) {
-	d.runOnUI(func() { d.viewOnUI(c) })
+	d.runOnUI(func() { d.viewOnUI(c, nativeQuestionMark) })
 }
 
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
-func (d *Desktop) viewOnUI(c *ui.Context) {
+func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 	d.applyAppearanceOnUI(c)
 	d.syncCanvasDrawersOnUI(c)
 	d.dismissStaleCanvasContextMenuOnUI(c)
@@ -321,13 +323,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			}
 		})
 	})
-	d.onCustomizableShortcut(c, "show-shortcuts", func() {
-		d.runOnUI(func() {
-			if d.canOpenWorkspaceSettingsOnUI() {
-				d.openSettingsOnUI(settingsTabKeyboard, "")
-			}
+	// GTK can report Shift+Slash for a layout's literal slash. The default
+	// help shortcut uses the layout's actual symbol when it is available.
+	helpShortcut, _ := d.effectiveShortcut("show-shortcuts")
+	if questionMark == nil || helpShortcut != customizableShortcuts["show-shortcuts"] {
+		d.onCustomizableShortcut(c, "show-shortcuts", func() {
+			d.runOnUI(d.openKeyboardSettingsOnUI)
 		})
-	})
+	}
 	d.onCustomizableShortcut(c, "auto-arrange-active", func() {
 		d.runOnUI(func() {
 			if d.page == canvasPage && d.canOpenWorkspaceSettingsOnUI() {
@@ -431,7 +434,12 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		reloadCanvas = d.reloadCanvasModeOnUI
 	}
 	focusCanvas := d.focusCanvas
-	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).ObserveInput(observeCanvasPointer).Children(func() {
+	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).ObserveInput(func(event ui.InputEvent) {
+		if observeCanvasPointer != nil {
+			observeCanvasPointer(event)
+		}
+		d.observeKeyboardHelp(c, event, questionMark)
+	}).Children(func() {
 		trashAction := trashAssetsAction
 		if d.trashViewOnUI() {
 			trashAction = restoreAssetsAction
@@ -520,6 +528,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RepoSwitcherFocus:      &d.repoSwitcherFocus,
 			RefreshRepoSwitcher:    refreshRepositorySwitcher,
 			RepoWindowIsOpen:       d.repoWindowIsOpen,
+			WindowFocusNotice:      d.repositoryFocusNoticeOnUI(),
 			OpenPromptLibrary:      openPromptLibrary,
 			OpenSettings:           d.repositorySettingsActionOnUI(),
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
@@ -586,8 +595,27 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 		return
 	}
 	if open := d.openRepositoryWindow; open != nil {
+		var name string
+		for _, repository := range d.recent {
+			if repository.Path == path {
+				name = repository.Name
+				break
+			}
+		}
+		d.windowFocusRequest++
+		request, session := d.windowFocusRequest, d.repositorySessionID
+		if d.windowFocusNotice != nil {
+			d.windowFocusNotice = nil
+			d.deferUIEffect(d.dispatcher.Invalidate)
+		}
 		d.deferUIEffect(func() {
-			err := open(path)
+			err := open(path, func() {
+				d.runOnUI(func() {
+					if !d.closed && session == d.repositorySessionID && request == d.windowFocusRequest {
+						d.showRepositoryFocusNoticeOnUI(name, session)
+					}
+				})
+			})
 			d.runOnUI(func() {
 				if !d.closed && (err != nil || d.errorText == "Workspace error: "+errRepositoryWindowClosing.Error()) {
 					d.setError(err)
