@@ -11,17 +11,28 @@ func TestNativeRelationshipMenuRemoveIsDestructiveAndSingleLine(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			fixture, _ := seedCanvasMultiEdgeFixture(t)
 			recorder := &canvasCurveRecorder{}
-			d, _, window := openNativeArrangeJourney(t, fixture.path, 1200, 800, recorder)
+			d, _, _ := openNativeArrangeJourney(t, fixture.path, 1200, 800, recorder)
 			d.runOnUI(func() { d.appearanceState().values.Theme = theme })
+			baseTheme := ui.LightTheme()
+			if theme == "dark" {
+				baseTheme = ui.DarkTheme()
+			}
+			alternate := *baseTheme
+			alternate.Danger = ui.RGB(8, 220, 35)
+			menuTheme := baseTheme
+			window := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(menuTheme)
+				d.View(c)
+			}, 1200, 800)
 			window.Frame()
 			original := canvasRelationshipFixtureSnapshot(t, fixture.path)
 			history := countNativeArrangeHistory(t, fixture.path)
 			rightClickPaintedContextEdge(t, d, window, recorder, original.Relationships[0].ID)
 
-			reverse, _ := window.AccessByRole(ui.RoleMenuItem, "Reverse relationship")
+			reverse, reverseFound := window.AccessByRole(ui.RoleMenuItem, "Reverse relationship")
 			remove, found := window.AccessByRole(ui.RoleMenuItem, "Remove selected relationships")
-			if !found || remove.Disabled {
-				t.Fatalf("the relationship menu did not expose enabled removal: %+v", remove)
+			if !reverseFound || reverse.Disabled || !found || remove.Disabled {
+				t.Fatalf("the relationship menu did not expose enabled actions: reverse=%+v remove=%+v", reverse, remove)
 			}
 			if remove.Bounds.H != reverse.Bounds.H {
 				t.Errorf("remove row wraps: height=%v, normal row=%v", remove.Bounds.H, reverse.Bounds.H)
@@ -30,25 +41,32 @@ func TestNativeRelationshipMenuRemoveIsDestructiveAndSingleLine(t *testing.T) {
 			checkColors := func() {
 				t.Helper()
 				frame := window.Image()
-				dangerousPixels := func(r ui.Rect) int {
-					// Sample the interior glyphs, excluding the selection outline.
-					count := 0
-					for y := int(r.Y) + 5; y < int(r.Y+r.H)-5; y++ {
-						for x := int(r.X) + 6; x < int(r.X+r.W)-6; x++ {
-							pixel := frame.RGBAAt(x, y)
-							if int(pixel.R)-int(pixel.G) > 80 && int(pixel.R)-int(pixel.B) > 80 {
-								count++
-							}
-						}
-					}
-					return count
+				redPixels := relationshipMenuInkPixels(remove.Bounds, func(x, y int) bool {
+					pixel := frame.RGBAAt(x, y)
+					return int(pixel.R)-int(pixel.G) > 80 && int(pixel.R)-int(pixel.B) > 80
+				})
+				if redPixels < 12 {
+					t.Errorf("remove label has %d destructive-color pixels", redPixels)
 				}
-				if n := dangerousPixels(remove.Bounds); n < 12 {
-					t.Errorf("remove label has %d destructive-color pixels", n)
+
+				// ClearType can give neutral glyphs red fringes. Repaint with
+				// only the danger token changed, then compare the same pixels.
+				menuTheme = &alternate
+				window.Frame()
+				alternateFrame := window.Image()
+				snapshotChanged := func(r ui.Rect) int {
+					return relationshipMenuInkPixels(r, func(x, y int) bool {
+						return frame.RGBAAt(x, y) != alternateFrame.RGBAAt(x, y)
+					})
 				}
-				if n := dangerousPixels(reverse.Bounds); n != 0 {
-					t.Errorf("reverse label inherited destructive styling: %d pixels", n)
+				if n := snapshotChanged(remove.Bounds); n < 12 {
+					t.Errorf("remove label did not follow the danger token: %d changed pixels", n)
 				}
+				if n := snapshotChanged(reverse.Bounds); n != 0 {
+					t.Errorf("reverse label inherited the danger token: %d changed pixels", n)
+				}
+				menuTheme = baseTheme
+				window.Frame()
 			}
 			checkColors()
 			window.Key(0, ui.KeyHome)
@@ -63,4 +81,17 @@ func TestNativeRelationshipMenuRemoveIsDestructiveAndSingleLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+func relationshipMenuInkPixels(r ui.Rect, match func(x, y int) bool) int {
+	// Stay inside the row, away from its focus border.
+	count := 0
+	for y := int(r.Y) + 5; y < int(r.Y+r.H)-5; y++ {
+		for x := int(r.X) + 6; x < int(r.X+r.W)-6; x++ {
+			if match(x, y) {
+				count++
+			}
+		}
+	}
+	return count
 }
