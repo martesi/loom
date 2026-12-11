@@ -431,6 +431,9 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 
 func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	open := d.settingsOpen
+	if open {
+		d.syncAppearanceSettingsOnUI()
+	}
 	if open && d.settingsState.ActiveTab == settingsTabKeyboard {
 		state := d.shortcutState()
 		if d.settingsShortcutRevision != state.revision {

@@ -106,6 +106,7 @@ type Desktop struct {
 	paletteDismissedFromHeader   bool
 	promptLibraryReturnToCommand bool
 	appearance                   desktopAppearance
+	sharedAppearance             *desktopAppearance
 	shortcuts                    desktopShortcuts
 	sharedShortcuts              *desktopShortcuts
 	settingsShortcutRevision     uint64

@@ -1,6 +1,8 @@
 package nativeui
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -67,5 +69,101 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 	reopenedTester.Frame()
 	if !dark || spacing != 3 {
 		t.Fatalf("reopened dark = %t, spacing = %g; want dark and compact", dark, spacing)
+	}
+}
+
+func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
+	isolateConfigDir(t)
+	type viewport struct {
+		desktop    *Desktop
+		dispatcher *queuedDispatcher
+		tester     *ui.Tester
+		dark       bool
+		spacing    float32
+	}
+	var windows desktopWindows
+	newViewport := func(name string) *viewport {
+		workspace, _ := loadPaletteWorkspace(t, name, []paletteWorkspaceAsset{{name: "settings.png"}})
+		d := NewDesktop(nil)
+		windows.shareAppearance(d)
+		d.workspace, d.page, d.generation = workspace, assetsPage, 1
+		v := &viewport{desktop: d, dispatcher: attachPaletteTestDispatcher(t, d)}
+		v.tester = ui.NewTester(func(c *ui.Context) {
+			d.View(c)
+			v.dark, v.spacing = c.Theme().Dark, c.Theme().Space(1)
+		}, 1000, 700)
+		openPaletteCommand(t, v.tester, "open settings")
+		awaitSettingsLoad(t, d, v.tester, v.dispatcher)
+		return v
+	}
+	choose := func(v *viewport, label, option string) {
+		t.Helper()
+		node, ok := v.tester.AccessByRole(ui.RolePopUpButton, label)
+		if !ok || node.Disabled {
+			t.Fatalf("unavailable selector %q: %+v", label, node)
+		}
+		v.tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		v.tester.Frame()
+		if err := v.tester.Click(option); err != nil {
+			t.Fatalf("choose %q: %v", option, err)
+		}
+		v.tester.Frame()
+	}
+	assertAppearance := func(v *viewport, wantTheme string, dark bool) {
+		t.Helper()
+		v.tester.Frame()
+		theme, themeOK := v.tester.AccessByRole(ui.RolePopUpButton, "Theme")
+		density, densityOK := v.tester.AccessByRole(ui.RolePopUpButton, "Density")
+		if !themeOK || theme.Value != wantTheme || !densityOK || density.Value != "Compact" || v.dark != dark || v.spacing != 3 {
+			t.Fatalf("open window appearance: theme %q density %q dark %t spacing %g", theme.Value, density.Value, v.dark, v.spacing)
+		}
+	}
+	left, right := newViewport("Left repository"), newViewport("Right repository")
+	choose(left, "Theme", "Dark")
+	awaitSettingsSave(t, left.desktop, left.tester, left.dispatcher, SettingTheme)
+	choose(right, "Density", "Compact")
+	awaitSettingsSave(t, right.desktop, right.tester, right.dispatcher, SettingDensity)
+	if got, err := repoconfig.LoadAppearance(); err != nil || got != (repoconfig.Appearance{Theme: "dark", Density: "compact"}) {
+		t.Fatalf("second window must preserve the first window's setting: %+v, %v", got, err)
+	}
+	assertAppearance(left, "Dark", true)
+	assertAppearance(right, "Dark", true)
+
+	// Force a write failure in the isolated config dir without touching
+	// the stored settings. Both live windows must roll back together.
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(configDir, "Loom", "appearance.json")
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	choose(right, "Density", "Comfortable")
+	awaitSettingsSave(t, right.desktop, right.tester, right.dispatcher, SettingDensity)
+	for _, v := range []*viewport{left, right} {
+		assertAppearance(v, "Dark", true)
+		if !v.tester.HasText("Could not save the Density setting.") {
+			t.Fatal("appearance save failure was not shown")
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+
+	choose(left, "Theme", "Light")
+	left.desktop.Close()
+	for right.desktop.appearanceState().saving {
+		awaitUpdate(t, left.dispatcher)()
+	}
+	assertAppearance(right, "Light", false)
+	if got, err := repoconfig.LoadAppearance(); err != nil || got != (repoconfig.Appearance{Theme: "light", Density: "compact"}) {
+		t.Fatalf("closing the origin window must preserve its accepted edit: %+v, %v", got, err)
 	}
 }

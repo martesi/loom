@@ -9,9 +9,18 @@ import (
 )
 
 type desktopAppearance struct {
-	values  repoconfig.Appearance
-	loadErr bool
-	saving  bool
+	values            repoconfig.Appearance
+	loadErr           bool
+	saving            bool
+	failed            SettingKey
+	invalidateWindows func()
+}
+
+func (d *Desktop) appearanceState() *desktopAppearance {
+	if d.sharedAppearance != nil {
+		return d.sharedAppearance
+	}
+	return &d.appearance
 }
 
 func loadDesktopAppearance() desktopAppearance {
@@ -30,7 +39,8 @@ func loadDesktopAppearance() desktopAppearance {
 
 func (d *Desktop) applyAppearanceOnUI(c *ui.Context) {
 	theme := c.Theme()
-	switch d.appearance.values.Theme {
+	values := d.appearanceState().values
+	switch values.Theme {
 	case "light":
 		if theme.Dark {
 			theme = ui.LightTheme().WithPreferences(c.Preferences())
@@ -40,7 +50,7 @@ func (d *Desktop) applyAppearanceOnUI(c *ui.Context) {
 			theme = ui.DarkTheme().WithPreferences(c.Preferences())
 		}
 	}
-	if d.appearance.values.Density == "compact" {
+	if values.Density == "compact" {
 		compact := *theme
 		compact.Spacing = 3
 		theme = &compact
@@ -49,21 +59,24 @@ func (d *Desktop) applyAppearanceOnUI(c *ui.Context) {
 }
 
 func (d *Desktop) syncAppearanceSettingsOnUI() {
-	d.settingsSnapshot.Theme = d.appearance.values.Theme
-	d.settingsSnapshot.Density = d.appearance.values.Density
+	appearance := d.appearanceState()
+	d.settingsSnapshot.Theme = appearance.values.Theme
+	d.settingsSnapshot.Density = appearance.values.Density
 	for _, key := range []SettingKey{SettingTheme, SettingDensity} {
 		state := d.settingsSnapshot.Availability[key]
-		state.LoadFailed = d.appearance.loadErr
-		state.Saving = d.appearance.saving
+		state.LoadFailed = appearance.loadErr
+		state.Saving = appearance.saving
+		state.SaveFailed = appearance.failed == key
 		d.settingsSnapshot.Availability[key] = state
 	}
 }
 
 func (d *Desktop) changeAppearanceOnUI(key SettingKey, value string) {
-	if d.closed || !d.settingsOpen || d.appearance.loadErr || d.appearance.saving || d.dispatcher == nil {
+	appearance := d.appearanceState()
+	if d.closed || !d.settingsOpen || appearance.loadErr || appearance.saving || d.dispatcher == nil {
 		return
 	}
-	previous := d.appearance.values
+	previous := appearance.values
 	next := previous
 	switch key {
 	case SettingTheme:
@@ -86,15 +99,14 @@ func (d *Desktop) changeAppearanceOnUI(key SettingKey, value string) {
 	if workDone == nil {
 		return
 	}
-	d.appearance.values, d.appearance.saving = next, true
-	for _, setting := range []SettingKey{SettingTheme, SettingDensity} {
-		state := d.settingsSnapshot.Availability[setting]
-		state.SaveFailed = false
-		d.settingsSnapshot.Availability[setting] = state
-	}
+	appearance.values, appearance.saving, appearance.failed = next, true, ""
 	d.syncAppearanceSettingsOnUI()
 	dispatcher := d.dispatcher
-	d.deferUIEffect(dispatcher.Invalidate)
+	invalidate := appearance.invalidateWindows
+	if invalidate == nil {
+		invalidate = dispatcher.Invalidate
+	}
+	d.deferUIEffect(invalidate)
 
 	go func() {
 		defer workDone()
@@ -104,20 +116,16 @@ func (d *Desktop) changeAppearanceOnUI(key SettingKey, value string) {
 		}
 		dispatcher.Dispatch(func() {
 			d.runOnUI(func() {
-				if d.closed {
-					return
-				}
-				d.appearance.saving = false
+				appearance.saving = false
 				if err != nil {
-					d.appearance.values = previous
-					state := d.settingsSnapshot.Availability[key]
-					state.SaveFailed = true
-					d.settingsSnapshot.Availability[key] = state
+					appearance.values, appearance.failed = previous, key
 				}
-				if d.settingsOpen {
+				if !d.closed && d.settingsOpen {
 					d.syncAppearanceSettingsOnUI()
 				}
-				d.deferUIEffect(dispatcher.Invalidate)
+				if !d.closed || appearance.invalidateWindows != nil {
+					d.deferUIEffect(invalidate)
+				}
 			})
 		})
 	}()
