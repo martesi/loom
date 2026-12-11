@@ -38,6 +38,7 @@ func TestNativePaletteShowInFoldersKeepsCanvas(t *testing.T) {
 				!d.drawerAssetsVisibleOnUI() || d.selectedID != id || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
 				t.Fatalf("reveal did not retain the Canvas and select the exact folder row; %q", tester.Texts())
 			}
+			canvasPointerCard(t, tester, fixture, "a.png", false)
 			if scenario.inspector && (d.canvasDrawers.inspectorOpen || d.inspector != nil) {
 				t.Fatal("compact Folders did not replace the open Inspector")
 			}

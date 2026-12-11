@@ -52,7 +52,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		selectedEdges = nil
 	}
 	posterPrimary, paintedEdges := primary, selectedEdges
-	if !marquee && actions.Drawers.hiddenAssetsOwnSelection {
+	if !marquee && actions.Drawers.assetsOwnSelection {
 		primary, selected, paintedEdges = 0, nil, nil
 	}
 	ui.Column(c.Key("canvas-workspace")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
