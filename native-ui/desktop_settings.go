@@ -107,7 +107,6 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 		ImportMode:      "copy",
 		ViewLayoutWidth: "", GroupSpacing: "120", RepositoryOpen: true,
 		Shortcuts: d.settingsShortcutsFromCatalog(), Availability: map[SettingKey]SettingAvailability{
-			SettingShowTitle: {Unavailable: true}, SettingShowResolution: {Unavailable: true},
 			SettingImportMode: {Loading: true}, SettingViewLayoutWidth: {Loading: true},
 			SettingGroupSpacing: {Loading: true},
 		},
