@@ -37,6 +37,7 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 			d.workspace.Mode = normalizeCanvasMode(payload.Mode)
 			if modeChanged || payload.GeometryCommitted {
 				d.workspace.restoredView = false
+				d.workspace.restoredEdit = nil
 			}
 			d.pruneCanvasSelectionOnUI()
 			if modeChanged {

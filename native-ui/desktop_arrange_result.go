@@ -80,6 +80,10 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		replayed := *result.ReplayedWorkspace
 		replayed.Viewport, replayed.ViewportSaved = d.workspace.Viewport, d.workspace.ViewportSaved
 		replayed.SampledCanvasLayoutWidth = d.workspace.SampledCanvasLayoutWidth
+		replayed.restoredEdit = nil
+		if replayed.Mode == d.workspace.Mode {
+			replayed.restoredEdit = d.workspace.restoredEdit
+		}
 		if d.workspace.Mode != replayed.Mode {
 			d.canvasMarquee = nil
 		}

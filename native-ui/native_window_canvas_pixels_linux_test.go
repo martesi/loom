@@ -31,11 +31,13 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	fixtures := []struct {
 		name  string
 		x     float64
+		loose bool
 		left  color.RGBA
 		right color.RGBA
 	}{
-		{"plain-canvas.png", 52, color.RGBA{R: 238, G: 31, B: 27, A: 255}, color.RGBA{R: 214, G: 25, B: 211, A: 255}},
-		{"plain-canvas.jpg", 182, color.RGBA{R: 30, G: 213, B: 70, A: 255}, color.RGBA{R: 30, G: 103, B: 230, A: 255}},
+		{"plain-canvas.png", 52, false, color.RGBA{R: 238, G: 31, B: 27, A: 255}, color.RGBA{R: 214, G: 25, B: 211, A: 255}},
+		{"plain-canvas.jpg", 182, false, color.RGBA{R: 30, G: 213, B: 70, A: 255}, color.RGBA{R: 30, G: 103, B: 230, A: 255}},
+		{"loose-canvas.png", 0, true, color.RGBA{R: 126, G: 49, B: 210, A: 255}, color.RGBA{R: 233, G: 134, B: 20, A: 255}},
 	}
 	const y, width, height = 39.0, 110.0, 90.0
 	for _, fixture := range fixtures {
@@ -78,7 +80,14 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	samples := make([]nativeSmokePixelSample, 0, 2*len(fixtures))
 	for _, fixture := range fixtures {
 		x, top, w, h := fixture.x, y, width, height
-		updates = append(updates, service.GeometryUpdate{ImageID: ids[fixture.name], X: &x, Y: &top, W: &w, H: &h})
+		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &x, Y: &top, W: &w, H: &h}
+		if fixture.loose {
+			// Saved Edit restores this unplaced card at the world origin.
+			// A small card keeps its samples clear of the other two images.
+			top, w, h = 0, 40, 35
+			geometry.X, geometry.Y = nil, nil
+		}
+		updates = append(updates, geometry)
 		samples = append(samples,
 			nativeSmokePixelSample{int((x + w*0.38) * nativeSmokeWheelStartZoom), int((top + h*0.5) * nativeSmokeWheelStartZoom), fixture.left},
 			nativeSmokePixelSample{int((x + w*0.62) * nativeSmokeWheelStartZoom), int((top + h*0.5) * nativeSmokeWheelStartZoom), fixture.right})

@@ -30,6 +30,7 @@ type WorkspaceData struct {
 	relations                relationshipIndex
 	canvasProjection         canvasWorldProjection
 	restoredView             bool
+	restoredEdit             map[int64]bool
 }
 
 // LoadWorkspace uses Loom's existing SQLite-backed repository services. It
@@ -170,6 +171,9 @@ func loadWorkspaceContextWithSettings(
 		ConfiguredGroupSpacing: projection.configuredGroupSpacing,
 		GroupSpacing:           projection.groupSpacing,
 		restoredView:           projection.savedView,
+	}
+	if projection.mode == string(workspaceToolbarEdit) {
+		data.restoredEdit = restoredLooseEditIDs(canvas)
 	}
 	data.relations = buildRelationshipIndex(canvas, assets)
 	if err := ctx.Err(); err != nil {

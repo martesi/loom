@@ -50,20 +50,27 @@ func TestCanvasInspectorAndAssetsShareOnlySpareOverviewSlots(t *testing.T) {
 }
 
 func TestNativeCanvasDrawerOnlyAdmitsVisiblePostersInSpareSlots(t *testing.T) {
-	orphans, unplaced := make([]string, 30), make(map[string]bool, 30)
+	orphans := make([]string, 30)
 	for i := range orphans {
 		orphans[i] = fmt.Sprintf("drawer-%02d", i)
-		unplaced[orphans[i]] = true
 	}
 	fixture := seedNativeArrangeFixture(t, "Canvas and drawer posters",
 		chronolayout.Input{Nodes: []chronolayout.Node{{ID: "canvas", Width: 120, Height: 90}}},
-		nativeArrangeFixtureOptions{orphanIDs: orphans, unplacedIDs: unplaced})
+		nativeArrangeFixtureOptions{orphanIDs: orphans})
 	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
 	}
 	repo, err := store.Bootstrap(fixture.path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Keep the drawer fixtures outside the Canvas viewport so only the
+	// drawer can admit their posters.
+	for _, name := range orphans {
+		if err := repo.SetCanvasPosition(fixture.ids[name+".png"], 5000, 5000); err != nil {
+			_ = repo.Close()
+			t.Fatal(err)
+		}
 	}
 	rows, err := repo.ListImages()
 	if closeErr := repo.Close(); err != nil || closeErr != nil {

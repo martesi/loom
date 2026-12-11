@@ -37,8 +37,7 @@ func (d *Desktop) canvasSelectionGeometryOnUI(c *ui.Context, action string) {
 	}
 	w := d.workspace
 	width := workspaceCanvasLayoutWidth(w, float64(d.canvasHost.Bounds(c).W)/w.Viewport.Zoom)
-	boxes := displayedCanvasBoxesForMode(w.Canvas.Images, w.Canvas.Relationships, w.Mode,
-		w.Viewport, width, workspaceCanvasGroupSpacing(w))
+	boxes := displayCanvasWorld(w.canvasWorldBoxes(w.Mode, width, workspaceCanvasGroupSpacing(w)), w.Viewport)
 	selected := append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 	request, valid := canvasSelectedGeometry(w.Canvas.Layout, boxes, selected)
 	if !valid {

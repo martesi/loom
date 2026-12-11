@@ -282,6 +282,10 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		}
 		if !repositoryChanged {
 			workspace.restoredView = workspace.Mode == d.workspace.Mode && d.workspace.restoredView
+			workspace.restoredEdit = nil
+			if workspace.Mode == d.workspace.Mode {
+				workspace.restoredEdit = d.workspace.restoredEdit
+			}
 			if workspace.nativeMediaImport != nil {
 				preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
 			}

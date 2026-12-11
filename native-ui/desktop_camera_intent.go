@@ -129,12 +129,16 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 	fallbackWidth := float64(bounds.W) / d.workspace.Viewport.Zoom
 	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, fallbackWidth)
 	groupSpacing := workspaceCanvasGroupSpacing(d.workspace)
+	var restore restoredCanvasPose
+	if dependsOn == 0 {
+		restore = d.workspace.restoredCanvasPoseForMode(mode)
+	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: setCameraCommand, generation: generation,
 		session: fmt.Sprintf("%s#%d", path, generation), targetPath: path,
 		fitMode: mode, fitWidth: float64(bounds.W), fitHeight: float64(bounds.H),
 		fitLayoutWidth: layoutWidth, fitGroupSpacing: groupSpacing,
-		fitRestoredView: dependsOn == 0 && d.workspace.restoredView,
+		fitRestoredMode: restore,
 		cameraIntent:    intent, dependsOn: dependsOn,
 	})
 	if !accepted {
@@ -189,7 +193,7 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 	if err != nil {
 		return service.Viewport{}, fmt.Errorf("read displayed layout: %w", err)
 	}
-	boxes, err := restoredModeBoxes(snapshot, command.fitMode, layoutWidth, groupSpacing, command.fitRestoredView)
+	boxes, err := restoredModeBoxes(snapshot, command.fitMode, layoutWidth, groupSpacing, command.fitRestoredMode)
 	if err != nil {
 		return service.Viewport{}, err
 	}

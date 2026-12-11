@@ -64,7 +64,9 @@ func TestNativeLinuxCanvasFitUsesShiftedDigitPositions(t *testing.T) {
 	key(ui.Shift, ui.CodeDigit1)
 	initialFit := applied("physical Shift+Digit1 from the opened Canvas")
 
-	if err := window.Click(fmt.Sprintf("a.png · %d", fixture.ids["a.png"])); err != nil {
+	// The restored loose card at the origin can cover a.png. Use an
+	// unobstructed card to exercise the same shifted-key routes.
+	if err := window.Click(fmt.Sprintf("b.png · %d", fixture.ids["b.png"])); err != nil {
 		t.Fatal(err)
 	}
 	key(0, ui.CodeDigit2)
