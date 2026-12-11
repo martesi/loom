@@ -61,8 +61,10 @@ func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, 
 
 // A zero scope has no demand. At most one surface owns the worker and bitmaps.
 type posterScope struct {
-	canvas *service.CanvasData
-	assets assetPosterScope
+	canvas   *service.CanvasData
+	assets   assetPosterScope
+	lightbox *lightboxState
+	slide    int64
 }
 
 type canvasPosterBatch struct {
