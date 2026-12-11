@@ -3,6 +3,7 @@ package repoapp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -277,5 +278,31 @@ func TestListRecentReportsMetadataInspectionErrorAndKeepsHealthyRepo(t *testing.
 func TestRelativeTimeRecentBoundary(t *testing.T) {
 	if got := relativeTime(time.Now()); got != "Opened just now" {
 		t.Fatalf("relativeTime(now) = %q", got)
+	}
+}
+
+func TestConcurrentRepositoryOpensRetainEveryRecent(t *testing.T) {
+	isolateConfig(t)
+	root := t.TempDir()
+	const count = 8
+	results := make(chan error, count)
+	for index := range count {
+		path := filepath.Join(root, fmt.Sprintf("repo-%d", index))
+		go func() {
+			_, err := New(nil).Open(path)
+			results <- err
+		}()
+	}
+	for range count {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	config, err := repoconfig.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Recent) != count {
+		t.Fatalf("recent repositories = %d; want %d", len(config.Recent), count)
 	}
 }

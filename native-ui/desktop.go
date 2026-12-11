@@ -106,6 +106,8 @@ type Desktop struct {
 	promptLibraryReturnToCommand bool
 	appearance                   desktopAppearance
 	shortcuts                    desktopShortcuts
+	sharedShortcuts              *desktopShortcuts
+	settingsShortcutRevision     uint64
 	settingsOpen                 bool
 	settingsSession              uint64
 	settingsState                SettingsViewState
@@ -155,6 +157,9 @@ type Desktop struct {
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
+	openRepositoryWindow         func(string) error
+	claimRepositoryWindow        func(context.Context, string) (bool, error)
+	repositoryWindowChanged      func(repoapp.Repository)
 	focusLanding                 bool
 	generation                   uint64
 	repositorySessionID          uint64 // Advances when the mounted repository changes, not on failed navigation.
@@ -166,6 +171,7 @@ type Desktop struct {
 	shutdownDone                 <-chan struct{}
 	shutdownReady                chan struct{}
 	noOwnerWork                  sync.WaitGroup
+	noOwnerWorkPending           int
 	noOwnerWorkDone              <-chan struct{}
 	lightbox                     *lightboxState
 	lightboxPreview              *desktopPreview
@@ -212,7 +218,15 @@ type desktopNavigationPayload struct {
 }
 
 func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
-	desktop := &Desktop{
+	desktop := newDesktop(picker)
+	recent, err := desktop.repositories.ListRecent()
+	desktop.recent = recent
+	desktop.setRecentWarning(err)
+	return desktop
+}
+
+func newDesktop(picker repoapp.DirectoryPicker) *Desktop {
+	return &Desktop{
 		repositories:           repoapp.New(picker),
 		appearance:             loadDesktopAppearance(),
 		shortcuts:              loadDesktopShortcuts(),
@@ -220,10 +234,6 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 		assetTagFilterCatalog:  buildAssetTagFilterCatalog(nil),
 		paletteContextRevision: 1,
 	}
-	recent, err := desktop.repositories.ListRecent()
-	desktop.recent = recent
-	desktop.setRecentWarning(err)
-	return desktop
 }
 
 // AttachWindow enables background database and native-dialog work to publish
@@ -540,6 +550,18 @@ func (d *Desktop) switchRecentRepository(path string) {
 
 func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 	if d.closed || d.loading || d.owner == nil || d.dispatcher == nil || d.workspace == nil || path == "" || path == d.workspace.Repository.Path {
+		return
+	}
+	if open := d.openRepositoryWindow; open != nil {
+		d.deferUIEffect(func() {
+			err := open(path)
+			d.runOnUI(func() {
+				if !d.closed && (err != nil || d.errorText == "Workspace error: "+errRepositoryWindowClosing.Error()) {
+					d.setError(err)
+					d.deferUIEffect(d.dispatcher.Invalidate)
+				}
+			})
+		})
 		return
 	}
 	d.openRepositoryForSwitchOnUI(path)

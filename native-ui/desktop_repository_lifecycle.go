@@ -24,6 +24,18 @@ func (d *Desktop) backToRecent() {
 }
 
 func (d *Desktop) backToRecentOnUI() {
+	// The command owner drains its own FIFO before navigation. Work in
+	// separate native queues must also finish before releasing the registry
+	// claim, or a new window could write over an accepted save.
+	if d.claimRepositoryWindow != nil && d.workspace != nil && d.pendingBackgroundWork() {
+		d.focusLanding = false
+		d.palettePendingSwitchRecent = ""
+		d.errorText = "Wait for repository work to finish, then open Recent."
+		if d.dispatcher != nil {
+			d.deferUIEffect(d.dispatcher.Invalidate)
+		}
+		return
+	}
 	d.startNavigationOnUI(func(context.Context) (*WorkspaceData, []repoapp.Repository, error) {
 		recent, err := d.repositories.ListRecent()
 		return nil, recent, err
@@ -330,6 +342,13 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		if workspace == nil && result.transition.kind == navigationBackToRecent {
 			d.clearWorkspaceForRecent()
 		}
+	}
+	if changed := d.repositoryWindowChanged; changed != nil {
+		var repository repoapp.Repository
+		if d.workspace != nil {
+			repository = d.workspace.Repository
+		}
+		d.deferUIEffect(func() { changed(repository) })
 	}
 	if d.palettePendingSwitchRecent != "" && result.transition.kind == navigationBackToRecent {
 		if err == nil && recent != nil {
