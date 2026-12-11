@@ -14,25 +14,30 @@ import (
 )
 
 type assetFolderView struct {
-	path            string
-	mount           *os.Root
-	revealID        int64
-	dirs            []string
-	rows            []service.LibraryRow
-	deck            []int64
-	pending         bool
-	failed          bool
-	cancel          context.CancelFunc
-	pendingMetadata map[int64]inspectorRecord
-	pendingMoves    []assetFolderPathChange
+	preserveMenuSelection bool
+	path                  string
+	mount                 *os.Root
+	revealID              int64
+	dirs                  []string
+	rows                  []service.LibraryRow
+	deck                  []int64
+	pending               bool
+	failed                bool
+	cancel                context.CancelFunc
+	pendingMetadata       map[int64]inspectorRecord
+	pendingMoves          []assetFolderPathChange
 }
 
 func (d *Desktop) changeAssetFolderOnUI(path string) {
-	if d.closed || d.loading || d.page != assetsPage || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil || d.assetLifecycleCommandID != 0 || d.arrangeCommandID != 0 {
+	if d.closed || d.loading || d.page != assetsPage && !(d.canvasDrawersAvailableOnUI() && d.canvasDrawers.assetsOpen) || d.workspace == nil || d.dispatcher == nil || d.lightbox != nil || d.assetLifecycleCommandID != 0 || d.arrangeCommandID != 0 {
 		return
 	}
 	if d.loadAssetFolderOnUI(path) {
-		d.selectAssetOnUI(0)
+		if d.page == assetsPage {
+			d.selectAssetOnUI(0)
+		} else {
+			d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor = nil, 0
+		}
 	}
 }
 
@@ -114,8 +119,20 @@ func (d *Desktop) resetAssetFolderOnUI() {
 }
 
 func (d *Desktop) showAllAssetsOnUI() {
-	if d.assetFolder != nil {
-		d.resetAssetFolderOnUI()
+	if d.assetFolder == nil {
+		return
+	}
+	preserve := d.assetFolder.preserveMenuSelection
+	extras, anchor := d.selectedAssetIDs, d.assetSelectionAnchor
+	d.resetAssetFolderOnUI()
+	if preserve {
+		d.selectedAssetIDs, d.assetSelectionAnchor = extras, anchor
+		d.pruneAssetListSelectionOnUI()
+		return
+	}
+	if d.page == canvasPage {
+		d.pruneDrawerAssetSelectionOnUI()
+	} else {
 		d.selectAssetOnUI(0)
 	}
 }

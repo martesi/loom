@@ -7,7 +7,11 @@ import (
 )
 
 func (d *Desktop) toggleLightboxInfoOnUI(s *lightboxState) {
+	if s != d.lightbox {
+		return
+	}
 	s.info = !s.info
+	d.lightboxInfoOpen = s.info
 	if !s.info && d.posterSource.lightbox == s {
 		d.clearPostersOnUI()
 	}

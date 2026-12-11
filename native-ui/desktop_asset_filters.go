@@ -142,6 +142,11 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(status))
 		d.assetTagFilterKey = 0
 	}
+	if d.page == canvasPage {
+		d.pruneDrawerAssetSelectionOnUI()
+		d.rebuildAssetOrder()
+		return
+	}
 	d.selectedID = 0
 	d.selectedCanvasIDs = nil
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
@@ -170,7 +175,9 @@ func (d *Desktop) selectAssetActionOnUI() func(int64) {
 			}
 			for _, item := range workspace.Canvas.Images {
 				if item.ID == id {
-					d.selectCanvasAssetOnUI(id)
+					if !d.completeCanvasConnectOnUI(d.canvasPointerScopeOnUI(), id, false) {
+						d.selectCanvasAssetOnUI(id)
+					}
 					return
 				}
 			}
@@ -208,6 +215,7 @@ func (d *Desktop) selectAssetOnUI(id int64) {
 }
 
 func (d *Desktop) selectCanvasAssetOnUI(id int64) {
+	d.canvasDrawers.assetsActive = false
 	d.selectAssetOnUIWithStatus(id, false)
 }
 
@@ -282,6 +290,10 @@ func (d *Desktop) pairingFilterActionOnUI() func(assetPairingFilter) {
 		d.pairingFilter = filter
 		d.pruneAssetListSelectionOnUI()
 		d.bumpPaletteContextOnUI()
+		if d.page == canvasPage {
+			d.pruneDrawerAssetSelectionOnUI()
+			return
+		}
 		if d.selectedID == 0 {
 			return
 		}
@@ -325,6 +337,10 @@ func (d *Desktop) availabilityFilterActionOnUI() func(assetAvailabilityFilter) {
 		d.availabilityFilter = filter
 		d.pruneAssetListSelectionOnUI()
 		d.bumpPaletteContextOnUI()
+		if d.page == canvasPage {
+			d.pruneDrawerAssetSelectionOnUI()
+			return
+		}
 		if d.selectedID == 0 {
 			return
 		}
@@ -372,6 +388,10 @@ func (d *Desktop) tagFilterActionOnUI() func(int) {
 		}
 		d.pruneAssetListSelectionOnUI()
 		d.bumpPaletteContextOnUI()
+		if d.page == canvasPage {
+			d.pruneDrawerAssetSelectionOnUI()
+			return
+		}
 		if d.selectedID == 0 {
 			return
 		}

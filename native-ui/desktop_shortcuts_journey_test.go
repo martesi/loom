@@ -57,8 +57,8 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 	}
 	d, dispatcher, view := newDesktop()
 	openKeyboard(d, dispatcher, view)
-	if unsupported, ok := view.AccessByRole(ui.RoleButton, "Change shortcut for Toggle Focus Canvas"); !ok || !unsupported.Disabled {
-		t.Fatal("Settings offered to rebind an unsupported command")
+	if _, ok := view.AccessByRole(ui.RoleButton, "Change shortcut for Fit selection"); ok {
+		t.Fatal("Settings offered to rebind a fixed shortcut")
 	}
 	click(view, change)
 	if d.settingsState.recordingShortcut == "" || !view.Focused(change) {
@@ -243,5 +243,103 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 	persisted, err = repoconfig.LoadShortcuts()
 	if err != nil || len(persisted) != 1 || persisted["toggle-inspector"] != "Shift+Y" {
 		t.Fatalf("reset must keep the other window's change: %v, %v", persisted, err)
+	}
+}
+
+func TestNativeRebindFocusAndAssetsLayouts(t *testing.T) {
+	isolateConfigDir(t)
+	fixture := seedNativeModeFixture(t, "Rebind focus and Assets layouts")
+	d, dispatcher, view := openNativeArrangeJourney(t, fixture.path, 1000, 800)
+	click := func(label string) {
+		t.Helper()
+		if err := view.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		view.Frame()
+	}
+	if d.page != canvasPage {
+		click("Canvas")
+	}
+	view.Key(ui.Cmd, ui.KeyComma)
+	awaitSettingsLoad(t, d, view, dispatcher)
+	click("Keyboard")
+	dialog, dialogOK := view.AccessByRole(ui.RoleDialog, "Settings")
+	scroll, scrollOK := view.AccessByRole(ui.RoleScroll, "")
+	if !dialogOK || !scrollOK {
+		t.Fatal("keyboard settings scroll view not found")
+	}
+	for _, item := range []struct {
+		label string
+		key   ui.Key
+	}{
+		{"Toggle Focus Canvas", ui.KeyJ},
+		{"Show Assets gallery", ui.KeyU},
+		{"Show Assets list", ui.KeyY},
+	} {
+		label := "Change shortcut for " + item.label
+		for range 5 {
+			button, ok := view.AccessByRole(ui.RoleButton, label)
+			top := scroll.Bounds.Y
+			bottom := min(top+scroll.Bounds.H, dialog.Bounds.Y+dialog.Bounds.H)
+			center := button.Bounds.Y + button.Bounds.H/2
+			if ok && center >= top && center < bottom {
+				break
+			}
+			view.Scroll(scroll.Bounds.X+scroll.Bounds.W/2, (top+bottom)/2, 0, scroll.Bounds.H/3)
+			view.Frame()
+		}
+		click(label)
+		if d.settingsState.recordingShortcut == "" || !view.Focused(label) {
+			t.Fatalf("%s did not start recording", item.label)
+		}
+		view.Key(ui.Shift, item.key)
+		view.Frame()
+		for d.shortcutState().saving {
+			awaitUpdate(t, dispatcher)()
+			view.Frame()
+		}
+		if feedback := d.shortcutState().feedback; feedback != "" {
+			t.Fatalf("%s edit failed: %s", item.label, feedback)
+		}
+	}
+	saved, err := repoconfig.LoadShortcuts()
+	if err != nil || saved["toggle-focus-canvas"] != "Shift+J" || saved["assets-gallery-view"] != "Shift+U" || saved["assets-list-view"] != "Shift+Y" {
+		t.Fatalf("persisted shortcut edits = %v, %v", saved, err)
+	}
+	click("Close settings")
+	view.Key(ui.Cmd, ui.KeyBackslash)
+	view.Frame()
+	if d.focusCanvas {
+		t.Fatal("old shortcut still enters Focus Canvas")
+	}
+	view.Key(ui.Shift, ui.KeyJ)
+	view.Frame()
+	if !d.focusCanvas || !view.Focused("Canvas viewport") {
+		t.Fatal("new shortcut did not enter Focus Canvas")
+	}
+	view.Key(ui.Shift, ui.KeyJ)
+	view.Frame()
+	if d.focusCanvas || !view.Focused("Canvas viewport") {
+		t.Fatal("new shortcut did not exit Focus Canvas")
+	}
+	view.Key(ui.Cmd|ui.Shift, ui.Key1)
+	view.Frame()
+	if d.page != canvasPage {
+		t.Fatal("old shortcut still opens Assets Gallery")
+	}
+	view.Key(ui.Shift, ui.KeyU)
+	view.Frame()
+	if _, ok := view.AccessByRole(ui.RoleList, "Asset gallery"); !ok || d.page != assetsPage {
+		t.Fatal("new shortcut did not open Assets Gallery")
+	}
+	view.Key(ui.Cmd|ui.Shift, ui.Key2)
+	view.Frame()
+	if !d.assetGallery {
+		t.Fatal("old shortcut still opens Assets list")
+	}
+	view.Key(ui.Shift, ui.KeyY)
+	view.Frame()
+	if _, ok := view.AccessByRole(ui.RoleRegion, "Asset list"); !ok || d.assetGallery {
+		t.Fatal("new shortcut did not open Assets list")
 	}
 }

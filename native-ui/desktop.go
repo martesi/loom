@@ -69,6 +69,8 @@ type Desktop struct {
 	assetFolderMove              *assetFolderMoveState
 	folderCreate                 *assetFolderCreate
 	assetFolderFocus             *assetFolderView
+	assetCompression             *assetCompressionDialog
+	assetFolderRename            *assetFolderRenameDialog
 	assetFolderReveal            *assetFolderReveal
 	assetSort                    assetSortOrder
 	assetOrder                   []int
@@ -131,6 +133,7 @@ type Desktop struct {
 	canvasHost                   ui.Handle
 	canvasCardFocus              ui.Handle
 	canvasEdgeFocus              canvasKeyboardEdgeFocus
+	canvasConnect                canvasConnectState
 	assetRowFocus                ui.Handle
 	canvasContextMenu            *canvasContextMenu
 	canvasCurveObserver          func([]canvasDrawnCurve)
@@ -180,12 +183,14 @@ type Desktop struct {
 	noOwnerWorkPending           int
 	noOwnerWorkDone              <-chan struct{}
 	lightbox                     *lightboxState
+	lightboxInfoOpen             bool
 	lightboxPreview              *desktopPreview
 	preview                      *desktopPreview
 	previewBitmap                *ui.Bitmap
 	previewPixels                *image.RGBA
 	previewStatus                previewViewState
 	posterSource                 posterScope
+	canvasPosterDemand           canvasAndDrawerPosterDemand
 	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
 	canvasPosterPromotions       map[canvasPosterKey]*canvasPosterPromotion
 	canvasPosterRequest          canvasPosterProjection
@@ -286,20 +291,38 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.openCommandPaletteOnUI()
 		})
 	})
+	d.onCustomizableShortcut(c, "toggle-assets", func() {
+		d.runOnUI(func() {
+			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
+				d.setCanvasDrawerOpenOnUI(c, false, d.focusCanvas || !d.canvasDrawers.assetsVisible)
+			}
+		})
+	})
+	connectActive := d.installCanvasConnectShortcuts(c)
+	if !connectActive && d.canCloseTemporaryCanvasDrawerOnUI() && !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
+		c.OnWindowShortcut(0, ui.KeyEscape, func() {
+			d.runOnUI(func() {
+				if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
+					d.closeTemporaryCanvasDrawerOnUI(c)
+				}
+			})
+		})
+	}
 	d.onCustomizableShortcut(c, "toggle-inspector", func() {
 		d.runOnUI(func() {
 			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
 			}
-			if !d.focusCanvas && d.canvasDrawers.inspectorVisible {
-				d.canvasDrawers.focus = inspectorDrawerFocus
-				return
-			}
+
 			if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
 				d.closeInspectorOnUI()
 				return
 			}
-			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+			if d.canvasDrawersAvailableOnUI() {
+				d.setCanvasDrawerOpenOnUI(c, true, d.focusCanvas || !d.canvasDrawers.inspectorVisible)
+			} else {
+				d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+			}
 		})
 	})
 	d.onCustomizableShortcut(c, "show-shortcuts", func() {
@@ -316,11 +339,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			}
 		})
 	})
-	if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && len(d.trashTargetsOnUI(trashAssetsAction)) != 0 {
-		c.OnWindowShortcut(0, ui.KeyDelete, func() {
-			d.runOnUI(func() { d.requestTrashActionOnUI(trashAssetsAction) })
-		})
-	}
+	d.installAssetTrashShortcut(c)
 	if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && len(d.trashTargetsOnUI(purgeAssetsAction)) != 0 {
 		for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
 			c.OnWindowShortcut(ui.Shift, key, func() {
@@ -356,6 +375,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	}
 	d.installRepositoryHistoryShortcuts(c)
 	d.installCanvasViewShortcuts(c)
+	if !connectActive && !d.canCloseTemporaryCanvasDrawerOnUI() {
+		d.installCanvasClearSelectionShortcut(c)
+	}
 	d.installAssetLayoutShortcuts(c)
 	var selectionGeometry func(string)
 	if d.canvasSelectionGeometryReadyOnUI() {
@@ -447,6 +469,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SelectAsset:            selectAsset,
 			ClickAssetListRow:      d.clickAssetListRowActionOnUI(),
 			AssetRowDrag:           d.bindAssetFolderDragOnUI,
+			AssetRowMenu:           d.assetRowMenuOnUI,
 			SelectedAssetIDs:       d.selectedAssetIDs,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
 			PreviewSelectedAsset:   d.previewSelectedAssetActionOnUI(),
@@ -460,6 +483,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			CanvasPointer:          canvasPointer,
 			RenderCanvasMenu:       d.renderCanvasContextMenu,
 			RenderCanvasEdgeKeys:   d.renderCanvasEdgeKeyboardOnUI,
+			RenderCanvasConnect:    d.renderCanvasConnectTools,
+			CanvasConnect:          d.canvasConnect.tool,
 			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
 			Drawers:                d.canvasDrawerActionsOnUI(),
 			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
@@ -523,6 +548,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			PurgeTrash:             purgeTrash,
 			RetryTrashCleanup:      retryTrashCleanup,
 			AssetGallery:           d.assetGallery,
+			SelectAllAssets:        func() { d.selectAllActiveSurfaceOnUI(c) },
 			SetAssetGallery:        d.setAssetGalleryOnUI,
 			AssetSearch:            d.assetSearch,
 			AssetSearchFocus:       &d.assetSearchFocus,
@@ -548,7 +574,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			d.canvasHost.Focus(c)
 		}
 	}
-	if d.focusAssetSearch && d.page == assetsPage && d.assetFolder == nil {
+	if d.focusAssetSearch && (d.page == assetsPage || d.drawerAssetsVisibleOnUI()) && d.assetFolder == nil {
 		d.focusAssetSearch = false
 		d.assetSearchFocus.Focus(c)
 	}
@@ -558,8 +584,10 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.renderLightbox(c)
 	d.renderInspector(c)
 	d.renderTrashConfirmation(c)
+	d.renderAssetMenuCompression(c)
 	d.renderAssetFolderCreate(c)
 	d.restoreAssetFolderFocusOnUI(c)
+	d.renderAssetFolderRename(c)
 }
 
 func (d *Desktop) switchRecentRepository(path string) {

@@ -53,6 +53,28 @@ func (d *Desktop) assetsPosterDemandActionOnUI() func([]canvasPosterKey) {
 	}
 }
 
+func (d *Desktop) drawerPosterDemandActionOnUI() func([]canvasPosterKey) {
+	if !d.drawerAssetsVisibleOnUI() || d.workspace.Canvas == nil {
+		return nil
+	}
+	assets, canvas := d.currentAssetPosterScopeOnUI(), d.workspace.Canvas
+	return func(keys []canvasPosterKey) {
+		d.runOnUI(func() {
+			if !d.drawerAssetsVisibleOnUI() || assets != d.currentAssetPosterScopeOnUI() || canvas != d.workspace.Canvas {
+				return
+			}
+			demand := &d.canvasPosterDemand
+			if demand.drawer == assets && slices.Equal(demand.drawerKeys, keys) {
+				return
+			}
+			demand.drawer, demand.drawerKeys = assets, append(demand.drawerKeys[:0], keys...)
+			if scope := (posterScope{canvas: canvas}); demand.canvas == canvas && d.posterSource == scope {
+				d.setPosterScopeOnUI(scope, d.canvasPosterKeysWithDrawerOnUI(demand.canvasKeys))
+			}
+		})
+	}
+}
+
 func (d *Desktop) clearAssetsPostersOnUI() {
 	if d.posterSource.assets.workspace != nil {
 		d.clearPostersOnUI()

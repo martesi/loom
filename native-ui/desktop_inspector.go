@@ -18,6 +18,7 @@ type inspectorScope struct {
 	path       string
 	generation uint64
 	page       workspacePage
+	drawer     bool
 	folder     *assetFolderView
 	ids        []int64
 }
@@ -57,34 +58,69 @@ func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
 	}
 	switch d.page {
 	case assetsPage:
-		return !d.trashViewOnUI() && d.selectedAssetMatchesFilters()
+		return !d.trashViewOnUI() && !d.hasMultipleAssetListRowsOnUI() && d.selectedAssetMatchesFilters()
 	case canvasPage:
-		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID) || d.pinnedCanvasAssetOnUI(d.selectedID)
+		if d.drawerOwnsAssetSelectionOnUI() {
+			return len(d.inspectorScopeOnUI().ids) == 1
+		}
+		return modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID)
 	default:
 		return false
 	}
 }
 
 func (d *Desktop) inspectorScopeOnUI() inspectorScope {
-	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.selectedID <= 0 || d.hasMultipleAssetListRowsOnUI() ||
+	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil ||
 		d.lightbox != nil || d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || d.modeReconciliationRequired {
 		return inspectorScope{}
 	}
-	scope := inspectorScope{
-		path: d.workspace.Repository.Path, generation: d.generation, page: d.page,
-		ids: append([]int64{d.selectedID}, d.selectedCanvasIDs...),
+	scope := inspectorScope{path: d.workspace.Repository.Path, generation: d.generation, page: d.page}
+	if d.drawerOwnsAssetSelectionOnUI() {
+		scope.page, scope.drawer = assetsPage, true
+		scope.ids = slices.Clone(d.canvasDrawers.assetsSelection)
+	} else if d.selectedID > 0 {
+		scope.ids = []int64{d.selectedID}
 	}
-	if scope.page == assetsPage {
+	if len(scope.ids) == 0 {
+		return inspectorScope{}
+	}
+	switch scope.page {
+	case assetsPage:
 		scope.folder = d.assetFolder
+		if d.trashViewOnUI() || scope.folder != nil && (scope.folder.pending || scope.folder.failed) {
+			return inspectorScope{}
+		}
+		if !scope.drawer {
+			scope.ids = append(scope.ids, d.selectedAssetIDs...)
+		}
+	case canvasPage:
+		scope.ids = append(scope.ids, d.selectedCanvasIDs...)
+	default:
+		return inspectorScope{}
 	}
 	slices.Sort(scope.ids)
 	scope.ids = slices.Compact(scope.ids)
-	for _, id := range scope.ids {
-		if scope.folder != nil {
-			if !slices.ContainsFunc(scope.folder.rows, func(row service.LibraryRow) bool { return row.ID == id && !row.Trashed }) {
-				return inspectorScope{}
+	if scope.page == assetsPage {
+		// Do not silently edit just the primary row or a subset after the
+		// Assets filter, status or folder changes.
+		rows, indices := d.currentVisibleAssetRowsOnUI()
+		remaining := len(scope.ids)
+		for i := range indices {
+			row := rows[i]
+			if _, selected := slices.BinarySearch(scope.ids, row.ID); selected {
+				if row.Trashed {
+					return inspectorScope{}
+				}
+				remaining--
+				if remaining == 0 {
+					return scope
+				}
 			}
-		} else if _, found := lightboxAsset(d.workspace, id); !found {
+		}
+		return inspectorScope{}
+	}
+	for _, id := range scope.ids {
+		if _, found := lightboxAsset(d.workspace, id); !found {
 			return inspectorScope{}
 		}
 	}
@@ -97,7 +133,7 @@ func (d *Desktop) inspectorScopeCurrentOnUI(want inspectorScope) bool {
 
 func (want inspectorScope) matches(current inspectorScope) bool {
 	return want.path != "" && want.path == current.path && want.generation == current.generation &&
-		want.page == current.page && want.folder == current.folder && slices.Equal(want.ids, current.ids)
+		want.page == current.page && want.drawer == current.drawer && want.folder == current.folder && slices.Equal(want.ids, current.ids)
 }
 
 func (d *Desktop) inspectorActionOnUI() func() {

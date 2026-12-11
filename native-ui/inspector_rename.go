@@ -20,9 +20,11 @@ func (d *Desktop) renderInspectorRename(c *ui.Context, s *inspectorState) {
 	image := s.records[0].image
 	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		ui.TextInput(c, &s.draftName).Grow(1).Label("Rename file").Disabled(disabled).Bind(&s.nameField)
+		field := ui.TextInput(c, &s.draftName).Grow(1).Label("Rename file").Disabled(disabled).Bind(&s.nameField)
 		name := strings.TrimSpace(s.draftName)
-		if ui.Button(c, "Rename").Disabled(disabled || name == "" || name == image.FileName).Clicked() {
+		canRename := !disabled && name != "" && name != image.FileName
+		rename := ui.Button(c, "Rename").Disabled(!canRename)
+		if canRename && (field.Submitted() || rename.Clicked()) {
 			d.submitInspectorRenameOnUI(s, image, name)
 		}
 	})
@@ -45,50 +47,57 @@ func (d *Desktop) submitInspectorRenameOnUI(s *inspectorState, image service.Ima
 	scope := s.scope
 	go func() {
 		defer done()
-		path, err := service.RenameImageFile(scope.path, image.ID, image.FilePath, name)
-		var updated *service.ImageInfo
-		if path != "" {
-			var readErr error
-			updated, readErr = (&service.ImageService{}).GetImage(scope.path, image.ID)
-			if readErr != nil || updated == nil || updated.FilePath != path || updated.Missing || updated.Trashed {
-				updated = nil
-				err = errors.Join(err, service.ErrImageRenameUnconfirmed, readErr)
-			}
-		}
+		updated, err := renameAssetAndReadback(scope.path, image.ID, image.FilePath, name)
 		d.dispatch(scope.generation, func() {
 			d.finishInspectorRenameOnUI(s, image.FilePath, updated, err)
 		})
 	}()
 }
 
-func (d *Desktop) finishInspectorRenameOnUI(s *inspectorState, oldPath string, updated *service.ImageInfo, err error) {
-	message := "No change to the file name."
-	reconcile := errors.Is(err, service.ErrImageRenameUnconfirmed)
-	if updated != nil && (err == nil || reconcile) && d.workspace != nil && d.workspace.Repository.Path == s.scope.path {
-		d.updateRenamedAssetOnUI(oldPath, *updated)
+func renameAssetAndReadback(repo string, id int64, expectedPath, name string) (*service.ImageInfo, error) {
+	path, err := service.RenameImageFile(repo, id, expectedPath, name)
+	if path == "" {
+		return nil, err
 	}
+	updated, readErr := (&service.ImageService{}).GetImage(repo, id)
+	if readErr != nil || updated == nil || updated.FilePath != path || updated.Missing || updated.Trashed {
+		return nil, errors.Join(err, service.ErrImageRenameUnconfirmed, readErr)
+	}
+	return updated, err
+}
+
+func renameAssetFeedback(updated *service.ImageInfo, err error) string {
 	switch {
 	case err == nil && updated != nil:
-		message = "Renamed to " + updated.FileName + "."
+		return "Renamed to " + updated.FileName + "."
 	case errors.Is(err, service.ErrInvalidImageName):
-		message = "Enter a valid media file name without a folder path."
+		return "Enter a valid media file name without a folder path."
 	case errors.Is(err, service.ErrStaleImagePath):
-		message = "The selected file changed or is unavailable. Reopen Inspector."
-	case err != nil:
-		log.Printf("native inspector operation=rename cause_type=%T: %v", err, err)
-		message = "Rename failed. Check the file and try again."
-		if reconcile {
-			message = "Rename could not be confirmed. Reopen the repository before retrying."
-			if updated != nil {
-				message = "Rename could not be confirmed. The file location was refreshed."
-			}
-		}
+		return "The selected file changed or is unavailable. Select it again."
+	case err == nil:
+		return "No change to the file name."
 	}
+	log.Printf("loom: rename asset cause_type=%T: %v", err, err)
+	if errors.Is(err, service.ErrImageRenameUnconfirmed) {
+		if updated != nil {
+			return "Rename could not be confirmed. The file location was refreshed."
+		}
+		return "Rename could not be confirmed. Reopen the repository before retrying."
+	}
+	return "Rename failed. Check the file and try again."
+}
+
+func (d *Desktop) finishInspectorRenameOnUI(s *inspectorState, oldPath string, updated *service.ImageInfo, err error) {
+	observed := updated != nil && (err == nil || errors.Is(err, service.ErrImageRenameUnconfirmed))
+	if observed && d.workspace != nil && d.workspace.Repository.Path == s.scope.path {
+		d.updateRenamedAssetOnUI(oldPath, *updated)
+	}
+	message := renameAssetFeedback(updated, err)
 	if d.inspector != s || !d.inspectorScopeCurrentOnUI(s.scope) {
 		return
 	}
 	s.busy, s.message = false, message
-	if updated != nil && (err == nil || reconcile) {
+	if observed {
 		s.records[0].image = *updated
 		s.draftName = updated.FileName
 	}

@@ -11,8 +11,9 @@ import (
 // The toolkit transfers only this private same-window value. The actual
 // batch is frozen by the corresponding primary press, not re-read on Drop.
 type canvasShelfAssetSource struct {
-	shelf *canvasAssetsShelfState
-	id    int64
+	shelf      *canvasAssetsShelfState
+	id         int64
+	folderMove assetFolderDrag
 }
 
 type canvasShelfAssetPress struct {
@@ -29,7 +30,10 @@ type canvasShelfPlacement struct {
 
 func (d *Desktop) canvasShelfDropScopeOnUI(shelf *canvasAssetsShelfState) canvasPointerScope {
 	scope := d.canvasPointerScopeOnUI()
-	if shelf != d.currentCanvasAssetsShelfOnUI() || !d.canvasAssetsShelfAvailableOnUI() ||
+	if shelf == nil || !d.canvasAssetsShelfAvailableOnUI() ||
+		(!shelf.drawer && shelf != d.currentCanvasAssetsShelfOnUI()) ||
+		(shelf.drawer && (shelf != d.canvasDrawers.assetsPlacement || !d.canvasDrawers.assetsVisible || d.focusCanvas ||
+			shelf.workspace != d.workspace || shelf.generation != d.generation)) ||
 		!d.canvasGeometryReadyOnUI(scope) || d.paletteRescanCommandID != 0 || d.paletteRescanPending {
 		return canvasPointerScope{}
 	}
@@ -37,11 +41,26 @@ func (d *Desktop) canvasShelfDropScopeOnUI(shelf *canvasAssetsShelfState) canvas
 }
 
 func (d *Desktop) bindCanvasShelfAssetDragOnUI(shelf *canvasAssetsShelfState, row ui.Element, asset service.LibraryRow) {
-	if asset.ID <= 0 || asset.Archived || asset.Missing || asset.Trashed || d.canvasShelfDropScopeOnUI(shelf).canvas == nil {
+	d.bindCanvasAssetDragOnUI(shelf, row, asset, assetFolderDrag{})
+}
+
+func (d *Desktop) bindCanvasAssetDragOnUI(shelf *canvasAssetsShelfState, row ui.Element, asset service.LibraryRow, folderMove assetFolderDrag) {
+	if asset.ID <= 0 || asset.Missing || asset.Trashed {
 		return
 	}
-	source := canvasShelfAssetSource{shelf: shelf, id: asset.ID}
-	row.Drag(source).ObserveInput(func(event ui.InputEvent) {
+	canPlace := !asset.Archived && d.canvasShelfDropScopeOnUI(shelf).canvas != nil
+	if !canPlace && folderMove.id == 0 {
+		return
+	}
+	if !canPlace {
+		shelf = nil
+	}
+	source := canvasShelfAssetSource{shelf: shelf, id: asset.ID, folderMove: folderMove}
+	row.Drag(source)
+	if !canPlace {
+		return
+	}
+	row.ObserveInput(func(event ui.InputEvent) {
 		if event.Kind != ui.InputPointerDown || event.Button != 0 {
 			return
 		}
@@ -62,9 +81,13 @@ func (d *Desktop) beginCanvasShelfPressOnUI(shelf *canvasAssetsShelfState, sourc
 	if scope.canvas == nil {
 		return
 	}
+	selected := shelf.selected
+	if shelf.drawer {
+		selected = d.canvasDrawers.assetsSelection
+	}
 	ids := []int64{source.id}
-	if slices.Contains(shelf.selected, source.id) {
-		ids = slices.Clone(shelf.selected)
+	if slices.Contains(selected, source.id) {
+		ids = slices.Clone(selected)
 	}
 	if canvasShelfAssetsAvailable(scope.workspace.Assets, ids) {
 		shelf.press = &canvasShelfAssetPress{source: source, scope: scope, contextRevision: d.paletteContextRevision, ids: ids}

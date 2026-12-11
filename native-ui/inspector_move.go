@@ -50,10 +50,12 @@ func (d *Desktop) renderInspectorMove(c *ui.Context, s *inspectorState) {
 	}
 	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		ui.TextInput(c, &s.draftMove).Grow(1).Label("Destination path").
+		field := ui.TextInput(c, &s.draftMove).Grow(1).Label("Destination path").
 			Placeholder("folder/file.png").Disabled(disabled).Bind(&s.moveField)
 		path := strings.TrimSpace(s.draftMove)
-		if ui.Button(c, "Move file").Disabled(disabled || path == "").Clicked() {
+		canMove := !disabled && path != ""
+		move := ui.Button(c, "Move file").Disabled(!canMove)
+		if canMove && (field.Submitted() || move.Clicked()) {
 			d.prepareInspectorMoveOnUI(s, path)
 		}
 	})

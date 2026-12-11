@@ -47,7 +47,12 @@ func renderAssetSavedViews(c *ui.Context, actions assetSavedViewActions, theme *
 				current = label
 			}
 		}
-		if control := ui.Select(c, &current, labels).Label("Saved asset view").Disabled(s.busy); control.Changed() {
+		control := ui.Select(c, &current, labels).Label("Saved asset view").Disabled(s.busy)
+		if s.focusPicker {
+			s.focusPicker = false
+			control.Focus()
+		}
+		if control.Changed() {
 			if i := slices.Index(labels, current); i > 0 {
 				actions.Apply(views[i-1])
 			} else {

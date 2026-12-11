@@ -242,6 +242,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
 		if repositoryChanged {
 			d.repositorySessionID++
+			d.lightboxInfoOpen = false
 		}
 		pendingCameraID := uint64(0)
 		pendingCameraViewport := service.Viewport{}

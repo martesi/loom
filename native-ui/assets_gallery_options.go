@@ -7,8 +7,12 @@ import (
 )
 
 type assetGalleryOptions struct {
-	size    int // -1 compact, 0 standard, 1 large
-	contain bool
+	size           int // -1 compact, 0 standard, 1 large
+	contain        bool
+	hideFilename   bool
+	hideDimensions bool
+	showTags       bool
+	showPrompt     bool
 }
 
 func (options assetGalleryOptions) dimensions() (width, height, imageHeight float32) {
@@ -31,14 +35,15 @@ func renderGalleryOptions(c *ui.Context, actions workspaceActions, theme *ui.The
 		return
 	}
 	options := actions.GalleryOptions
-	ui.Column(c).MinWidth(0).Gap(theme.Space(1)).Children(func() {
+	panel := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
+	captionsOpen := ui.Local(panel, "gallery-captions", func() bool { return false })
+	panel.Children(func() {
 		sizes := []string{"Small", "Standard", "Large"}
 		size := sizes[options.size+1]
 		control := ui.Select(c, &size, sizes).Label("Gallery card size")
 		if control.Changed() {
 			if index := slices.Index(sizes, size); index >= 0 {
 				options.size = index - 1
-				actions.SetGalleryOptions(options)
 			}
 		}
 		fit := "Cover"
@@ -48,6 +53,19 @@ func renderGalleryOptions(c *ui.Context, actions workspaceActions, theme *ui.The
 		control = ui.Select(c, &fit, []string{"Cover", "Contain"}).Label("Gallery image fit")
 		if control.Changed() {
 			options.contain = fit == "Contain"
+		}
+		if ui.Button(c, "Card captions").Expanded(*captionsOpen).Clicked() {
+			*captionsOpen = !*captionsOpen
+		}
+		if *captionsOpen {
+			filename, dimensions := !options.hideFilename, !options.hideDimensions
+			ui.Checkbox(c, &filename, "Show filename")
+			ui.Checkbox(c, &dimensions, "Show dimensions")
+			ui.Checkbox(c, &options.showTags, "Show tags")
+			ui.Checkbox(c, &options.showPrompt, "Show prompt")
+			options.hideFilename, options.hideDimensions = !filename, !dimensions
+		}
+		if options != actions.GalleryOptions {
 			actions.SetGalleryOptions(options)
 		}
 	})

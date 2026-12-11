@@ -84,10 +84,12 @@ func (d *Desktop) handleCanvasEdgeKeyboard(scope canvasPointerScope, id int64, p
 		}
 		switch event.Key {
 		case ui.KeyEnter, ui.KeySpace:
-			d.selectCanvasEdgeOnUI(id, false)
+			if !d.completeCanvasConnectOnUI(scope, id, true) {
+				d.selectCanvasEdgeOnUI(id, false)
+			}
 			handled = true
 		case ui.KeyEscape:
-			if len(d.selectedCanvasEdges) != 0 {
+			if d.currentCanvasConnectOnUI().tool == noCanvasConnect && len(d.selectedCanvasEdges) != 0 {
 				d.selectCanvasAssetOnUI(0)
 				handled = true
 			}

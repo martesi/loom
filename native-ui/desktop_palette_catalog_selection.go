@@ -4,7 +4,7 @@ func selectionPaletteCatalog() []CommandAction {
 	return []CommandAction{
 		{ID: "select-all", Label: "Select all in active surface", Description: "Select all visible Assets or placed Canvas items", Category: "Selection", Aliases: []string{"select everything"}, Shortcut: "Mod+A", Context: "Active surface"},
 		{ID: "select-all-canvas", Label: "Select all", Description: "Select every placed Canvas item", Category: "Selection", Aliases: []string{"select all canvas items"}, Context: "Canvas"},
-		{ID: "clear-selection", Label: "Clear selection", Description: "Clear the selected Canvas item", Category: "Selection", Aliases: []string{"deselect"}, Shortcut: "Escape", Context: "Canvas selection"},
+		{ID: "clear-selection", Label: "Clear selection", Description: "Clear the active Canvas selection", Category: "Selection", Aliases: []string{"deselect"}, Shortcut: "Escape", Context: "Canvas selection"},
 		{ID: "preview-selection", Label: "Preview", Description: "Open the selected Canvas image in the preview viewer", Category: "Selection", Aliases: []string{"lightbox", "view image"}, Context: "Canvas selection"},
 		{ID: "locate-selection", Label: "Locate in Assets", Description: "Reveal the selected Canvas item in Assets", Category: "Selection", Aliases: []string{"find in assets", "show in library"}, Context: "Canvas selection"},
 		{ID: "align-horizontal", Label: "Align horizontally", Description: "Align selected Canvas items along one row", Category: "Selection", Aliases: []string{"align row"}, Context: "Canvas selection"},

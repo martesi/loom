@@ -29,9 +29,15 @@ type assetFolderCreate struct {
 }
 
 func (d *Desktop) assetFolderMutationReadyOnUI() bool {
-	return d.assetLifecycleReadyOnUI() && d.page == assetsPage && d.assetFolder != nil &&
+	return d.assetFolderMutationReadyForSurfaceOnUI(false)
+}
+
+func (d *Desktop) assetFolderMutationReadyForSurfaceOnUI(drawer bool) bool {
+	inspectorReady := d.inspector == nil ||
+		drawer && d.inspector.docked && !d.inspector.busy && !d.inspector.confirm && d.inspector.move == nil
+	return d.assetLifecycleReadyOnUI() && d.assetsNavigatorSurfaceCurrentOnUI(drawer) && d.assetFolder != nil &&
 		!d.assetFolder.pending && !d.assetFolder.failed && d.assetFolder.mount != nil &&
-		d.inspector == nil && !d.palette.Open && !d.promptLibrary.open && d.trashConfirmation == nil &&
+		inspectorReady && !d.palette.Open && !d.promptLibrary.open && d.trashConfirmation == nil &&
 		!d.paletteRescanPending && !d.mediaPickerPending
 }
 

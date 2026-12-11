@@ -327,3 +327,49 @@ func TestCanvasShelfTypedDropRejectsCoalescedSameRowCancel(t *testing.T) {
 		t.Fatal("next mounted drag did not place exactly once at its own release")
 	}
 }
+
+func TestCanvasAssetsDrawerDragPlacesOnlyInEditAndKeepsPin(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
+	clickShelfControl(t, tester, "Close Assets shelf")
+	clickNativeCanvasMode(t, d, dispatcher, tester, "View")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	baseline := canvasRelationshipFixtureSnapshot(t, fixture.path)
+	history := countNativeArrangeHistory(t, fixture.path)
+	drag := func(name string) {
+		t.Helper()
+		source := canvasShelfRowPoint(t, tester, fixture, name)
+		host := committedCanvasBounds(t, tester)
+		target := ui.Point{X: host.X + host.W*0.65, Y: host.Y + host.H*0.33}
+		tester.Press(source.X, source.Y)
+		tester.Move(target.X, target.Y)
+		tester.Release(target.X, target.Y)
+		tester.Frame()
+	}
+	drag("a.png")
+	if d.arrangeCommandID != 0 || !reflect.DeepEqual(canvasRelationshipFixtureSnapshot(t, fixture.path), baseline) {
+		t.Fatal("drawer placement changed geometry in View mode")
+	}
+	clickNativeCanvasMode(t, d, dispatcher, tester, "Edit")
+	drag("a.png")
+	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
+	if d.selectedID != fixture.ids["a.png"] || !rowForName(d.workspace.Assets, "a.png").Placed ||
+		countNativeArrangeHistory(t, fixture.path) != history+1 || !tester.Focused("Canvas viewport") {
+		t.Fatal("Edit drawer placement did not commit one checked placement and focus Canvas")
+	}
+	if _, open := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); open {
+		t.Fatal("successful drop did not close temporary Assets drawer")
+	}
+
+	clickShelfControl(t, tester, "Pin Assets")
+	drag("c.png")
+	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
+	if _, open := tester.AccessByRole(ui.RoleRegion, "Pinned Assets"); !open ||
+		d.selectedID != fixture.ids["c.png"] || !rowForName(d.workspace.Assets, "c.png").Placed {
+		t.Fatal("successful drop did not preserve the pinned drawer and select the placed asset")
+	}
+	clickCanvasRelationshipUndo(t, d, dispatcher, tester)
+	if rowForName(d.workspace.Assets, "c.png").Placed {
+		t.Fatal("drawer placement did not use the shared Undo path")
+	}
+}

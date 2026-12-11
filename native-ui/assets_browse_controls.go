@@ -8,6 +8,10 @@ import (
 
 func renderAssetBrowseControls(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount, pendingTrash int) {
 	renderAssetFolderNavigation(c, actions, theme)
+	renderAssetBrowseOptions(c, actions, theme, assetCount, visibleCount, pendingTrash)
+}
+
+func renderAssetBrowseOptions(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount, pendingTrash int) {
 	renderAssetSavedViews(c, actions.AssetViews, theme)
 	renderPendingTrashCleanup(c, pendingTrash, actions, theme)
 	if actions.SetAssetStatus != nil {

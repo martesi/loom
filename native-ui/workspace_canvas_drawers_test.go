@@ -46,7 +46,7 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 		t.Fatalf("drawers obscure Canvas: assets=%+v canvas=%+v inspector=%+v", assets, canvas, inspector)
 	}
 
-	click("Search pinned Assets")
+	click("Search Assets")
 	tester.Type("b.png")
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids["a.png"], "a.png")); ok {
@@ -95,17 +95,97 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Pinned Assets"); ok {
-		t.Fatal("unpinning did not remove Assets")
-	}
+	region("Assets drawer")
 	region("Pinned Inspector")
 	click("Unpin Inspector")
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Pinned Inspector"); ok {
-		t.Fatal("unpinning did not remove Inspector")
+	region("Inspector drawer")
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); ok {
+		t.Fatal("Escape did not close the unpinned Inspector")
+	}
+	region("Assets drawer")
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); ok {
+		t.Fatal("Escape did not close the unpinned Assets")
 	}
 	if !region("Canvas viewport").Focused {
 		t.Fatal("unpinning Inspector did not return focus to Canvas")
 	}
 	click("Assets")
 	region("Asset list")
+}
+
+func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	key := func(mods ui.Modifiers, key ui.Key) {
+		t.Helper()
+		tester.Key(mods, key)
+		tester.Frame()
+	}
+	region := func(label string, want bool) {
+		t.Helper()
+		if _, got := tester.AccessByRole(ui.RoleRegion, label); got != want {
+			t.Fatalf("%q visible = %v, want %v; %q", label, got, want, tester.Texts())
+		}
+	}
+	command := func(label string) {
+		t.Helper()
+		key(ui.Cmd, ui.KeyK)
+		tester.Type(label)
+		tester.Frame()
+		if item, ok := tester.AccessByRole(ui.RoleListItem, label); !ok || item.Disabled {
+			t.Fatalf("command %q unavailable: %q", label, tester.Texts())
+		}
+		key(0, ui.KeyEnter)
+	}
+	key(ui.Cmd, ui.KeyB)
+	region("Assets drawer", true)
+	if d.page != canvasPage || d.canvasDrawers.assetsPinned {
+		t.Fatal("Mod+B navigated away or pinned the drawer")
+	}
+	command("Close Assets")
+	region("Assets drawer", false)
+	command("Open Assets")
+	region("Assets drawer", true)
+	card := canvasPointerCard(t, tester, fixture, "a.png", false)
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.Frame()
+	command("Open Inspector")
+	awaitInspectorReady(t, d, dispatcher, tester)
+	region("Inspector drawer", true)
+	if !d.inspector.docked {
+		t.Fatal("wide Inspector blocked Canvas with a modal")
+	}
+	key(0, ui.KeyEscape)
+	region("Inspector drawer", false)
+	region("Assets drawer", true)
+	if d.selectedID != fixture.ids["a.png"] {
+		t.Fatal("first Escape cleared Canvas selection")
+	}
+	key(ui.Cmd, ui.KeyI)
+	region("Inspector drawer", true)
+	command("Close Inspector")
+	region("Inspector drawer", false)
+	key(ui.Cmd, ui.KeyB)
+	region("Assets drawer", false)
+
+	tester.SetSize(680, 800)
+	tester.Frame()
+	before, ok := tester.AccessByRole(ui.RoleRegion, "Canvas viewport")
+	if !ok {
+		t.Fatal("missing narrow Canvas viewport")
+	}
+	key(ui.Cmd, ui.KeyB)
+	region("Assets drawer", true)
+	if canvas, _ := tester.AccessByRole(ui.RoleRegion, "Canvas viewport"); canvas.Bounds != before.Bounds {
+		t.Fatalf("narrow Assets drawer resized Canvas: %v, want %v", canvas.Bounds, before.Bounds)
+	}
+	key(ui.Cmd, ui.KeyI)
+	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); !ok {
+		t.Fatal("narrow Inspector did not open")
+	}
+	key(0, ui.KeyEscape)
+	region("Assets drawer", false)
 }

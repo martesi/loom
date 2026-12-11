@@ -64,7 +64,8 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 		click("Destination path")
 		tester.Key(ui.Cmd, ui.KeyA)
 		tester.Type(value)
-		click("Move file")
+		tester.Key(0, ui.KeyEnter)
+		tester.Frame()
 		if desktop.inspector == nil || !desktop.inspector.busy {
 			t.Fatalf("move was not admitted: %q", tester.Texts())
 		}
@@ -74,6 +75,12 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 			tester.Frame()
 		}
 		if desktop.inspector != nil && desktop.inspector.move != nil && desktop.inspector.move.ready {
+			if store.MoveFileIdentity(fixture.path, original) != identity {
+				t.Fatal("Enter moved the file before confirmation")
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("destination changed before confirmation: %v", err)
+			}
 			click("Confirm Move")
 			for desktop.inspector != nil && desktop.inspector.busy {
 				awaitUpdate(t, dispatcher)()

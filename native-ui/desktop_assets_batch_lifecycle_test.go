@@ -32,16 +32,20 @@ func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
-	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
-		t.Fatal("keyboard Delete intercepted explicit multi-asset Trash")
+	if d.trashConfirmation == nil || len(d.trashConfirmation.request.batchTargets) != 2 ||
+		d.assetLifecycleCommandID != 0 || !tester.HasText("Move 2 assets to trash?") {
+		t.Fatal("keyboard Delete did not offer the safe two-asset Trash confirmation")
 	}
-	openNativeAssetsBatchTrash(t, tester)
 	clickNativeBatchTrashControl(t, tester, "Cancel")
 	assertNativeBatchTrashFiles(t, repo, files, false)
 	if after := readNativeBatchTrashHistory(t, repo); !reflect.DeepEqual(before, after) {
 		t.Fatalf("cancel changed history: before=%+v after=%+v", before, after)
 	}
-	openNativeAssetsBatchTrash(t, tester)
+	tester.Key(0, ui.KeyBackspace)
+	tester.Frame()
+	if d.trashConfirmation == nil || len(d.trashConfirmation.request.batchTargets) != 2 {
+		t.Fatal("Backspace did not offer the same confirmed Trash batch")
+	}
 	clickNativeBatchTrashControl(t, tester, "Move to trash")
 	awaitTrashLifecycle(t, d, dispatch, tester, trashAssetsAction)
 	assertNativeBatchTrashFiles(t, repo, files, true)

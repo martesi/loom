@@ -66,6 +66,12 @@ func TrashSelectedAsset(repoPath string, target TrashBatchTarget) error {
 	return setExpectedAssetsTrashed(repoPath, []TrashBatchTarget{target}, true)
 }
 
+// RestoreSelectedAsset restores one explicitly targeted asset only if its
+// observed Trash catalog row still matches.
+func RestoreSelectedAsset(repoPath string, target TrashBatchTarget) error {
+	return setExpectedAssetsTrashed(repoPath, []TrashBatchTarget{target}, false)
+}
+
 func setExpectedAssetsTrashed(repoPath string, targets []TrashBatchTarget, trashed bool) error {
 	ids := make([]int64, 0, len(targets))
 	expected := make(map[int64]TrashBatchTarget, len(targets))

@@ -98,8 +98,9 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 		})
 	}
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		ui.TextInput(c, &s.draftTag).Grow(1).Label("New tag").Disabled(s.busy || s.confirm).Bind(&s.tagField)
-		if ui.Button(c, "Add tag").Disabled(saveDisabled).Clicked() {
+		field := ui.TextInput(c, &s.draftTag).Grow(1).Label("New tag").Disabled(s.busy || s.confirm).Bind(&s.tagField)
+		add := ui.Button(c, "Add tag").Disabled(saveDisabled)
+		if !saveDisabled && (field.Submitted() || add.Clicked()) {
 			d.submitInspectorTagOnUI(s)
 		}
 	})

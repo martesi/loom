@@ -64,28 +64,32 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	click("Clear asset filters")
 	click("Browse controls")
 
-	// Tab into the GridView itself and use its keyboard path across cards.
-	click("Asset gallery view")
-	for step := 0; step < 12; step++ {
-		if node, ok := tester.AccessByRole(ui.RoleList, "Asset gallery"); ok && node.Focused {
-			break
+	// Arrow navigation moves focus without changing the user's selection.
+	focusGallery := func() {
+		t.Helper()
+		click("Asset gallery view")
+		for range 12 {
+			if tester.Focused("Asset gallery") {
+				return
+			}
+			tester.Key(0, ui.KeyTab)
+			tester.Frame()
 		}
-		tester.Key(0, ui.KeyTab)
-		tester.Frame()
-	}
-	if node, _ := tester.AccessByRole(ui.RoleList, "Asset gallery"); !node.Focused {
 		t.Fatal("Tab could not reach the Gallery")
 	}
+	focusGallery()
+	before := d.selectedID
 	tester.Key(0, ui.KeyHome)
 	tester.Key(0, ui.KeyRight)
+	tester.Key(0, ui.KeyRight) // The next visual candidate is not in another row at the left.
 	tester.Frame()
-	if d.selectedID != images["oldest.png"].ID {
-		t.Fatalf("Gallery keyboard selected %d, want %d", d.selectedID, images["oldest.png"].ID)
+	if d.selectedID != before {
+		t.Fatalf("Gallery arrows changed selection from %d to %d", before, d.selectedID)
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if d.lightbox == nil || d.lightbox.position.id != images["oldest.png"].ID {
-		t.Fatal("Gallery keyboard activation did not open the selected image")
+		t.Fatal("Gallery keyboard activation did not open the focused image")
 	}
 	tester.Advance(time.Second)
 	tester.Key(0, ui.KeyEscape)
@@ -111,6 +115,12 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	tester.Frame()
 	if !card("newest.png").Checked || !card("oldest.png").Checked {
 		t.Fatal("Gallery did not retain modifier selection")
+	}
+	focusGallery()
+	tester.Key(0, ui.KeyEnd)
+	tester.Frame()
+	if !card("newest.png").Checked || !card("oldest.png").Checked || card("tie-b.png").Checked {
+		t.Fatal("Gallery navigation changed the multi-selection")
 	}
 	click("Asset list view")
 	if !card("newest.png").Checked || !card("oldest.png").Checked {
@@ -260,5 +270,102 @@ func TestNativeGalleryDetailsActionsFitAndReceivePointerAtMinimumWindow(t *testi
 	awaitTrashLifecycle(t, d, dispatcher, tester, restoreAssetsAction)
 	if len(d.workspace.TrashedAssets) != 0 {
 		t.Fatal("the pointer hit did not restore the fixture asset")
+	}
+}
+
+func TestNativeGalleryCaptionsAreIndependentAndStayWithinCard(t *testing.T) {
+	const filename = "caption-fixture.png"
+	const dimensions = "543 × 321"
+	const tags = "Sculpture, Ceramic"
+	const prompt = "A long caption prompt shows no more than two lines in the compact Gallery cards."
+	workspace, ids := loadPaletteWorkspace(t, "Gallery captions", []paletteWorkspaceAsset{{name: filename}})
+	row := &workspace.Assets[0]
+	row.Width, row.Height = 543, 321
+	row.Tags = []string{"Sculpture", "Ceramic"}
+	row.PromptText = prompt
+	d := NewDesktop(nil)
+	d.workspace, d.page, d.generation = workspace, assetsPage, 1
+	attachPaletteTestDispatcher(t, d)
+	tester := ui.NewTester(d.View, 680, 480)
+	tester.Frame()
+	click := func(label string) {
+		t.Helper()
+		tester.Advance(time.Second)
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		tester.Frame()
+	}
+	caption := func(text string, visible bool) {
+		t.Helper()
+		if text == filename {
+			// GridView keeps its accessible filename separate from the painted caption.
+			want := 1
+			if d.assetGallery && visible {
+				want = 2
+			}
+			got := 0
+			for _, label := range tester.Texts() {
+				if label == filename {
+					got++
+				}
+			}
+			if got != want {
+				t.Fatalf("filename labels = %d, want %d: %q", got, want, tester.Texts())
+			}
+			return
+		}
+		bounds, found := tester.Find(text)
+		if found != visible {
+			t.Fatalf("caption %q visible = %t, want %t", text, found, visible)
+		}
+		if found {
+			card := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(ids[filename], filename)).Bounds
+			if bounds.W <= 0 || bounds.H <= 0 || bounds.Y < card.Y || bounds.Y+bounds.H > card.Y+card.H {
+				t.Fatalf("caption %q clipped outside card: text %+v, card %+v", text, bounds, card)
+			}
+		}
+	}
+	click("Asset gallery view")
+	click("Browse controls")
+	caption(filename, true)
+	caption(dimensions, true)
+	caption(tags, false)
+	caption(prompt, false)
+	click("Gallery card size")
+	click("Small")
+	click("Card captions")
+	click("Show tags")
+	click("Show prompt")
+	for _, label := range []string{filename, dimensions, tags, prompt} {
+		caption(label, true)
+	}
+	click("Show filename")
+	click("Show dimensions")
+	caption(filename, false)
+	caption(dimensions, false)
+	caption(tags, true)
+	caption(prompt, true)
+	click("Asset list view")
+	// The filter menu sits above List rows, unlike the separate Gallery rail.
+	tester.SetSize(680, 800)
+	caption(filename, true)
+	caption(dimensions, true)
+	caption(tags, false)
+	caption(prompt, false)
+}
+
+func TestGalleryHorizontalNeighborUsesNearestVisualColumn(t *testing.T) {
+	for _, test := range []struct {
+		count, columns, cursor, step, want int
+	}{
+		{count: 4, columns: 2, cursor: 1, step: 1, want: 1},
+		{count: 4, columns: 2, cursor: 2, step: -1, want: 2},
+		{count: 3, columns: 2, cursor: 2, step: 1, want: 1},
+		{count: 1, columns: 2, cursor: 0, step: 1, want: 0},
+	} {
+		if got := galleryHorizontalNeighbor(test.cursor, test.step, test.columns, test.count); got != test.want {
+			t.Errorf("neighbors in case %+v: got %d", test, got)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -167,7 +168,7 @@ func TestNativeFocusCanvasKeepsPinnedDrawersWhenRestored(t *testing.T) {
 	}
 	click("Pin Assets")
 	click("Pin Inspector")
-	click("Search pinned Assets")
+	click("Search Assets")
 	tester.Type("b.png")
 	tester.Frame()
 	click(assetListItemLabel(fixture.ids["b.png"], "b.png"))
@@ -184,7 +185,7 @@ func TestNativeFocusCanvasKeepsPinnedDrawersWhenRestored(t *testing.T) {
 			t.Fatalf("Exit Focus Canvas did not restore %q", label)
 		}
 	}
-	if d.selectedID != fixture.ids["b.png"] || d.inspector == nil || !d.inspector.docked || !tester.Focused("Canvas viewport") {
+	if d.selectedID != 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) || d.inspector == nil || !d.inspector.docked || !tester.Focused("Canvas viewport") {
 		t.Fatal("Focus Canvas did not restore the drawers with the same selection and Canvas focus")
 	}
 }

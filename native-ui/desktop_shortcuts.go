@@ -22,9 +22,13 @@ type shortcutChord struct {
 var customizableShortcuts = map[string]shortcutChord{
 	"show-commands":       {ui.Cmd, ui.KeyK},
 	"toggle-inspector":    {ui.Cmd, ui.KeyI},
+	"toggle-assets":       {ui.Cmd, ui.KeyB},
 	"open-settings":       {ui.Cmd, ui.KeyComma},
 	"show-shortcuts":      {ui.Shift, ui.KeySlash},
 	"auto-arrange-active": {ui.Shift, ui.KeyA},
+	"toggle-focus-canvas": {ui.Cmd, ui.KeyBackslash},
+	"assets-gallery-view": {ui.Cmd | ui.Shift, ui.Key1},
+	"assets-list-view":    {ui.Cmd | ui.Shift, ui.Key2},
 }
 
 var namedShortcutKeys = map[string]ui.Key{

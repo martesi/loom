@@ -74,23 +74,50 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 					ui.Text(c, kind).FontSize(10).TextColor(theme.TextMuted)
 				})
 			})
-			caption := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
-			if gallery {
-				caption.FillWidth()
-			} else {
-				caption.Grow(1)
-			}
-			caption.Children(func() {
-				ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
-				status, statusColor := dimensions, theme.TextMuted
-				if asset.Missing {
-					status, statusColor = "Missing source", theme.Danger
-				} else if asset.Placed {
-					status += " · on canvas"
-				}
-				ui.Text(c, status).FillWidth().SingleLine().Ellipsis("…").FontSize(11).TextColor(statusColor)
-			})
+			renderAssetCardCaption(c, asset, dimensions, gallery, options, theme)
 		})
+	})
+}
+
+func renderAssetCardCaption(c *ui.Context, asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme) {
+	filename := !gallery || !options.hideFilename
+	status := dimensions
+	if gallery && options.hideDimensions {
+		status = ""
+	}
+	statusColor := theme.TextMuted
+	switch {
+	case asset.Missing:
+		status, statusColor = "Missing source", theme.Danger
+	case asset.Placed && status == "":
+		status = "On canvas"
+	case asset.Placed:
+		status += " · on canvas"
+	}
+	tags := gallery && options.showTags && len(asset.Tags) > 0
+	prompt := gallery && options.showPrompt && asset.PromptText != ""
+	if !filename && status == "" && !tags && !prompt {
+		return
+	}
+	caption := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
+	if gallery {
+		caption.FillWidth()
+	} else {
+		caption.Grow(1)
+	}
+	caption.Children(func() {
+		if filename {
+			ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
+		}
+		if status != "" {
+			ui.Text(c, status).FillWidth().SingleLine().Ellipsis("…").FontSize(11).TextColor(statusColor)
+		}
+		if tags {
+			ui.Text(c, joinTags(asset.Tags)).FillWidth().SingleLine().Ellipsis("…").FontSize(11).TextColor(theme.TextMuted)
+		}
+		if prompt {
+			ui.Text(c, asset.PromptText).FillWidth().Wrap().MaxLines(2).FontSize(11).TextColor(theme.TextMuted)
+		}
 	})
 }
 
@@ -138,10 +165,12 @@ func renderAssetCard(c *ui.Context, asset service.LibraryRow, primary, selected 
 	}
 	var poster *ui.Bitmap
 	var observe func(*ui.Painter, ui.Rect)
-	if paint != nil && !primary && asset.ID > 0 && !asset.Missing && !asset.Trashed {
+	if (paint != nil && (!primary || actions.Drawers.assetsVisible) || paint == nil && preview.Bitmap == nil) && actions.AssetsPoster != nil && asset.ID > 0 && !asset.Missing && !asset.Trashed {
 		key := assetPosterKey(asset)
 		poster = actions.AssetsPoster(key)
-		observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
+		if paint != nil {
+			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
+		}
 	}
 	row := assetImageCard(c, asset, selected, preview, poster, observe, theme, gallery, actions.GalleryOptions).Checked(selected)
 	if actions.AssetRowFocus != nil && row.Focused() {
@@ -149,6 +178,9 @@ func renderAssetCard(c *ui.Context, asset service.LibraryRow, primary, selected 
 	}
 	if actions.AssetRowDrag != nil {
 		actions.AssetRowDrag(row, asset)
+	}
+	if actions.AssetRowMenu != nil {
+		actions.AssetRowMenu(row, asset.ID)
 	}
 	if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
 		row.Focus()

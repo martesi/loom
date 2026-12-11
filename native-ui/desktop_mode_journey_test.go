@@ -49,6 +49,7 @@ func TestNativeModeTransitionPersistsWailsLayoutsAndSingleCamera(t *testing.T) {
 		t.Fatal("opening Canvas ran an unsolicited mode arrangement")
 	}
 
+	startHost := committedCanvasBounds(t, tester)
 	editCommand := clickNativeCanvasMode(t, desktop, dispatcher, tester, "edit")
 	if result, ok := desktop.owner.Outcome(editCommand); !ok || result.Status != commandSucceeded || result.Mode == nil {
 		t.Fatalf("View-to-Edit command outcome = %#v found=%t", result, ok)
@@ -62,6 +63,9 @@ func TestNativeModeTransitionPersistsWailsLayoutsAndSingleCamera(t *testing.T) {
 	}
 	editSnapshot := nativeGeometrySnapshot(t, fixture.path)
 	editHost := committedCanvasBounds(t, tester)
+	if editHost != startHost {
+		t.Fatalf("switching to Edit changed the Canvas viewport: View=%#v, Edit=%#v", startHost, editHost)
+	}
 	expectedEdit, err := layoutCanvasMode(initial, "edit", float64(editHost.W)/viewport.Zoom, arrangeDefaultGroupSpacing)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +122,11 @@ func TestNativeModeTransitionPersistsWailsLayoutsAndSingleCamera(t *testing.T) {
 	assertModeGeometry(t, nativeGeometrySnapshot(t, fixture.path), expectedView)
 	assertCanvasCards(t, tester, fixture, []string{"a", "b", "c", "d"}, []string{"loose-placed", "loose-unplaced"})
 	viewBounds := modeBounds(expectedView)
-	assertHeldZoomCenter(t, desktop.workspace.Viewport, viewport.Zoom, viewBounds, committedCanvasBounds(t, tester))
+	finalHost := committedCanvasBounds(t, tester)
+	if finalHost != startHost {
+		t.Fatalf("switching back to View changed the Canvas viewport: initial=%#v, final=%#v", startHost, finalHost)
+	}
+	assertHeldZoomCenter(t, desktop.workspace.Viewport, viewport.Zoom, viewBounds, finalHost)
 	if stored, err := (&service.ImageService{}).GetViewport(fixture.path); err != nil || stored == nil || *stored != desktop.workspace.Viewport {
 		t.Fatalf("View center did not persist through the shared camera setting: stored=%#v err=%v live=%#v", stored, err, desktop.workspace.Viewport)
 	}

@@ -90,7 +90,8 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 		click("Rename file")
 		tester.Key(ui.Cmd, ui.KeyA)
 		tester.Type(name)
-		click("Rename")
+		tester.Key(0, ui.KeyEnter)
+		tester.Frame()
 		awaitInspectorReady(t, desktop, dispatcher, tester)
 	}
 	setName("../escape.png")

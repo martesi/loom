@@ -253,11 +253,19 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	tester.Type("open assets")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if desktop.page != assetsPage || desktop.palette.Open || !tester.Focused("Workspace page") {
-		t.Fatalf("keyboard activation did not navigate to assets: page=%d open=%t", desktop.page, desktop.palette.Open)
+	if _, ok := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); !ok || desktop.page != canvasPage || desktop.palette.Open {
+		t.Fatalf("keyboard activation did not open Assets beside Canvas: page=%d open=%t", desktop.page, desktop.palette.Open)
 	}
-	if desktop.page != assetsPage || desktop.palette.Open || !tester.Focused("Workspace page") {
-		t.Fatalf("palette navigation page=%d open=%t, want assets and closed", desktop.page, desktop.palette.Open)
+	if err := tester.Click("Close Assets"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Assets"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if desktop.page != assetsPage {
+		t.Fatal("dedicated Assets navigation did not leave Canvas")
 	}
 	if err := tester.Click("Show commands"); err != nil {
 		t.Fatalf("reopen palette after page transition: %v", err)

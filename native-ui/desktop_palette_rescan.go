@@ -20,6 +20,7 @@ type desktopRescanPayload struct {
 	lifecycleCatalog *assetLifecycleCatalog
 	trashCanvas      *canvasAssetChange
 	purgeCommitted   bool
+	assetCompression *assetCompressionOutcome
 	requestID        uint64
 	actionID         string
 	count            int

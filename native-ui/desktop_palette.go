@@ -146,12 +146,19 @@ func (d *Desktop) resetCommandPalette() {
 }
 
 func (d *Desktop) revealPaletteAssetOnUI(id int64) {
+	if d.preparePaletteAssetRevealOnUI(id) {
+		d.changePageOnUI(assetsPage)
+		d.selectAssetOnUI(id)
+	}
+}
+
+func (d *Desktop) preparePaletteAssetRevealOnUI(id int64) bool {
 	if d.workspace == nil || id <= 0 {
-		return
+		return false
 	}
 	archived, found := d.paletteFindAsset(id)
 	if !found {
-		return
+		return false
 	}
 	status := assetStatusActive
 	if archived {
@@ -172,8 +179,7 @@ func (d *Desktop) revealPaletteAssetOnUI(id int64) {
 		d.rebuildAssetOrder()
 		d.bumpPaletteContextOnUI()
 	}
-	d.changePageOnUI(assetsPage)
-	d.selectAssetOnUI(id)
+	return true
 }
 
 func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
@@ -189,9 +195,14 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		return
 	}
 	switch id {
-	case "open-assets":
-		d.changePageOnUI(assetsPage)
-		d.pageFocus.Focus(c)
+	case "open-assets", "toggle-assets", "close-assets":
+		if d.canvasDrawersAvailableOnUI() {
+			open := id == "open-assets" || id == "toggle-assets" && (d.focusCanvas || !d.canvasDrawers.assetsVisible)
+			d.setCanvasDrawerOpenOnUI(c, false, open)
+		} else {
+			d.changePageOnUI(assetsPage)
+			d.pageFocus.Focus(c)
+		}
 		d.recordPaletteRecentOnUI(id)
 	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "focus-asset-search", "assets-gallery-smaller", "assets-gallery-larger":
 		d.runAssetNavigatorCommandOnUI(c, id)
@@ -217,7 +228,19 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 	case "pin-assets", "unpin-assets", "pin-inspector", "unpin-inspector":
 		d.setCanvasDrawerPinnedOnUI(strings.HasSuffix(id, "inspector"), strings.HasPrefix(id, "pin-"))
 		d.recordPaletteRecentOnUI(id)
-	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt", "move-rename-file", "move-file", "compress-selection":
+	case "open-inspector", "toggle-inspector", "close-inspector":
+		open := id == "open-inspector" || id == "toggle-inspector" &&
+			(d.focusCanvas || !d.canvasDrawers.inspectorVisible) && !d.inspectorModalOnUI()
+		if d.canvasDrawersAvailableOnUI() {
+			d.setCanvasDrawerOpenOnUI(c, true, open)
+		} else if open {
+			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+		} else {
+			d.closeInspectorOnUI()
+			d.pageFocus.Focus(c)
+		}
+		d.recordPaletteRecentOnUI(id)
+	case "add-tag", "save-prompt", "move-rename-file", "move-file", "compress-selection":
 		focus := ""
 		switch id {
 		case "add-tag":
@@ -239,6 +262,9 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.copyFilesOnUI()
 	case "paste-media":
 		if position, allowed := d.clipboardPastePositionOnUI(c); allowed {
+			if d.clipboardDrawerTargetOnUI(c) {
+				d.canvasDrawers.assetsActive = true
+			}
 			d.pasteFilesOnUI(position)
 		}
 	case "open-prompt-library":
@@ -270,7 +296,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.fitCanvasOnUI(c)
 		d.trackPaletteCameraCommandOnUI(previous, id)
 	case "reset-zoom", "zoom-in", "zoom-out":
-		if !d.canFitCanvasOnUI(c) || d.workspace == nil {
+		if !d.canNavigateCanvasCameraOnUI(c) {
 			return
 		}
 		previous := d.cameraCommandID
@@ -303,12 +329,21 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		if d.openLightboxOnUI(d.selectedID) {
 			d.recordPaletteRecentOnUI(id)
 		}
+	case "select-all":
+		if d.selectAllActiveSurfaceOnUI(c) {
+			d.recordPaletteRecentOnUI(id)
+		}
 	case "select-all-canvas":
 		d.selectAllCanvasAssetsOnUI(c)
 		d.recordPaletteRecentOnUI(id)
 	case "clear-selection":
-		d.selectCanvasAssetOnUI(0)
-		d.canvasHost.Focus(c)
+		if d.drawerOwnsAssetSelectionOnUI() {
+			d.setDrawerAssetSelectionOnUI(nil, 0)
+			d.canvasDrawers.focus = assetsDrawerFocus
+		} else {
+			d.selectCanvasAssetOnUI(0)
+			d.canvasHost.Focus(c)
+		}
 		d.recordPaletteRecentOnUI(id)
 	case "find-in-assets", "locate-selection":
 		d.revealPaletteAssetOnUI(d.selectedID)
@@ -342,9 +377,21 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 			d.trackPaletteArrangeCommandOnUI(previous, id)
 		}
 	case "archive-selection", "unarchive-selection":
-		d.startArchiveOnUI(id)
+		if d.drawerOwnsAssetSelectionOnUI() {
+			if request := d.drawerAssetLifecycleRequestOnUI(id); request != nil {
+				d.submitAssetLifecycleOnUI(request)
+			}
+		} else {
+			d.startArchiveOnUI(id)
+		}
 	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
-		d.requestTrashActionOnUI(id)
+		if id != purgeAssetsAction && d.drawerOwnsAssetSelectionOnUI() {
+			if request := d.drawerAssetLifecycleRequestOnUI(id); request != nil && d.trashConfirmation == nil && !d.competingTrashModalOnUI() {
+				d.startTrashRequestOnUI(request)
+			}
+		} else {
+			d.requestTrashActionOnUI(id)
+		}
 	case "rescan-repository":
 		d.startPaletteRescanOnUI(id)
 	case "undo", "redo":

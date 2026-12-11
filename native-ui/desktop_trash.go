@@ -66,7 +66,7 @@ func (d *Desktop) confirmedPurgeTargetsOnUI(ids []int64) []service.TrashPurgeTar
 
 func (d *Desktop) competingTrashModalOnUI() bool {
 	return d.palette.Open || d.promptLibrary.open || d.inspectorModalOnUI() ||
-		d.settingsOpen || d.lightbox != nil || d.folderCreate != nil
+		d.settingsOpen || d.lightbox != nil || d.folderCreate != nil || d.assetCompression != nil || d.assetFolderRename != nil
 }
 
 func (d *Desktop) requestTrashActionOnUI(action string) {
@@ -124,6 +124,12 @@ func (d *Desktop) trashConfirmationValidOnUI(confirm *assetTrashConfirmation) bo
 		return ok && d.canvasContextMenuCurrentOnUI(menu) &&
 			slices.Equal(confirm.request.batchTargets, []service.TrashBatchTarget{target})
 	}
+	if id := confirm.request.assetMenuID; id != 0 {
+		request := d.assetMenuLifecycleRequestOnUI(id, confirm.request.action, confirm.request.menuDrawer)
+		return request != nil && request.batchRevision == confirm.request.batchRevision &&
+			slices.Equal(request.ids, confirm.request.ids) && slices.Equal(request.batchTargets, confirm.request.batchTargets) &&
+			slices.Equal(request.purgeTargets, confirm.request.purgeTargets)
+	}
 	if confirm.request.batchTargets != nil {
 		return confirm.request.batchRevision == d.paletteContextRevision &&
 			slices.Equal(confirm.request.batchTargets, d.assetListTrashTargetsOnUI(confirm.request.action))
@@ -180,7 +186,9 @@ func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
 	modal.Label(title)
 	if !open || modal.Dismissed() {
 		d.trashConfirmation = nil
-		d.pageFocus.Focus(c)
+		if confirm.request.assetMenuID == 0 {
+			d.pageFocus.Focus(c)
+		}
 	}
 }
 

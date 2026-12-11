@@ -24,6 +24,7 @@ type canvasPointerGesture struct {
 	button     int
 	node       int64
 	shift      bool
+	group      bool
 	pan        bool
 	dragged    bool
 	mayMove    bool
@@ -126,16 +127,14 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return false
 		}
 		switch event.Key {
-		case ui.KeyEscape:
-			if len(d.selectedCanvasEdges) != 0 {
-				d.selectCanvasAssetOnUI(0)
-				return true
-			}
 		case ui.KeyDelete, ui.KeyBackspace:
 			return d.unlinkSelectedCanvasEdgesOnUI()
 		}
 		return false
 	case ui.InputPointerDown:
+		if event.Button == 0 {
+			d.canvasDrawers.assetsActive = false
+		}
 		if active {
 			// A second press can replace capture. Cancel rather than leave the
 			// first gesture waiting for a release the host no longer receives.
@@ -150,6 +149,13 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		// Wails reserves Shift for marquee and Ctrl/Meta drags for relationship editing.
 		// A wheel event can advance the camera before this frame repaints.
 		// Selection may use the painted frame; edits need visible, current geometry.
+		tool := d.currentCanvasConnectOnUI().tool
+		if !pan && event.Button == 0 && event.Mods == 0 && node != 0 &&
+			(tool == connectCanvasDerivative || tool == connectCanvasSource) {
+			// Let the card's activation own this choice instead of capturing
+			// it as a geometry drag. Keyboard activation uses the same path.
+			return false
+		}
 		geometry := !pan && event.Button == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
 			frameViewport == scope.viewport && d.canvasGeometryReadyOnUI(scope)
 		if geometry && control != nil {
@@ -160,7 +166,11 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				return true
 			}
 		}
-		mayMove := geometry && node != 0
+		// A marquee leaves a selection rectangle that can grab the whole
+		// group, even when the pointer is not over one of its cards.
+		group := !pan && event.Button == 0 && node == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
+			d.canvasMarqueeContainsOnUI(scope, boxes, point)
+		mayMove := geometry && (node != 0 || group)
 		link := !pan && !shift && event.Button == 0 && node != 0 &&
 			event.Mods&(ui.Ctrl|ui.Super) != 0 && frameViewport == scope.viewport &&
 			d.canEditCanvasRelationshipsOnUI(scope)
@@ -170,7 +180,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return false
 		}
 		d.canvasPointer = canvasPointerGesture{
-			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, pan: pan, mayMove: mayMove, link: link,
+			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, group: group, pan: pan, mayMove: mayMove, link: link,
 		}
 		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
@@ -254,16 +264,22 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				}
 				d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
 			}
-		} else {
+		} else if !g.group {
 			if !g.moved() && scope.canvas != nil {
 				curves := canvasDrawnCurves(ui.Rect{}, boxes, scope.canvas.Relationships, frameViewport)
 				if id := nearestCanvasEdge(curves, point, frameViewport.Zoom); id != 0 {
+					if event.Mods == 0 && d.completeCanvasConnectOnUI(scope, id, true) {
+						return true
+					}
 					d.selectCanvasEdgeOnUI(id, event.Mods&ui.Shift != 0)
 					d.canvasEdgeFocus.request(scope, id)
 					return true
 				}
 			}
 			d.selectCanvasAssetOnUI(0)
+			if d.canvasDrawers.inspectorOpen && !d.canvasDrawers.inspectorPinned {
+				d.setCanvasDrawerOpenOnUI(nil, true, false)
+			}
 		}
 		return true
 	case ui.InputScroll, ui.InputZoom:
@@ -315,7 +331,7 @@ func (g canvasPointerGesture) previewViewport() service.Viewport {
 }
 
 func (g canvasPointerGesture) marqueeStarted() bool {
-	return (g.node == 0 || g.shift) && g.moved()
+	return !g.group && (g.node == 0 || g.shift) && g.moved()
 }
 
 func (g canvasPointerGesture) moved() bool {
