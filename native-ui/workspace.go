@@ -106,6 +106,26 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
 	theme := c.Theme()
 	ui.Column(c).Fill().Background(theme.Background).Children(func() {
+		if page == canvasPage && actions.FocusCanvas {
+			_, height := c.Size()
+			canvasWorkspace(c, data, selectedID, actions, theme)
+			ui.Row(c).Absolute().Left(0).Top(max(0, height/2-17)).Children(func() {
+				exit := ui.ButtonBase(c.Key("exit-focus-canvas")).Label("Exit Focus Canvas").Height(34).Padding(0, 8).Radius(6).
+					Background(theme.Surface).Border(1, theme.Border).Disabled(actions.ToggleFocusCanvas == nil)
+				reveal := exit.Hovered() || exit.Focused()
+				exit.Children(func() {
+					label := "›"
+					if reveal {
+						label = "Exit Focus Canvas"
+					}
+					ui.Text(c, label).FontSize(12).TextColor(theme.Text).SingleLine()
+				})
+				if exit.Clicked() && actions.ToggleFocusCanvas != nil {
+					actions.ToggleFocusCanvas()
+				}
+			})
+			return
+		}
 		ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "Recent").Clicked() && actions.Back != nil {
 				actions.Back()
@@ -146,6 +166,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 				modeControls(c, WorkspaceToolbarData{
 					Mode: normalizeCanvasMode(data.Mode), Ready: actions.ModeReady,
 				}, WorkspaceToolbarActions{ChangeMode: actions.ChangeMode}, theme)
+				if focus := ui.Button(c.Key("enter-focus-canvas"), "Focus Canvas").Disabled(actions.ToggleFocusCanvas == nil); focus.Clicked() && actions.ToggleFocusCanvas != nil {
+					actions.ToggleFocusCanvas()
+				}
 				if normalizeCanvasMode(data.Mode) == string(workspaceToolbarEdit) {
 					if ui.Button(c, "Assets shelf").Checked(actions.CanvasAssetsShelf != nil).Disabled(actions.ToggleCanvasAssets == nil).Clicked() && actions.ToggleCanvasAssets != nil {
 						actions.ToggleCanvasAssets()
@@ -161,20 +184,32 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			} else {
 				ui.Spacer(c).Grow(1)
 			}
-			if page == canvasPage {
-				if actions.ReconciliationRequired {
-					reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil)
-					if reload.Clicked() && actions.ReloadCanvas != nil {
-						actions.ReloadCanvas()
-					}
-				}
-				cameraControls(c, data.Viewport, actions, theme)
-				arrangeControl(c, actions, theme)
-				canvasHistoryControls(c, actions.CanvasHistory)
-			} else if actions.SetAssetGallery != nil {
+			if page == assetsPage && actions.SetAssetGallery != nil {
 				renderAssetLayoutChoice(c, actions)
 			}
 		})
+		if page == canvasPage {
+			width, _ := c.Size()
+			renderHistory := func() {
+				arrangeControl(c, actions, theme)
+				canvasHistoryControls(c, actions.CanvasHistory)
+				if actions.ReconciliationRequired {
+					if reload := ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil); reload.Clicked() && actions.ReloadCanvas != nil {
+						actions.ReloadCanvas()
+					}
+				}
+			}
+			ui.Row(c.Key("canvas-camera-tools")).FillWidth().Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+				cameraControls(c, data.Viewport, actions, theme)
+				if width >= 900 {
+					ui.Spacer(c).Grow(1)
+					renderHistory()
+				}
+			})
+			if width < 900 {
+				ui.Row(c.Key("canvas-history-tools")).FillWidth().Padding(4, 16).Gap(8).AlignItems(ui.Center).Children(renderHistory)
+			}
+		}
 		workspaceFeedback(c, page, data.Mode, errorText, actions, theme)
 		if page == canvasPage {
 			renderCanvasDrawerControls(c, actions.Drawers, theme)
@@ -239,6 +274,9 @@ type workspaceActions struct {
 	ReconciliationRequired bool
 	ReloadCanvas           func()
 	Fit                    func()
+	FitSelection           func()
+	FocusCanvas            bool
+	ToggleFocusCanvas      func()
 	CanvasInteractive      bool
 	CanvasHost             *ui.Handle
 	CameraStatus           string

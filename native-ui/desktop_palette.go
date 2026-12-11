@@ -248,6 +248,15 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.openCommandPaletteWithQueryOnUI(">")
 	case "search-assets":
 		d.openCommandPaletteWithQueryOnUI("@")
+	case "toggle-focus-canvas":
+		if d.toggleFocusCanvasOnUI() {
+			d.recordPaletteRecentOnUI(id)
+		}
+	case "fit-selection":
+		previous := d.cameraCommandID
+		if d.fitSelectionOnUI(c) {
+			d.trackPaletteCameraCommandOnUI(previous, id)
+		}
 	case "fit-all":
 		previous := d.cameraCommandID
 		d.fitCanvasOnUI(c)

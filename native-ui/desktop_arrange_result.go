@@ -68,7 +68,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		} else if len(placedSelection) != 0 {
 			d.canvasAssetsShelf = nil
 			d.setCanvasSelectionOnUI(placedSelection)
-			d.focusCanvasAfterDrop = true
+			d.restoreCanvasFocus = true
 		}
 	}
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)

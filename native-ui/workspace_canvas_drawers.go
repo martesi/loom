@@ -56,6 +56,10 @@ func (d *Desktop) canvasDrawersAvailableOnUI() bool {
 
 func (d *Desktop) syncCanvasDrawersOnUI(c *ui.Context) {
 	drawers := &d.canvasDrawers
+	// Focus hides the drawers without closing the Inspector or changing pins.
+	if d.focusCanvas {
+		return
+	}
 	width, _ := c.Size()
 	wide := d.canvasDrawersAvailableOnUI() && width >= canvasDrawerMinWidth
 	assetsVisible, inspectorVisible := wide && drawers.assetsPinned, wide && drawers.inspectorPinned

@@ -63,7 +63,8 @@ type Desktop struct {
 	canvasMarquee                *canvasMarqueeSelection
 	canvasDrawers                canvasDrawerState
 	canvasAssetsShelf            *canvasAssetsShelfState
-	focusCanvasAfterDrop         bool
+	focusCanvas                  bool
+	restoreCanvasFocus           bool
 	assetFolder                  *assetFolderView
 	assetFolderMove              *assetFolderMoveState
 	folderCreate                 *assetFolderCreate
@@ -285,7 +286,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
 				return
 			}
-			if d.canvasDrawers.inspectorVisible {
+			if !d.focusCanvas && d.canvasDrawers.inspectorVisible {
 				d.canvasDrawers.focus = inspectorDrawerFocus
 				return
 			}
@@ -349,6 +350,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		return
 	}
 	d.installCanvasHistoryShortcuts(c)
+	d.installCanvasViewShortcuts(c)
 	d.installAssetLayoutShortcuts(c)
 	var selectionGeometry func(string)
 	if d.canvasSelectionGeometryReadyOnUI() {
@@ -402,6 +404,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if d.canFitCanvasOnUI(c) {
 		fitCamera = func() { d.fitCanvasOnUI(c) }
 	}
+	var fitSelection func()
+	if _, ok := d.fitSelectionViewportOnUI(c); ok {
+		fitSelection = func() { d.fitSelectionOnUI(c) }
+	}
+	var toggleFocusCanvas func()
+	if d.canToggleFocusCanvasOnUI() {
+		toggleFocusCanvas = func() { d.toggleFocusCanvasOnUI() }
+	}
 	var changeCamera func(service.Viewport)
 	if !d.modeReconciliationRequired {
 		changeCamera = d.changeCameraOnUI
@@ -410,6 +420,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if d.canReloadCanvasModeOnUI() {
 		reloadCanvas = d.reloadCanvasModeOnUI
 	}
+	focusCanvas := d.focusCanvas
 	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).ObserveInput(observeCanvasPointer).Children(func() {
 		trashAction := trashAssetsAction
 		if d.trashViewOnUI() {
@@ -474,6 +485,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			ReconciliationRequired: d.modeReconciliationRequired,
 			ReloadCanvas:           reloadCanvas,
 			Fit:                    fitCamera,
+			FitSelection:           fitSelection,
+			FocusCanvas:            focusCanvas,
+			ToggleFocusCanvas:      toggleFocusCanvas,
 			CanvasInteractive:      !d.modeReconciliationRequired,
 			CanvasHost:             &d.canvasHost,
 			CameraStatus:           d.cameraStatus,
@@ -524,8 +538,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
 	d.focusCanvasDrawerOnUI(c)
-	if d.focusCanvasAfterDrop {
-		d.focusCanvasAfterDrop = false
+	if d.restoreCanvasFocus && focusCanvas == d.focusCanvas {
+		d.restoreCanvasFocus = false
 		if d.canvasPointerScopeOnUI().workspace != nil {
 			d.canvasHost.Focus(c)
 		}
