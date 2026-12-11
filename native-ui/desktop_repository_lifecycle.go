@@ -280,8 +280,11 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
 		}
-		if workspace.nativeMediaImport != nil && !repositoryChanged {
-			preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
+		if !repositoryChanged {
+			workspace.restoredView = workspace.Mode == d.workspace.Mode && d.workspace.restoredView
+			if workspace.nativeMediaImport != nil {
+				preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
+			}
 		}
 		d.assetStatusVersion++
 		d.workspace = workspace

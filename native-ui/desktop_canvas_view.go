@@ -1,21 +1,27 @@
 package nativeui
 
 import (
+	"runtime"
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 	"loom/native-ui/chronolayout"
 )
 
+const canvasFitsByPosition = runtime.GOOS == "linux"
+
 var canvasViewShortcuts = [...]struct {
 	id string
 	shortcutChord
+	physical ui.KeyCode
 }{
-	{"fit-all", shortcutChord{ui.Shift, ui.Key1}},
-	{"fit-selection", shortcutChord{ui.Shift, ui.Key2}},
-	{"reset-zoom", shortcutChord{ui.Cmd, ui.Key0}},
-	{"zoom-in", shortcutChord{ui.Cmd, ui.KeyEqual}},
-	{"zoom-out", shortcutChord{ui.Cmd, ui.KeyMinus}},
+	{"fit-all", shortcutChord{ui.Shift, ui.Key1}, ui.CodeDigit1},
+	{"fit-selection", shortcutChord{ui.Shift, ui.Key2}, ui.CodeDigit2},
+	{"reset-zoom", shortcutChord{ui.Cmd, ui.Key0}, ui.CodeUnknown},
+	{"zoom-in", shortcutChord{ui.Cmd, ui.KeyEqual}, ui.CodeUnknown},
+	{"zoom-out", shortcutChord{ui.Cmd, ui.KeyMinus}, ui.CodeUnknown},
 }
 
 func (d *Desktop) canvasControlShortcut(id string) shortcutChord {
@@ -33,18 +39,22 @@ func (d *Desktop) canvasControlShortcut(id string) shortcutChord {
 	return shortcutChord{}
 }
 
+func (d *Desktop) canUseCanvasViewShortcutsOnUI(c *ui.Context) bool {
+	return d.page == canvasPage && !d.competingTrashModalOnUI() && d.trashConfirmation == nil &&
+		d.canvasContextMenu == nil && (c == nil || !c.FocusTakesText())
+}
+
 func (d *Desktop) installCanvasViewShortcuts(c *ui.Context) {
-	canUse := func() bool {
-		return d.page == canvasPage && !d.competingTrashModalOnUI() && d.trashConfirmation == nil &&
-			d.canvasContextMenu == nil && !c.FocusTakesText()
-	}
-	if !canUse() {
+	if !d.canUseCanvasViewShortcutsOnUI(c) {
 		return
 	}
 	for _, shortcut := range canvasViewShortcuts {
+		if canvasFitsByPosition && shortcut.physical != ui.CodeUnknown {
+			continue
+		}
 		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() {
 			d.runOnUI(func() {
-				if canUse() && !c.ShortcutRepeated() {
+				if d.canUseCanvasViewShortcutsOnUI(c) && !c.ShortcutRepeated() {
 					d.runPaletteActionOnUI(shortcut.id, c)
 				}
 			})
@@ -52,11 +62,86 @@ func (d *Desktop) installCanvasViewShortcuts(c *ui.Context) {
 	}
 	d.onCustomizableShortcut(c, "toggle-focus-canvas", func() {
 		d.runOnUI(func() {
-			if canUse() && !c.ShortcutRepeated() {
+			if d.canUseCanvasViewShortcutsOnUI(c) && !c.ShortcutRepeated() {
 				d.toggleFocusCanvasOnUI()
 			}
 		})
 	})
+}
+
+// GTK can report a shifted digit without a logical key. Use the top-row
+// position for these default shortcuts, as Wails does.
+func (d *Desktop) observeCanvasFitKeys(event ui.InputEvent) {
+	if !canvasFitsByPosition {
+		return
+	}
+	// These events can move focus before the next frame reads it.
+	if event.Kind == ui.InputPointerDown && event.Button == 0 ||
+		event.Kind == ui.InputKeyDown && (event.Key == ui.KeyTab || event.Code == ui.CodeTab) {
+		d.runOnUI(func() {
+			d.pendingCanvasFit = canvasFitKey{}
+			d.canvasFitFocusReady = false
+		})
+		return
+	}
+	if event.Kind != ui.InputKeyDown || event.Mods != ui.Shift || event.Repeat {
+		return
+	}
+	for _, shortcut := range canvasViewShortcuts {
+		if shortcut.physical == ui.CodeUnknown ||
+			(event.Code != shortcut.physical && (event.Code != ui.CodeUnknown || event.Key != shortcut.key)) {
+			continue
+		}
+		d.runOnUI(func() {
+			if !d.canvasFitFocusReady || d.workspace == nil || d.closed || d.loading || d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI(nil) {
+				return
+			}
+			pending := canvasFitKey{
+				workspace: d.workspace, id: shortcut.id,
+				contextRevision: d.paletteContextRevision, cameraIntent: d.cameraIntentSequence,
+			}
+			if shortcut.id == "fit-selection" {
+				if !d.canvasHasFitSelectionOnUI() {
+					return
+				}
+				pending.primary = d.selectedID
+				pending.additional = slices.Clone(d.selectedCanvasIDs)
+			}
+			d.pendingCanvasFit = pending
+		})
+		return
+	}
+}
+
+type canvasFitKey struct {
+	workspace       *WorkspaceData
+	id              string
+	contextRevision uint64
+	cameraIntent    uint64
+	primary         int64
+	additional      []int64
+}
+
+func (d *Desktop) runPendingCanvasFitOnUI(c *ui.Context) {
+	if !canvasFitsByPosition {
+		return
+	}
+	pending := d.pendingCanvasFit
+	d.pendingCanvasFit = canvasFitKey{}
+	// MyGo exposes text focus only during a build. Confirm it here and let
+	// the raw observer use it until another input can move focus.
+	d.canvasFitFocusReady = c.WindowActive() && !c.FocusTakesText()
+	if !d.canvasFitFocusReady || pending.id == "" || pending.workspace != d.workspace ||
+		pending.contextRevision != d.paletteContextRevision || pending.cameraIntent != d.cameraIntentSequence ||
+		d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI(nil) {
+		return
+	}
+	// A secondary-card change can keep the same primary and palette revision.
+	if pending.id == "fit-selection" && (!d.canvasHasFitSelectionOnUI() ||
+		pending.primary != d.selectedID || !slices.Equal(pending.additional, d.selectedCanvasIDs)) {
+		return
+	}
+	d.runPaletteActionOnUI(pending.id, c)
 }
 
 func (d *Desktop) canToggleFocusCanvasOnUI() bool {
@@ -74,9 +159,13 @@ func (d *Desktop) toggleFocusCanvasOnUI() bool {
 	return true
 }
 
+func (d *Desktop) canvasHasFitSelectionOnUI() bool {
+	return !d.canvasSelectionUsesAssetsOnUI() && d.modeCommandID == 0 && d.arrangeCommandID == 0 &&
+		(d.selectedID != 0 || len(d.selectedCanvasIDs) != 0)
+}
+
 func (d *Desktop) fitSelectionViewportOnUI(c *ui.Context) (service.Viewport, bool) {
-	if c == nil || d.canvasSelectionUsesAssetsOnUI() || d.modeCommandID != 0 || d.arrangeCommandID != 0 ||
-		(d.selectedID == 0 && len(d.selectedCanvasIDs) == 0) || !d.canFitCanvasOnUI(c) {
+	if c == nil || !d.canvasHasFitSelectionOnUI() || !d.canFitCanvasOnUI(c) {
 		return service.Viewport{}, false
 	}
 	w := d.workspace

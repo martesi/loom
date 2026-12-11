@@ -68,12 +68,12 @@ func (d *Desktop) navigateCanvasEndpointOnUI(c *ui.Context, scope canvasPointerS
 	}
 	width := workspaceCanvasLayoutWidth(scope.workspace, float64(bounds.W)/viewport.Zoom)
 	spacing := workspaceCanvasGroupSpacing(scope.workspace)
-	for _, box := range displayedCanvasBoxesForMode(scope.canvas.Images, scope.canvas.Relationships, scope.mode, viewport, width, spacing) {
+	for _, box := range scope.workspace.canvasWorldBoxes(scope.mode, width, spacing) {
 		if box.item.ID != endpoint {
 			continue
 		}
-		viewport.X = float64(bounds.W)/2 - (box.layoutBox.X+box.layoutBox.Width/2)*viewport.Zoom
-		viewport.Y = float64(bounds.H)/2 - (box.layoutBox.Y+box.layoutBox.Height/2)*viewport.Zoom
+		viewport.X = float64(bounds.W)/2 - (box.layout.X+box.layout.Width/2)*viewport.Zoom
+		viewport.Y = float64(bounds.H)/2 - (box.layout.Y+box.layout.Height/2)*viewport.Zoom
 		if validViewport(viewport) {
 			d.selectCanvasAssetOnUI(endpoint)
 			d.changeCameraOnUI(viewport)
