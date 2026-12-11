@@ -96,6 +96,7 @@ test('undo reconciles edge selection before additive selection and delete', asyn
     page.getByRole('option', { name: /Reverse relationship/ })
   ).toHaveCount(0)
   await page.keyboard.press('Escape')
+  await expect(page.getByTestId('command-palette')).toHaveCount(0)
   await page.keyboard.down('Shift')
   await clickEdge(page, 'left', 0)
   await page.keyboard.up('Shift')
