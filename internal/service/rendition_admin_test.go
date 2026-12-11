@@ -368,3 +368,107 @@ func TestInvalidateRenditionsRejectsRedirectedCacheDirectory(t *testing.T) {
 		t.Fatalf("redirected invalidation changed a source: %q, %v", got, err)
 	}
 }
+
+func TestInvalidateRegisteredRenditionsSkipsUnavailableSources(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("native rendition opening is unavailable on this platform")
+	}
+	path := t.TempDir()
+	changed := filepath.Join(path, "changed.png")
+	missing := filepath.Join(path, "missing.png")
+	redirected := filepath.Join(path, "redirected.png")
+	for _, name := range []string{changed, missing, redirected} {
+		if err := os.WriteFile(name, []byte("original"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if n, err := repo.ScanAndRegisterImages(t.Context()); err != nil || n != 3 {
+		t.Fatalf("register original inputs: %d, %v", n, err)
+	}
+	snapshot := func() map[string]store.Image {
+		t.Helper()
+		rows, err := repo.ListImages()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := make(map[string]store.Image, len(rows))
+		for _, row := range rows {
+			result[filepath.Base(row.FilePath)] = row
+		}
+		return result
+	}
+	before := snapshot()
+	info, err := os.Stat(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(changed, []byte("replaced"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(changed, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{missing, redirected} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(t.TempDir(), "outside.png")
+	if err := os.WriteFile(outside, []byte("external"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, redirected); err != nil {
+		t.Skipf("cannot create test source symlink: %v", err)
+	}
+	// A full media walk tries to stat this unregistered alias and fails.
+	if err := os.Symlink("loop.png", filepath.Join(path, "loop.png")); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(path, ".loom", "thumbs", "corrupt.webp")
+	if err := os.WriteFile(cache, []byte("corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := (&ImageService{}).InvalidateRegisteredRenditionsContext(t.Context(), path); err != nil || n != 1 {
+		t.Fatalf("clear generated cache: %d, %v", n, err)
+	}
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatalf("generated preview was not removed: %v", err)
+	}
+	after := snapshot()
+	if len(after) != len(before) {
+		t.Fatalf("registered count changed: %d", len(after))
+	}
+	for _, name := range []string{"missing.png", "redirected.png"} {
+		if after[name].SourceFingerprint != before[name].SourceFingerprint {
+			t.Fatalf("invalidation refreshed unavailable source %q", name)
+		}
+	}
+	want, _, err := store.FingerprintFile(t.Context(), changed)
+	if err != nil || after["changed.png"].SourceFingerprint != want ||
+		after["changed.png"].SourceRevision != before["changed.png"].SourceRevision {
+		t.Fatalf("registered source baseline did not refresh without changing the revision: %v", err)
+	}
+
+	// A redirected cache must be rejected before fingerprints change.
+	cacheDir := filepath.Dir(cache)
+	if err := os.Remove(cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(changed, []byte("modified"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&ImageService{}).InvalidateRegisteredRenditionsContext(t.Context(), path); err == nil {
+		t.Fatal("native invalidation accepted a redirected cache")
+	}
+	if got := snapshot()["changed.png"].SourceFingerprint; got != want {
+		t.Fatal("redirected invalidation updated the registered fingerprint")
+	}
+}

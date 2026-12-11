@@ -5,12 +5,12 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -89,33 +89,36 @@ func (r *Repo) RefreshFingerprints(ctx context.Context) (int, error) {
 	return r.scanAndRegisterImages(ctx, false)
 }
 
-// RefreshRegisteredFingerprints updates existing source baselines only.
-func (r *Repo) RefreshRegisteredFingerprints(ctx context.Context) (int, error) {
-	found, err := r.mediaFiles(ctx)
-	if err != nil {
-		return 0, err
-	}
+// RefreshRegisteredFingerprints updates existing source baselines only. The
+// opener must confine access and report unavailable sources as os.ErrNotExist.
+func (r *Repo) RefreshRegisteredFingerprints(ctx context.Context, open func(string) (*os.File, error)) (int, error) {
 	rows, err := r.DB.QueryContext(ctx, `SELECT file_path FROM images WHERE trashed = 0 AND import_undone = 0`)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
-	registered := make(map[string]struct{})
+	var paths []string
 	for rows.Next() {
 		var path string
 		if err := rows.Scan(&path); err != nil {
 			return 0, err
 		}
-		registered[path] = struct{}{}
+		paths = append(paths, path)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	found = slices.DeleteFunc(found, func(path string) bool {
-		_, exists := registered[path]
-		return !exists
+	stat := func(path string) (os.FileInfo, error) {
+		file, err := open(path)
+		if err != nil {
+			return nil, err
+		}
+		info, err := file.Stat()
+		return info, errors.Join(err, file.Close())
+	}
+	return r.refreshImagePaths(ctx, paths, false, false, func(ctx context.Context, path string) (string, os.FileInfo, error) {
+		return fingerprintOpenedFile(ctx, path, open, stat, nil)
 	})
-	return r.refreshImagePaths(ctx, found, false, false, fingerprintFile)
 }
 
 // RegisterImages discovers files during normal canvas loading. It only hashes
@@ -243,6 +246,9 @@ func (r *Repo) refreshImagePaths(ctx context.Context, found []string, advanceRev
 			defer wg.Done()
 			for path := range jobs {
 				contentFingerprint, info, hashErr := fingerprint(workCtx, path)
+				if !registerNew && errors.Is(hashErr, os.ErrNotExist) {
+					continue
+				}
 				results <- result{path: path, fingerprint: contentFingerprint, info: info, err: hashErr}
 				if hashErr != nil {
 					cancel()
@@ -374,7 +380,11 @@ func fingerprintFile(ctx context.Context, path string) (string, os.FileInfo, err
 }
 
 func fingerprintFileWithReadComplete(ctx context.Context, path string, readComplete func()) (string, os.FileInfo, error) {
-	file, err := os.Open(path)
+	return fingerprintOpenedFile(ctx, path, os.Open, os.Stat, readComplete)
+}
+
+func fingerprintOpenedFile(ctx context.Context, path string, open func(string) (*os.File, error), stat func(string) (os.FileInfo, error), readComplete func()) (string, os.FileInfo, error) {
+	file, err := open(path)
 	if err != nil {
 		return "", nil, err
 	}
@@ -383,7 +393,7 @@ func fingerprintFileWithReadComplete(ctx context.Context, path string, readCompl
 	if err != nil {
 		return "", nil, err
 	}
-	pathBefore, err := os.Stat(path)
+	pathBefore, err := stat(path)
 	if err != nil || !os.SameFile(before, pathBefore) {
 		return "", nil, fmt.Errorf("source changed before hashing")
 	}
@@ -411,7 +421,7 @@ func fingerprintFileWithReadComplete(ctx context.Context, path string, readCompl
 	if err != nil {
 		return "", nil, err
 	}
-	pathAfter, err := os.Stat(path)
+	pathAfter, err := stat(path)
 	if err != nil || !os.SameFile(before, after) || !os.SameFile(after, pathAfter) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || before.Size() != pathAfter.Size() || !before.ModTime().Equal(pathAfter.ModTime()) {
 		return "", nil, fmt.Errorf("source changed during hashing")
 	}

@@ -36,7 +36,46 @@ func (s *ImageService) InvalidateRenditions(repoPath string) (int, error) {
 
 // InvalidateRegisteredRenditionsContext removes generated previews without registering new sources.
 func (s *ImageService) InvalidateRegisteredRenditionsContext(ctx context.Context, repoPath string) (int, error) {
-	return s.invalidateRenditions(ctx, repoPath, (*store.Repo).RefreshRegisteredFingerprints)
+	// Validate cache paths before opening metadata for writes. Deletion checks
+	// the paths again and operates on a pinned directory handle.
+	for _, rel := range []string{".loom", filepath.Join(".loom", "thumbs"), filepath.Join(".loom", "previews")} {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		dir, err := openPurgePathDir(repoPath, filepath.Join(repoPath, rel))
+		if rel != ".loom" && os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if err := dir.Close(); err != nil {
+			return 0, err
+		}
+	}
+	return s.invalidateRenditions(ctx, repoPath, refreshNativeRenditionSources)
+}
+
+func refreshNativeRenditionSources(repo *store.Repo, ctx context.Context) (int, error) {
+	p, err := openConfinedPreview(repo.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer p.Close()
+	return repo.RefreshRegisteredFingerprints(ctx, func(path string) (*os.File, error) {
+		rel, err := filepath.Rel(repo.Path, path)
+		if err != nil || !filepath.IsLocal(rel) || rel == "." ||
+			strings.EqualFold(strings.SplitN(rel, string(filepath.Separator), 2)[0], ".loom") {
+			return nil, os.ErrNotExist
+		}
+		file, err := openRenditionSource(p, rel)
+		if err != nil {
+			// Unavailable or inadmissible sources cannot produce native
+			// renditions. They do not prevent other cache entries being removed.
+			return nil, os.ErrNotExist
+		}
+		return file, nil
+	})
 }
 
 func (s *ImageService) invalidateRenditions(ctx context.Context, repoPath string, refresh func(*store.Repo, context.Context) (int, error)) (int, error) {
