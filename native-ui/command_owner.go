@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"loom/internal/service"
+	"loom/native-ui/chronolayout"
 )
 
 type repositoryCommandKind uint8
@@ -44,10 +45,13 @@ type repositoryCommand struct {
 	fitHeight         float64
 	fitLayoutWidth    float64
 	fitGroupSpacing   float64
+	fitRestoredView   bool
+	arrangeCenter     *arrangeViewCenter
 	mode              string
 	modeSource        string
 	modeSourceWidth   float64
 	modeSourceSpacing float64
+	modeRestoredView  bool
 	modeRetry         bool
 	modeReloadOnly    bool
 	modeLayoutWidth   float64
@@ -58,6 +62,7 @@ type repositoryCommand struct {
 	imageID           int64
 	targetPath        string
 	layoutWidth       float64
+	stagingCenter     *chronolayout.Point
 	canvasEdit        *canvasEditRequest
 }
 

@@ -35,6 +35,9 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 			d.workspace.Canvas = payload.Canvas
 			d.workspace.relations = buildRelationshipIndex(payload.Canvas, d.workspace.Assets)
 			d.workspace.Mode = normalizeCanvasMode(payload.Mode)
+			if modeChanged || payload.GeometryCommitted {
+				d.workspace.restoredView = false
+			}
 			d.pruneCanvasSelectionOnUI()
 			if modeChanged {
 				d.canvasMarquee = nil

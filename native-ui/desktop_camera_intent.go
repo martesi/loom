@@ -134,7 +134,8 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 		session: fmt.Sprintf("%s#%d", path, generation), targetPath: path,
 		fitMode: mode, fitWidth: float64(bounds.W), fitHeight: float64(bounds.H),
 		fitLayoutWidth: layoutWidth, fitGroupSpacing: groupSpacing,
-		cameraIntent: intent, dependsOn: dependsOn,
+		fitRestoredView: dependsOn == 0 && d.workspace.restoredView,
+		cameraIntent:    intent, dependsOn: dependsOn,
 	})
 	if !accepted {
 		if previousID != 0 {
@@ -188,7 +189,7 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 	if err != nil {
 		return service.Viewport{}, fmt.Errorf("read displayed layout: %w", err)
 	}
-	boxes, err := displayedModeBoxes(snapshot, command.fitMode, layoutWidth, groupSpacing)
+	boxes, err := restoredModeBoxes(snapshot, command.fitMode, layoutWidth, groupSpacing, command.fitRestoredView)
 	if err != nil {
 		return service.Viewport{}, err
 	}

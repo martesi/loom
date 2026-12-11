@@ -130,7 +130,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "clear-selection":
 		return d.hasActiveCanvasWorkspaceSelectionOnUI(), "There is no active selection."
 	case "find-in-assets", "locate-selection":
-		if !state.selectedCanvas {
+		if !state.selectedCanvas || d.canvasSelectionUsesAssetsOnUI() {
 			return false, "Select one Canvas item."
 		}
 		if _, exists := d.paletteFindAsset(d.selectedID); !exists {
