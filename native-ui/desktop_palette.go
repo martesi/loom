@@ -24,7 +24,7 @@ func (d *Desktop) openCommandPaletteOnUI() {
 }
 
 func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
-	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspector != nil || d.trashConfirmation != nil {
+	if d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspectorModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
 	d.palette.Open = true
@@ -206,6 +206,9 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.focusLanding = true
 		d.palettePendingSwitchRecent = id
 		d.backToRecentOnUI()
+	case "pin-assets", "unpin-assets", "pin-inspector", "unpin-inspector":
+		d.setCanvasDrawerPinnedOnUI(strings.HasSuffix(id, "inspector"), strings.HasPrefix(id, "pin-"))
+		d.recordPaletteRecentOnUI(id)
 	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt", "move-rename-file", "move-file", "compress-selection":
 		focus := ""
 		switch id {

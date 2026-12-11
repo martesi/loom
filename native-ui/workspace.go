@@ -176,6 +176,9 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 			}
 		})
 		workspaceFeedback(c, page, data.Mode, errorText, actions, theme)
+		if page == canvasPage {
+			renderCanvasDrawerControls(c, actions.Drawers, theme)
+		}
 		ui.Text(c, "Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
 			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
 		if loading {
@@ -211,6 +214,7 @@ type workspaceActions struct {
 	RenderCanvasMenu       func(*ui.Context)
 	RenderCanvasEdgeKeys   func(*ui.Context, ui.Element, []canvasDrawnCurve)
 	CanvasAssetsShelf      *canvasAssetsShelfView
+	Drawers                canvasDrawerActions
 	ToggleCanvasAssets     func()
 	CanvasDrop             func(*ui.Context, []string)
 	WorkspaceGeneration    uint64
@@ -255,6 +259,8 @@ type workspaceActions struct {
 	RepositoryActionsFocus *ui.Handle
 	ImportMedia            func()
 	AssetFolder            *assetFolderView
+	AssetFolderDrop        func(ui.Element, string)
+	AssetFolderMoveNotice  string
 	RevealAssetID          int64
 	ChangeAssetFolder      func(string)
 	NewAssetFolder         func()

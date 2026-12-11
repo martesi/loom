@@ -152,14 +152,23 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 			return false, "Repository rescan is unavailable in this window."
 		}
 		return true, ""
-	case "toggle-assets", "close-assets", "pin-assets", "unpin-assets":
+	case "pin-assets", "unpin-assets", "pin-inspector", "unpin-inspector":
+		if !d.canvasDrawersAvailableOnUI() {
+			return false, "Open Canvas first."
+		}
+		pinned := d.canvasDrawers.assetsPinned
+		if strings.HasSuffix(id, "inspector") {
+			pinned = d.canvasDrawers.inspectorPinned
+		}
+		return pinned == strings.HasPrefix(id, "unpin-"), "The drawer is already in this state."
+	case "toggle-assets", "close-assets":
 		return false, "The native preview has an Assets page, not an Assets drawer."
 	case "open-inspector", "toggle-inspector", "add-tag", "save-prompt":
 		if d.inspectorScopeOnUI().path == "" {
 			return false, "Select available assets."
 		}
 		return true, ""
-	case "close-inspector", "pin-inspector", "unpin-inspector":
+	case "close-inspector":
 		return false, "The native preview does not have an Inspector drawer."
 	case "toggle-focus-canvas":
 		return false, "Focus Canvas chrome is not available in the native preview."
@@ -263,6 +272,9 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		return d.canUnlinkSelectedCanvasEdgesOnUI(d.canvasWorkspaceScopeOnUI()), "Select Canvas relationships in Edit mode."
 	case "show-in-folders":
 		_, path := d.assetFolderRevealTargetOnUI()
+		if d.assetFolderMovePendingOnUI() {
+			return false, "Wait for the folder move to finish."
+		}
 		return path != "" && d.inspector == nil && d.assetFolderReveal == nil, "Select one available file outside Inspector."
 	case "copy-original":
 		if d.currentClipboardScopeOnUI(true).path == "" || d.clipboardStageDir == "" || d.clipboardCopyPending {

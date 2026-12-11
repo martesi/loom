@@ -52,7 +52,7 @@ func (d *Desktop) renderInspectorCompression(c *ui.Context, s *inspectorState) {
 		return
 	}
 	if s.confirmCompression {
-		ui.Text(c, "Replace the original? Undo restores the previous file.")
+		ui.Text(c, "Replace the original? Undo restores the previous file.").Wrap()
 		ui.Row(c).Gap(6).Children(func() {
 			if ui.Button(c, "Cancel replacement").Clicked() {
 				s.confirmCompression = false
@@ -64,20 +64,31 @@ func (d *Desktop) renderInspectorCompression(c *ui.Context, s *inspectorState) {
 		return
 	}
 	options := []string{"WebP", "JPEG", "AVIF", "PNG"}
-	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		disabled := s.busy || s.confirm
+	disabled := s.busy || s.confirm
+	format := func() {
 		if store.IsVideoFile(asset.FilePath) {
-			ui.Text(c, "MP4: primary video and audio")
+			ui.Text(c, "MP4: primary video and audio").Wrap()
 		} else {
 			ui.Select(c, &s.compressionFormat, options).Label("Compression format").Grow(1).Disabled(disabled)
 		}
+	}
+	buttons := func() {
 		if ui.Button(c, "Compress copy").Disabled(disabled).Bind(&s.compressionButton).Clicked() {
 			d.startInspectorCompressionOnUI(s, false)
 		}
 		if service.InspectorReplacementSupported(asset.FilePath) && ui.Button(c, "Replace original").Disabled(disabled).Clicked() {
 			s.confirmCompression = true
 		}
+	}
+	ui.Row(c).FillWidth().Gap(6).Children(func() {
+		format()
+		if !s.docked {
+			buttons()
+		}
 	})
+	if s.docked {
+		ui.Row(c).FillWidth().Gap(6).Children(buttons)
+	}
 	if s.focusTarget == "compression" && !s.busy && !s.confirm {
 		s.compressionButton.Focus(c)
 		s.focusTarget = ""
