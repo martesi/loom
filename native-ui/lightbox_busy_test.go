@@ -20,8 +20,26 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	}
 	isolateConfigDir(t)
 	path, first, _, related := lightboxFixture(t, false)
+	seedLightboxRelatedPoster(t, path, related)
+	t.Setenv("PATH", t.TempDir())
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
+	relatedBusy := make(chan struct{}, 1)
+	d.preview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		result, err := session.(*service.PreviewSession).LookupPosterRendition(ctx, request)
+		if request.ImageID == related.ID && result.Outcome == service.PreviewBusy {
+			d.preview.mu.Lock()
+			lightbox := d.preview.canvasPosters.scope.lightbox != nil
+			d.preview.mu.Unlock()
+			if lightbox {
+				select {
+				case relatedBusy <- struct{}{}:
+				default:
+				}
+			}
+		}
+		return result, err
+	}
 	tester := ui.NewTester(d.View, 1200, 800)
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, dispatcher)
@@ -52,8 +70,16 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	}
 	waitLightboxBitmap(t, s, dispatcher, tester)
 
-	holdBriefly()
+	// Hold until the actual related rendition reports Busy, not a timer.
+	release := sync.OnceFunc(store.LockRepoOperations(path))
+	t.Cleanup(release)
 	clickDrawerPaletteControl(t, tester, "Show info panel")
+	select {
+	case <-relatedBusy:
+		release()
+	case <-time.After(5 * time.Second):
+		t.Fatal("related Lightbox rendition did not encounter the held repository lock")
+	}
 	awaitCanvasPosters(t, d, dispatcher, tester, 1, 1)
 	tile, ok := tester.AccessByRole(ui.RoleButton, filepath.Base(related.FilePath))
 	if !ok {

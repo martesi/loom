@@ -18,6 +18,8 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			isolateConfigDir(t)
 			path, first, second, outside := lightboxFixture(t, false)
+			seedLightboxRelatedPoster(t, path, outside)
+			t.Setenv("PATH", t.TempDir())
 			const prompt = "Blue ink linework on paper with a series of fine, alternating strokes across the composition."
 			repo, err := store.Bootstrap(path)
 			if err != nil {

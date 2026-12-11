@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"image"
 	"image/color"
@@ -264,6 +265,18 @@ func lightboxFixture(t *testing.T, cache bool) (string, store.Image, store.Image
 		seedPreviewCache(t, repoPath, second, previewTier)
 	}
 	return repoPath, first, second, outside
+}
+
+func seedLightboxRelatedPoster(t *testing.T, path string, related store.Image) {
+	t.Helper()
+	// Lossless WebP for the 32×24 blue outside.png source in lightboxFixture.
+	// These control and Busy tests exercise existing renditions without FFmpeg.
+	const blue = "UklGRhwAAABXRUJQVlA4TA8AAAAvH8AFAAcQUeT+ByKi/wEA"
+	webp, err := base64.StdEncoding.DecodeString(blue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPreviewCacheBytes(t, path, related, canvasPosterTier, webp)
 }
 
 func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
