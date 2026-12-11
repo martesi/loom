@@ -50,9 +50,12 @@ func (w *WorkspaceData) canvasWorldBoxes(mode string, width, spacing float64) []
 		if !restoredView || snapshot == nil {
 			snapshot = canvasLayoutSnapshot(w.Canvas.Images, w.Canvas.Relationships)
 		}
+		boxes := projectCanvasWorld(w.Canvas.Images, snapshot, mode, width, spacing, restoredView)
+		if mode == string(workspaceToolbarEdit) {
+			w.restoreCanvasNudges(boxes)
+		}
 		*entry = canvasWorldMode{
-			width: width, spacing: spacing, valid: true, restoredView: restoredView,
-			boxes: projectCanvasWorld(w.Canvas.Images, snapshot, mode, width, spacing, restoredView),
+			width: width, spacing: spacing, valid: true, restoredView: restoredView, boxes: boxes,
 		}
 	}
 	return entry.boxes

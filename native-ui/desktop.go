@@ -409,6 +409,7 @@ func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 	setAssetStatus := d.assetStatusActionOnUI()
 	selectAsset := d.selectAssetActionOnUI()
 	canvasPointer, observeCanvasPointer := d.canvasPointerInputOnUI(c)
+	canvasNudge, canvasNudgeMarquee := d.canvasNudgeActionOnUI(c)
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
 	assetTagCatalog := d.currentAssetTagCatalog()
 	assetTagKey := d.currentAssetTagKey()
@@ -510,6 +511,8 @@ func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 			CanvasCardFocus:        &d.canvasCardFocus,
 			AssetRowFocus:          &d.assetRowFocus,
 			CanvasGesture:          d.canvasPointer,
+			CanvasNudge:            canvasNudge,
+			CanvasNudgeMarquee:     canvasNudgeMarquee,
 			CanvasResize:           d.canvasGeometryReadyOnUI(d.canvasPointerScopeOnUI()),
 			AssetStatus:            d.assetStatus,
 			SetAssetStatus:         setAssetStatus,

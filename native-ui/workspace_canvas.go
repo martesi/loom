@@ -77,6 +77,9 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 				source, _ := ui.Drop[canvasShelfAssetSource](host)
 				drawer.drop(source)
 			}
+			if actions.CanvasNudgeMarquee && host.Focused() {
+				canvasNudgeKeys(host, actions.CanvasNudge)
+			}
 			if actions.CanvasDrop != nil {
 				if files := host.DroppedFiles(); len(files) != 0 {
 					actions.CanvasDrop(c, files)
@@ -158,6 +161,7 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 						node.Description("File not found on disk")
 					}
 					if isSelected {
+						canvasNudgeKeys(node, actions.CanvasNudge)
 						canvasSelectionRing(c, item.ID, box.bounds, zoom, theme)
 					}
 					if node.DoubleClicked() && actions.CanvasInteractive && actions.OpenLightbox != nil &&

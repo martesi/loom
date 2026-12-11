@@ -86,7 +86,7 @@ func (d *Desktop) arrangeCanvasOnUI(c *ui.Context) {
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: arrangeCommand, generation: generation, session: session,
 		targetPath: path, layoutWidth: fallbackWidth,
-		stagingCenter: stagingCenter, arrangeCenter: center,
+		stagingCenter: stagingCenter, arrangeCenter: center, canvasNudges: workspace.captureCanvasNudges(),
 	})
 	if !accepted {
 		d.arrangeStatus = "Arrange failed: command queue is unavailable."
@@ -162,6 +162,7 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if err != nil {
 		return commandFailed, fmt.Errorf("build canvas arrangement: %w", err)
 	}
+	command.canvasNudges.applyHistoryBefore(snapshot.Revision, before)
 	if d.arrangeCommit != nil {
 		if err := d.arrangeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
 			return commandFailed, fmt.Errorf("prepare canvas arrangement: %w", err)

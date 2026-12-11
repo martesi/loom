@@ -47,6 +47,7 @@ type repositoryCommand struct {
 	fitGroupSpacing   float64
 	fitRestoredView   bool
 	arrangeCenter     *arrangeViewCenter
+	canvasNudges      canvasNudgeSnapshot
 	mode              string
 	modeSource        string
 	modeSourceWidth   float64

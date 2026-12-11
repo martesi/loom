@@ -29,6 +29,7 @@ type WorkspaceData struct {
 	GroupSpacing             float64 // Committed spacing used by the active projection.
 	relations                relationshipIndex
 	canvasProjection         canvasWorldProjection
+	canvasNudges             map[int64]canvasNudge
 	restoredView             bool
 }
 

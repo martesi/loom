@@ -19,6 +19,7 @@ type desktopArrangePayload struct {
 	RelationshipState      *canvasRelationshipState
 	GeometryLayout         *service.LayoutSnapshot
 	GeometryProjection     *workspaceProjection
+	EditedGeometry         []service.GeometryUpdate
 	ShelfPlacement         *canvasShelfPlacement
 	GeometryCommitted      bool
 	Center                 *arrangeViewCenter
@@ -62,6 +63,11 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			err = d.installCanvasRelationshipStateOnUI(result.RelationshipState)
 		case result.GeometryLayout != nil:
 			err = d.installCanvasGeometryOnUI(result.GeometryLayout, result.GeometryProjection)
+			if err == nil {
+				for _, changed := range result.EditedGeometry {
+					delete(d.workspace.canvasNudges, changed.ImageID)
+				}
+			}
 		}
 		if err != nil {
 			reconciliationRequired = true
@@ -106,6 +112,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
 		d.workspace.restoredView = false
+		d.workspace.canvasNudges = nil
 	}
 	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true

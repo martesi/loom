@@ -129,13 +129,17 @@ func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
 	fallbackWidth := float64(bounds.W) / d.workspace.Viewport.Zoom
 	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, fallbackWidth)
 	groupSpacing := workspaceCanvasGroupSpacing(d.workspace)
+	var nudges canvasNudgeSnapshot
+	if dependsOn == 0 {
+		nudges = d.workspace.captureCanvasNudges()
+	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: setCameraCommand, generation: generation,
 		session: fmt.Sprintf("%s#%d", path, generation), targetPath: path,
 		fitMode: mode, fitWidth: float64(bounds.W), fitHeight: float64(bounds.H),
 		fitLayoutWidth: layoutWidth, fitGroupSpacing: groupSpacing,
 		fitRestoredView: dependsOn == 0 && d.workspace.restoredView,
-		cameraIntent:    intent, dependsOn: dependsOn,
+		cameraIntent:    intent, dependsOn: dependsOn, canvasNudges: nudges,
 	})
 	if !accepted {
 		if previousID != 0 {
@@ -193,6 +197,7 @@ func (d *Desktop) fitCameraForCommand(command repositoryCommand) (service.Viewpo
 	if err != nil {
 		return service.Viewport{}, err
 	}
+	command.canvasNudges.applyFit(snapshot.Revision, boxes)
 	return fitViewportForBoxes(boxes, command.fitWidth, command.fitHeight)
 }
 

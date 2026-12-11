@@ -90,6 +90,7 @@ func (d *Desktop) changeCanvasModeOnUI(target string, c *ui.Context) {
 		modeSourceSpacing: sourceSpacing, modeRetry: retry, modeRestoredView: d.workspace.restoredView,
 		modeLayoutWidth: fallbackWidth, modeViewport: viewport,
 		modeIntent: intent, modeWidth: float64(bounds.W), modeHeight: float64(bounds.H),
+		canvasNudges: d.workspace.captureCanvasNudges(),
 	})
 	if !accepted {
 		d.modeStatus = "Mode change failed: command queue is unavailable."
@@ -220,6 +221,7 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("build displayed canvas geometry: %w", err))
 	}
+	command.canvasNudges.applyHistoryBefore(snapshot.Revision, before)
 	if d.modeCommit != nil {
 		if err := d.modeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
 			return d.failModeTransition(command, payload, fmt.Errorf("prepare canvas mode commit: %w", err))

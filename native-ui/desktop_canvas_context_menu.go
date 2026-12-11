@@ -43,13 +43,18 @@ type canvasMarqueeSelection struct {
 	additional []int64
 }
 
+func (d *Desktop) canvasMarqueeCurrentOnUI(scope canvasPointerScope) bool {
+	s := d.canvasMarquee
+	return s != nil && s.workspace == scope.workspace && s.mode == scope.mode &&
+		s.generation == scope.generation && s.primary == d.selectedID &&
+		slices.Equal(s.additional, d.selectedCanvasIDs)
+}
+
 func (d *Desktop) canvasMarqueeContainsOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, point ui.Point) bool {
-	selection := d.canvasMarquee
-	if selection == nil || selection.workspace != scope.workspace || selection.mode != scope.mode ||
-		selection.generation != scope.generation || selection.primary != d.selectedID ||
-		!slices.Equal(selection.additional, d.selectedCanvasIDs) {
+	if !d.canvasMarqueeCurrentOnUI(scope) {
 		return false
 	}
+	selection := d.canvasMarquee
 	ids := make(map[int64]bool, len(selection.additional)+1)
 	ids[selection.primary] = true
 	for _, id := range selection.additional {
