@@ -270,6 +270,19 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("Show commands"); err != nil {
 		t.Fatalf("reopen palette after outside dismissal: %v", err)
 	}
+	// The empty-query palette scrolls as additional commands become available.
+	// Use the pointer to bring the actual command into view before clicking it.
+	paletteViewport := mustFind(t, tester, "Palette result viewport")
+	recent := mustFind(t, tester, "Recent repositories")
+	if recent.W <= 0 || recent.H <= 0 || recent.Y < paletteViewport.Y || recent.Y+recent.H > paletteViewport.Y+paletteViewport.H {
+		delta := (recent.Y + recent.H/2) - (paletteViewport.Y + paletteViewport.H/2)
+		tester.Scroll(paletteViewport.X+paletteViewport.W/2, paletteViewport.Y+paletteViewport.H/2, 0, delta)
+		tester.Frame()
+		recent = mustFind(t, tester, "Recent repositories")
+		if recent.W <= 0 || recent.H <= 0 || recent.Y < paletteViewport.Y || recent.Y+recent.H > paletteViewport.Y+paletteViewport.H {
+			t.Fatalf("Recent repositories did not scroll into view: command=%+v paletteViewport=%+v", recent, paletteViewport)
+		}
+	}
 	if err := tester.Click("Recent repositories"); err != nil {
 		t.Fatalf("activate Recent repositories: %v", err)
 	}

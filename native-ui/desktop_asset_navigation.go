@@ -10,10 +10,16 @@ import (
 
 func (d *Desktop) installAssetLayoutShortcuts(c *ui.Context) {
 	for _, shortcut := range [...]struct {
-		key ui.Key
-		id  string
-	}{{ui.Key1, "assets-gallery-view"}, {ui.Key2, "assets-list-view"}} {
-		c.OnWindowShortcut(ui.Cmd|ui.Shift, shortcut.key, func() {
+		mods ui.Modifiers
+		key  ui.Key
+		id   string
+	}{
+		{ui.Cmd | ui.Shift, ui.Key1, "assets-gallery-view"},
+		{ui.Cmd | ui.Shift, ui.Key2, "assets-list-view"},
+		{ui.Cmd | ui.Alt, ui.KeyDown, "assets-gallery-smaller"},
+		{ui.Cmd | ui.Alt, ui.KeyUp, "assets-gallery-larger"},
+	} {
+		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() {
 			d.runOnUI(func() {
 				if !d.competingTrashModalOnUI() && d.trashConfirmation == nil {
 					d.runPaletteActionOnUI(shortcut.id, c)
@@ -38,6 +44,14 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 	case "assets-gallery-view", "assets-list-view":
 		d.showAllAssetsOnUI()
 		d.setAssetGalleryOnUI(id == "assets-gallery-view")
+	case "assets-gallery-smaller", "assets-gallery-larger":
+		d.showAllAssetsOnUI()
+		d.setAssetGalleryOnUI(true)
+		delta := 1
+		if id == "assets-gallery-smaller" {
+			delta = -1
+		}
+		d.changeGallerySizeOnUI(delta)
 	case "focus-asset-search":
 		d.showAllAssetsOnUI()
 		d.focusAssetSearch = true

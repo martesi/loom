@@ -56,6 +56,7 @@ func (d *Desktop) closeOnUI() {
 	d.assetStatus = assetStatusActive
 	d.assetStatusVersion++
 	d.assetTagFilterKey = 0
+	d.savedAssetTag = nil
 	d.assetTagFilterCatalog = assetTagFilterCatalog{}
 	d.pairingFilter = pairingAll
 	d.availabilityFilter = availabilityAllActive

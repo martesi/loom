@@ -41,8 +41,9 @@ type settingsLoadRequest struct {
 }
 
 type settingsQueueOperation struct {
-	save *settingsSaveRequest
-	load *settingsLoadRequest
+	save       *settingsSaveRequest
+	load       *settingsLoadRequest
+	assetViews func()
 }
 
 func (d *Desktop) canOpenWorkspaceSettingsOnUI() bool {
@@ -305,6 +306,8 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 		d.settingsQueueMu.Unlock()
 
 		switch {
+		case operation.assetViews != nil:
+			operation.assetViews()
 		case operation.save != nil:
 			request := *operation.save
 			err := request.set(request.path, request.storeKey, request.value)

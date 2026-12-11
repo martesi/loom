@@ -165,6 +165,7 @@ func (d *Desktop) revealPaletteAssetOnUI(id int64) {
 	if d.pairingFilter != pairingAll || d.availabilityFilter != availabilityAllActive || d.currentAssetTagKey() != 0 {
 		d.pairingFilter = pairingAll
 		d.availabilityFilter = availabilityAllActive
+		d.savedAssetTag = nil
 		d.tagFilterKey = 0
 		d.assetTagFilterKey = 0
 		d.filterNotice = ""
@@ -192,7 +193,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.changePageOnUI(assetsPage)
 		d.pageFocus.Focus(c)
 		d.recordPaletteRecentOnUI(id)
-	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "focus-asset-search":
+	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "focus-asset-search", "assets-gallery-smaller", "assets-gallery-larger":
 		d.runAssetNavigatorCommandOnUI(c, id)
 	case "open-canvas":
 		d.changePageOnUI(canvasPage)

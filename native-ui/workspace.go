@@ -274,6 +274,9 @@ type workspaceActions struct {
 	AssetSearch            string
 	AssetSearchFocus       *ui.Handle
 	SetAssetSearch         func(string)
+	AssetViews             assetSavedViewActions
+	GalleryOptions         assetGalleryOptions
+	SetGalleryOptions      func(assetGalleryOptions)
 	AssetSort              assetSortOrder
 	AssetOrder             []int
 	AssetOrderStatus       assetStatusMode
@@ -364,6 +367,7 @@ func renderAssetDetails(c *ui.Context, selected *service.LibraryRow, data *Works
 					*showControls = !*showControls
 				}
 				if *showControls {
+					renderGalleryOptions(c, actions, theme)
 					renderAssetBrowseControls(c, actions, theme, assetCount, visibleCount, len(data.PendingTrashCleanup))
 				} else {
 					renderAssetBrowseStatus(c, actions, theme, assetCount, visibleCount)

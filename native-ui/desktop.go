@@ -53,6 +53,7 @@ type Desktop struct {
 	tagFilterCatalog             assetTagFilterCatalog
 	assetTagFilterKey            int
 	assetTagFilterCatalog        assetTagFilterCatalog
+	savedAssetTag                *assetSavedTag
 	selectedID                   int64
 	selectedCanvasEdges          []int64
 	selectedCanvasIDs            []int64
@@ -76,6 +77,8 @@ type Desktop struct {
 	assetSearch                  string
 	assetSearchFocus             ui.Handle
 	focusAssetSearch             bool
+	galleryOptions               assetGalleryOptions
+	assetViews                   assetSavedViewsState
 	canvasRelScroll              ui.ScrollState
 	undatedAssetCount            bool
 	errorText                    string
@@ -496,6 +499,9 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			AssetSearch:            d.assetSearch,
 			AssetSearchFocus:       &d.assetSearchFocus,
 			SetAssetSearch:         d.setAssetSearchOnUI,
+			AssetViews:             d.assetSavedViewActionsOnUI(),
+			GalleryOptions:         d.galleryOptions,
+			SetGalleryOptions:      func(options assetGalleryOptions) { d.galleryOptions = options },
 			AssetSort:              d.assetSort,
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,
