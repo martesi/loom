@@ -49,6 +49,8 @@ type SettingsViewState struct {
 	ActiveTab                int
 	jumpToSection            bool
 	ConfirmCacheInvalidation bool
+	cacheOpener              ui.Handle
+	restoreCacheOpener       bool
 	recordingShortcut        string
 	pendingShortcut          shortcutChord
 }
@@ -98,7 +100,15 @@ func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 				ui.Text(c, "Settings").FontSize(16).FontWeight(600).TextColor(theme.Text)
 			}
 			settingsSections(c, data, actions, state)
-
+			if state.restoreCacheOpener {
+				state.restoreCacheOpener = false
+				// The closing frame still contains the nested dialog. Restore
+				// focus only now, with the opener resolved in the new frame.
+				if opener := c.Resolve(state.cacheOpener); !state.ConfirmCacheInvalidation && opener.Valid() && !opener.IsDisabled() {
+					opener.Focus(ui.FocusOptions{PreventScroll: true})
+				}
+			}
+			wasOpen := state.ConfirmCacheInvalidation
 			ui.DialogBase(c, &state.ConfirmCacheInvalidation, func(_, panel ui.Element) {
 				width, _ := c.Size()
 				const title = "Invalidate generated renditions?"
@@ -124,7 +134,7 @@ func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 						} else {
 							confirm.Background(ui.Transparent)
 						}
-						if confirm.Clicked() && !busy {
+						if state.ConfirmCacheInvalidation && confirm.Clicked() && !busy {
 							state.ConfirmCacheInvalidation = false
 							if actions.OnInvalidateCache != nil {
 								actions.OnInvalidateCache()
@@ -133,6 +143,7 @@ func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 					})
 				})
 			})
+			state.restoreCacheOpener = wasOpen && !state.ConfirmCacheInvalidation
 		})
 	}
 }
@@ -191,7 +202,7 @@ func settingsSections(c *ui.Context, data *SettingsSnapshot, actions SettingsAct
 					keyboardSettings(c, data, actions, state)
 				})
 				settingsSection(c.Key("settings-repository"), state, settingsTabRepository, func() {
-					repositorySettings(c, data, actions, &state.ConfirmCacheInvalidation)
+					repositorySettings(c, data, actions, state)
 				})
 			})
 		})
@@ -324,7 +335,7 @@ func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsAct
 	})
 }
 
-func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions, confirmCacheInvalidation *bool) {
+func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
 	theme := c.Theme()
 	ui.Column(c).FillWidth().Gap(12).Children(func() {
 		ui.Text(c, "Repository").FontSize(16).FontWeight(600).TextColor(theme.Text)
@@ -390,9 +401,9 @@ func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 				actions.OnRescan()
 			}
 			invalidate := ui.Button(c, "Invalidate cache").Height(32).Padding(0, 10).FontSize(12).TextColor(theme.Danger).
-				Disabled(data.BusyOperation != "" || actions.OnInvalidateCache == nil)
+				Bind(&state.cacheOpener).Disabled(data.BusyOperation != "" || actions.OnInvalidateCache == nil)
 			if invalidate.Clicked() && actions.OnInvalidateCache != nil {
-				*confirmCacheInvalidation = true
+				state.ConfirmCacheInvalidation = true
 			}
 		})
 		if data.BusyOperation == "rescan" {

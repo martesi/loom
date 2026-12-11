@@ -18,6 +18,105 @@ func TestNativeSettingsCacheInvalidationMatchesPlatformSupport(t *testing.T) {
 	}
 }
 
+func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("cache invalidation is unavailable on this platform")
+	}
+	for _, layout := range []struct {
+		name string
+		w, h int
+	}{{"narrow", 680, 480}, {"wide", 1200, 800}} {
+		t.Run(layout.name, func(t *testing.T) {
+			workspace, _ := loadPaletteWorkspace(t, "Cache confirmation focus", []paletteWorkspaceAsset{{name: "image.png"}})
+			d := NewDesktop(nil)
+			dispatcher := attachPaletteTestDispatcher(t, d)
+			d.openRepository(workspace.Repository.Path)
+			awaitDesktopLoad(t, d, dispatcher)
+			tester := ui.NewTester(d.View, layout.w, layout.h)
+			openPaletteCommand(t, tester, "open settings")
+			awaitSettingsLoad(t, d, tester, dispatcher)
+			click := func(label string) {
+				t.Helper()
+				if err := tester.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+			}
+
+			click("Repository")
+			if layout.name == "narrow" {
+				for range 4 {
+					tester.Scroll(float32(layout.w)/2, float32(layout.h)-75, 0, 640)
+					tester.Frame()
+				}
+			}
+			click("Invalidate cache")
+			request := d.paletteRescanRequest
+			for _, dismiss := range []string{"Escape", "Cancel"} {
+				if !tester.Focused("Cancel") {
+					t.Fatalf("%s: confirmation did not focus Cancel", dismiss)
+				}
+				if dismiss == "Escape" {
+					tester.Key(0, ui.KeyEscape)
+					tester.Frame()
+				} else {
+					click("Cancel")
+				}
+				if !d.settingsOpen || d.settingsState.ConfirmCacheInvalidation || !tester.Focused("Invalidate cache") {
+					t.Fatalf("%s did not restore the cache opener in Settings", dismiss)
+				}
+				tester.Key(0, ui.KeyEnter)
+				tester.Frame()
+				if !d.settingsOpen || !d.settingsState.ConfirmCacheInvalidation || d.cacheInvalidating || d.paletteRescanRequest != request {
+					t.Fatalf("Enter after %s did not reopen only the confirmation", dismiss)
+				}
+			}
+		})
+	}
+}
+
+func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
+	for _, unavailable := range []string{"unmounted", "disabled"} {
+		t.Run(unavailable, func(t *testing.T) {
+			data := &SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+			state := &SettingsViewState{}
+			invalidations := 0
+			view := SettingsViewWithState(data, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state)
+			settingsOpen := true
+			tester := ui.NewTester(func(c *ui.Context) {
+				ui.DialogBase(c, &settingsOpen, func(_, panel ui.Element) {
+					panel.Width(700).Height(760).Children(func() {
+						ui.Button(c, "Settings home")
+						view(c)
+					})
+				})
+			}, 1200, 800)
+			for _, label := range []string{"Repository", "Invalidate cache"} {
+				if err := tester.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+			}
+			if unavailable == "unmounted" {
+				data.RepositoryOpen = false
+			} else {
+				data.BusyOperation = "rescan"
+			}
+			tester.Frame()
+			tester.Key(0, ui.KeyEscape)
+			tester.Frame()
+			if !settingsOpen || state.ConfirmCacheInvalidation || tester.Focused("Invalidate cache") {
+				t.Fatalf("cancel focused an unavailable opener (%s)", unavailable)
+			}
+			data.RepositoryOpen, data.BusyOperation = true, ""
+			tester.Frame()
+			if tester.Focused("Invalidate cache") || invalidations != 0 {
+				t.Fatalf("cancel left a pending request after %s: focus=%t invalidations=%d", unavailable, tester.Focused("Invalidate cache"), invalidations)
+			}
+		})
+	}
+}
+
 func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	requireColdPNGEncoder(t)
 	isolateConfigDir(t)
