@@ -4,10 +4,11 @@ import "github.com/egoist/mygo/ui"
 
 func renderAssetBrowseControls(c *ui.Context, actions workspaceActions, theme *ui.Theme, assetCount, visibleCount, pendingTrash int) {
 	renderAssetFolderNavigation(c, actions, theme)
+	renderAssetSavedViews(c, actions.AssetViews, theme)
 	renderPendingTrashCleanup(c, pendingTrash, actions, theme)
 	if actions.SetAssetStatus != nil {
 		value := actions.AssetStatus.label()
-		control := ui.Select(c, &value, []string{"Active", "Archived", "Trash"}).
+		control := ui.Select(c, &value, []string{"Active", "Archived", "All statuses", "Trash"}).
 			Label("Asset status").HasPopup(ui.PopupListBox)
 		if control.Changed() {
 			if status, ok := parseAssetStatusMode(value); ok {

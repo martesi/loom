@@ -16,6 +16,7 @@ type WorkspaceData struct {
 	Assets                   []service.LibraryRow // Active snapshot; keep this source active-only for the palette.
 	ArchivedAssets           []service.LibraryRow
 	TrashedAssets            []service.LibraryRow
+	allAssets                []service.LibraryRow // build only when the mixed Assets view is in use
 	PendingTrashCleanup      []int64
 	Canvas                   *service.CanvasData
 	Viewport                 service.Viewport
@@ -68,8 +69,21 @@ func (data *WorkspaceData) assetSnapshot(status assetStatusMode) []service.Libra
 		return data.ArchivedAssets
 	case assetStatusTrashed:
 		return data.TrashedAssets
+	case assetStatusAll:
+		return data.allAssets
 	}
 	return data.Assets
+}
+
+// The three status snapshots are disjoint. Build the mixed list once per
+// catalog change, rather than copying every row on every Assets frame.
+func (data *WorkspaceData) prepareAllAssetsOnUI() {
+	if data.allAssets == nil {
+		data.allAssets = make([]service.LibraryRow, 0, len(data.Assets)+len(data.ArchivedAssets)+len(data.TrashedAssets))
+		data.allAssets = append(data.allAssets, data.Assets...)
+		data.allAssets = append(data.allAssets, data.ArchivedAssets...)
+		data.allAssets = append(data.allAssets, data.TrashedAssets...)
+	}
 }
 
 type workspaceAssetLister func(context.Context, string, service.LibraryQuery) ([]service.LibraryRow, error)

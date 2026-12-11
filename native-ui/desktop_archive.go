@@ -252,6 +252,10 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 
 func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalog) {
 	d.workspace.Assets, d.workspace.ArchivedAssets, d.workspace.TrashedAssets = catalog.active, catalog.archived, catalog.trashed
+	d.workspace.allAssets = nil
+	if d.assetStatus == assetStatusAll {
+		d.workspace.prepareAllAssetsOnUI()
+	}
 	d.workspace.PendingTrashCleanup = catalog.pendingCleanup
 	if d.workspace.Canvas != nil {
 		// Keep geometry, topology and camera from the current Canvas. A newer

@@ -29,7 +29,7 @@ func (d *Desktop) trashViewOnUI() bool {
 }
 
 func (d *Desktop) trashTargetsOnUI(action string) []int64 {
-	if !d.assetLifecycleReadyOnUI() || d.page != assetsPage || d.hasMultipleAssetListRowsOnUI() ||
+	if !d.assetLifecycleReadyOnUI() || d.page != assetsPage || d.assetFolder == nil && d.assetStatus == assetStatusAll || d.hasMultipleAssetListRowsOnUI() ||
 		(action == restoreAssetsAction || action == purgeAssetsAction) != d.trashViewOnUI() {
 		return nil
 	}

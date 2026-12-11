@@ -174,7 +174,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "assets-gallery-smaller", "assets-gallery-larger":
-		return false, "The native Assets page does not have this navigator control."
+		return true, ""
 	case "select-all-canvas":
 		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "select-all":

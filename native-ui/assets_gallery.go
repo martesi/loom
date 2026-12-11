@@ -49,7 +49,8 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 				revealIndex = i
 			}
 		}
-		grid := ui.GridView(c, &state.grid, len(indices), 148, 164, func(i int) {
+		width, height, _ := actions.GalleryOptions.dimensions()
+		grid := ui.GridView(c, &state.grid, len(indices), width, height, func(i int) {
 			asset := assets[indices[i]]
 			primary := asset.ID == selectedID
 			checked := primary || slices.Contains(actions.SelectedAssetIDs, asset.ID) || slices.Contains(actions.SelectedCanvasIDs, asset.ID)

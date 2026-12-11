@@ -16,7 +16,7 @@ type assetListTrashAction struct {
 // Inspector and permanent Purge keep their existing selection rules.
 func (d *Desktop) assetListTrashTargetsOnUI(action string) []service.TrashBatchTarget {
 	trashView := d.trashViewOnUI()
-	if !d.assetLifecycleReadyOnUI() || !d.hasMultipleAssetListRowsOnUI() || d.selectedID <= 0 ||
+	if !d.assetLifecycleReadyOnUI() || d.assetFolder == nil && d.assetStatus == assetStatusAll || !d.hasMultipleAssetListRowsOnUI() || d.selectedID <= 0 ||
 		(action != trashAssetsAction && action != restoreAssetsAction) || (action == restoreAssetsAction) != trashView ||
 		(d.assetFolder != nil && (d.assetFolder.pending || d.assetFolder.failed)) {
 		return nil

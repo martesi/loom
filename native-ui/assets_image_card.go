@@ -12,7 +12,7 @@ import (
 )
 
 // assetImageCard reuses the inspector's selected bitmap; other rows use cached posters.
-func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool) ui.Element {
+func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool, options assetGalleryOptions) ui.Element {
 	kind := "Image"
 	if store.IsVideoFile(asset.FilePath) {
 		kind = "Video"
@@ -45,7 +45,8 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		body.FillWidth().MinWidth(0).Gap(theme.Space(2)).Children(func() {
 			well := ui.Box(c).Shrink(0).Radius(4).Background(theme.Background).Clip()
 			if gallery {
-				well.FillWidth().Height(96)
+				_, _, imageHeight := options.dimensions()
+				well.FillWidth().Height(imageHeight)
 			} else {
 				well.Size(50, 36)
 			}
@@ -54,11 +55,19 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 			}
 			well.Children(func() {
 				if !asset.Missing && selected && preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
-					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+					fit := ui.Contain
+					if gallery && !options.contain {
+						fit = ui.Cover
+					}
+					ui.Image(c, preview.Bitmap).Fill().Fit(fit)
 					return
 				}
 				if poster != nil {
-					ui.Image(c, poster).Fill().Fit(ui.Cover)
+					fit := ui.Cover
+					if gallery && options.contain {
+						fit = ui.Contain
+					}
+					ui.Image(c, poster).Fill().Fit(fit)
 					return
 				}
 				ui.Row(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -134,7 +143,7 @@ func renderAssetCard(c *ui.Context, asset service.LibraryRow, primary, selected 
 		poster = actions.AssetsPoster(key)
 		observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
 	}
-	row := assetImageCard(c, asset, selected, preview, poster, observe, theme, gallery).Checked(selected)
+	row := assetImageCard(c, asset, selected, preview, poster, observe, theme, gallery, actions.GalleryOptions).Checked(selected)
 	if actions.AssetRowFocus != nil && row.Focused() {
 		row.Bind(actions.AssetRowFocus)
 	}

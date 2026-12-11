@@ -6,11 +6,15 @@ const (
 	assetStatusActive assetStatusMode = iota
 	assetStatusArchived
 	assetStatusTrashed
+	assetStatusAll
 )
 
-func (status assetStatusMode) valid() bool { return status <= assetStatusTrashed }
+func (status assetStatusMode) valid() bool { return status <= assetStatusAll }
 
 func (status assetStatusMode) label() string {
+	if status == assetStatusAll {
+		return "All statuses"
+	}
 	if status == assetStatusTrashed {
 		return "Trash"
 	}
@@ -21,6 +25,9 @@ func (status assetStatusMode) label() string {
 }
 
 func (status assetStatusMode) labelLower() string {
+	if status == assetStatusAll {
+		return "assets"
+	}
 	if status == assetStatusTrashed {
 		return "trashed"
 	}
@@ -30,7 +37,12 @@ func (status assetStatusMode) labelLower() string {
 	return "active"
 }
 
-func (status assetStatusMode) noun() string { return status.labelLower() + " assets" }
+func (status assetStatusMode) noun() string {
+	if status == assetStatusAll {
+		return "assets"
+	}
+	return status.labelLower() + " assets"
+}
 
 func parseAssetStatusMode(label string) (assetStatusMode, bool) {
 	switch label {
@@ -40,6 +52,8 @@ func parseAssetStatusMode(label string) (assetStatusMode, bool) {
 		return assetStatusArchived, true
 	case "Trash":
 		return assetStatusTrashed, true
+	case "All statuses":
+		return assetStatusAll, true
 	default:
 		return assetStatusActive, false
 	}
@@ -104,6 +118,9 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 		return
 	}
 	d.assetStatus = status
+	if status == assetStatusAll {
+		d.workspace.prepareAllAssetsOnUI()
+	}
 	d.resetAssetListSelectionOnUI()
 	d.bumpPaletteContextOnUI()
 	d.assetStatusVersion++

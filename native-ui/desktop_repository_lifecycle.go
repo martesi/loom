@@ -273,6 +273,9 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		}
 		d.assetStatusVersion++
 		d.workspace = workspace
+		if d.assetStatus == assetStatusAll {
+			workspace.prepareAllAssetsOnUI()
+		}
 		if pendingCameraID != 0 {
 			if pendingCameraViewport != workspace.Viewport {
 				workspace.ViewportSaved = false
