@@ -229,7 +229,7 @@ func renderPinnedCanvasAssets(c *ui.Context, rows []service.LibraryRow, selected
 			if actions.CanvasPoster != nil && !row.Missing {
 				poster = actions.CanvasPoster(assetPosterKey(row))
 			}
-			item := assetImageCard(c, row, selected, previewPane{}, poster, nil, theme, false).Checked(selected)
+			item := assetImageCard(c, row, selected, previewPane{}, poster, nil, theme, false, assetGalleryOptions{}).Checked(selected)
 			if item.DoubleClicked() && actions.OpenLightbox != nil {
 				actions.OpenLightbox(row.ID)
 			}
