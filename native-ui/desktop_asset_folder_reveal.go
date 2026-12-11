@@ -125,7 +125,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 
 func (d *Desktop) assetFolderFocusCurrentOnUI() bool {
 	return d.assetFolderFocus != nil && d.assetFolder == d.assetFolderFocus &&
-		d.folderCreate == nil && d.assetFolderCreateReadyOnUI()
+		d.folderCreate == nil && d.assetFolderMutationReadyOnUI()
 }
 
 func (d *Desktop) assetFolderRevealFocusIDOnUI() int64 {

@@ -134,11 +134,15 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 		ui.Text(c, "Repository root").FontWeight(650)
 	} else {
 		ui.Text(c, filepath.ToSlash(folder.path)).FontWeight(650).SingleLine().TruncateMiddle()
-		if ui.Button(c, "Parent folder").Clicked() {
-			parent := filepath.Dir(folder.path)
-			if parent == "." {
-				parent = ""
-			}
+		parent := filepath.Dir(folder.path)
+		if parent == "." {
+			parent = ""
+		}
+		button := ui.Button(c, "Parent folder")
+		if actions.AssetFolderDrop != nil {
+			actions.AssetFolderDrop(button, parent)
+		}
+		if button.Clicked() {
 			actions.ChangeAssetFolder(parent)
 		}
 	}
@@ -155,8 +159,13 @@ func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme 
 			actions.NewAssetFolder()
 		}
 		for _, dir := range folder.dirs {
-			if ui.Button(c.Key(dir), dir).Label("Folder: " + dir).FillWidth().Clicked() {
-				actions.ChangeAssetFolder(filepath.Join(folder.path, dir))
+			path := filepath.Join(folder.path, dir)
+			button := ui.Button(c.Key(dir), dir).Label("Folder: " + dir).FillWidth()
+			if actions.AssetFolderDrop != nil {
+				actions.AssetFolderDrop(button, path)
+			}
+			if button.Clicked() {
+				actions.ChangeAssetFolder(path)
 			}
 		}
 	}

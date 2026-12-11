@@ -63,6 +63,7 @@ type Desktop struct {
 	canvasAssetsShelf            *canvasAssetsShelfState
 	focusCanvasAfterDrop         bool
 	assetFolder                  *assetFolderView
+	assetFolderMove              *assetFolderMoveState
 	folderCreate                 *assetFolderCreate
 	assetFolderFocus             *assetFolderView
 	assetFolderReveal            *assetFolderReveal
@@ -394,6 +395,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			SetPage:                d.changePageOnUI,
 			SelectAsset:            selectAsset,
 			ClickAssetListRow:      d.clickAssetListRowActionOnUI(),
+			AssetRowDrag:           d.bindAssetFolderDragOnUI,
 			SelectedAssetIDs:       d.selectedAssetIDs,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
 			PreviewSelectedAsset:   d.previewSelectedAssetActionOnUI(),
@@ -452,6 +454,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
 			ImportMedia:            importMedia,
 			AssetFolder:            d.assetFolder,
+			AssetFolderDrop:        d.assetFolderDropActionOnUI(c.Theme()),
+			AssetFolderMoveNotice:  d.assetFolderMoveNoticeOnUI(),
 			RevealAssetID:          d.assetFolderRevealFocusIDOnUI(),
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
 			NewAssetFolder:         d.newAssetFolderActionOnUI(),
