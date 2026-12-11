@@ -22,8 +22,9 @@ func windowMediaPicker(window *mygo.Window) mediaPicker {
 }
 
 type nativeMediaImportResult struct {
-	ids   []int64
-	place bool
+	ids       []int64
+	place     bool
+	editStage *canvasEditPasteStage
 }
 
 func (d *Desktop) mediaPickerReadyOnUI() bool {

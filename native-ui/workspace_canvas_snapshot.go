@@ -104,7 +104,7 @@ func (d *Desktop) installCanvasGeometryOnUI(layout *service.LayoutSnapshot, proj
 	if projection != nil {
 		if w.Mode != projection.mode {
 			w.restoredEdit = nil
-			w.canvasNudges = nil
+			w.canvasEditPoses = nil
 			d.canvasMarquee = nil
 		}
 		w.Mode, w.LayoutWidthSetting = projection.mode, projection.layoutWidth

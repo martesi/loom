@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/native-ui/chronolayout"
 )
 
 const windowsDropEffect transfer.Format = "Preferred DropEffect"
@@ -70,8 +71,10 @@ type clipboardScope struct {
 }
 
 type clipboardPastePosition struct {
-	place bool
-	x, y  float64
+	place      bool
+	x, y       float64
+	worldWidth float64
+	editStage  *canvasEditPasteStage
 }
 
 func (d *Desktop) clipboardBaseScopeOnUI() clipboardScope {
@@ -252,6 +255,10 @@ func (scope clipboardScope) placesOnCanvas() bool {
 	return scope.page == canvasPage && !scope.drawer && scope.mode == string(workspaceToolbarEdit)
 }
 
+func (scope clipboardScope) stagesInEdit() bool {
+	return scope.page == canvasPage && scope.drawer && scope.mode == string(workspaceToolbarEdit)
+}
+
 func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosition, bool) {
 	scope := d.clipboardScopeOnSurfaceOnUI(false, d.clipboardDrawerTargetOnUI(c))
 	if scope.path == "" {
@@ -259,6 +266,13 @@ func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosit
 	}
 	if scope.placesOnCanvas() {
 		return d.canvasMediaCenterOnUI(c)
+	}
+	if scope.stagesInEdit() {
+		if center, ok := d.canvasMediaCenterOnUI(c); ok {
+			return clipboardPastePosition{editStage: &canvasEditPasteStage{
+				center: chronolayout.Point{X: center.x, Y: center.y}, worldWidth: center.worldWidth,
+			}}, true
+		}
 	}
 	return clipboardPastePosition{}, true
 }
@@ -272,9 +286,9 @@ func (d *Desktop) canvasMediaCenterOnUI(c *ui.Context) (clipboardPastePosition, 
 		return clipboardPastePosition{}, false
 	}
 	return clipboardPastePosition{
-		place: true,
-		x:     (float64(bounds.W)/2 - view.X) / view.Zoom,
-		y:     (float64(bounds.H)/2 - view.Y) / view.Zoom,
+		place: true, worldWidth: float64(bounds.W) / view.Zoom,
+		x: (float64(bounds.W)/2 - view.X) / view.Zoom,
+		y: (float64(bounds.H)/2 - view.Y) / view.Zoom,
 	}, true
 }
 
@@ -370,7 +384,7 @@ func removeUnpublishedClipboard(staged service.ClipboardCopy) {
 
 func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 	scope := d.currentClipboardScopeOnUI(false)
-	if scope.path == "" || position.place != scope.placesOnCanvas() {
+	if scope.path == "" || position.place != scope.placesOnCanvas() || position.editStage != nil && !scope.stagesInEdit() {
 		return
 	}
 	clipboard, repository := d.fileClipboard, d.workspace.Repository
@@ -389,7 +403,7 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				return
 			}
 			selected := slices.Clone(paths)
-			result := nativeMediaImportResult{place: position.place}
+			result := nativeMediaImportResult{place: position.place, editStage: position.editStage}
 			d.startNativeMediaImportToOnUI(repository, result, func(context.Context) ([]int64, error) {
 				return service.ImportClipboardFiles(scope.path, selected, position.place, position.x, position.y)
 			})

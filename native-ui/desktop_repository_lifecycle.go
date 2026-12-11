@@ -285,9 +285,15 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			workspace.restoredEdit = nil
 			if workspace.Mode == d.workspace.Mode {
 				workspace.restoredEdit = d.workspace.restoredEdit
+				workspace.canvasEditPoses = d.workspace.canvasEditPoses
 			}
-			if workspace.nativeMediaImport != nil {
+			if imported := workspace.nativeMediaImport; imported != nil {
 				preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
+				if imported.editStage != nil && workspace.Mode == d.workspace.Mode {
+					if stageErr := workspace.stageEditPaste(imported); stageErr != nil {
+						err = fmt.Errorf("files were imported, but could not be staged on Canvas: %w", stageErr)
+					}
+				}
 			}
 		}
 		d.assetStatusVersion++
