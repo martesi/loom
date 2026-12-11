@@ -67,6 +67,8 @@ func TestCanvasPointerMarqueeKeepsAssetsSelectionIndependent(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
+	canvasPrimary := desktop.selectedID
+	canvasSecondary := slices.Clone(desktop.selectedCanvasIDs)
 
 	clickDrawerPaletteControl(t, tester, "Assets")
 	for _, name := range []string{"a.png", "b.png", "c.png"} {
@@ -79,10 +81,15 @@ func TestCanvasPointerMarqueeKeepsAssetsSelectionIndependent(t *testing.T) {
 	if !desktop.drawerOwnsAssetSelectionOnUI() || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{fixture.ids["c.png"]}) {
 		t.Fatalf("Assets row did not acquire its own selection: %v", desktop.canvasDrawers.assetsSelection)
 	}
-	canvasPointerCard(t, tester, fixture, "a.png", true)
-	canvasPointerCard(t, tester, fixture, "b.png", true)
+	if desktop.selectedID != canvasPrimary || !slices.Equal(desktop.selectedCanvasIDs, canvasSecondary) {
+		t.Fatal("Assets ownership changed the stored Canvas selection")
+	}
+	canvasPointerCard(t, tester, fixture, "a.png", false)
+	canvasPointerCard(t, tester, fixture, "b.png", false)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
 	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
+	canvasPointerCard(t, tester, fixture, "a.png", true)
+	canvasPointerCard(t, tester, fixture, "b.png", true)
 
 	tester.Press(x0, y0)
 	tester.Move(x1, y1)

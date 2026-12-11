@@ -20,10 +20,10 @@ type nativeImportSource struct {
 // importNativePaths consumes paths selected through a native picker or file
 // clipboard, not strings provided by the renderer.
 func importNativePaths(repoPath string, paths []string, mode string, place bool, x, y float64) ([]int64, error) {
-	return importNativePathBatch(repoPath, paths, mode, place, x, y, false, false)
+	return importNativePathBatch(repoPath, paths, mode, place, x, y, false, importCopyUnproven)
 }
 
-func importNativePathBatch(repoPath string, paths []string, mode string, place bool, x, y float64, localDrop, pickerCopy bool) ([]int64, error) {
+func importNativePathBatch(repoPath string, paths []string, mode string, place bool, x, y float64, localDrop bool, provenance importCopyProvenance) ([]int64, error) {
 	if len(paths) == 0 || len(paths) > maxClipboardItems {
 		return nil, fmt.Errorf("import must contain 1 to %d files", maxClipboardItems)
 	}
@@ -56,7 +56,7 @@ func importNativePathBatch(repoPath string, paths []string, mode string, place b
 		media = append(media, ClipboardMedia{Name: filepath.Base(path), Data: base64.StdEncoding.EncodeToString(data)})
 		sources = append(sources, nativeImportSource{path, identity})
 	}
-	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, pickerCopy, os.Symlink, os.Link)
+	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, provenance, os.Symlink, os.Link)
 }
 
 // ImportDroppedMedia copies explicitly dropped local media, regardless of the
@@ -68,7 +68,7 @@ func ImportDroppedMedia(repoPath string, paths []string, place bool, x, y float6
 			return nil, err
 		}
 	}
-	return importNativePathBatch(repoPath, paths, importCopy, place, x, y, true, false)
+	return importNativePathBatch(repoPath, paths, importCopy, place, x, y, true, importCopyUnproven)
 }
 
 func validateDroppedMediaPath(path string) error {
@@ -116,7 +116,11 @@ func importPickedMedia(repoPath string, paths []string, mygoPicker bool) ([]int6
 	if mode == importMove && mygoPicker {
 		return nil, errors.New("Move import is not available here. Choose Copy or Link in Settings")
 	}
-	return importNativePathBatch(repoPath, paths, mode, false, 0, 0, false, mygoPicker && mode == importCopy)
+	provenance := importCopyUnproven
+	if mygoPicker && mode == importCopy {
+		provenance = importCopyPicker
+	}
+	return importNativePathBatch(repoPath, paths, mode, false, 0, 0, false, provenance)
 }
 
 func readNativeImportSource(path string, limit int) ([]byte, string, error) {

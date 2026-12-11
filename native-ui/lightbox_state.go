@@ -30,20 +30,21 @@ func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
 }
 
 type lightboxState struct {
-	repository   *WorkspaceData
-	folder       *assetFolderView
-	position     lightboxPosition
-	back         []int64
-	forward      []int64
-	bitmap       *ui.Bitmap
-	copySource   image.Image // Immutable pixels of the accepted slide.
-	copyStatus   string
-	status       string
-	info         bool
-	camera       lightboxCamera
-	swipe        lightboxSwipe
-	export       *lightboxExport
-	exportStatus string
+	repository    *WorkspaceData
+	folder        *assetFolderView
+	position      lightboxPosition
+	back          []int64
+	forward       []int64
+	bitmap        *ui.Bitmap
+	thumbnailOnly bool
+	copySource    image.Image // Immutable pixels of the accepted slide.
+	copyStatus    string
+	status        string
+	info          bool
+	camera        lightboxCamera
+	swipe         lightboxSwipe
+	export        *lightboxExport
+	exportStatus  string
 }
 
 func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
@@ -246,6 +247,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
 	s.bitmap = nil
+	s.thumbnailOnly = false
 	s.copySource = nil
 	s.copyStatus = ""
 	s.status = "Loading preview…"
@@ -330,7 +332,13 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
-		s.copySource = result.Image
+		s.thumbnailOnly = result.ThumbnailOnly
+		if s.thumbnailOnly {
+			s.copySource = nil
+			d.cancelLightboxExportOnUI(s)
+		} else {
+			s.copySource = result.Image
+		}
 		d.lightboxPreview.queueLightboxNeighbors(s)
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
 			s.camera.sourceW, s.camera.sourceH = s.bitmap.Size()

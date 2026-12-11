@@ -30,7 +30,22 @@ func (s *PreviewSession) LookupRendition(ctx context.Context, r PreviewRequest) 
 // given displayed source and the current catalog row match.
 func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
-	return s.lookupRenditionFor(ctx, r, (media.FFmpegProcessor{}).PreviewStaged, &source, false)
+	result, err := s.lookupRenditionFor(ctx, r, (media.FFmpegProcessor{}).PreviewStaged, &source, false)
+	// Only the bare refusal permits this fallback. A joined error may
+	// include a failed handle close and must not turn into a cache hit.
+	if r.IsVideo || result.Outcome != PreviewFailed || result.CleanupFailed || err != errInvalidPreviewFile {
+		return result, err
+	}
+	if _, invalid := previewCacheName(r.ImageID, r.Tier, "0000000000000000"); invalid != nil {
+		return result, err
+	}
+	// A linked thumbnail needs no access to the failed original. Keep the
+	// requested slide identity, even though only the 320px cache is eligible.
+	poster, posterErr := s.lookupLinkedPoster(ctx, r, &source)
+	if poster.Outcome == PreviewReady || poster.Outcome == PreviewBusy || poster.Outcome == PreviewCanceled || poster.CleanupFailed {
+		return poster, posterErr
+	}
+	return result, err
 }
 
 // PrefetchLightboxRendition warms the fallback cache, not original pixels.

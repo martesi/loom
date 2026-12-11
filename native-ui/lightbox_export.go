@@ -37,7 +37,7 @@ type lightboxExport struct {
 }
 
 func (d *Desktop) lightboxExportReadyOnUI(s *lightboxState, asset service.LibraryRow) bool {
-	return service.LightboxExportSupported() && !d.closed && !d.loading && d.lightbox == s && s.repository == d.workspace &&
+	return service.LightboxExportSupported() && !s.thumbnailOnly && !d.closed && !d.loading && d.lightbox == s && s.repository == d.workspace &&
 		d.lightboxSavePicker != nil && !d.mediaPickerPending &&
 		d.dispatcher != nil && d.assetLifecycleCommandID == 0 && !d.paletteRescanPending &&
 		asset.ID > 0 && asset.ID == s.position.id && !asset.Missing && !asset.Trashed && asset.FilePath != ""

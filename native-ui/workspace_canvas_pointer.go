@@ -19,21 +19,22 @@ type canvasPointerScope struct {
 }
 
 type canvasPointerGesture struct {
-	scope      canvasPointerScope
-	start, end ui.Point
-	button     int
-	node       int64
-	shift      bool
-	group      bool
-	pan        bool
-	dragged    bool
-	mayMove    bool
-	move       *canvasMove
-	resize     *canvasResize
-	anchor     []int64
-	link       bool
-	linkTarget int64
-	linkError  string
+	scope           canvasPointerScope
+	start, end      ui.Point
+	button          int
+	node            int64
+	shift           bool
+	group           bool
+	pan             bool
+	dragged         bool
+	mayMove         bool
+	forceSingleMove bool
+	move            *canvasMove
+	resize          *canvasResize
+	anchor          []int64
+	link            bool
+	linkTarget      int64
+	linkError       string
 }
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
@@ -69,6 +70,7 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 	// Hit testing stays aligned to the displayed boxes until repaint.
 	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
 	frameBounds := d.canvasHost.Bounds(c)
+	frameAssetsOwnSelection := d.canvasSelectionUsesAssetsOnUI()
 	// A sibling can replace MyGo's capture without ending our press.
 	// Observe second presses before routing, even if they miss the Canvas.
 	interrupted := false
@@ -101,7 +103,7 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 				handled = true
 				return
 			}
-			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown)
+			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown, frameAssetsOwnSelection)
 			// A frame can receive several wheel/pinch events. Advance this
 			// callback's viewport after its own accepted event, but still
 			// reject external viewport, repository or mode changes.
@@ -115,7 +117,7 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 	return handle, observe
 }
 
-func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown bool) bool {
+func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown, frameAssetsOwnSelection bool) bool {
 	point := ui.Point{X: event.X, Y: event.Y}
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
@@ -142,7 +144,16 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return true
 		}
 		shift := event.Mods&ui.Shift != 0
-		node, resizeBox, control := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
+		var node int64
+		var resizeBox displayedCanvasBox
+		var control *canvasResizeControl
+		if frameAssetsOwnSelection {
+			// Pressing the Canvas changes ownership before the next paint.
+			// Only test card bounds when the current frame hid the grips.
+			node = canvasAssetAt(boxes, point)
+		} else {
+			node, resizeBox, control = d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
+		}
 		// React Flow allows middle drag over a node before checking pane modifiers.
 		pan := event.Button == 2 && node != 0 ||
 			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
@@ -168,7 +179,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		}
 		// A marquee leaves a selection rectangle that can grab the whole
 		// group, even when the pointer is not over one of its cards.
-		group := !pan && event.Button == 0 && node == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
+		group := !frameAssetsOwnSelection && !pan && event.Button == 0 && node == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
 			d.canvasMarqueeContainsOnUI(scope, boxes, point)
 		mayMove := geometry && (node != 0 || group)
 		link := !pan && !shift && event.Button == 0 && node != 0 &&
@@ -180,7 +191,8 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return false
 		}
 		d.canvasPointer = canvasPointerGesture{
-			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, group: group, pan: pan, mayMove: mayMove, link: link,
+			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift,
+			group: group, pan: pan, mayMove: mayMove, link: link, forceSingleMove: frameAssetsOwnSelection,
 		}
 		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)

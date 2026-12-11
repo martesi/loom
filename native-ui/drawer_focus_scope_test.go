@@ -33,9 +33,10 @@ func TestNativeDrawerOrdinaryBrowseClickOwnsSelection(t *testing.T) {
 		t.Fatalf("palette selection crossed the Canvas boundary: Assets=%v Canvas=%d/%v",
 			d.canvasDrawers.assetsSelection, d.selectedID, d.selectedCanvasIDs)
 	}
-	card := canvasPointerCard(t, tester, fixture, "c.png", true)
+	card := canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Frame()
+	canvasPointerCard(t, tester, fixture, "c.png", true)
 	if d.drawerOwnsAssetSelectionOnUI() || len(d.canvasDrawers.assetsSelection) != len(fixture.ids) {
 		t.Fatal("clicking the Canvas did not restore its ownership and retain the independent Assets IDs")
 	}

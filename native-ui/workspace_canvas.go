@@ -51,6 +51,10 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 		primary, selected = 0, gesture.marqueeSelection(displayed)
 		selectedEdges = nil
 	}
+	posterPrimary, paintedEdges := primary, selectedEdges
+	if !marquee && actions.Drawers.assetsOwnSelection {
+		primary, selected, paintedEdges = 0, nil, nil
+	}
 	ui.Column(c.Key("canvas-workspace")).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
 		ui.Row(c.Key("canvas-surface")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			// MyGo buffers native files until the next frame. A drop
@@ -82,14 +86,14 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				drawCanvasPaper(p, bounds, viewport, theme.Dark)
 				if actions.SetCanvasPosters != nil {
-					keys := visibleCanvasPosterKeys(displayed, bounds.W, bounds.H, primary)
+					keys := visibleCanvasPosterKeys(displayed, bounds.W, bounds.H, posterPrimary)
 					paintedPromotions = nil
 					if !gesture.pan && gesture.move == nil && gesture.resize == nil && !marquee {
-						paintedPromotions = projectedCanvasPosters(displayed, keys, primary, viewport, bounds, p.Scale(), frameMode)
+						paintedPromotions = projectedCanvasPosters(displayed, keys, posterPrimary, viewport, bounds, p.Scale(), frameMode)
 					}
 					actions.SetCanvasPosters(p, source, keys, paintedPromotions)
 				}
-				drawCanvasEdges(p, bounds, curves, selectedEdges, float32(viewport.Zoom), theme)
+				drawCanvasEdges(p, bounds, curves, paintedEdges, float32(viewport.Zoom), theme)
 				if actions.ObserveCanvasCurves != nil {
 					recorded := make([]canvasDrawnCurve, len(curves))
 					for i, curve := range curves {

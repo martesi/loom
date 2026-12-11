@@ -58,8 +58,10 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 			}
 		}
 	}
-	a = canvasPointerCard(t, tester, fixture, "c.png", true)
+	a = canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.Frame()
+	canvasPointerCard(t, tester, fixture, "c.png", true)
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
 	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {

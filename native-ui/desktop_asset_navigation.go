@@ -98,7 +98,7 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 	}
 }
 
-func renderAssetSearch(c *ui.Context, actions workspaceActions) {
+func renderAssetSearch(c *ui.Context, actions workspaceActions) ui.Element {
 	query := actions.AssetSearch
 	input := ui.TextInput(c, &query).Grow(1).MinWidth(0).Label("Search Assets").Placeholder("Search Assets")
 	if actions.AssetSearchFocus != nil {
@@ -107,6 +107,7 @@ func renderAssetSearch(c *ui.Context, actions workspaceActions) {
 	if input.Changed() {
 		actions.SetAssetSearch(query)
 	}
+	return input
 }
 
 type assetSearchFilter struct {

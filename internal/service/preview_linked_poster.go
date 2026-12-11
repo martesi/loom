@@ -13,10 +13,15 @@ import (
 	"loom/internal/store"
 )
 
-// LookupPosterRendition uses the bounded Picker Copy capability for owned
+// LookupPosterRendition uses the bounded native Copy/Paste capability for owned
 // thumbnails. Other linked originals show only an existing catalogued cache
 // entry; that fallback never follows the link or authorizes exporting bytes.
 func (s *PreviewSession) LookupPosterRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
+	if !r.IsVideo && r.Tier == 320 {
+		if pasted, handled, err := s.lookupClipboardPosterPNG(ctx, r); handled {
+			return pasted, err
+		}
+	}
 	result, err := s.LookupRendition(ctx, r)
 	if result.CleanupFailed || result.Outcome != PreviewMiss && result.Outcome != PreviewFailed {
 		return result, err
@@ -28,14 +33,14 @@ func (s *PreviewSession) LookupPosterRendition(ctx context.Context, r PreviewReq
 			return owned, ownedErr
 		}
 	}
-	poster, fallbackErr := s.lookupLinkedPoster(ctx, r)
+	poster, fallbackErr := s.lookupLinkedPoster(ctx, r, nil)
 	if poster.Outcome == PreviewReady || poster.Outcome == PreviewCanceled || poster.CleanupFailed {
 		return poster, fallbackErr
 	}
 	return result, err
 }
 
-func (s *PreviewSession) lookupLinkedPoster(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
+func (s *PreviewSession) lookupLinkedPoster(ctx context.Context, r PreviewRequest, selected *previewSnapshotRow) (PreviewResult, error) {
 	p := s.inner
 	if err := p.admit(ctx); err != nil {
 		return scannedPNGError(PreviewResult{
@@ -47,14 +52,20 @@ func (s *PreviewSession) lookupLinkedPoster(ctx context.Context, r PreviewReques
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer stop()
 	defer cancel()
-	img, token, outcome, cleanup, err := p.readLinkedPoster(work, r)
+	cacheRequest := r
+	if selected != nil {
+		cacheRequest.Tier = 320
+	}
+	img, token, outcome, cleanup, err := p.readLinkedPoster(work, cacheRequest, selected)
 	if canceled := errors.Join(ctx.Err(), p.ctx.Err()); canceled != nil {
 		img, token, outcome, err = nil, "", previewCanceled, errors.Join(err, canceled)
 	}
-	return makePreviewResult(r, img, token, outcome, cleanup, err)
+	result, err := makePreviewResult(r, img, token, outcome, cleanup, err)
+	result.ThumbnailOnly = selected != nil && result.Outcome == PreviewReady
+	return result, err
 }
 
-func (p *previewSession) readLinkedPoster(ctx context.Context, r PreviewRequest) (pixels image.Image, token string, outcome previewOutcome, cleanup bool, err error) {
+func (p *previewSession) readLinkedPoster(ctx context.Context, r PreviewRequest, selected *previewSnapshotRow) (pixels image.Image, token string, outcome previewOutcome, cleanup bool, err error) {
 	unlock, ok := tryPreviewReadLocks(ctx, p.repo.Path, r.ImageID)
 	if !ok {
 		if err := ctx.Err(); err != nil {
@@ -66,6 +77,9 @@ func (p *previewSession) readLinkedPoster(ctx context.Context, r PreviewRequest)
 	unlock()
 	if err != nil {
 		return nil, "", snapshotOperationOutcome(err), false, err
+	}
+	if selected != nil && expected != *selected {
+		return nil, "", previewMiss, false, errPreviewSnapshotStale
 	}
 	check := func(ctx context.Context) (previewSnapshotRow, error) {
 		row, latest, current, err := p.recordedLinkedPosterSource(ctx, r)

@@ -64,12 +64,16 @@ func (d *Desktop) renderLightboxChrome(c *ui.Context, s *lightboxState, asset se
 	if !service.LightboxExportSupported() {
 		exportStatus = "Saving originals is unavailable on this platform."
 	}
-	if copyStatus == "" && exportStatus == "" {
+	thumbnailStatus := ""
+	if s.thumbnailOnly {
+		thumbnailStatus = "Thumbnail only"
+	}
+	if thumbnailStatus == "" && copyStatus == "" && exportStatus == "" {
 		return
 	}
 	ui.Column(c).Absolute().Bottom(24).Left(12).Right(12).Gap(6).AlignItems(ui.Center).IgnoreInput(true).
 		Children(func() {
-			for _, status := range []string{exportStatus, copyStatus} {
+			for _, status := range []string{thumbnailStatus, exportStatus, copyStatus} {
 				if status != "" {
 					ui.Text(c, status).Role(ui.RoleStatus).Wrap().FontSize(12).Padding(8, 16).Radius(24).
 						Background(ui.RGBA(0, 0, 0, .7)).TextColor(lightboxWhite)
