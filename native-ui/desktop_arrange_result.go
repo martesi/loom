@@ -103,6 +103,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
+		d.workspace.restoredView = false
 	}
 	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true

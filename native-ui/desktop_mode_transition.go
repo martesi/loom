@@ -87,7 +87,7 @@ func (d *Desktop) changeCanvasModeOnUI(target string, c *ui.Context) {
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: canvasModeCommand, generation: generation, session: session,
 		targetPath: path, mode: target, modeSource: sourceMode, modeSourceWidth: sourceWidth,
-		modeSourceSpacing: sourceSpacing, modeRetry: retry,
+		modeSourceSpacing: sourceSpacing, modeRetry: retry, modeRestoredView: d.workspace.restoredView,
 		modeLayoutWidth: fallbackWidth, modeViewport: viewport,
 		modeIntent: intent, modeWidth: float64(bounds.W), modeHeight: float64(bounds.H),
 	})
@@ -215,7 +215,7 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 		return d.failModeTransition(command, payload, fmt.Errorf("build %s canvas layout: %w", command.mode, err))
 	}
 	expected, before, after, err := modeGeometrySnapshots(
-		snapshot, command.modeSource, command.mode, boxes, sourceWidth, sourceSpacing, command.modeRetry,
+		snapshot, command.modeSource, command.mode, boxes, sourceWidth, sourceSpacing, command.modeRestoredView, command.modeRetry,
 	)
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("build displayed canvas geometry: %w", err))
@@ -344,7 +344,7 @@ func modeGeometrySnapshots(
 	targetMode string,
 	boxes []chronolayout.Box,
 	sourceLayoutWidth, sourceGroupSpacing float64,
-	confirmedRetry bool,
+	restoredView, confirmedRetry bool,
 ) ([]service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate, error) {
 	if snapshot == nil {
 		return nil, nil, nil, errors.New("layout snapshot is empty")
@@ -353,7 +353,7 @@ func modeGeometrySnapshots(
 	for _, image := range snapshot.Images {
 		byID[image.ID] = image
 	}
-	previousBoxes, err := displayedModeBoxes(snapshot, sourceMode, sourceLayoutWidth, sourceGroupSpacing)
+	previousBoxes, err := restoredModeBoxes(snapshot, sourceMode, sourceLayoutWidth, sourceGroupSpacing, restoredView)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("derive previous %s canvas display: %w", sourceMode, err)
 	}

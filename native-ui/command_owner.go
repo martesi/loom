@@ -44,10 +44,12 @@ type repositoryCommand struct {
 	fitHeight         float64
 	fitLayoutWidth    float64
 	fitGroupSpacing   float64
+	fitRestoredView   bool
 	mode              string
 	modeSource        string
 	modeSourceWidth   float64
 	modeSourceSpacing float64
+	modeRestoredView  bool
 	modeRetry         bool
 	modeReloadOnly    bool
 	modeLayoutWidth   float64
