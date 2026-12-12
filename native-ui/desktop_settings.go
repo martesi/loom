@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -121,6 +122,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 
 func (d *Desktop) settingsShortcutsFromCatalog() []SettingsShortcut {
 	var shortcuts []SettingsShortcut
+	categoryOrder := make(map[string]int)
 	for _, action := range paletteCatalogSpecs() {
 		shortcut := action.Shortcut
 		_, rebindable := customizableShortcuts[action.ID]
@@ -133,12 +135,18 @@ func (d *Desktop) settingsShortcutsFromCatalog() []SettingsShortcut {
 		if shortcut == "" {
 			continue
 		}
+		if _, exists := categoryOrder[action.Category]; !exists {
+			categoryOrder[action.Category] = len(categoryOrder)
+		}
 		shortcuts = append(shortcuts, SettingsShortcut{
 			ID: action.ID, Label: action.Label, Context: action.Context,
 			Category: action.Category, Shortcut: shortcut,
 			Customizable: action.Customizable, Rebindable: rebindable, Overridden: override,
 		})
 	}
+	slices.SortStableFunc(shortcuts, func(a, b SettingsShortcut) int {
+		return categoryOrder[a.Category] - categoryOrder[b.Category]
+	})
 	return shortcuts
 }
 
@@ -462,10 +470,9 @@ func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
 		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
-			Style(s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
+			Style(s.Radius(8), s.Background(canvasShellCard(c.Theme())), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
 			Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(12, 16), s.Align(s.Center), s.BorderColor(s.Palette.
-					Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(12, 16), s.Align(s.Center), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 					ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600)).Role(ui.RoleHeading).Level(2)
 					ui.Spacer().Style(s.Grow(1))
 					close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(4))
