@@ -59,7 +59,10 @@ func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActi
 		if chipCount > 0 {
 			ui.Row(c).FillWidth().Wrap().Gap(4).Role(ui.RoleGroup).Label("Active asset filters").Children(func() {
 				chip := func(text, label string, remove func()) {
-					if ui.Button(c.Key(label), text+" ×").Label(label).FontSize(11).MaxWidth(175).MinWidth(0).Clicked() {
+					badge := ui.ButtonBase(c.Key(label)).Label(label).Height(23).Padding(0, 8).Radius(12).
+						MaxWidth(175).MinWidth(0).Center().Background(canvasPrimarySoft(theme))
+					badge.Children(func() { ui.Text(c, text+" ×").FontSize(11).FontWeight(600).MinWidth(0) })
+					if badge.Clicked() {
 						remove()
 					}
 				}
@@ -78,7 +81,14 @@ func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActi
 					tag := actions.TagFilterCatalog.displayNameForKey(actions.TagFilterKey)
 					chip(tag, "Remove tag filter: "+tag, func() { actions.SetTagFilter(0) })
 				}
-				if ui.Button(c, "Clear filters").Clicked() && actions.ClearAssetFilters != nil {
+				clear := ui.ButtonBase(c).Label("Clear filters").Height(23).Padding(0, 8).Radius(12).Center()
+				if clear.Hovered() {
+					clear.Background(theme.Background)
+				}
+				clear.Children(func() {
+					ui.Text(c, "Clear filters").FontSize(11).FontWeight(600).Underline().TextColor(theme.TextMuted)
+				})
+				if clear.Clicked() && actions.ClearAssetFilters != nil {
 					actions.ClearAssetFilters()
 					d.tagFilterKey = 0
 					d.changeDrawerAssetState(actions, "Active")
