@@ -151,11 +151,15 @@ func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, keys []canvasP
 			upgrade = &canvasPosterPromotion{}
 			d.canvasPosterPromotions[projection.key] = upgrade
 		}
+		now := p.Now()
 		if upgrade.projection != projection {
 			upgrade.reset()
-			upgrade.projection, upgrade.since = projection, p.Now()
+			upgrade.projection, upgrade.since = projection, now
 		}
-		if remaining := canvasPromotionDelay - p.Now().Sub(upgrade.since); remaining > 0 {
+		// Settle replacement requests, not a bitmap already accepted for
+		// this card. Keep its pixels visible until new detail arrives.
+		upgrade.paintedAt = now
+		if remaining := canvasPromotionDelay - now.Sub(upgrade.since); remaining > 0 {
 			p.After(remaining)
 			continue
 		}
@@ -168,10 +172,6 @@ func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, keys []canvasP
 		}
 		if next.key.id == 0 && !upgrade.completed && upgrade.loadedTier != projection.tier {
 			next = projection
-		}
-		// Keep the lower successful tier visible through a higher-tier miss.
-		if upgrade.bitmap != nil {
-			upgrade.paintedAt = p.Now()
 		}
 	}
 	d.requestCanvasPosterPromotionOnUI(next)
@@ -186,10 +186,7 @@ func (d *Desktop) canvasPosterForDraw(p *ui.Painter, canvas *service.CanvasData,
 			projection != upgrade.projection || projection.scale != p.Scale() || !d.canvasPosterPromotionCurrentOnUI(projection) {
 			return
 		}
-		now := p.Now()
-		if remaining := canvasPromotionDelay - now.Sub(upgrade.since); remaining > 0 {
-			p.After(remaining)
-		} else if upgrade.paintedAt == now {
+		if upgrade.paintedAt == p.Now() {
 			bitmap = upgrade.bitmap
 		}
 	})
