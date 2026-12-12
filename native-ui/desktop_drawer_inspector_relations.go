@@ -1,0 +1,189 @@
+package nativeui
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+)
+
+type inspectorRelationScope struct {
+	workspace *WorkspaceData
+	canvas    *service.CanvasData
+	revision  uint64
+	imageID   int64
+	edge      service.RelationshipInfo
+}
+
+func (d *Desktop) currentInspectorRelationshipOnUI(s inspectorRelationScope) bool {
+	if s.workspace == nil || s.workspace != d.workspace || s.canvas != d.workspace.Canvas ||
+		s.revision != d.paletteContextRevision || !d.canvasDrawers.inspectorVisible || d.focusCanvas {
+		return false
+	}
+	edge, found := canvasRelationship(s.canvas, s.edge.ID)
+	if !found || edge != s.edge {
+		return false
+	}
+	if s.imageID == 0 {
+		return !d.inspectorUsesAssetsSelectionOnUI() && slices.Contains(d.selectedCanvasEdges, s.edge.ID)
+	}
+	owner := d.inspector
+	return owner != nil && owner.docked && len(owner.scope.ids) == 1 && owner.scope.ids[0] == s.imageID &&
+		d.inspectorScopeCurrentOnUI(owner.scope) && (edge.SourceImageID == s.imageID || edge.DerivedImageID == s.imageID)
+}
+
+func (d *Desktop) renderCanvasInspectorRelationships(c *ui.Context, selected int64, selectedEdges []int64) {
+	data := d.workspace
+	panel := ui.Column(c.Key("inspector-relations")).FillWidth().MinWidth(0).Gap(6).Role(ui.RoleRegion).Label("Canvas relationships")
+	confirm := ui.Local(panel, "remove", func() inspectorRelationScope { return inspectorRelationScope{} })
+	panel.Children(func() {
+		row := func(edge service.RelationshipInfo, direction string, endpoint int64, multiple bool) {
+			scope := inspectorRelationScope{data, data.Canvas, d.paletteContextRevision, selected, edge}
+			ui.Column(c.Key(edge.ID)).FillWidth().Padding(6).Gap(4).Border(1, c.Theme().Border).Radius(4).Children(func() {
+				goTo := func(endpoint int64, direction string, includeName bool) {
+					name, _ := relationshipEndpoint(data, endpoint)
+					label := "Go to " + direction
+					if includeName {
+						label += " asset " + name
+					}
+					if ui.Button(c.Key(endpoint), "Go to "+direction).Label(label).Clicked() {
+						d.navigateInspectorRelatedAssetOnUI(c, scope, endpoint)
+					}
+				}
+				if endpoint == 0 {
+					goTo(edge.SourceImageID, "source", multiple)
+					goTo(edge.DerivedImageID, "derived", multiple)
+				} else {
+					name, _ := relationshipEndpoint(data, endpoint)
+					ui.Text(c, name).SingleLine().TruncateMiddle()
+					goTo(endpoint, direction, true)
+					path, ready := d.inspectorRelatedFolderTargetOnUI(scope, endpoint)
+					if ui.Button(c, "Reveal in Folders").Label("Reveal "+direction+" asset "+name+" in Folders").
+						Disabled(!ready || d.assetFolderReveal != nil).Clicked() && ready && d.assetFolderReveal == nil {
+						d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{
+							workspace: data, owner: d.inspector, path: path, revision: d.paletteContextRevision,
+							scope:    inspectorScope{path: data.Repository.Path, generation: d.generation, page: canvasPage, drawer: true, ids: []int64{endpoint}},
+							relation: scope, openDrawer: true,
+						})
+					}
+				}
+				label := "Remove relationship"
+				if endpoint > 0 {
+					name, _ := relationshipEndpoint(data, endpoint)
+					label += " with " + name
+				} else if multiple {
+					source, _ := relationshipEndpoint(data, edge.SourceImageID)
+					derived, _ := relationshipEndpoint(data, edge.DerivedImageID)
+					label += " from " + source + " to " + derived
+				}
+				ready := d.currentInspectorRelationshipOnUI(scope) && d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI())
+				if ui.Button(c, "Remove relationship").Label(label).Disabled(!ready).Clicked() && ready {
+					*confirm = scope
+				}
+			})
+		}
+		if selected == 0 {
+			edges := selectedCanvasRelationships(data.Canvas, selectedEdges)
+			if len(edges) == 1 {
+				ui.Text(c, "1 relationship").Role(ui.RoleHeading).FontWeight(650)
+			} else {
+				ui.Textf(c, "%d relationships", len(edges)).Role(ui.RoleHeading).FontWeight(650)
+			}
+			for _, edge := range edges {
+				row(edge, "", 0, len(edges) > 1)
+			}
+		} else {
+			for _, section := range []struct {
+				title, direction string
+				edges            []service.RelationshipInfo
+			}{
+				{"Sources", "source", data.relations.sources[selected]},
+				{"Derived", "derived", data.relations.derived[selected]},
+			} {
+				ui.Text(c, section.title).Role(ui.RoleHeading).FontWeight(650)
+				if len(section.edges) == 0 {
+					ui.Text(c, "None").FontSize(11).TextColor(c.Theme().TextMuted)
+				}
+				for _, edge := range section.edges {
+					endpoint := edge.SourceImageID
+					if section.direction == "derived" {
+						endpoint = edge.DerivedImageID
+					}
+					row(edge, section.direction, endpoint, false)
+				}
+			}
+		}
+		d.renderInspectorRelationshipRemoval(c, confirm)
+	})
+}
+
+func (d *Desktop) navigateInspectorRelatedAssetOnUI(c *ui.Context, relation inspectorRelationScope, endpoint int64) {
+	if !d.currentInspectorRelationshipOnUI(relation) || d.arrangeCommandID != 0 ||
+		endpoint != relation.edge.SourceImageID && endpoint != relation.edge.DerivedImageID {
+		return
+	}
+	scope := d.canvasPointerScopeOnUI()
+	if scope.canvas == nil || d.navigateCanvasEndpointOnUI(c, scope, endpoint) {
+		return
+	}
+	if _, found := lightboxAsset(d.workspace, endpoint); !found || !d.setCanvasDrawerOpenOnUI(c, false, true) {
+		return
+	}
+	d.resetAssetFolderOnUI()
+	d.setAssetStatusOnUI(assetStatusAll)
+	// Wails reveals the endpoint in an unfiltered Assets view even if the
+	// current filters happen to include it.
+	if clear := d.clearAssetFiltersActionOnUI(); clear != nil {
+		clear()
+	}
+	if d.assetViews.session == d.repositorySessionID {
+		d.assetViews.selected, d.assetViews.name, d.assetViews.feedback = defaultAssetSavedViews[0].ID, "", ""
+	}
+	d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor = []int64{endpoint}, endpoint
+	d.canvasDrawers.assetsActive, d.canvasDrawers.assetsRevealID = true, endpoint
+	d.bumpPaletteContextOnUI()
+}
+
+func (d *Desktop) inspectorRelatedFolderTargetOnUI(relation inspectorRelationScope, endpoint int64) (string, bool) {
+	if !d.currentInspectorRelationshipOnUI(relation) || relation.imageID == 0 || endpoint == relation.imageID ||
+		endpoint != relation.edge.SourceImageID && endpoint != relation.edge.DerivedImageID ||
+		!d.assetLifecycleReadyOnUI() || d.inspector == nil || d.inspector.busy || d.inspector.confirm {
+		return "", false
+	}
+	row, found := lightboxAsset(d.workspace, endpoint)
+	return row.FilePath, found && row.FilePath != "" && !row.Missing && !row.Trashed
+}
+
+func (d *Desktop) renderInspectorRelationshipRemoval(c *ui.Context, confirm *inspectorRelationScope) {
+	if confirm.edge.ID == 0 {
+		return
+	}
+	if !d.currentInspectorRelationshipOnUI(*confirm) {
+		*confirm = inspectorRelationScope{}
+		return
+	}
+	open := true
+	dialog := ui.Modal(c, &open, func() {
+		ui.Column(c).Width(330).Padding(16).Gap(8).Background(c.Theme().Surface).Children(func() {
+			ui.Text(c, "Remove relationship?").Role(ui.RoleHeading).FontWeight(650)
+			ui.Text(c, "Only the relationship will be removed. The assets and their metadata will remain.").Wrap()
+			ui.Row(c).Gap(6).Children(func() {
+				if ui.Button(c, "Cancel").Clicked() {
+					open = false
+				}
+				scope := d.canvasPointerScopeOnUI()
+				ready := d.currentInspectorRelationshipOnUI(*confirm) && d.canEditCanvasRelationshipsOnUI(scope)
+				if ui.Button(c, "Remove relationship").Disabled(!ready).Clicked() && ready {
+					d.queueCanvasEditOnUI(canvasEditRequest{relationship: unlinkCanvasRelationship,
+						edgeIDs: []int64{confirm.edge.ID}, revision: scope.canvas.Layout.Revision})
+					open = false
+				}
+			})
+		})
+	})
+	dialog.Label("Remove relationship?")
+	if !open || dialog.Dismissed() {
+		*confirm = inspectorRelationScope{}
+	}
+}

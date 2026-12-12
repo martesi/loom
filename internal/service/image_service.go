@@ -123,6 +123,7 @@ func (s *ImageService) invalidateRenditions(ctx context.Context, repoPath string
 		return count, err
 	}
 	clearRenditionMetadataLocked(repo.Path)
+	advanceNativePreviewCacheEpoch(repo.Path)
 	for _, name := range []string{"thumbs", "previews"} {
 		dir := filepath.Join(repo.Path, ".loom", name)
 		removed, err := removeGeneratedPreviews(ctx, repo.Path, dir)
@@ -174,6 +175,15 @@ func (s *ImageService) RescanRepository(repoPath string) (int, error) {
 // stop source fingerprinting and dimension probing. Completed registrations
 // remain committed and count toward the result even if a later probe is canceled.
 func (s *ImageService) RescanRepositoryContext(ctx context.Context, repoPath string) (int, error) {
+	return s.rescanRepository(ctx, repoPath, false)
+}
+
+// RescanNativeRepositoryContext also reclaims obsolete native preview revisions.
+func (s *ImageService) RescanNativeRepositoryContext(ctx context.Context, repoPath string) (int, error) {
+	return s.rescanRepository(ctx, repoPath, true)
+}
+
+func (s *ImageService) rescanRepository(ctx context.Context, repoPath string, prune bool) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -187,8 +197,20 @@ func (s *ImageService) RescanRepositoryContext(ctx context.Context, repoPath str
 		return 0, err
 	}
 	unlockRenditionRepository := lockRenditionRepository(repo.Path)
+	var cache *os.Root
+	var previous map[int64]string
+	if prune {
+		cache, _ = openPurgePathDir(repo.Path, filepath.Join(repo.Path, ".loom", "thumbs"))
+		if cache != nil {
+			defer cache.Close()
+			previous = registeredPreviewTokens(ctx, repo)
+		}
+	}
 	changed, err := repo.ScanAndRegisterImages(ctx)
 	clearRenditionMetadataLocked(repo.Path)
+	if err == nil && changed > 0 && len(previous) > 0 {
+		pruneNativePreviewRevisions(ctx, cache, previous, registeredPreviewTokens(ctx, repo))
+	}
 	unlockRenditionRepository()
 	if err != nil {
 		return changed, err

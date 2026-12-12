@@ -34,7 +34,7 @@ func (c *signaledShutdownContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
+func TestNativeZoomShortcutsPersistWailsViewportAndDrain(t *testing.T) {
 	const fixtureRepositoryName = "Native Zoom Fixture"
 
 	isolateConfigDir(t)
@@ -67,7 +67,7 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	}
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("open Canvas page: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -76,22 +76,22 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	canvas.assert(t, desktop, tester, placedID, 40, 35, initial)
 	writeScreenshot(t, "native-camera-zoom", tester.Image())
 
-	want := clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom in", "+", 1.2, 40, 35)
+	want := pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyEqual, 1.2, 40, 35)
 	if want.Zoom >= 0.1 {
 		t.Fatalf("initial zoom below 0.1 was raised to the native minimum: got=%#v", want)
 	}
-	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
+	want = pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyMinus, 1/1.2, 40, 35)
 	if want != initial {
 		t.Fatalf("one zoom-in and zoom-out did not restore the full saved viewport: got=%#v want=%#v", want, initial)
 	}
 	for click := 0; click < 3; click++ {
-		want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
+		want = pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyMinus, 1/1.2, 40, 35)
 	}
 	if want.Zoom != 0.05 || want.X != initial.X || want.Y != initial.Y {
 		t.Fatalf("zoom-out clamp did not match Wails bounds or preserve translation: %#v", want)
 	}
 	lowerClamp := want
-	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
+	want = pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyMinus, 1/1.2, 40, 35)
 	if want != lowerClamp {
 		t.Fatalf("repeated zoom-out at the lower clamp changed the full viewport: got=%#v want=%#v", want, lowerClamp)
 	}
@@ -100,12 +100,12 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	desktop.changeCamera(upper)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, serviceAPI, upper)
 	canvas.assert(t, desktop, tester, placedID, 40, 35, upper)
-	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom in", "+", 1.2, 40, 35)
+	want = pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyEqual, 1.2, 40, 35)
 	if want.Zoom != 4 || want.X != upper.X || want.Y != upper.Y {
 		t.Fatalf("zoom-in clamp did not match Wails bounds or preserve translation: %#v", want)
 	}
 	upperClamp := want
-	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom in", "+", 1.2, 40, 35)
+	want = pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyEqual, 1.2, 40, 35)
 	if want != upperClamp {
 		t.Fatalf("repeated zoom-in at the upper clamp changed the full viewport: got=%#v want=%#v", want, upperClamp)
 	}
@@ -114,11 +114,11 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	desktop.changeCamera(positiveOutOfRange)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, serviceAPI, positiveOutOfRange)
 	canvas.assert(t, desktop, tester, placedID, 40, 35, positiveOutOfRange)
-	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
+	want = pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyMinus, 1/1.2, 40, 35)
 	if want.Zoom != 4 || want.X == 0 || want.Y == 0 || want.X != positiveOutOfRange.X || want.Y != positiveOutOfRange.Y {
 		t.Fatalf("zoom-out from saved positive out-of-range viewport did not clamp to 4: %#v", want)
 	}
-	want = clickAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, "Zoom out", "−", 1/1.2, 40, 35)
+	want = pressAndAwaitZoom(t, desktop, dispatcher, tester, serviceAPI, canvas, placedID, ui.KeyMinus, 1/1.2, 40, 35)
 
 	firstCameraID, intermediateCameraID, finalCameraID, finalSaveStarted, releaseRapidSave, releaseFinalSave :=
 		queueRapidZoomInputs(t, desktop, tester, canvas, placedID, want)
@@ -126,9 +126,9 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	if firstCameraID == finalCameraID {
 		t.Fatal("rapid zoom inputs did not accept a distinct final camera command")
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("queue Back while the real viewport save is held: %v", err)
-	}
+	// Exercise the command-owner Back barrier directly. The shell no
+	// longer exposes Back from the active repository.
+	desktop.backToRecent()
 	desktop.stateMu.Lock()
 	navigationID := desktop.activeID
 	desktop.stateMu.Unlock()
@@ -183,7 +183,7 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 		desktop.workspace.Repository.Path != expectedRepository.Path {
 		t.Fatalf("reopened repository identity = %#v, want same repository %#v", desktop.workspace, expectedRepository)
 	}
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("reopen Canvas page: %v", err)
 	}
 	tester.Frame()
@@ -193,16 +193,12 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 	canvas.assert(t, desktop, tester, placedID, 40, 35, backViewport)
 
 	closeSaveStarted, releaseCloseSave := installHeldZoomSave(t, desktop)
-	if err := tester.Click("−"); err != nil {
-		t.Fatalf("start held close-drain zoom save: %v", err)
-	}
+	tester.Key(ui.Cmd, ui.KeyMinus)
 	tester.Frame()
 	closeFirstID := desktop.cameraCommandID
 	awaitSignal(t, closeSaveStarted, "held real close-drain camera save")
 	closeFinal := zoomJourneyNext(backViewport, 1/1.2)
-	if err := tester.Click("−"); err != nil {
-		t.Fatalf("accept final zoom while close-drain save is held: %v", err)
-	}
+	tester.Key(ui.Cmd, ui.KeyMinus)
 	tester.Frame()
 	closeFinalID := desktop.cameraCommandID
 	closeFinal = zoomJourneyNext(closeFinal, 1/1.2)
@@ -259,4 +255,29 @@ func TestNativeZoomButtonsPersistWailsViewportAndDrain(t *testing.T) {
 		t.Fatalf("final close-drained SQLite viewport = %#v, want %#v", got, closeFinal)
 	}
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
+
+	// Start a fresh workspace from the real Recent list after closing the
+	// original. This cannot reuse its in-memory camera or command owner.
+	reopened := NewDesktop(nil)
+	reopenDispatch := newQueuedDispatcher()
+	reopened.attachDispatcher(reopenDispatch)
+	t.Cleanup(func() { closeDesktopAndWait(t, reopened) })
+	reopenTester := ui.NewTester(reopened.View, 1200, 800)
+	reopenTester.Frame()
+	if len(reopened.recent) != 1 {
+		t.Fatalf("fresh window Recent list did not retain the zoom repository: %#v", reopened.recent)
+	}
+	restored := reopened.recent[0]
+	label := fmt.Sprintf("%s, %s, %d images, %s", restored.Name, restored.Path, restored.ImageCount, restored.OpenedAt)
+	if err := reopenTester.Click(label); err != nil {
+		t.Fatalf("reopen from the fresh window's Recent list: %v", err)
+	}
+	awaitDesktopLoad(t, reopened, reopenDispatch)
+	reopenTester.Frame()
+	reopenTester.Frame()
+	if reopened.owner == desktop.owner || reopened.workspace == nil || !reopened.workspace.ViewportSaved ||
+		reopened.workspace.Repository.Path != repositoryPath || reopened.workspace.Viewport != closeFinal {
+		t.Fatalf("fresh window did not open the close-drained viewport: workspace=%#v want=%#v", reopened.workspace, closeFinal)
+	}
+	(&zoomJourneyCanvas{}).assert(t, reopened, reopenTester, placedID, 40, 35, closeFinal)
 }

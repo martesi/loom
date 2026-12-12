@@ -49,7 +49,7 @@ func TestNativeCanvasViewCameraShortcuts(t *testing.T) {
 				t.Fatal("camera shortcuts changed persistent Canvas geometry")
 			}
 
-			if err := tester.Click("Pin Assets"); err != nil {
+			if err := tester.Click("Assets"); err != nil {
 				t.Fatal(err)
 			}
 			if err := tester.Click("Search Assets"); err != nil {
@@ -77,7 +77,7 @@ func TestNativeEmptyCanvasAllowsZoomButNotFit(t *testing.T) {
 			api := &service.ImageService{}
 			fitIntent := d.cameraIntentSequence
 			tester.Key(ui.Shift, ui.Key1)
-			if fit, found := tester.AccessByRole(ui.RoleButton, "Fit"); !found || !fit.Disabled || d.cameraIntentSequence != fitIntent {
+			if fit, found := tester.AccessByRole(ui.RoleButton, "Fit all"); !found || !fit.Disabled || d.cameraIntentSequence != fitIntent {
 				t.Fatal("an empty Canvas accepted Fit all")
 			}
 			wantZoom := zoomViewport(d.workspace.Viewport, 1.2)

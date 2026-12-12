@@ -45,8 +45,9 @@ func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 			d, dispatcher, tester := openArchivedAssetBrowser(t, path)
 			tester.SetSize(1250, 1040)
 			tester.Frame()
+			openCatalogDrawer(t, tester)
 			a, b := "newest.png", "tie-a.png"
-			clickAssetListItem(t, tester, d, images[a].ID, a)
+			clickDrawerPaletteControl(t, tester, assetListItemLabel(images[a].ID, a))
 			bLabel := assetListItemLabel(images[b].ID, b)
 			if err := tester.ClickWith(ui.Cmd, bLabel); err != nil {
 				t.Fatal(err)
@@ -71,7 +72,11 @@ func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 			if scenario.editSource {
 				writePNG(t, images[a].FilePath, color.RGBA{R: 211, G: 155, B: 46, A: 255})
 			}
-			if err := tester.Click("Compress"); err != nil {
+			operation := "Compress"
+			if scenario.mode == "replace" {
+				operation = "Replace originals"
+			}
+			if err := tester.Click(operation); err != nil {
 				t.Fatalf("start compression: %v; %q", err, tester.Texts())
 			}
 			tester.Key(0, ui.KeyEscape)
@@ -90,10 +95,10 @@ func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 					t.Fatal("batch compression did not finish")
 				}
 			}
-			if d.selectedID != images[a].ID || !slices.Equal(d.selectedAssetIDs, []int64{images[b].ID}) ||
-				d.assetSelectionAnchor != images[b].ID {
-				t.Fatalf("context compression moved the original selection or anchor: primary=%d extras=%v anchor=%d",
-					d.selectedID, d.selectedAssetIDs, d.assetSelectionAnchor)
+			if d.selectedID != 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images[a].ID, images[b].ID}) ||
+				d.canvasDrawers.assetsAnchor != images[b].ID {
+				t.Fatalf("context compression moved the drawer selection or anchor: canvas=%d assets=%v anchor=%d",
+					d.selectedID, d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor)
 			}
 			notice := "2 compressed"
 			if scenario.editSource {

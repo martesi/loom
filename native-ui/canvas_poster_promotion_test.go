@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -81,16 +82,14 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			awaitDesktopLoad(t, desktop, dispatcher)
 			tester := ui.NewTester(desktop.View, 1100, 720)
 			tester.Frame()
-			if err := tester.Click("Canvas"); err != nil {
+			if err := openCanvasInJourney(tester); err != nil {
 				t.Fatal(err)
 			}
 			awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 2)
 			card := canvasPointerCard(t, tester, fixture, "poster.png", false)
 			tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 			assertCanvasPromotionPixels(t, tester, fixture, false)
-			if err := tester.Click("+"); err != nil {
-				t.Fatal(err)
-			}
+			tester.Key(ui.Cmd, ui.KeyEqual)
 			tester.Frame()
 			// At 1.2× camera zoom the cover width is only 240 DIPs.
 			tester.Advance(canvasPromotionDelay)
@@ -119,9 +118,7 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			if action == "stale viewport" {
 				// A new camera intent cancels even while its projected tier
 				// stays 640. Return to DPR 1 before allowing that result back.
-				if err := tester.Click("−"); err != nil {
-					t.Fatal(err)
-				}
+				tester.Key(ui.Cmd, ui.KeyMinus)
 				if loaded.context.Err() != context.Canceled {
 					t.Fatal("obsolete projected viewport did not cancel")
 				}
@@ -172,7 +169,7 @@ func seedCanvasPromotionFixture(t *testing.T, warm bool) nativeArrangeFixture {
 	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: 1}); err != nil {
+	if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Y: 90, Zoom: 1}); err != nil {
 		t.Fatal(err)
 	}
 	// The poster sources match the display metadata; cached WebPs remain separate.
@@ -318,6 +315,100 @@ func TestNativeCanvasPromotesUnselectedVisibleCards(t *testing.T) {
 		right := pixels.RGBAAt(int((card.X+card.W*3/4)*scale), int((card.Y+card.H/3)*scale))
 		if left.R < 180 || left.G > 80 || left.B < 150 || right.R < 180 || right.G < 65 || right.B > 85 {
 			t.Fatalf("unselected card %s retained low-tier pixels: %v / %v", name, left, right)
+		}
+	}
+}
+
+func TestNativeCanvasPromotesEligibleCardBeyondBaseSlotLimit(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("confined cached previews require Linux or Windows")
+	}
+	var input chronolayout.Input
+	for i := range canvasPosterLimit {
+		input.Nodes = append(input.Nodes, chronolayout.Node{ID: fmt.Sprintf("base-%02d", i), Width: 120, Height: 80})
+	}
+	input.Nodes = append(input.Nodes, chronolayout.Node{ID: "poster", Width: 120, Height: 80})
+	fixture := seedNativeArrangeFixture(t, "Canvas promotion skips small cards", input, nativeArrangeFixtureOptions{})
+	repo, err := store.Bootstrap(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { repo.Close() })
+	rows, err := repo.ListImages()
+	if err != nil || len(rows) != canvasPosterLimit+1 {
+		t.Fatalf("load fixture rows: %d, %v", len(rows), err)
+	}
+	target := rows[len(rows)-1]
+	id := target.ID
+	if _, err := repo.DB.Exec("UPDATE images SET width = 1600, height = 800 WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	x, y, width, height := 720.0, 285.0, 360.0, 180.0
+	api := &service.ImageService{}
+	if err := api.SetGeometry(fixture.path, []service.GeometryUpdate{{ImageID: id, X: &x, Y: &y, W: &width, H: &height}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := api.SetViewport(fixture.path, service.Viewport{Y: 90, Zoom: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		seedPreviewCache(t, fixture.path, row, canvasPosterTier)
+	}
+	seedHigherCanvasPoster(t, fixture.path, id, 640, promotedCanvasFixture)
+	desktop, dispatch, tester := openNativeArrangeJourney(t, fixture.path, 1200, 930)
+	desktop.runOnUI(func() { desktop.selectCanvasAssetOnUI(0) })
+	tester.Frame()
+	key := canvasPosterKey{id: id}
+	keys := desktop.canvasPosterDemand.canvasKeys
+	if len(keys) != canvasPosterLimit+1 || keys[canvasPosterLimit] != key || desktop.selectedID != 0 {
+		t.Fatalf("fixture must put the only eligible card %d after %d visible base slots, without selection: %v (selected %d)", id, canvasPosterLimit, keys, desktop.selectedID)
+	}
+	awaitCanvasPosters(t, desktop, dispatch, tester, len(keys), len(keys))
+	tester.Advance(canvasPromotionDelay)
+	awaitRepositoryPhase(t, dispatch, func() bool {
+		entry := desktop.canvasPosterPromotions[key]
+		return entry == nil || entry.loadedTier != 640
+	}, tester.Frame, "eligible Canvas poster after the base slot limit")
+	if desktop.selectedID != 0 || len(desktop.canvasPosterPromotions) != 1 {
+		t.Fatalf("promotion changed selection or spent more than one detail slot: %d, %d",
+			desktop.selectedID, len(desktop.canvasPosterPromotions))
+	}
+	card := canvasPointerCard(t, tester, fixture, filepath.Base(target.FilePath), false)
+	pixels := tester.Image()
+	left := pixels.RGBAAt(int(card.X+card.W/4), int(card.Y+card.H/3))
+	right := pixels.RGBAAt(int(card.X+card.W*3/4), int(card.Y+card.H/3))
+	if left.R < 180 || left.G > 80 || left.B < 150 || right.R < 180 || right.G < 65 || right.B > 85 {
+		t.Fatalf("eligible card retained low-tier pixels: %v / %v", left, right)
+	}
+}
+
+func TestCanvasPromotionBudgetKeepsEligibleSelectionFirst(t *testing.T) {
+	var boxes []displayedCanvasBox
+	var keys []canvasPosterKey
+	for i := range canvasPosterLimit + 3 {
+		id := int64(i + 1)
+		box := displayedCanvasBox{item: service.ImageInfo{ID: id, FilePath: "still.png", Width: 1600, Height: 800},
+			bounds: ui.Rect{W: 400, H: 200}}
+		switch i {
+		case 0:
+			box.item.FilePath = "video.mp4"
+		case 1:
+			box.bounds.W, box.bounds.H = 120, 60
+		}
+		boxes = append(boxes, box)
+		keys = append(keys, posterKey(box.item))
+	}
+	selected := keys[len(keys)-1]
+	got := projectedCanvasPosters(boxes, keys, selected.id, service.Viewport{Zoom: 1}, ui.Rect{W: 1200, H: 920}, 1, "edit")
+	if len(got) != canvasPosterLimit || got[0].key != selected {
+		t.Fatalf("detail budget and selected priority: got %d projections, want %d with %v first: %+v", len(got), canvasPosterLimit, selected, got)
+	}
+	for i, projection := range got[1:] {
+		if projection.key != keys[i+2] || projection.tier != 640 {
+			t.Fatalf("detail slot %d: got %+v, want %v at tier 640", i+1, projection, keys[i+2])
 		}
 	}
 }

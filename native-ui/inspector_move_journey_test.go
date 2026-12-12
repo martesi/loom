@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -48,20 +49,21 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 			t.Fatalf("did not mount folder %q: %q", want, tester.Texts())
 		}
 	}
+	click("Assets")
 	click("Folders")
 	awaitFolder("")
 	click(assetListItemLabel(id, "a.png"))
 	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("move file")
+	tester.Type("rename file")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	awaitInspectorReady(t, desktop, dispatcher, tester)
-	if !tester.Focused("Destination path") {
+	if !tester.Focused("File path") {
 		t.Fatal("Move file command did not focus the destination")
 	}
 	submit := func(value string) {
 		t.Helper()
-		click("Destination path")
+		click("File path")
 		tester.Key(ui.Cmd, ui.KeyA)
 		tester.Type(value)
 		tester.Key(0, ui.KeyEnter)
@@ -94,7 +96,7 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 		t.Fatalf("invalid move changed the source or skipped feedback: %q", tester.Texts())
 	}
 	submit("album/a.png")
-	if desktop.selectedID != 0 || len(desktop.assetFolder.deck) != 0 || desktop.inspector != nil {
+	if len(desktop.canvasDrawers.assetsSelection) != 0 || len(desktop.assetFolder.deck) != 0 || desktop.inspector != nil {
 		t.Fatalf("source folder still has stale selection: %q", tester.Texts())
 	}
 	row, err := (&service.ImageService{}).GetImage(fixture.path, id)
@@ -104,7 +106,7 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 	click("Folder: album")
 	awaitFolder("album")
 	click(assetListItemLabel(id, "a.png"))
-	if desktop.selectedID != id || !tester.HasText(path) {
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{id}) {
 		t.Fatalf("target folder did not expose the same item: %q", tester.Texts())
 	}
 }
@@ -119,12 +121,9 @@ func TestNativeInspectorMoveReconciliationClosesOwnerBeforeNextFrame(t *testing.
 		t.Fatal(err)
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
-	clickCreateFolderFixture(t, tester, "Folders")
-	awaitCreateFolderParent(t, d, dispatcher, tester)
+	folder := openInspectorOwnerFolder(t, d, dispatcher, tester)
 	id := fixture.ids["a.png"]
-	clickAssetListItem(t, tester, d, id, "a.png")
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, d, dispatcher, tester)
+	openInspectorOwnerFilePath(t, d, dispatcher, tester, id, "a.png")
 	inspector := d.inspector
 
 	api := &service.ImageService{}
@@ -137,20 +136,21 @@ func TestNativeInspectorMoveReconciliationClosesOwnerBeforeNextFrame(t *testing.
 		t.Fatal(err)
 	}
 	d.runOnUI(func() { d.finishInspectorMoveOnUI(inspector, oldPath, updated, nil) })
-	if d.inspector != nil || d.selectedID != 0 || len(d.assetFolder.rows) != 0 {
+	if d.inspector != nil || len(d.canvasDrawers.assetsSelection) != 0 || d.assetFolder != folder || len(folder.rows) != 0 {
 		t.Fatal("the Move result left the old Inspector or selection until render")
 	}
 	tester.Frame()
-	if !tester.HasText("New folder") {
-		t.Fatalf("first frame after Move did not restore all folder controls: %q", tester.Texts())
+	if destination, ok := tester.AccessByRole(ui.RoleButton, "Folder: album"); !ok || destination.Disabled {
+		t.Fatalf("first frame after Move blocked the destination folder: %q", tester.Texts())
 	}
 	clickCreateFolderFixture(t, tester, "Folder: album")
 	awaitCreateFolderParent(t, d, dispatcher, tester)
 	if d.assetFolder.path != "album" {
 		t.Fatalf("first click did not mount the destination: %q", tester.Texts())
 	}
-	clickAssetListItem(t, tester, d, id, "a.png")
-	if d.selectedID != id || !tester.HasText(updated.FilePath) {
+	openInspectorOwnerFilePath(t, d, dispatcher, tester, id, "a.png")
+	field, found := tester.Access("File path")
+	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) || !found || field.Value != "album/a.png" {
 		t.Fatalf("destination did not show the same asset: %q", tester.Texts())
 	}
 }
@@ -160,24 +160,13 @@ func TestNativeInspectorReplacementCancelsPreviousMountedMoveOwner(t *testing.T)
 		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 100, Height: 90}},
 	}, nativeArrangeFixtureOptions{})
 	desktop, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
-	if err := tester.Click("Folders"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	for desktop.assetFolder != nil && desktop.assetFolder.pending {
-		awaitUpdate(t, dispatcher)()
-		tester.Frame()
-	}
-	mounted := desktop.assetFolder
-	if mounted == nil || mounted.failed {
-		t.Fatalf("could not mount the source folder: %q", tester.Texts())
-	}
+	mounted := openInspectorOwnerFolder(t, desktop, dispatcher, tester)
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
-	desktop.runOnUI(func() {
-		desktop.selectAssetOnUI(a)
-		desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "")
-	})
-	awaitInspectorReady(t, desktop, dispatcher, tester)
+	expected := make(map[int64]string, 2)
+	for _, row := range mounted.rows {
+		expected[row.ID] = row.FilePath
+	}
+	openInspectorOwnerFilePath(t, desktop, dispatcher, tester, a, "a.png")
 	old := desktop.inspector
 
 	// The fake Move wait shares the owner's real cancellation path. This
@@ -194,7 +183,7 @@ func TestNativeInspectorReplacementCancelsPreviousMountedMoveOwner(t *testing.T)
 
 		// Admit a new Inspector from another mounted row before any render
 		// has an opportunity to invalidate the previous owner.
-		desktop.selectAssetOnUI(b)
+		desktop.setDrawerAssetSelectionOnUI([]int64{b}, b)
 		desktop.openInspectorOnUI(old.scope, "")
 		if ctx.Err() != nil {
 			t.Fatal("rejected stale open canceled the existing owner")
@@ -207,7 +196,7 @@ func TestNativeInspectorReplacementCancelsPreviousMountedMoveOwner(t *testing.T)
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	newOwner := desktop.inspector
 	if newOwner == old || newOwner.scope.folder != mounted || newOwner.records[0].image.ID != b ||
-		!tester.Focused("Rename file") {
+		!tester.Focused("File path") {
 		t.Fatalf("replacement lost selected row or requested focus: %q", tester.Texts())
 	}
 	closeCtx, closeCancel := context.WithCancel(context.Background())
@@ -219,5 +208,38 @@ func TestNativeInspectorReplacementCancelsPreviousMountedMoveOwner(t *testing.T)
 	desktop.Close()
 	if closeCtx.Err() != context.Canceled || newOwner.move != nil || desktop.inspector != nil {
 		t.Fatal("closing the desktop did not cancel the replacement owner")
+	}
+	for _, id := range []int64{a, b} {
+		image, err := (&service.ImageService{}).GetImage(fixture.path, id)
+		if err != nil || expected[id] == "" || image.FilePath != expected[id] {
+			t.Fatalf("canceling Move changed the registered file for %d: %+v (%v)", id, image, err)
+		}
+		if _, err := os.Stat(image.FilePath); err != nil {
+			t.Fatalf("canceling Move changed the source file: %v", err)
+		}
+	}
+}
+
+func openInspectorOwnerFolder(t *testing.T, d *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester) *assetFolderView {
+	t.Helper()
+	clickDrawerPaletteControl(t, tester, "Assets")
+	clickDrawerPaletteControl(t, tester, "Folders")
+	awaitCreateFolderParent(t, d, dispatcher, tester)
+	if d.assetFolder == nil || d.assetFolder.failed || d.assetFolder.path != "" {
+		t.Fatalf("could not mount the source folder: %q", tester.Texts())
+	}
+	return d.assetFolder
+}
+
+func openInspectorOwnerFilePath(t *testing.T, d *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, id int64, name string) {
+	t.Helper()
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(id, name))
+	if !d.drawerOwnsAssetSelectionOnUI() || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
+		t.Fatal("Assets drawer did not select the intended file")
+	}
+	openPaletteCommand(t, tester, "rename file")
+	awaitInspectorReady(t, d, dispatcher, tester)
+	if !d.inspector.docked || !tester.Focused("File path") {
+		t.Fatalf("Rename did not focus the docked File path field: %q", tester.Texts())
 	}
 }

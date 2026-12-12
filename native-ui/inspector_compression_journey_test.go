@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/webp"
@@ -20,7 +19,7 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-func TestNativeInspectorCompressesAndRevealsAnUndoableCopy(t *testing.T) {
+func TestNativeCompressionCreatesAnUndoableCopy(t *testing.T) {
 	if !service.LightboxExportSupported() {
 		t.Skip("confined staging requires Linux or Windows")
 	}
@@ -33,21 +32,13 @@ func TestNativeInspectorCompressesAndRevealsAnUndoableCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clickAssetListItem(t, tester, desktop, fixture.ids["a.png"], "a.png")
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	awaitInspectorReady(t, desktop, dispatcher, tester)
-	if err := tester.Click("Compress copy"); err != nil {
-		t.Fatalf("compress copy: %v; %q", err, tester.Texts())
-	}
-	tester.Frame()
-	awaitInspectorCompression(t, desktop, dispatcher)
-	tester.Frame()
-
+	state := openPhotoCompression(t, desktop, dispatcher, tester, fixture, "copy")
+	clickDrawerPaletteControl(t, tester, "Compress")
+	awaitPhotoCompression(t, dispatcher, tester, state)
 	copy := rowForName(desktop.workspace.Assets, "a.webp")
-	if copy.ID == 0 || copy.ID == fixture.ids["a.png"] || copy.ID != desktop.selectedID ||
-		copy.Placed || desktop.inspector != nil || desktop.errorText != "" {
-		t.Fatalf("copy was not revealed as a new unplaced asset: %+v; error=%q", copy, desktop.errorText)
+	if copy.ID == 0 || copy.ID == fixture.ids["a.png"] || copy.Placed ||
+		!slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{fixture.ids["a.png"]}) || state.notice != "1 compressed" {
+		t.Fatalf("copy did not preserve active source selection and create one unplaced asset: %+v; status=%q", copy, state.notice)
 	}
 	encoded, err := os.ReadFile(copy.FilePath)
 	if err != nil {
@@ -65,41 +56,46 @@ func TestNativeInspectorCompressesAndRevealsAnUndoableCopy(t *testing.T) {
 		}
 	}
 	assertOriginal()
-	undo := &service.UndoService{}
-	if _, err := undo.Undo(fixture.path); err != nil {
-		t.Fatal(err)
+	tester.Key(ui.Cmd, ui.KeyZ)
+	tester.Frame()
+	if desktop.arrangeCommandID != 0 {
+		t.Fatal("Undo crossed the active compression dialog")
 	}
+	clickDrawerPaletteControl(t, tester, "Close operation")
+	tester.Key(ui.Cmd, ui.KeyZ)
+	awaitCanvasEdit(t, desktop, dispatcher, tester, "Undo complete.")
 	if _, err := os.Stat(copy.FilePath); !os.IsNotExist(err) {
 		t.Fatalf("Undo did not remove only the copy: %v", err)
 	}
 	assertOriginal()
-	if _, err := undo.Redo(fixture.path); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	awaitCanvasEdit(t, desktop, dispatcher, tester, "Redo complete.")
 	if body, err := os.ReadFile(copy.FilePath); err != nil || !bytes.Equal(body, encoded) {
 		t.Fatalf("Redo did not restore the compressed bytes: %v", err)
 	}
 	assertOriginal()
+
 }
 
-func TestNativeInspectorCompressionRejectsChangedOriginal(t *testing.T) {
+func TestNativeCompressionRejectsChangedOriginal(t *testing.T) {
 	if !service.LightboxExportSupported() {
 		t.Skip("confined staging requires Linux or Windows")
 	}
 	desktop, dispatcher, tester, fixture := openInspectorCompressionFixture(t)
-	clickAssetListItem(t, tester, desktop, fixture.ids["a.png"], "a.png")
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	awaitInspectorReady(t, desktop, dispatcher, tester)
-	writePNG(t, filepath.Join(fixture.path, "a.png"), color.RGBA{R: 240, A: 255})
-	if err := tester.Click("Compress copy"); err != nil {
-		t.Fatalf("compress changed original: %v; %q", err, tester.Texts())
+	state := openPhotoCompression(t, desktop, dispatcher, tester, fixture, "copy")
+	path := filepath.Join(fixture.path, "a.png")
+	writePNG(t, path, color.RGBA{R: 240, A: 255})
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	tester.Frame()
-	awaitInspectorCompression(t, desktop, dispatcher)
-	tester.Frame()
-	if desktop.errorText != "Workspace error: The original image changed. Refresh the repository and try again." {
-		t.Fatalf("changed source was not reported: %q", desktop.errorText)
+	clickDrawerPaletteControl(t, tester, "Compress")
+	awaitPhotoCompression(t, dispatcher, tester, state)
+	if !strings.HasPrefix(state.notice, "0 compressed, 1 failed") {
+		t.Fatalf("changed source was not reported: %q", state.notice)
+	}
+	if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, original) {
+		t.Fatalf("compression changed the external original: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(fixture.path, "a.webp")); !os.IsNotExist(err) {
 		t.Fatalf("changed source created an output: %v", err)
@@ -115,7 +111,7 @@ func openInspectorCompressionFixture(t *testing.T) (*Desktop, *queuedDispatcher,
 	return desktop, dispatcher, tester, fixture
 }
 
-func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
+func TestNativeCompressionReplacesRepresentationAndKeepsAsset(t *testing.T) {
 	if !service.InspectorReplacementSupported("example.png") {
 		t.Skip("still replacement requires Linux or Windows")
 	}
@@ -138,17 +134,6 @@ func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clickAssetListItem(t, tester, desktop, id, "a.png")
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	awaitInspectorReady(t, desktop, dispatcher, tester)
-	click := func(label string) {
-		t.Helper()
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("%s: %v; %q", label, err, tester.Texts())
-		}
-		tester.Frame()
-	}
 	read := func(path string) []byte {
 		t.Helper()
 		body, err := os.ReadFile(path)
@@ -157,20 +142,27 @@ func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
 		}
 		return body
 	}
-	click("Replace original")
-	click("Cancel replacement")
+	openPhotoCompression(t, desktop, dispatcher, tester, fixture, "replace")
+	clickDrawerPaletteControl(t, tester, "Close operation")
 	if !bytes.Equal(read(originalPath), original) {
-		t.Fatal("cancel changed the original")
+		t.Fatal("closing the replacement dialog changed the original")
 	}
-	click("Replace original")
-	click("Confirm replacement")
-	awaitInspectorCompression(t, desktop, dispatcher)
+	state := openPhotoCompression(t, desktop, dispatcher, tester, fixture, "replace")
+	button, ok := tester.AccessByRole(ui.RoleButton, "Replace original")
+	if !ok || button.Disabled {
+		t.Fatalf("explicit replacement action unavailable: %q", tester.Texts())
+	}
+	tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
 	tester.Frame()
+	if state.commandID == 0 {
+		t.Fatalf("explicit replacement action did not start: %q", tester.Texts())
+	}
+	awaitPhotoCompression(t, dispatcher, tester, state)
 
 	replaced := rowForName(desktop.workspace.Assets, "a.webp")
-	if desktop.errorText != "" || replaced.ID != id || replaced.ID != desktop.selectedID ||
+	if state.notice != "1 compressed" || replaced.ID != id || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{id}) ||
 		replaced.Placed != initial.Placed || replaced.SourceFingerprint == "" {
-		t.Fatalf("replacement did not select the original identity: %+v; error=%q", replaced, desktop.errorText)
+		t.Fatalf("replacement did not retain the original identity: %+v; status=%q", replaced, state.notice)
 	}
 	if _, err := os.Stat(originalPath); !os.IsNotExist(err) {
 		t.Fatalf("original remains active after replacement: %v", err)
@@ -244,11 +236,11 @@ func TestNativeInspectorReplacesRepresentationAndKeepsAsset(t *testing.T) {
 	}
 }
 
-func TestNativeInspectorCompressesVideo(t *testing.T) {
+func TestVideoCompressionServicePreservesBothStreams(t *testing.T) {
 	testInspectorVideoCompression(t, false)
 }
 
-func TestNativeInspectorReplacesVideo(t *testing.T) {
+func TestVideoCompressionServiceReplacementCanBeUndone(t *testing.T) {
 	if !service.InspectorReplacementSupported("example.mp4") {
 		t.Skip("guarded replacement is Windows-only")
 	}
@@ -277,79 +269,63 @@ func testInspectorVideoCompression(t *testing.T, replace bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	desktop, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	desktop, _, tester := openArchivedAssetBrowser(t, fixture.path)
 	asset := rowForName(desktop.workspace.Assets, "clip.mp4")
 	if asset.ID == 0 {
 		t.Fatal("video was not registered")
 	}
-	click := func(label string) {
-		t.Helper()
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("%s: %v; %q", label, err, tester.Texts())
-		}
-		tester.Frame()
+	openCatalogDrawer(t, tester)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(asset.ID, asset.FileName))
+	expectDrawerPaletteAvailability(t, tester, "Compress selected assets", false)
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("FFprobe is required to verify the encoded streams")
 	}
-	openInspector := func() {
-		t.Helper()
-		clickAssetListItem(t, tester, desktop, asset.ID, "clip.mp4")
-		tester.Key(ui.Cmd, ui.KeyI)
-		tester.Frame()
-		awaitInspectorReady(t, desktop, dispatcher, tester)
+	ids, err := service.CompressInspectorMedia(t.Context(), fixture.path, asset, service.MediaTranscodeRequest{TargetExt: ".mp4"}, replace)
+	if err != nil || len(ids) != 1 || (ids[0] == asset.ID) != replace {
+		t.Fatalf("wrong video compression identity: %v, %v", ids, err)
 	}
-	testOutput := func(id int64, path string) {
-		t.Helper()
-		if desktop.errorText != "" || desktop.selectedID != id {
-			t.Fatalf("video result selection=%d error=%q", desktop.selectedID, desktop.errorText)
-		}
-		cmd := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-show_entries", "stream=codec_name",
-			"-of", "default=noprint_wrappers=1:nokey=1", path)
-		if out, err := cmd.CombinedOutput(); err != nil || !slices.Equal(strings.Fields(string(out)), []string{"h264", "aac"}) {
-			t.Fatalf("video did not retain both streams: %s %v", out, err)
-		}
+	result, err := (&service.ImageService{}).GetImage(fixture.path, ids[0])
+	if err != nil {
+		t.Fatal(err)
 	}
-	openInspector()
-	if !service.InspectorReplacementSupported(source) && slices.Contains(tester.Texts(), "Replace original") {
-		t.Fatal("Inspector offers video replacement on an unsupported platform")
+	inspect := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-show_entries", "stream=codec_name",
+		"-of", "default=noprint_wrappers=1:nokey=1", result.FilePath)
+	if out, err := inspect.CombinedOutput(); err != nil || !slices.Equal(strings.Fields(string(out)), []string{"h264", "aac"}) {
+		t.Fatalf("video did not retain both streams: %s %v", out, err)
 	}
-	if !replace {
-		click("Compress copy")
-		awaitInspectorCompression(t, desktop, dispatcher)
-		tester.Frame()
-		copy := rowForName(desktop.workspace.Assets, "clip (1).mp4")
-		if copy.ID == 0 || copy.ID == asset.ID {
-			t.Fatalf("compression did not import a new video: %+v", copy)
+	if replace {
+		if result, err := (&service.UndoService{}).Undo(fixture.path); err != nil || !result.Applied {
+			t.Fatalf("Undo replacement: %+v %v", result, err)
 		}
-		testOutput(copy.ID, copy.FilePath)
-		if body, err := os.ReadFile(source); err != nil || !bytes.Equal(body, original) {
-			t.Fatalf("video copy changed original: %v", err)
-		}
-		return
-	}
-	click("Replace original")
-	click("Confirm replacement")
-	awaitInspectorCompression(t, desktop, dispatcher)
-	tester.Frame()
-	testOutput(asset.ID, source)
-	if result, err := (&service.UndoService{}).Undo(fixture.path); err != nil || !result.Applied {
-		t.Fatalf("Undo replacement: %+v %v", result, err)
 	}
 	if body, err := os.ReadFile(source); err != nil || !bytes.Equal(body, original) {
-		t.Fatalf("Undo did not restore original video bytes: %v", err)
+		t.Fatalf("copy or replacement history changed the original video: %v", err)
 	}
 }
 
-// The first Windows codec process can take longer to start on a fresh
-// installation than an ordinary repository load.
-func awaitInspectorCompression(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher) {
+func openPhotoCompression(t *testing.T, d *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, fixture nativeArrangeFixture, mode string) *assetCompressionDialog {
 	t.Helper()
-	timer := time.NewTimer(12 * time.Second)
-	defer timer.Stop()
-	for desktop.loading {
-		select {
-		case update := <-dispatcher.updates:
-			update()
-		case <-timer.C:
-			t.Fatal("compression did not finish")
+	settings := &service.SettingsService{}
+	for key, value := range map[string]string{"mode": mode, "format": "webp"} {
+		if err := settings.Set(fixture.path, assetCompressionSettingsPrefix+key, value); err != nil {
+			t.Fatal(err)
 		}
 	}
+	if !d.drawerAssetsVisibleOnUI() {
+		openCatalogDrawer(t, tester)
+	}
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
+	openPaletteCommand(t, tester, "compress selected assets")
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetCompression != nil && d.assetCompression.loading }, nil, "compression options")
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleDialog, "Compress images"); !ok || d.assetCompression == nil || d.assetCompression.options.replace() != (mode == "replace") {
+		t.Fatalf("wrong mounted compression options for %s: %q", mode, tester.Texts())
+	}
+	return d.assetCompression
+}
+
+func awaitPhotoCompression(t *testing.T, dispatcher *queuedDispatcher, tester *ui.Tester, state *assetCompressionDialog) {
+	t.Helper()
+	awaitRepositoryPhase(t, dispatcher, func() bool { return state.commandID != 0 }, nil, "compression results")
+	tester.Frame()
 }

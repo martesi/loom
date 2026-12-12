@@ -36,8 +36,12 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 	if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
-	drawer := d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
-	if !drawer {
+	drawer := d.canvasDrawersAvailableOnUI()
+	if drawer {
+		if !d.setCanvasDrawerOpenOnUI(c, false, true) {
+			return
+		}
+	} else {
 		d.changePageOnUI(assetsPage)
 	}
 	switch id {
@@ -52,7 +56,6 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 		d.setAssetGalleryOnUI(id == "assets-gallery-view")
 	case "assets-gallery-smaller", "assets-gallery-larger":
 		d.showAllAssetsOnUI()
-		d.setAssetGalleryOnUI(true)
 		delta := 1
 		if id == "assets-gallery-smaller" {
 			delta = -1
@@ -81,6 +84,9 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 		return
 	}
 	d.assetSearch = query
+	if d.drawerAssetsVisibleOnUI() {
+		d.canvasDrawers.assetsActive = true
+	}
 	d.bumpPaletteContextOnUI()
 	d.pruneAssetListSelectionOnUI()
 	if d.page == canvasPage {
@@ -92,7 +98,7 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 	}
 }
 
-func renderAssetSearch(c *ui.Context, actions workspaceActions) {
+func renderAssetSearch(c *ui.Context, actions workspaceActions) ui.Element {
 	query := actions.AssetSearch
 	input := ui.TextInput(c, &query).Grow(1).MinWidth(0).Label("Search Assets").Placeholder("Search Assets")
 	if actions.AssetSearchFocus != nil {
@@ -101,6 +107,7 @@ func renderAssetSearch(c *ui.Context, actions workspaceActions) {
 	if input.Changed() {
 		actions.SetAssetSearch(query)
 	}
+	return input
 }
 
 type assetSearchFilter struct {

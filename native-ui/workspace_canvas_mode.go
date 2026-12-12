@@ -22,11 +22,40 @@ type canvasWorldMode struct {
 	width, spacing float64
 	boxes          []canvasWorldBox
 	valid          bool
+	restoredMode   bool
 }
 
 type canvasWorldBox struct {
 	item   service.ImageInfo
 	layout chronolayout.Box
+	staged bool
+}
+
+type restoredCanvasPose struct {
+	view bool
+	edit map[int64]bool
+}
+
+func (w *WorkspaceData) restoredCanvasPoseForMode(mode string) restoredCanvasPose {
+	if mode == string(workspaceToolbarEdit) {
+		return restoredCanvasPose{edit: w.restoredEdit}
+	}
+	return restoredCanvasPose{view: w.restoredView}
+}
+
+func restoredLooseEditIDs(canvas *service.CanvasData) map[int64]bool {
+	linked := linkedCanvasImageIDs(canvas.Relationships)
+	var restored map[int64]bool
+	for _, image := range canvas.Images {
+		if image.Placed || linked[image.ID] {
+			continue
+		}
+		if restored == nil {
+			restored = make(map[int64]bool)
+		}
+		restored[image.ID] = true
+	}
+	return restored
 }
 
 func (w *WorkspaceData) canvasWorldBoxes(mode string, width, spacing float64) []canvasWorldBox {
@@ -43,10 +72,19 @@ func (w *WorkspaceData) canvasWorldBoxes(mode string, width, spacing float64) []
 	if mode == string(workspaceToolbarEdit) {
 		entry = &cache.modes[1]
 	}
-	if !entry.valid || entry.width != width || entry.spacing != spacing {
+	restore := w.restoredCanvasPoseForMode(mode)
+	restoredMode := restore.view || len(restore.edit) != 0
+	if !entry.valid || entry.width != width || entry.spacing != spacing || entry.restoredMode != restoredMode {
+		snapshot := w.Canvas.Layout
+		if !restoredMode || snapshot == nil {
+			snapshot = canvasLayoutSnapshot(w.Canvas.Images, w.Canvas.Relationships)
+		}
+		boxes := projectCanvasWorld(w.Canvas.Images, snapshot, mode, width, spacing, restore)
+		if mode == string(workspaceToolbarEdit) {
+			w.restoreCanvasEditPoses(boxes)
+		}
 		*entry = canvasWorldMode{
-			width: width, spacing: spacing, valid: true,
-			boxes: projectCanvasWorld(w.Canvas.Images, w.Canvas.Relationships, mode, width, spacing),
+			width: width, spacing: spacing, valid: true, restoredMode: restoredMode, boxes: boxes,
 		}
 	}
 	return entry.boxes
@@ -74,12 +112,12 @@ func displayedCanvasBoxesForMode(
 	if !validViewport(viewport) {
 		return nil
 	}
-	return displayCanvasWorld(projectCanvasWorld(images, relationships, normalizeCanvasMode(mode), layoutWidth, groupSpacing), viewport)
+	snapshot := canvasLayoutSnapshot(images, relationships)
+	return displayCanvasWorld(projectCanvasWorld(images, snapshot, normalizeCanvasMode(mode), layoutWidth, groupSpacing, restoredCanvasPose{}), viewport)
 }
 
-func projectCanvasWorld(images []service.ImageInfo, relationships []service.RelationshipInfo, mode string, layoutWidth, groupSpacing float64) []canvasWorldBox {
-	snapshot := canvasLayoutSnapshot(images, relationships)
-	boxes, err := displayedModeBoxes(snapshot, mode, layoutWidth, groupSpacing)
+func projectCanvasWorld(images []service.ImageInfo, snapshot *service.LayoutSnapshot, mode string, layoutWidth, groupSpacing float64, restore restoredCanvasPose) []canvasWorldBox {
+	boxes, err := restoredModeBoxes(snapshot, mode, layoutWidth, groupSpacing, restore)
 	if err != nil {
 		return nil
 	}
@@ -107,7 +145,7 @@ func displayCanvasWorld(world []canvasWorldBox, viewport service.Viewport) []dis
 	displayed := make([]displayedCanvasBox, 0, len(world))
 	for _, box := range world {
 		if bounds, ok := box.displayedBounds(viewport); ok {
-			displayed = append(displayed, displayedCanvasBox{item: box.item, layoutBox: box.layout, bounds: bounds})
+			displayed = append(displayed, displayedCanvasBox{item: box.item, layoutBox: box.layout, bounds: bounds, staged: box.staged})
 		}
 	}
 	return displayed
@@ -150,7 +188,37 @@ func canvasLayoutSnapshot(images []service.ImageInfo, relationships []service.Re
 	return snapshot
 }
 
+func restoredModeBoxes(snapshot *service.LayoutSnapshot, mode string, width, spacing float64, restore restoredCanvasPose) ([]chronolayout.Box, error) {
+	if restore.view && mode == string(workspaceToolbarView) && snapshot != nil {
+		linked := linkedCanvasImageIDs(snapshot.Relationships)
+		saved := make([]chronolayout.Box, 0, len(linked))
+		for _, image := range snapshot.Images {
+			if !linked[image.ID] {
+				continue
+			}
+			g := image.Geometry
+			if g.X == nil || g.Y == nil || !finiteCanvasValue(*g.X) || !finiteCanvasValue(*g.Y) {
+				break
+			}
+			saved = append(saved, chronolayout.Box{
+				ID: strconv.FormatInt(image.ID, 10), X: *g.X, Y: *g.Y,
+				Width:  layoutGeometryDimension(g.W, canvasDefaultNodeWidth),
+				Height: layoutGeometryDimension(g.H, canvasDefaultNodeHeight),
+			})
+		}
+		// Do not mix a partial saved layout with projected linked cards.
+		if len(saved) == len(linked) {
+			return saved, nil
+		}
+	}
+	return projectedModeBoxes(snapshot, mode, width, spacing, restore.edit)
+}
+
 func displayedModeBoxes(snapshot *service.LayoutSnapshot, mode string, layoutWidth, groupSpacing float64) ([]chronolayout.Box, error) {
+	return projectedModeBoxes(snapshot, mode, layoutWidth, groupSpacing, nil)
+}
+
+func projectedModeBoxes(snapshot *service.LayoutSnapshot, mode string, layoutWidth, groupSpacing float64, restoredLoose map[int64]bool) ([]chronolayout.Box, error) {
 	if snapshot == nil {
 		return nil, fmt.Errorf("layout snapshot is empty")
 	}
@@ -183,10 +251,21 @@ func displayedModeBoxes(snapshot *service.LayoutSnapshot, mode string, layoutWid
 				}
 				return nil, fmt.Errorf("missing projected View box for linked image %d", image.ID)
 			}
-			loose = append(loose, chronolayout.Node{ID: id, Width: width, Height: height})
-			continue
+			if !restoredLoose[image.ID] {
+				loose = append(loose, chronolayout.Node{ID: id, Width: width, Height: height})
+				continue
+			}
+			// Wails restores a loose Edit card with zero for missing coordinates.
+			// Keep it unplaced in SQLite; Arrange and mode changes still stage it.
 		}
-		positions[id] = chronolayout.Box{ID: id, X: *image.Geometry.X, Y: *image.Geometry.Y, Width: width, Height: height}
+		box := chronolayout.Box{ID: id, Width: width, Height: height}
+		if image.Geometry.X != nil {
+			box.X = *image.Geometry.X
+		}
+		if image.Geometry.Y != nil {
+			box.Y = *image.Geometry.Y
+		}
+		positions[id] = box
 	}
 	if len(loose) > 0 {
 		origin := chronolayout.Point{}
@@ -255,17 +334,6 @@ func linkedCanvasImageIDs(relationships []service.RelationshipInfo) map[int64]bo
 		linked[relationship.DerivedImageID] = true
 	}
 	return linked
-}
-
-func placedLooseCanvasCount(images []service.ImageInfo, relationships []service.RelationshipInfo) int {
-	linked := linkedCanvasImageIDs(relationships)
-	count := 0
-	for _, image := range images {
-		if image.Placed && !linked[image.ID] {
-			count++
-		}
-	}
-	return count
 }
 
 func canvasFloatRect(x, y, width, height float64) ui.Rect {

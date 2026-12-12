@@ -3,6 +3,7 @@ package nativeui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -13,6 +14,7 @@ import (
 func TestNativeFolderRowRenameKeepsSelectionAndRejectsPathNames(t *testing.T) {
 	fixture, parent := seedAssetFolderRevealFixture(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	openCatalogDrawer(t, tester)
 	tester.SetSize(1250, 1000)
 	tester.Frame()
 	click := func(label string) {
@@ -91,7 +93,7 @@ func TestNativeFolderRowRenameKeepsSelectionAndRejectsPathNames(t *testing.T) {
 		t.Fatalf("renamed file missing: %v", err)
 	}
 	if d.assetFolderRename != nil || !tester.Focused(assetListItemLabel(id, "renamed.png")) ||
-		d.selectedID != unrelated || d.assetSelectionAnchor != unrelated {
+		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{unrelated}) || d.canvasDrawers.assetsAnchor != unrelated {
 		t.Fatalf("rename changed the active selection or did not restore row focus: selected=%d anchor=%d", d.selectedID, d.assetSelectionAnchor)
 	}
 }

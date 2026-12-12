@@ -48,7 +48,7 @@ func TestNativeCanvasContextMenuStationaryReleaseAndDismissal(t *testing.T) {
 	window.RightClickAt(x, y)
 	window.Frame()
 	popup, ok := window.AccessByRole(ui.RoleMenu, "Canvas context menu")
-	if !ok || math.Abs(float64(popup.Bounds.X-x)) > 3 || math.Abs(float64(popup.Bounds.Y-y)) > 3 {
+	if !ok || popup.Bounds.W != 224 || math.Abs(float64(popup.Bounds.X-x)) > 3 || math.Abs(float64(popup.Bounds.Y-y)) > 3 {
 		t.Fatalf("pane menu did not open at the pointer: %+v found=%t texts=%q", popup, ok, window.Texts())
 	}
 	requireCanvasMenuItem(t, window, "Select all")
@@ -75,6 +75,45 @@ func TestNativeCanvasContextMenuStationaryReleaseAndDismissal(t *testing.T) {
 	}
 }
 
+func TestNativeCanvasContextShowCommandsOpensFocusedBlankPalette(t *testing.T) {
+	d, _, window, _ := openCanvasPointerFixture(t)
+	host := mustFind(t, window, "Canvas viewport")
+	x, y := host.X+760, host.Y+470
+	openFromMenu := func() {
+		t.Helper()
+		window.RightClickAt(x, y)
+		clickCanvasMenuItem(t, window, "Show commands")
+		assertCanvasMenuClosed(t, d, window)
+		if _, shown := window.AccessByRole(ui.RoleDialog, "Command palette"); !shown ||
+			!d.palette.Open || d.palette.Query != "" || !window.Focused("Search commands") {
+			t.Fatalf("one menu click did not leave a focused blank palette: open=%t query=%q texts=%q",
+				d.palette.Open, d.palette.Query, window.Texts())
+		}
+		if len(d.paletteRecentIDs) != 0 {
+			t.Fatalf("the Canvas context menu added a Recent command: %v", d.paletteRecentIDs)
+		}
+	}
+
+	openFromMenu()
+	window.Type("appearance settings")
+	window.Frame()
+	if item, found := window.AccessByRole(ui.RoleListItem, "Appearance settings"); !found || !item.Selected {
+		t.Fatalf("typing after the menu click did not search commands: %+v", item)
+	}
+	window.ClickAt(host.X+30, host.Y+250)
+	window.Frame()
+	if d.palette.Open {
+		t.Fatal("a later outside click did not dismiss the palette")
+	}
+
+	openFromMenu()
+	window.Key(0, ui.KeyEscape)
+	window.Frame()
+	if d.palette.Open {
+		t.Fatal("Escape did not dismiss the palette")
+	}
+}
+
 func TestNativeCanvasCardContextMenuCapturesTheClickedAsset(t *testing.T) {
 	d, _, window, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
@@ -82,6 +121,18 @@ func TestNativeCanvasCardContextMenuCapturesTheClickedAsset(t *testing.T) {
 	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
 	window.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
 	requireCanvasMenuItem(t, window, "Archive")
+	trash := requireCanvasMenuItem(t, window, "Move to trash")
+	archive := requireCanvasMenuItem(t, window, "Archive")
+	menu, _ := window.AccessByRole(ui.RoleMenu, "Canvas context menu")
+	separator := false
+	for _, item := range window.AccessAll() {
+		separator = separator || item.Role == ui.RoleSeparator && item.Bounds.Y >= archive.Bounds.Y+archive.Bounds.H &&
+			item.Bounds.Y+item.Bounds.H <= trash.Bounds.Y && item.Bounds.X >= menu.Bounds.X &&
+			item.Bounds.X+item.Bounds.W <= menu.Bounds.X+menu.Bounds.W
+	}
+	if !separator {
+		t.Fatal("card menu has no separator before the destructive item")
+	}
 	if d.selectedID != fixture.ids["b.png"] || len(d.selectedCanvasIDs) != 0 {
 		t.Fatal("right-click on an unselected card did not replace selection")
 	}
@@ -97,8 +148,10 @@ func TestNativeCanvasCardContextMenuCapturesTheClickedAsset(t *testing.T) {
 	window.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
 	clickCanvasMenuItem(t, window, "Find in Assets")
 	assertCanvasMenuClosed(t, d, window)
-	if d.page != assetsPage || d.selectedID != fixture.ids["b.png"] {
-		t.Fatal("menu action did not reveal the captured card in Assets")
+	id := fixture.ids["b.png"]
+	if d.page != canvasPage || d.selectedID != id || !d.drawerAssetsVisibleOnUI() ||
+		len(d.canvasDrawers.assetsSelection) != 1 || d.canvasDrawers.assetsSelection[0] != id {
+		t.Fatal("menu action did not reveal the captured card in the Assets overlay without leaving Canvas")
 	}
 }
 

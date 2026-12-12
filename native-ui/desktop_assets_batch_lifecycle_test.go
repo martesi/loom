@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,9 +18,6 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-const assetsBatchTrashLabel = "Move 2 assets to trash"
-const assetsBatchRestoreLabel = "Restore 2 assets from trash"
-
 func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	repo, before, files := readNativeBatchTrashFixture(t, fixture)
@@ -28,7 +26,7 @@ func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 	// An ordinary batch must not discover a newly added loose file.
 	loose := filepath.Join(repo.Path, "not-discovered.png")
 	writePNG(t, loose, color.RGBA{R: 241, A: 255})
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
@@ -53,37 +51,33 @@ func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 	assertNativeTrashLayoutCurrent(t, d, repo.Path)
 	afterTrash := readNativeBatchTrashHistory(t, repo)
 	assertOneAssetsBatchHistory(t, before, afterTrash)
-	if d.selectedID != 0 || len(d.selectedAssetIDs) != 0 || len(d.workspace.Assets) != 1 {
+	if len(d.canvasDrawers.assetsSelection) != 0 || len(d.workspace.Assets) != 1 {
 		t.Fatal("hidden rows remained selected or batch Trash discovered the loose file")
 	}
 	if err := os.Remove(loose); err != nil {
 		t.Fatal(err)
 	}
 
-	clickNativeBatchTrashControl(t, tester, "Canvas")
-	clickNativeBatchTrashControl(t, tester, "Undo")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyZ)
+	tester.Frame()
 	awaitCanvasEdit(t, d, dispatch, tester, "Undo complete.")
 	assertNativeBatchTrashFiles(t, repo, files, false)
-	clickNativeBatchTrashControl(t, tester, "Redo")
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	tester.Frame()
 	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
 	assertNativeBatchTrashFiles(t, repo, files, true)
 	if replayed := readNativeBatchTrashHistory(t, repo); !reflect.DeepEqual(replayed, afterTrash) {
 		t.Fatalf("Undo and Redo did not replay the same single batch: %+v", replayed)
 	}
 
-	clickNativeBatchTrashControl(t, tester, "Assets")
-	clickNativeBatchTrashControl(t, tester, "Asset status")
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	selectNativeAssetsBatch(t, d, tester, fixture, ui.Shift, "a.png", "b.png")
-	tester.Key(ui.Shift, ui.KeyDelete)
-	tester.Frame()
-	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 || tester.HasText("Permanently delete…") {
-		t.Fatal("explicit multi-asset Restore broadened permanent Purge")
-	}
+	openCatalogDrawer(t, tester)
+	chooseNativeDrawerTrash(t, tester)
+	selectNativeAssetsBatch(t, d, tester, fixture, ui.Cmd, "a.png", "b.png")
 	writePNG(t, loose, color.RGBA{R: 241, A: 255})
-	clickNativeBatchTrashControl(t, tester, assetsBatchRestoreLabel)
+	rightClickNativeDrawerRow(t, tester, fixture.ids["a.png"], "a.png")
+	clickNativeBatchTrashControl(t, tester, "Restore from trash")
 	if d.trashConfirmation != nil {
 		t.Fatal("explicit Restore introduced a second confirmation")
 	}
@@ -95,13 +89,10 @@ func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 		!reflect.DeepEqual(current.Relationships, activeLayout.Relationships) || d.workspace.Viewport != camera {
 		t.Fatalf("restored layout or camera changed: current=%+v original=%+v", current, activeLayout)
 	}
-	if d.selectedID != 0 || len(d.selectedAssetIDs) != 0 || !tester.HasText("Trash is empty.") {
+	if len(d.canvasDrawers.assetsSelection) != 0 || !tester.HasText("Trash is empty.") {
 		t.Fatalf("Restore retained removed Trash rows: %q", tester.Texts())
 	}
-	clickNativeBatchTrashControl(t, tester, "Asset status")
-	tester.Key(0, ui.KeyHome)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	clickNativeBatchTrashControl(t, tester, "Remove asset state filter: Trash")
 	assertNativeBatchTrashAssets(t, tester, fixture, true)
 	if len(d.workspace.Assets) != 3 {
 		t.Fatalf("unexpected catalog mutation after batch: %+v", d.workspace.Assets)
@@ -112,7 +103,7 @@ func TestNativeAssetsBatchTrashRejectsStaleRowsAndRollsBack(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	repo, before, files := readNativeBatchTrashFixture(t, fixture)
 	canvasBefore := d.workspace.Canvas.Layout
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	openNativeAssetsBatchTrash(t, tester)
 
@@ -150,7 +141,7 @@ func TestNativeAssetsBatchTrashRejectsStaleRowsAndRollsBack(t *testing.T) {
 	assertNativeTrashLayoutCurrent(t, d, repo.Path)
 	if !reflect.DeepEqual(canvasBefore, d.workspace.Canvas.Layout) ||
 		!reflect.DeepEqual(before, readNativeBatchTrashHistory(t, repo)) ||
-		d.selectedID != fixture.ids["a.png"] || len(d.selectedAssetIDs) != 1 || d.selectedAssetIDs[0] != second {
+		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["a.png"], second}) {
 		t.Fatal("failed batch changed layout, history or mounted selection")
 	}
 }
@@ -158,12 +149,8 @@ func TestNativeAssetsBatchTrashRejectsStaleRowsAndRollsBack(t *testing.T) {
 func TestNativeAssetsBatchTrashRejectsOldRepositoryAction(t *testing.T) {
 	d, dispatch, tester, first := openCanvasPointerFixture(t)
 	firstRepo, firstHistory, firstFiles := readNativeBatchTrashFixture(t, first)
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, first, ui.Ctrl, "a.png", "b.png")
-	stale := d.assetListTrashActionOnUI(trashAssetsAction)
-	if stale.run == nil {
-		t.Fatal("fixture did not capture an enabled Assets action")
-	}
 	openNativeAssetsBatchTrash(t, tester)
 	staleConfirm := d.trashConfirmation
 	other := seedNativeArrangeFixture(t, "Other repository", chronolayout.Input{Nodes: []chronolayout.Node{
@@ -187,13 +174,15 @@ func TestNativeAssetsBatchTrashRejectsOldRepositoryAction(t *testing.T) {
 	d.openRepository(other.path)
 	awaitDesktopLoad(t, d, dispatch)
 	tester.Frame()
-	clickNativeBatchTrashControl(t, tester, "Assets")
+	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, other, ui.Ctrl, sameIDNames[0], sameIDNames[1])
 	d.runOnUI(func() {
 		if d.trashConfirmationValidOnUI(staleConfirm) {
 			t.Error("prior repository confirmation remained valid")
 		}
-		stale.run()
+		if d.assetMenuLifecycleRequestOnUI(staleConfirm.request.assetMenuID, trashAssetsAction, true).source == staleConfirm.request.source {
+			t.Error("matching drawer IDs reused the prior repository source")
+		}
 	})
 	tester.Frame()
 	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
@@ -211,7 +200,7 @@ func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixtur
 	t.Helper()
 	for i, name := range []string{first, second} {
 		tester.Advance(time.Second)
-		row := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(fixture.ids[name], name))
+		row := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(fixture.ids[name], name))
 		var mod ui.Modifiers
 		if i == 1 {
 			mod = mods
@@ -219,11 +208,11 @@ func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixtur
 		tester.ClickAtWith(mod, row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 		tester.Frame()
 	}
-	if len(d.selectedAssetIDs) != 1 || len(d.selectedCanvasIDs) != 0 {
-		t.Fatalf("fixture did not select two dedicated Assets rows: primary=%d Assets=%v Canvas=%v", d.selectedID, d.selectedAssetIDs, d.selectedCanvasIDs)
+	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids[first], fixture.ids[second]}) || len(d.selectedCanvasIDs) != 0 {
+		t.Fatalf("fixture did not select two independent drawer rows: primary=%d Assets=%v Canvas=%v", d.selectedID, d.canvasDrawers.assetsSelection, d.selectedCanvasIDs)
 	}
 	for _, name := range []string{first, second} {
-		if row := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(fixture.ids[name], name)); !row.Checked {
+		if row := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(fixture.ids[name], name)); !row.Checked {
 			t.Fatalf("mounted asset %q was not checked", name)
 		}
 	}
@@ -231,7 +220,7 @@ func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixtur
 
 func openNativeAssetsBatchTrash(t *testing.T, tester *ui.Tester) {
 	t.Helper()
-	clickNativeBatchTrashControl(t, tester, assetsBatchTrashLabel)
+	openPaletteCommand(t, tester, "Trash selected Assets")
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Move 2 assets to trash?"); !ok {
 		t.Fatalf("missing exact Assets confirmation: %q", tester.Texts())
 	}

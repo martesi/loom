@@ -59,7 +59,7 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
 	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	if _, ok := tester.AccessByRole(ui.RoleButton, "Align horizontally"); ok {
+	if _, ok := tester.AccessByRole(ui.RoleButton, "Align Horizontally"); ok {
 		t.Fatal("align control should not appear for one selected card")
 	}
 	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
@@ -85,7 +85,7 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 			t.Fatalf("alignment or history removed the expired Trash file: %v", err)
 		}
 	}
-	if err := tester.Click("Align horizontally"); err != nil {
+	if err := tester.Click("Align Horizontally"); err != nil {
 		t.Fatal(err)
 	}
 	awaitCanvasEdit(t, d, dispatcher, tester, "Align horizontally complete.")
@@ -94,7 +94,7 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 	y := float64(63) // Mean 62.5; no change to either top-left X or stored size.
 	row[0].Y, row[1].Y = &y, &y
 	assertAlignmentGeometry(t, api, fixture.path, ids, row)
-	if err := tester.Click("Align horizontally"); err != nil {
+	if err := tester.Click("Align Horizontally"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -118,9 +118,11 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 		action string
 		want   []service.GeometryUpdate
 	}{{"Undo", row}, {"Undo", original}, {"Redo", row}, {"Redo", column}} {
-		if err := tester.Click(step.action); err != nil {
-			t.Fatal(err)
+		mods := ui.Cmd
+		if step.action == "Redo" {
+			mods |= ui.Shift
 		}
+		tester.Key(mods, ui.KeyZ)
 		awaitCanvasEdit(t, d, dispatcher, tester, step.action+" complete.")
 		assertAlignmentGeometry(t, api, fixture.path, ids, step.want)
 		assertNoMaintenance()
@@ -159,7 +161,7 @@ func TestCanvasEditAlignmentRejectsStaleLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
-	if err := tester.Click("Align vertically"); err != nil {
+	if err := tester.Click("Align Vertically"); err != nil {
 		t.Fatal(err)
 	}
 	awaitCanvasEdit(t, d, dispatcher, tester, "Align vertically failed: stale layout revision")

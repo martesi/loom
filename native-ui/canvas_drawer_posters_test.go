@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -18,31 +19,58 @@ func TestCanvasDrawerPosterBudgetKeepsCanvasFirst(t *testing.T) {
 		canvas[i] = canvasPosterKey{id: int64(i + 1)}
 	}
 	drawer := []canvasPosterKey{{id: 1}, {id: 90}, {id: 91}}
-	if !slices.Equal(spareDrawerPosterKeys(canvas, drawer), canvas) {
+	if !slices.Equal(spareDrawerPosterKeys(canvas, canvasPosterKey{}, drawer), canvas) {
 		t.Fatal("drawer evicted a Canvas poster at the full shared cap")
 	}
 	want := append(slices.Clone(canvas[:canvasPosterLimit-1]), drawer[1])
-	if got := spareDrawerPosterKeys(canvas[:canvasPosterLimit-1], drawer); !slices.Equal(got, want) ||
+	if got := spareDrawerPosterKeys(canvas[:canvasPosterLimit-1], canvasPosterKey{}, drawer); !slices.Equal(got, want) ||
 		canvas[canvasPosterLimit-1].id != canvasPosterLimit {
 		t.Fatalf("spare-slot demand = %v; want %v without overwriting Canvas input", got, want)
 	}
 }
 
+func TestCanvasInspectorAndAssetsShareOnlySpareOverviewSlots(t *testing.T) {
+	canvas := make([]canvasPosterKey, 650)
+	drawer := make([]canvasPosterKey, canvasPosterLimit)
+	for i := range canvas {
+		canvas[i] = canvasPosterKey{id: int64(i + 1)}
+	}
+	for i := range drawer {
+		drawer[i] = canvasPosterKey{id: int64(701 + i)}
+	}
+	inspector := canvasPosterKey{id: 700}
+	demand := spareDrawerPosterKeys(canvas, inspector, drawer)
+	if len(demand) != len(canvas)+canvasPosterLimit || !slices.Equal(demand[:len(canvas)], canvas) ||
+		demand[len(canvas)] != inspector || !slices.Equal(demand[len(canvas)+1:], drawer[:len(drawer)-1]) {
+		t.Fatal("Inspector or Assets demand replaced visible Canvas images or exceeded the spare budget")
+	}
+	if demand = spareDrawerPosterKeys(canvas[:canvasPosterLimit], inspector, drawer); !slices.Equal(demand, canvas[:canvasPosterLimit]) {
+		t.Fatal("Inspector or Assets demand replaced a Canvas image at a full small budget")
+	}
+}
+
 func TestNativeCanvasDrawerOnlyAdmitsVisiblePostersInSpareSlots(t *testing.T) {
-	orphans, unplaced := make([]string, 30), make(map[string]bool, 30)
+	orphans := make([]string, 30)
 	for i := range orphans {
 		orphans[i] = fmt.Sprintf("drawer-%02d", i)
-		unplaced[orphans[i]] = true
 	}
 	fixture := seedNativeArrangeFixture(t, "Canvas and drawer posters",
 		chronolayout.Input{Nodes: []chronolayout.Node{{ID: "canvas", Width: 120, Height: 90}}},
-		nativeArrangeFixtureOptions{orphanIDs: orphans, unplacedIDs: unplaced})
+		nativeArrangeFixtureOptions{orphanIDs: orphans})
 	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
 	}
 	repo, err := store.Bootstrap(fixture.path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Keep the drawer fixtures outside the Canvas viewport so only the
+	// drawer can admit their posters.
+	for _, name := range orphans {
+		if err := repo.SetCanvasPosition(fixture.ids[name+".png"], 5000, 5000); err != nil {
+			_ = repo.Close()
+			t.Fatal(err)
+		}
 	}
 	rows, err := repo.ListImages()
 	if closeErr := repo.Close(); err != nil || closeErr != nil {
@@ -90,10 +118,12 @@ func TestNativeCanvasDrawerOnlyAdmitsVisiblePostersInSpareSlots(t *testing.T) {
 			t.Fatal("drawer did not paint cached pixels for a visible non-Canvas asset")
 		}
 	}
+	tester.Advance(time.Second)
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
 	if keys := demand(); !slices.Equal(keys, []canvasPosterKey{canvas}) ||
 		d.canvasPosterOnUI(visible) != nil || d.canvasPosterOnUI(canvas) != baseCanvasPoster {
-		t.Fatalf("closing the drawer did not remove only its demand: %v", keys)
+		t.Fatalf("closing the drawer did not remove only its demand: open=%t visible=%t focused=%+v keys=%v",
+			d.canvasDrawers.assetsOpen, d.canvasDrawers.assetsVisible, focusedAccess(tester), keys)
 	}
 }

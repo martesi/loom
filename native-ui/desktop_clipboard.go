@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/native-ui/chronolayout"
 )
 
 const windowsDropEffect transfer.Format = "Preferred DropEffect"
@@ -58,19 +59,22 @@ func filesFromClipboard(data transfer.Data) ([]string, error) {
 }
 
 type clipboardScope struct {
-	path        string
-	generation  uint64
-	page        workspacePage
-	mode        string
-	folder      *assetFolderView
-	ids         []int64
-	assetMenuID int64
-	drawer      bool
+	path                  string
+	generation            uint64
+	page                  workspacePage
+	mode                  string
+	folder                *assetFolderView
+	ids                   []int64
+	assetMenuID           int64
+	inspector             *inspectorState
+	drawer, drawerVisible bool
 }
 
 type clipboardPastePosition struct {
-	place bool
-	x, y  float64
+	place      bool
+	x, y       float64
+	worldWidth float64
+	editStage  *canvasEditPasteStage
 }
 
 func (d *Desktop) clipboardBaseScopeOnUI() clipboardScope {
@@ -86,12 +90,23 @@ func (d *Desktop) clipboardBaseScopeOnUI() clipboardScope {
 	return scope
 }
 
+func (d *Desktop) drawerClipboardVisibleOnUI() bool {
+	// Close changes assetsOpen before the next frame updates visibility.
+	return d.canvasDrawers.assetsOpen && d.drawerAssetsVisibleOnUI()
+}
+
+func (d *Desktop) clipboardAssetsOwnSelectionOnUI() bool {
+	return d.drawerOwnsAssetSelectionOnUI() || d.retainedAssetsUseCatalogOnUI() ||
+		d.canvasDrawers.inspectorVisible && !d.focusCanvas && d.inspectorUsesAssetsSelectionOnUI()
+}
+
 func (d *Desktop) clipboardDrawerTargetOnUI(c *ui.Context) bool {
-	return d.drawerOwnsAssetSelectionOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
+	return d.clipboardAssetsOwnSelectionOnUI() ||
+		c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
 }
 
 func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
-	return d.clipboardScopeOnSurfaceOnUI(copySelection, d.drawerOwnsAssetSelectionOnUI())
+	return d.clipboardScopeOnSurfaceOnUI(copySelection, d.clipboardAssetsOwnSelectionOnUI())
 }
 
 func (d *Desktop) clipboardScopeOnSurfaceOnUI(copySelection, drawer bool) clipboardScope {
@@ -106,9 +121,26 @@ func (d *Desktop) clipboardScopeOnSurfaceOnUI(copySelection, drawer bool) clipbo
 		return clipboardScope{}
 	}
 	if drawer {
-		scope.folder, scope.drawer = d.assetFolder, true
+		scope.folder, scope.drawer, scope.drawerVisible = d.assetFolder, true, d.drawerClipboardVisibleOnUI()
 		if copySelection {
-			scope.ids = d.visibleClipboardIDsOnUI(d.canvasDrawers.assetsSelection)
+			if scope.drawerVisible || d.retainedAssetsUseCatalogOnUI() {
+				scope.ids = d.visibleClipboardIDsOnUI(d.canvasDrawers.assetsSelection)
+			} else {
+				// In the compact shell, the opposite drawer is closed, but
+				// its verified selection stays owned by the docked Inspector.
+				current := d.inspectorScopeOnUI()
+				inspector := d.inspector
+				if inspector == nil || !inspector.docked || !current.drawer || !inspector.scope.matches(current) {
+					return clipboardScope{}
+				}
+				rows := d.assetsForInspectorScopeOnUI(current)
+				if len(rows) != len(current.ids) || slices.ContainsFunc(rows, func(row service.LibraryRow) bool {
+					return row.Trashed || row.Missing || row.FilePath == ""
+				}) {
+					return clipboardScope{}
+				}
+				scope.ids, scope.inspector = current.ids, inspector
+			}
 			if len(scope.ids) == 0 {
 				return clipboardScope{}
 			}
@@ -188,7 +220,8 @@ func (d *Desktop) clipboardScopeCurrentOnUI(want clipboardScope) bool {
 		got = d.currentClipboardScopeOnUI(len(want.ids) > 0)
 	}
 	return want.path != "" && want.path == got.path && want.generation == got.generation &&
-		want.page == got.page && want.mode == got.mode && want.folder == got.folder && want.drawer == got.drawer && slices.Equal(want.ids, got.ids)
+		want.page == got.page && want.mode == got.mode && want.folder == got.folder && want.drawer == got.drawer &&
+		want.drawerVisible == got.drawerVisible && want.inspector == got.inspector && slices.Equal(want.ids, got.ids)
 }
 
 func (d *Desktop) registerFileClipboardShortcuts(c *ui.Context) {
@@ -222,6 +255,10 @@ func (scope clipboardScope) placesOnCanvas() bool {
 	return scope.page == canvasPage && !scope.drawer && scope.mode == string(workspaceToolbarEdit)
 }
 
+func (scope clipboardScope) stagesInEdit() bool {
+	return scope.page == canvasPage && scope.drawer && scope.mode == string(workspaceToolbarEdit)
+}
+
 func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosition, bool) {
 	scope := d.clipboardScopeOnSurfaceOnUI(false, d.clipboardDrawerTargetOnUI(c))
 	if scope.path == "" {
@@ -229,6 +266,13 @@ func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosit
 	}
 	if scope.placesOnCanvas() {
 		return d.canvasMediaCenterOnUI(c)
+	}
+	if scope.stagesInEdit() {
+		if center, ok := d.canvasMediaCenterOnUI(c); ok {
+			return clipboardPastePosition{editStage: &canvasEditPasteStage{
+				center: chronolayout.Point{X: center.x, Y: center.y}, worldWidth: center.worldWidth,
+			}}, true
+		}
 	}
 	return clipboardPastePosition{}, true
 }
@@ -242,9 +286,9 @@ func (d *Desktop) canvasMediaCenterOnUI(c *ui.Context) (clipboardPastePosition, 
 		return clipboardPastePosition{}, false
 	}
 	return clipboardPastePosition{
-		place: true,
-		x:     (float64(bounds.W)/2 - view.X) / view.Zoom,
-		y:     (float64(bounds.H)/2 - view.Y) / view.Zoom,
+		place: true, worldWidth: float64(bounds.W) / view.Zoom,
+		x: (float64(bounds.W)/2 - view.X) / view.Zoom,
+		y: (float64(bounds.H)/2 - view.Y) / view.Zoom,
 	}, true
 }
 
@@ -340,7 +384,7 @@ func removeUnpublishedClipboard(staged service.ClipboardCopy) {
 
 func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 	scope := d.currentClipboardScopeOnUI(false)
-	if scope.path == "" || position.place != scope.placesOnCanvas() {
+	if scope.path == "" || position.place != scope.placesOnCanvas() || position.editStage != nil && !scope.stagesInEdit() {
 		return
 	}
 	clipboard, repository := d.fileClipboard, d.workspace.Repository
@@ -359,7 +403,7 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				return
 			}
 			selected := slices.Clone(paths)
-			result := nativeMediaImportResult{place: position.place, drawer: scope.page == canvasPage && !position.place}
+			result := nativeMediaImportResult{place: position.place, editStage: position.editStage}
 			d.startNativeMediaImportToOnUI(repository, result, func(context.Context) ([]int64, error) {
 				return service.ImportClipboardFiles(scope.path, selected, position.place, position.x, position.y)
 			})

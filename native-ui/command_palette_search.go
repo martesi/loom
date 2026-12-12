@@ -88,39 +88,88 @@ type paletteSnapshot struct {
 	report           paletteRenderReport
 }
 
-func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult, highlighted *bool, ownerCurrent bool, emitted *[]paletteEmittedOption) {
+func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult, query string, shortcutsOnly, ownerCurrent bool, emitted *[]paletteEmittedOption) ui.Element {
 	theme := c.Theme()
 	id := commandOptionID(result.id)
 	item := combobox.Item(id)
 	*emitted = append(*emitted, paletteEmittedOption{ID: id, Enabled: result.enabled && ownerCurrent})
-	item.FillWidth().Padding(9, 10).Label(result.display.Label)
-	if item.Highlighted() {
-		*highlighted = true
-		item.Background(theme.Selection)
-	}
+	item.FillWidth().Padding(10, 12).Radius(6).Label(result.display.Label)
 	item.Disabled(!result.enabled || !ownerCurrent).Children(func() {
-		ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, result.display.Label).FontSize(13).FontWeight(600).TextColor(theme.Text)
-					if result.recent {
-						ui.Text(c, result.display.RecentCategory).FontSize(10).TextColor(theme.TextMuted)
+					if shortcutsOnly {
+						ui.Text(c, result.display.Label).FontSize(13).FontWeight(500).TextColor(theme.Text)
+						ui.Text(c, result.display.Context).FontSize(11).TextColor(theme.TextMuted)
 					} else {
-						ui.Text(c, result.display.Category).FontSize(10).TextColor(theme.TextMuted)
+						paletteCommandLabel(c, result.display.Label, query)
+						category := result.display.Category
+						if result.recent {
+							category = result.display.RecentCategory
+						}
+						ui.Text(c, strings.ToUpper(category)).FontSize(10).TextColor(theme.TextMuted)
 					}
 				})
-				if result.display.Description != "" {
+				if !shortcutsOnly && result.display.Description != "" {
 					ui.Text(c, result.display.Description).FontSize(11).TextColor(theme.TextMuted)
 				}
 			})
-			if result.display.Shortcut != "" {
-				ui.Text(c, result.display.Shortcut).FontSize(10).TextColor(theme.TextMuted)
-			}
-			if result.display.Context != "" {
-				ui.Text(c, result.display.Context).FontSize(10).TextColor(theme.TextMuted)
+			if result.display.Shortcut != "" || !shortcutsOnly && result.display.Context != "" {
+				ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(3).Children(func() {
+					if result.display.Shortcut != "" {
+						shortcutKeycaps(c, result.display.Shortcut)
+					}
+					if !shortcutsOnly && result.display.Context != "" {
+						ui.Text(c, result.display.Context).FontSize(10).TextColor(theme.TextMuted)
+					}
+				})
 			}
 		})
 	})
+	return item
+}
+
+func paletteCommandLabel(c *ui.Context, label, query string) {
+	theme := c.Theme()
+	remaining := []rune(normalizePaletteText(query))
+	if len(remaining) == 0 {
+		ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(theme.Text)
+		return
+	}
+	var spans []ui.Span
+	var run strings.Builder
+	var marked bool
+	flush := func() {
+		if run.Len() == 0 {
+			return
+		}
+		span := ui.Span{Text: run.String()}
+		if marked {
+			span.Background, span.Radius = ui.RGBA(0, 103, 198, .20), 2
+		}
+		spans = append(spans, span)
+		run.Reset()
+	}
+	for _, character := range label {
+		match := false
+		for _, normalized := range normalizePaletteText(string(character)) {
+			if len(remaining) != 0 && normalized == remaining[0] {
+				remaining = remaining[1:]
+				match = true
+			}
+		}
+		if match != marked {
+			flush()
+			marked = match
+		}
+		run.WriteRune(character)
+	}
+	flush()
+	if len(remaining) != 0 {
+		ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(theme.Text)
+		return
+	}
+	ui.RichText(c, spans...).FontSize(13).FontWeight(500).TextColor(theme.Text)
 }
 
 func dismissCommandPalette(state *CommandPaletteState, actions CommandPaletteActions) {

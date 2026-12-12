@@ -284,9 +284,9 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	cameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitSignal(t, started, "held invalid camera save")
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("click Recent while camera save is pending: %v; texts=%q", err, tester.Texts())
-	}
+	// The owner retains the Back transition for controller teardown; the
+	// Wails shell has no command for it.
+	desktop.backToRecent()
 	desktop.stateMu.Lock()
 	navigationID := desktop.activeID
 	desktop.stateMu.Unlock()
@@ -301,17 +301,14 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	awaitCommand(t, desktop.owner, cameraID)
 	awaitCommand(t, desktop.owner, navigationID)
 	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleButton, "Recent"); !ok {
-		t.Fatalf("Recent is not hit-testable while the failed navigation is awaiting its UI wake: %q", tester.Texts())
-	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("click Recent to reconcile the terminal failed intent: %v", err)
-	}
+	// The owner notice reconciles the blocked Back intent without replacing
+	// the current workspace.
+	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.stateMu.Lock()
 	reconciledActiveID := desktop.activeID
 	desktop.stateMu.Unlock()
 	if reconciledActiveID != 0 || desktop.workspace == nil || desktop.loading {
-		t.Fatalf("repeated Back did not reconcile the failed dependent intent: active=%d previous=%d loading=%v workspace=%#v",
+		t.Fatalf("blocked Back did not reconcile the failed dependent intent: active=%d previous=%d loading=%v workspace=%#v",
 			reconciledActiveID, navigationID, desktop.loading, desktop.workspace)
 	}
 	if outcome, ok := desktop.owner.Outcome(navigationID); !ok || outcome.Status != commandBlocked {
@@ -332,9 +329,7 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 		t.Fatalf("failed Back camera save changed SQLite: %#v, %v; want %#v", got, err, previous)
 	}
 	failedGeneration, failedActiveID, failedWorkspace, failedSelection := desktop.generation, desktop.activeID, desktop.workspace, desktop.selectedID
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("click Recent again after the failed save: %v", err)
-	}
+	desktop.backToRecent()
 	if desktop.generation != failedGeneration || desktop.activeID != failedActiveID || desktop.loading ||
 		desktop.workspace != failedWorkspace || desktop.selectedID != failedSelection {
 		t.Fatalf("repeated Back changed failed navigation state: generation=%d active=%d loading=%v workspaceSame=%v selection=%d",
@@ -351,9 +346,7 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != recoveredView {
 		t.Fatalf("camera recovery did not persist before Back: %#v, %v; want %#v", got, err, recoveredView)
 	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("click Recent after camera recovery: %v", err)
-	}
+	desktop.backToRecent()
 	desktop.stateMu.Lock()
 	recoveredBackID := desktop.activeID
 	desktop.stateMu.Unlock()

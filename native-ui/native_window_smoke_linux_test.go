@@ -21,7 +21,7 @@ import (
 	"loom/internal/service"
 )
 
-const nativeSmokeWindowTitle = "Loom — Native Workspace (Development)"
+const nativeSmokeWindowTitle = "Loom"
 
 func TestLinuxNativeWindowSmoke(t *testing.T) {
 	if os.Getenv("DISPLAY") == "" {
@@ -32,6 +32,11 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("locate native UI module root: %v", err)
 	}
+	encoder, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatalf("MyGo dev-native preview runtime requires real FFmpeg: %v", err)
+	}
+	t.Logf("entrypoint=./cmd/loom-native-dev; FFmpeg=%s", encoder)
 	binaryPath := buildNativeDevBinary(t, moduleRoot)
 	closeSenderPath := buildNativeSmokeCloseSender(t, moduleRoot)
 	root := t.TempDir()
@@ -56,6 +61,7 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	// the real click's TouchRecent write the observable acceptance signal.
 	t.Setenv("XDG_CONFIG_HOME", paths["XDG_CONFIG_HOME"])
 	repoPath, oldOpenedAt := seedNativeSmokeRecent(t, root)
+	canvasSamples := seedNativeSmokeCanvasMedia(t, repoPath)
 	if err := (&service.ImageService{}).SetViewport(repoPath, service.Viewport{Zoom: nativeSmokeWheelStartZoom}); err != nil {
 		t.Fatalf("seed native Canvas camera: %v", err)
 	}
@@ -119,7 +125,12 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 		t.Fatal("native app exited after recent-row input and before close request")
 	}
 
+	verifyNativeSmokeFirstCanvasPixels(t, process, binaryPath, windowID, scale, canvasSamples)
 	verifyNativeSmokeWheel(t, process, repoPath, windowID, scale)
+	title, err := runNativeSmokeCommand(3*time.Second, "xdotool", "getwindowname", windowID)
+	if err != nil || strings.TrimSpace(string(title)) != nativeSmokeWindowTitle {
+		t.Fatalf("opening a repository must retain the Loom window title: %q, %v", title, err)
+	}
 
 	protocols, err := runNativeSmokeCommand(3*time.Second, "xprop", "-id", windowID, "WM_PROTOCOLS")
 	if err != nil {

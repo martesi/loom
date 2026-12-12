@@ -159,5 +159,5 @@ func ImportClipboardFiles(repoPath string, paths []string, place bool, x, y floa
 	if len(paths) == 0 {
 		return nil, errors.New("clipboard contains no local media files")
 	}
-	return importNativePaths(repoPath, paths, importCopy, place, x, y)
+	return importNativePathBatch(repoPath, paths, importCopy, place, x, y, false, importCopyClipboard)
 }

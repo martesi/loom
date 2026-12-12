@@ -79,13 +79,15 @@ func TestNativeAssetsArchiveEmptyState(t *testing.T) {
 	desktop := NewDesktop(nil)
 	desktop.attachDispatcher(newQueuedDispatcher())
 	desktop.workspace = workspace
+	desktop.page = canvasPage
 	desktop.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
 	desktop.assetTagFilterCatalog = desktop.tagFilterCatalog
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.assetStatusAction()(assetStatusArchived)
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	tester.Frame()
-	if !tester.HasText("0 shown of 0 archived") || !tester.HasText("No archived assets in this repository.") {
+	openCatalogDrawer(t, tester)
+	if !tester.HasText("0 assets") || !tester.HasText("No archived assets in this repository.") {
 		t.Fatalf("empty Archived state is missing: %q", tester.Texts())
 	}
 }

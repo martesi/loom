@@ -18,6 +18,105 @@ func TestNativeSettingsCacheInvalidationMatchesPlatformSupport(t *testing.T) {
 	}
 }
 
+func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("cache invalidation is unavailable on this platform")
+	}
+	for _, layout := range []struct {
+		name string
+		w, h int
+	}{{"narrow", 680, 480}, {"wide", 1200, 800}} {
+		t.Run(layout.name, func(t *testing.T) {
+			workspace, _ := loadPaletteWorkspace(t, "Cache confirmation focus", []paletteWorkspaceAsset{{name: "image.png"}})
+			d := NewDesktop(nil)
+			dispatcher := attachPaletteTestDispatcher(t, d)
+			d.openRepository(workspace.Repository.Path)
+			awaitDesktopLoad(t, d, dispatcher)
+			tester := ui.NewTester(d.View, layout.w, layout.h)
+			openPaletteCommand(t, tester, "open settings")
+			awaitSettingsLoad(t, d, tester, dispatcher)
+			click := func(label string) {
+				t.Helper()
+				if err := tester.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+			}
+
+			click("Repository")
+			if layout.name == "narrow" {
+				for range 4 {
+					tester.Scroll(float32(layout.w)/2, float32(layout.h)-75, 0, 640)
+					tester.Frame()
+				}
+			}
+			click("Invalidate cache")
+			request := d.paletteRescanRequest
+			for _, dismiss := range []string{"Escape", "Cancel"} {
+				if !tester.Focused("Cancel") {
+					t.Fatalf("%s: confirmation did not focus Cancel", dismiss)
+				}
+				if dismiss == "Escape" {
+					tester.Key(0, ui.KeyEscape)
+					tester.Frame()
+				} else {
+					click("Cancel")
+				}
+				if !d.settingsOpen || d.settingsState.ConfirmCacheInvalidation || !tester.Focused("Invalidate cache") {
+					t.Fatalf("%s did not restore the cache opener in Settings", dismiss)
+				}
+				tester.Key(0, ui.KeyEnter)
+				tester.Frame()
+				if !d.settingsOpen || !d.settingsState.ConfirmCacheInvalidation || d.cacheInvalidating || d.paletteRescanRequest != request {
+					t.Fatalf("Enter after %s did not reopen only the confirmation", dismiss)
+				}
+			}
+		})
+	}
+}
+
+func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
+	for _, unavailable := range []string{"unmounted", "disabled"} {
+		t.Run(unavailable, func(t *testing.T) {
+			data := &SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+			state := &SettingsViewState{}
+			invalidations := 0
+			view := SettingsViewWithState(data, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state)
+			settingsOpen := true
+			tester := ui.NewTester(func(c *ui.Context) {
+				ui.DialogBase(c, &settingsOpen, func(_, panel ui.Element) {
+					panel.Width(700).Height(760).Children(func() {
+						ui.Button(c, "Settings home")
+						view(c)
+					})
+				})
+			}, 1200, 800)
+			for _, label := range []string{"Repository", "Invalidate cache"} {
+				if err := tester.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+			}
+			if unavailable == "unmounted" {
+				data.RepositoryOpen = false
+			} else {
+				data.BusyOperation = "rescan"
+			}
+			tester.Frame()
+			tester.Key(0, ui.KeyEscape)
+			tester.Frame()
+			if !settingsOpen || state.ConfirmCacheInvalidation || tester.Focused("Invalidate cache") {
+				t.Fatalf("cancel focused an unavailable opener (%s)", unavailable)
+			}
+			data.RepositoryOpen, data.BusyOperation = true, ""
+			tester.Frame()
+			if tester.Focused("Invalidate cache") || invalidations != 0 {
+				t.Fatalf("cancel left a pending request after %s: focus=%t invalidations=%d", unavailable, tester.Focused("Invalidate cache"), invalidations)
+			}
+		})
+	}
+}
+
 func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	requireColdPNGEncoder(t)
 	isolateConfigDir(t)
@@ -43,7 +142,7 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := seedPreviewCache(t, path, images[0], previewTier)
+	cache := seedPreviewCache(t, path, images[0], 320)
 	corrupt := []byte("invalid generated WebP")
 	if err := os.WriteFile(cache, corrupt, 0o600); err != nil {
 		t.Fatal(err)
@@ -57,8 +156,19 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	awaitDesktopLoad(t, d, dispatch)
 	tester := ui.NewTester(d.View, 1200, 800)
 	tester.Frame()
-	clickAssetListItem(t, tester, d, images[0].ID, name)
-	waitDesktopPreview(t, d, dispatch, tester, previewViewFailed)
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	label := assetListItemLabel(images[0].ID, name)
+	rowHasPixels := func() bool {
+		t.Helper()
+		card := requirePageButton(t, tester, d, canvasPage, label)
+		well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
+		return canvasPosterHasFixturePixels(tester.Image(), well)
+	}
+	awaitCanvasPosters(t, d, dispatch, tester, 0, 1)
+	if rowHasPixels() {
+		t.Fatal("corrupt cached poster unexpectedly painted the fixture")
+	}
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, d, tester, dispatch)
 	click := func(label string) {
@@ -80,7 +190,7 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 
 	writeColdFixturePNG(t, filepath.Join(path, "not-registered.png"))
 	click("Invalidate cache")
-	click("Confirm invalidation")
+	click("Invalidate cache")
 	awaitPaletteRescan(t, d, tester, dispatch)
 	if !tester.HasText("Generated preview files removed: 1.") {
 		t.Fatalf("missing generated-preview removal feedback: %q", tester.Texts())
@@ -95,13 +205,11 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 		t.Fatalf("invalidation changed the source: %v", err)
 	}
 	click("Close settings")
-	waitDesktopPreview(t, d, dispatch, tester, previewViewReady)
-	card := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images[0].ID, name))
-	well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
-	if !canvasPosterHasFixturePixels(tester.Image(), well) {
+	awaitCanvasPosters(t, d, dispatch, tester, 1, 1)
+	if !rowHasPixels() {
 		t.Fatal("selected asset did not paint the regenerated preview")
 	}
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatch, tester, images[0].ID)
 	awaitRepositoryPhase(t, dispatch, func() bool {
 		return d.lightbox == nil || d.lightbox.bitmap == nil
 	}, tester.Frame, "regenerated Lightbox preview")

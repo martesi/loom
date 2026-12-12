@@ -13,22 +13,45 @@ func (d *Desktop) hasCanvasSelectionOnUI() bool {
 	return d.page == canvasPage && (d.selectedID > 0 || len(d.selectedCanvasIDs) > 0 || len(d.selectedCanvasEdges) > 0)
 }
 
+func (d *Desktop) canvasSelectionUsesAssetsOnUI() bool {
+	// Hiding Assets does not change the active selection surface.
+	drawers := &d.canvasDrawers
+	return d.canvasDrawersAvailableOnUI() && drawers.assetsActive && drawers.assetsWorkspace == d.workspace
+}
+
+func (d *Desktop) retainedAssetsUseCatalogOnUI() bool {
+	// A visible Inspector validates its retained selection through its own scope.
+	drawers := &d.canvasDrawers
+	return d.canvasSelectionUsesAssetsOnUI() && (d.focusCanvas || !drawers.assetsOpen && !drawers.inspectorOpen)
+}
+
+func (d *Desktop) hasActiveCanvasWorkspaceSelectionOnUI() bool {
+	if d.canvasSelectionUsesAssetsOnUI() {
+		return len(d.canvasDrawers.assetsSelection) != 0
+	}
+	return d.hasCanvasSelectionOnUI()
+}
+
+func (d *Desktop) clearActiveCanvasWorkspaceSelectionOnUI() {
+	if d.canvasSelectionUsesAssetsOnUI() {
+		d.updateDrawerAssetSelectionOnUI(nil, 0)
+	}
+	// Clearing returns to an empty Canvas selection, not the selection
+	// remembered before Assets took ownership.
+	d.selectCanvasAssetOnUI(0)
+}
+
 func (d *Desktop) installCanvasClearSelectionShortcut(c *ui.Context) {
 	canClear := func() bool {
-		return (d.hasCanvasSelectionOnUI() || d.drawerOwnsAssetSelectionOnUI() && len(d.canvasDrawers.assetsSelection) != 0) &&
-			d.canvasPointerScopeOnUI().workspace != nil &&
-			d.canvasContextMenu == nil && d.canvasPointer.scope.workspace == nil &&
-			d.currentCanvasAssetsShelfOnUI() == nil && !c.FocusTakesText()
+		return d.hasActiveCanvasWorkspaceSelectionOnUI() && d.canSelectActiveSurfaceOnUI() &&
+			d.canvasPointerScopeOnUI().workspace != nil && !d.canCloseTemporaryCanvasDrawerOnUI() &&
+			!c.FocusTakesText()
 	}
 	if canClear() {
 		c.OnWindowShortcut(0, ui.KeyEscape, func() {
 			d.runOnUI(func() {
 				if canClear() && !c.ShortcutRepeated() {
-					if d.drawerOwnsAssetSelectionOnUI() {
-						d.setDrawerAssetSelectionOnUI(nil, 0)
-					} else {
-						d.selectCanvasAssetOnUI(0)
-					}
+					d.clearActiveCanvasWorkspaceSelectionOnUI()
 				}
 			})
 		})
@@ -153,17 +176,20 @@ func (d *Desktop) currentVisibleAssetIDsOnUI() []int64 {
 
 func (d *Desktop) currentVisibleAssetRowsOnUI() ([]service.LibraryRow, iter.Seq[int]) {
 	rows := d.assetSelectionRowsOnUI()
-	if d.drawerAssetsVisibleOnUI() && d.assetFolder != nil {
-		rows = d.assetFolder.rows
+	folder := d.assetFolder
+	if d.page != assetsPage && !d.drawerAssetsVisibleOnUI() && !d.canvasSelectionUsesAssetsOnUI() {
+		folder = nil
 	}
 	catalog, key := d.currentAssetTagCatalog(), d.currentAssetTagKey()
 	var order []int
-	if d.assetFolder == nil && d.assetOrderStatus == d.assetStatus {
+	if folder != nil {
+		rows, order = folder.rows, folder.visibleOrder(d.assetSort)
+	} else if d.assetOrderStatus == d.assetStatus {
 		order = d.assetOrder
 	}
 	search := newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path)
 	return rows, visibleAssetIndices(rows, order, func(row service.LibraryRow) bool {
-		return d.assetFolder != nil || d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key) && search.matches(row)
+		return folder != nil || d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key) && search.matches(row)
 	})
 }
 
@@ -179,8 +205,8 @@ func (d *Desktop) selectAllActiveSurfaceOnUI(c *ui.Context) bool {
 	}
 	switch d.page {
 	case canvasPage:
-		if d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c) {
-			return d.selectAllDrawerAssetsOnUI(c)
+		if d.canvasSelectionUsesAssetsOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c) {
+			return d.selectAllDrawerAssetsOnUI()
 		}
 		if d.canvasWorkspaceScopeOnUI().canvas == nil || !d.paletteCanvasHasItems() {
 			return false
@@ -232,7 +258,6 @@ func (d *Desktop) changePageOnUI(page workspacePage) {
 	if d.page != page {
 		d.focusCanvas = false
 		d.resetAssetListSelectionOnUI()
-		d.canvasAssetsShelf = nil
 		d.clearPostersOnUI()
 		d.selectedCanvasEdges = nil
 		d.canvasPointer = canvasPointerGesture{}

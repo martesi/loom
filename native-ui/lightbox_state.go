@@ -19,6 +19,19 @@ type lightboxPosition struct {
 	id   int64
 }
 
+func (pos lightboxPosition) neighbor(step int) int64 {
+	index := slices.Index(pos.deck, pos.id)
+	if index < 0 || len(pos.deck) < 2 {
+		return 0
+	}
+	return pos.deck[(index+step+len(pos.deck))%len(pos.deck)]
+}
+
+type lightboxNeighbor struct {
+	bitmap        *ui.Bitmap
+	width, height int
+}
+
 type lightboxPreviewSource struct {
 	path        string
 	revision    int64
@@ -30,20 +43,23 @@ func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
 }
 
 type lightboxState struct {
-	repository   *WorkspaceData
-	folder       *assetFolderView
-	position     lightboxPosition
-	back         []lightboxPosition
-	forward      []lightboxPosition
-	bitmap       *ui.Bitmap
-	copySource   image.Image // Immutable pixels of the accepted slide.
-	copyStatus   string
-	status       string
-	info         bool
-	camera       lightboxCamera
-	swipe        lightboxSwipe
-	export       *lightboxExport
-	exportStatus string
+	repository    *WorkspaceData
+	folder        *assetFolderView
+	position      lightboxPosition
+	back          []int64
+	forward       []int64
+	bitmap        *ui.Bitmap
+	animation     lightboxAnimation
+	neighbors     [2]lightboxNeighbor // Display only. Never a selected preview or export source.
+	thumbnailOnly bool
+	copySource    image.Image // Immutable pixels of the accepted slide.
+	copyStatus    string
+	status        string
+	info          bool
+	camera        lightboxCamera
+	swipe         lightboxSwipe
+	export        *lightboxExport
+	exportStatus  string
 }
 
 func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
@@ -58,19 +74,6 @@ func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
 			return
 		}
 		d.openLightboxOnUI(id)
-	}
-}
-
-func (d *Desktop) previewSelectedAssetActionOnUI() func() {
-	open := d.lightboxOpenActionOnUI()
-	id := d.selectedID
-	if open == nil || id <= 0 || d.hasMultipleAssetListRowsOnUI() {
-		return nil
-	}
-	return func() {
-		if d.selectedID == id && !d.hasMultipleAssetListRowsOnUI() {
-			open(id)
-		}
 	}
 }
 
@@ -259,6 +262,9 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
 	s.bitmap = nil
+	s.showAnimation(nil)
+	s.neighbors = [2]lightboxNeighbor{}
+	s.thumbnailOnly = false
 	s.copySource = nil
 	s.copyStatus = ""
 	s.status = "Loading preview…"
@@ -267,13 +273,12 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 
 func (d *Desktop) stepLightboxOnUI(step int) {
 	s := d.lightbox
-	deck := s.position.deck
-	if len(deck) < 2 {
+	id := s.position.neighbor(step)
+	if id == 0 {
 		return
 	}
-	index := slices.Index(deck, s.position.id)
 	s.forward = nil
-	d.showLightboxPositionOnUI(lightboxPosition{deck, deck[(index+step+len(deck))%len(deck)]})
+	d.showLightboxPositionOnUI(lightboxPosition{s.position.deck, id})
 }
 
 func (d *Desktop) jumpLightboxOnUI(id int64) {
@@ -284,6 +289,12 @@ func (d *Desktop) jumpLightboxOnUI(id int64) {
 	if _, ok := lightboxAsset(s.repository, id); !ok {
 		return
 	}
+	s.back = append(s.back, s.position.id)
+	s.forward = nil
+	d.showLightboxPositionOnUI(s.positionForJump(id))
+}
+
+func (s *lightboxState) positionForJump(id int64) lightboxPosition {
 	deck := s.position.deck
 	if !slices.Contains(deck, id) {
 		deck = canvasLightboxDeck(s.repository, id)
@@ -291,9 +302,7 @@ func (d *Desktop) jumpLightboxOnUI(id int64) {
 			deck = []int64{id}
 		}
 	}
-	s.back = append(s.back, s.position)
-	s.forward = nil
-	d.showLightboxPositionOnUI(lightboxPosition{deck, id})
+	return lightboxPosition{deck, id}
 }
 
 func (d *Desktop) lightboxHistoryOnUI(back bool) {
@@ -305,10 +314,10 @@ func (d *Desktop) lightboxHistoryOnUI(back bool) {
 	if len(*from) == 0 {
 		return
 	}
-	pos := (*from)[len(*from)-1]
+	id := (*from)[len(*from)-1]
 	*from = (*from)[:len(*from)-1]
-	*to = append(*to, s.position)
-	d.showLightboxPositionOnUI(pos)
+	*to = append(*to, s.position.id)
+	d.showLightboxPositionOnUI(s.positionForJump(id))
 }
 
 func (d *Desktop) dismissLightboxOnUI() {
@@ -339,8 +348,15 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
-		s.copySource = result.Image
-		d.lightboxPreview.queueLightboxNeighbors(s)
+		s.showAnimation(result.Animation)
+		s.thumbnailOnly = result.ThumbnailOnly
+		if s.thumbnailOnly {
+			s.copySource = nil
+			d.cancelLightboxExportOnUI(s)
+		} else {
+			s.copySource = result.Image
+		}
+		d.lightboxPreview.queueLightboxNeighbors(s, identity)
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
 			s.camera.sourceW, s.camera.sourceH = s.bitmap.Size()
 		}

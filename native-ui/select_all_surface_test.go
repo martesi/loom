@@ -15,6 +15,7 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	d, _, tester := openArchivedAssetBrowser(t, path)
 	tester.SetSize(1200, 950)
 	tester.Frame()
+	openCatalogDrawer(t, tester)
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -28,7 +29,7 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Frame()
-	if !tester.Focused("Search Assets") || d.selectedID != 0 {
+	if !tester.Focused("Search Assets") || d.selectedID != 0 || len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatal("Select All escaped the focused search field")
 	}
 	tester.Type("tie")
@@ -41,18 +42,23 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	slices.Sort(want)
 	assertSelection := func() {
 		t.Helper()
-		ids := append([]int64{d.selectedID}, d.selectedAssetIDs...)
+		ids := slices.Clone(d.canvasDrawers.assetsSelection)
 		slices.Sort(ids)
-		if !slices.Equal(ids, want) || len(d.selectedCanvasIDs) != 0 {
+		if !slices.Equal(ids, want) || len(d.selectedCanvasIDs) != 0 || d.selectedID != 0 || d.page != canvasPage {
 			t.Fatalf("selected %v, want only filtered Assets %v", ids, want)
 		}
 		for _, name := range []string{"tie-a.png", "tie-b.png"} {
-			row := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images[name].ID, name))
-			if !row.Checked {
+			row, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(images[name].ID, name))
+			if !ok || !row.Checked {
 				t.Fatalf("selected asset %q was not marked in Assets", name)
 			}
 		}
 	}
+
+	// Typing into the mounted drawer establishes Assets ownership even before
+	// any row is clicked. Opening the palette must not hand it back to Canvas.
+	openPaletteCommand(t, tester, "Select all in active surface")
+	assertSelection()
 
 	asset := assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")
 	click(asset)
@@ -73,20 +79,12 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	assertSelection()
 
 	click("Asset gallery view")
-	for range 12 {
-		if tester.Focused("Asset gallery") {
-			break
-		}
-		tester.Key(0, ui.KeyTab)
-		tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleList, "Asset gallery"); !ok {
+		t.Fatalf("Gallery not mounted: %q", tester.Texts())
 	}
-	if !tester.Focused("Asset gallery") {
-		t.Fatal("Tab could not reach the Gallery")
-	}
-	tester.Key(0, ui.KeySpace) // Select only the focused card.
-	tester.Frame()
-	if d.selectedID == 0 || len(d.selectedAssetIDs) != 0 {
-		t.Fatalf("Gallery Space selection = %d, %v", d.selectedID, d.selectedAssetIDs)
+	click(asset)
+	if d.selectedID != 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID}) {
+		t.Fatalf("Gallery card selection = Canvas %d, Assets %v", d.selectedID, d.canvasDrawers.assetsSelection)
 	}
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Frame()
@@ -99,8 +97,14 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	tester.Type("Select all in active surface")
 	tester.Frame()
 	option, ok = tester.AccessByRole(ui.RoleListItem, "Select all in active surface")
-	if !ok || !option.Disabled {
-		t.Fatalf("Select All with no results = %#v, found=%t", option, ok)
+	if !ok || option.Disabled {
+		t.Fatal("Select All should remain visible when Canvas has items")
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if d.selectedID != 0 || len(d.selectedCanvasIDs) != 0 || len(d.canvasDrawers.assetsSelection) != 0 {
+		t.Fatalf("empty Assets search selected a Canvas item or a hidden asset: Canvas=%d/%v Assets=%v",
+			d.selectedID, d.selectedCanvasIDs, d.canvasDrawers.assetsSelection)
 	}
 }
 
@@ -128,6 +132,7 @@ func TestNativeAssetBackspaceUsesExistingTrashConfirmation(t *testing.T) {
 	d, _, tester := openArchivedAssetBrowser(t, path)
 	tester.SetSize(1200, 950)
 	tester.Frame()
+	openCatalogDrawer(t, tester)
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -142,9 +147,9 @@ func TestNativeAssetBackspaceUsesExistingTrashConfirmation(t *testing.T) {
 	tester.Frame()
 	tester.Key(0, ui.KeyBackspace)
 	tester.Frame()
-	if d.assetSearch != "newes" || d.trashConfirmation != nil || d.selectedID != id {
-		t.Fatalf("Backspace changed the selection or skipped text editing: query=%q, selected=%d, trash=%t",
-			d.assetSearch, d.selectedID, d.trashConfirmation != nil)
+	if d.assetSearch != "newes" || d.trashConfirmation != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) || d.selectedID != 0 {
+		t.Fatalf("Backspace changed the selection or skipped text editing: query=%q, Canvas=%d, Assets=%v, trash=%t",
+			d.assetSearch, d.selectedID, d.canvasDrawers.assetsSelection, d.trashConfirmation != nil)
 	}
 
 	// Move focus off the search field without changing the filtered asset.

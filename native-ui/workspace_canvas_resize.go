@@ -43,15 +43,16 @@ func canvasResizeControls(bounds ui.Rect, zoom float32) [8]canvasResizeControl {
 	}
 }
 
-func drawCanvasResizeControls(c *ui.Context, bounds ui.Rect, zoom float32, theme *ui.Theme) {
+func drawCanvasResizeControls(c *ui.Context, bounds ui.Rect, zoom float32, _ *ui.Theme) {
+	accent := ui.RGB(0, 103, 198)
 	for _, control := range canvasResizeControls(bounds, zoom) {
 		r := control.rect
 		grip := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
-			Role(ui.RoleNone).Cursor(control.cursor)
+			Role(ui.RoleNone).ZIndex(canvasSelectedCardZ).Cursor(control.cursor)
 		if control.x != 0 && control.y != 0 {
-			grip.Background(ui.RGB(255, 255, 255)).Border(1, theme.Accent)
+			grip.Background(ui.RGB(255, 255, 255)).Border(1, accent).Radius(4 * max(1, zoom))
 		} else {
-			grip.Background(theme.Accent)
+			grip.Background(accent)
 		}
 	}
 }
@@ -62,8 +63,7 @@ func (d *Desktop) canvasPointerHitOnUI(scope canvasPointerScope, boxes []display
 	if !d.canvasGeometryReadyOnUI(scope) {
 		return canvasAssetAt(boxes, point), displayedCanvasBox{}, nil
 	}
-	for i := len(boxes) - 1; i >= 0; i-- {
-		box := boxes[i]
+	for box := range canvasCardHitOrder(boxes) {
 		id := box.item.ID
 		if id == d.selectedID || slices.Contains(d.selectedCanvasIDs, id) {
 			controls := canvasResizeControls(box.bounds, float32(zoom))

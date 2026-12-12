@@ -23,6 +23,7 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	d, _, tester := openArchivedAssetBrowser(t, path)
 	tester.SetSize(680, 800)
 	tester.Frame()
+	openCatalogDrawer(t, tester)
 	click := func(label string) {
 		t.Helper()
 		tester.Advance(time.Second)
@@ -33,7 +34,7 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	}
 	card := func(name string) ui.AccessInfo {
 		t.Helper()
-		return requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images[name].ID, name))
+		return requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images[name].ID, name))
 	}
 	click("Asset gallery view")
 	gallery, found := tester.AccessByRole(ui.RoleList, "Asset gallery")
@@ -44,31 +45,29 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 		t.Fatal("the list was still mounted after switching to Gallery")
 	}
 
-	click("Browse controls")
 	click("Asset sort")
 	click("Name A to Z")
 	a, b := card("newest.png").Bounds, card("oldest.png").Bounds
 	if a.Y != b.Y || a.X >= b.X || a.X < gallery.Bounds.X || b.X+b.W > gallery.Bounds.X+gallery.Bounds.W {
 		t.Fatalf("first two sorted items do not fit side by side at 680 px: gallery=%+v, cards=%+v %+v", gallery.Bounds, a, b)
 	}
-	click("Source availability")
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	click("Filters")
+	click("Asset status")
+	click("Missing")
 	if !card("tie-b.png").Focusable {
 		t.Fatal("the only missing asset in Gallery is not focusable")
 	}
 	if _, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(images["newest.png"].ID, "newest.png")); found {
 		t.Fatal("Gallery retained a card excluded by the shared availability filter")
 	}
-	click("Clear asset filters")
-	click("Browse controls")
+	click("Clear filters")
+	click("Filters")
 
 	// Arrow navigation moves focus without changing the user's selection.
 	focusGallery := func() {
 		t.Helper()
 		click("Asset gallery view")
-		for range 12 {
+		for range 24 {
 			if tester.Focused("Asset gallery") {
 				return
 			}
@@ -78,35 +77,32 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 		t.Fatal("Tab could not reach the Gallery")
 	}
 	focusGallery()
-	before := d.selectedID
+	before := slices.Clone(d.canvasDrawers.assetsSelection)
 	tester.Key(0, ui.KeyHome)
 	tester.Key(0, ui.KeyRight)
 	tester.Key(0, ui.KeyRight) // The next visual candidate is not in another row at the left.
 	tester.Frame()
-	if d.selectedID != before {
-		t.Fatalf("Gallery arrows changed selection from %d to %d", before, d.selectedID)
+	if !slices.Equal(d.canvasDrawers.assetsSelection, before) || d.selectedID != 0 {
+		t.Fatalf("Gallery arrows changed Assets %v to %v or Canvas %d", before, d.canvasDrawers.assetsSelection, d.selectedID)
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if d.lightbox == nil || d.lightbox.position.id != images["oldest.png"].ID {
-		t.Fatal("Gallery keyboard activation did not open the focused image")
+	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || d.selectedID != 0 {
+		t.Fatal("Gallery Enter did not select the focused row without opening Lightbox")
 	}
-	tester.Advance(time.Second)
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	if d.lightbox != nil {
-		t.Fatal("the first Escape did not dismiss the keyboard-opened Gallery Lightbox")
+	doubleClick := func(name string) {
+		t.Helper()
+		tester.Advance(time.Second)
+		box := card(name).Bounds
+		for range 2 {
+			tester.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+			tester.Frame()
+		}
 	}
-	tester.Advance(time.Second)
-	box := card("oldest.png").Bounds
-	for range 2 {
-		tester.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	doubleClick("oldest.png")
+	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || d.selectedID != 0 {
+		t.Fatal("nonfolder Gallery double-click opened Lightbox or missed the row")
 	}
-	tester.Frame()
-	if d.lightbox == nil || d.lightbox.position.id != images["oldest.png"].ID {
-		t.Fatal("Gallery double-click did not open the pointed image")
-	}
-	tester.Key(0, ui.KeyEscape)
 
 	tester.Advance(time.Second)
 	if err := tester.ClickWith(ui.Ctrl, assetListItemLabel(images["newest.png"].ID, "newest.png")); err != nil {
@@ -126,10 +122,9 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	if !card("newest.png").Checked || !card("oldest.png").Checked {
 		t.Fatal("switching to List lost the shared selection")
 	}
-	click(assetListItemLabel(images["newest.png"].ID, "newest.png"))
-	click("Open image preview")
-	if d.lightbox == nil || d.lightbox.position.id != images["newest.png"].ID {
-		t.Fatal("List did not open the selected image")
+	doubleClick("newest.png")
+	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["newest.png"].ID}) || d.selectedID != 0 {
+		t.Fatal("nonfolder List double-click opened Lightbox or missed the row")
 	}
 }
 
@@ -200,76 +195,97 @@ func TestAssetsGalleryShowsPrimaryPreviewOnlyForItsOwnCard(t *testing.T) {
 	}
 }
 
-func TestNativeGalleryDetailsActionsFitAndReceivePointerAtMinimumWindow(t *testing.T) {
+func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T) {
 	fixture := seedNativeArchiveFixture(t)
 	target := fixture.ids["a.png"]
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
 	tester.SetSize(680, 480)
 	tester.Frame()
-	click := func(label string) {
-		t.Helper()
-		tester.Advance(time.Second)
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("click %q: %v", label, err)
-		}
-		tester.Frame()
-	}
-	hit := func(label string) {
-		t.Helper()
-		tester.Advance(time.Second)
-		node := requirePageButton(t, tester, d, assetsPage, label)
-		panel, ok := tester.AccessByRole(ui.RoleRegion, "Asset details")
-		bounds := node.Bounds
-		if !ok || node.Disabled || !rectContainedBy(bounds, panel.Bounds) ||
-			!rectContainedBy(bounds, ui.Rect{W: 680, H: 480}) {
-			t.Fatalf("%q does not fit the Gallery details: action=%+v panel=%+v", label, node, panel)
-		}
-		for _, other := range []string{"Edit metadata", "Open image preview", "Move to trash", "Permanently delete…", "Restore from trash"} {
-			if other == label {
-				continue
-			}
-			if item, shown := tester.AccessByRole(ui.RoleButton, other); shown && rectIntersects(bounds, item.Bounds) {
-				t.Fatalf("%q overlaps %q at minimum width: %+v / %+v", label, other, bounds, item.Bounds)
-			}
-		}
-		tester.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
-		tester.Frame()
-	}
+	openCatalogDrawer(t, tester)
+	click := func(label string) { clickDrawerPaletteControl(t, tester, label) }
 	click("Asset gallery view")
-	click(assetListItemLabel(target, "a.png"))
-	hit("Edit metadata")
-	if d.inspector == nil || d.lightbox != nil {
-		t.Fatal("the pointer hit did not open the Inspector alone")
+	label := assetListItemLabel(target, "a.png")
+	cardPoint := func() (float32, float32) {
+		t.Helper()
+		card := requirePageButton(t, tester, d, canvasPage, label).Bounds
+		gallery, found := tester.AccessByRole(ui.RoleList, "Asset gallery")
+		top := max(card.Y, gallery.Bounds.Y)
+		bottom := min(card.Y+card.H, gallery.Bounds.Y+gallery.Bounds.H, 480)
+		if !found || bottom-top < 12 {
+			t.Fatalf("Gallery row has no clickable part: row=%+v gallery=%+v", card, gallery.Bounds)
+		}
+		return card.X + card.W/2, top + min(16, (bottom-top)/2)
 	}
-	tester.Key(0, ui.KeyEscape)
-	hit("Open image preview")
-	if d.lightbox == nil || d.lightbox.position.id != target || d.inspector != nil {
-		t.Fatal("the pointer hit did not open the selected Lightbox image")
-	}
-	tester.Key(0, ui.KeyEscape)
-
-	hit("Move to trash")
-	if d.trashConfirmation == nil {
-		t.Fatal("the pointer hit did not request Trash confirmation")
-	}
-	click("Move to trash")
-	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
-	click("Browse controls")
-	click("Asset status")
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
+	x, y := cardPoint()
+	tester.ClickAt(x, y)
 	tester.Frame()
-	click("Browse controls")
-	click(assetListItemLabel(target, "a.png"))
-	hit("Permanently delete…")
-	if d.trashConfirmation == nil {
-		t.Fatal("the pointer hit did not open permanent deletion confirmation")
+	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{target}) {
+		t.Fatal("the visible part of the Gallery row did not receive a pointer click")
+	}
+	hit := func(role ui.Role, label string) {
+		t.Helper()
+		tester.Advance(time.Second)
+		node, found := tester.AccessByRole(role, label)
+		if !found || node.Disabled || node.Bounds.W <= 0 || node.Bounds.H <= 0 ||
+			!rectContainedBy(node.Bounds, ui.Rect{W: 680, H: 480}) {
+			t.Fatalf("%q does not fit in the minimum window: %+v; %q", label, node, tester.Texts())
+		}
+		if role == ui.RoleMenuItem {
+			for _, other := range tester.AccessAll() {
+				if other.Role == role && other.Name != label && rectIntersects(node.Bounds, other.Bounds) {
+					t.Fatalf("%q overlaps %q at minimum width: %+v / %+v", label, other.Name, node.Bounds, other.Bounds)
+				}
+			}
+		}
+		tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		tester.Frame()
+	}
+	menu := func() {
+		t.Helper()
+		tester.Advance(time.Second)
+		x, y := cardPoint()
+		tester.RightClickAt(x, y)
+		tester.Frame()
+	}
+	hit(ui.RoleToggleButton, "Inspector")
+	if d.inspector == nil || !d.inspector.docked || !slices.Equal(d.inspector.scope.ids, []int64{target}) || d.lightbox != nil {
+		t.Fatal("pointer did not open the Inspector for the selected Gallery row")
+	}
+	if !tester.Focused("Inspector drawer") {
+		t.Fatal("replacing the Assets drawer moved focus outside Inspector")
+	}
+	click("Collapse Inspector shelf")
+	openCatalogDrawer(t, tester)
+	menu()
+	if _, offered := tester.AccessByRole(ui.RoleMenuItem, "Permanently purge selected assets"); offered {
+		t.Fatal("permanent delete was offered for an active Gallery row")
+	}
+	hit(ui.RoleMenuItem, "Trash selected Assets")
+	if state := d.trashConfirmation; state == nil || !slices.Equal(state.request.ids, []int64{target}) || d.assetLifecycleCommandID != 0 {
+		t.Fatal("pointer did not open confirmation for the exact Gallery row")
+	}
+	hit(ui.RoleButton, "Move to trash")
+	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
+	click("Filters")
+	click("Asset status")
+	click("Trash")
+	click("Filters")
+
+	menu()
+	hit(ui.RoleMenuItem, "Permanently purge selected assets")
+	if state := d.trashConfirmation; state == nil || !slices.Equal(state.request.ids, []int64{target}) || d.assetLifecycleCommandID != 0 {
+		t.Fatal("pointer did not open permanent deletion confirmation for the exact Trash row")
 	}
 	tester.Key(0, ui.KeyEscape)
-	hit("Restore from trash")
+	tester.Frame()
+	if d.trashConfirmation != nil || len(d.workspace.TrashedAssets) != 1 {
+		t.Fatal("dismissing the purge changed the verified Trash row")
+	}
+	menu()
+	hit(ui.RoleMenuItem, "Restore from trash")
 	awaitTrashLifecycle(t, d, dispatcher, tester, restoreAssetsAction)
-	if len(d.workspace.TrashedAssets) != 0 {
-		t.Fatal("the pointer hit did not restore the fixture asset")
+	if len(d.workspace.TrashedAssets) != 0 || d.page != canvasPage {
+		t.Fatal("pointer did not restore the fixture asset in the current workspace")
 	}
 }
 

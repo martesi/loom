@@ -14,7 +14,7 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-func TestCanvasAssetsShelfOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *testing.T) {
+func TestCanvasAssetsDrawerOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Canvas shelf", chronolayout.Input{Nodes: []chronolayout.Node{
 		{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 100, Height: 90}, {ID: "c", Width: 100, Height: 90},
 	}}, nativeArrangeFixtureOptions{})
@@ -31,8 +31,8 @@ func TestCanvasAssetsShelfOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *testi
 	newFile := filepath.Join(fixture.path, "Unregistered shelf fixture.png")
 	writePNG(t, newFile, color.RGBA{R: 66, G: 70, B: 20, A: 255})
 
-	clickShelfControl(t, tester, "Assets shelf")
-	shelf, shown := tester.AccessByRole(ui.RoleRegion, "Canvas Assets shelf")
+	openCanvasAssetsDrawer(tester)
+	shelf, shown := tester.AccessByRole(ui.RoleRegion, "Assets drawer")
 	if !shown || committedCanvasBounds(t, tester) != host || d.workspace.Viewport != camera {
 		t.Fatalf("shelf did not mount over the unchanged Canvas: shown=%t, host=%+v", shown, committedCanvasBounds(t, tester))
 	}
@@ -54,7 +54,7 @@ func TestCanvasAssetsShelfOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *testi
 		t.Fatal("empty shelf area let pointer capture reach the underlying Canvas card")
 	}
 	tester.Release(x, y)
-	if d.selectedID != 0 || len(d.canvasAssetsShelf.selected) != 0 {
+	if d.selectedID != 0 || len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatal("press in the shelf's empty area changed selection")
 	}
 
@@ -71,15 +71,15 @@ func TestCanvasAssetsShelfOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *testi
 	}
 	clickRow(order[0], 0)
 	clickRow(order[1], ui.Shift)
-	if !slices.Equal(d.canvasAssetsShelf.selected, order[:2]) || d.selectedID != 0 || len(d.selectedAssetIDs) != 0 {
-		t.Fatalf("mounted shelf selection leaked across owners: shelf=%v primary=%d assets=%v", d.canvasAssetsShelf.selected, d.selectedID, d.selectedAssetIDs)
+	if !slices.Equal(d.canvasDrawers.assetsSelection, order[:2]) || d.selectedID != 0 || len(d.selectedAssetIDs) != 0 {
+		t.Fatalf("mounted shelf selection leaked across owners: shelf=%v primary=%d assets=%v", d.canvasDrawers.assetsSelection, d.selectedID, d.selectedAssetIDs)
 	}
 	rowsFromDisk, err := service.ListImagesContext(t.Context(), fixture.path, service.LibraryQuery{Status: "all"})
 	if err != nil || slices.ContainsFunc(rowsFromDisk, func(row service.LibraryRow) bool { return filepath.Base(row.FilePath) == filepath.Base(newFile) }) {
 		t.Fatalf("opening the shelf registered an unrelated file: %v", err)
 	}
-	clickShelfControl(t, tester, "Close Assets shelf")
-	if _, stillShown := tester.AccessByRole(ui.RoleRegion, "Canvas Assets shelf"); stillShown || d.canvasAssetsShelf != nil {
+	clickShelfControl(t, tester, "Collapse Assets shelf")
+	if _, stillShown := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); stillShown || d.canvasDrawers.assetsPlacement != nil {
 		t.Fatal("closing did not clear the shelf")
 	}
 	tester.ClickAt(x, y)
@@ -89,71 +89,36 @@ func TestCanvasAssetsShelfOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *testi
 	}
 }
 
-func TestCanvasAssetsShelfResetsAcrossPagesModesAndRepositories(t *testing.T) {
-	fixture := seedNativeArrangeFixture(t, "First shelf repository", chronolayout.Input{Nodes: []chronolayout.Node{
+func TestCanvasAssetsDrawerSurvivesModeChangesAndIsolatesRepositories(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "First Assets repository", chronolayout.Input{Nodes: []chronolayout.Node{
 		{ID: "a", Width: 105, Height: 90},
 	}}, nativeArrangeFixtureOptions{})
-	other := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Other shelf repository"))
-	settings := &service.SettingsService{}
+	other := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Other Assets repository"))
 	for _, path := range []string{fixture.path, other.Path} {
-		if err := settings.Set(path, canvasModeSetting, "edit"); err != nil {
+		if err := (&service.SettingsService{}).Set(path, canvasModeSetting, "edit"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
-	assertClosed := func() {
-		t.Helper()
-		if _, shown := tester.AccessByRole(ui.RoleRegion, "Canvas Assets shelf"); shown || d.canvasAssetsShelf != nil {
-			t.Fatalf("shelf survived a scope change: page=%v mode=%q", d.page, d.workspace.Mode)
-		}
+	openCanvasAssetsDrawer(tester)
+	clickShelfControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
+	original := d.canvasDrawers.assetsPlacement
+	if original == nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["a.png"]}) {
+		t.Fatal("fixture did not select its registered drawer item")
 	}
-	openWithSelection := func() {
-		t.Helper()
-		clickShelfControl(t, tester, "Assets shelf")
-		clickShelfControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
-		if len(d.canvasAssetsShelf.selected) != 1 {
-			t.Fatal("fixture did not select its registered shelf row")
-		}
-	}
-	staleOpen := d.toggleCanvasAssetsShelfActionOnUI()
-	openWithSelection()
-	staleClose := d.toggleCanvasAssetsShelfActionOnUI()
-	clickShelfControl(t, tester, "Close Assets shelf")
-	openWithSelection()
-	replacement := d.canvasAssetsShelf
-	d.runOnUI(staleClose)
-	if d.canvasAssetsShelf != replacement {
-		t.Fatal("captured toggle closed a replacement shelf")
-	}
-	clickShelfControl(t, tester, "Close Assets shelf")
-	d.runOnUI(staleOpen)
-	assertClosed()
-	openWithSelection()
-	clickShelfControl(t, tester, "Assets")
-	assertClosed()
-	clickShelfControl(t, tester, "Canvas")
-	assertClosed()
-	beforePageChange := d.toggleCanvasAssetsShelfActionOnUI()
-	clickShelfControl(t, tester, "Assets")
-	clickShelfControl(t, tester, "Canvas")
-	d.runOnUI(beforePageChange)
-	assertClosed()
-	openWithSelection()
 	clickNativeCanvasMode(t, d, dispatcher, tester, "View")
-	assertClosed()
-	if _, shown := tester.AccessByRole(ui.RoleButton, "Assets shelf"); shown {
-		t.Fatal("View published an Edit-only shelf control")
+	if !d.drawerAssetsVisibleOnUI() || d.canvasDrawers.assetsPlacement != nil {
+		t.Fatal("View did not keep Assets open while removing Edit placement capability")
 	}
 	clickNativeCanvasMode(t, d, dispatcher, tester, "Edit")
-	openWithSelection()
-	oldShelf, oldToggle := d.canvasAssetsShelfViewOnUI(), d.toggleCanvasAssetsShelfActionOnUI()
-	current := d.canvasAssetsShelf
+	if d.canvasDrawers.assetsPlacement == nil || d.canvasDrawers.assetsPlacement == original {
+		t.Fatal("returning to Edit did not replace the old drag scope")
+	}
 	openPromptLibraryFromToolbar(t, tester)
 	awaitPromptLibraryLoaded(t, d, dispatcher, tester)
-	d.runOnUI(func() { oldToggle(); oldShelf.click(fixture.ids["a.png"], ui.Ctrl); oldShelf.close() })
-	if !d.promptLibrary.open || d.canvasAssetsShelf != current || !slices.Equal(current.selected, []int64{fixture.ids["a.png"]}) ||
+	if !d.promptLibrary.open || d.canvasShelfDropScopeOnUI(d.canvasDrawers.assetsPlacement).canvas != nil ||
 		!tester.Focused("Search prompts") {
-		t.Fatal("captured shelf input changed selection, focus, or visibility behind the mounted Prompt Library")
+		t.Fatalf("Prompt Library did not prevent background placement: %q", tester.Texts())
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
@@ -176,16 +141,13 @@ func TestCanvasAssetsShelfResetsAcrossPagesModesAndRepositories(t *testing.T) {
 	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()
 	assertRepositoryPathSameFile(t, other.Path, d.workspace.Repository.Path)
-	assertClosed()
-	clickShelfControl(t, tester, "Canvas")
-	clickShelfControl(t, tester, "Assets shelf")
-	if row, shown := tester.AccessByRole(ui.RoleButton, assetListItemLabel(1, "portrait.png")); !shown || row.Checked || len(d.canvasAssetsShelf.selected) != 0 {
-		t.Fatalf("same numeric ID in switched repository retained shelf selection: row=%+v found=%t", row, shown)
+	if d.drawerAssetsVisibleOnUI() || len(d.canvasDrawers.assetsSelection) != 0 ||
+		d.canvasShelfDropScopeOnUI(original).canvas != nil {
+		t.Fatal("repository switch kept an old drawer, selection, or drag scope")
 	}
-	d.runOnUI(func() { oldShelf.click(1, 0); oldShelf.close() })
-	tester.Frame()
-	if d.canvasAssetsShelf == nil || len(d.canvasAssetsShelf.selected) != 0 {
-		t.Fatal("captured prior shelf callbacks changed the new repository")
+	openCanvasAssetsDrawer(tester)
+	if row, shown := tester.AccessByRole(ui.RoleButton, assetListItemLabel(1, "portrait.png")); !shown || row.Checked || len(d.canvasDrawers.assetsSelection) != 0 {
+		t.Fatalf("same numeric ID in switched repository retained drawer selection: row=%+v found=%t", row, shown)
 	}
 }
 

@@ -54,7 +54,7 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 		t.Helper()
 		tester.Key(0, ui.KeyEscape)
 		tester.Frame()
-		if _, open := tester.AccessByRole(ui.RoleButton, "Exit connection tool"); open ||
+		if _, open := tester.AccessByRole(ui.RoleButton, "Exit · Esc"); open ||
 			d.selectedID != fixture.ids[anchor] {
 			t.Fatal("Escape should cancel only the connection tool and keep its anchor")
 		}
@@ -66,7 +66,7 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 	if committedCanvasBounds(t, tester) != before {
 		t.Fatal("entering the connect tool moved the Canvas")
 	}
-	if !tester.HasText("Choose a derivative for the selected image.") {
+	if !tester.HasText("Connect source → derivative") {
 		t.Fatal("derivative tool did not start from the Canvas control")
 	}
 	card("a.png")
@@ -80,7 +80,7 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 
 	card("c.png")
 	tester.Key(0, ui.KeyS)
-	if !tester.HasText("Choose a source for the selected image.") {
+	if !tester.HasText("Connect source ← selected image") {
 		t.Fatal("S did not start the source tool while the Canvas card owns focus")
 	}
 	focusCard("b.png")
@@ -91,7 +91,7 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 
 	focusCard("c.png")
 	tester.Key(0, ui.KeyR)
-	if !tester.HasText("Choose a relationship to reverse.") {
+	if !tester.HasText("Click a relationship to reverse it") {
 		t.Fatal("R did not start the reverse tool")
 	}
 	clickCanvasEdgeWithModifiers(t, d, tester, recorder, first, 0)
@@ -99,9 +99,10 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 	assertEdge("b.png", "a.png")
 	cancel("c.png")
 
-	click("Focus Canvas")
+	tester.Key(ui.Cmd, ui.KeyBackslash)
+	tester.Frame()
 	tester.Key(0, ui.KeyD)
-	if !tester.HasText("Choose a derivative for the selected image.") {
+	if !tester.HasText("Connect source → derivative") {
 		t.Fatal("Focus Canvas hid the active connection tool")
 	}
 	if _, shown := tester.AccessByRole(ui.RoleToolbar, "Canvas connection tools"); shown {

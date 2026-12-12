@@ -28,7 +28,7 @@ func TestNativeResetZoomCentersInitialAndSettledResize(t *testing.T) {
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("open Canvas page: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -83,36 +83,31 @@ func TestNativeResetZoomCentersInitialAndSettledResize(t *testing.T) {
 	assertWorldCenterPreserved(t, resizedViewport, resizedReset, resizedBounds)
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
 
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("return to Recent after camera reset: %v; texts=%q", err, tester.Texts())
+	closeDesktopAndWait(t, desktop)
+	fresh := NewDesktop(nil)
+	freshDispatcher := newQueuedDispatcher()
+	fresh.attachDispatcher(freshDispatcher)
+	t.Cleanup(func() { closeDesktopAndWait(t, fresh) })
+	freshTester := ui.NewTester(fresh.View, 1440, 960)
+	freshTester.Frame()
+	if fresh.workspace != nil || !freshTester.HasText("RECENT") || len(fresh.recent) != 1 {
+		t.Fatalf("fresh desktop did not list the reset repository: workspace=%#v recent=%#v texts=%q",
+			fresh.workspace, fresh.recent, freshTester.Texts())
 	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if desktop.workspace != nil || !tester.HasText("RECENT") || len(desktop.recent) != 1 {
-		t.Fatalf("Recent did not show the reset repository: workspace=%#v recent=%#v texts=%q",
-			desktop.workspace, desktop.recent, tester.Texts())
-	}
-	recentRepository := desktop.recent[0]
+	recentRepository := fresh.recent[0]
 	recentLabel := fmt.Sprintf("%s, %s, %d images, %s", recentRepository.Name, recentRepository.Path,
 		recentRepository.ImageCount, recentRepository.OpenedAt)
-	if err := tester.Click(recentLabel); err != nil {
-		t.Fatalf("reopen reset repository from Recent: %v; texts=%q", err, tester.Texts())
+	if err := freshTester.Click(recentLabel); err != nil {
+		t.Fatalf("reopen reset repository from Recent: %v; texts=%q", err, freshTester.Texts())
 	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != repositoryPath {
-		t.Fatalf("reopened repository = %#v, want path %q", desktop.workspace, repositoryPath)
+	awaitDesktopLoad(t, fresh, freshDispatcher)
+	freshTester.Frame()
+	freshTester.Frame()
+	if fresh.owner == desktop.owner || fresh.workspace == nil || fresh.workspace.Repository.Path != repositoryPath ||
+		fresh.workspace.Viewport != want || !fresh.workspace.ViewportSaved {
+		t.Fatalf("fresh Desktop did not restore the persisted viewport %#v: workspace=%#v", want, fresh.workspace)
 	}
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatalf("reopen Canvas after camera reset: %v; texts=%q", err, tester.Texts())
-	}
-	tester.Frame()
-	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Viewport != want || !desktop.workspace.ViewportSaved {
-		t.Fatalf("reopened live camera = %#v saved=%t; want persisted viewport %#v",
-			desktop.workspace, desktop.workspace != nil && desktop.workspace.ViewportSaved, want)
-	}
-	canvas.assert(t, desktop, tester, placedID, 40, 35, want)
+	(&zoomJourneyCanvas{}).assert(t, fresh, freshTester, placedID, 40, 35, want)
 	assertZoomJourneyUnchanged(t, repositoryPath, baseline)
 }
 
@@ -127,7 +122,7 @@ func clickAndAwaitResetCamera(
 	want service.Viewport,
 ) service.Viewport {
 	t.Helper()
-	if err := tester.Click("Reset camera"); err != nil {
+	if err := tester.Click("Reset 100%"); err != nil {
 		t.Fatalf("reset native camera: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()

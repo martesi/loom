@@ -203,7 +203,7 @@ func openCameraCloseReopenCanvas(t *testing.T, repositoryPath string) (*Desktop,
 	}
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("switch to Canvas through MyGo Tester: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()

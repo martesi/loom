@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
+	"loom/internal/service"
 	"loom/internal/store"
 )
 
@@ -67,6 +68,7 @@ func newRelationshipPreviewJourney(t *testing.T) (*Desktop, *queuedDispatcher, *
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
+	desktop.preview.canvasPosterLookup = skipBackgroundPosterInOrderingTest
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	if err := tester.Click(filepath.Base(opened.Path)); err != nil {
@@ -74,9 +76,15 @@ func newRelationshipPreviewJourney(t *testing.T) (*Desktop, *queuedDispatcher, *
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	clickCanvasAsset(t, tester, desktop, source.ID, "source.png")
 	return desktop, dispatcher, tester, repoPath, source.ID, derived.ID
+}
+
+// A queued dispatcher deliberately holds callbacks in these ordering tests.
+// Keep unrelated posters out of that queue and leave selected lookups real.
+func skipBackgroundPosterInOrderingTest(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error) {
+	return service.PreviewResult{Outcome: service.PreviewMiss}, os.ErrNotExist
 }

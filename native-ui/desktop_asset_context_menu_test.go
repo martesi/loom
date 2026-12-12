@@ -14,6 +14,7 @@ import (
 func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
+	openCatalogDrawer(t, tester)
 	tester.SetSize(1240, 1000)
 	tester.Frame()
 	clipboard := &fixtureFileClipboard{}
@@ -38,15 +39,14 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	}
 	assertSelection := func() {
 		t.Helper()
-		if d.selectedID != images["tie-a.png"].ID ||
-			!slices.Equal(d.selectedAssetIDs, []int64{images["tie-b.png"].ID}) ||
-			d.assetSelectionAnchor != images["tie-b.png"].ID {
+		if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID, images["tie-b.png"].ID}) ||
+			d.canvasDrawers.assetsAnchor != images["tie-b.png"].ID {
 			t.Fatalf("item menu changed the range selection: primary=%d extras=%v anchor=%d",
-				d.selectedID, d.selectedAssetIDs, d.assetSelectionAnchor)
+				d.selectedID, d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor)
 		}
 	}
 	click(label("tie-a.png"))
-	b := requirePageButton(t, tester, d, assetsPage, label("tie-b.png")).Bounds
+	b := requirePageButton(t, tester, d, canvasPage, label("tie-b.png")).Bounds
 	tester.ClickAtWith(ui.Cmd, b.X+b.W/2, b.Y+b.H/2)
 	tester.Frame()
 	assertSelection()
@@ -113,9 +113,10 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 func TestNativeAssetRowMenuRevealPreservesOutsideSelection(t *testing.T) {
 	fixture, parent := seedAssetFolderRevealFixture(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	openCatalogDrawer(t, tester)
 	tester.SetSize(1240, 1000)
 	tester.Frame()
-	clickAssetListItem(t, tester, d, fixture.ids["b.png"], "b.png")
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	asset := assetListItemLabel(fixture.ids["a.png"], "a.png")
 	if err := tester.RightClick(asset); err != nil {
 		t.Fatal(err)
@@ -125,16 +126,16 @@ func TestNativeAssetRowMenuRevealPreservesOutsideSelection(t *testing.T) {
 	}
 	awaitAssetFolderRevealFixture(t, d, dispatcher, tester)
 	if d.assetFolder == nil || d.assetFolder.path != parent || !tester.Focused(asset) ||
-		d.selectedID != fixture.ids["b.png"] || d.assetSelectionAnchor != fixture.ids["b.png"] {
+		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) || d.canvasDrawers.assetsAnchor != fixture.ids["b.png"] {
 		t.Fatalf("folder reveal moved selection or did not focus %q: path=%v selected=%d anchor=%d",
 			asset, d.assetFolder, d.selectedID, d.assetSelectionAnchor)
 	}
-	if err := tester.Click("All assets"); err != nil {
+	if err := tester.Click("All Assets"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	b := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(fixture.ids["b.png"], "b.png"))
-	if d.assetFolder != nil || !b.Checked || d.selectedID != fixture.ids["b.png"] || d.assetSelectionAnchor != fixture.ids["b.png"] {
+	b := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(fixture.ids["b.png"], "b.png"))
+	if d.assetFolder != nil || !b.Checked || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) || d.canvasDrawers.assetsAnchor != fixture.ids["b.png"] {
 		t.Fatalf("return to All assets cleared the selection or anchor: selected=%d anchor=%d", d.selectedID, d.assetSelectionAnchor)
 	}
 }
@@ -142,6 +143,7 @@ func TestNativeAssetRowMenuRevealPreservesOutsideSelection(t *testing.T) {
 func TestNativeAssetRowMenuRestoresOneVerifiedTrashRow(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
+	openCatalogDrawer(t, tester)
 	tester.SetSize(1240, 1000)
 	tester.Frame()
 	image := images["newest.png"]
@@ -169,6 +171,7 @@ func TestNativeAssetRowMenuRestoresOneVerifiedTrashRow(t *testing.T) {
 	if err != nil || trashed == nil || !trashed.Trashed || trashed.FilePath == image.FilePath {
 		t.Fatalf("Trash did not move the exact file: %+v, %v", trashed, err)
 	}
+	openCatalogFilters(t, tester)
 	click("Asset status")
 	click("Trash")
 	openMenu()

@@ -40,9 +40,7 @@ func TestNativeBackShowsHealthyRecentRepositories(t *testing.T) {
 				}
 			}
 
-			if err := tester.Click("Recent"); err != nil {
-				t.Fatal(err)
-			}
+			desktop.backToRecent()
 			id := desktop.activeID
 			if id == 0 {
 				t.Fatal("Recent did not submit navigation")

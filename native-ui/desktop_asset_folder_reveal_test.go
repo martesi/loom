@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -58,14 +59,15 @@ func TestNativeShowInFoldersRevealsRegisteredNestedAssetWithoutDiscovery(t *test
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, d, dispatcher, tester)
-	if enabled, _ := d.paletteActionEligibility(nil, "show-in-folders", d.paletteEligibilityOnUI(nil)); enabled {
-		t.Fatal("palette owns no reveal while Inspector owns the selection")
+	if enabled, _ := d.paletteActionEligibility(nil, "show-in-folders", d.paletteEligibilityOnUI(nil)); !enabled {
+		t.Fatal("palette cannot reveal the same valid selection as the docked Inspector")
 	}
 	clickCreateFolderFixture(t, tester, "Show in Folders")
 	awaitAssetFolderRevealFixture(t, d, dispatcher, tester)
 	folder, id := d.assetFolder, fixture.ids["a.png"]
-	if d.page != assetsPage || d.inspector != nil || folder == nil || folder.path != parent || folder.mount == nil ||
-		d.selectedID != id || !reflect.DeepEqual(folder.deck, []int64{id}) {
+	if d.page != canvasPage || d.inspector == nil || !d.inspector.docked || !d.canvasDrawers.inspectorOpen ||
+		!d.drawerAssetsVisibleOnUI() || folder == nil || folder.path != parent || folder.mount == nil ||
+		d.selectedID != id || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) || !slices.Equal(folder.deck, []int64{id}) {
 		t.Fatalf("did not reveal selected asset in its physical parent: page=%v folder=%+v ID=%d", d.page, folder, d.selectedID)
 	}
 	item, exists := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, "a.png"))
@@ -91,11 +93,12 @@ func TestNativeShowInFoldersRejectsStaleSelectionAndRepository(t *testing.T) {
 	fixture, _ := seedAssetFolderRevealFixture(t)
 	other, _, _ := seedCachedPreviewRepositoryAt(t, filepath.Join(t.TempDir(), "Other repository"))
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
+	openCatalogDrawer(t, tester)
 	clickCreateFolderFixture(t, tester, "Folders")
 	awaitCreateFolderParent(t, d, dispatcher, tester)
 	before := d.assetFolder
 	b := fixture.ids["b.png"]
-	clickAssetListItem(t, tester, d, b, "b.png")
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
 	openPaletteCommand(t, tester, "show in folders")
 	if d.assetFolderReveal == nil {
 		t.Fatal("palette did not request a reveal")
@@ -103,12 +106,12 @@ func TestNativeShowInFoldersRejectsStaleSelectionAndRepository(t *testing.T) {
 	waitInspectorWorker(t, d)
 	// Hold the actual successful read until after a selection A→none→A.
 	d.runOnUI(func() {
-		d.selectAssetOnUI(0)
-		d.selectAssetOnUI(b)
+		d.setDrawerAssetSelectionOnUI(nil, 0)
+		d.setDrawerAssetSelectionOnUI([]int64{b}, b)
 	})
 	drainInspectorUpdates(dispatcher)
 	tester.Frame()
-	if d.assetFolderReveal != nil || d.assetFolder != before || d.selectedID != b {
+	if d.assetFolderReveal != nil || d.assetFolder != before || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) {
 		t.Fatal("an older result changed the current folder or selection")
 	}
 
@@ -122,7 +125,7 @@ func TestNativeShowInFoldersRejectsStaleSelectionAndRepository(t *testing.T) {
 	drainInspectorUpdates(dispatcher)
 	tester.Frame()
 	assertRepositoryPathSameFile(t, other, d.workspace.Repository.Path)
-	if d.assetFolderReveal != nil || d.assetFolder != nil || d.selectedID != 0 {
+	if d.assetFolderReveal != nil || d.assetFolder != nil || len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatal("an older result entered the new repository")
 	}
 }
@@ -131,8 +134,10 @@ func TestNativeShowInFoldersKeepsCurrentInspectorWhenFileDisappears(t *testing.T
 	fixture, parent := seedAssetFolderRevealFixture(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
 	id := fixture.ids["a.png"]
-	clickAssetListItem(t, tester, d, id, "a.png")
-	clickCreateFolderFixture(t, tester, "Edit metadata")
+	openCatalogDrawer(t, tester)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(id, "a.png"))
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
 	awaitInspectorReady(t, d, dispatcher, tester)
 	before := d.inspector
 	if err := os.Remove(filepath.Join(fixture.path, parent, "a.png")); err != nil {
@@ -140,7 +145,7 @@ func TestNativeShowInFoldersKeepsCurrentInspectorWhenFileDisappears(t *testing.T
 	}
 	clickCreateFolderFixture(t, tester, "Show in Folders")
 	awaitAssetFolderRevealFixture(t, d, dispatcher, tester)
-	if d.inspector != before || d.selectedID != id || d.assetFolder != nil ||
+	if d.inspector != before || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) || d.assetFolder != nil ||
 		!tester.HasText("Could not show the file in its folder. Check that it is still available.") {
 		t.Fatalf("failed reveal changed visible owner: %q", tester.Texts())
 	}

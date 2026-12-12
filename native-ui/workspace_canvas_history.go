@@ -10,22 +10,15 @@ import (
 	"loom/internal/service"
 )
 
-func (d *Desktop) canvasHistoryActionOnUI() func(string) {
-	if !d.canvasEditReadyOnUI() || !d.repositoryHistoryReadyOnUI() {
-		return nil
-	}
-	return d.runRepositoryHistoryOnUI
-}
-
 func (d *Desktop) repositoryHistoryReadyOnUI() bool {
 	// A docked Inspector can stay open during replay, but cannot edit concurrently.
 	if inspector := d.inspector; inspector != nil &&
-		(!inspector.docked || inspector.busy || inspector.confirm || inspector.confirmCompression) {
+		(!inspector.docked || inspector.busy || inspector.confirm) {
 		return false
 	}
 	// A running folder load can publish a snapshot captured before replay.
 	return d.assetLifecycleReadyOnUI() && !d.cacheInvalidating && !d.promptLibrary.open &&
-		d.folderCreate == nil && d.trashConfirmation == nil && d.canvasContextMenu == nil &&
+		d.folderCreate == nil && d.assetCompression == nil && d.trashConfirmation == nil && d.canvasContextMenu == nil &&
 		(d.assetFolder == nil || !d.assetFolder.pending)
 }
 
@@ -54,14 +47,6 @@ func (d *Desktop) installRepositoryHistoryShortcuts(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.KeyZ, run("Undo"))
 	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyZ, run("Redo"))
 	c.OnWindowShortcut(ui.Ctrl, ui.KeyY, run("Redo"))
-}
-
-func canvasHistoryControls(c *ui.Context, action func(string)) {
-	for _, label := range []string{"Undo", "Redo"} {
-		if ui.Button(c, label).Disabled(action == nil).Clicked() && action != nil {
-			action(label)
-		}
-	}
 }
 
 // Refresh the existing folder from the registered snapshot, without starting

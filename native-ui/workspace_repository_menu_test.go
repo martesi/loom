@@ -46,12 +46,12 @@ func TestWorkspaceToolbarSwitchPreservesDistinctPathsAndDisambiguatesNames(t *te
 
 func TestWorkspaceToolbarSwitchLabelsReserveCurrent(t *testing.T) {
 	current := repoapp.Repository{Name: "Project", Path: "/private/current"}
-	maliciousCurrentCollision := repoapp.Repository{Name: "Project · Current", Path: "/private/other-current"}
+	maliciousCurrentCollision := repoapp.Repository{Name: "Project", Path: "/private/other-current"}
 	long := repoapp.Repository{Name: strings.Repeat("x", repositoryMenuLabelLimit), Path: "/private/long"}
 	choices := []repoapp.Repository{maliciousCurrentCollision, long}
 	labels := repositoryMenuLabels(current, choices)
 	reserved := map[string]bool{
-		truncateRepositoryLabel(repositoryDisplayName(current)+" · Current", repositoryMenuLabelLimit): true,
+		truncateRepositoryLabel(repositoryDisplayName(current), repositoryMenuLabelLimit): true,
 	}
 	seen := make(map[string]bool)
 	for _, label := range labels {

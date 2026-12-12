@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"iter"
 	"math"
 	"runtime"
 	"slices"
@@ -28,6 +29,7 @@ type canvasPointerGesture struct {
 	pan        bool
 	dragged    bool
 	mayMove    bool
+	fromAssets bool
 	move       *canvasMove
 	resize     *canvasResize
 	anchor     []int64
@@ -69,6 +71,7 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 	// Hit testing stays aligned to the displayed boxes until repaint.
 	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
 	frameBounds := d.canvasHost.Bounds(c)
+	frameAssetsOwnSelection := d.canvasSelectionUsesAssetsOnUI()
 	// A sibling can replace MyGo's capture without ending our press.
 	// Observe second presses before routing, even if they miss the Canvas.
 	interrupted := false
@@ -101,7 +104,7 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 				handled = true
 				return
 			}
-			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown)
+			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown, frameAssetsOwnSelection)
 			// A frame can receive several wheel/pinch events. Advance this
 			// callback's viewport after its own accepted event, but still
 			// reject external viewport, repository or mode changes.
@@ -115,7 +118,7 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 	return handle, observe
 }
 
-func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown bool) bool {
+func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown, frameAssetsOwnSelection bool) bool {
 	point := ui.Point{X: event.X, Y: event.Y}
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
@@ -142,7 +145,16 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return true
 		}
 		shift := event.Mods&ui.Shift != 0
-		node, resizeBox, control := d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
+		var node int64
+		var resizeBox displayedCanvasBox
+		var control *canvasResizeControl
+		if frameAssetsOwnSelection {
+			// Pressing the Canvas changes ownership before the next paint.
+			// Only test card bounds when the current frame hid the grips.
+			node = canvasAssetAt(boxes, point)
+		} else {
+			node, resizeBox, control = d.canvasPointerHitOnUI(scope, boxes, frameViewport.Zoom, point)
+		}
 		// React Flow allows middle drag over a node before checking pane modifiers.
 		pan := event.Button == 2 && node != 0 ||
 			!shift && event.Mods&ui.Ctrl == 0 && (event.Button == 1 || event.Button == 2 || spaceDown && event.Button == 0)
@@ -168,7 +180,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 		}
 		// A marquee leaves a selection rectangle that can grab the whole
 		// group, even when the pointer is not over one of its cards.
-		group := !pan && event.Button == 0 && node == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
+		group := !frameAssetsOwnSelection && !pan && event.Button == 0 && node == 0 && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) == 0 &&
 			d.canvasMarqueeContainsOnUI(scope, boxes, point)
 		mayMove := geometry && (node != 0 || group)
 		link := !pan && !shift && event.Button == 0 && node != 0 &&
@@ -180,9 +192,10 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			return false
 		}
 		d.canvasPointer = canvasPointerGesture{
-			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift, group: group, pan: pan, mayMove: mayMove, link: link,
+			scope: scope, start: point, end: point, button: event.Button, node: node, shift: shift,
+			group: group, pan: pan, mayMove: mayMove, link: link, fromAssets: frameAssetsOwnSelection,
 		}
-		if !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
+		if !frameAssetsOwnSelection && !pan && event.Mods&(ui.Shift|ui.Ctrl|ui.Super) != 0 {
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 		}
 		return true
@@ -262,7 +275,12 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 				if event.Clicks == 2 && d.openLightboxOnUI(g.node) {
 					return true
 				}
-				d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
+				if g.fromAssets {
+					// The first Canvas action starts a new visible selection.
+					d.selectCanvasAssetOnUI(g.node)
+				} else {
+					d.selectModifiedCanvasAssetOnUI(g.node, event.Mods)
+				}
 			}
 		} else if !g.group {
 			if !g.moved() && scope.canvas != nil {
@@ -271,7 +289,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 					if event.Mods == 0 && d.completeCanvasConnectOnUI(scope, id, true) {
 						return true
 					}
-					d.selectCanvasEdgeOnUI(id, event.Mods&ui.Shift != 0)
+					d.selectCanvasEdgeOnUI(id, !g.fromAssets && event.Mods&ui.Shift != 0)
 					d.canvasEdgeFocus.request(scope, id)
 					return true
 				}
@@ -347,10 +365,21 @@ func (g canvasPointerGesture) marqueeSelection(boxes []displayedCanvasBox) []int
 	return append(slices.Clone(g.anchor), canvasMarqueeAssets(boxes, g.rect())...)
 }
 
+// Match the painted ZIndex order without changing Tab, marquee or model order.
+func canvasCardHitOrder(boxes []displayedCanvasBox) iter.Seq[displayedCanvasBox] {
+	return func(yield func(displayedCanvasBox) bool) {
+		for _, selected := range [...]bool{true, false} {
+			for _, box := range slices.Backward(boxes) {
+				if box.selected == selected && !yield(box) {
+					return
+				}
+			}
+		}
+	}
+}
+
 func canvasAssetAt(boxes []displayedCanvasBox, point ui.Point) int64 {
-	// Later cards are drawn over earlier ones.
-	for i := len(boxes) - 1; i >= 0; i-- {
-		box := boxes[i]
+	for box := range canvasCardHitOrder(boxes) {
 		if pointInsideCanvasRect(box.bounds, point) {
 			return box.item.ID
 		}

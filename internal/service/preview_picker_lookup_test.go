@@ -92,14 +92,67 @@ func TestPickerCopyLookupRejectsCorruptCacheWithoutEncoding(t *testing.T) {
 	}
 }
 
+func TestPickerCopyThumbnailRejectsCorruptManagedCache(t *testing.T) {
+	root, id, path, _ := ownedPickerCopyFixture(t)
+	seedPickerCopyWarmCacheTier(t, root, id, path, 1, 320, []byte("not a valid WebP"))
+	session, err := OpenPreviewSession(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.CloseError()
+	request := PreviewRequest{ImageID: id, Tier: 320}
+	result, handled, err := session.lookupPickerCopyPNG(t.Context(), request, func(context.Context, []byte, int, int) ([]byte, error) {
+		t.Fatal("managed poster corruption triggered an encoder")
+		return nil, nil
+	})
+	if !handled || result.Outcome != PreviewFailed || err == nil || result.Image != nil {
+		t.Fatalf("invalid thumbnail cache returned pixels or hid the failure: %+v / %v", result, err)
+	}
+}
+
+func TestPickerCopyThumbnailRejectsModifiedManagedFile(t *testing.T) {
+	root, id, path, _ := ownedPickerCopyFixture(t)
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modified := scannedPNGPixel(t, color.RGBA{R: 240, A: 255})
+	if int64(len(modified)) != before.Size() {
+		t.Fatal("fixture must change the contents but preserve source length")
+	}
+	if err := os.WriteFile(path, modified, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	session, err := OpenPreviewSession(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.CloseError()
+	result, handled, err := session.lookupPickerCopyPNG(t.Context(), PreviewRequest{ImageID: id, Tier: 320}, func(context.Context, []byte, int, int) ([]byte, error) {
+		t.Fatal("managed file failed provenance but reached the encoder")
+		return nil, nil
+	})
+	if !handled || result.Outcome != PreviewMiss || err == nil || result.Image != nil {
+		t.Fatalf("modified thumbnail source was eligible: %+v / %v", result, err)
+	}
+}
+
 func seedPickerCopyWarmCache(t *testing.T, root string, id int64, path string, rev int64, data []byte) (string, string) {
+	t.Helper()
+	return seedPickerCopyWarmCacheTier(t, root, id, path, rev, 640, data)
+}
+
+func seedPickerCopyWarmCacheTier(t *testing.T, root string, id int64, path string, rev int64, tier int, data []byte) (string, string) {
 	t.Helper()
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	revision := previewRevision(path, info.Size(), info.ModTime(), rev)
-	name, err := previewCacheName(id, 640, revision)
+	name, err := previewCacheName(id, tier, revision)
 	if err != nil {
 		t.Fatal(err)
 	}

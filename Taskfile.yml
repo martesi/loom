@@ -44,7 +44,7 @@ tasks:
       - go run -tags purego ./cmd/loom-native-dev
 
   test:native-window-smoke:
-    summary: Checks native MyGo click, wheel anchors at 2x, and clean close under Xvfb
+    summary: Checks the MyGo dev-native executable’s first Canvas, real pixels, edge input at 2x, and clean close under Xvfb
     dir: native-ui
     cmds:
       - GDK_SCALE=2 xvfb-run -a -s "-screen 0 2560x1800x24 -nolisten tcp -noreset" go test -tags purego,native_window_smoke -run '^TestLinuxNativeWindowSmoke$' -count=1 -v .

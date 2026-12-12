@@ -133,24 +133,11 @@ func TestNativeModeTransitionPersistsWailsLayoutsAndSingleCamera(t *testing.T) {
 	finalViewSnapshot := nativeGeometrySnapshot(t, fixture.path)
 	writeScreenshot(t, "native-mode-view-transition", tester.Image())
 
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("return to Recent: %v", err)
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if len(desktop.recent) != 1 {
-		t.Fatalf("Recent has %d rows, want the transitioned repository", len(desktop.recent))
-	}
-	label := nativeArrangeRecentLabel(desktop.recent[0])
-	if err := tester.Click(label); err != nil {
-		t.Fatalf("reopen transitioned repository: %v", err)
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
+	desktop, tester = reopenNativeArrangeThroughRecent(t, desktop, fixture, nil)
 	if desktop.workspace == nil || desktop.workspace.Mode != "view" || desktop.workspace.Viewport != *mustGetNativeViewport(t, fixture.path) {
 		t.Fatalf("Recent reopen restored mode/camera = %#v, want persisted View and shared viewport", desktop.workspace)
 	}
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("reopen Canvas: %v", err)
 	}
 	tester.Frame()
@@ -180,6 +167,15 @@ func TestNativeModeStartupRestoresSavedEditWithoutArranging(t *testing.T) {
 	assertModeToggleState(t, tester, "edit")
 	if desktop.workspace.Mode != "edit" || desktop.workspace.Viewport != viewport {
 		t.Fatalf("startup restored mode/camera = %q/%#v, want edit/%#v", desktop.workspace.Mode, desktop.workspace.Viewport, viewport)
+	}
+	loose := findCanvasImage(t, desktop.workspace.Canvas, fixture.ids["loose.png"])
+	if loose.Placed {
+		t.Fatal("opening saved Edit placed the loose asset")
+	}
+	host := committedCanvasBounds(t, tester)
+	card := nativeCanvasCardBounds(t, tester, loose)
+	if wantX, wantY := host.X+float32(viewport.X), host.Y+float32(viewport.Y); card.X != wantX || card.Y != wantY {
+		t.Fatalf("loose card starts at (%g, %g), want the restored origin (%g, %g)", card.X, card.Y, wantX, wantY)
 	}
 	assertNativeGeometryEqual(t, before, nativeGeometrySnapshot(t, fixture.path))
 	if countNativeArrangeHistory(t, fixture.path) != history {

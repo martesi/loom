@@ -18,6 +18,8 @@ type assetFolderReveal struct {
 	path        string
 	cancel      context.CancelFunc
 	assetMenuID int64
+	relation    inspectorRelationScope
+	openDrawer  bool
 }
 
 func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
@@ -46,32 +48,47 @@ func (d *Desktop) renderInspectorShowInFolders(c *ui.Context, owner *inspectorSt
 		return
 	}
 	_, path := d.assetFolderRevealTargetOnUI()
-	if ui.Button(c, "Show in Folders").
-		Disabled(path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()).Clicked() {
+	disabled := path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
+	if inspectorActionButton(c, owner, "Show in Folders", disabled, true).Clicked() {
 		d.showInAssetFolderOnUI(owner)
 	}
 }
 
-func (d *Desktop) showInAssetFolderOnUI(owner *inspectorState) {
+func (d *Desktop) allowedAssetFolderRevealOnUI(owner *inspectorState) (inspectorScope, string) {
 	scope, path := d.assetFolderRevealTargetOnUI()
-	if path == "" || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI() || d.palette.Open || d.inspector != owner ||
-		owner != nil && (owner.busy || owner.confirm || !d.inspectorScopeCurrentOnUI(owner.scope)) {
-		return
+	if path == "" || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI() || d.inspector != owner ||
+		owner != nil && (owner.busy || owner.confirm || !owner.scope.matches(scope)) {
+		return inspectorScope{}, ""
 	}
-	d.startAssetFolderRevealOnUI(owner, scope, path, 0)
+	return scope, path
+}
+
+func (d *Desktop) showInAssetFolderOnUI(owner *inspectorState) {
+	scope, path := d.allowedAssetFolderRevealOnUI(owner)
+	if path != "" && !d.palette.Open {
+		d.startAssetFolderRevealOnUI(owner, scope, path, 0)
+	}
 }
 
 func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspectorScope, path string, assetMenuID int64) {
+	d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{
+		workspace: d.workspace, owner: owner, scope: scope, revision: d.paletteContextRevision, path: path,
+		assetMenuID: assetMenuID, openDrawer: assetMenuID == 0 && (scope.page == canvasPage || owner != nil && owner.docked),
+	})
+}
+
+func (d *Desktop) startAssetFolderRevealWorkOnUI(request *assetFolderReveal) {
 	done := d.trackNoOwnerWork()
 	if done == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	request := &assetFolderReveal{d.workspace, owner, scope, d.paletteContextRevision, path, cancel, assetMenuID}
+	request.cancel = cancel
 	d.assetFolderReveal = request
+	scope := request.scope
 	go func() {
 		defer done()
-		location, err := service.LocateAssetFolder(ctx, scope.path, scope.ids[0], path)
+		location, err := service.LocateAssetFolder(ctx, scope.path, scope.ids[0], request.path)
 		if location.Mount != nil {
 			context.AfterFunc(ctx, func() { _ = location.Mount.Close() })
 		}
@@ -95,7 +112,9 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	d.assetFolderReveal = nil
 	_, path := d.assetFolderRevealTargetOnUI()
 	current := d.inspectorScopeCurrentOnUI(request.scope)
-	if request.assetMenuID != 0 {
+	if request.relation.edge.ID != 0 {
+		path, current = d.inspectorRelatedFolderTargetOnUI(request.relation, request.scope.ids[0])
+	} else if request.assetMenuID != 0 {
 		var scope inspectorScope
 		if request.scope.drawer {
 			scope, path = d.assetMenuRevealTargetForRowsOnUI(request.assetMenuID, d.assetMenuRowsForSurfaceOnUI(request.assetMenuID, true), true)
@@ -134,6 +153,19 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 		d.selectedAssetIDs, d.assetSelectionAnchor = extras, anchor
 	}
 	d.assetFolderFocus = d.assetFolder
+	if request.relation.edge.ID != 0 || request.openDrawer {
+		d.canvasDrawers.assetsOpen = true
+		d.canvasDrawers.focus = assetsDrawerFocus
+		if d.canvasDrawers.compact {
+			d.canvasDrawers.inspectorOpen = false
+			d.closeInspectorOnUI()
+		}
+		id := request.scope.ids[0]
+		d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor = []int64{id}, id
+		d.canvasDrawers.assetsActive, d.canvasDrawers.assetsRevealID = true, id
+		d.bumpPaletteContextOnUI()
+		return
+	}
 	if !request.scope.drawer || request.owner != nil {
 		d.closeInspectorOnUI()
 	}

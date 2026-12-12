@@ -3,6 +3,8 @@ module loom
 go 1.26.10
 
 require (
+	github.com/gen2brain/gav1d v0.4.1
+	github.com/gen2brain/vpx v0.4.1
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.49.0

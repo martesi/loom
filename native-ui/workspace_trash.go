@@ -49,7 +49,6 @@ func renderAssetPreviewActions(c *ui.Context, selected *service.LibraryRow, acti
 		button("Restore from trash", actions.UpdateTrash, ui.End, ui.End)
 		return
 	}
-	button("Open image preview", actions.PreviewSelectedAsset, ui.Start, ui.End)
 	button("Move to trash", actions.UpdateTrash, ui.End, ui.End)
 }
 

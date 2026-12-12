@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"os"
 	"os/exec"
@@ -13,7 +14,7 @@ import (
 	"loom/internal/media"
 )
 
-func TestLightboxRenditionDefersOrientedJPEGToRenderer(t *testing.T) {
+func TestLightboxRenditionAppliesJPEGOrientation(t *testing.T) {
 	var encoded bytes.Buffer
 	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 13, 7)), nil); err != nil {
 		t.Fatal(err)
@@ -26,8 +27,8 @@ func TestLightboxRenditionDefersOrientedJPEGToRenderer(t *testing.T) {
 	segment := []byte{0xff, 0xe1, 0, 0}
 	binary.BigEndian.PutUint16(segment[2:], uint16(len(exif)+2))
 	oriented := bytes.Join([][]byte{plain[:2], segment, exif, plain[2:]}, nil)
-	if got := decodeLightboxStill(oriented, ".jpg"); got != nil {
-		t.Fatal("the direct decoder bypassed the renderer for an oriented JPEG")
+	if got := decodeLightboxStill(oriented, ".jpg"); got == nil || got.Bounds() != image.Rect(0, 0, 7, 13) {
+		t.Fatal("the direct decoder did not apply the JPEG orientation")
 	}
 	t.Run("orientation in rendered pixels", func(t *testing.T) {
 		if _, err := exec.LookPath("ffmpeg"); err != nil {
@@ -46,4 +47,35 @@ func TestLightboxRenditionDefersOrientedJPEGToRenderer(t *testing.T) {
 			t.Fatalf("the renderer did not apply JPEG orientation: %v / %v", image, err)
 		}
 	})
+}
+
+func TestLightboxRenditionJPEGMapsAllEXIFOrientations(t *testing.T) {
+	original := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 3; x++ {
+			original.SetRGBA(x, y, color.RGBA{R: uint8(1 + y*3 + x), A: 255})
+		}
+	}
+	expected := []string{"123456", "321654", "654321", "456123", "142536", "415263", "635241", "362514"}
+	for n, want := range expected {
+		orientation := n + 1
+		got := orientedJPEG{original, orientation}
+		width, height := 3, 2
+		if orientation >= 5 {
+			width, height = height, width
+		}
+		if got.Bounds() != image.Rect(0, 0, width, height) {
+			t.Fatalf("orientation %d: bounds %v", orientation, got.Bounds())
+		}
+		var pixels []byte
+		for y := range height {
+			for x := range width {
+				r, _, _, _ := got.At(x, y).RGBA()
+				pixels = append(pixels, '0'+byte(r>>8))
+			}
+		}
+		if string(pixels) != want {
+			t.Fatalf("orientation %d: %q, want %q", orientation, pixels, want)
+		}
+	}
 }

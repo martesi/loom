@@ -24,7 +24,6 @@ func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
 type Desktop struct {
 	mediaPicker          mediaPicker
-	revealInFileManager  func(string) error
 	mediaPickerPending   bool
 	lightboxSavePicker   lightboxSavePicker
 	lightboxSavePending  bool
@@ -62,7 +61,6 @@ type Desktop struct {
 	canvasPointer                canvasPointerGesture
 	canvasMarquee                *canvasMarqueeSelection
 	canvasDrawers                canvasDrawerState
-	canvasAssetsShelf            *canvasAssetsShelfState
 	focusCanvas                  bool
 	restoreCanvasFocus           bool
 	assetFolder                  *assetFolderView
@@ -83,6 +81,7 @@ type Desktop struct {
 	galleryOptions               assetGalleryOptions
 	assetViews                   assetSavedViewsState
 	canvasRelScroll              ui.ScrollState
+	canvasDismissedNotice        string
 	undatedAssetCount            bool
 	errorText                    string
 	filterNotice                 string
@@ -104,7 +103,6 @@ type Desktop struct {
 	paletteRescan                paletteRescanOperation
 	rescanSettingsSeq            map[SettingKey]uint64 // Settled setting sequences when the active rescan started.
 	palettePendingPromptRecent   bool
-	palettePendingSwitchRecent   string
 	paletteDismissedFromHeader   bool
 	promptLibraryReturnToCommand bool
 	appearance                   desktopAppearance
@@ -159,17 +157,20 @@ type Desktop struct {
 	modeSettingsSet              func(string, string, string) error // Optional pre-commit test hook; the atomic write remains authoritative.
 	modeReload                   func(string) (*service.CanvasData, string, service.Viewport, bool, error)
 	cameraIntentSequence         uint64
+	pendingCanvasFit             canvasFitKey
+	canvasFitFocusReady          bool
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Handle
 	paletteFromHeader            bool
-	openRepositoryWindow         func(string) error
+	openRepositoryWindow         func(string, func()) error
+	windowFocusRequest           uint64
+	windowFocusNotice            *repositoryFocusNotice
 	repoWindowIsOpen             func(string) bool
 	repoSwitcherOpen             bool
 	repoSwitcherFocus            ui.Handle
 	repoSwitcherRefresh          uint64
 	claimRepositoryWindow        func(context.Context, string) (bool, error)
 	repositoryWindowChanged      func(repoapp.Repository)
-	focusLanding                 bool
 	generation                   uint64
 	repositorySessionID          uint64 // Advances when the mounted repository changes, not on failed navigation.
 	cancel                       context.CancelFunc
@@ -251,7 +252,6 @@ func newDesktop(picker repoapp.DirectoryPicker) *Desktop {
 // state on MyGo's UI thread. Preview work requires a dispatcher.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
 	d.mediaPicker = windowMediaPicker(window)
-	d.revealInFileManager = service.RevealInFileManager
 	d.lightboxSavePicker = windowLightboxSavePicker(window)
 	d.lightboxClipboard.writePNG = writeLightboxPNG
 	d.fileClipboard = mygoFileClipboard{}
@@ -270,12 +270,12 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 }
 
 func (d *Desktop) View(c *ui.Context) {
-	d.runOnUI(func() { d.viewOnUI(c) })
+	d.runOnUI(func() { d.viewOnUI(c, nativeQuestionMark) })
 }
 
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
-func (d *Desktop) viewOnUI(c *ui.Context) {
+func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 	d.applyAppearanceOnUI(c)
 	d.syncCanvasDrawersOnUI(c)
 	d.dismissStaleCanvasContextMenuOnUI(c)
@@ -294,7 +294,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	d.onCustomizableShortcut(c, "toggle-assets", func() {
 		d.runOnUI(func() {
 			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
-				d.setCanvasDrawerOpenOnUI(c, false, d.focusCanvas || !d.canvasDrawers.assetsVisible)
+				d.setCanvasDrawerOpenOnUI(c, false, !d.canvasDrawers.assetsOpen)
 			}
 		})
 	})
@@ -319,19 +319,20 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 				return
 			}
 			if d.canvasDrawersAvailableOnUI() {
-				d.setCanvasDrawerOpenOnUI(c, true, d.focusCanvas || !d.canvasDrawers.inspectorVisible)
+				d.setCanvasDrawerOpenOnUI(c, true, !d.canvasDrawers.inspectorOpen)
 			} else {
 				d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
 			}
 		})
 	})
-	d.onCustomizableShortcut(c, "show-shortcuts", func() {
-		d.runOnUI(func() {
-			if d.canOpenWorkspaceSettingsOnUI() {
-				d.openSettingsOnUI(settingsTabKeyboard, "")
-			}
+	// GTK can report Shift+Slash for a layout's literal slash. The default
+	// help shortcut uses the layout's actual symbol when it is available.
+	helpShortcut, _ := d.effectiveShortcut("show-shortcuts")
+	if questionMark == nil || helpShortcut != customizableShortcuts["show-shortcuts"] {
+		d.onCustomizableShortcut(c, "show-shortcuts", func() {
+			d.runOnUI(d.openKeyboardSettingsOnUI)
 		})
-	})
+	}
 	d.onCustomizableShortcut(c, "auto-arrange-active", func() {
 		d.runOnUI(func() {
 			if d.page == canvasPage && d.canOpenWorkspaceSettingsOnUI() {
@@ -352,7 +353,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		d.clearPostersOnUI()
 	}
 	if d.workspace == nil {
-		d.canvasAssetsShelf = nil
+		d.pendingCanvasFit = canvasFitKey{}
+		d.canvasFitFocusReady = false
 		d.folderCreate = nil
 		d.assetFolderFocus = nil
 		d.closeInspectorOnUI()
@@ -365,15 +367,12 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		ui.Box(c).Fill().Focusable().Label("Recent repositories").Bind(&d.pageFocus).Children(func() {
 			landingState(d.recent, actions, errorText, d.loading)(c)
 		})
-		if d.focusLanding {
-			d.pageFocus.Focus(c)
-			d.focusLanding = false
-		}
 		d.renderCommandPalette(c)
 		d.renderSettingsModal(c)
 		return
 	}
 	d.installRepositoryHistoryShortcuts(c)
+	d.runPendingCanvasFitOnUI(c)
 	d.installCanvasViewShortcuts(c)
 	if !connectActive && !d.canCloseTemporaryCanvasDrawerOnUI() {
 		d.installCanvasClearSelectionShortcut(c)
@@ -410,10 +409,11 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	setAssetStatus := d.assetStatusActionOnUI()
 	selectAsset := d.selectAssetActionOnUI()
 	canvasPointer, observeCanvasPointer := d.canvasPointerInputOnUI(c)
+	canvasNudge, canvasNudgeMarquee := d.canvasNudgeActionOnUI(c)
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
 	assetTagCatalog := d.currentAssetTagCatalog()
 	assetTagKey := d.currentAssetTagKey()
-	arrangeEnabled := d.canArrangeOnUI(c)
+	arrangeEnabled := d.canArrangeOnUI(c) && d.paletteCanvasHasItems()
 	var arrange func()
 	if arrangeEnabled {
 		arrange = func() { d.arrangeCanvasOnUI(c) }
@@ -435,16 +435,28 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 	if d.canToggleFocusCanvasOnUI() {
 		toggleFocusCanvas = func() { d.toggleFocusCanvasOnUI() }
 	}
-	var changeCamera func(service.Viewport)
-	if !d.modeReconciliationRequired {
-		changeCamera = d.changeCameraOnUI
-	}
 	var reloadCanvas func()
 	if d.canReloadCanvasModeOnUI() {
 		reloadCanvas = d.reloadCanvasModeOnUI
 	}
 	focusCanvas := d.focusCanvas
-	ui.Box(c).Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus).ObserveInput(observeCanvasPointer).Children(func() {
+	page := ui.Box(c)
+	if canvasFitsByPosition {
+		// Do not reuse the landing page's mount and focus state.
+		page.Key("workspace-page")
+	}
+	page.Fill().Focusable().Label("Workspace page").Bind(&d.pageFocus)
+	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
+		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
+		page.AutoFocus()
+	}
+	page.ObserveInput(func(event ui.InputEvent) {
+		if observeCanvasPointer != nil {
+			observeCanvasPointer(event)
+		}
+		d.observeKeyboardHelp(c, event, questionMark)
+		d.observeCanvasFitKeys(event)
+	}).Children(func() {
 		trashAction := trashAssetsAction
 		if d.trashViewOnUI() {
 			trashAction = restoreAssetsAction
@@ -464,6 +476,15 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 		workspaceView(c, d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecentOnUI,
 			OpenCommandPalette:     openCommandPalette,
+			CanvasAction:           func(id string) { d.runPaletteActionOnUI(id, c) },
+			CanvasShortcut:         d.canvasControlShortcut,
+			CanvasDismissedNotice:  &d.canvasDismissedNotice,
+			CanvasCanReset:         d.canNavigateCanvasCameraOnUI(c),
+			CanvasCanConnect:       d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI()),
+			CanvasConnectAction:    func(tool canvasConnectTool) { d.startCanvasConnectOnUI(c, tool) },
+			CanvasAssetsOpen:       d.canvasDrawers.assetsVisible,
+			CanvasInspectorOpen:    d.canvasDrawers.inspectorVisible || d.inspectorModalOnUI(),
+			AssetsOwnSelection:     d.inspectorUsesAssetsSelectionOnUI(),
 			CommandPaletteFocus:    &d.commandButtonFocus,
 			SetPage:                d.changePageOnUI,
 			SelectAsset:            selectAsset,
@@ -472,7 +493,6 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			AssetRowMenu:           d.assetRowMenuOnUI,
 			SelectedAssetIDs:       d.selectedAssetIDs,
 			OpenLightbox:           d.lightboxOpenActionOnUI(),
-			PreviewSelectedAsset:   d.previewSelectedAssetActionOnUI(),
 			OpenInspector:          d.inspectorActionOnUI(),
 			SetCanvasPosters:       d.setDrawnCanvasPosters,
 			SetAssetsPosters:       d.assetsPosterDemandActionOnUI(),
@@ -485,14 +505,14 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RenderCanvasEdgeKeys:   d.renderCanvasEdgeKeyboardOnUI,
 			RenderCanvasConnect:    d.renderCanvasConnectTools,
 			CanvasConnect:          d.canvasConnect.tool,
-			CanvasAssetsShelf:      d.canvasAssetsShelfViewOnUI(),
 			Drawers:                d.canvasDrawerActionsOnUI(),
-			ToggleCanvasAssets:     d.toggleCanvasAssetsShelfActionOnUI(),
 			CanvasDrop:             d.canvasExternalDropActionOnUI(),
 			WorkspaceGeneration:    d.generation,
 			CanvasCardFocus:        &d.canvasCardFocus,
 			AssetRowFocus:          &d.assetRowFocus,
 			CanvasGesture:          d.canvasPointer,
+			CanvasNudge:            canvasNudge,
+			CanvasNudgeMarquee:     canvasNudgeMarquee,
 			CanvasResize:           d.canvasGeometryReadyOnUI(d.canvasPointerScopeOnUI()),
 			AssetStatus:            d.assetStatus,
 			SetAssetStatus:         setAssetStatus,
@@ -504,8 +524,6 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			TagFilterCatalog:       assetTagCatalog,
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
-			ChangeCamera:           changeCamera,
-			ModeReady:              modeReady,
 			ChangeMode:             changeMode,
 			ModeStatus:             d.modeStatus,
 			ReconciliationRequired: d.modeReconciliationRequired,
@@ -520,11 +538,8 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			Arrange:                arrange,
 			ArrangeEnabled:         arrangeEnabled,
 			ArrangeStatus:          d.arrangeStatus,
-			CanvasHistory:          d.canvasHistoryActionOnUI(),
 			EditCanvasSelection:    selectionGeometry,
 			SelectedCanvasEdges:    d.selectedCanvasEdges,
-			NavigateCanvasEdge:     d.canvasEdgeNavigationActionOnUI(),
-			EditCanvasEdge:         d.canvasEdgeEditActionOnUI(),
 			ObserveCanvasCurves:    d.canvasCurveObserver,
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
@@ -532,6 +547,7 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			RepoSwitcherFocus:      &d.repoSwitcherFocus,
 			RefreshRepoSwitcher:    refreshRepositorySwitcher,
 			RepoWindowIsOpen:       d.repoWindowIsOpen,
+			WindowFocusNotice:      d.repositoryFocusNoticeOnUI(),
 			OpenPromptLibrary:      openPromptLibrary,
 			OpenSettings:           d.repositorySettingsActionOnUI(),
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
@@ -560,7 +576,6 @@ func (d *Desktop) viewOnUI(c *ui.Context) {
 			AssetOrder:             d.assetOrder,
 			AssetOrderStatus:       d.assetOrderStatus,
 			AssetDetailsScroll:     &d.assetDetailsScroll,
-			CanvasRelScroll:        &d.canvasRelScroll,
 			UndatedAssetCount:      d.undatedAssetCount,
 			SetAssetSort:           d.assetSortActionOnUI(),
 			NavigateAsset:          d.relationshipNavigationActionOnUI(),
@@ -599,8 +614,27 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 		return
 	}
 	if open := d.openRepositoryWindow; open != nil {
+		var name string
+		for _, repository := range d.recent {
+			if repository.Path == path {
+				name = repository.Name
+				break
+			}
+		}
+		d.windowFocusRequest++
+		request, session := d.windowFocusRequest, d.repositorySessionID
+		if d.windowFocusNotice != nil {
+			d.windowFocusNotice = nil
+			d.deferUIEffect(d.dispatcher.Invalidate)
+		}
 		d.deferUIEffect(func() {
-			err := open(path)
+			err := open(path, func() {
+				d.runOnUI(func() {
+					if !d.closed && session == d.repositorySessionID && request == d.windowFocusRequest {
+						d.showRepositoryFocusNoticeOnUI(name, session)
+					}
+				})
+			})
 			d.runOnUI(func() {
 				if !d.closed && (err != nil || d.errorText == "Workspace error: "+errRepositoryWindowClosing.Error()) {
 					d.setError(err)

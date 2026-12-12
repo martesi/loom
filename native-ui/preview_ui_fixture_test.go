@@ -16,6 +16,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
+	"loom/internal/service"
 	"loom/internal/store"
 )
 
@@ -93,6 +94,11 @@ func seedCachedVideoRepository(t *testing.T, name string) (string, store.Image, 
 
 func seedPreviewCache(t *testing.T, repoPath string, asset store.Image, tier int) string {
 	t.Helper()
+	return seedPreviewCacheBytes(t, repoPath, asset, tier, mustPreviewFixture(t))
+}
+
+func seedPreviewCacheBytes(t *testing.T, repoPath string, asset store.Image, tier int, webp []byte) string {
+	t.Helper()
 	info, err := os.Stat(asset.FilePath)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +109,7 @@ func seedPreviewCache(t *testing.T, repoPath string, asset store.Image, tier int
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cachePath, mustPreviewFixture(t), 0o600); err != nil {
+	if err := os.WriteFile(cachePath, webp, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return cachePath
@@ -407,4 +413,14 @@ func assertPreviewScreenshotRejectsShiftAndScale(t *testing.T, screenshot *image
 	if hasExpectedPreviewPixels(scaled, bitmap) {
 		t.Fatal("screenshot assertions accepted a deliberately mis-scaled preview bitmap")
 	}
+}
+
+// Open a real confined reader without enabling generation. Use this in tests
+// that isolate cached pixels or test behavior unrelated to the preview writer.
+func openCachedOnlyPreviewSession(path string) (desktopPreviewSession, error) {
+	session, err := service.OpenPreviewSession(path)
+	if err != nil {
+		return nil, err
+	}
+	return struct{ desktopPreviewSession }{session}, nil
 }

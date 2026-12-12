@@ -29,6 +29,7 @@ func TestNativeInspectorEditSplitsSharedPromptInMountedLibrary(t *testing.T) {
 	desktop, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
 	click := func(label string) {
 		t.Helper()
+		exposeInspectorControl(tester, label)
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
 		}
@@ -40,8 +41,9 @@ func TestNativeInspectorEditSplitsSharedPromptInMountedLibrary(t *testing.T) {
 			t.Fatalf("Inspector prompt = %q, want %q; %q", field.Value, value, tester.Texts())
 		}
 	}
+	click("Assets")
 	click(assetListItemLabel(alphaID, "alpha.png"))
-	click("Edit metadata")
+	openPaletteCommand(t, tester, "save prompt")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	requireEditor(shared)
 	click("Prompt text")
@@ -53,7 +55,7 @@ func TestNativeInspectorEditSplitsSharedPromptInMountedLibrary(t *testing.T) {
 	if !tester.HasText("Metadata saved.") {
 		t.Fatalf("Inspector did not confirm the edit: %q", tester.Texts())
 	}
-	click("Close Inspector")
+	click("Collapse Inspector shelf")
 
 	openPromptLibraryFromToolbar(t, tester)
 	awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
@@ -72,7 +74,7 @@ func TestNativeInspectorEditSplitsSharedPromptInMountedLibrary(t *testing.T) {
 	tester.Frame()
 
 	click(assetListItemLabel(betaID, "beta.png"))
-	click("Edit metadata")
+	openPaletteCommand(t, tester, "save prompt")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	requireEditor(shared)
 	images := &service.ImageService{}

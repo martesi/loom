@@ -1,5 +1,7 @@
 package nativeui
 
+import "github.com/egoist/mygo/ui"
+
 const paletteCoverageNotice = "Some results or ordering may be incomplete due to palette search limits."
 const paletteDetailsNotice = "Some displayed or accessible details were truncated due to palette limits."
 const paletteDiagnosticNotice = "Error details were truncated."
@@ -44,7 +46,9 @@ type CommandPaletteState struct {
 	rejectedChoiceContext paletteEmissionContext
 	emission              paletteEmission
 	assetNavigation       paletteAssetNavigation
+	commandNavigation     paletteCommandNavigation
 	resultViewport        paletteResultViewportState
+	resultList            ui.Handle
 }
 
 // CommandPaletteData is the command and asset data to show. RecentIDs are
@@ -58,10 +62,8 @@ type CommandPaletteState struct {
 // can still arrive. The component rejects missing or mismatched IDs, query,
 // and repository, but cannot detect reuse of an opaque ID by its owner.
 // Provider integration and ID-generation behavior need host-level tests.
-// MyGo has no public initial-highlight setter. Asset browse owns its initial
-// index, arrow movement, and active descendant. Plain command Enter activates
-// the first result without claiming it is highlighted; grouped shortcut Enter
-// fallback remains absent, unlike Wails.
+// MyGo has no public initial-highlight setter. The palette owns its initial
+// index, arrow movement, and active descendant in both result modes.
 // AssetSearchUnavailable is an explicit opt-out for hosts without a provider.
 // Its zero value preserves standalone callers that supply asset data.
 type CommandPaletteData struct {

@@ -24,6 +24,11 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	}
 	fixture := seedCanvasPromotionFixture(t, true)
 	id := fixture.ids["poster.png"]
+	// The Wails shell keeps the Canvas full width. The second card lies
+	// inside at 2.5× and outside at 3.5×, independent of drawer width.
+	if err := (&service.ImageService{}).SetPosition(fixture.path, fixture.ids["second.png"], 335, 186); err != nil {
+		t.Fatal(err)
+	}
 	seedHigherCanvasPoster(t, fixture.path, id, 1280, canvasPoster1280)
 	type lookup struct {
 		request service.PreviewRequest
@@ -57,7 +62,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	awaitDesktopLoad(t, d, dispatch)
 	tester := ui.NewTester(d.View, 1100, 720)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	awaitCanvasPosters(t, d, dispatch, tester, 2, 2)
@@ -115,8 +120,10 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	assertCanvasPromotionPixels(t, tester, fixture, true)
 
 	zoom(2.5)
+	assertCanvasTransitionPixel(t, tester, fixture, color.RGBA{R: 224, G: 32, B: 208, A: 255})
 	tester.Advance(canvasPromotionDelay - time.Millisecond)
 	assertNoCanvasPromotionDemand(t, d)
+	assertCanvasTransitionPixel(t, tester, fixture, color.RGBA{R: 224, G: 32, B: 208, A: 255})
 	tester.Advance(time.Millisecond)
 	read(1280, service.PreviewReady)
 	expectTier(1280, 640, id, fixture.ids["second.png"])
@@ -178,6 +185,8 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	}
 	assertHigherCanvasPixels(t, tester, fixture, color.RGBA{R: 233, G: 52, B: 52}, color.RGBA{R: 239, G: 217, B: 40})
 
+	zoom(2.5)
+	assertCanvasTransitionPixel(t, tester, fixture, color.RGBA{R: 233, G: 52, B: 52, A: 255})
 	zoom(1)
 	tester.SetScale(1)
 	tester.Frame()
@@ -220,5 +229,16 @@ func assertHigherCanvasPixels(t *testing.T, tester *ui.Tester, fixture nativeArr
 		if got.R != sample.want.R || got.G != sample.want.G || got.B != sample.want.B || got.A != 255 {
 			t.Fatalf("Canvas painted %v at (%g,%g), want %v", got, x, y, sample.want)
 		}
+	}
+}
+
+func assertCanvasTransitionPixel(t *testing.T, tester *ui.Tester, fixture nativeArrangeFixture, want color.RGBA) {
+	t.Helper()
+	card := canvasPointerCard(t, tester, fixture, "poster.png", true)
+	img := tester.Image()
+	scale := float32(img.Bounds().Dx()) / 1100
+	x, y := (card.X+card.W/4)*scale, (card.Y+card.H/3)*scale
+	if got := img.RGBAAt(int(x), int(y)); got != want {
+		t.Fatalf("Canvas flashed to %v during a detail transition; keep %v", got, want)
 	}
 }

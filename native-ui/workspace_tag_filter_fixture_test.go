@@ -194,9 +194,9 @@ func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, desktop *Deskto
 			}
 		}
 	}
-	if !ok || control.Expanded || selectedKey != key || desktop.tagFilterKey != key {
+	if !ok || control.Expanded || selectedKey != key || desktop.currentAssetTagKey() != key {
 		t.Fatalf("keyboard chose tag %q: control=%#v found=%v selectedKey=%d desktopKey=%d want=%d",
-			name, control, ok, selectedKey, desktop.tagFilterKey, key)
+			name, control, ok, selectedKey, desktop.currentAssetTagKey(), key)
 	}
 }
 
@@ -270,7 +270,15 @@ func tagFilterKeyForName(t *testing.T, catalog assetTagFilterCatalog, name strin
 
 func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ...int64) {
 	t.Helper()
-	requireDesktopPage(t, desktop, assetsPage)
+	countFormat := "%d shown of 4 active"
+	if desktop.page == canvasPage && desktop.drawerAssetsVisibleOnUI() {
+		countFormat = "%d assets"
+		if len(wantIDs) == 1 {
+			countFormat = "%d asset"
+		}
+	} else {
+		requireDesktopPage(t, desktop, assetsPage)
+	}
 	if desktop.workspace == nil {
 		t.Fatal("tag row assertion requires a mounted workspace")
 	}
@@ -290,7 +298,7 @@ func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ..
 			t.Fatalf("expected asset ID %d is not present in the loaded workspace", id)
 		}
 	}
-	if !tester.HasText(fmt.Sprintf("%d shown of 4 active", len(want))) {
+	if !tester.HasText(fmt.Sprintf(countFormat, len(want))) {
 		t.Fatalf("tag filter count incorrect: %q", tester.Texts())
 	}
 	actual, err := collectAssetListItemIDs(tester.AccessAll(), knownIDs)
@@ -300,18 +308,7 @@ func assertTagRows(t *testing.T, tester *ui.Tester, desktop *Desktop, wantIDs ..
 	if err := compareAssetListItemIDs(actual, want); err != nil {
 		t.Fatalf("asset-list IDs=%v want=%v: %v", actual, wantIDs, err)
 	}
-	expectedOrder := make([]int64, 0, len(want))
-	for position := 0; position < len(desktop.workspace.Assets); position++ {
-		i := position
-		if len(desktop.assetOrder) == len(desktop.workspace.Assets) {
-			i = desktop.assetOrder[position]
-		}
-		row := desktop.workspace.Assets[i]
-		if desktop.pairingFilter.matches(row) && desktop.availabilityFilter.matches(row) &&
-			desktop.tagFilterCatalog.matches(row, desktop.tagFilterKey) {
-			expectedOrder = append(expectedOrder, row.ID)
-		}
-	}
+	expectedOrder := desktop.currentVisibleAssetIDsOnUI()
 	if len(expectedOrder) != len(actual) {
 		t.Fatalf("filtered workspace row count = %d, accessibility row count = %d", len(expectedOrder), len(actual))
 	}

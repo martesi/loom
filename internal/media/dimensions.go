@@ -14,10 +14,8 @@ import (
 	"strings"
 )
 
-// SourceDimensions reads still-image dimensions from headers. AVIF uses ffprobe
-// because its item-property/track-based dimension metadata needs a full ISO-BMFF
-// property resolver; video and BMP/TIFF also use ffprobe. No rendition encoder
-// is invoked.
+// SourceDimensions reads ordinary still-image dimensions from headers.
+// Video and unsupported still-image layouts use FFprobe.
 func SourceDimensions(path string) (Dimensions, error) {
 	return SourceDimensionsContext(context.Background(), path)
 }
@@ -43,6 +41,11 @@ func SourceDimensionsContext(ctx context.Context, path string) (Dimensions, erro
 		return Dimensions{Width: config.Width, Height: config.Height}, nil
 	case ".webp":
 		return webpDimensions(path)
+	case ".avif":
+		if d, ok := avifStillDimensions(ctx, path); ok {
+			return d, nil
+		}
+		return probeDimensionsContext(ctx, path)
 	default:
 		return probeDimensionsContext(ctx, path)
 	}

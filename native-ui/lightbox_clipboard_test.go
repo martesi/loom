@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"image/png"
-	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -32,7 +31,6 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 	desktop.openRepository(repoPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	clickAssetListItem(t, tester, desktop, first.ID, filepath.Base(first.FilePath))
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -46,13 +44,13 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 			return desktop.lightboxClipboard.pending
 		}, func() { tester.Frame() }, "preview copy")
 	}
-	click("Open image preview")
+	openFolderPreviewForID(t, desktop, dispatcher, tester, first.ID)
 	s := desktop.lightbox
 	if s == nil {
 		t.Fatal("Lightbox did not open")
 	}
 	waitLightboxBitmap(t, s, dispatcher, tester)
-	click("Copy preview")
+	click("Copy image")
 	waitCopy()
 	img, err := png.Decode(bytes.NewReader(copied))
 	if err != nil || writes != 1 || s.copyStatus != "Preview copied." {
@@ -73,7 +71,7 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 	}
 
 	// Change the visible slide before delivery of the queued encode result.
-	click("Copy preview")
+	click("Copy image")
 	click("Next image")
 	if s.position.id != second.ID {
 		t.Fatal("test did not move to the second slide while copying")
@@ -85,7 +83,7 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 
 	waitLightboxBitmap(t, s, dispatcher, tester)
 	writeErr = errors.New("fixture clipboard is unavailable")
-	click("Copy preview")
+	click("Copy image")
 	waitCopy()
 	if writes != 2 || s.copyStatus != "Could not copy the preview. Try saving the original." {
 		t.Fatalf("copy failure is not actionable: writes=%d status=%q", writes, s.copyStatus)

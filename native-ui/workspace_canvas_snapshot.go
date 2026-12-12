@@ -103,9 +103,12 @@ func (d *Desktop) installCanvasGeometryOnUI(layout *service.LayoutSnapshot, proj
 	w.relations = buildRelationshipIndex(&next, w.Assets)
 	if projection != nil {
 		if w.Mode != projection.mode {
+			w.restoredEdit = nil
+			w.canvasEditPoses = nil
 			d.canvasMarquee = nil
 		}
 		w.Mode, w.LayoutWidthSetting = projection.mode, projection.layoutWidth
+		w.restoredView = projection.savedView
 		w.CanvasLayoutWidth = projection.canvasLayoutWidth
 		w.ConfiguredGroupSpacing, w.GroupSpacing = projection.configuredGroupSpacing, projection.groupSpacing
 		d.reconcileSelectionAfterReload(w)

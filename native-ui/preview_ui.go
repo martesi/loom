@@ -409,7 +409,15 @@ func (p *desktopPreview) run() {
 		}
 		p.activeCancel = cancel
 		p.mu.Unlock()
-		result, err := p.lookupSelected(ctx, session, identity)
+		var result service.PreviewResult
+		var err error
+		if identity.lightboxSource.path != "" {
+			result, err = retryLightboxBusy(ctx, func() (service.PreviewResult, error) {
+				return p.lookupSelected(ctx, session, identity)
+			})
+		} else {
+			result, err = p.lookupSelected(ctx, session, identity)
+		}
 		cancel()
 		p.mu.Lock()
 		p.activeCancel = nil

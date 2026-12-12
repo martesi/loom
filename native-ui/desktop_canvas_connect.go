@@ -112,57 +112,26 @@ func (d *Desktop) installCanvasConnectShortcuts(c *ui.Context) bool {
 }
 
 func (d *Desktop) renderCanvasConnectTools(c *ui.Context) {
-	scope := d.canvasPointerScopeOnUI()
-	tool := d.currentCanvasConnectOnUI().tool
-	ready := d.canEditCanvasRelationshipsOnUI(scope)
-	if d.currentCanvasMode() != string(workspaceToolbarEdit) {
-		return
-	}
 	var message string
-	switch tool {
+	switch d.currentCanvasConnectOnUI().tool {
 	case connectCanvasDerivative:
-		message = "Choose a derivative for the selected image."
+		message = "Connect source → derivative"
 	case connectCanvasSource:
-		message = "Choose a source for the selected image."
+		message = "Connect source ← selected image"
 	case connectCanvasReverse:
-		message = "Choose a relationship to reverse."
-	}
-	if d.focusCanvas && tool == noCanvasConnect {
+		message = "Click a relationship to reverse it"
+	default:
 		return
 	}
-	// An overlay keeps the viewport size stable when switching modes.
-	overlay := ui.Column(c.Key("canvas-connect-overlay")).Absolute().Padding(8).Gap(6).
-		Background(c.Theme().Surface)
-	if d.focusCanvas {
-		overlay.Top(8).Left(8)
-	} else {
-		overlay.Right(canvasInspectorDrawerWidth + 8).Bottom(8)
-	}
-	overlay.Children(func() {
-		if tool != noCanvasConnect {
-			ui.Row(c.Key("canvas-connect-status")).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, message).MaxWidth(180)
-				if ui.Button(c, "Exit").Label("Exit connection tool").Clicked() {
-					d.canvasConnect = canvasConnectState{}
-					d.canvasHost.Focus(c)
-				}
-			})
-		}
-		if d.focusCanvas {
-			return
-		}
-		ui.Row(c.Key("canvas-connect-tools")).Gap(6).AlignItems(ui.Center).
-			Role(ui.RoleToolbar).Label("Canvas connection tools").Children(func() {
-			choose := func(text, label string, value canvasConnectTool) {
-				if ui.Button(c, text).Label(label).Checked(tool == value).Disabled(!ready).Clicked() {
-					d.startCanvasConnectOnUI(c, value)
-				}
+	theme := c.Theme()
+	ui.Row(c.Key("canvas-connect-overlay")).Absolute().PassThrough().Left(12).Right(12).Top(56).Justify(ui.Center).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Padding(8).Radius(6).Background(theme.Surface).
+			Border(1, theme.Border).Role(ui.RoleStatus).Children(func() {
+			ui.Text(c, message).FontSize(12)
+			if ui.Button(c, "Exit · Esc").Clicked() {
+				d.canvasConnect = canvasConnectState{}
+				d.canvasHost.Focus(c)
 			}
-			if d.canvasConnectAnchorOnUI(scope) != 0 {
-				choose("Derivative", "Connect derivative", connectCanvasDerivative)
-				choose("Source", "Connect source", connectCanvasSource)
-			}
-			choose("Reverse", "Pick relationship to reverse", connectCanvasReverse)
 		})
 	})
 }

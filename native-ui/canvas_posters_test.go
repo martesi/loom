@@ -34,15 +34,16 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 	}
 	boxes[3].item.Missing = true
 	boxes[4].item.Placed = false
-	for id := int64(10); id < 40; id++ {
+	focusID := int64(10 + canvasPosterOverviewLimit + 2)
+	for id := int64(10); id <= focusID; id++ {
 		box := makeBox(id, visible)
 		if id == 10 {
 			box.item.FilePath = "poster.mp4"
 		}
 		boxes = append(boxes, box, box)
 	}
-	keys := visibleCanvasPosterKeys(boxes, 100, 100, 0)
-	if len(keys) != canvasPosterLimit || keys[0] != (canvasPosterKey{10, true}) {
+	keys := visibleCanvasPosterKeys(boxes, 100, 100, 0, nil)
+	if len(keys) != canvasPosterOverviewLimit || keys[0] != (canvasPosterKey{10, true}) {
 		t.Fatalf("bounded visible keys = %#v", keys)
 	}
 	for i, key := range keys {
@@ -50,15 +51,18 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 			t.Fatalf("demand order after culling and deduplication = %#v", keys)
 		}
 	}
-	if keys := visibleCanvasPosterKeys(boxes, 0, 100, 0); len(keys) != 0 {
+	if keys := visibleCanvasPosterKeys(boxes, 0, 100, 0, nil); len(keys) != 0 {
 		t.Fatalf("zero-size canvas demanded posters %v", keys)
 	}
-	focused := visibleCanvasPosterKeys(boxes, 100, 100, 39)
-	if len(focused) != canvasPosterLimit || focused[0].id != 39 || !reflect.DeepEqual(focused[1:], keys[:canvasPosterLimit-1]) {
+	focused := visibleCanvasPosterKeys(boxes, 100, 100, focusID, nil)
+	if len(focused) != canvasPosterOverviewLimit || focused[0].id != focusID || !reflect.DeepEqual(focused[1:], keys[:canvasPosterOverviewLimit-1]) {
 		t.Fatalf("selection outside the initial budget displaced more than one key: %v", focused)
 	}
-	if hidden := visibleCanvasPosterKeys(boxes, 100, 100, 1); !reflect.DeepEqual(hidden, keys) {
+	if hidden := visibleCanvasPosterKeys(boxes, 100, 100, 1, nil); !reflect.DeepEqual(hidden, keys) {
 		t.Fatalf("offscreen selection changed visible demand: %v", hidden)
+	}
+	if edit := visibleCanvasPosterKeys(boxes, 100, 100, 0, map[int64]bool{5: true}); len(edit) != canvasPosterOverviewLimit || edit[0].id != 5 {
+		t.Fatalf("Edit lost visible restored poster demand: %v", edit[:min(len(edit), 2)])
 	}
 }
 
@@ -109,7 +113,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 		_ = repo.Close()
 		t.Fatal(err)
 	}
-	if err := repo.SetCanvasPosition(fixture.ids["under-rail.png"], 1250, 60); err != nil {
+	if err := repo.SetCanvasPosition(fixture.ids["under-rail.png"], 1490, 60); err != nil {
 		_ = repo.Close()
 		t.Fatal(err)
 	}
@@ -153,7 +157,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	const width, height = 1440, 960
 	tester := ui.NewTester(desktop.View, width, height)
 	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	if _, found := tester.AccessByRole(ui.RoleRegion, "Canvas viewport"); !found {
@@ -175,13 +179,13 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 		t.Fatalf("first laid-out Canvas cards demanded %d posters, want 2", got)
 	}
 	host, found := tester.AccessByRole(ui.RoleRegion, "Canvas viewport")
-	if !found || host.Bounds.W >= 1250 || host.Bounds.X+1250+120 > width {
-		t.Fatalf("fixture card must be outside the host but inside the window: %+v", host.Bounds)
+	if !found || host.Bounds.W >= 1490 || host.Bounds.X+host.Bounds.W > width {
+		t.Fatalf("fixture card must lie outside the full-width Canvas at the initial viewport: %+v", host.Bounds)
 	}
 	hitRect := canvasPointerCard(t, tester, fixture, "hit.png", false)
 	missRect := canvasPointerCard(t, tester, fixture, "miss.png", false)
 	if card, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["unavailable.png"], "unavailable.png")); !found ||
-		card.Description != "Missing source" || !tester.HasText("Missing source") {
+		card.Description != "File not found on disk" || !tester.HasText("!") {
 		t.Fatalf("visible missing card does not expose or show its fallback: %+v found=%t", card, found)
 	}
 	if _, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["outside.png"], "outside.png")); found {
@@ -233,12 +237,9 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 		t.Fatalf("first paint after shrinking demanded %d posters, want 2", got)
 	}
 
-	if err := tester.Click("Assets"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if desktop.canvasPosterOnUI(canvasPosterKey{id: fixture.ids["hit.png"]}) != nil || desktop.posterSource.canvas != nil {
-		t.Fatal("leaving Canvas retained its uploaded poster slots")
+	clickNativeCanvasMode(t, desktop, dispatcher, tester, "View")
+	if desktop.canvasPosterOnUI(canvasPosterKey{id: fixture.ids["hit.png"]}) != nil || demandSize() != 0 {
+		t.Fatal("switching to View retained the Edit-only poster slots")
 	}
 }
 

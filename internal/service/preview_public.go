@@ -36,7 +36,9 @@ type PreviewResult struct {
 	Revision      string
 	Outcome       PreviewOutcome
 	CleanupFailed bool
+	ThumbnailOnly bool // Pixels are a cached linked thumbnail, not a copy/export source.
 	Image         image.Image
+	Animation     *PreviewAnimation // Selected Lightbox only.
 }
 
 // PreviewSession owns an opened repository and confined root. The selected

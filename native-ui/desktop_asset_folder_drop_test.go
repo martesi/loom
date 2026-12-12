@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"loom/internal/service"
 )
 
-func TestNativeFolderDropMovesListAndGalleryAssets(t *testing.T) {
+func TestNativeFolderDropMovesAssetsFromFolderList(t *testing.T) {
 	if !service.InspectorMoveSupported() {
 		t.Skip("guarded move is not supported on this platform")
 	}
@@ -28,6 +29,7 @@ func TestNativeFolderDropMovesListAndGalleryAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, repo)
+	openCatalogDrawer(t, tester)
 	click := func(label string) {
 		t.Helper()
 		tester.Advance(time.Second)
@@ -38,8 +40,8 @@ func TestNativeFolderDropMovesListAndGalleryAssets(t *testing.T) {
 	}
 	drag := func(name string, cancel bool) {
 		t.Helper()
-		card := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images[name].ID, name)).Bounds
-		folder := requirePageButton(t, tester, d, assetsPage, "Folder: Album").Bounds
+		card := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images[name].ID, name)).Bounds
+		folder := requirePageButton(t, tester, d, canvasPage, "Folder: Album").Bounds
 		if card.W <= 0 || card.H <= 0 || folder.W <= 0 || folder.H <= 0 {
 			t.Fatalf("drag source or target is not visible: %#v %#v", card, folder)
 		}
@@ -104,26 +106,28 @@ func TestNativeFolderDropMovesListAndGalleryAssets(t *testing.T) {
 		t.Fatalf("partial result is not visible: %q", tester.Texts())
 	}
 
-	click("Asset gallery view")
-	click("Browse controls")
+	if _, found := tester.Access("Asset gallery view"); found {
+		t.Fatal("Folders expose Gallery even though Wails only renders Gallery in All Assets")
+	}
 	previous := d.assetFolderMove
 	drag("tie-a.png", true)
-	if d.assetFolderMove != previous {
-		t.Fatal("Escape did not cancel the Gallery drag")
+	if d.assetFolderMove != previous || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID}) {
+		t.Fatal("Escape did not cancel the folder move while keeping the dragged source selected")
 	}
 	requirePath("tie-a.png", filepath.Join(repo, "tie-a.png"))
 	tester.Advance(time.Second)
-	drag("tie-a.png", false)
+	drag("tie-b.png", false)
 	awaitMove()
-	requirePath("tie-a.png", filepath.Join(repo, "Album", "tie-a.png"))
-	if !tester.HasText("1 of 1 assets moved.") {
-		t.Fatalf("Gallery move result is not visible: %q", tester.Texts())
+	requirePath("tie-b.png", filepath.Join(repo, "Album", "tie-b.png"))
+	requirePath("tie-a.png", filepath.Join(repo, "tie-a.png"))
+	if d.assetFolderMove.notice != "1 of 1 assets moved." || tester.HasText("1 of 1 assets moved.") {
+		t.Fatalf("successful move did not settle quietly: %q", tester.Texts())
 	}
 	tester.Key(ui.Cmd, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatcher, tester, "Undo complete.")
-	requirePath("tie-a.png", filepath.Join(repo, "tie-a.png"))
-	if !tester.HasText("1 of 1 assets moved.") {
-		t.Fatal("history feedback hid the folder move result")
+	requirePath("tie-b.png", filepath.Join(repo, "tie-b.png"))
+	if d.assetFolderMove.notice != "1 of 1 assets moved." {
+		t.Fatal("history feedback replaced the move outcome")
 	}
 }
 
@@ -143,6 +147,7 @@ func TestNativeFolderMoveReconcilesOpenAndPendingDestination(t *testing.T) {
 				t.Fatal(err)
 			}
 			d, _, tester := openArchivedAssetBrowser(t, repo)
+			openCatalogDrawer(t, tester)
 			source := rowForName(d.workspace.Assets, "newest.png")
 			snapshot, err := service.DiscoverAssetFolder(t.Context(), repo, "Album")
 			if err != nil || len(snapshot.Rows) != 0 {
@@ -170,7 +175,7 @@ func TestNativeFolderMoveReconcilesOpenAndPendingDestination(t *testing.T) {
 				}
 			})
 			tester.Frame()
-			requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images["newest.png"].ID, source.FileName))
+			requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images["newest.png"].ID, source.FileName))
 			if len(folder.rows) != 1 || folder.rows[0].FilePath != filepath.Join(album, source.FileName) ||
 				len(folder.deck) != 1 || folder.deck[0] != source.ID {
 				t.Fatalf("destination did not publish exactly the moved row and deck: %+v, %v", folder.rows, folder.deck)

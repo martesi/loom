@@ -42,9 +42,7 @@ func TestCanvasEditMoveSelectionUndoRedo(t *testing.T) {
 	assertCanvasMovePositions(t, api, fixture.path, ids, before, 40, 20)
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 60, 30)
 
-	if err := tester.Click("Undo"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Key(ui.Cmd, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatch, tester, "Undo complete.")
 	assertCanvasMovePositions(t, api, fixture.path, ids, before, 0, 0)
 	checkMovedCanvasCard(t, tester, fixture, "b.png", true, b, 0, 0)
@@ -182,8 +180,9 @@ func awaitCanvasEdit(t *testing.T, d *Desktop, dispatch *queuedDispatcher, teste
 		awaitUpdate(t, dispatch)()
 		tester.Frame()
 	}
-	if d.arrangeCommandID != 0 || !strings.HasPrefix(d.arrangeStatus, text) || !tester.HasText(text) {
-		t.Fatalf("want displayed %q, got pending=%d status=%q texts=%q", text, d.arrangeCommandID, d.arrangeStatus, tester.Texts())
+	visible := strings.Contains(text, "failed")
+	if d.arrangeCommandID != 0 || !strings.HasPrefix(d.arrangeStatus, text) || tester.HasText(text) != visible {
+		t.Fatalf("want %q (visible=%t), got pending=%d status=%q texts=%q", text, visible, d.arrangeCommandID, d.arrangeStatus, tester.Texts())
 	}
 }
 

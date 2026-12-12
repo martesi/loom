@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -53,9 +54,7 @@ func TestNativeCanvasKeyboardFocusSurvivesCulling(t *testing.T) {
 
 func TestNativeAssetListKeyboardFocusSurvivesReorder(t *testing.T) {
 	d, _, window, fixture := openCanvasPointerFixture(t)
-	if err := window.Click("Assets"); err != nil {
-		t.Fatal(err)
-	}
+	openCatalogDrawer(t, window)
 	order := func(order assetSortOrder) {
 		d.assetSortAction()(order)
 		window.Frame()
@@ -70,7 +69,7 @@ func TestNativeAssetListKeyboardFocusSurvivesReorder(t *testing.T) {
 		t.Fatalf("asset moved without keeping its own keyboard focus: before=%+v after=%+v found=%t", before, after, ok)
 	}
 	window.Key(0, ui.KeySpace)
-	if d.selectedID != fixture.ids["a.png"] {
+	if d.selectedID != 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["a.png"]}) {
 		t.Fatal("Space selected a different asset after reorder")
 	}
 }

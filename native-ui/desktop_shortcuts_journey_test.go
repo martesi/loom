@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -171,7 +172,7 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 	va.Frame()
 	save(a, da, va)
 	vb.Frame()
-	if !vb.HasText("Shift+J") {
+	if option, found := vb.AccessByRole(ui.RoleButton, change); !found || !strings.HasSuffix(option.Description, displayShortcutText("Shift+J")) {
 		t.Fatal("second window's open Settings did not show the first change")
 	}
 	click(vb, "Change shortcut for Toggle Inspector")
@@ -213,7 +214,10 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 		view    *ui.Tester
 	}{{a, va}, {b, vb}} {
 		pair.view.Frame()
-		if !pair.view.HasText("Shift+U") || !pair.view.HasText("Shift+Y") {
+		command, commandFound := pair.view.AccessByRole(ui.RoleButton, change)
+		inspector, inspectorFound := pair.view.AccessByRole(ui.RoleButton, "Change shortcut for Toggle Inspector")
+		if !commandFound || !inspectorFound || !strings.HasSuffix(command.Description, displayShortcutText("Shift+U")) ||
+			!strings.HasSuffix(inspector.Description, displayShortcutText("Shift+Y")) {
 			t.Fatal("open Settings did not show both latest bindings")
 		}
 		click(pair.view, "Close settings")
@@ -324,13 +328,13 @@ func TestNativeRebindFocusAndAssetsLayouts(t *testing.T) {
 	}
 	view.Key(ui.Cmd|ui.Shift, ui.Key1)
 	view.Frame()
-	if d.page != canvasPage {
+	if _, open := view.AccessByRole(ui.RoleRegion, "Assets drawer"); open || d.page != canvasPage {
 		t.Fatal("old shortcut still opens Assets Gallery")
 	}
 	view.Key(ui.Shift, ui.KeyU)
 	view.Frame()
-	if _, ok := view.AccessByRole(ui.RoleList, "Asset gallery"); !ok || d.page != assetsPage {
-		t.Fatal("new shortcut did not open Assets Gallery")
+	if _, ok := view.AccessByRole(ui.RoleList, "Asset gallery"); !ok || d.page != canvasPage {
+		t.Fatal("new shortcut did not open Assets Gallery over Canvas")
 	}
 	view.Key(ui.Cmd|ui.Shift, ui.Key2)
 	view.Frame()
@@ -339,7 +343,7 @@ func TestNativeRebindFocusAndAssetsLayouts(t *testing.T) {
 	}
 	view.Key(ui.Shift, ui.KeyY)
 	view.Frame()
-	if _, ok := view.AccessByRole(ui.RoleRegion, "Asset list"); !ok || d.assetGallery {
-		t.Fatal("new shortcut did not open Assets list")
+	if _, ok := view.AccessByRole(ui.RoleRegion, "Asset list"); !ok || d.assetGallery || d.page != canvasPage {
+		t.Fatal("new shortcut did not open Assets list over Canvas")
 	}
 }

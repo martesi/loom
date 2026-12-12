@@ -21,7 +21,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
 	tester.SetSize(1400, 1100)
-	tester.Frame()
+	openCatalogDrawer(t, tester)
 	// Exercise the real keyboard shortcut without publishing to the OS clipboard.
 	clipboard := &fixtureFileClipboard{}
 	stage := t.TempDir()
@@ -39,7 +39,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	rowClick := func(name string, mods ui.Modifiers) {
 		t.Helper()
 		tester.Advance(time.Second) // Keep adjacent deliberate clicks separate.
-		node := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images[name].ID, name))
+		node := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images[name].ID, name))
 		tester.ClickAtWith(mods, node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
 		tester.Frame()
 	}
@@ -50,9 +50,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 			want = append(want, images[name].ID)
 		}
 		var got []int64
-		if d.selectedID > 0 {
-			got = append([]int64{d.selectedID}, d.selectedAssetIDs...)
-		}
+		got = d.canvasDrawers.assetsSelection
 		if !slices.Equal(got, want) || len(d.selectedCanvasIDs) != 0 {
 			t.Fatalf("Assets selected IDs = %v, Canvas extras = %v, want Assets %v", got, d.selectedCanvasIDs, want)
 		}
@@ -67,12 +65,6 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	click("Name A to Z")
 	rowClick("newest.png", 0)
 	assertSelection("newest.png")
-	detailsPreview := requirePageButton(t, tester, d, assetsPage, "Open image preview").Bounds
-	click("Open image preview")
-	if d.lightbox == nil || d.lightbox.position.id != images["newest.png"].ID {
-		t.Fatal("single-row details Preview did not open the selected image")
-	}
-	click("Close preview")
 	rowClick("oldest.png", ui.Ctrl)
 	assertSelection("newest.png", "oldest.png")
 	rowClick("tie-b.png", ui.Super)
@@ -87,17 +79,10 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleButton, "Open image preview"); found {
 		t.Fatal("selected details offer a primary-only Preview for multiple Assets")
 	}
-	tester.ClickAt(detailsPreview.X+detailsPreview.W/2, detailsPreview.Y+detailsPreview.H/2)
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("lightbox")
-	previewOption, found := tester.AccessByRole(ui.RoleListItem, "Preview")
-	if !found || !previewOption.Disabled {
-		t.Fatalf("generic palette Preview for multiple Assets: %+v found=%t", previewOption, found)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if d.lightbox != nil {
-		t.Fatal("details or disabled palette Preview opened a primary-only lightbox")
+	if _, found := tester.AccessByRole(ui.RoleListItem, "Preview"); found {
+		t.Fatal("palette offers a native-only Preview command")
 	}
 	tester.Key(0, ui.KeyEscape)
 	assertSelection("tie-b.png", "tie-a.png", "oldest.png", "newest.png")
@@ -106,15 +91,10 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyC)
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
-	if d.clipboardCopyPending || d.trashConfirmation == nil || d.assetLifecycleCommandID != 0 ||
-		len(d.trashConfirmation.request.batchTargets) != 4 || !tester.HasText("Move 4 assets to trash?") {
-		t.Fatalf("multi-selection offered a partial mutation, partial copy, or no confirmation: %q", tester.Texts())
+	if d.clipboardCopyPending || d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
+		t.Fatalf("missing members allowed a partial file mutation or copy: %q", tester.Texts())
 	}
-	click("Cancel")
 	assertSelection("tie-b.png", "tie-a.png", "oldest.png", "newest.png")
-	if !tester.HasText("Edit metadata") {
-		t.Fatal("details did not offer metadata editing for the Assets selection")
-	}
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("open inspector")
 	option, ok := tester.AccessByRole(ui.RoleListItem, "Open Inspector")
@@ -128,89 +108,92 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	}
 
 	rowClick("newest.png", ui.Ctrl)
-	click("Source availability")
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	openCatalogFilters(t, tester)
+	click("Asset status")
+	click("Missing")
 	assertSelection("tie-b.png", "oldest.png")
 	// A hidden anchor cannot take part in a range. Wails keeps the same
 	// mounted anchor if the filter later brings that row back.
 	rowClick("oldest.png", ui.Shift)
 	assertSelection("oldest.png")
-	click("Clear asset filters")
+	click("Clear filters")
 	rowClick("tie-a.png", ui.Shift)
 	assertSelection("tie-a.png", "oldest.png", "newest.png")
 
-	stale := d.clickAssetListRowActionOnUI()
 	click("Asset status")
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	click("Archived")
 	assertSelection()
-	click("Asset status")
-	tester.Key(0, ui.KeyHome)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	d.runOnUI(func() { stale(images["tie-b.png"].ID, ui.Ctrl) })
+	click("Remove asset state filter: Archived")
 	assertSelection()
 
 	rowClick("oldest.png", 0)
 	rowClick("tie-b.png", ui.Ctrl)
-	click("Canvas")
-	click("Assets")
-	if len(d.selectedAssetIDs) != 0 || d.assetSelectionAnchor != 0 {
-		t.Fatal("page switch carried native Assets range selection")
+	click("Collapse Assets shelf")
+	if _, open := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); open {
+		t.Fatal("Assets shelf remains visible after collapse")
 	}
-	rowClick("oldest.png", 0)
-	rowClick("tie-b.png", ui.Ctrl)
+	openCatalogDrawer(t, tester)
+	assertSelection("oldest.png", "tie-b.png")
 	tester.Advance(time.Second)
-	named := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")).Bounds
+	named := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")).Bounds
 	for range 2 {
 		tester.ClickAt(named.X+named.W/2, named.Y+named.H/2)
 	}
 	tester.Frame()
-	if d.lightbox == nil || d.lightbox.position.id != images["tie-a.png"].ID {
-		t.Fatal("named Assets double-click did not open that specific row")
+	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID}) {
+		t.Fatal("nonfolder double-click opened Lightbox or missed that specific row")
 	}
-	click("Close preview")
 	rowClick("oldest.png", 0)
 	rowClick("tie-b.png", ui.Ctrl)
-	click("Recent")
+	d.backToRecent()
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.loading }, nil, "return to Recent")
-	if len(d.selectedAssetIDs) != 0 || d.assetSelectionAnchor != 0 {
+	tester.Frame()
+	if len(d.canvasDrawers.assetsSelection) != 0 || d.canvasDrawers.assetsAnchor != 0 {
 		t.Fatal("repository departure carried native Assets range selection")
 	}
 }
 
-func TestNativeAssetListMultiSelectionDoesNotPurgeOrRestorePrimary(t *testing.T) {
+func TestNativeDrawerTrashSelectionNeverTargetsOnlyPrimary(t *testing.T) {
 	fixture := seedNativeArchiveFixture(t)
 	ids := []int64{fixture.ids["a.png"], fixture.ids["b.png"]}
 	if err := (&service.ImageService{}).TrashImages(fixture.path, ids); err != nil {
 		t.Fatal(err)
 	}
 	d, _, tester := openArchivedAssetBrowser(t, fixture.path)
-	if err := tester.Click("Asset status"); err != nil {
-		t.Fatal(err)
+	chooseNativeDrawerTrash(t, tester)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(ids[0], "a.png"))
+	rightClickNativeDrawerRow(t, tester, ids[0], "a.png")
+	for _, label := range []string{"Permanently purge selected assets", "Restore from trash"} {
+		if item, found := tester.AccessByRole(ui.RoleMenuItem, label); !found || item.Disabled {
+			t.Fatalf("single verified Trash row lost %q: %q", label, tester.Texts())
+		}
 	}
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
+	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	clickAssetListItem(t, tester, d, ids[0], "a.png")
-	if !tester.HasText("Permanently delete…") || !tester.HasText("Restore from trash") {
-		t.Fatalf("single Trash row lost its existing actions: %q", tester.Texts())
-	}
-	second := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(ids[1], "b.png"))
+	second := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(ids[1], "b.png"))
 	tester.ClickAtWith(ui.Cmd, second.Bounds.X+second.Bounds.W/2, second.Bounds.Y+second.Bounds.H/2)
 	tester.Frame()
-	if d.selectedID != ids[0] || !slices.Equal(d.selectedAssetIDs, ids[1:]) {
-		t.Fatalf("Trash fixture did not select two mounted rows: primary=%d extras=%v", d.selectedID, d.selectedAssetIDs)
+	if !slices.Equal(d.canvasDrawers.assetsSelection, ids) {
+		t.Fatalf("Trash fixture did not select two drawer rows: %v", d.canvasDrawers.assetsSelection)
 	}
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
-	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 ||
-		tester.HasText("Permanently delete…") || tester.HasText("Restore from trash") {
-		t.Fatalf("new two-row selection exposed a partial Trash mutation: %q", tester.Texts())
+	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
+		t.Fatalf("Delete submitted a mutation on already trashed rows: %q", tester.Texts())
 	}
+	for _, action := range []string{purgeAssetsAction, restoreAssetsAction} {
+		request := d.drawerAssetLifecycleRequestOnUI(action)
+		if request == nil || !slices.Equal(request.ids, ids) {
+			t.Fatalf("drawer lifecycle %q did not retain both exact targets: %+v", action, request)
+		}
+	}
+	tester.Key(ui.Shift, ui.KeyDelete)
+	tester.Frame()
+	if d.trashConfirmation == nil || !slices.Equal(d.trashConfirmation.request.ids, ids) ||
+		!tester.HasText("Permanently delete 2 assets?") {
+		t.Fatalf("Purge confirmation did not match both verified Trash rows: %q", tester.Texts())
+	}
+	clickDrawerPaletteControl(t, tester, "Cancel")
 	rows, err := service.ListImagesContext(t.Context(), fixture.path, service.LibraryQuery{Status: "trashed"})
 	if err != nil || len(rows) != len(ids) {
 		t.Fatalf("multi-selection changed the verified Trash rows: rows=%d err=%v", len(rows), err)
@@ -235,17 +218,17 @@ func TestNativeAssetListMultiSelectionDoesNotPurgeOrRestorePrimary(t *testing.T)
 		tester.Frame()
 	}
 	installCatalog()
-	if d.selectedID != ids[0] || !slices.Equal(d.selectedAssetIDs, ids[1:]) || d.assetSelectionAnchor != ids[1] {
+	if !slices.Equal(d.canvasDrawers.assetsSelection, ids) || d.canvasDrawers.assetsAnchor != ids[1] {
 		t.Fatalf("unchanged lifecycle result discarded mounted Assets selection or anchor: %d %v %d",
-			d.selectedID, d.selectedAssetIDs, d.assetSelectionAnchor)
+			d.selectedID, d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor)
 	}
 	if err := (&service.ImageService{}).RestoreImages(fixture.path, ids[:1]); err != nil {
 		t.Fatal(err)
 	}
 	installCatalog()
-	remaining := requirePageButton(t, tester, d, assetsPage, assetListItemLabel(ids[1], "b.png"))
-	if d.selectedID != ids[1] || len(d.selectedAssetIDs) != 0 || d.assetSelectionAnchor != ids[1] || !remaining.Checked {
+	remaining := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(ids[1], "b.png"))
+	if !slices.Equal(d.canvasDrawers.assetsSelection, ids[1:]) || d.canvasDrawers.assetsAnchor != ids[1] || !remaining.Checked {
 		t.Fatalf("lifecycle refresh did not retain just the remaining visible selection: %d %v %d row=%+v",
-			d.selectedID, d.selectedAssetIDs, d.assetSelectionAnchor, remaining)
+			d.selectedID, d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor, remaining)
 	}
 }

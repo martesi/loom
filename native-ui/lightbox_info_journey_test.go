@@ -30,7 +30,7 @@ func TestLightboxInfoStaysOpenUntilTheWorkspaceChanges(t *testing.T) {
 	}
 	assertInfo := func(want bool) {
 		t.Helper()
-		_, shown := tester.AccessByRole(ui.RoleRegion, "Image information")
+		_, shown := tester.AccessByRole(ui.RoleRegion, "Image info")
 		if d.lightbox == nil || shown != want {
 			t.Fatalf("expected Image info shown=%t, got region=%t and preview=%t", want, shown, d.lightbox != nil)
 		}
@@ -39,24 +39,73 @@ func TestLightboxInfoStaysOpenUntilTheWorkspaceChanges(t *testing.T) {
 	click(filepath.Base(firstPath))
 	awaitDesktopWorkspace(t, d, dispatcher)
 	tester.Frame()
-	clickAssetListItem(t, tester, d, first.ID, filepath.Base(first.FilePath))
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
 	assertInfo(false)
-	click("Image info")
+	click("Show info panel")
 	assertInfo(true)
 	tester.Key(0, ui.KeyEscape)
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
 	assertInfo(true)
 
-	click("Image info")
+	click("Hide info panel")
 	tester.Key(0, ui.KeyEscape)
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
 	assertInfo(false)
-	click("Image info")
+	click("Show info panel")
 	tester.Key(0, ui.KeyEscape)
 
 	switchWorkspaceJourneyRepository(t, d, dispatcher, tester, filepath.Base(otherPath), otherPath)
-	clickAssetListItem(t, tester, d, other.ID, filepath.Base(other.FilePath))
-	click("Open image preview")
+	openFolderPreviewForID(t, d, dispatcher, tester, other.ID)
 	assertInfo(false)
+}
+
+func TestLightboxInfoAcceptsUppercaseShortcutAtWindowMinimum(t *testing.T) {
+	isolateConfigDir(t)
+	path, first, second, _ := lightboxFixture(t, false)
+	d, dispatcher, tester := openNativeArrangeJourney(t, path, 680, 480)
+	openFolderPreviewForID(t, d, dispatcher, tester, first.ID)
+
+	press := func(mods ui.Modifiers, key ui.Key) {
+		t.Helper()
+		tester.Key(mods, key)
+		tester.Frame()
+	}
+	assertSlide := func(name string, info bool) {
+		t.Helper()
+		stage, found := tester.AccessByRole(ui.RoleRegion, "Preview image")
+		_, shown := tester.AccessByRole(ui.RoleRegion, "Image info")
+		if !found || stage.Description != name || shown != info {
+			t.Fatalf("preview=%q, info=%t; want preview=%q and info=%t", stage.Description, shown, name, info)
+		}
+	}
+	firstName, secondName := filepath.Base(first.FilePath), filepath.Base(second.FilePath)
+	assertSlide(firstName, false)
+	press(ui.Shift, ui.KeyI)
+	assertSlide(firstName, true)
+	tester.KeyRepeat(ui.Shift, ui.KeyI)
+	tester.Frame()
+	assertSlide(firstName, true)
+	press(0, ui.KeyRight)
+	assertSlide(secondName, true)
+	if !tester.HasText(secondName) {
+		t.Fatal("the open Info panel did not update to the next image")
+	}
+
+	press(ui.Shift, ui.KeyI)
+	assertSlide(secondName, false)
+	for _, mods := range []ui.Modifiers{ui.Cmd, ui.Alt, ui.Shift | ui.Cmd, ui.Shift | ui.Alt} {
+		press(mods, ui.KeyI)
+		assertSlide(secondName, false)
+	}
+	press(0, ui.KeyI)
+	assertSlide(secondName, true)
+	press(0, ui.KeyI)
+	assertSlide(secondName, false)
+	press(0, ui.KeyEscape)
+	press(ui.Cmd, ui.KeyK)
+	tester.Type("I")
+	tester.Frame()
+	if !d.palette.Open || d.palette.Query != "I" || d.lightboxInfoOpen {
+		t.Fatal("uppercase input did not stay in the focused command search")
+	}
 }

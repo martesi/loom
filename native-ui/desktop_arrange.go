@@ -25,10 +25,17 @@ const (
 
 type arrangeGeometryCommit func(string, string, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate) error
 
+type arrangeViewCenter struct {
+	viewport service.Viewport
+	bounds   ui.Rect
+	intent   uint64
+}
+
 type arrangeInputCalculator func(
 	*service.LayoutSnapshot,
 	float64,
 	float64,
+	*chronolayout.Point,
 ) (chronolayout.Input, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate, error)
 
 func (d *Desktop) canArrangeOnUI(c *ui.Context) bool {
@@ -61,18 +68,33 @@ func (d *Desktop) arrangeCanvasOnUI(c *ui.Context) {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
+	var stagingCenter *chronolayout.Point
+	if d.currentCanvasMode() == string(workspaceToolbarEdit) {
+		stagingCenter = &chronolayout.Point{
+			X: (float64(bounds.W)/2 - viewport.X) / viewport.Zoom,
+			Y: (float64(bounds.H)/2 - viewport.Y) / viewport.Zoom,
+		}
+	}
 	d.stateMu.Lock()
 	generation := d.generation
 	d.stateMu.Unlock()
 	session := fmt.Sprintf("%s#%d", path, generation)
+	var center *arrangeViewCenter
+	if normalizeCanvasMode(workspace.Mode) == string(workspaceToolbarView) {
+		center = &arrangeViewCenter{viewport: viewport, bounds: bounds, intent: d.cameraIntentSequence + 1}
+	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: arrangeCommand, generation: generation, session: session,
 		targetPath: path, layoutWidth: fallbackWidth,
+		stagingCenter: stagingCenter, arrangeCenter: center, canvasEditPoses: workspace.captureCanvasEditPoses(),
 	})
 	if !accepted {
 		d.arrangeStatus = "Arrange failed: command queue is unavailable."
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
+	}
+	if center != nil {
+		d.cameraIntentSequence = center.intent
 	}
 	d.arrangeCommandID = id
 	d.arrangeCommandPath = path
@@ -82,7 +104,7 @@ func (d *Desktop) arrangeCanvasOnUI(c *ui.Context) {
 }
 
 func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status commandStatus, resultErr error) {
-	payload := &desktopArrangePayload{Path: command.targetPath, Generation: command.generation}
+	payload := &desktopArrangePayload{Path: command.targetPath, Generation: command.generation, Center: command.arrangeCenter}
 	defer func() {
 		if command.targetPath != "" {
 			reload := d.arrangeReload
@@ -112,13 +134,16 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 		return commandFailed, errors.New("arrange is missing its repository identity")
 	}
 	settings := &service.SettingsService{}
-	configuredWidth, err := settings.Get(command.targetPath, arrangeLayoutWidthSetting)
-	if err != nil {
-		return commandFailed, fmt.Errorf("read canvas layout width: %w", err)
-	}
-	layoutWidth, err := resolveArrangeLayoutWidth(configuredWidth, command.layoutWidth)
-	if err != nil {
-		return commandFailed, err
+	var layoutWidth float64
+	if command.stagingCenter == nil {
+		configuredWidth, err := settings.Get(command.targetPath, arrangeLayoutWidthSetting)
+		if err != nil {
+			return commandFailed, fmt.Errorf("read canvas layout width: %w", err)
+		}
+		layoutWidth, err = resolveArrangeLayoutWidth(configuredWidth, command.layoutWidth)
+		if err != nil {
+			return commandFailed, err
+		}
 	}
 	configuredSpacing, err := settings.Get(command.targetPath, arrangeGroupSpacingSetting)
 	if err != nil {
@@ -136,19 +161,25 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if calculate == nil {
 		calculate = arrangeInput
 	}
-	_, expected, before, after, err := calculate(snapshot, layoutWidth, groupSpacing)
+	_, expected, before, after, err := calculate(snapshot, layoutWidth, groupSpacing, command.stagingCenter)
 	if err != nil {
 		return commandFailed, fmt.Errorf("build canvas arrangement: %w", err)
 	}
+	command.canvasEditPoses.applyHistoryBefore(snapshot.Revision, before)
 	if d.arrangeCommit != nil {
 		if err := d.arrangeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
 			return commandFailed, fmt.Errorf("prepare canvas arrangement: %w", err)
 		}
 	}
-	settingsToPersist := canvasProjectionSettingValues(layoutWidth, groupSpacing)
-	if d.viewLayoutWidthSet != nil {
-		if err := d.viewLayoutWidthSet(command.targetPath, layoutWidth); err != nil {
-			return commandFailed, fmt.Errorf("prepare View layout width: %w", err)
+	settingsToPersist := map[string]string{
+		canvasProjectionGroupSpacingSetting: canvasProjectionGroupSpacingValue(groupSpacing),
+	}
+	if command.stagingCenter == nil {
+		settingsToPersist[canvasViewLayoutWidthSetting] = canvasViewLayoutWidthValue(layoutWidth)
+		if d.viewLayoutWidthSet != nil {
+			if err := d.viewLayoutWidthSet(command.targetPath, layoutWidth); err != nil {
+				return commandFailed, fmt.Errorf("prepare View layout width: %w", err)
+			}
 		}
 	}
 	if err := images.SetGeometryFromDisplayAtRevisionWithSettings(
@@ -238,6 +269,7 @@ func validPersistedCanvasProjectionGroupSpacing(persisted string) bool {
 func arrangeInput(
 	snapshot *service.LayoutSnapshot,
 	layoutWidth, groupSpacing float64,
+	stagingCenter *chronolayout.Point,
 ) (chronolayout.Input, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate, error) {
 	if snapshot == nil {
 		return chronolayout.Input{}, nil, nil, nil, errors.New("layout snapshot is empty")
@@ -270,11 +302,15 @@ func arrangeInput(
 			PairingOrder: float64(relationship.PairingOrder),
 		})
 	}
-	nodes := make([]chronolayout.Node, 0, len(connected))
-	expected := make([]service.GeometryUpdate, 0, len(connected))
-	before := make([]service.GeometryUpdate, 0, len(connected))
+	count := len(connected)
+	if stagingCenter != nil {
+		count = len(snapshot.Images)
+	}
+	nodes := make([]chronolayout.Node, 0, count)
+	expected := make([]service.GeometryUpdate, 0, count)
+	before := make([]service.GeometryUpdate, 0, count)
 	for _, image := range snapshot.Images {
-		if _, include := connected[image.ID]; !include {
+		if _, include := connected[image.ID]; !include && stagingCenter == nil {
 			continue
 		}
 		width := layoutGeometryDimension(image.Geometry.W, canvasDefaultNodeWidth)
@@ -283,23 +319,30 @@ func arrangeInput(
 		expected = append(expected, image.Geometry)
 		before = append(before, image.Geometry)
 	}
-	input := chronolayout.Input{Nodes: nodes, Edges: edges, LayoutWidth: &layoutWidth, GroupSpacing: &groupSpacing}
+	input := chronolayout.Input{Nodes: nodes, Edges: edges, GroupSpacing: &groupSpacing, StagingCenter: stagingCenter}
+	// The Edit projection packs with its intrinsic width; View uses the sampled or configured width.
+	if stagingCenter == nil {
+		input.LayoutWidth = &layoutWidth
+	}
 	projection, err := chronolayout.LayoutChronologicalGraph(input)
 	if err != nil {
 		return chronolayout.Input{}, nil, nil, nil, err
 	}
-	positions := make(map[string]chronolayout.Box, len(connected))
+	positions := make(map[string]chronolayout.Box, len(nodes))
 	for _, component := range projection.Components {
 		for _, box := range component.Boxes {
 			positions[box.ID] = box
 		}
+	}
+	for _, box := range projection.Staged {
+		positions[box.ID] = box
 	}
 	after := make([]service.GeometryUpdate, len(expected))
 	copy(after, expected)
 	for index := range after {
 		box, found := positions[strconv.FormatInt(after[index].ImageID, 10)]
 		if !found {
-			return chronolayout.Input{}, nil, nil, nil, fmt.Errorf("layout omitted linked image %d", after[index].ImageID)
+			return chronolayout.Input{}, nil, nil, nil, fmt.Errorf("layout omitted image %d", after[index].ImageID)
 		}
 		x, y := box.X, box.Y
 		after[index].X, after[index].Y = &x, &y

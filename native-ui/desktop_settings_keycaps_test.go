@@ -1,0 +1,47 @@
+package nativeui
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestNativeSettingsShortcutKeycapsKeepRecordingAndFriendlyLabels(t *testing.T) {
+	isolateConfigDir(t)
+	repo := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Alpha"))
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, repo.Path, 1200, 800)
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %s: %v", label, err)
+		}
+		tester.Frame()
+	}
+	click("Repository actions")
+	click("Settings…")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	click("Keyboard")
+	const change = "Change shortcut for Show commands"
+	binding, found := tester.AccessByRole(ui.RoleButton, change)
+	if !found || !strings.HasSuffix(binding.Description, displayShortcutText("Mod+K")) ||
+		!tester.HasText("K") || tester.HasText("Mod+K") {
+		t.Fatalf("shortcut binding is not a friendly keycap button: %+v; %q", binding, tester.Texts())
+	}
+	click(change)
+	if !tester.HasText("Press keys…") || !tester.Focused(change) {
+		t.Fatal("recording status did not replace the keycaps on the focused button")
+	}
+	click(change)
+	if desktop.settingsState.recordingShortcut != "" || tester.HasText("Press keys…") || !tester.HasText("K") {
+		t.Fatal("clicking the recording button again did not restore its keycaps unchanged")
+	}
+	if keys := shortcutKeyLabels("Mod+Shift+ArrowDown", false); len(keys) != 1 || !slices.Equal(keys[0], []string{"Ctrl", "Shift", "↓"}) {
+		t.Fatalf("Linux/Windows key labels = %v", keys)
+	}
+	if keys := shortcutKeyLabels("Mod+Shift+ArrowDown", true); len(keys) != 1 || !slices.Equal(keys[0], []string{"⌘", "⇧", "↓"}) {
+		t.Fatalf("macOS key labels = %v", keys)
+	}
+}

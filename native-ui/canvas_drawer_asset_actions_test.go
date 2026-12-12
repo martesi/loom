@@ -14,7 +14,7 @@ import (
 
 func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	a := canvasPointerCard(t, tester, fixture, "a.png", false)
+	a := canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
 	tester.Frame()
 	click := func(label string) {
@@ -25,10 +25,12 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 		}
 		tester.Frame()
 	}
-	click("Pin Assets")
-	b, cID := fixture.ids["b.png"], fixture.ids["c.png"]
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
+	b, cID := fixture.ids["b.png"], fixture.ids["a.png"]
 	click(assetListItemLabel(b, "b.png"))
-	target := assetListItemLabel(cID, "c.png")
+	target := assetListItemLabel(cID, "a.png")
 	api := &service.ImageService{}
 	for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
 		want := []int64{b}
@@ -46,7 +48,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 			t.Fatalf("keyboard did not confirm the exact drawer selection %v", want)
 		}
 		click("Cancel")
-		if d.trashConfirmation != nil || d.selectedID != fixture.ids["a.png"] || !slices.Equal(d.canvasDrawers.assetsSelection, want) {
+		if d.trashConfirmation != nil || d.selectedID != fixture.ids["c.png"] || !slices.Equal(d.canvasDrawers.assetsSelection, want) {
 			t.Fatal("canceling keyboard Trash changed Canvas or drawer selection")
 		}
 		for _, id := range want {
@@ -56,8 +58,10 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 			}
 		}
 	}
-	a = canvasPointerCard(t, tester, fixture, "a.png", true)
+	a = canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.Frame()
+	canvasPointerCard(t, tester, fixture, "c.png", true)
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
 	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
@@ -73,7 +77,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 	}
 	assertSelection := func() {
 		t.Helper()
-		if d.page != canvasPage || d.selectedID != fixture.ids["a.png"] ||
+		if d.page != canvasPage || d.selectedID != fixture.ids["c.png"] ||
 			!slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) {
 			t.Fatalf("row action changed Canvas or drawer selection: canvas=%d drawer=%v", d.selectedID, d.canvasDrawers.assetsSelection)
 		}
@@ -90,7 +94,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 		t.Fatalf("explicit drawer row was not archived: %+v, %v", image, err)
 	}
 	assertSelection()
-	click("Browse controls")
+	click("Filters")
 	chooseStatus := func(status string) {
 		t.Helper()
 		click("Asset status")
@@ -114,7 +118,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 	}
 	click("Move to trash")
 	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
-	if d.selectedID != fixture.ids["a.png"] || d.page != canvasPage {
+	if d.selectedID != fixture.ids["c.png"] || d.page != canvasPage {
 		t.Fatal("confirmed drawer Trash disturbed an unrelated Canvas selection")
 	}
 	chooseStatus("Trash")
@@ -125,7 +129,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 	click("Restore from trash")
 	awaitTrashLifecycle(t, d, dispatcher, tester, restoreAssetsAction)
 	image, err = api.GetImage(fixture.path, cID)
-	if err != nil || image == nil || image.Trashed || image.Archived || d.selectedID != fixture.ids["a.png"] {
+	if err != nil || image == nil || image.Trashed || image.Archived || d.selectedID != fixture.ids["c.png"] {
 		t.Fatalf("drawer restore did not preserve exact target and Canvas selection: %+v, %v", image, err)
 	}
 }
@@ -151,7 +155,9 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Frame()
-	click("Pin Assets")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
 	click("Folders")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "drawer root")
 	tester.Frame()
@@ -178,8 +184,8 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 	// Cross the drawer breakpoint before publishing the admitted write.
 	tester.SetSize(680, 800)
 	tester.Frame()
-	if d.drawerAssetsVisibleOnUI() {
-		t.Fatal("the wide drawer did not hide")
+	if !d.drawerAssetsVisibleOnUI() {
+		t.Fatal("the reference narrow drawer disappeared when it was the only open drawer")
 	}
 	if d.repositoryHistoryReadyOnUI() {
 		t.Fatal("repository history can race the admitted rename")

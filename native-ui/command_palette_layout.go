@@ -6,7 +6,7 @@ const (
 	paletteCommandResultRowHeight = float32(56)
 	// Asset rows stack a filename, path, and optional tags inside their padding.
 	paletteAssetResultRowHeight = float32(84)
-	paletteMaxResultListHeight  = float32(360)
+	paletteChromeHeight         = float32(106)
 )
 
 type paletteResultLayout struct {
@@ -24,7 +24,7 @@ func paletteResultLayoutFor(snapshot paletteSnapshot, data CommandPaletteData, o
 	if snapshot.assetMode {
 		rowHeight = paletteAssetResultRowHeight
 	}
-	listHeight := min(paletteMaxResultListHeight, float32(min(layoutRows, 6))*rowHeight+8)
+	listHeight := float32(layoutRows)*rowHeight + 12
 
 	statusRows := 0
 	if snapshot.queryTooLong || snapshot.assetMode && snapshot.assetState != paletteAssetsReady {
@@ -49,13 +49,13 @@ func paletteResultLayoutFor(snapshot paletteSnapshot, data CommandPaletteData, o
 		statusRows++
 	}
 	if snapshot.noMatchText != "" {
-		statusRows++
+		listHeight = max(listHeight, 80)
 	}
 	if !ownerCurrent {
 		statusRows++
 	}
 	return paletteResultLayout{
-		listHeight: listHeight, panelHeight: min(float32(520), listHeight+160+float32(statusRows)*24),
+		listHeight: listHeight, panelHeight: listHeight + paletteChromeHeight + float32(statusRows)*24,
 		statusRows: statusRows,
 	}
 }

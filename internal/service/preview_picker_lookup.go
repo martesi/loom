@@ -13,15 +13,28 @@ import (
 	"loom/internal/media"
 )
 
-// LookupPickerCopyPNG is only for the selected Assets preview. Handled is
-// false for records outside this capability; those use the normal lookup.
+// LookupPickerCopyPNG serves bounded previews of owned Picker Copy PNGs.
+// Other records and tiers have no access to its managed-file capability.
 func (s *PreviewSession) LookupPickerCopyPNG(ctx context.Context, r PreviewRequest) (PreviewResult, bool, error) {
 	return s.lookupPickerCopyPNG(ctx, r, (media.FFmpegProcessor{}).PreviewPNG)
 }
 
 func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewRequest, encode encodeScannedPNG) (result PreviewResult, handled bool, err error) {
+	return s.lookupOwnedPNGCopy(ctx, r, false, encode)
+}
+
+// A drawer or Canvas thumbnail can also prove a PNG copied by native Paste.
+// Clipboard provenance is not eligible for the picker-only 640 tier.
+func (s *PreviewSession) lookupClipboardPosterPNG(ctx context.Context, r PreviewRequest) (PreviewResult, bool, error) {
+	if r.Tier != 320 {
+		return PreviewResult{}, false, nil
+	}
+	return s.lookupOwnedPNGCopy(ctx, r, true, (media.FFmpegProcessor{}).PreviewPNG)
+}
+
+func (s *PreviewSession) lookupOwnedPNGCopy(ctx context.Context, r PreviewRequest, clipboard bool, encode encodeScannedPNG) (result PreviewResult, handled bool, err error) {
 	result = PreviewResult{ImageID: r.ImageID, Tier: r.Tier, IsVideo: r.IsVideo, RequestID: r.RequestID, Version: r.Version}
-	if r.ImageID <= 0 || r.IsVideo || r.Tier != 640 {
+	if r.ImageID <= 0 || r.IsVideo || r.Tier != 320 && r.Tier != 640 {
 		return result, false, nil
 	}
 	p := s.inner
@@ -35,7 +48,7 @@ func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewReque
 		stop()
 		cancel()
 	}()
-	path, err := p.pickerCopyPath(work, r.ImageID)
+	path, err := p.ownedPNGCopyPath(work, r.ImageID, clipboard)
 	if err == sql.ErrNoRows || err == nil && !strings.EqualFold(filepath.Ext(path), ".png") {
 		return result, false, nil
 	}
@@ -45,20 +58,24 @@ func (s *PreviewSession) lookupPickerCopyPNG(ctx context.Context, r PreviewReque
 
 	// A normal hit already satisfies the established cache boundary. In
 	// particular, native provenance must not disable ordinary warmed previews.
-	ordinary, ordinaryErr := s.Lookup(work, r)
-	if ordinary.Outcome != PreviewMiss &&
-		!(ordinary.Outcome == PreviewFailed && !ordinary.CleanupFailed && errors.Is(ordinaryErr, errInvalidPreviewFile)) {
-		return ordinary, true, ordinaryErr
+	// Clipboard posters always prove current bytes before using either a
+	// warm cache or fresh encoding. Do not take the ordinary cache path.
+	if !clipboard {
+		ordinary, ordinaryErr := s.Lookup(work, r)
+		if ordinary.Outcome != PreviewMiss &&
+			!(ordinary.Outcome == PreviewFailed && !ordinary.CleanupFailed && errors.Is(ordinaryErr, errInvalidPreviewFile)) {
+			return ordinary, true, ordinaryErr
+		}
 	}
-	return p.lookupOwnedPickerCopyPNG(work, r, result, encode)
+	return p.lookupOwnedPNGCopy(work, r, result, clipboard, encode)
 }
 
-func (p *previewSession) pickerCopyPath(ctx context.Context, id int64) (path string, err error) {
+func (p *previewSession) ownedPNGCopyPath(ctx context.Context, id int64, clipboard bool) (path string, err error) {
 	if err := p.admit(ctx); err != nil {
 		return "", err
 	}
 	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
-	return p.pickerCopyPathRow(ctx, id)
+	return p.ownedPNGCopyPathRow(ctx, id, clipboard)
 }
 
 func pickerCopyLookupAdmissionFailure(result PreviewResult, err error) PreviewResult {
@@ -68,7 +85,7 @@ func pickerCopyLookupAdmissionFailure(result PreviewResult, err error) PreviewRe
 	return result
 }
 
-func (p *previewSession) lookupOwnedPickerCopyPNG(ctx context.Context, r PreviewRequest, result PreviewResult, encode encodeScannedPNG) (PreviewResult, bool, error) {
+func (p *previewSession) lookupOwnedPNGCopy(ctx context.Context, r PreviewRequest, result PreviewResult, clipboard bool, encode encodeScannedPNG) (PreviewResult, bool, error) {
 	if err := p.admit(ctx); err != nil {
 		return pickerCopyLookupAdmissionFailure(result, err), true, err
 	}
@@ -79,13 +96,13 @@ func (p *previewSession) lookupOwnedPickerCopyPNG(ctx context.Context, r Preview
 		result, err = scannedPNGError(result, err)
 		return result, true, err
 	}
-	before, err := p.provePickerCopy(work, r.ImageID, false)
+	before, err := p.proveOwnedPNGCopy(work, r.ImageID, false, clipboard)
 	if err != nil {
 		return failure(pickerCopySourceError(err))
 	}
 	snapshot, err := takePreviewSnapshotWithCheck(work, p.repo, p.root, r.ImageID, r.Tier, before.revision,
 		func(ctx context.Context) (previewSnapshotRow, error) {
-			current, err := p.provePickerCopyLocked(ctx, r.ImageID, false)
+			current, err := p.proveExpectedOwnedPNGCopyLocked(ctx, r.ImageID, false, clipboard, nil)
 			if err != nil {
 				return previewSnapshotRow{}, pickerCopySourceError(err)
 			}
@@ -120,7 +137,7 @@ func (p *previewSession) lookupOwnedPickerCopyPNG(ctx context.Context, r Preview
 		result.Outcome = PreviewBusy
 		return result, true, errPreviewSessionBusy
 	}
-	captured, err := p.provePickerCopy(work, r.ImageID, true)
+	captured, err := p.proveOwnedPNGCopy(work, r.ImageID, true, clipboard)
 	if err != nil {
 		return failure(pickerCopySourceError(err))
 	}
@@ -132,7 +149,7 @@ func (p *previewSession) lookupOwnedPickerCopyPNG(ctx context.Context, r Preview
 	if err != nil {
 		return failure(err)
 	}
-	after, err := p.provePickerCopy(work, r.ImageID, false)
+	after, err := p.proveOwnedPNGCopy(work, r.ImageID, false, clipboard)
 	if err != nil {
 		return failure(pickerCopySourceError(err))
 	}

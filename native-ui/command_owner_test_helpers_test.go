@@ -67,18 +67,20 @@ func awaitShutdown(t *testing.T, owner *repositoryCommandOwner, session string) 
 func awaitCameraStatus(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, want string) {
 	t.Helper()
 	tester.Frame()
-	if desktop.cameraStatus == want && tester.HasText(want) {
+	visible := want != "Camera saved."
+	matches := func() bool { return desktop.cameraStatus == want && tester.HasText(want) == visible }
+	if matches() {
 		return
 	}
 	for wake := 0; wake < 8; wake++ {
 		awaitUpdate(t, dispatcher)()
 		tester.Frame()
-		if desktop.cameraStatus == want && tester.HasText(want) {
+		if matches() {
 			return
 		}
 	}
-	t.Fatalf("camera status %q was not rendered after coalesced UI wakes: status=%q texts=%q",
-		want, desktop.cameraStatus, tester.Texts())
+	t.Fatalf("camera status %q (visible=%v) did not match after UI wakes: status=%q texts=%q",
+		want, visible, desktop.cameraStatus, tester.Texts())
 }
 
 func awaitCompletion(t *testing.T, done <-chan struct{}, description string) {

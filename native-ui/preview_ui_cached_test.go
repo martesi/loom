@@ -8,128 +8,90 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"loom/internal/repoapp"
+	"loom/internal/store"
 )
 
 func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
-	repoPath, asset, cachePath := seedCachedPreviewRepository(t, "cached preview pixels")
-	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
-		t.Fatal(err)
-	}
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
-	label := filepath.Base(repoPath)
-	if err := tester.Click(label); err != nil {
-		t.Fatalf("open recent repository: %v", err)
-	}
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	tester.Frame()
-	if _, err := os.Stat(cachePath); err != nil {
-		t.Fatalf("preseeded cache missing: %v", err)
-	}
-	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	if !cachedPreviewFixtureSupported() {
-		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
-		if !tester.HasText("Previews are unavailable on this platform.") {
-			t.Fatal("unsupported preview message missing")
-		}
-		return
-	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	shot := tester.Image()
-	if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(shot, desktop.previewPixels) {
-		writeScreenshot(t, "workspace-cached-preview-missing-pixels", shot)
-		t.Fatal("Assets detail pane did not render pixels from the preseeded cached WebP")
-	}
-	assertPreviewScreenshotRejectsShiftAndScale(t, shot, desktop.previewPixels)
-	writeScreenshot(t, "workspace-cached-preview", shot)
-
-	bitmap := desktop.previewBitmap
-	if bitmap == nil {
-		t.Fatal("window preview bitmap was not allocated")
-	}
-	if w, h := bitmap.Size(); w != previewBitmapSide || h != previewBitmapSide {
-		t.Fatalf("preview bitmap dimensions changed to %dx%d", w, h)
-	}
-	if len(desktop.previewPixels.Pix) != previewBitmapSide*previewBitmapSide*4 {
-		t.Fatalf("preview RGBA storage = %d bytes", len(desktop.previewPixels.Pix))
-	}
+	path, asset, _ := seedCachedPreviewRepository(t, "cached preview pixels")
+	assertCachedDrawerPixels(t, path, asset, false, seedPreviewCache(t, path, asset, canvasPosterTier))
 }
 
 func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
-	repoPath, asset, cachePath := seedCachedVideoRepository(t, "cached video preview")
-	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
-		t.Fatal(err)
+	path, asset, cache := seedCachedVideoRepository(t, "cached video preview")
+	assertCachedDrawerPixels(t, path, asset, true, cache)
+}
+
+func assertCachedDrawerPixels(t *testing.T, path string, asset store.Image, video bool, cache string) {
+	t.Helper()
+	if _, err := os.Stat(cache); err != nil {
+		t.Fatalf("preseeded cache missing: %v", err)
 	}
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
-	label := filepath.Base(repoPath)
-	if err := tester.Click(label); err != nil {
-		t.Fatalf("open video repository: %v", err)
-	}
-	awaitDesktopWorkspace(t, desktop, dispatcher)
+	// The on-screen pixels must come from WebP, not an on-demand encoder or the source.
+	t.Setenv("PATH", t.TempDir())
+	d, q, tester := openPreviewWindowMedia(t, path)
+	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
-	if _, err := os.Stat(cachePath); err != nil {
-		t.Fatalf("preseeded video WebP missing: %v", err)
+	bitmapCount := 0
+	if cachedPreviewFixtureSupported() {
+		bitmapCount = 1
 	}
-	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	if !cachedPreviewFixtureSupported() {
-		waitDesktopPreview(t, desktop, dispatcher, tester, previewViewUnsupported)
-		if !tester.HasText("Previews are unavailable on this platform.") {
-			t.Fatal("unsupported preview message missing")
-		}
-		return
+	awaitCanvasPosters(t, d, q, tester, bitmapCount, 1)
+	d.preview.mu.Lock()
+	demand := append([]canvasPosterKey(nil), d.preview.canvasPosters.keys...)
+	d.preview.mu.Unlock()
+	if len(demand) != 1 || demand[0] != (canvasPosterKey{id: asset.ID, isVideo: video}) ||
+		video && (previewTierForMedia(true) != 320 || canvasPosterTier != 320) {
+		t.Fatalf("wrong mounted thumbnail lookup ID/type/tier: %#v", demand)
 	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	identity, _, _, _ := desktop.preview.current()
-	if !identity.isVideo || identity.tier != 320 || previewTierForMedia(identity.isVideo) != 320 {
-		t.Fatalf("video preview identity = video:%t tier:%d", identity.isVideo, identity.tier)
+	name := filepath.Base(asset.FilePath)
+	item, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(asset.ID, name))
+	if !ok || item.Bounds.W <= 0 || item.Bounds.H <= 0 {
+		t.Fatalf("visible Assets row missing: %q", name)
 	}
 	shot := tester.Image()
-	if !hasExpectedPreviewBitmap(desktop.previewPixels) || !hasExpectedPreviewPixels(shot, desktop.previewPixels) {
-		t.Fatal("video Assets detail pane did not render the preseeded 320px WebP cache")
+	area := ui.Rect{X: item.Bounds.X + 7, Y: item.Bounds.Y + (item.Bounds.H-36)/2, W: 54, H: 36}
+	hasGreen := false
+	for y := int(area.Y); y < int(area.Y+area.H); y++ {
+		for x := int(area.X); x < int(area.X+area.W); x++ {
+			p := shot.RGBAAt(x, y)
+			hasGreen = hasGreen || p.G > 205 && p.R < 60 && p.B < 50
+		}
 	}
-	assertPreviewScreenshotRejectsShiftAndScale(t, shot, desktop.previewPixels)
-	writeScreenshot(t, "workspace-cached-video-preview", shot)
+	// List thumbnails use Wails' centered Cover crop. The asymmetric cache
+	// fixture leaves its green band in that crop; the blue source cannot match.
+	if hasGreen != (bitmapCount == 1) {
+		writeScreenshot(t, "drawer-cached-preview-missing-pixels", shot)
+		t.Fatalf("Assets row did not paint the WebP center crop: green=%v", hasGreen)
+	}
+	if d.selectedID != 0 || d.lightbox != nil {
+		t.Fatal("poster loading changed the Canvas selection or opened Lightbox")
+	}
+	writeScreenshot(t, "drawer-cached-preview", shot)
 }
 
 func TestDesktopAssetsDoesNotGenerateFromUnscannedSource(t *testing.T) {
-	repoPath, asset, cachePath := seedCachedPreviewRepository(t, "unscanned source")
-	if err := os.Remove(cachePath); err != nil {
+	path, asset, cache := seedCachedPreviewRepository(t, "unscanned source")
+	if err := os.Remove(cache); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
-		t.Fatal(err)
-	}
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
-	label := filepath.Base(repoPath)
-	if err := tester.Click(label); err != nil {
-		t.Fatalf("open recent repository: %v", err)
-	}
-	awaitDesktopWorkspace(t, desktop, dispatcher)
-	// The open catalog and its preview session still identify the old bytes.
-	writePNG(t, asset.FilePath, color.RGBA{R: 230, A: 255})
+	d, q, tester := openPreviewWindowMedia(t, path)
+	// Open Folders before mutating the file. Entering a folder discovers
+	// current files as in Wails, whereas the mounted row retains the old proof.
+	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
-	clickAssetListItem(t, tester, desktop, asset.ID, filepath.Base(asset.FilePath))
-	want, message := previewViewMiss, "No preview is available. Rescan to refresh the source."
+	clickDrawerPaletteControl(t, tester, "Folders")
+	awaitRepositoryPhase(t, q, func() bool { return d.assetFolder == nil || d.assetFolder.pending }, tester.Frame, "existing folder snapshot")
+	writePNG(t, asset.FilePath, color.RGBA{R: 230, A: 255})
+	openFolderPreviewForID(t, d, q, tester, asset.ID)
+	awaitRepositoryPhase(t, q, func() bool { return d.lightbox.status == "Loading preview…" }, tester.Frame, "unscanned Lightbox result")
+	want := "No preview is available."
 	if !cachedPreviewFixtureSupported() {
-		want, message = previewViewUnsupported, "Previews are unavailable on this platform."
+		want = "Cached previews are unavailable on this platform."
 	}
-	waitDesktopPreview(t, desktop, dispatcher, tester, want)
-	if !tester.HasText(message) {
-		t.Fatalf("cache miss state missing: %q", tester.Texts())
+	if d.lightbox.bitmap != nil || !tester.HasText(want) {
+		t.Fatalf("unverified source painted or cache-miss state is missing: %q", tester.Texts())
 	}
-	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatalf("cache miss path was generated or replaced: %v", err)
 	}
 }

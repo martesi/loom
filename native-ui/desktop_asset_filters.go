@@ -428,6 +428,7 @@ func (d *Desktop) clearAssetFiltersActionOnUI() func() {
 			d.assetStatus != status || d.assetStatusVersion != statusVersion {
 			return
 		}
+		posterScope := d.currentAssetPosterScopeOnUI()
 		d.filterNotice = ""
 		d.assetSearch = ""
 		d.pairingFilter = pairingAll
@@ -435,6 +436,11 @@ func (d *Desktop) clearAssetFiltersActionOnUI() func() {
 		d.savedAssetTag = nil
 		d.assetTagFilterKey = 0
 		d.bumpPaletteContextOnUI()
+		if d.drawerAssetsVisibleOnUI() && d.canvasPosterDemand.drawer == posterScope {
+			// The same catalog expanded; keep its current validated pixels
+			// until freshly painted drawer rows publish the new demand.
+			d.canvasPosterDemand.drawer = d.currentAssetPosterScopeOnUI()
+		}
 		if status == assetStatusActive {
 			d.tagFilterKey = 0
 		}
@@ -463,9 +469,15 @@ func (d *Desktop) assetSortActionOnUI() func(assetSortOrder) {
 			d.assetStatus != status || d.assetStatusVersion != statusVersion || !order.valid() || order == d.assetSort {
 			return
 		}
+		posterScope := d.currentAssetPosterScopeOnUI()
 		d.assetSort = order
 		d.bumpPaletteContextOnUI()
 		d.rebuildAssetOrder()
+		if d.canvasPosterDemand.drawer == posterScope {
+			// The next paint refreshes visible bounds; rows still in view do
+			// not need to drop already decoded pixels just because they moved.
+			d.canvasPosterDemand.drawer = d.currentAssetPosterScopeOnUI()
+		}
 	}
 }
 

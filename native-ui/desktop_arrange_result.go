@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"loom/internal/service"
+	"loom/native-ui/chronolayout"
 )
 
 type desktopArrangePayload struct {
@@ -18,8 +19,10 @@ type desktopArrangePayload struct {
 	RelationshipState      *canvasRelationshipState
 	GeometryLayout         *service.LayoutSnapshot
 	GeometryProjection     *workspaceProjection
+	EditedGeometry         []service.GeometryUpdate
 	ShelfPlacement         *canvasShelfPlacement
 	GeometryCommitted      bool
+	Center                 *arrangeViewCenter
 	ReconciliationRequired bool
 	LayoutWidth            float64
 	GroupSpacing           float64
@@ -60,18 +63,19 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			err = d.installCanvasRelationshipStateOnUI(result.RelationshipState)
 		case result.GeometryLayout != nil:
 			err = d.installCanvasGeometryOnUI(result.GeometryLayout, result.GeometryProjection)
+			if err == nil {
+				for _, changed := range result.EditedGeometry {
+					delete(d.workspace.canvasEditPoses, changed.ImageID)
+				}
+			}
 		}
 		if err != nil {
 			reconciliationRequired = true
 			slot.Outcome.Status = commandFailed
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
 		} else if len(placedSelection) != 0 {
-			if result.ShelfPlacement.press.source.shelf.drawer {
-				if !d.canvasDrawers.assetsPinned {
-					d.setCanvasDrawerOpenOnUI(nil, false, false)
-				}
-			} else {
-				d.canvasAssetsShelf = nil
+			if !d.canvasDrawers.assetsPinned {
+				d.setCanvasDrawerOpenOnUI(nil, false, false)
 			}
 			d.setCanvasSelectionOnUI(placedSelection)
 			d.restoreCanvasFocus = true
@@ -82,6 +86,10 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		replayed := *result.ReplayedWorkspace
 		replayed.Viewport, replayed.ViewportSaved = d.workspace.Viewport, d.workspace.ViewportSaved
 		replayed.SampledCanvasLayoutWidth = d.workspace.SampledCanvasLayoutWidth
+		replayed.restoredEdit = nil
+		if replayed.Mode == d.workspace.Mode {
+			replayed.restoredEdit = d.workspace.restoredEdit
+		}
 		if d.workspace.Mode != replayed.Mode {
 			d.canvasMarquee = nil
 		}
@@ -107,6 +115,8 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted {
 		d.workspace.GroupSpacing = result.GroupSpacing
+		d.workspace.restoredView = false
+		d.workspace.canvasEditPoses = nil
 	}
 	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true
@@ -117,6 +127,9 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		operation = result.Operation
 	}
 	if slot.Outcome.Status == commandSucceeded {
+		if result := slot.Outcome.Arrange; result != nil && result.GeometryCommitted && result.Canvas != nil {
+			d.recenterArrangedViewOnUI(result.Center, generation)
+		}
 		d.arrangeStatus = operation + " complete."
 		if result := slot.Outcome.Arrange; result != nil && result.Message != "" {
 			d.arrangeStatus = result.Message
@@ -131,5 +144,26 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}
+
+func (d *Desktop) recenterArrangedViewOnUI(center *arrangeViewCenter, generation uint64) {
+	if center == nil || center.intent != d.cameraIntentSequence || !d.isCurrent(generation) ||
+		normalizeCanvasMode(d.workspace.Mode) != string(workspaceToolbarView) {
+		return
+	}
+	w := d.workspace
+	world := w.canvasWorldBoxes(w.Mode, w.CanvasLayoutWidth, workspaceCanvasGroupSpacing(w))
+	boxes := make([]chronolayout.Box, 0, len(world))
+	for _, box := range world {
+		boxes = append(boxes, box.layout)
+	}
+	viewport, err := centeredViewportForBoxes(boxes, center.viewport, float64(center.bounds.W), float64(center.bounds.H))
+	if err != nil {
+		log.Printf("native camera failure operation=arrange_view_center cause_type=%T", err)
+		return
+	}
+	if viewport != w.Viewport {
+		d.changeCameraAtIntentOnUI(viewport, center.intent, 0)
 	}
 }

@@ -41,10 +41,6 @@ func paletteCatalogSpecs() []CommandAction {
 	} {
 		catalog = append(catalog, part()...)
 	}
-	catalog = append(catalog,
-		CommandAction{ID: "open-canvas", Label: "Open Canvas", Description: "Show placed assets", Category: "Workspace", Aliases: []string{"canvas"}, Context: "Workspace"},
-		CommandAction{ID: "recent-repositories", Label: "Recent repositories", Description: "Return to recent repositories", Category: "Workspace", Aliases: []string{"projects", "repository picker"}, Context: "Workspace"},
-	)
 	return catalog
 }
 
@@ -72,7 +68,7 @@ func eligibleRecentPaletteIDs(actions []CommandAction, recent []string) []string
 }
 
 func (d *Desktop) recordPaletteRecentOnUI(id string) {
-	if id == "" || id == "show-commands" || id == "search-assets" || id == "show-shortcuts" {
+	if id == "" || id == "search-assets" || id == "show-shortcuts" {
 		return
 	}
 	filtered := make([]string, 0, 6)

@@ -37,12 +37,6 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	chooseTrash := func(tester *ui.Tester) {
-		click(tester, "Asset status")
-		tester.Key(0, ui.KeyEnd)
-		tester.Key(0, ui.KeyEnter)
-		tester.Frame()
-	}
 	requireContent := func(path string, want []byte) {
 		t.Helper()
 		got, err := os.ReadFile(path)
@@ -51,7 +45,6 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 		}
 	}
 
-	click(tester, "Canvas")
 	fitProjectedCanvas(t, d, dispatcher, tester)
 	clickCanvasAsset(t, tester, d, target, "a.png")
 	tester.Key(0, ui.KeyDelete)
@@ -59,7 +52,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
 		t.Fatal("Assets Trash intercepted Delete on Canvas")
 	}
-	click(tester, "Assets")
+	openCatalogDrawer(t, tester)
 	click(tester, "Folders")
 	for d.assetFolder != nil && d.assetFolder.pending {
 		awaitUpdate(t, dispatcher)()
@@ -69,7 +62,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	if folder == nil || folder.failed {
 		t.Fatalf("fixture's root folder did not load: %q", tester.Texts())
 	}
-	clickAssetListItem(t, tester, d, target, "a.png")
+	click(tester, assetListItemLabel(target, "a.png"))
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Move 1 asset to trash?"); !found {
@@ -95,7 +88,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	}
 	assertNativeTrashLayoutCurrent(t, d, fixture.path)
 	if hasCard(tester, target, "a.png") || !hasCard(tester, sibling, "b.png") ||
-		d.selectedID != 0 || !tester.HasText("Select an asset to inspect its repository record.") {
+		len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatalf("Trash changed the wrong rows or kept hidden details: %q", tester.Texts())
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -104,11 +97,10 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	requireContent(trashPath, original)
 	assertNativeTrashCanvasMembership(t, d, target, false)
 
-	click(tester, "Recent")
-	awaitDesktopLoad(t, d, dispatcher)
+	closeDesktopAndWait(t, d)
 	requireContent(trashPath, original)
 	d, dispatcher, tester = openArchivedAssetBrowser(t, fixture.path)
-	chooseTrash(tester)
+	chooseNativeDrawerTrash(t, tester)
 	if d.assetStatus != assetStatusTrashed || !hasCard(tester, target, "a.png") || hasCard(tester, sibling, "b.png") {
 		t.Fatalf("reopened Trash does not contain the exact moved asset: %q", tester.Texts())
 	}
@@ -120,8 +112,9 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	if err != nil || bytes.Equal(replacement, original) {
 		t.Fatalf("collision fixture needs different bytes: %v", err)
 	}
-	clickAssetListItem(t, tester, d, target, "a.png")
+	click(tester, assetListItemLabel(target, "a.png"))
 	cameraBeforeRestore := d.workspace.Viewport
+	rightClickNativeDrawerRow(t, tester, target, "a.png")
 	click(tester, "Restore from trash")
 	awaitTrashLifecycle(t, d, dispatcher, tester, restoreAssetsAction)
 	if d.workspace.Viewport != cameraBeforeRestore {
@@ -129,7 +122,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	}
 	assertNativeTrashLayoutCurrent(t, d, fixture.path)
 	if hasCard(tester, target, "a.png") || len(d.workspace.TrashedAssets) != 0 ||
-		d.selectedID != 0 || !tester.HasText("Trash is empty.") {
+		len(d.canvasDrawers.assetsSelection) != 0 || !tester.HasText("Trash is empty.") {
 		t.Fatalf("Restore did not clear the Trash selection: %q", tester.Texts())
 	}
 	api := &service.ImageService{}
@@ -146,8 +139,11 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	// The restored row must be immediately editable in the same workspace,
 	// without a close, rescan or stale-revision retry.
 	restoreLayout := d.workspace.Canvas.Layout
-	click(tester, "Canvas")
+	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
+	if d.currentCanvasMode() != "edit" {
+		clickNativeCanvasMode(t, d, dispatcher, tester, "edit")
+	}
 	card := nativeCanvasCardBounds(t, tester, findCanvasImage(t, d.workspace.Canvas, target))
 	before, err := api.GetGeometry(fixture.path, []int64{target})
 	if err != nil || len(before) != 1 || before[0].X == nil || before[0].Y == nil {
@@ -175,7 +171,8 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	if d.workspace.Canvas != newer || d.workspace.Viewport != cameraBeforeRestore {
 		t.Fatal("late Restore result replaced newer geometry or camera")
 	}
-	click(tester, "Undo")
+	tester.Key(ui.Cmd, ui.KeyZ)
+	tester.Frame()
 	awaitCanvasEdit(t, d, dispatcher, tester, "Undo complete.")
 	undone, err := api.GetGeometry(fixture.path, []int64{target})
 	if err != nil || !reflect.DeepEqual(undone, before) {
@@ -184,9 +181,25 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	assertNativeTrashCanvasMembership(t, d, target, true)
 	requireContent(restored.FilePath, original)
 	_, _, tester = openArchivedAssetBrowser(t, fixture.path)
+	openCatalogDrawer(t, tester)
 	if !hasCard(tester, target, restored.FileName) || !hasCard(tester, sibling, "b.png") {
 		t.Fatalf("the restored asset and unaffected sibling are missing after reopen: %q", tester.Texts())
 	}
+}
+
+func chooseNativeDrawerTrash(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	openCatalogFilters(t, tester)
+	clickDrawerPaletteControl(t, tester, "Asset status")
+	clickDrawerPaletteControl(t, tester, "Trash")
+}
+
+func rightClickNativeDrawerRow(t *testing.T, tester *ui.Tester, id int64, name string) {
+	t.Helper()
+	if err := tester.RightClick(assetListItemLabel(id, name)); err != nil {
+		t.Fatalf("open drawer row menu for %q: %v; %q", name, err, tester.Texts())
+	}
+	tester.Frame()
 }
 
 func assertNativeTrashLayoutCurrent(t *testing.T, desktop *Desktop, path string) {

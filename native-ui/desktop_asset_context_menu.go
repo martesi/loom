@@ -44,9 +44,6 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 				add(compressAssetMenuAction, "Compress…", "file", false, func() { d.openAssetMenuCompressionOnUI(id, targets, drawer) })
 			}
 		}
-		if drawer && len(rows) == 1 && !rows[0].Trashed && !rows[0].Missing {
-			add("preview", "Open image preview", "file", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
-		}
 		if scope, path := d.assetMenuRevealTargetForRowsOnUI(id, rows, drawer); path != "" && d.assetFolderReveal == nil {
 			add("show-in-folders", "Show in Folders", "file", false, func() {
 				if d.assetFolderReveal == nil {
@@ -141,17 +138,20 @@ func (d *Desktop) assetMenuRowsForSelectionOnUI(id int64, selection []int64) []s
 }
 
 func (d *Desktop) drawerAssetLifecycleRequestOnUI(action string) *assetLifecycleRequest {
+	if !d.drawerOwnsAssetSelectionOnUI() && d.inspectorUsesAssetsSelectionOnUI() {
+		return d.inspectorAssetLifecycleRequestOnUI(d.inspector, action, nil)
+	}
 	selection := d.canvasDrawers.assetsSelection
 	if !d.drawerOwnsAssetSelectionOnUI() || len(selection) == 0 {
 		return nil
 	}
 	switch action {
-	case "archive-selection", "unarchive-selection", trashAssetsAction, restoreAssetsAction:
+	case "archive-selection", "unarchive-selection", trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
 	default:
 		return nil
 	}
 	request := d.assetMenuLifecycleRequestOnUI(selection[0], action, true)
-	if request != nil && (action == trashAssetsAction || action == restoreAssetsAction) && len(request.ids) != len(selection) {
+	if request != nil && (action == trashAssetsAction || action == restoreAssetsAction || action == purgeAssetsAction) && !slices.Equal(request.ids, selection) {
 		return nil
 	}
 	return request
@@ -164,10 +164,19 @@ func (d *Desktop) assetMenuLifecycleRequestOnUI(id int64, action string, drawer 
 	request := &assetLifecycleRequest{
 		source: d.workspace, action: action, batchRevision: d.paletteContextRevision, assetMenuID: id, menuDrawer: drawer,
 	}
-	for _, row := range d.assetMenuRowsForSurfaceOnUI(id, drawer) {
-		switch action {
+	return lifecycleRequestForRows(request, d.assetMenuRowsForSurfaceOnUI(id, drawer), drawer)
+}
+
+func lifecycleRequestForRows(request *assetLifecycleRequest, rows []service.LibraryRow, strict bool) *assetLifecycleRequest {
+	for _, row := range rows {
+		switch request.action {
 		case trashAssetsAction, restoreAssetsAction:
-			if row.Trashed != (action == restoreAssetsAction) || row.FilePath == "" {
+			// The drawer can list Missing across every status. Do not pass an
+			// unavailable file (or a partial drawer selection) to a file action.
+			if strict && row.Missing {
+				return nil
+			}
+			if row.Trashed != (request.action == restoreAssetsAction) || row.FilePath == "" {
 				continue
 			}
 			request.batchTargets = append(request.batchTargets, service.TrashBatchTarget{
@@ -182,7 +191,7 @@ func (d *Desktop) assetMenuLifecycleRequestOnUI(id int64, action string, drawer 
 			}
 			request.purgeTargets = append(request.purgeTargets, *row.PurgeTarget)
 		case "archive-selection", "unarchive-selection":
-			if row.Trashed || row.Archived == (action == "archive-selection") {
+			if row.Trashed || row.Archived == (request.action == "archive-selection") {
 				continue
 			}
 		default:
@@ -207,7 +216,7 @@ func (d *Desktop) assetMenuClipboardForRowsOnUI(id int64, rows []service.Library
 	}
 	scope.assetMenuID, scope.drawer = id, drawer
 	if drawer {
-		scope.folder = d.assetFolder
+		scope.folder, scope.drawerVisible = d.assetFolder, d.drawerClipboardVisibleOnUI()
 	}
 	for _, row := range rows {
 		if !row.Missing && !row.Trashed && row.FilePath != "" {

@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"fmt"
 	"reflect"
 	"testing"
 
@@ -57,26 +56,7 @@ func TestNativeViewLayoutWidthPersistsAcrossReopen(t *testing.T) {
 	desktop.changeCamera(zoomed)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, &service.ImageService{}, zoomed)
 
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("return to Recent before reopening: %v; texts=%q", err, tester.Texts())
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if desktop.workspace != nil || len(desktop.recent) != 1 {
-		t.Fatalf("Recent did not clear the active workspace: workspace=%#v recent=%#v", desktop.workspace, desktop.recent)
-	}
-	recent := desktop.recent[0]
-	row := fmt.Sprintf("%s, %s, %d images, %s", recent.Name, recent.Path, recent.ImageCount, recent.OpenedAt)
-	if err := tester.Click(row); err != nil {
-		t.Fatalf("reopen repository from Recent: %v; texts=%q", err, tester.Texts())
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatalf("open Canvas after reopen: %v; texts=%q", err, tester.Texts())
-	}
-	tester.Frame()
-	tester.Frame()
+	desktop, tester = reopenNativeArrangeThroughRecent(t, desktop, fixture, nil)
 	if desktop.workspace == nil || desktop.workspace.Mode != string(workspaceToolbarView) || desktop.workspace.LayoutWidthSetting != "" {
 		t.Fatalf("reopened workspace mode/settings = %#v", desktop.workspace)
 	}
@@ -137,19 +117,6 @@ func TestNativeConfiguredViewWidthFeedsArrangeAndViewTransition(t *testing.T) {
 		t.Fatalf("configured View width loaded from %q, want 1800", desktop.workspace.LayoutWidthSetting)
 	}
 
-	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
-	arrange, found := desktop.owner.Outcome(arrangeID)
-	if !found || arrange.Status != commandSucceeded || arrange.Arrange == nil || arrange.Arrange.LayoutWidth != 1800 {
-		t.Fatalf("Arrange did not honor configured width 1800: %#v found=%t", arrange, found)
-	}
-	if configured, err := settings.Get(fixture.path, settingsViewWidthKey); err != nil || configured != "1800" {
-		t.Fatalf("Arrange overwrote configured View width: %q, %v", configured, err)
-	}
-	lastUsed, err := settings.Get(fixture.path, canvasViewLayoutWidthSetting)
-	if err != nil || parseCanvasLayoutWidth(lastUsed) != 1800 {
-		t.Fatalf("Arrange did not persist last-used width separately: %q, %v", lastUsed, err)
-	}
-
 	viewID := clickNativeCanvasMode(t, desktop, dispatcher, tester, string(workspaceToolbarView))
 	view, found := desktop.owner.Outcome(viewID)
 	if !found || view.Status != commandSucceeded || view.Mode == nil || view.Mode.LayoutWidth != 1800 {
@@ -161,6 +128,20 @@ func TestNativeConfiguredViewWidthFeedsArrangeAndViewTransition(t *testing.T) {
 	if desktop.workspace.LayoutWidthSetting != "1800" || desktop.workspace.CanvasLayoutWidth != 1800 {
 		t.Fatalf("View transition lost configured width in workspace: configured=%q width=%g", desktop.workspace.LayoutWidthSetting, desktop.workspace.CanvasLayoutWidth)
 	}
+
+	arrangeID := clickNativeArrange(t, desktop, dispatcher, tester)
+	arrange, found := desktop.owner.Outcome(arrangeID)
+	if !found || arrange.Status != commandSucceeded || arrange.Arrange == nil || arrange.Arrange.LayoutWidth != 1800 {
+		t.Fatalf("View Arrange did not honor configured width 1800: %#v found=%t", arrange, found)
+	}
+	if configured, err := settings.Get(fixture.path, settingsViewWidthKey); err != nil || configured != "1800" {
+		t.Fatalf("View Arrange overwrote configured View width: %q, %v", configured, err)
+	}
+	lastUsed, err := settings.Get(fixture.path, canvasViewLayoutWidthSetting)
+	if err != nil || parseCanvasLayoutWidth(lastUsed) != 1800 {
+		t.Fatalf("View Arrange did not persist last-used width separately: %q, %v", lastUsed, err)
+	}
+
 }
 
 func assertPersistedCanvasViewWidth(t *testing.T, settings *service.SettingsService, path string, want float64) {

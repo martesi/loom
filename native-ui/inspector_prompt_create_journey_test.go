@@ -19,6 +19,7 @@ func TestNativeInspectorCreatesNamedPromptsWithCanonicalReuse(t *testing.T) {
 	writePNG(t, filepath.Join(fixture.path, "not-scanned.png"), color.RGBA{R: 130, A: 255})
 	click := func(label string) {
 		t.Helper()
+		exposeInspectorControl(tester, label)
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
 		}
@@ -36,7 +37,7 @@ func TestNativeInspectorCreatesNamedPromptsWithCanonicalReuse(t *testing.T) {
 	openPicker := func(image string) {
 		t.Helper()
 		click(assetListItemLabel(fixture.ids[image], image))
-		click("Edit metadata")
+		openPaletteCommand(t, tester, "save prompt")
 		awaitInspectorReady(t, desktop, dispatcher, tester)
 		click("Reuse prompt")
 		awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
@@ -70,13 +71,14 @@ func TestNativeInspectorCreatesNamedPromptsWithCanonicalReuse(t *testing.T) {
 		if info.PromptID <= 0 || info.PromptName != canonicalName || info.PromptText != text || info.PromptNegative != negative {
 			t.Fatalf("unexpected attachment: %+v", info)
 		}
-		click("Close Inspector")
+		click("Collapse Inspector shelf")
 		return info
 	}
 
 	const text = "  same exact prompt  "
 	const negative = "  avoid blur  "
 	const distinctNegative = "  avoid glare  "
+	click("Assets")
 	original := create("a.png", "  Canonical  ", text, negative, "Canonical")
 	distinct := create("b.png", "Other negative", text, distinctNegative, "Other negative")
 	if distinct.PromptID == original.PromptID {
@@ -91,16 +93,16 @@ func TestNativeInspectorCreatesNamedPromptsWithCanonicalReuse(t *testing.T) {
 	fill("Discard me", "uncommitted", "discarded")
 	stale := desktop.inspectorPromptCreateActionOnUI(desktop.inspector, desktop.promptLibrary.createDraft)
 	desktop.runOnUI(func() {
-		desktop.selectedID = fixture.ids["a.png"]
+		desktop.canvasDrawers.assetsSelection = []int64{fixture.ids["a.png"]}
 		stale()
-		desktop.selectedID = fixture.ids["b.png"]
+		desktop.canvasDrawers.assetsSelection = []int64{fixture.ids["b.png"]}
 	})
 	if desktop.inspector.busy {
 		t.Fatal("old draft accepted a submit after selection changed")
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if _, inspector := tester.AccessByRole(ui.RoleDialog, "Inspector"); desktop.promptLibrary.open || !inspector {
+	if _, inspector := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); desktop.promptLibrary.open || !inspector {
 		t.Fatalf("dismissal did not return to Inspector: %q", tester.Texts())
 	}
 	click("Reuse prompt")
@@ -127,7 +129,7 @@ func TestNativeInspectorCreatesNamedPromptsWithCanonicalReuse(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	click("Close Inspector")
+	click("Collapse Inspector shelf")
 	openPromptLibraryFromToolbar(t, tester)
 	awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
 	if _, found := tester.AccessByRole(ui.RoleButton, "New prompt"); found {

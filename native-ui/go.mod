@@ -3,6 +3,7 @@ module loom/native-ui
 go 1.27.3
 
 require (
+	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v0.10.0
 	golang.org/x/image v0.46.0
 	golang.org/x/text v0.43.0
@@ -13,7 +14,8 @@ require (
 require (
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
+	github.com/gen2brain/gav1d v0.4.1 // indirect
+	github.com/gen2brain/vpx v0.4.1 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect

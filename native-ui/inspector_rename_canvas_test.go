@@ -64,15 +64,15 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 	click(canvasAssetLabel(id, "b.png"))
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, desktop, dispatcher, tester)
-	click("Rename file")
+	click("File path")
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("renamed-b.png")
-	click("Rename")
+	click("Move or rename")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	if !tester.HasText("Renamed to renamed-b.png.") {
 		t.Fatalf("Canvas rename did not finish: %q", tester.Texts())
 	}
-	click("Close Inspector")
+	click("Collapse Inspector shelf")
 	awaitPosters(false)
 	next := desktop.workspace.Canvas
 	image := findCanvasImage(t, next, id)

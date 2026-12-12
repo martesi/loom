@@ -23,11 +23,13 @@ type assetFolderDrag struct {
 	generation, revision uint64
 	id                   int64
 	drawer               bool
+	selectionRevision    *uint64
 }
 
 type assetFolderMoveState struct {
 	generation uint64
 	pending    bool
+	failed     bool
 	notice     string
 }
 
@@ -64,8 +66,12 @@ func (d *Desktop) bindAssetFolderDragOnUI(row ui.Element, asset service.LibraryR
 }
 
 func (d *Desktop) assetFolderDragCurrentOnUI(source assetFolderDrag) bool {
+	revision := source.revision
+	if source.selectionRevision != nil && *source.selectionRevision != 0 {
+		revision = *source.selectionRevision
+	}
 	return d.assetFolderDropReadyOnUI(source.drawer) && source.id > 0 && source.workspace == d.workspace &&
-		source.folder == d.assetFolder && source.generation == d.generation && source.revision == d.paletteContextRevision
+		source.folder == d.assetFolder && source.generation == d.generation && revision == d.paletteContextRevision
 }
 
 func (d *Desktop) assetFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, string) {
@@ -213,7 +219,7 @@ func (d *Desktop) finishAssetFolderMoveOnUI(state *assetFolderMoveState, results
 		}
 	}
 	d.pruneDrawerAssetSelectionOnUI()
-	state.pending = false
+	state.pending, state.failed = false, moved != len(results)
 	state.notice = fmt.Sprintf("%d of %d assets moved.", moved, len(results))
 	if collisions > 0 {
 		state.notice += " The destination already contains a file with the same name."

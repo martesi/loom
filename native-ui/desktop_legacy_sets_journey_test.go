@@ -39,7 +39,8 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 	click("Open Folder")
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	requireDesktopPage(t, desktop, assetsPage)
+	requireDesktopPage(t, desktop, canvasPage)
+	click("Assets")
 	if rows := desktop.workspace.Assets; len(rows) != len(names) {
 		t.Fatalf("opened legacy repository lists %d assets, want %d: %+v", len(rows), len(names), rows)
 	}
@@ -52,7 +53,7 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 
 	assertIndividualCanvas := func() {
 		t.Helper()
-		click("Canvas")
+		requireDesktopPage(t, desktop, canvasPage)
 		fitProjectedCanvas(t, desktop, dispatcher, tester)
 		if rows := desktop.workspace.Canvas.Images; len(rows) != len(names) {
 			t.Fatalf("Canvas contains %d image rows, want %d: %+v", len(rows), len(names), rows)
@@ -69,6 +70,7 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 			t.Fatalf("rendered Canvas links = %v, want the original independent endpoints", links)
 		}
 	}
+	click("Collapse Assets shelf")
 	assertIndividualCanvas()
 	for _, id := range []int64{2, 1} {
 		clickCanvasAsset(t, tester, desktop, id, names[id-1])
@@ -77,8 +79,12 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 		}
 	}
 
-	click("Recent")
-	awaitDesktopLoad(t, desktop, dispatcher)
+	closeDesktopAndWait(t, desktop)
+	desktop = NewDesktop(legacyFolderPicker(path))
+	desktop.canvasCurveObserver = recorder.record
+	dispatcher = newQueuedDispatcher()
+	desktop.attachDispatcher(dispatcher)
+	tester = ui.NewTester(desktop.View, 1200, 800)
 	tester.Frame()
 	if desktop.workspace != nil || len(desktop.recent) != 1 {
 		t.Fatalf("Landing after closing repository: workspace=%v recent=%+v", desktop.workspace != nil, desktop.recent)

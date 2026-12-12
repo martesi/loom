@@ -28,8 +28,6 @@ func (d *Desktop) backToRecentOnUI() {
 	// separate native queues must also finish before releasing the registry
 	// claim, or a new window could write over an accepted save.
 	if d.claimRepositoryWindow != nil && d.workspace != nil && d.pendingBackgroundWork() {
-		d.focusLanding = false
-		d.palettePendingSwitchRecent = ""
 		d.errorText = "Wait for repository work to finish, then open Recent."
 		if d.dispatcher != nil {
 			d.deferUIEffect(d.dispatcher.Invalidate)
@@ -59,9 +57,6 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 		return
 	}
 	d.repoSwitcherOpen = false
-	if transition.kind != navigationBackToRecent {
-		d.palettePendingSwitchRecent = ""
-	}
 	d.cancelPaletteRescanOnUI()
 	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
@@ -241,6 +236,8 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.modeStatus = ""
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
 		if repositoryChanged {
+			d.canvasDismissedNotice = ""
+			d.canvasDrawers = canvasDrawerState{}
 			d.repositorySessionID++
 			d.lightboxInfoOpen = false
 		}
@@ -276,15 +273,28 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.savedAssetTag = nil
 			d.pairingFilter = pairingAll
 			d.availabilityFilter = availabilityAllActive
-			d.page = assetsPage
+			d.page = canvasPage
 			d.assetSort = assetsNewestFirst
 			d.assetSearch = ""
 			d.focusAssetSearch = false
 			d.previewStatus = previewViewState{Kind: previewViewIdle}
 			d.clearPreviewBitmap()
 		}
-		if workspace.nativeMediaImport != nil && !repositoryChanged {
-			preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
+		if !repositoryChanged {
+			workspace.restoredView = workspace.Mode == d.workspace.Mode && d.workspace.restoredView
+			workspace.restoredEdit = nil
+			if workspace.Mode == d.workspace.Mode {
+				workspace.restoredEdit = d.workspace.restoredEdit
+				workspace.canvasEditPoses = d.workspace.canvasEditPoses
+			}
+			if imported := workspace.nativeMediaImport; imported != nil {
+				preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
+				if imported.editStage != nil && workspace.Mode == d.workspace.Mode {
+					if stageErr := workspace.stageEditPaste(imported); stageErr != nil {
+						err = fmt.Errorf("files were imported, but could not be staged on Canvas: %w", stageErr)
+					}
+				}
+			}
 		}
 		d.assetStatusVersion++
 		d.workspace = workspace
@@ -351,12 +361,6 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			repository = d.workspace.Repository
 		}
 		d.deferUIEffect(func() { changed(repository) })
-	}
-	if d.palettePendingSwitchRecent != "" && result.transition.kind == navigationBackToRecent {
-		if err == nil && recent != nil {
-			d.recordPaletteRecentOnUI(d.palettePendingSwitchRecent)
-		}
-		d.palettePendingSwitchRecent = ""
 	}
 	if err != nil {
 		d.rebindModeRetryAfterFailedNavigation(generation)
@@ -444,7 +448,7 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	d.savedAssetTag = nil
 	d.tagFilterCatalog = assetTagFilterCatalog{}
 	d.assetTagFilterCatalog = assetTagFilterCatalog{}
-	d.page = assetsPage
+	d.page = canvasPage
 	d.errorText = ""
 }
 

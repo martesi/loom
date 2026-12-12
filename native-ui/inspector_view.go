@@ -59,20 +59,22 @@ func (d *Desktop) renderInspectorFields(c *ui.Context, s *inspectorState) {
 	}
 	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			d.renderInspectorRename(c, s)
-			d.renderInspectorMove(c, s)
-			d.renderInspectorCompression(c, s)
-			d.renderInspectorShowInFolders(c, s)
-			d.renderInspectorShowInFileManager(c, s)
-			d.renderInspectorTags(c, s)
-			d.renderInspectorPrompt(c, s)
+			d.renderInspectorEdits(c, s)
 		})
 	})
 }
 
+func (d *Desktop) renderInspectorEdits(c *ui.Context, s *inspectorState) {
+	d.renderInspectorRename(c, s)
+	d.renderInspectorMove(c, s)
+	d.renderInspectorShowInFolders(c, s)
+	d.renderInspectorTags(c, s)
+	d.renderInspectorPrompt(c, s)
+}
+
 func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 	saveDisabled := s.busy || s.confirm || d.arrangeCommandID != 0
-	ui.Text(c, "Tags").FontWeight(650)
+	ui.Text(c, "Tags").FontWeight(inspectorHeadingWeight(s))
 	tags := make(map[int64]service.TagInfo)
 	counts := make(map[int64]int)
 	for _, record := range s.records {
@@ -91,6 +93,14 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 	}
 	for _, tag := range ordered {
 		ui.Row(c.Key(tag.ID)).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			if s.docked {
+				if counts[tag.ID] == len(s.records) {
+					ui.Text(c, tag.Name+" — All selected assets").Grow(1).Wrap()
+				} else {
+					ui.Textf(c, "%s — %d of %d assets", tag.Name, counts[tag.ID], len(s.records)).Grow(1).Wrap()
+				}
+				return
+			}
 			ui.Textf(c, "%s · %d of %d", tag.Name, counts[tag.ID], len(s.records)).Grow(1).Wrap()
 			if ui.Button(c, "Remove").Label("Remove tag " + tag.Name).Disabled(saveDisabled).Clicked() {
 				d.runInspectorWorkOnUI(s, inspectorEdit{removeTag: tag.ID})
@@ -98,23 +108,38 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 		})
 	}
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		field := ui.TextInput(c, &s.draftTag).Grow(1).Label("New tag").Disabled(s.busy || s.confirm).Bind(&s.tagField)
-		add := ui.Button(c, "Add tag").Disabled(saveDisabled)
+		field := ui.TextInput(c, &s.draftTag).Grow(1).MinWidth(0).Label("New tag").Disabled(s.busy || s.confirm).Bind(&s.tagField)
+		var add ui.Element
+		if s.docked {
+			const label = "Add to selected assets"
+			field.Placeholder("Add tag")
+			add = ui.ButtonBase(c).Label(label).Width(152).MinWidth(68).Height(34).Center().
+				Padding(4).Radius(4).Border(1, c.Theme().Border).Disabled(saveDisabled)
+			if add.Hovered() && !saveDisabled {
+				add.Background(c.Theme().Text.Alpha(.03))
+			}
+			add.Children(func() { ui.Text(c, label).FontSize(11).FontWeight(600).Wrap() })
+		} else {
+			add = ui.Button(c, "Add tag").Disabled(saveDisabled)
+		}
 		if !saveDisabled && (field.Submitted() || add.Clicked()) {
 			d.submitInspectorTagOnUI(s)
 		}
 	})
 	if !s.busy && s.focusTarget == "tag" {
+		if s.docked {
+			c.Resolve(s.tagField).ScrollIntoView()
+		}
 		s.tagField.Focus(c)
 		s.focusTarget = ""
 	}
 }
 
 func (d *Desktop) renderInspectorPrompt(c *ui.Context, s *inspectorState) {
-	ui.Text(c, "Prompt").FontWeight(650)
+	ui.Text(c, "Prompt").FontWeight(inspectorHeadingWeight(s))
 	if len(s.records) == 1 {
-		reuse := ui.Button(c, "Reuse prompt").Disabled(s.busy || s.confirm ||
-			!d.inspectorPromptReuseReadyOnUI(s))
+		reuse := inspectorActionButton(c, s, "Reuse prompt", s.busy || s.confirm ||
+			!d.inspectorPromptReuseReadyOnUI(s), false)
 		if reuse.Clicked() {
 			d.openPromptLibraryModeOnUI(s)
 		}
@@ -130,10 +155,20 @@ func (d *Desktop) renderInspectorPrompt(c *ui.Context, s *inspectorState) {
 	}
 	editor := ui.TextArea(c, &s.draftPrompt).FillWidth().Height(105).Label("Prompt text").
 		Disabled(s.busy || s.confirm).Bind(&s.promptField)
+	if s.docked {
+		placeholder := "No prompt"
+		if s.mixed {
+			placeholder = "Mixed prompts — edit to replace all"
+		}
+		editor.Placeholder(placeholder)
+	}
 	if editor.Changed() {
 		s.dirty = true
 	}
 	if !s.busy && s.focusTarget == "prompt" {
+		if s.docked {
+			c.Resolve(s.promptField).ScrollIntoView()
+		}
 		s.promptField.Focus(c)
 		s.focusTarget = ""
 	}
@@ -154,7 +189,7 @@ func (d *Desktop) renderInspectorPrompt(c *ui.Context, s *inspectorState) {
 		return
 	}
 	ui.Row(c).Gap(8).Children(func() {
-		if ui.Button(c, "Save prompt").Disabled(s.busy || d.arrangeCommandID != 0 || !s.dirty || !s.promptChanged()).Clicked() {
+		if inspectorActionButton(c, s, "Save prompt", s.busy || d.arrangeCommandID != 0 || !s.dirty || !s.promptChanged(), false).Clicked() {
 			if len(s.records) > 1 {
 				s.confirm = true
 			} else {
@@ -166,4 +201,26 @@ func (d *Desktop) renderInspectorPrompt(c *ui.Context, s *inspectorState) {
 			s.dirty, s.confirm = true, true
 		}
 	})
+}
+
+func inspectorHeadingWeight(s *inspectorState) int {
+	if s.docked {
+		return 600
+	}
+	return 650
+}
+
+func inspectorActionButton(c *ui.Context, state *inspectorState, label string, disabled, ghost bool) ui.Element {
+	if !state.docked {
+		return ui.Button(c, label).Disabled(disabled)
+	}
+	theme := c.Theme()
+	button := ui.ButtonBase(c).Label(label).Height(28).Padding(0, 10).Radius(4).Center().Disabled(disabled)
+	if !ghost {
+		button.Border(1, theme.Border)
+	}
+	if button.Hovered() && !disabled {
+		button.Background(theme.Text.Alpha(.04))
+	}
+	return button.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(600).SingleLine() })
 }

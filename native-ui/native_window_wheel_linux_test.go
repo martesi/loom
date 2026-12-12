@@ -42,18 +42,13 @@ func verifyNativeSmokeWheel(t *testing.T, process *nativeSmokeProcess, repoPath,
 		}
 	}
 
-	// TouchRecent can precede the mounted workspace. Repeat the idempotent
-	// Canvas navigation and zoom-up at one point until SQLite confirms
-	// the Canvas handled it. The first tick reaches the upper clamp, so
-	// queued retries at that point cannot change the camera further.
-	const ax, ay, dx, dy = 410, 340, 140, 70
-	openCanvasAndZoom := func() {
-		move(112, 80, "click", "1")
-		move(ax, ay, "keydown", "Control_L", "click", "4", "keyup", "Control_L")
-	}
+	// The first image frame already came from Canvas without navigating.
+	// Use opposite sides of the full-window surface, away from the overlays.
+	const ax, ay, bx, by = 15, 115, 1182, 782
+	zoomAtLeft := func() { move(ax, ay, "keydown", "Control_L", "click", "4", "keyup", "Control_L") }
 	initial := service.Viewport{Zoom: nativeSmokeWheelStartZoom}
-	openCanvasAndZoom()
-	first := awaitNativeSmokeViewport(t, process, repoPath, initial, openCanvasAndZoom)
+	zoomAtLeft()
+	first := awaitNativeSmokeViewport(t, process, repoPath, initial, zoomAtLeft)
 	if first.Zoom != 4 {
 		t.Fatalf("native Ctrl+wheel-up should reach the upper zoom clamp: %#v", first)
 	}
@@ -61,14 +56,12 @@ func verifyNativeSmokeWheel(t *testing.T, process *nativeSmokeProcess, repoPath,
 	const tolerance = 0.05
 	firstFactor := first.Zoom / initial.Zoom
 	firstX, firstY := first.X/(1-firstFactor), first.Y/(1-firstFactor)
-	// With no open drawer, the fixture's Canvas starts at the window's
-	// left edge. Verify its absolute horizontal anchor as well as the
-	// two-axis anchor separation below; the Canvas top is layout-dependent.
-	if math.Abs(firstX-ax) > tolerance {
-		t.Fatalf("horizontal Canvas anchor = %.3f; want %d logical pixels", firstX, ax)
+	// An inset Canvas changes the image-space anchor for the same window position.
+	if math.Abs(firstX-ax) > tolerance || math.Abs(firstY-ay) > tolerance {
+		t.Fatalf("initial Canvas viewport origin is inset: native anchor=(%.3f,%.3f), window input=(%d,%d)", firstX, firstY, ax, ay)
 	}
 
-	move(ax+dx, ay+dy, "keydown", "Control_L", "click", "5", "keyup", "Control_L")
+	move(bx, by, "keydown", "Control_L", "click", "5", "keyup", "Control_L")
 	second := awaitNativeSmokeViewport(t, process, repoPath, first, nil)
 	if second.Zoom >= first.Zoom {
 		t.Fatalf("native Ctrl+wheel-down should zoom out: first=%+v second=%+v", first, second)
@@ -77,10 +70,10 @@ func verifyNativeSmokeWheel(t *testing.T, process *nativeSmokeProcess, repoPath,
 	secondX, secondY := (second.X-factor*first.X)/(1-factor), (second.Y-factor*first.Y)/(1-factor)
 	// Physical-pixel coordinates accidentally passed as DIPs at 2x
 	// double the measured separation between these two wheel positions.
-	if math.Abs(secondX-firstX-dx) > tolerance || math.Abs(secondY-firstY-dy) > tolerance {
-		t.Fatalf("native X11 logical anchor delta = (%.3f, %.3f), want (%d, %d)", secondX-firstX, secondY-firstY, dx, dy)
+	if math.Abs(secondX-bx) > tolerance || math.Abs(secondY-by) > tolerance {
+		t.Fatalf("native Canvas does not reach the opposite window edge: anchor=(%.3f,%.3f), input=(%d,%d)", secondX, secondY, bx, by)
 	}
-	t.Logf("native X11 Ctrl+wheel logical anchors verified at %dx from persisted camera", scale)
+	t.Logf("full-window Canvas Ctrl+wheel anchors verified near opposite edges at %dx", scale)
 }
 
 func awaitNativeSmokeViewport(t *testing.T, process *nativeSmokeProcess, repoPath string, before service.Viewport, retry func()) service.Viewport {

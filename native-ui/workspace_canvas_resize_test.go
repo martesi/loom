@@ -45,9 +45,7 @@ func TestCanvasEditResizeCornerUndoAndReopen(t *testing.T) {
 	if !reflect.DeepEqual(after[1], before[1]) {
 		t.Fatal("resizing one selected card changed another card")
 	}
-	if err := window.Click("Undo"); err != nil {
-		t.Fatal(err)
-	}
+	window.Key(ui.Cmd, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatch, window, "Undo complete.")
 	if got := readCanvasResizeGeometry(t, api, fixture.path, ids); !reflect.DeepEqual(got, before) {
 		t.Fatal("one undo did not restore the exact starting geometry")

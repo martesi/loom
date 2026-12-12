@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -99,6 +100,7 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 	desktop.workspace = workspace
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
+	desktop.preview.canvasPosterLookup = skipBackgroundPosterInOrderingTest
 	desktop.preview.setRepository(repoPath)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)
@@ -149,7 +151,7 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 	}
 	filterAction := desktop.pairingFilterAction()
 	filterAction(pairingPaired)
-	if err := tester.Click("Canvas"); err != nil {
+	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	clickNativeCanvasMode(t, desktop, dispatcher, tester, "edit")
@@ -162,11 +164,18 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 	if desktop.selectedID != unpairedID {
 		t.Fatalf("Canvas selection = %d, want unpaired asset %d", desktop.selectedID, unpairedID)
 	}
-	if err := tester.Click("Assets"); err != nil {
-		t.Fatal(err)
+	if !desktop.drawerAssetsVisibleOnUI() {
+		tester.Key(ui.Cmd, ui.KeyB)
+		tester.Frame()
 	}
-	if desktop.selectedID != 0 || desktop.previewStatus.Kind != previewViewIdle {
-		t.Fatalf("filtered Canvas selection survived Assets entry: selected=%d preview=%+v", desktop.selectedID, desktop.previewStatus)
+	clickDrawerPaletteControl(t, tester, "Filters")
+	clickDrawerPaletteControl(t, tester, "Asset pairing")
+	clickDrawerPaletteControl(t, tester, "Paired")
+	if desktop.selectedID != unpairedID || !desktop.drawerAssetsVisibleOnUI() ||
+		len(desktop.canvasDrawers.assetsSelection) != 0 || slices.Contains(desktop.currentVisibleAssetIDsOnUI(), unpairedID) ||
+		desktop.previewStatus.Kind == previewViewReady {
+		t.Fatalf("filtered Assets drawer changed the Canvas selection or inherited the excluded row: selected=%d drawer=%v visible=%v rows=%v preview=%+v",
+			desktop.selectedID, desktop.canvasDrawers.assetsSelection, desktop.drawerAssetsVisibleOnUI(), desktop.currentVisibleAssetIDsOnUI(), desktop.previewStatus)
 	}
 	if desktop.previewPixels == nil || desktop.previewPixels.RGBAAt(0, 0).A != 0 {
 		t.Fatal("Assets entry did not leave the preview bitmap cleared")
@@ -181,6 +190,9 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 	// The second request is a worker barrier: the single preview goroutine can
 	// start it only after it has consumed the canceled first result. The first
 	// result must not have queued an unprocessed UI callback.
+	// Exercise the retained worker directly so the barrier does not require a
+	// standalone Assets page in the Wails-mapped Canvas shell.
+	desktop.changePage(assetsPage)
 	desktop.selectAsset(pairedRow.ID)
 	tester.Frame()
 	workerDeadline := time.After(3 * time.Second)

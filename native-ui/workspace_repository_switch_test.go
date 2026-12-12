@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -47,12 +48,15 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 	if desktop.loading || desktop.activeID != 0 || desktop.workspace.Repository.Path != first.Path {
 		t.Fatalf("switching to the current path was not a no-op: loading=%v active=%d workspace=%q", desktop.loading, desktop.activeID, desktop.workspace.Repository.Path)
 	}
-	clickAssetListItem(t, tester, desktop, 1, "portrait.png")
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatalf("change first workspace page: %v", err)
+	if err := tester.Click("Assets"); err != nil {
+		t.Fatal(err)
 	}
-	if desktop.selectedID != 1 || desktop.page != canvasPage {
-		t.Fatalf("pre-switch state: selection=%d page=%d", desktop.selectedID, desktop.page)
+	tester.Frame()
+	if err := tester.Click(assetListItemLabel(1, "portrait.png")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{1}) || desktop.page != canvasPage {
+		t.Fatalf("pre-switch state: drawer selection=%v page=%d", desktop.canvasDrawers.assetsSelection, desktop.page)
 	}
 	desktop.pairingFilter = pairingPaired
 	desktop.openCommandPalette()
@@ -81,7 +85,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 		}
 		var target string
 		for _, access := range tester.AccessAll() {
-			if access.Role == ui.RoleMenuItem && strings.Contains(access.Name, "Shared Project") && !strings.Contains(access.Name, "Current") {
+			if access.Role == ui.RoleMenuItem && !access.Disabled && strings.Contains(access.Name, "Shared Project") {
 				target = access.Name
 				break
 			}
@@ -100,7 +104,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 		if len(desktop.workspace.Assets) != 1 || desktop.workspace.Assets[0].ID != 1 {
 			t.Fatalf("switched SQLite asset IDs = %#v, want the independent fixture's ID 1", desktop.workspace.Assets)
 		}
-		if desktop.selectedID != 0 || desktop.page != assetsPage {
+		if desktop.selectedID != 0 || len(desktop.canvasDrawers.assetsSelection) != 0 || desktop.page != canvasPage {
 			t.Fatalf("repository switch leaked prior view state: selection=%d page=%d", desktop.selectedID, desktop.page)
 		}
 		if desktop.pairingFilter != pairingAll {
@@ -130,14 +134,18 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	t.Cleanup(func() { log.SetOutput(previousLogOutput) })
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	t.Cleanup(func() {
+		desktop.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := desktop.WaitForShutdown(ctx); err != nil {
+			t.Errorf("drain repository switch fixture: %v", err)
+		}
+	})
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.recent = append(desktop.recent, repoapp.Repository{ID: "stale-id", Name: "Stale Project", Path: badPath})
 	tester := ui.NewTester(desktop.View, 1000, 520)
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
 	tester.Frame()
 	if desktop.page != canvasPage {
 		t.Fatalf("Canvas page did not mount before selecting the placed fixture: page=%d texts=%q", desktop.page, tester.Texts())
@@ -145,7 +153,8 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	sourceLabel := canvasAssetLabel(sourceID, "portrait.png")
 	requirePageButton(t, tester, desktop, canvasPage, sourceLabel)
 	clickCanvasAsset(t, tester, desktop, sourceID, "portrait.png")
-	clickRelationshipAction(t, tester, desktop, canvasPage, fmt.Sprintf("derived.png · %d", derivedID))
+	openSwitchInspector(t, tester, desktop, dispatcher)
+	clickSwitchInspectorRelationship(t, tester, "Go to derived asset derived.png")
 	desktop.pairingFilter = pairingPaired
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open workspace repository switcher: %v", err)
@@ -158,7 +167,7 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	desktop.stateMu.Unlock()
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path || desktop.selectedID != derivedID || desktop.page != assetsPage {
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path || desktop.selectedID != derivedID || desktop.page != canvasPage {
 		t.Fatalf("failed switch replaced current workspace state: workspace=%#v selection=%d page=%d", desktop.workspace, desktop.selectedID, desktop.page)
 	}
 	if desktop.pairingFilter != pairingPaired {
@@ -168,15 +177,9 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if identity.repository != first.Path || identity.imageID != derivedID {
 		t.Fatalf("failed switch did not restore the current preview identity: %#v", identity)
 	}
-	retainedActionName := relationshipActionName(fmt.Sprintf("portrait.png · %d", sourceID))
-	action := requirePageButton(t, tester, desktop, assetsPage, retainedActionName)
-	assetsOwner, ownerFound := tester.AccessByRole(ui.RoleRegion, "Asset details")
-	window := ui.Rect{W: 1000, H: 520}
-	if action.Disabled || !ownerFound || !rectContainedBy(assetsOwner.Bounds, window) ||
-		!rectOutside(action.Bounds, assetsOwner.Bounds) || rectContainedBy(action.Bounds, window) || desktop.assetDetailsScroll.MaxY <= 0 {
-		t.Fatalf("failed switch did not retain the real relationship action: action=%#v texts=%q", action, tester.Texts())
+	if !desktop.canvasDrawers.inspectorVisible {
+		t.Fatal("failed switch closed the source Inspector")
 	}
-	initialAssetsY := desktop.assetDetailsScroll.Y
 	outcome, ok := desktop.owner.Outcome(switchID)
 	if !ok || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), badPath) {
 		t.Fatalf("switch cause was not retained for native shutdown reporting: outcome=%#v found=%v", outcome, ok)
@@ -211,12 +214,10 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if !strings.Contains(logs.String(), "operation=repository_switch category="+category+"\n") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
 		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
 	}
-	clickRelationshipActionInScrollRegion(t, tester, desktop, retainedActionName,
-		"Asset details", &desktop.assetDetailsScroll, &desktop.canvasRelScroll, window)
-	if desktop.selectedID != sourceID || desktop.assetDetailsScroll.Y <= initialAssetsY ||
-		desktop.assetDetailsScroll.Y > desktop.assetDetailsScroll.MaxY {
-		t.Fatalf("retained real relationship action did not require bounded Assets scrolling and select its endpoint: selected=%d want=%d before=%#v after=%#v",
-			desktop.selectedID, sourceID, initialAssetsY, desktop.assetDetailsScroll)
+	awaitSwitchInspector(t, tester, desktop, dispatcher)
+	clickSwitchInspectorRelationship(t, tester, "Go to source asset portrait.png")
+	if desktop.selectedID != sourceID || desktop.page != canvasPage {
+		t.Fatalf("retained real relationship action did not select its endpoint on Canvas: selected=%d want=%d", desktop.selectedID, sourceID)
 	}
 }
 
@@ -238,25 +239,28 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	})
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1000, 700)
-	if err := tester.Click("Canvas"); err != nil {
-		t.Fatal(err)
-	}
+	var frameContext *ui.Context
+	tester := ui.NewTester(func(c *ui.Context) {
+		frameContext = c
+		desktop.View(c)
+	}, 1000, 700)
 	tester.Frame()
 	if desktop.page != canvasPage {
 		t.Fatalf("Canvas page did not mount before selecting the placed fixture: page=%d texts=%q", desktop.page, tester.Texts())
 	}
 	sourceLabel := canvasAssetLabel(sourceID, "portrait.png")
-	relatedLabel := fmt.Sprintf("related.png · %d", relatedID)
 	requirePageButton(t, tester, desktop, canvasPage, sourceLabel)
 	clickCanvasAsset(t, tester, desktop, sourceID, "portrait.png")
-	clickRelationshipAction(t, tester, desktop, canvasPage, relatedLabel)
+	openSwitchInspector(t, tester, desktop, dispatcher)
+	clickSwitchInspectorRelationship(t, tester, "Go to derived asset related.png")
+	awaitSwitchInspector(t, tester, desktop, dispatcher)
 	if desktop.selectedID != relatedID {
 		t.Fatalf("mounted relationship navigation selected %d, want destination %d", desktop.selectedID, relatedID)
 	}
-	staleNavigation := desktop.relationshipNavigationAction()
-	if staleNavigation == nil {
-		t.Fatal("loaded destination asset did not expose a relationship navigation callback")
+	edge := desktop.workspace.Canvas.Relationships[0]
+	stale := inspectorRelationScope{desktop.workspace, desktop.workspace.Canvas, desktop.paletteContextRevision, relatedID, edge}
+	if !desktop.currentInspectorRelationshipOnUI(stale) {
+		t.Fatal("loaded destination did not expose the mounted Inspector relationship")
 	}
 	realExecute := desktop.owner.executor()
 	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
@@ -281,22 +285,59 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	if !desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path {
 		t.Fatalf("gated switch state: loading=%v workspace=%#v", desktop.loading, desktop.workspace)
 	}
-	staleNavigation(sourceID)
+	desktop.runOnUI(func() { desktop.navigateInspectorRelatedAssetOnUI(frameContext, stale, sourceID) })
 	if desktop.selectedID != relatedID {
 		t.Fatalf("old relationship action changed selection while destination load was gated: %d", desktop.selectedID)
 	}
 	tester.Frame()
-	requireDesktopPage(t, desktop, assetsPage)
-	if action, present := tester.AccessByRole(ui.RoleButton, relationshipActionName(sourceLabel)); present && !action.Disabled {
+	requireDesktopPage(t, desktop, canvasPage)
+	if action, present := tester.AccessByRole(ui.RoleButton, "Go to source asset portrait.png"); present && !action.Disabled {
 		t.Fatalf("old mounted relationship action remained enabled during repository loading: %#v", action)
 	}
 	releaseGate()
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.workspace == nil || desktop.workspace.Repository.Path != second.Path || desktop.selectedID != 0 || desktop.page != assetsPage {
+	if desktop.workspace == nil || desktop.workspace.Repository.Path != second.Path || desktop.selectedID != 0 || desktop.page != canvasPage {
 		t.Fatalf("gated real repository switch did not publish clean destination state: workspace=%#v selection=%d page=%v",
 			desktop.workspace, desktop.selectedID, desktop.page)
 	}
+}
+
+func openSwitchInspector(t *testing.T, tester *ui.Tester, desktop *Desktop, dispatcher *queuedDispatcher) {
+	t.Helper()
+	tester.Key(ui.Cmd, ui.KeyI)
+	tester.Frame()
+	awaitSwitchInspector(t, tester, desktop, dispatcher)
+}
+
+func awaitSwitchInspector(t *testing.T, tester *ui.Tester, desktop *Desktop, dispatcher *queuedDispatcher) {
+	t.Helper()
+	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.inspector == nil || desktop.inspector.busy },
+		func() { tester.Frame() }, "repository switch Inspector")
+}
+
+func clickSwitchInspectorRelationship(t *testing.T, tester *ui.Tester, name string) {
+	t.Helper()
+	panel, found := tester.AccessByRole(ui.RoleRegion, "Inspector details")
+	if !found {
+		t.Fatal("mounted Inspector has no details scroll region")
+	}
+	row, found := tester.AccessByRole(ui.RoleButton, name)
+	if !found || row.Disabled {
+		t.Fatalf("mounted Inspector relationship %q is missing or disabled: %+v", name, row)
+	}
+	if !rectContainedBy(row.Bounds, panel.Bounds) || row.Offscreen {
+		tester.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 840)
+		tester.Frame()
+		row, found = tester.AccessByRole(ui.RoleButton, name)
+		if !found || !rectContainedBy(row.Bounds, panel.Bounds) || row.Offscreen {
+			t.Fatalf("bounded scrolling did not reveal relationship %q: row=%+v panel=%+v", name, row, panel)
+		}
+	}
+	if err := tester.Click(name); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 }
 
 func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t *testing.T) {
@@ -367,24 +408,19 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 	isolateConfigDir(t)
 	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "First project"))
 	second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Second project"))
-	desktop := NewDesktop(nil)
-	dispatcher := newQueuedDispatcher()
-	desktop.attachDispatcher(dispatcher)
-	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	desktop.openRepository(first.Path)
-	awaitDesktopLoad(t, desktop, dispatcher)
-	desktop.preview.platformState = func() (previewViewKind, bool) { return previewViewLoading, true }
+	desktop, dispatcher, tester := openPreviewWindowMedia(t, first.Path)
+	desktop.lightboxPreview = newDesktopPreviewWithPresentation(desktop, desktop.applyLightboxPreviewOnUI, false)
+	preview := desktop.lightboxPreview
+	preview.platformState = func() (previewViewKind, bool) { return previewViewLoading, true }
 	oldSession := newFakePreviewSession(nil)
 	var sessionOpens int
-	desktop.preview.openSession = func(string) (desktopPreviewSession, error) {
+	preview.openSession = func(string) (desktopPreviewSession, error) {
 		sessionOpens++
 		if sessionOpens == 1 {
 			return oldSession, nil
 		}
 		return newFakePreviewSession(nil), nil
 	}
-	tester := ui.NewTester(desktop.View, 1000, 700)
-	tester.Frame()
 	firstStarted := make(chan service.PreviewRequest, 1)
 	secondStarted := make(chan service.PreviewRequest, 1)
 	firstCanceled := make(chan struct{}, 1)
@@ -398,7 +434,9 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 		releaseSecondGate()
 	})
 	var calls int
-	desktop.preview.lookup = func(ctx context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+	decisions := make(chan bool, 2)
+	preview.afterLookup = func(_ previewIdentity, current bool) { decisions <- current }
+	preview.lookup = func(ctx context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		calls++
 		resultColor := color.RGBA{R: 220, A: 255}
 		if calls == 1 {
@@ -421,7 +459,7 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 			Outcome: service.PreviewReady, Image: previewImage,
 		}, nil
 	}
-	desktop.selectAsset(1)
+	openFolderPreviewForID(t, desktop, dispatcher, tester, 1)
 	var firstRequest service.PreviewRequest
 	select {
 	case firstRequest = <-firstStarted:
@@ -431,6 +469,10 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 	if firstRequest.ImageID != 1 {
 		t.Fatalf("first preview request ID = %d, want fixture ID 1", firstRequest.ImageID)
 	}
+	// Use the explicit fallback controller without a desktop window host.
+	// The shipped picker opens another window; that case has its own test.
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
 	desktop.switchRecentRepository(second.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	select {
@@ -445,7 +487,7 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 	}
 	desktop.switchRecentRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	desktop.selectAsset(1)
+	openFolderPreviewForID(t, desktop, dispatcher, tester, 1)
 	releaseFirstGate()
 	var secondRequest service.PreviewRequest
 	select {
@@ -456,18 +498,12 @@ func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *t
 	if secondRequest.ImageID != firstRequest.ImageID || secondRequest.RequestID == firstRequest.RequestID || secondRequest.Version == firstRequest.Version {
 		t.Fatalf("re-entered preview identity = %#v; first request = %#v", secondRequest, firstRequest)
 	}
-	select {
-	case <-dispatcher.updates:
-		t.Fatal("late preview from the earlier A session queued a UI update after switching back to the same numeric asset ID")
-	default:
+	assertObsoleteRelatedResult(t, decisions)
+	if desktop.lightbox.position.id != 1 || desktop.lightbox.bitmap != nil {
+		t.Fatal("late preview from the earlier A session painted after returning to the same numeric asset ID")
 	}
 	releaseSecondGate()
-	waitForQueuedPreview(t, dispatcher)
-	awaitUpdate(t, dispatcher)()
-	tester.Frame()
-	if got := desktop.previewPixels.RGBAAt(previewBitmapSide/2, previewBitmapSide/2); got.B < 180 || got.R > 80 {
-		t.Fatalf("re-entered repository preview pixel = %v, want only the current blue result", got)
-	}
+	assertWindowPreviewColor(t, desktop, dispatcher, tester, color.RGBA{B: 220, A: 255})
 }
 
 func TestWorkspaceHeaderSelectsLateRepositoryWithoutLeavingSource(t *testing.T) {
@@ -499,7 +535,7 @@ func TestWorkspaceHeaderSelectsLateRepositoryWithoutLeavingSource(t *testing.T) 
 	awaitDesktopLoad(t, desktop, dispatcher)
 	workspace, generation := desktop.workspace, desktop.generation
 	var requested string
-	desktop.openRepositoryWindow = func(path string) error {
+	desktop.openRepositoryWindow = func(path string, _ func()) error {
 		requested = path
 		return nil
 	}
@@ -519,14 +555,6 @@ func TestWorkspaceHeaderSelectsLateRepositoryWithoutLeavingSource(t *testing.T) 
 	tester.Frame()
 	if requested != target.Path || desktop.workspace != workspace || desktop.generation != generation || desktop.loading {
 		t.Fatalf("selecting late repository changed source or dispatched the wrong target: requested=%q", requested)
-	}
-	if err := tester.Click("Recent"); err != nil {
-		t.Fatalf("open separate Recent action: %v", err)
-	}
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	if desktop.workspace != nil || !tester.HasText("RECENT") {
-		t.Fatal("the separate Recent action did not return to landing")
 	}
 }
 

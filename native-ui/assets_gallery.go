@@ -39,7 +39,11 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 	if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
 		paint = &assetPosterPaint{}
 	}
-	surface := ui.Column(c.Key(actions.WorkspaceGeneration)).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Padding(theme.Space(2))
+	drawer := actions.Drawers.assetsVisible
+	surface := ui.Column(c.Key(actions.WorkspaceGeneration)).Grow(1).MinWidth(0).MinHeight(0).FillHeight()
+	if !drawer {
+		surface.Padding(theme.Space(2))
+	}
 	state := ui.Local(surface, "gallery", func() assetGalleryState { return assetGalleryState{cursor: -1} })
 	surface.Children(func() {
 		state.grid.Key = func(i int) any { return assets[indices[i]].ID }
@@ -84,6 +88,29 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 		state.primary = selectedID
 		options := actions.GalleryOptions
 		width, height, _ := options.dimensions()
+		if drawer {
+			width = [...]float32{112, 168, 240}[options.size+1]
+			viewport, _ := c.Size()
+			pane := float32(canvasDrawerDefaultWidth)
+			if actions.Drawers.assetsWidth != nil && *actions.Drawers.assetsWidth > 0 {
+				pane = *actions.Drawers.assetsWidth
+			}
+			if viewport <= canvasDrawerCompactViewport {
+				pane = min(canvasDrawerMaxWidth, max(1, viewport-2*canvasDrawerInset))
+			}
+			contentWidth, gap := max(1, pane-22), theme.Space(2)
+			columns := max(1, int((contentWidth+gap)/(width+gap)))
+			height = (contentWidth-gap*float32(columns-1))/float32(columns) + 2
+			if !options.hideFilename || !options.hideDimensions || options.showTags || options.showPrompt {
+				height += 12
+			}
+			if !options.hideFilename {
+				height += 16
+			}
+			if !options.hideDimensions {
+				height += 16
+			}
+		}
 		// GridView rows are fixed height. Reserve room before building visible captions.
 		if options.showTags {
 			height += 16 + theme.Space(1)
@@ -142,10 +169,7 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 		}
 		if state.cursor >= 0 && state.cursor < len(indices) {
 			state.cursorID = assets[indices[state.cursor]].ID
-			switch {
-			case submitted && actions.OpenLightbox != nil:
-				actions.OpenLightbox(state.cursorID)
-			case actions.ClickAssetListRow != nil && grid.Shortcut(0, ui.KeySpace):
+			if actions.ClickAssetListRow != nil && (submitted || grid.Shortcut(0, ui.KeySpace)) {
 				actions.ClickAssetListRow(state.cursorID, 0)
 			}
 		} else {

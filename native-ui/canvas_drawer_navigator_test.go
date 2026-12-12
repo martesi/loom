@@ -26,7 +26,9 @@ func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	click("Pin Assets")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
 	click(assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	if d.selectedID != fixture.ids["a.png"] || len(d.selectedCanvasIDs) != 0 {
 		t.Fatalf("drawer click changed Canvas selection to %d/%v", d.selectedID, d.selectedCanvasIDs)
@@ -64,8 +66,8 @@ func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 	if galleryChoice == 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{galleryChoice}) {
 		t.Fatal("visible Gallery card did not update the shared navigator selection")
 	}
-	a = canvasPointerCard(t, tester, fixture, "a.png", true)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	outside := canvasPointerCard(t, tester, fixture, "c.png", false)
+	tester.ClickAt(outside.X+outside.W/2, outside.Y+outside.H/2)
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Frame()
@@ -91,7 +93,9 @@ func TestNativeCanvasDrawerReusesSearchFoldersAndBrowseControls(t *testing.T) {
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
 	tester.Frame()
-	click("Pin Assets")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
 	click("Search Assets")
 	tester.Type("b.png")
 	tester.Frame()
@@ -100,6 +104,26 @@ func TestNativeCanvasDrawerReusesSearchFoldersAndBrowseControls(t *testing.T) {
 	}
 	if _, got := tester.AccessByRole(ui.RoleButton, assetListItemLabel(fixture.ids["b.png"], "b.png")); !got {
 		t.Fatal("drawer search removed the matching asset")
+	}
+	if !tester.HasText("1 asset") || !tester.HasText("0 selected") {
+		t.Fatalf("search count not shown: %v", tester.Texts())
+	}
+	click("Select all results")
+	if !tester.HasText("1 selected") || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) {
+		t.Fatalf("Select all results did not select only the filtered asset: %v", d.canvasDrawers.assetsSelection)
+	}
+	if _, visible := tester.AccessByRole(ui.RoleGroup, "Active asset filters"); !visible {
+		t.Fatal("search chip is missing")
+	}
+	click("Remove search filter: b.png")
+	if !tester.HasText("3 assets") || d.assetSearch != "" ||
+		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) {
+		t.Fatalf("removing search did not expand results and preserve selection: %q", tester.Texts())
+	}
+	click("Asset gallery view")
+	click("Larger gallery cards")
+	if !tester.HasText("Size 3") || d.galleryOptions.size != 1 {
+		t.Fatal("visible Gallery size controls did not update density")
 	}
 	click("Folders")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "drawer root folder")
@@ -110,12 +134,25 @@ func TestNativeCanvasDrawerReusesSearchFoldersAndBrowseControls(t *testing.T) {
 	if d.assetFolder == nil || d.assetFolder.path != "album" || !tester.HasText("nested.png") || d.page != canvasPage {
 		t.Fatal("drawer did not navigate the shared folder route while Canvas stayed open")
 	}
-	click("All assets")
-	click("Browse controls")
+	if _, gallery := tester.AccessByRole(ui.RoleRegion, "Asset gallery"); gallery {
+		t.Fatal("Folders incorrectly kept the Gallery layout")
+	}
+	if !d.assetGallery {
+		t.Fatal("Folders incorrectly changed the saved All Assets layout")
+	}
+	click("Select all files in folder")
+	if !tester.HasText("1 selected") || len(d.canvasDrawers.assetsSelection) != 1 {
+		t.Fatalf("Select all files did not select the nested image: %v", d.canvasDrawers.assetsSelection)
+	}
+	click("All Assets")
+	if !d.assetGallery {
+		t.Fatal("All Assets did not restore the Gallery layout")
+	}
+	click("Filters")
 	if _, ok := tester.AccessByRole(ui.RolePopUpButton, "Asset sort"); !ok {
 		t.Fatal("drawer did not mount the native Assets sort control")
 	}
-	if !tester.HasText("Saved views") {
+	if _, ok := tester.AccessByRole(ui.RolePopUpButton, "Saved asset view"); !ok && !tester.HasText("Loading saved views…") {
 		t.Fatal("drawer did not mount native saved views")
 	}
 	if d.selectedID != fixture.ids["a.png"] || d.page != canvasPage {
@@ -140,7 +177,9 @@ func TestNativeCanvasDrawerMenuRevealPreservesSelectionAndSkipsDiscovery(t *test
 		}
 		tester.Frame()
 	}
-	click("Pin Assets")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	click("Pin Assets drawer")
 	click(assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	unregistered := filepath.Join(fixture.path, parent, "do-not-discover.png")
 	writePNG(t, unregistered, color.RGBA{R: 130, A: 255})
@@ -164,5 +203,88 @@ func TestNativeCanvasDrawerMenuRevealPreservesSelectionAndSkipsDiscovery(t *test
 	if _, ok := tester.AccessByRole(ui.RoleList, "Asset gallery"); !ok || d.assetFolder != nil ||
 		d.page != canvasPage || d.selectedID != fixture.ids["c.png"] {
 		t.Fatal("Gallery shortcut did not use All Assets while staying in Canvas")
+	}
+}
+
+func TestNativeCanvasDrawerLightboxOnlyFromFolders(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	id := fixture.ids["b.png"]
+	label := assetListItemLabel(id, "b.png")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	doubleClick := func() {
+		t.Helper()
+		tester.Advance(time.Second)
+		for range 2 {
+			if err := tester.Click(label); err != nil {
+				t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
+			}
+			tester.Frame()
+		}
+	}
+	doubleClick()
+	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
+		t.Fatal("All Assets List did not select the row without preview")
+	}
+	tester.Advance(time.Second)
+	if err := tester.RightClick(label); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Open image preview"); ok {
+		t.Fatal("Assets row menu still offers native-only Preview")
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	clickDrawerPaletteControl(t, tester, "Search Assets")
+	tester.Type("b.png")
+	tester.Frame()
+	clickDrawerPaletteControl(t, tester, "Asset gallery view")
+	doubleClick()
+	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
+		t.Fatal("All Assets Gallery did not select the row without preview")
+	}
+	clickDrawerPaletteControl(t, tester, "Folders")
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "root folder")
+	tester.Frame()
+	doubleClick()
+	if d.lightbox == nil || d.lightbox.position.id != id || d.page != canvasPage {
+		t.Fatal("Folders List did not open the exact double-clicked image")
+	}
+}
+
+func TestNativeCanvasNavigatorCommandsOpenDrawerWithoutLeavingCanvas(t *testing.T) {
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	card := canvasPointerCard(t, tester, fixture, "a.png", false)
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.Frame()
+	host := committedCanvasBounds(t, tester)
+	assertPage := func() {
+		t.Helper()
+		if _, found := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); !found ||
+			d.page != canvasPage || d.selectedID != fixture.ids["a.png"] || committedCanvasBounds(t, tester) != host {
+			t.Fatalf("navigator command left Canvas, lost its selection, or reflowed it: %q", tester.Texts())
+		}
+	}
+	tester.Key(ui.Cmd|ui.Shift, ui.Key1)
+	tester.Frame()
+	assertPage()
+	if _, found := tester.AccessByRole(ui.RoleList, "Asset gallery"); !found {
+		t.Fatal("Gallery shortcut did not open All Assets Gallery")
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	openPaletteCommand(t, tester, "show folders")
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "drawer root folder")
+	tester.Frame()
+	assertPage()
+	if d.assetFolder == nil || d.assetFolder.path != "" {
+		t.Fatal("Show Folders did not open the root")
+	}
+	openPaletteCommand(t, tester, "focus asset search")
+	tester.Frame()
+	assertPage()
+	if d.assetFolder != nil || !tester.Focused("Search Assets") {
+		t.Fatalf("search command did not focus All Assets search: %q", tester.Texts())
 	}
 }

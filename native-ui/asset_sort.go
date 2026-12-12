@@ -2,6 +2,8 @@ package nativeui
 
 import (
 	"bytes"
+	"cmp"
+	"slices"
 	"sort"
 	"time"
 
@@ -106,4 +108,75 @@ func canonicalAssetTimestamp(value string) bool {
 	const layout = "2006-01-02T15:04:05.000Z"
 	parsed, err := time.Parse(layout, value)
 	return err == nil && parsed.UTC().Format(layout) == value
+}
+
+type folderAssetSortKey struct {
+	id         int64
+	name, date string
+}
+
+type folderAssetOrder struct {
+	sort    assetSortOrder
+	keys    []folderAssetSortKey
+	indices []int
+}
+
+func folderSortKey(row service.LibraryRow) folderAssetSortKey {
+	return folderAssetSortKey{row.ID, row.FileName, row.CreatedAt}
+}
+
+// Display and range selection share the same index. Stable ties use the
+// raw folder listing, while Lightbox continues to use that listing untouched.
+func (folder *assetFolderView) visibleOrder(sort assetSortOrder) []int {
+	cache := &folder.order
+	if cache.sort == sort && len(cache.keys) == len(folder.rows) {
+		same := true
+		for i, row := range folder.rows {
+			if cache.keys[i] != folderSortKey(row) {
+				same = false
+				break
+			}
+		}
+		if same {
+			return cache.indices
+		}
+	}
+	cache.sort, cache.keys = sort, make([]folderAssetSortKey, len(folder.rows))
+	indicesByID := make(map[int64]int, len(folder.rows))
+	for i, row := range folder.rows {
+		cache.keys[i], indicesByID[row.ID] = folderSortKey(row), i
+	}
+	rawIndices := make([]int, 0, len(folder.rows))
+	for _, id := range folder.deck {
+		if i, ok := indicesByID[id]; ok {
+			rawIndices = append(rawIndices, i)
+			delete(indicesByID, id)
+		}
+	}
+	// A partially reconciled folder can still include a registered row
+	// before an older carousel snapshot has been replaced.
+	for i, row := range folder.rows {
+		if _, ok := indicesByID[row.ID]; ok {
+			rawIndices = append(rawIndices, i)
+		}
+	}
+	if sort == assetsNameAscending || sort == assetsNameDescending {
+		raw := make([]service.LibraryRow, len(rawIndices))
+		for i, index := range rawIndices {
+			raw[i].FileName = folder.rows[index].FileName
+		}
+		cache.indices, _ = indexAssetsByName(raw, sort)
+		for i, index := range cache.indices {
+			cache.indices[i] = rawIndices[index]
+		}
+	} else {
+		slices.SortStableFunc(rawIndices, func(a, b int) int {
+			if sort == assetsNewestFirst {
+				a, b = b, a
+			}
+			return cmp.Compare(folder.rows[a].CreatedAt, folder.rows[b].CreatedAt)
+		})
+		cache.indices = rawIndices
+	}
+	return cache.indices
 }

@@ -37,8 +37,7 @@ func (d *Desktop) canvasSelectionGeometryOnUI(c *ui.Context, action string) {
 	}
 	w := d.workspace
 	width := workspaceCanvasLayoutWidth(w, float64(d.canvasHost.Bounds(c).W)/w.Viewport.Zoom)
-	boxes := displayedCanvasBoxesForMode(w.Canvas.Images, w.Canvas.Relationships, w.Mode,
-		w.Viewport, width, workspaceCanvasGroupSpacing(w))
+	boxes := displayCanvasWorld(w.canvasWorldBoxes(w.Mode, width, workspaceCanvasGroupSpacing(w)), w.Viewport)
 	selected := append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 	request, valid := canvasSelectedGeometry(w.Canvas.Layout, boxes, selected)
 	if !valid {
@@ -119,59 +118,18 @@ func (request *canvasEditRequest) alignSelection(action string) bool {
 	return changed
 }
 
-func canvasSelectionGeometryControls(c *ui.Context, action func(string)) {
-	for _, button := range []struct{ label, command string }{
-		{"Align horizontally", alignCanvasHorizontal},
-		{"Align vertically", alignCanvasVertical},
-		{"Arrange Subgraph", arrangeCanvasSelected},
-	} {
-		if ui.Button(c, button.label).Disabled(action == nil).Clicked() && action != nil {
-			action(button.command)
-		}
+func assetWorkspaceFeedback(c *ui.Context, errorText string, actions workspaceActions, theme *ui.Theme) {
+	if actions.AssetFolderMoveNotice != "" {
+		ui.Text(c, actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Padding(4, 16).FontSize(12).Wrap()
 	}
-}
-
-func workspaceFeedback(c *ui.Context, page workspacePage, mode, errorText string, actions workspaceActions, theme *ui.Theme) {
-	if page == canvasPage {
-		canvasFeedbackBar(c, mode, actions, theme)
-	} else {
-		if actions.AssetFolderMoveNotice != "" {
-			ui.Text(c, actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Padding(4, 16).FontSize(12).Wrap()
-		}
-		if strings.HasPrefix(actions.ArrangeStatus, "Undo ") ||
-			strings.HasPrefix(actions.ArrangeStatus, "Redo ") || strings.HasPrefix(actions.ArrangeStatus, "Nothing to ") {
-			arrangeStatus(c, actions, theme)
-		}
+	if strings.HasPrefix(actions.ArrangeStatus, "Undo ") ||
+		strings.HasPrefix(actions.ArrangeStatus, "Redo ") || strings.HasPrefix(actions.ArrangeStatus, "Nothing to ") {
+		arrangeStatus(c, actions, theme)
 	}
 	if errorText != "" {
 		ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
 	}
-	if page != canvasPage && strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
+	if strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
 		ui.Text(c, actions.CameraStatus).Padding(10, 16).TextColor(theme.Danger)
 	}
-}
-
-func canvasFeedbackBar(c *ui.Context, mode string, actions workspaceActions, theme *ui.Theme) {
-	// Reserve a stable status region so a newly visible success/error line
-	// does not move the canvas and invalidate the camera center or pointer
-	// targets while a gesture is completing.
-	ui.Box(c).FillWidth().Height(48).Padding(0, 16).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				if actions.ModeStatus != "" {
-					color := theme.TextMuted
-					if actions.ReconciliationRequired || strings.HasPrefix(actions.ModeStatus, "Mode change failed:") ||
-						strings.HasPrefix(actions.ModeStatus, "Canvas reload failed:") {
-						color = theme.Danger
-					}
-					ui.Text(c, actions.ModeStatus).FontSize(11).TextColor(color)
-				}
-				cameraStatus(c, actions, theme)
-				arrangeStatus(c, actions, theme)
-			})
-			if normalizeCanvasMode(mode) == string(workspaceToolbarEdit) && len(actions.SelectedCanvasIDs) > 0 {
-				canvasSelectionGeometryControls(c, actions.EditCanvasSelection)
-			}
-		})
-	})
 }

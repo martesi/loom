@@ -7,8 +7,7 @@ import (
 )
 
 func TestCommandPaletteInitialEnterRunsFirstResult(t *testing.T) {
-	// Wails starts activeIndex at zero. MyGo starts unhighlighted, so Enter
-	// must use the first ready result only when no actual option is highlighted.
+	// The default selection and Enter both target the first ready result.
 	state := &CommandPaletteState{Open: true}
 	var ran string
 	tester := ui.NewTester(func(c *ui.Context) {
@@ -24,6 +23,22 @@ func TestCommandPaletteInitialEnterRunsFirstResult(t *testing.T) {
 	tester.Frame()
 	if ran != "open-canvas" || state.Open {
 		t.Fatalf("initial Enter ran=%q open=%t, want first result and closed palette", ran, state.Open)
+	}
+}
+
+func TestCommandPaletteFirstDownThenEnterRunsTheSecondResult(t *testing.T) {
+	state := &CommandPaletteState{Open: true}
+	var ran string
+	tester := ui.NewTester(func(c *ui.Context) {
+		CommandPalette(c, state, CommandPaletteData{Actions: []CommandAction{
+			{ID: "first", Label: "First", Enabled: true},
+			{ID: "second", Label: "Second", Enabled: true},
+		}}, CommandPaletteActions{Run: func(action CommandAction) { ran = action.ID }})
+	}, 900, 700)
+	tester.Key(0, ui.KeyDown)
+	tester.Key(0, ui.KeyEnter)
+	if ran != "second" || state.Open {
+		t.Fatalf("Down then Enter ran=%q open=%t, want second result and closed palette", ran, state.Open)
 	}
 }
 
@@ -169,9 +184,11 @@ func TestCommandPaletteGroupsEmitItemsInFlattenedOrder(t *testing.T) {
 	tester := ui.NewTester(func(c *ui.Context) {
 		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, ShortcutsOnly: true, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }})
 	}, 900, 700)
-	for index, want := range []string{"A", "C", "B"} {
-		tester.Key(0, ui.KeyDown)
-		tester.Frame()
+	for index, want := range []string{"A", "C", "B", "B"} {
+		if index > 0 {
+			tester.Key(0, ui.KeyDown)
+			tester.Frame()
+		}
 		for _, name := range []string{"A", "B", "C"} {
 			item, ok := tester.AccessByRole(ui.RoleListItem, name)
 			if !ok || item.Selected != (name == want) {
@@ -335,11 +352,9 @@ func TestCommandPaletteEnterOnHighlightedDisabledResultDoesNotFallback(t *testin
 	}, 900, 700)
 	tester.Key(0, ui.KeyDown)
 	tester.Frame()
-	tester.Key(0, ui.KeyDown)
-	tester.Frame()
 	disabled, ok := tester.AccessByRole(ui.RoleListItem, "B disabled")
 	if !ok || !disabled.Selected {
-		t.Fatalf("second Down did not highlight the disabled result: %#v", disabled)
+		t.Fatalf("Down did not highlight the disabled result: %#v", disabled)
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
@@ -363,5 +378,62 @@ func TestCommandPaletteInitialEnterRepeatRunsOnlyOnce(t *testing.T) {
 	tester.Frame()
 	if calls != 1 {
 		t.Fatalf("Enter repeat dispatched %d times; want exactly once", calls)
+	}
+}
+
+func TestCommandPaletteTabMovesResultFocusAndEnterActivatesIt(t *testing.T) {
+	for _, assetMode := range []bool{false, true} {
+		name := "commands"
+		input := "Search commands"
+		first, second := "First", "Second"
+		state := &CommandPaletteState{Open: true}
+		data := CommandPaletteData{
+			Actions: []CommandAction{
+				{ID: "first", Label: first, Enabled: true},
+				{ID: "disabled", Label: "Middle", Enabled: false},
+				{ID: "second", Label: second, Enabled: true},
+			},
+		}
+		if assetMode {
+			name, input = "assets", "Search repository assets"
+			first, second = "First.png", "Second.png"
+			state.Query, state.AssetRepositoryID, state.AssetRequestID = "@", "repo", "request"
+			data.AssetRepositoryID, data.AssetRequestID = "repo", "request"
+			data.Assets = []PaletteAsset{{ID: "first", FileName: first}, {ID: "second", FileName: second}}
+		}
+		t.Run(name, func(t *testing.T) {
+			var chosen []string
+			tester := ui.NewTester(func(c *ui.Context) {
+				CommandPalette(c, state, data, CommandPaletteActions{
+					Run:         func(action CommandAction) { chosen = append(chosen, action.ID) },
+					ChooseAsset: func(asset PaletteAsset) { chosen = append(chosen, asset.ID) },
+				})
+			}, 900, 700)
+			assertFocus := func(label string) {
+				t.Helper()
+				tester.Frame()
+				if !tester.Focused(label) {
+					t.Fatalf("focus is not on %q; text: %v", label, tester.Texts())
+				}
+			}
+			assertFocus(input)
+			tester.Key(0, ui.KeyTab)
+			assertFocus(first)
+			tester.Key(0, ui.KeyTab)
+			assertFocus(second)
+			tester.Key(0, ui.KeyUp)
+			assertFocus(first)
+			tester.Key(ui.Shift, ui.KeyTab)
+			assertFocus(input)
+			tester.Key(0, ui.KeyTab)
+			assertFocus(first)
+			tester.Key(0, ui.KeyDown)
+			assertFocus(second)
+			tester.Key(0, ui.KeyEnter)
+			tester.Frame()
+			if len(chosen) != 1 || chosen[0] != "second" || state.Open {
+				t.Fatalf("Enter chose %v, open=%t; want the second row once", chosen, state.Open)
+			}
+		})
 	}
 }

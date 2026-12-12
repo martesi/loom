@@ -44,7 +44,7 @@ func TestNativeFitAfterViewTransitionUsesCommittedModeLayout(t *testing.T) {
 	started, release := holdNativeModeCommit(t, desktop)
 	modeID := startNativeCanvasMode(t, desktop, tester, string(workspaceToolbarView))
 	awaitSignal(t, started, "held Edit-to-View geometry commit")
-	if err := tester.Click("Fit"); err != nil {
+	if err := tester.Click("Fit all"); err != nil {
 		t.Fatalf("queue Fit behind pending View transition: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -118,7 +118,7 @@ func TestNativeFitIsBlockedWhenPendingViewTransitionFails(t *testing.T) {
 	}
 	modeID := startNativeCanvasMode(t, desktop, tester, string(workspaceToolbarView))
 	awaitSignal(t, started, "held failing Edit-to-View commit")
-	if err := tester.Click("Fit"); err != nil {
+	if err := tester.Click("Fit all"); err != nil {
 		t.Fatalf("queue Fit behind failing View transition: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -167,7 +167,7 @@ func TestNativeFitAfterArrangeUsesCommittedLayout(t *testing.T) {
 	started, release := holdNativeArrangeCommit(t, desktop)
 	arrangeID := clickNativeArrangeUntilRunning(t, desktop, tester)
 	awaitSignal(t, started, "held Arrange before queued Fit")
-	if err := tester.Click("Fit"); err != nil {
+	if err := tester.Click("Fit all"); err != nil {
 		t.Fatalf("queue Fit behind Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -221,6 +221,54 @@ func TestNativeFitAfterArrangeUsesCommittedLayout(t *testing.T) {
 	}
 	if persisted := mustGetNativeViewport(t, fixture.path); persisted == nil || *persisted != wantViewport {
 		t.Fatalf("persisted Fit viewport = %#v, want %#v", persisted, wantViewport)
+	}
+}
+
+func TestNativeFitQueuedBehindWholeEditArrange(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Edit Arrange then Fit", nativeThreeComponentModeInput(), nativeArrangeFixtureOptions{layoutWidth: "1800"})
+	seedNativeRepositorySettings(t, fixture.path, map[string]string{canvasModeSetting: string(workspaceToolbarEdit)})
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	setNativeWorkspaceZoom(t, d, dispatcher, tester, 3)
+	host := committedCanvasBounds(t, tester)
+	if err := (&service.SettingsService{}).Set(fixture.path, arrangeGroupSpacingSetting, "240"); err != nil {
+		t.Fatal(err)
+	}
+
+	started, release := holdNativeArrangeCommit(t, d)
+	arrangeID := clickNativeArrangeUntilRunning(t, d, tester)
+	awaitSignal(t, started, "held Edit Arrange before Fit")
+	if err := tester.Click("Fit all"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	fitID := d.cameraCommandID
+	if fitID == 0 || !nativeCommandDependsOn(d.owner, fitID, arrangeID) {
+		t.Fatalf("Edit Fit command %d did not queue behind Arrange %d", fitID, arrangeID)
+	}
+	release()
+	awaitCommand(t, d.owner, arrangeID)
+	awaitCommand(t, d.owner, fitID)
+	finishNativeCameraUI(t, d, dispatcher, tester, fitID)
+	arrange, found := d.owner.Outcome(arrangeID)
+	if !found || arrange.Status != commandSucceeded || arrange.Arrange == nil ||
+		arrange.Arrange.LayoutWidth != 0 || arrange.Arrange.GroupSpacing != 240 {
+		t.Fatalf("Edit Arrange did not publish only its committed spacing: %#v", arrange)
+	}
+	fit, found := d.owner.Outcome(fitID)
+	if !found || fit.Status != commandSucceeded {
+		t.Fatalf("queued Edit Fit failed: %#v", fit)
+	}
+	committed := nativeGeometrySnapshot(t, fixture.path)
+	boxes, err := displayedModeBoxes(committed, string(workspaceToolbarEdit), float64(host.W)/3, 240)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := fitViewportForBoxes(boxes, float64(host.W), float64(host.H))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted := mustGetNativeViewport(t, fixture.path); persisted == nil || *persisted != want || d.workspace.Viewport != want {
+		t.Fatalf("queued Edit Fit did not use committed geometry: persisted=%#v live=%#v want=%#v", persisted, d.workspace.Viewport, want)
 	}
 }
 
@@ -291,7 +339,7 @@ func TestNativeArrangeWidthFailureRollsBackGeometryAndFitUsesCommittedProjection
 		t.Fatal(err)
 	}
 
-	if err := tester.Click("Fit"); err != nil {
+	if err := tester.Click("Fit all"); err != nil {
 		t.Fatalf("Fit after rolled-back Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -350,7 +398,7 @@ func TestNativeFitIsBlockedWhenPendingArrangeFails(t *testing.T) {
 	}
 	arrangeID := clickNativeArrangeUntilRunning(t, desktop, tester)
 	awaitSignal(t, started, "held failing Arrange before queued Fit")
-	if err := tester.Click("Fit"); err != nil {
+	if err := tester.Click("Fit all"); err != nil {
 		t.Fatalf("queue Fit behind failing Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -404,7 +452,7 @@ func TestNavigationWaitsForFailedFitBehindModeTransition(t *testing.T) {
 	}
 	modeID := startNativeCanvasMode(t, desktop, tester, string(workspaceToolbarView))
 	awaitSignal(t, started, "held mode before Fit and navigation")
-	if err := tester.Click("Fit"); err != nil {
+	if err := tester.Click("Fit all"); err != nil {
 		t.Fatalf("queue Fit behind pending mode: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()

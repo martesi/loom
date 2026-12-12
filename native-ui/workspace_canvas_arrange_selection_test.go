@@ -85,9 +85,11 @@ func TestCanvasEditArrangeSubgraphMatchesWailsAndReplays(t *testing.T) {
 		action string
 		want   []service.GeometryUpdate
 	}{{"Undo", original}, {"Redo", want}} {
-		if err := tester.Click(step.action); err != nil {
-			t.Fatal(err)
+		mods := ui.Cmd
+		if step.action == "Redo" {
+			mods |= ui.Shift
 		}
+		tester.Key(mods, ui.KeyZ)
 		awaitCanvasEdit(t, d, dispatcher, tester, step.action+" complete.")
 		assertAlignmentGeometry(t, api, fixture.path, ids, step.want)
 		assertNoDiscovery()

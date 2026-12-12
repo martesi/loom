@@ -56,9 +56,12 @@ func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
 	if items, err := os.ReadDir(thumbs); err != nil || len(items) != 0 {
 		t.Fatalf("fixture must reach selection with a cold cache: %v, %v", items, err)
 	}
-	clickAssetListItem(t, tester, desktop, row.ID, name)
-	waitDesktopPreview(t, desktop, dispatcher, tester, previewViewReady)
-	assertColdPNGVisible(t, desktop, tester, row.ID, name, repoPath, report)
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 1)
+	assertColdPNGVisible(t, tester, row.ID, name, repoPath, report, true)
+	openFolderPreviewForID(t, desktop, dispatcher, tester, row.ID)
+	assertWindowPreviewColor(t, desktop, dispatcher, tester, color.RGBA{G: 245, A: 255})
 }
 
 func requireColdPNGEncoder(t *testing.T) string {
@@ -99,18 +102,29 @@ func writeColdFixturePNG(t *testing.T, path string) {
 	}
 }
 
-func assertColdPNGVisible(t *testing.T, desktop *Desktop, tester *ui.Tester, id int64, name, repoPath, report string) {
+func assertColdPNGVisible(t *testing.T, tester *ui.Tester, id int64, name, repoPath, report string, persisted bool) {
 	t.Helper()
 	thumbs := filepath.Join(repoPath, ".loom", "thumbs")
-	card := requirePageButton(t, tester, desktop, assetsPage, assetListItemLabel(id, name))
+	card, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, name))
+	if !ok || card.Bounds.W <= 0 || card.Bounds.H <= 0 {
+		t.Fatalf("mounted Assets drawer has no reachable %q row", name)
+	}
 	well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
 	if !canvasPosterHasFixturePixels(tester.Image(), well) {
-		t.Fatal("selected card did not display pixels produced by FFmpeg")
+		t.Fatal("selected card did not display decoded preview pixels")
 	}
 	if _, err := os.Lstat(report); !os.IsNotExist(err) {
 		t.Fatalf("preview retained inherited FFREPORT: %v", err)
 	}
-	if items, err := os.ReadDir(thumbs); err != nil || len(items) != 0 {
-		t.Fatalf("ephemeral preview wrote a cache entry: %v, %v", items, err)
+	items, err := os.ReadDir(thumbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted {
+		if len(items) != 1 || filepath.Ext(items[0].Name()) != ".webp" {
+			t.Fatalf("regular source did not persist the WebP poster: %v", items)
+		}
+	} else if len(items) != 0 {
+		t.Fatalf("ephemeral preview wrote a cache entry: %v", items)
 	}
 }

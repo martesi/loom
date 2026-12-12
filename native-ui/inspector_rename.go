@@ -142,6 +142,14 @@ func (d *Desktop) updateRenamedAssetOnUI(oldPath string, renamed service.ImageIn
 			if d.page == assetsPage && d.selectedID == id {
 				d.selectAssetOnUI(0)
 			}
+			drawers := &d.canvasDrawers
+			drawers.assetsSelection = slices.DeleteFunc(drawers.assetsSelection, func(member int64) bool { return member == id })
+			if drawers.assetsAnchor == id {
+				drawers.assetsAnchor = 0
+			}
+			if drawers.assetsRevealID == id {
+				drawers.assetsRevealID = 0
+			}
 		} else {
 			update(folder.rows)
 			paths := make(map[int64]string, len(folder.rows))

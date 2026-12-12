@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -30,7 +31,7 @@ func openCanvasShelfDropFixture(t *testing.T) (*Desktop, *queuedDispatcher, *ui.
 		t.Fatal(err)
 	}
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
-	clickShelfControl(t, tester, "Assets shelf")
+	openCanvasAssetsDrawer(tester)
 	return d, dispatcher, tester, fixture
 }
 
@@ -62,27 +63,27 @@ func TestCanvasShelfTypedDropPlacesFrozenSelectionAndReplaysNullPositions(t *tes
 		}
 		tester.ClickAtWith(mods, at.X, at.Y)
 	}
-	if !slices.Equal(d.canvasAssetsShelf.selected, ids[:3]) {
-		t.Fatalf("fixture did not select the exact visible batch: %v", d.canvasAssetsShelf.selected)
+	if !slices.Equal(d.canvasDrawers.assetsSelection, ids[:3]) {
+		t.Fatalf("fixture did not select the exact visible batch: %v", d.canvasDrawers.assetsSelection)
 	}
 	source := canvasShelfRowPoint(t, tester, fixture, "b.png")
 	x, y := host.X+530, host.Y+202.5 // world (400,150), not the center or last hover
 	tester.Press(source.X, source.Y)
 	tester.Move(x+24, y+16)
-	press := d.canvasAssetsShelf.press
+	press := d.canvasDrawers.assetsPlacement.press
 	if press == nil || !slices.Equal(press.ids, ids[:3]) {
 		t.Fatal("the actual drag press did not freeze all three IDs")
 	}
 	// Change the mounted selection while holding the real typed drag. The
 	// drop must use original IDs, not the live selection or dragged row only.
-	d.runOnUI(func() { d.canvasAssetsShelfViewOnUI().click(ids[3], 0) })
+	d.runOnUI(func() { d.canvasDrawers.assetsSelection = slices.Clone(ids[3:]) })
 	tester.Frame()
-	if !slices.Equal(d.canvasAssetsShelf.selected, ids[3:]) {
+	if !slices.Equal(d.canvasDrawers.assetsSelection, ids[3:]) {
 		t.Fatal("fixture did not change selection during the drag")
 	}
 	tester.Release(x, y)
 	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
-	if d.canvasAssetsShelf != nil || d.selectedID != ids[0] || !slices.Equal(d.selectedCanvasIDs, ids[1:3]) ||
+	if d.canvasDrawers.assetsPlacement != nil || d.selectedID != ids[0] || !slices.Equal(d.selectedCanvasIDs, ids[1:3]) ||
 		!tester.Focused("Canvas viewport") || d.workspace.Viewport != camera || committedCanvasBounds(t, tester) != host {
 		t.Fatalf("placement did not select the frozen batch and return focus without moving Canvas: selection=%d/%v", d.selectedID, d.selectedCanvasIDs)
 	}
@@ -122,6 +123,7 @@ func TestCanvasShelfTypedDropPlacesFrozenSelectionAndReplaysNullPositions(t *tes
 
 func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
+	clickShelfControl(t, tester, "Pin Assets drawer")
 	api := &service.ImageService{}
 	a, b := canvasShelfRowPoint(t, tester, fixture, "a.png"), canvasShelfRowPoint(t, tester, fixture, "b.png")
 	tester.ClickAt(a.X, a.Y)
@@ -133,7 +135,7 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 	assertUnchanged := func(reason string) {
 		t.Helper()
 		if d.arrangeCommandID != 0 || !reflect.DeepEqual(state, canvasRelationshipFixtureSnapshot(t, fixture.path)) ||
-			countNativeArrangeHistory(t, fixture.path) != history || d.canvasAssetsShelf == nil {
+			countNativeArrangeHistory(t, fixture.path) != history || d.canvasDrawers.assetsPlacement == nil {
 			t.Fatalf("%s committed placement or dismissed the shelf", reason)
 		}
 	}
@@ -143,7 +145,7 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 	tester.Release(targetX, targetY)
 	assertUnchanged("canceled drag")
 
-	shelf, ok := tester.AccessByRole(ui.RoleRegion, "Canvas Assets shelf")
+	shelf, ok := tester.AccessByRole(ui.RoleRegion, "Pinned Assets")
 	if !ok {
 		t.Fatal("shelf disappeared before the occluded drop")
 	}
@@ -204,24 +206,27 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 	}
 	mountNewShelf := func() (float32, float32) {
 		t.Helper()
-		d.changePage(canvasPage)
-		tester.Frame()
-		d.runOnUI(func() { d.toggleCanvasAssetsShelfActionOnUI()() })
-		tester.Frame()
+		if !d.drawerAssetsVisibleOnUI() {
+			openCanvasAssetsDrawer(tester)
+		}
 		host := committedCanvasBounds(t, tester)
 		return host.X + 530, host.Y + 202
 	}
 	a := canvasShelfRowPoint(t, tester, fixture, "a.png")
 	tester.Press(a.X, a.Y)
 	tester.Move(a.X+35, a.Y+8)
-	oldShelf := d.canvasAssetsShelf
-	// Drive the normal navigation action while the point is still held.
-	d.changePage(assetsPage)
+	oldShelf := d.canvasDrawers.assetsPlacement
+	// A real shortcut dismisses the drawer while its typed drag is held.
+	tester.Advance(time.Second)
+	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
+	if d.drawerAssetsVisibleOnUI() {
+		t.Fatal("held drag prevented closing the Assets drawer")
+	}
 	x, y := mountNewShelf()
 	tester.Move(x, y)
 	tester.Release(x, y)
-	if d.arrangeCommandID != 0 || d.canvasAssetsShelf == nil || d.canvasAssetsShelf == oldShelf {
+	if d.arrangeCommandID != 0 || d.canvasDrawers.assetsPlacement == nil || d.canvasDrawers.assetsPlacement == oldShelf {
 		t.Fatal("route roundtrip reused an old shelf or accepted its drag")
 	}
 	assertNoOldWrite()
@@ -242,7 +247,7 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 	history := countNativeArrangeHistory(t, other.Path)
 	tester.Move(x, y)
 	tester.Release(x, y)
-	if d.arrangeCommandID != 0 || d.canvasAssetsShelf == nil || !reflect.DeepEqual(before, canvasRelationshipFixtureSnapshot(t, other.Path)) ||
+	if d.arrangeCommandID != 0 || d.canvasDrawers.assetsPlacement == nil || !reflect.DeepEqual(before, canvasRelationshipFixtureSnapshot(t, other.Path)) ||
 		countNativeArrangeHistory(t, other.Path) != history {
 		t.Fatal("typed drop crossed repositories or dismissed the replacement shelf")
 	}
@@ -259,7 +264,7 @@ func TestCanvasShelfTypedDropRejectsHeldBatchWhenOneAssetIsArchived(t *testing.T
 	before := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	tester.Press(a.X, a.Y)
 	tester.Move(x, y)
-	if press := d.canvasAssetsShelf.press; press == nil || !slices.Equal(press.ids, []int64{fixture.ids["a.png"], fixture.ids["c.png"]}) {
+	if press := d.canvasDrawers.assetsPlacement.press; press == nil || !slices.Equal(press.ids, []int64{fixture.ids["a.png"], fixture.ids["c.png"]}) {
 		t.Fatal("fixture did not start a mounted two-asset drag")
 	}
 	api := &service.ImageService{}
@@ -279,7 +284,7 @@ func TestCanvasShelfTypedDropRejectsHeldBatchWhenOneAssetIsArchived(t *testing.T
 	}
 	if !rowForName(rows, "c.png").Archived || rowForName(rows, "a.png").Placed || rowForName(rows, "c.png").Placed ||
 		countNativeArrangeHistory(t, fixture.path) != history || !reflect.DeepEqual(archived, canvasRelationshipFixtureSnapshot(t, fixture.path)) ||
-		d.canvasAssetsShelf == nil {
+		d.canvasDrawers.assetsPlacement == nil {
 		t.Fatal("held drop changed the archived asset, placed part of its batch, or dismissed the shelf")
 	}
 }
@@ -287,8 +292,8 @@ func TestCanvasShelfTypedDropRejectsHeldBatchWhenOneAssetIsArchived(t *testing.T
 func TestCanvasShelfTypedDropRejectsCoalescedSameRowCancel(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
 	id := fixture.ids["a.png"]
-	shelf := d.canvasAssetsShelf
-	view := d.canvasAssetsShelfViewOnUI()
+	shelf := d.canvasDrawers.assetsPlacement
+	view := d.canvasAssetPlacementViewOnUI(shelf)
 	camera := d.workspace.Viewport
 	initialHistory := countNativeArrangeHistory(t, fixture.path)
 	initialLayout := canvasRelationshipFixtureSnapshot(t, fixture.path)
@@ -330,7 +335,7 @@ func TestCanvasShelfTypedDropRejectsCoalescedSameRowCancel(t *testing.T) {
 
 func TestCanvasAssetsDrawerDragPlacesOnlyInEditAndKeepsPin(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
-	clickShelfControl(t, tester, "Close Assets shelf")
+	clickShelfControl(t, tester, "Collapse Assets shelf")
 	clickNativeCanvasMode(t, d, dispatcher, tester, "View")
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
@@ -361,7 +366,8 @@ func TestCanvasAssetsDrawerDragPlacesOnlyInEditAndKeepsPin(t *testing.T) {
 		t.Fatal("successful drop did not close temporary Assets drawer")
 	}
 
-	clickShelfControl(t, tester, "Pin Assets")
+	openCanvasAssetsDrawer(tester)
+	clickShelfControl(t, tester, "Pin Assets drawer")
 	drag("c.png")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
 	if _, open := tester.AccessByRole(ui.RoleRegion, "Pinned Assets"); !open ||
@@ -372,4 +378,10 @@ func TestCanvasAssetsDrawerDragPlacesOnlyInEditAndKeepsPin(t *testing.T) {
 	if rowForName(d.workspace.Assets, "c.png").Placed {
 		t.Fatal("drawer placement did not use the shared Undo path")
 	}
+}
+
+func openCanvasAssetsDrawer(tester *ui.Tester) {
+	tester.Advance(time.Second)
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
 }

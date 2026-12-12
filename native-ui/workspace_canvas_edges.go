@@ -9,8 +9,6 @@ import (
 	"loom/internal/service"
 )
 
-const canvasEdgeStrokeWidth = 1.5
-
 type canvasDrawnPoint struct {
 	X float32
 	Y float32
@@ -52,7 +50,7 @@ func canvasDrawnCurves(
 	return curves
 }
 
-func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurve, selectedIDs []int64, theme *ui.Theme) {
+func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurve, selectedIDs []int64, zoom float32, theme *ui.Theme) {
 	selected := make(map[string]bool, len(selectedIDs))
 	for _, id := range selectedIDs {
 		selected[strconv.FormatInt(id, 10)] = true
@@ -60,15 +58,15 @@ func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurv
 	painter.Clip(host, 0, func() {
 		for _, curve := range curves {
 			points := offsetCanvasCurve(curve, host).Points
-			width, color := float32(canvasEdgeStrokeWidth), theme.Border
+			width, color := 2*zoom, ui.RGB(0, 103, 198)
 			if selected[curve.EdgeID] {
-				width, color = 3, theme.Accent
+				width, color = 3*zoom, theme.Text
 			}
 			var path ui.Path
 			path.MoveTo(points[0].X, points[0].Y).
 				CubeTo(points[1].X, points[1].Y, points[2].X, points[2].Y, points[3].X, points[3].Y)
 			painter.StrokePath(&path, width, color)
-			drawCanvasEdgeArrow(painter, points, color)
+			drawCanvasEdgeArrow(painter, points, width, color)
 		}
 	})
 }
@@ -82,19 +80,24 @@ func offsetCanvasCurve(curve canvasDrawnCurve, host ui.Rect) canvasDrawnCurve {
 	return curve
 }
 
-func drawCanvasEdgeArrow(painter *ui.Painter, points [4]canvasDrawnPoint, color ui.Color) {
+func drawCanvasEdgeArrow(painter *ui.Painter, points [4]canvasDrawnPoint, width float32, color ui.Color) {
 	target := points[3]
 	for i := 2; i >= 0; i-- {
 		dx, dy := float64(target.X)-float64(points[i].X), float64(target.Y)-float64(points[i].Y)
 		if length := math.Hypot(dx, dy); length > 0 {
 			x, y := float32(dx/length), float32(dy/length)
-			baseX, baseY := target.X-7*x, target.Y-7*y
+			// React Flow's ArrowClosed uses stroke-width units and maps
+			// (-5, ±4) through a 20-unit viewBox into a 12.5-unit marker.
+			markerScale := width * 12.5 / 20
+			lateral := 4 * markerScale
+			baseX, baseY := target.X-5*markerScale*x, target.Y-5*markerScale*y
 			var arrow ui.Path
 			arrow.MoveTo(target.X, target.Y).
-				LineTo(baseX-3*y, baseY+3*x).
-				LineTo(baseX+3*y, baseY-3*x).
+				LineTo(baseX-lateral*y, baseY+lateral*x).
+				LineTo(baseX+lateral*y, baseY-lateral*x).
 				Close()
 			painter.FillPath(&arrow, color)
+			painter.StrokePath(&arrow, markerScale, color)
 			return
 		}
 	}
