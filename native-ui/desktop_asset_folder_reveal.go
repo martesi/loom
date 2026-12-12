@@ -48,8 +48,8 @@ func (d *Desktop) renderInspectorShowInFolders(c *ui.Context, owner *inspectorSt
 		return
 	}
 	_, path := d.assetFolderRevealTargetOnUI()
-	if ui.Button(c, "Show in Folders").
-		Disabled(path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()).Clicked() {
+	disabled := path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
+	if inspectorActionButton(c, owner, "Show in Folders", disabled, true).Clicked() {
 		d.showInAssetFolderOnUI(owner)
 	}
 }

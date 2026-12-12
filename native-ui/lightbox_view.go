@@ -102,6 +102,7 @@ func (d *Desktop) renderLightboxStage(c *ui.Context, s *lightboxState, asset ser
 		return
 	}
 	stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		s.advanceAnimation(p)
 		placement := s.camera.imageBounds(bounds)
 		offset := float32(0)
 		if s.camera.zoom == 1 {

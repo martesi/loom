@@ -36,14 +36,14 @@ func (d *Desktop) renderPinnedCanvasInspector(c *ui.Context, selectedEdges []int
 		if state == nil || !state.docked {
 			if d.inspectorUsesAssetsSelectionOnUI() && len(d.canvasDrawers.assetsSelection) > 0 {
 				d.renderCanvasInspectorBody(c, func() {
-					ui.Textf(c, "%d assets selected", len(d.canvasDrawers.assetsSelection)).FontWeight(650)
+					ui.Textf(c, "%d assets selected", len(d.canvasDrawers.assetsSelection)).FontWeight(600)
 					ui.Text(c, "Selection unavailable").Wrap().Role(ui.RoleStatus).TextColor(theme.TextMuted)
 					d.renderCanvasInspectorAssetState(c, nil)
 				})
 				return
 			}
 			ui.Column(c).Fill().Padding(12).Gap(6).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "No Selection").Role(ui.RoleHeading).FontWeight(650)
+				ui.Text(c, "No Selection").Role(ui.RoleHeading).FontWeight(600)
 				ui.Text(c, "Select an asset to inspect.").TextColor(theme.TextMuted)
 				ui.Text(c, "Select an image or relationship on the Canvas or in Assets to view metadata and links.").
 					FontSize(11).TextColor(theme.TextMuted).Wrap()
@@ -67,7 +67,7 @@ func (d *Desktop) renderPinnedCanvasInspector(c *ui.Context, selectedEdges []int
 						Padding(5).Radius(4).Background(theme.Background).TextColor(theme.TextMuted).FontSize(11).Wrap()
 				}
 			} else {
-				ui.Textf(c, "%d assets selected", len(state.scope.ids)).FontWeight(650)
+				ui.Textf(c, "%d assets selected", len(state.scope.ids)).FontWeight(600)
 			}
 			if state.busy {
 				ui.Text(c, "Working…").Role(ui.RoleStatus)
@@ -116,6 +116,6 @@ func (d *Desktop) renderCanvasInspectorImage(c *ui.Context, image service.ImageI
 			preview.Children(func() { ui.Image(c, bitmap).Fill().Fit(ui.Contain) })
 		}
 	}
-	ui.Text(c, image.FileName).FontWeight(650).SingleLine().TruncateMiddle()
+	ui.Text(c, image.FileName).FontWeight(600).SingleLine().TruncateMiddle()
 	ui.Textf(c, "%d × %d · %s", image.Width, image.Height, status).FontSize(11).TextColor(theme.TextMuted)
 }

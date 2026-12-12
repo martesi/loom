@@ -18,7 +18,7 @@ func (d *Desktop) renderCanvasInspectorFile(c *ui.Context, s *inspectorState) {
 	panel := ui.Column(c.Key(image.FilePath)).FillWidth().MinWidth(0).Gap(5)
 	draft := ui.Local(panel, "inspector-file-path", func() string { return relative })
 	panel.Children(func() {
-		ui.Text(c, "FILE").Role(ui.RoleHeading).FontSize(11).FontWeight(650).TextColor(c.Theme().TextMuted)
+		ui.Text(c, "FILE").Role(ui.RoleHeading).FontSize(11).FontWeight(600).TextColor(c.Theme().TextMuted)
 		ui.Text(c, image.FilePath).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
 		if s.move != nil {
 			d.renderInspectorMove(c, s)
@@ -30,7 +30,7 @@ func (d *Desktop) renderCanvasInspectorFile(c *ui.Context, s *inspectorState) {
 				sameDir := filepath.Dir(filepath.FromSlash(target)) == filepath.Dir(filepath.FromSlash(relative))
 				canMove := service.InspectorMoveSupported() && s.records[0].moveIdentity != ""
 				enabled := !disabled && target != "" && target != relative && (sameDir || canMove)
-				action := ui.Button(c, "Move or rename").Disabled(!enabled)
+				action := inspectorActionButton(c, s, "Move or rename", !enabled, false)
 				if enabled && (action.Clicked() || field.Submitted()) {
 					if sameDir {
 						d.submitInspectorRenameOnUI(s, image, filepath.Base(filepath.FromSlash(target)))
