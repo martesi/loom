@@ -220,32 +220,65 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 			}
 		})
 	}
-	button.PopoverMenuButton(func(menu *ui.Menu) {
-		menu.MaxWidth(280)
-		menu.Item(truncateRepositoryLabel(repositoryDisplayName(data.Repository), repositoryMenuLabelLimit)).Disabled(true).Trailing("Current")
-		menu.Separator()
-		// The native popover scrolls within the window. Build the full list
-		// here, not during the closed toolbar's normal frame build.
-		choices := repositoryMenuChoices(data.Repository, repositories())
-		labels := repositoryMenuLabels(data.Repository, choices)
-		for i, repository := range choices {
-			item := menu.Item(labels[i]).ID(repository.Path).Disabled(actions.SelectRepository == nil)
-			if actions.RepoWindowIsOpen != nil && actions.RepoWindowIsOpen(repository.Path) {
-				item.Trailing("Open")
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
+	// MenuBase skips the non-actionable Current and path rows on all platforms.
+	menu := button.MenuBase(open)
+	menu.Popup(func(panel ui.Element) {
+		panel.Style(s.Width(280), s.MaxHeight(func() float32 { return max(80, min(288, c.Size().Get().Height-44)) }),
+			s.Padding(4), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, .16)}))
+		row := func(label, trailing string, disabled bool) ui.Element {
+			item := menu.Item().Label(label).Description(trailing).Disabled(disabled).
+				Style(s.Width(s.Fill), s.MinHeight(24), s.Padding(4, 8), s.Radius(5))
+			item.Style(s.Focused(s.Background(s.Palette.Accent)))
+			textColor := func(muted bool) func() s.Color {
+				return func() s.Color {
+					if item.Focused() {
+						return s.Palette.AccentText
+					}
+					if disabled || muted {
+						return s.Palette.TextMuted
+					}
+					return s.Palette.Text
+				}
 			}
-			if actions.SelectRepository != nil {
-				item.OnClick(func() { actions.SelectRepository(repository.Path) })
-			}
-		}
-		if path := data.Repository.Path; path != "" {
-			const hint = "Imports land at the repository root without placing them on the Canvas."
-			menu.Separator()
-			menu.Item(path).Disabled(true).Tooltip(path).Subtitle(hint).Content(func(ui.MenuItemContent) {
-				ui.Text(path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.FontWeight(600), s.TextColor(theme.Text))
-				ui.Text(hint).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(theme.TextMuted))
+			return item.Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(13), s.TextColor(textColor(false)))
+					if trailing != "" {
+						ui.Text(trailing).Style(s.NoShrink(true), s.FontSize(11), s.TextColor(textColor(true)))
+					}
+				})
 			})
 		}
-	}, ui.PopoverMenuButtonOptions{Open: open})
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			row(truncateRepositoryLabel(repositoryDisplayName(data.Repository), repositoryMenuLabelLimit), "Current", true)
+			ui.Divider()
+			choices := repositoryMenuChoices(data.Repository, repositories())
+			labels := repositoryMenuLabels(data.Repository, choices)
+			for i, repository := range choices {
+				trailing := ""
+				if actions.RepoWindowIsOpen != nil && actions.RepoWindowIsOpen(repository.Path) {
+					trailing = "Open"
+				}
+				row(labels[i], trailing, actions.SelectRepository == nil).OnClick(func() {
+					if actions.SelectRepository != nil {
+						actions.SelectRepository(repository.Path)
+					}
+				})
+			}
+			if path := data.Repository.Path; path != "" {
+				const hint = "Imports land at the repository root without placing them on the Canvas."
+				ui.Divider()
+				menu.Item().Label(path).Disabled(true).Tooltip(path).Description(hint).Style(s.Width(s.Fill), s.Padding(4, 8)).Children(func() {
+					ui.Text(path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.FontWeight(600), s.TextColor(theme.Text))
+					ui.Text(hint).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(theme.TextMuted))
+				})
+			}
+		})
+	})
 }
 
 // repositoryMenuChoices preserves saved order, excluding the current workspace,
