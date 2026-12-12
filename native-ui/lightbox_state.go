@@ -49,6 +49,7 @@ type lightboxState struct {
 	back          []int64
 	forward       []int64
 	bitmap        *ui.Bitmap
+	animation     lightboxAnimation
 	neighbors     [2]lightboxNeighbor // Display only. Never a selected preview or export source.
 	thumbnailOnly bool
 	copySource    image.Image // Immutable pixels of the accepted slide.
@@ -261,6 +262,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
 	s.bitmap = nil
+	s.showAnimation(nil)
 	s.neighbors = [2]lightboxNeighbor{}
 	s.thumbnailOnly = false
 	s.copySource = nil
@@ -346,6 +348,7 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
+		s.showAnimation(result.Animation)
 		s.thumbnailOnly = result.ThumbnailOnly
 		if s.thumbnailOnly {
 			s.copySource = nil

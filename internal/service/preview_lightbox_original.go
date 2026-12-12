@@ -21,52 +21,59 @@ const lightboxSelectedStillPixelLimit = (96 << 20) / 8
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
-func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string) (image.Image, error) {
+func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string) (image.Image, *PreviewAnimation, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
-	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" {
-		return nil, nil
+	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" && ext != ".gif" {
+		return nil, nil, nil
 	}
 	rel, err := filepath.Rel(p.root.path, row.path)
 	first, _, _ := strings.Cut(rel, string(filepath.Separator))
 	if err != nil || !filepath.IsLocal(rel) || rel == "." || strings.EqualFold(first, ".loom") {
-		return nil, errPreviewSnapshotInvalid
+		return nil, nil, errPreviewSnapshotInvalid
 	}
 	info, err := p.root.sourceSnapshot(row.path)
 	if err != nil {
-		return nil, markPreviewMissingPath(err)
+		return nil, nil, markPreviewMissingPath(err)
 	}
 	if info.Size() <= 0 || info.Size() > scannedPNGByteLimit {
-		return nil, nil
+		return nil, nil, nil
 	}
 	data, before, err := p.readSmallRenditionSource(rel, row, token, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var pixels image.Image
-	if ext == ".png" {
+	var animation *PreviewAnimation
+	switch ext {
+	case ".gif":
+		animation = decodeLightboxGIF(ctx, data)
+		if animation != nil {
+			pixels = animation.Frames[0].Image
+		}
+	case ".png":
 		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit); decoded != nil {
 			pixels = decoded
 		}
-	} else {
+	default:
 		pixels = decodeLightboxStill(data, ext)
 	}
 	if err := ctx.Err(); err != nil || pixels == nil {
-		return nil, err
+		return nil, nil, err
 	}
 	after, current, err := p.resolveRendition(ctx, r)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if after != row || current != token {
-		return nil, errPreviewSnapshotStale
+		return nil, nil, errPreviewSnapshotStale
 	}
 	if _, _, err := p.readSmallRenditionSource(rel, row, token, before); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return pixels, ctx.Err()
+	return pixels, animation, ctx.Err()
 }
 
 func decodeLightboxStill(data []byte, ext string) image.Image {

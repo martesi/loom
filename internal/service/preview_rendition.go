@@ -144,8 +144,9 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 		}
 	}
 	var pixels image.Image
+	var animation *PreviewAnimation
 	if original != nil && !prefetch {
-		pixels, err = p.lightboxOriginal(work, r, row, token)
+		pixels, animation, err = p.lightboxOriginal(work, r, row, token)
 		if err != nil {
 			return scannedPNGError(result, err)
 		}
@@ -206,7 +207,7 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 		p.renditions.put(key, pixels)
 	}
 	p.mu.Unlock()
-	result.Outcome, result.Image, result.Revision = PreviewReady, pixels, token
+	result.Outcome, result.Image, result.Revision, result.Animation = PreviewReady, pixels, token, animation
 	return result, nil
 }
 
