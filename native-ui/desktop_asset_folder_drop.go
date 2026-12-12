@@ -1,5 +1,7 @@
 package nativeui
 
+import loomStyle "github.com/egoist/mygo/style"
+
 import (
 	"cmp"
 	"context"
@@ -79,12 +81,21 @@ func (d *Desktop) assetFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, st
 		return nil
 	}
 	return func(button ui.Element, destination string) {
-		if source, ok := ui.DragOver[assetFolderDrag](button); ok && d.assetFolderDragCurrentOnUI(source) {
-			button.Background(theme.Selection)
-		}
-		if source, ok := ui.Drop[assetFolderDrag](button); ok {
-			d.startAssetFolderMoveOnUI(source, destination)
-		}
+		hover := ui.NewSignal(false)
+		button.Style(loomStyle.Dynamic(func() loomStyle.Attr {
+			if hover.Get() {
+				return loomStyle.Background(theme.Selection)
+			}
+			return loomStyle.Background(loomStyle.Transparent)
+		})).OnDragOver(func(source assetFolderDrag, over bool) {
+			d.runOnUI(func() { hover.Set(over && d.assetFolderDragCurrentOnUI(source)) })
+		}).OnDrop(func(source assetFolderDrag, _ ui.Point) {
+			d.runOnUI(func() {
+				if d.assetFolderDragCurrentOnUI(source) {
+					d.startAssetFolderMoveOnUI(source, destination)
+				}
+			})
+		})
 	}
 }
 
@@ -93,12 +104,21 @@ func (d *Desktop) drawerFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, s
 		return nil
 	}
 	return func(button ui.Element, destination string) {
-		if source, ok := ui.DragOver[canvasShelfAssetSource](button); ok && d.assetFolderDragCurrentOnUI(source.folderMove) {
-			button.Background(theme.Selection)
-		}
-		if source, ok := ui.Drop[canvasShelfAssetSource](button); ok && source.folderMove.drawer {
-			d.startAssetFolderMoveOnUI(source.folderMove, destination)
-		}
+		hover := ui.NewSignal(false)
+		button.Style(loomStyle.Dynamic(func() loomStyle.Attr {
+			if hover.Get() {
+				return loomStyle.Background(theme.Selection)
+			}
+			return loomStyle.Background(loomStyle.Transparent)
+		})).OnDragOver(func(source canvasShelfAssetSource, over bool) {
+			d.runOnUI(func() { hover.Set(over && d.assetFolderDragCurrentOnUI(source.folderMove)) })
+		}).OnDrop(func(source canvasShelfAssetSource, _ ui.Point) {
+			d.runOnUI(func() {
+				if d.assetFolderDragCurrentOnUI(source.folderMove) && source.folderMove.drawer {
+					d.startAssetFolderMoveOnUI(source.folderMove, destination)
+				}
+			})
+		})
 	}
 }
 

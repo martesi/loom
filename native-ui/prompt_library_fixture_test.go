@@ -197,7 +197,7 @@ func newPromptLibraryDesktop(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tes
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	tester := ui.NewTester(desktop.View, 1000, 720)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(720))
 	t.Cleanup(func() { closeNoOwnerDesktopAndWait(t, desktop) })
 	return desktop, dispatcher, tester
 }

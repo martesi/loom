@@ -70,7 +70,7 @@ func newRelationshipPreviewJourney(t *testing.T) (*Desktop, *queuedDispatcher, *
 	desktop.attachDispatcher(dispatcher)
 	desktop.preview.canvasPosterLookup = skipBackgroundPosterInOrderingTest
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	if err := tester.Click(filepath.Base(opened.Path)); err != nil {
 		t.Fatalf("open real cached-preview repository: %v; texts=%q", err, tester.Texts())
 	}

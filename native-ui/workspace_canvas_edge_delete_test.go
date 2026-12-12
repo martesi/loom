@@ -51,7 +51,7 @@ func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 		}
 	}
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	tester.Key(0, ui.KeyDelete)
 	tester.Key(0, ui.KeyBackspace)
 	unchanged("image-only selection")

@@ -26,7 +26,7 @@ func TestNativeResetZoomCentersInitialAndSettledResize(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(repositoryPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("open Canvas page: %v; texts=%q", err, tester.Texts())
@@ -62,7 +62,7 @@ func TestNativeResetZoomCentersInitialAndSettledResize(t *testing.T) {
 	awaitCurrentCamera(t, desktop, dispatcher, tester, serviceAPI, resizedViewport)
 	canvas.assert(t, desktop, tester, placedID, 40, 35, resizedViewport)
 
-	tester.SetSize(1440, 960)
+	tester.Resize(float32(1440), float32(960))
 	tester.Frame()
 	tester.Frame()
 	resizedBounds := committedCanvasBounds(t, tester)
@@ -88,7 +88,7 @@ func TestNativeResetZoomCentersInitialAndSettledResize(t *testing.T) {
 	freshDispatcher := newQueuedDispatcher()
 	fresh.attachDispatcher(freshDispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, fresh) })
-	freshTester := ui.NewTester(fresh.View, 1440, 960)
+	freshTester := ui.NewTester(fresh.View, float32(1440), float32(960))
 	freshTester.Frame()
 	if fresh.workspace != nil || !freshTester.HasText("RECENT") || len(fresh.recent) != 1 {
 		t.Fatalf("fresh desktop did not list the reset repository: workspace=%#v recent=%#v texts=%q",

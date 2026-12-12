@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
@@ -24,7 +25,7 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 		OpenFolder: func() { opened++ },
 		CreateRepo: func() { created++ },
 	}
-	tester := ui.NewTester(Landing(nil, actions), 1200, 800)
+	tester := ui.NewTester(Landing(nil, actions), float32(1200), float32(800))
 	assertFound(t, tester, "Welcome to Loom")
 	if tester.HasText("Non-editable preview") {
 		t.Fatal("Landing shows the workspace preview banner")
@@ -44,13 +45,13 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	assertContained(t, tester, "Open Folder", 1200, 800)
 	assertRenderedText(t, tester.Image(), openBounds)
 	beforeHover := append([]byte(nil), tester.Image().Pix...)
-	tester.Move(openBounds.X+openBounds.W/2, openBounds.Y+openBounds.H/2)
+	tester.MoveTo(ui.Point{X: openBounds.X + openBounds.W/2, Y: openBounds.Y + openBounds.H/2})
 	tester.Advance(500 * time.Millisecond)
 	if bytes.Equal(beforeHover, tester.Image().Pix) {
 		t.Fatal("moving over Open Folder did not change the rendered hover state")
 	}
 	writeScreenshot(t, "empty-open-folder-hover", tester.Image())
-	tester.Move(1199, 799)
+	tester.MoveTo(ui.Point{X: 1199, Y: 799})
 	tester.SetDark(true)
 	tester.Frame()
 	assertFound(t, tester, "Welcome to Loom")
@@ -68,7 +69,7 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 		t.Fatalf("actions called: open=%d create=%d, want one each", opened, created)
 	}
 
-	keyboardTester := ui.NewTester(Landing(nil, actions), 360, 640)
+	keyboardTester := ui.NewTester(Landing(nil, actions), float32(360), float32(640))
 	keyboardTester.Key(0, ui.KeyTab)
 	if !keyboardTester.Focused("Open Folder") {
 		t.Fatal("Tab did not focus the Open Folder button")
@@ -115,7 +116,7 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 				t.Errorf("OpenRecent(%q): %v", path, err)
 			}
 		},
-	}), 1200, 800)
+	}), float32(1200), float32(800))
 	assertFound(t, tester, "RECENT")
 	if !tester.HasText("Synthetic Loom Repo") || !tester.HasText(repoPath) {
 		t.Fatalf("recent repository text missing: %q", tester.Texts())
@@ -123,7 +124,7 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 	writeScreenshot(t, "recent", tester.Image())
 	rowBounds := mustFind(t, tester, "Synthetic Loom Repo, "+repoPath+", 0 images, Opened just now")
 	beforeHover := append([]byte(nil), tester.Image().Pix...)
-	tester.Move(rowBounds.X+rowBounds.W/2, rowBounds.Y+rowBounds.H/2)
+	tester.MoveTo(ui.Point{X: rowBounds.X + rowBounds.W/2, Y: rowBounds.Y + rowBounds.H/2})
 	tester.Advance(500 * time.Millisecond)
 	if bytes.Equal(beforeHover, tester.Image().Pix) {
 		t.Fatal("moving over a recent repository did not change its rendered hover state")
@@ -161,7 +162,7 @@ func TestLandingRecentOpenReportsServiceFailure(t *testing.T) {
 		SelectRepo: func(path string) {
 			_, openErr = repoapp.New(nil).Open(path)
 		},
-	}), 800, 600)
+	}), float32(800), float32(600))
 	if err := tester.Click("Invalid Repo, " + invalidPath + ", 0 images, "); err != nil {
 		t.Fatalf("click invalid repository: %v", err)
 	}
@@ -198,7 +199,7 @@ func TestLandingLongRepositoryDetailsFitNarrowWindow(t *testing.T) {
 		ID: "synthetic-second", Name: "Secondary", Path: "/synthetic/secondary",
 		ImageCount: 2, OpenedAt: "Opened yesterday",
 	})
-	tester := ui.NewTester(Landing(rows, LandingActions{}), 360, 640)
+	tester := ui.NewTester(Landing(rows, LandingActions{}), float32(360), float32(640))
 	assertLandingRecentWailsGeometry(t, tester, repos[0], 360, 640)
 	secondLabel := "Secondary, /synthetic/secondary, 2 images, Opened yesterday"
 	firstRow, firstFound := tester.AccessByRole(ui.RoleButton,
@@ -221,7 +222,7 @@ func assertFound(t *testing.T, tester *ui.Tester, text string) {
 	}
 }
 
-func assertLandingButtonAccent(t *testing.T, tester *ui.Tester, label string, accent ui.Color, wantAccent bool) {
+func assertLandingButtonAccent(t *testing.T, tester *ui.Tester, label string, accent s.Color, wantAccent bool) {
 	t.Helper()
 	button, found := tester.AccessByRole(ui.RoleButton, label)
 	if !found {
@@ -285,7 +286,7 @@ func TestLandingUsesWailsPaletteInLightAndDarkThemes(t *testing.T) {
 		{name: "dark", dark: true, base: ui.DarkTheme()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tester := ui.NewTester(Landing(nil, LandingActions{}), 1200, 800)
+			tester := ui.NewTester(Landing(nil, LandingActions{}), float32(1200), float32(800))
 			if test.dark {
 				tester.SetDark(true)
 				tester.Frame()
@@ -304,7 +305,7 @@ func TestLandingUsesWailsPaletteInLightAndDarkThemes(t *testing.T) {
 	}
 }
 
-func assertLandingPixelColor(t *testing.T, image *image.RGBA, point image.Point, want ui.Color) {
+func assertLandingPixelColor(t *testing.T, image *image.RGBA, point image.Point, want s.Color) {
 	t.Helper()
 	got := image.RGBAAt(point.X, point.Y)
 	if got.R != want.R || got.G != want.G || got.B != want.B || got.A != 255 {
@@ -312,7 +313,7 @@ func assertLandingPixelColor(t *testing.T, image *image.RGBA, point image.Point,
 	}
 }
 
-func landingTextInkBounds(t *testing.T, tester *ui.Tester, text string, foreground ui.Color) image.Rectangle {
+func landingTextInkBounds(t *testing.T, tester *ui.Tester, text string, foreground s.Color) image.Rectangle {
 	t.Helper()
 	box := mustFind(t, tester, text)
 	screen := tester.Image()

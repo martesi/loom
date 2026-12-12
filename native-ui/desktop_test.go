@@ -507,14 +507,9 @@ func workspaceFixture(path string) *WorkspaceData {
 func closeDesktopAndWait(t *testing.T, desktop *Desktop) {
 	t.Helper()
 	desktop.Close()
-	select {
-	case <-desktop.shutdownDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("command owner did not drain")
-	}
-	select {
-	case <-desktop.preview.done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("preview session did not drain")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := desktop.WaitForShutdown(ctx); errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("native shutdown did not drain: %v", err)
 	}
 }

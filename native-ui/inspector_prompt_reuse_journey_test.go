@@ -84,7 +84,7 @@ func TestNativeInspectorReusesPromptWithScopedSQLiteAttachments(t *testing.T) {
 		!tester.HasText("Negative: "+shared.Negative) {
 		t.Fatalf("picker did not return to refreshed Inspector: %q", tester.Texts())
 	}
-	if field, found := tester.Access("Prompt text"); !found || field.Value != shared.Text {
+	if field, found := tester.AccessNamed("Prompt text"); !found || field.Value != shared.Text {
 		t.Fatalf("Inspector text = %q, want exact text %q", field.Value, shared.Text)
 	}
 	assertAttachment(first, "a.png", shared)

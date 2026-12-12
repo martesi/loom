@@ -1,5 +1,14 @@
 # Native landing slice: parity and remaining gates
 
+Native dev uses MyGo 1.0 beta.12 and Go 1.27.3. Linux needs GTK4 and the Vulkan loader.
+Start the native app from a Linux desktop session:
+
+```sh
+nix develop .#native-smoke -c env -u GDK_BACKEND task dev:native
+```
+
+The checklist below records the original landing slice, not current feature coverage.
+
 This slice adds an opt-in MyGo v0.10.0 development entry in the separate
 `native-ui` Go module. It does not replace the Wails/React desktop or server
 entry points. The native entry uses `internal/repoapp` for repository selection

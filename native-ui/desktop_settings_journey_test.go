@@ -26,7 +26,7 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 		workspace: workspace, page: assetsPage, generation: 1,
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if !desktop.settingsOpen || desktop.settingsState.ActiveTab != settingsTabAppearance {
@@ -66,7 +66,7 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 		t.Fatalf("loaded View layout width selector is unavailable: %#v found=%t", viewWidthSelector, found)
 	}
 	activeWidthBeforeSave := desktop.workspace.CanvasLayoutWidth
-	tester.ClickAt(viewWidthSelector.Bounds.X+viewWidthSelector.Bounds.W/2, viewWidthSelector.Bounds.Y+viewWidthSelector.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: viewWidthSelector.Bounds.X + viewWidthSelector.Bounds.W/2, Y: viewWidthSelector.Bounds.Y + viewWidthSelector.Bounds.H/2})
 	tester.Frame()
 	if err := tester.Click("2400"); err != nil {
 		t.Fatalf("select configured View layout width: %v; text=%q", err, tester.Texts())
@@ -82,7 +82,7 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if !found || importSelector.Disabled {
 		t.Fatalf("loaded import selector is unavailable: %#v found=%t", importSelector, found)
 	}
-	tester.ClickAt(importSelector.Bounds.X+importSelector.Bounds.W/2, importSelector.Bounds.Y+importSelector.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: importSelector.Bounds.X + importSelector.Bounds.W/2, Y: importSelector.Bounds.Y + importSelector.Bounds.H/2})
 	tester.Frame()
 	if err := tester.Click("Copy"); err != nil {
 		t.Fatalf("select new Import mode: %v; text=%q", err, tester.Texts())
@@ -128,7 +128,7 @@ func TestNativeSettingsActionIsNotRecentWhenItsLoadFails(t *testing.T) {
 		settingsGet: func(string, string) (string, error) { return "", errors.New("injected settings load failure") },
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if !desktop.settingsSnapshot.StorageFailed || len(desktop.paletteRecentIDs) != 0 {
@@ -158,7 +158,7 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 		},
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
@@ -170,7 +170,7 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 		if !found || control.Disabled {
 			t.Fatalf("import selector unavailable before choosing %s: %#v found=%t", value, control, found)
 		}
-		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 		tester.Frame()
 		if err := tester.Click(value); err != nil {
 			t.Fatalf("select import mode %s: %v; text=%q", value, err, tester.Texts())
@@ -186,7 +186,7 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 		if !found || control.Disabled {
 			t.Fatalf("group spacing selector unavailable before choosing %s: %#v found=%t", value, control, found)
 		}
-		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 		tester.Frame()
 		if err := tester.Click(value); err != nil {
 			t.Fatalf("select group spacing %s: %v; text=%q", value, err, tester.Texts())
@@ -340,7 +340,7 @@ func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
 		},
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
@@ -352,7 +352,7 @@ func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
 		if !found || control.Disabled {
 			t.Fatalf("import selector unavailable for %s: %#v found=%t", value, control, found)
 		}
-		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 		tester.Frame()
 		if err := tester.Click(value); err != nil {
 			t.Fatalf("select import mode %s: %v; text=%q", value, err, tester.Texts())

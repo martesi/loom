@@ -4,97 +4,74 @@ import (
 	"iter"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
 
-func renderAssetLayoutChoice(c *ui.Context, actions workspaceActions) {
-	ui.Row(c).Role(ui.RoleGroup).Label("Asset view").Gap(c.Theme().Space(1)).Children(func() {
-		if ui.Button(c, "List").Label("Asset list view").Checked(!actions.AssetGallery).Clicked() {
+func renderAssetLayoutChoice(actions workspaceActions) {
+	c := ui.Current()
+	ui.Row().Role(ui.RoleGroup).Label("Asset view").Style(s.Gap(c.Theme().Space(1))).Children(func() {
+		gallery := func() bool {
+			if actions.ReadAssetBrowse != nil {
+				return actions.ReadAssetBrowse().gallery
+			}
+			return actions.AssetGallery
+		}
+		ui.Button("List").Label("Asset list view").Checked(func() bool { return !gallery() }).OnClick(func() {
 			actions.SetAssetGallery(false)
-		}
-		if ui.Button(c, "Gallery").Label("Asset gallery view").Checked(actions.AssetGallery).Clicked() {
+		})
+		ui.Button("Gallery").Label("Asset gallery view").Checked(gallery).OnClick(func() {
 			actions.SetAssetGallery(true)
-		}
+		})
 	})
 }
 
-type assetGalleryState struct {
-	grid               ui.GridState
-	focus              ui.Handle
-	chosen             ui.Selection[int64]
-	cursor             int
-	cursorID           int64
-	primary            int64
-	selectAllRequested bool
-	horizontal         ui.Key
-}
-
-func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
+func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
 	actions workspaceActions, theme *ui.Theme, preview previewPane,
 ) *service.LibraryRow {
-	indices := slices.Collect(visible)
+	c := ui.Current()
+	items := make([]service.LibraryRow, 0)
+	positions := make(map[int64]int)
 	var selected *service.LibraryRow
+	for i := range visible {
+		asset := assets[i]
+		positions[asset.ID] = len(items)
+		items = append(items, asset)
+		if asset.ID == selectedID {
+			selected = &assets[i]
+		}
+	}
+
+	var cursorID int64
+	if len(items) != 0 {
+		cursorID = items[0].ID
+	}
+	if selected != nil {
+		cursorID = selectedID
+	}
+	reveal, revealed := positions[actions.RevealAssetID]
+	if revealed {
+		cursorID = actions.RevealAssetID
+	}
+	cursor := ui.NewSignal(cursorID)
 	var paint *assetPosterPaint
 	if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
 		paint = &assetPosterPaint{}
 	}
 	drawer := actions.Drawers.assetsVisible
-	surface := ui.Column(c.Key(actions.WorkspaceGeneration)).Grow(1).MinWidth(0).MinHeight(0).FillHeight()
+	surface := ui.Column().Key(actions.WorkspaceGeneration).
+		Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill))
 	if !drawer {
-		surface.Padding(theme.Space(2))
+		surface.Style(s.Padding(theme.Space(2)))
 	}
-	state := ui.Local(surface, "gallery", func() assetGalleryState { return assetGalleryState{cursor: -1} })
 	surface.Children(func() {
-		state.grid.Key = func(i int) any { return assets[indices[i]].ID }
-		state.grid.Label = func(i int) string { return assets[indices[i]].FileName }
-		state.grid.Selected = &state.cursor
-		state.grid.Selection = &state.chosen
-		state.chosen.Clear()
-		if selectedID > 0 {
-			state.chosen.Add(selectedID)
-		}
-		for _, id := range actions.SelectedAssetIDs {
-			state.chosen.Add(id)
-		}
-		for _, id := range actions.SelectedCanvasIDs {
-			state.chosen.Add(id)
-		}
-		selectedIndex, cursorIndex, revealIndex := -1, -1, -1
-		for i, index := range indices {
-			id := assets[index].ID
-			if id == selectedID {
-				selected, selectedIndex = &assets[index], i
-			}
-			if id == state.cursorID {
-				cursorIndex = i
-			}
-			if id == actions.RevealAssetID {
-				revealIndex = i
-			}
-		}
-		switch {
-		case revealIndex >= 0:
-			state.cursor = revealIndex
-		case (state.primary != selectedID || cursorIndex < 0) && selectedIndex >= 0:
-			state.cursor = selectedIndex
-		case len(indices) != 0 && c.WindowActive() && !state.focus.Focused(c):
-			// Re-enter on the selected card, not a card passed over with the arrow keys.
-			state.cursor = max(0, selectedIndex)
-		case cursorIndex >= 0:
-			state.cursor = cursorIndex
-		case len(indices) != 0:
-			state.cursor = 0
-		default:
-			state.cursor = -1
-		}
-		state.primary = selectedID
 		options := actions.GalleryOptions
 		width, height, _ := options.dimensions()
 		if drawer {
 			width = [...]float32{112, 168, 240}[options.size+1]
-			viewport, _ := c.Size()
+			viewport := c.Size().Get().Width
 			pane := float32(canvasDrawerDefaultWidth)
 			if actions.Drawers.assetsWidth != nil && *actions.Drawers.assetsWidth > 0 {
 				pane = *actions.Drawers.assetsWidth
@@ -115,76 +92,80 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 				height += 16
 			}
 		}
-		// GridView rows are fixed height. Reserve room before building visible captions.
 		if options.showTags {
 			height += 16 + theme.Space(1)
 		}
 		if options.showPrompt {
 			height += 32 + theme.Space(1)
 		}
-		previousCursor := state.cursor
-		grid := ui.GridView(c, &state.grid, len(indices), width, height, func(i int) {
-			asset := assets[indices[i]]
-			primary := asset.ID == selectedID
-			checked := state.chosen.Has(asset.ID)
-			renderAssetCard(c, asset, primary, checked, actions, theme, preview, paint, true).FillHeight()
-		}).Label("Asset gallery").Grow(1).MinWidth(0).MinHeight(0)
-		grid.Bind(&state.focus)
-		grid.ObserveInput(func(event ui.InputEvent) {
-			switch event.Kind {
-			case ui.InputKeyDown:
-				if event.Key == ui.KeyA && event.Mods == ui.Cmd && !event.Repeat {
-					state.selectAllRequested = true
+		grid := ui.GridView(items, func(asset service.LibraryRow) int64 { return asset.ID },
+			func(asset service.LibraryRow, _ ui.ListRow) {
+				primary := asset.ID == selectedID
+				checked := primary || slices.Contains(actions.SelectedAssetIDs, asset.ID) ||
+					slices.Contains(actions.SelectedCanvasIDs, asset.ID)
+				renderAssetCard(asset, primary, checked, actions, theme, preview, paint, true).
+					Style(s.Height(s.Fill))
+			}).
+			CellSize(width, height).Select(cursor).
+			ItemLabel(func(asset service.LibraryRow) string { return asset.FileName }).
+			Label("Asset gallery").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+		ui.Effect(func() {
+			if !grid.Focused() || !c.WindowActive().Peek() {
+				return
+			}
+			primary := selectedID
+			if drawer && actions.ReadDrawerSelection != nil {
+				primary = 0
+				if ids := actions.ReadDrawerSelection(); len(ids) != 0 {
+					primary = ids[0]
 				}
-				if event.Mods & ^ui.Shift == 0 && (event.Key == ui.KeyLeft || event.Key == ui.KeyRight) {
-					state.horizontal = event.Key
-				}
-			case ui.InputCommand:
-				if event.Text == "selectAll" {
-					state.selectAllRequested = true
-				}
+			} else if !drawer && actions.ReadAssetDetails != nil {
+				primary = actions.ReadAssetDetails().primary
+			}
+			if _, visible := positions[primary]; visible {
+				cursor.Set(primary)
+			} else if len(items) > 0 {
+				cursor.Set(items[0].ID)
 			}
 		})
+		grid.OnKey(func(event ui.KeyEvent) bool {
+			id := cursor.Get()
+			switch {
+			case event.Key == ui.KeyA && event.Mods == ui.Cmd && !event.Repeat:
+				if actions.SelectAllAssets != nil && !c.FocusTakesText() {
+					actions.SelectAllAssets()
+					return true
+				}
+			case event.Mods & ^ui.Shift == 0 && (event.Key == ui.KeyLeft || event.Key == ui.KeyRight):
+				if current, ok := positions[id]; ok {
+					gap := theme.Space(2)
+					columns := max(1, int((grid.LayoutBounds().W+gap)/(width+gap)))
+					step := -1
+					if (event.Key == ui.KeyRight) != (c.Direction() == ui.RightToLeft) {
+						step = 1
+					}
+					if next := galleryHorizontalNeighbor(current, step, columns, len(items)); next != current {
+						cursor.Set(items[next].ID)
+						grid.ScrollTo(next, s.Start)
+					}
+					return true
+				}
+			case event.Mods == 0 && (event.Key == ui.KeyEnter || event.Key == ui.KeySpace):
+				if id > 0 && actions.ClickAssetListRow != nil {
+					actions.ClickAssetListRow(id, 0)
+					return true
+				}
+			}
+			return false
+		})
 		if paint != nil {
-			observeAssetPosters(grid, actions, paint)
+			observeAssetPosters(grid.Element, actions, paint)
 		}
-		// GridView's own selection is a presentation copy. Arrows move its
-		// keyboard cursor without changing the application's selection.
-		if state.selectAllRequested {
-			state.selectAllRequested = false
-			if actions.SelectAllAssets != nil && !c.FocusTakesText() {
-				actions.SelectAllAssets()
-			}
-		}
-		submitted := grid.Submitted()
-		key := state.horizontal
-		state.horizontal = ui.KeyUnknown
-		if key != ui.KeyUnknown && previousCursor >= 0 {
-			gap := theme.Space(2)
-			columns := max(1, int((grid.LayoutBounds().W+gap)/(width+gap)))
-			step := -1
-			if (key == ui.KeyRight) != (c.Direction() == ui.RightToLeft) {
-				step = 1
-			}
-			if next := galleryHorizontalNeighbor(previousCursor, step, columns, len(indices)); next != state.cursor {
-				state.cursor = next
-				state.grid.ScrollIntoView(next)
-				grid.SetChanged()
-			}
-		}
-		if state.cursor >= 0 && state.cursor < len(indices) {
-			state.cursorID = assets[indices[state.cursor]].ID
-			if actions.ClickAssetListRow != nil && (submitted || grid.Shortcut(0, ui.KeySpace)) {
-				actions.ClickAssetListRow(state.cursorID, 0)
-			}
+		if revealed {
+			grid.ScrollTo(reveal, s.Start)
+			grid.AutoFocus()
 		} else {
-			state.cursorID = 0
-		}
-		if revealIndex >= 0 {
-			state.grid.ScrollIntoView(revealIndex)
-			grid.Focus()
-		} else {
-			restoreMissingAssetFocus(c, actions.AssetRowFocus, grid)
+			restoreMissingAssetFocus(actions.AssetRowFocus, grid.Element)
 		}
 	})
 	return selected

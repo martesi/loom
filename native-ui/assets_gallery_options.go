@@ -3,8 +3,13 @@ package nativeui
 import (
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+type galleryControls struct {
+	show, captions *ui.Signal[bool]
+}
 
 type assetGalleryOptions struct {
 	size           int // -1 compact, 0 standard, 1 large
@@ -30,43 +35,54 @@ func (d *Desktop) changeGallerySizeOnUI(delta int) {
 	d.galleryOptions.size = max(-1, min(1, d.galleryOptions.size+delta))
 }
 
-func renderGalleryOptions(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
+func renderGalleryOptions(actions workspaceActions, theme *ui.Theme, captionsOpen *ui.Signal[bool]) {
 	if actions.SetGalleryOptions == nil {
 		return
 	}
 	options := actions.GalleryOptions
-	panel := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
-	captionsOpen := ui.Local(panel, "gallery-captions", func() bool { return false })
-	panel.Children(func() {
+	save := func() { actions.SetGalleryOptions(options) }
+	ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1))).Children(func() {
 		sizes := []string{"Small", "Standard", "Large"}
-		size := sizes[options.size+1]
-		control := ui.Select(c, &size, sizes).Label("Gallery card size")
-		if control.Changed() {
-			if index := slices.Index(sizes, size); index >= 0 {
+		size := ui.NewSignal(sizes[options.size+1])
+		ui.Select(size, sizes).Label("Gallery card size").OnChange(func() {
+			if index := slices.Index(sizes, size.Get()); index >= 0 {
 				options.size = index - 1
+				save()
 			}
-		}
-		fit := "Cover"
+		})
+		fitLabel := "Cover"
 		if options.contain {
-			fit = "Contain"
+			fitLabel = "Contain"
 		}
-		control = ui.Select(c, &fit, []string{"Cover", "Contain"}).Label("Gallery image fit")
-		if control.Changed() {
-			options.contain = fit == "Contain"
-		}
-		if ui.Button(c, "Card captions").Expanded(*captionsOpen).Clicked() {
-			*captionsOpen = !*captionsOpen
-		}
-		if *captionsOpen {
-			filename, dimensions := !options.hideFilename, !options.hideDimensions
-			ui.Checkbox(c, &filename, "Show filename")
-			ui.Checkbox(c, &dimensions, "Show dimensions")
-			ui.Checkbox(c, &options.showTags, "Show tags")
-			ui.Checkbox(c, &options.showPrompt, "Show prompt")
-			options.hideFilename, options.hideDimensions = !filename, !dimensions
-		}
-		if options != actions.GalleryOptions {
-			actions.SetGalleryOptions(options)
-		}
+		fit := ui.NewSignal(fitLabel)
+		ui.Select(fit, []string{"Cover", "Contain"}).Label("Gallery image fit").OnChange(func() {
+			options.contain = fit.Get() == "Contain"
+			save()
+		})
+		ui.Button("Card captions").Expanded(captionsOpen).OnClick(func() {
+			captionsOpen.Set(!captionsOpen.Get())
+		})
+		ui.Show(captionsOpen, func() {
+			filename := ui.NewSignal(!options.hideFilename)
+			ui.Checkbox(filename, "Show filename").OnChange(func() {
+				options.hideFilename = !filename.Get()
+				save()
+			})
+			dimensions := ui.NewSignal(!options.hideDimensions)
+			ui.Checkbox(dimensions, "Show dimensions").OnChange(func() {
+				options.hideDimensions = !dimensions.Get()
+				save()
+			})
+			tags := ui.NewSignal(options.showTags)
+			ui.Checkbox(tags, "Show tags").OnChange(func() {
+				options.showTags = tags.Get()
+				save()
+			})
+			prompt := ui.NewSignal(options.showPrompt)
+			ui.Checkbox(prompt, "Show prompt").OnChange(func() {
+				options.showPrompt = prompt.Get()
+				save()
+			})
+		})
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -17,19 +18,19 @@ func TestCanvasEditResizeCornerUndoAndReopen(t *testing.T) {
 	awaitCurrentCamera(t, d, dispatch, window, api, v)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
 	b := canvasPointerCard(t, window, fixture, "b.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	window.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
+	testerClickAtWith(window, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	ids := []int64{fixture.ids["a.png"], fixture.ids["b.png"]}
 	before := readCanvasResizeGeometry(t, api, fixture.path, ids)
 
-	window.Move(a.X, a.Y)
-	if got := window.Cursor(); got != ui.CursorResizeNWSE {
-		t.Fatalf("top-left resize cursor = %v, want %v", got, ui.CursorResizeNWSE)
+	window.MoveTo(ui.Point{X: a.X, Y: a.Y})
+	if got := window.Cursor(); got != s.CursorResizeNWSE {
+		t.Fatalf("top-left resize cursor = %v, want %v", got, s.CursorResizeNWSE)
 	}
-	window.Press(a.X, a.Y)
+	window.Press(ui.Point{X: a.X, Y: a.Y}, 0)
 	// Use fractional world deltas to exercise XYResizer's floor rule.
 	// Expand horizontally while shrinking vertically below the minimum.
-	window.Move(a.X-44.5, a.Y+60.5)
+	window.MoveTo(ui.Point{X: a.X - 44.5, Y: a.Y + 60.5})
 	want := ui.Rect{X: a.X - 45, Y: a.Y + 15, W: a.W + 45, H: 120}
 	if got := canvasPointerCard(t, window, fixture, "a.png", true); got != want {
 		t.Fatalf("resize preview = %+v, want %+v", got, want)
@@ -38,7 +39,7 @@ func TestCanvasEditResizeCornerUndoAndReopen(t *testing.T) {
 	if got := readCanvasResizeGeometry(t, api, fixture.path, ids); !reflect.DeepEqual(got, before) {
 		t.Fatal("resize persisted before release")
 	}
-	window.Release(a.X-44.5, a.Y+60.5)
+	window.Release(ui.Point{X: a.X - 44.5, Y: a.Y + 60.5})
 	awaitCanvasEdit(t, d, dispatch, window, "Resize image complete.")
 	after := readCanvasResizeGeometry(t, api, fixture.path, ids)
 	checkResizeRectangle(t, after[0], *before[0].X-30, *before[0].Y+10, 130, 80)
@@ -66,16 +67,16 @@ func TestCanvasEditResizeEdgeAndCancel(t *testing.T) {
 	d, dispatch, window, fixture := openCanvasPointerFixture(t)
 	api := &service.ImageService{}
 	b := canvasPointerCard(t, window, fixture, "b.png", false)
-	window.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	window.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	ids := []int64{fixture.ids["b.png"]}
 	rect := readCanvasResizeGeometry(t, api, fixture.path, ids)[0]
 	x, y := b.X+b.W, b.Y+b.H/3
-	window.Move(x, y)
-	if got := window.Cursor(); got != ui.CursorResizeEW {
-		t.Fatalf("edge line cursor = %v, want %v", got, ui.CursorResizeEW)
+	window.MoveTo(ui.Point{X: x, Y: y})
+	if got := window.Cursor(); got != s.CursorResizeEW {
+		t.Fatalf("edge line cursor = %v, want %v", got, s.CursorResizeEW)
 	}
-	window.Press(x, y)
-	window.Move(x-40, y+40)
+	window.Press(ui.Point{X: x, Y: y}, 0)
+	window.MoveTo(ui.Point{X: x - 40, Y: y + 40})
 	if got := canvasPointerCard(t, window, fixture, "b.png", true); got.W != 100 || got.H != b.H || got.X != b.X || got.Y != b.Y {
 		t.Fatalf("right edge should clamp only width: got %+v from %+v", got, b)
 	}
@@ -83,9 +84,9 @@ func TestCanvasEditResizeEdgeAndCancel(t *testing.T) {
 	if got := canvasPointerCard(t, window, fixture, "b.png", true); got != b || d.arrangeCommandID != 0 {
 		t.Fatalf("cancel did not restore outline without a command: got %+v pending=%d", got, d.arrangeCommandID)
 	}
-	window.Press(x, y)
-	window.Move(x+55, y-25)
-	window.Release(x+55, y-25)
+	window.Press(ui.Point{X: x, Y: y}, 0)
+	window.MoveTo(ui.Point{X: x + 55, Y: y - 25})
+	window.Release(ui.Point{X: x + 55, Y: y - 25})
 	awaitCanvasEdit(t, d, dispatch, window, "Resize image complete.")
 	after := readCanvasResizeGeometry(t, api, fixture.path, ids)[0]
 	checkResizeRectangle(t, after, *rect.X, *rect.Y, *rect.W+55, *rect.H)
@@ -111,25 +112,25 @@ func checkResizeRectangle(t *testing.T, row service.GeometryUpdate, x, y, w, h f
 func TestCanvasEditExposedResizeControlsKeepModifierGestures(t *testing.T) {
 	d, _, window, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	// The bottom-right grip extends past both edges of the card.
 	outerX, outerY := a.X+a.W+2, a.Y+a.H+2
-	window.ClickAtWith(ui.Ctrl, outerX, outerY)
+	testerClickAtWith(window, ui.Ctrl, ui.Point{X: outerX, Y: outerY})
 	canvasPointerCard(t, window, fixture, "a.png", true)
-	window.ClickAtWith(ui.Super, a.X-2, a.Y-2)
+	testerClickAtWith(window, ui.Super, ui.Point{X: a.X - 2, Y: a.Y - 2})
 	canvasPointerCard(t, window, fixture, "a.png", true)
-	window.ClickAtWith(ui.Shift, outerX, outerY)
+	testerClickAtWith(window, ui.Shift, ui.Point{X: outerX, Y: outerY})
 	canvasPointerCard(t, window, fixture, "a.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 
 	// Tester exposes modified clicks but not a held modifier pointer press.
 	// Send that sequence through the production host callback, including the
 	// right and bottom lines' exposed halves and the exposed corner.
-	var action func(ui.InputEvent, []displayedCanvasBox) bool
-	adapter := ui.NewTester(func(c *ui.Context) {
-		d.runOnUI(func() { action = d.canvasPointerActionOnUI(c) })
-		ui.Box(c).Fill()
-	}, 300, 300)
+	var action func(surfaceInput, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func() {
+		d.runOnUI(func() { action = d.canvasPointerActionOnUI() })
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(300), float32(300))
 	adapter.Frame()
 	aID, bID := fixture.ids["a.png"], fixture.ids["b.png"]
 	boxes := []displayedCanvasBox{
@@ -138,14 +139,14 @@ func TestCanvasEditExposedResizeControlsKeepModifierGestures(t *testing.T) {
 	}
 	drag := func(start ui.Point, mods ui.Modifiers, cancel bool) {
 		t.Helper()
-		if !action(ui.InputEvent{Kind: ui.InputPointerDown, Mods: mods, X: start.X, Y: start.Y}, boxes) ||
-			!action(ui.InputEvent{Kind: ui.InputPointerMove, Mods: mods, X: 165, Y: 158}, boxes) {
+		if !action(surfaceInput{Kind: ui.InputPointerDown, Mods: mods, X: start.X, Y: start.Y}, boxes) ||
+			!action(surfaceInput{Kind: inputPointerMove, Mods: mods, X: 165, Y: 158}, boxes) {
 			t.Fatalf("modified grip gesture was not routed: start=%+v mods=%v", start, mods)
 		}
 		if cancel && (!d.canvasPointer.linkStarted() || d.canvasPointer.linkTarget != bID || d.canvasPointer.marqueeStarted()) {
 			t.Fatalf("modified grip was not a relationship drag: start=%+v mods=%v gesture=%+v", start, mods, d.canvasPointer)
 		}
-		if !action(ui.InputEvent{Kind: ui.InputPointerUp, Mods: mods, X: 165, Y: 158, Canceled: cancel}, boxes) {
+		if !action(surfaceInput{Kind: ui.InputPointerUp, Mods: mods, X: 165, Y: 158, Canceled: cancel}, boxes) {
 			t.Fatal("modified grip capture did not receive release")
 		}
 	}

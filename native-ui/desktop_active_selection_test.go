@@ -11,7 +11,7 @@ func TestNativeNarrowInspectorSelectsAndClearsTheActiveAssets(t *testing.T) {
 	for _, action := range []string{"Palette select all", "Keyboard select all", "Palette clear", "Pinned Escape", "Temporary Escape"} {
 		t.Run(action, func(t *testing.T) {
 			d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-			tester.SetSize(680, 480)
+			tester.Resize(float32(680), float32(480))
 			tester.Frame()
 			a, b, c := fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]
 			clickCanvasAsset(t, tester, d, a, "a.png")
@@ -66,7 +66,7 @@ func TestNativeNarrowInspectorSelectsAndClearsTheActiveAssets(t *testing.T) {
 				t.Fatal("pinned Inspector did not show its empty state")
 			}
 			openCatalogDrawer(t, tester)
-			row, ok := tester.Access(assetListItemLabel(b, "b.png"))
+			row, ok := tester.AccessNamed(assetListItemLabel(b, "b.png"))
 			if !ok || row.Checked {
 				t.Fatalf("reopening Assets restored the cleared row: %+v", row)
 			}

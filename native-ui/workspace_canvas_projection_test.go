@@ -62,9 +62,9 @@ func TestNativeCanvasPanAndPaletteReuseWorldProjection(t *testing.T) {
 	before := canvasPointerCard(t, window, fixture, "a.png", false)
 	host := committedCanvasBounds(t, window)
 	x, y := host.X+80, host.Y+240
-	window.PressButton(2, x, y)
+	window.PressButton(ui.Point{X: x, Y: y}, 2, 1)
 	for _, dx := range []float32{30, 60} {
-		window.Move(x+dx, y)
+		window.MoveTo(ui.Point{X: x + dx, Y: y})
 		after := canvasPointerCard(t, window, fixture, "a.png", false)
 		if after.X != before.X+dx || after.Y != before.Y {
 			t.Fatalf("camera did not move the rendered card: %v -> %v", before, after)
@@ -73,7 +73,7 @@ func TestNativeCanvasPanAndPaletteReuseWorldProjection(t *testing.T) {
 			t.Fatal("a pan frame rebuilt world geometry")
 		}
 	}
-	window.ReleaseButton(2, x+60, y)
+	window.ReleaseButton(ui.Point{X: x + 60, Y: y}, 2)
 	window.Key(ui.Cmd, ui.KeyK)
 	if !d.palette.Open {
 		t.Fatal("the mounted command palette did not open")

@@ -14,7 +14,7 @@ func TestNativeNarrowInspectorActionsUseTheAssetItShows(t *testing.T) {
 	for _, action := range []string{"Archive", "Palette Archive", "Move to trash", "Compress"} {
 		t.Run(action, func(t *testing.T) {
 			d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-			tester.SetSize(680, 480)
+			tester.Resize(float32(680), float32(480))
 			tester.Frame()
 			canvasID, assetID := fixture.ids["a.png"], fixture.ids["b.png"]
 			clickCanvasAsset(t, tester, d, canvasID, "a.png")
@@ -26,7 +26,7 @@ func TestNativeNarrowInspectorActionsUseTheAssetItShows(t *testing.T) {
 				len(d.inspector.records) != 1 || d.inspector.records[0].image.ID != assetID {
 				t.Fatal("fixture did not preserve independent Canvas and Inspector Assets selection")
 			}
-			if field, ok := tester.Access("File path"); !ok || field.Disabled || field.Value != "b.png" {
+			if field, ok := tester.AccessNamed("File path"); !ok || field.Disabled || field.Value != "b.png" {
 				t.Fatalf("the Inspector did not offer the exact asset's file path: %+v", field)
 			}
 			expectDrawerPaletteAvailability(t, tester, "Preview", false)
@@ -93,11 +93,11 @@ func clickNarrowInspectorAction(t *testing.T, tester *ui.Tester, label string) {
 				t.Fatalf("Inspector action %q is disabled", label)
 			}
 			tester.Advance(time.Second)
-			tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 			tester.Frame()
 			return
 		}
-		tester.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 280)
+		tester.Scroll(ui.Point{X: panel.Bounds.X + panel.Bounds.W/2, Y: panel.Bounds.Y + panel.Bounds.H/2}, 0, 280)
 		tester.Frame()
 	}
 	t.Fatalf("Inspector action %q is not reachable: %q", label, tester.Texts())

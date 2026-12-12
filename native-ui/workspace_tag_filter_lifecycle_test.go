@@ -25,7 +25,7 @@ func TestTagFilterLifecycleResetsOnSuccessAndRetainsFailedSwitch(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	if err := tester.Click(filepath.Base(pathA)); err != nil {
 		t.Fatal(err)
 	}

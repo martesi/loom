@@ -12,7 +12,7 @@ import (
 func TestNativeAssetsSearchToleratesAnAlphabeticTypo(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, _, tester := openArchivedAssetBrowser(t, path)
-	tester.SetSize(680, 800)
+	tester.Resize(680, 800)
 	tester.Frame()
 	openCatalogDrawer(t, tester)
 
@@ -43,7 +43,7 @@ func TestNativeAssetsSearchToleratesAnAlphabeticTypo(t *testing.T) {
 			if got := d.canvasDrawers.assetsSelection; !slices.Equal(got, tc.want) {
 				t.Fatalf("search %q: selected %v, want %v", tc.query, got, tc.want)
 			}
-			asset, ok := tester.Access(assetListItemLabel(tc.want[0], "newest.png"))
+			asset, ok := tester.AccessNamed(assetListItemLabel(tc.want[0], "newest.png"))
 			if !ok || !asset.Checked {
 				t.Fatalf("search %q: newest.png not visibly selected", tc.query)
 			}

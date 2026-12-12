@@ -28,7 +28,7 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -84,7 +84,7 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 	desktop.canvasCurveObserver = recorder.record
 	dispatcher = newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
-	tester = ui.NewTester(desktop.View, 1200, 800)
+	tester = ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	if desktop.workspace != nil || len(desktop.recent) != 1 {
 		t.Fatalf("Landing after closing repository: workspace=%v recent=%+v", desktop.workspace != nil, desktop.recent)

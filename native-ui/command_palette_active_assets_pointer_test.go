@@ -18,7 +18,7 @@ func TestDesktopThreeTaggedPaletteAssetsFitViewport(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
@@ -40,7 +40,7 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
@@ -50,15 +50,17 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 		tester.Key(0, ui.KeyDown)
 		tester.Frame()
 	}
-	if desktop.palette.resultViewport.scroll.Y <= 0 {
+	if desktop.palette.resultViewport.scroll.Y() <= 0 {
 		t.Fatal("keyboard navigation to the final asset did not scroll the result viewport")
 	}
-	desktop.palette.Query = "@active"
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("@active")
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
-	desktop.palette.Query = ">"
-	tester.Frame()
-	desktop.palette.Query = "@"
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type(">")
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("@")
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if len(desktop.paletteAssetSearch.assets) != len(assets) {
@@ -70,24 +72,23 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 		tester.Key(0, ui.KeyDown)
 		tester.Frame()
 	}
-	if desktop.palette.resultViewport.scroll.Y <= 0 {
+	if desktop.palette.resultViewport.scroll.Y() <= 0 {
 		t.Fatal("keyboard navigation to the final asset did not scroll before close")
 	}
-	tester.ClickAt(10, 10)
+	tester.ClickAt(ui.Point{X: 10, Y: 10})
 	tester.Frame()
 	if desktop.palette.Open {
 		t.Fatal("clicking the backdrop did not close the palette")
 	}
-	if scroll := desktop.palette.resultViewport.scroll; scroll.X != 0 || scroll.Y != 0 {
-		t.Fatalf("closed result viewport offset = (%v, %v); want (0, 0)", scroll.X, scroll.Y)
+	if scroll := desktop.palette.resultViewport.scroll; scroll.X() != 0 || scroll.Y() != 0 {
+		t.Fatalf("closed result viewport offset = (%v, %v); want (0, 0)", scroll.X(), scroll.Y())
 	}
-	desktop.page, desktop.selectedID = canvasPage, 0
-	desktop.palette.Open = true
-	desktop.palette.Query = "@"
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Type("@")
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
-	if scroll := desktop.palette.resultViewport.scroll; scroll.X != 0 || scroll.Y != 0 {
-		t.Fatalf("reopened result viewport offset = (%v, %v); want (0, 0)", scroll.X, scroll.Y)
+	if scroll := desktop.palette.resultViewport.scroll; scroll.X() != 0 || scroll.Y() != 0 {
+		t.Fatalf("reopened result viewport offset = (%v, %v); want (0, 0)", scroll.X(), scroll.Y())
 	}
 	assertPaletteAssetsInsideViewport(t, tester, assets[:3])
 }
@@ -128,13 +129,13 @@ func paletteAssetBounds(t *testing.T, tester *ui.Tester, asset PaletteAsset) ui.
 func hoverPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAsset) {
 	t.Helper()
 	bounds := paletteAssetBounds(t, tester, asset)
-	tester.Move(0, 0)
-	tester.Move(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+	tester.MoveTo(ui.Point{X: 0, Y: 0})
+	tester.MoveTo(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 	tester.Frame()
 }
 
 func clickPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAsset) {
 	t.Helper()
 	bounds := paletteAssetBounds(t, tester, asset)
-	tester.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+	tester.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 }

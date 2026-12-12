@@ -24,14 +24,14 @@ func TestCanvasEditArrowNudgeMovesOnlySelectedCardsWithoutSaving(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	window.Key(0, ui.KeyRight)
 	window.KeyRepeat(0, ui.KeyRight)
 	checkMovedCanvasCard(t, window, fixture, "a.png", true, a, 10, 0)
 	checkMovedCanvasCard(t, window, fixture, "b.png", false, b, 0, 0)
 
 	window.Advance(time.Second)
-	window.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	testerClickAtWith(window, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	window.Key(ui.Shift, ui.KeyDown)
 	checkMovedCanvasCard(t, window, fixture, "a.png", true, a, 10, 20)
 	checkMovedCanvasCard(t, window, fixture, "b.png", true, b, 0, 20)
@@ -79,7 +79,7 @@ func TestCanvasEditArrowNudgeFeedsTheNextExplicitDrag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	window.Key(ui.Shift, ui.KeyRight)
 	checkMovedCanvasCard(t, window, fixture, "a.png", true, a, 20, 0)
 
@@ -87,10 +87,10 @@ func TestCanvasEditArrowNudgeFeedsTheNextExplicitDrag(t *testing.T) {
 		t.Helper()
 		window.Advance(time.Second)
 		x, y := card.X+card.W/2, card.Y+card.H/2
-		window.Press(x, y)
-		window.Move(x+3, y)
-		window.Move(x+3+dx, y)
-		window.Release(x+3+dx, y)
+		window.Press(ui.Point{X: x, Y: y}, 0)
+		window.MoveTo(ui.Point{X: x + 3, Y: y})
+		window.MoveTo(ui.Point{X: x + 3 + dx, Y: y})
+		window.Release(ui.Point{X: x + 3 + dx, Y: y})
 		awaitCanvasEdit(t, d, dispatcher, window, "Move images complete.")
 	}
 	drag(b, 25)
@@ -121,9 +121,9 @@ func TestCanvasEditArrowNudgeFromMarquee(t *testing.T) {
 	c := canvasPointerCard(t, window, fixture, "c.png", false)
 	x0, y0 := a.X-8, a.Y+a.H/2
 	x1, y1 := b.X+b.W/2, b.Y+b.H/2+12
-	window.Press(x0, y0)
-	window.Move(x1, y1)
-	window.Release(x1, y1)
+	window.Press(ui.Point{X: x0, Y: y0}, 0)
+	window.MoveTo(ui.Point{X: x1, Y: y1})
+	window.Release(ui.Point{X: x1, Y: y1})
 	if d.canvasMarquee == nil || !window.Focused("Canvas viewport") {
 		t.Fatal("marquee did not retain keyboard focus")
 	}
@@ -162,7 +162,7 @@ func TestCanvasEditArrowNudgeFeedsFitAndViewUndo(t *testing.T) {
 	saved := getGeometry()
 	history := countNativeArrangeHistory(t, fixture.path)
 	b := canvasPointerCard(t, window, fixture, "b.png", false)
-	window.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	window.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	for _, mods := range []ui.Modifiers{ui.Ctrl, ui.Alt, ui.Super, ui.Ctrl | ui.Shift} {
 		window.Key(mods, ui.KeyRight)
 	}
@@ -225,7 +225,7 @@ func TestCanvasEditArrowNudgeFeedsWholeArrangeUndo(t *testing.T) {
 		return *rows[0].X
 	}
 	saved := getX()
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	window.Key(ui.Shift, ui.KeyRight)
 	checkMovedCanvasCard(t, window, fixture, "a.png", true, a, 20, 0)
 	if getX() != saved || countNativeArrangeHistory(t, fixture.path) != history {

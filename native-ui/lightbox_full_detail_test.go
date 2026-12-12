@@ -72,7 +72,7 @@ func TestLightboxZoomAndCopyRetainFullStillDetailWithWarmPreview(t *testing.T) {
 
 	desktop := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	var copied []byte
 	desktop.lightboxClipboard.writePNG = func(data []byte) error {
 		copied = bytes.Clone(data)

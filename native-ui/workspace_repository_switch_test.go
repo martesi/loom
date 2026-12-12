@@ -34,7 +34,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	firstRecentRow := fmt.Sprintf("%s, %s, 1 image, Opened just now", first.Name, first.Path)
 	if err := tester.Click(firstRecentRow); err != nil {
 		t.Fatalf("open first repository from Recent: %v; rows=%q", err, tester.Texts())
@@ -65,7 +65,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 		t.Fatalf("repository switch retained palette state: %#v", desktop.palette)
 	}
 	tester.Frame()
-	if _, visible := tester.Access("Asset pairing"); visible {
+	if _, visible := tester.AccessNamed("Asset pairing"); visible {
 		t.Fatal("pairing control remained visible during repository loading")
 	}
 	awaitDesktopLoad(t, desktop, dispatcher)
@@ -145,7 +145,7 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.recent = append(desktop.recent, repoapp.Repository{ID: "stale-id", Name: "Stale Project", Path: badPath})
-	tester := ui.NewTester(desktop.View, 1000, 520)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(520))
 	tester.Frame()
 	if desktop.page != canvasPage {
 		t.Fatalf("Canvas page did not mount before selecting the placed fixture: page=%d texts=%q", desktop.page, tester.Texts())
@@ -239,11 +239,9 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	})
 	desktop.openRepository(first.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	var frameContext *ui.Context
-	tester := ui.NewTester(func(c *ui.Context) {
-		frameContext = c
-		desktop.View(c)
-	}, 1000, 700)
+	tester := ui.NewTester(func() {
+		desktop.View()
+	}, float32(1000), float32(700))
 	tester.Frame()
 	if desktop.page != canvasPage {
 		t.Fatalf("Canvas page did not mount before selecting the placed fixture: page=%d texts=%q", desktop.page, tester.Texts())
@@ -285,7 +283,9 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	if !desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path {
 		t.Fatalf("gated switch state: loading=%v workspace=%#v", desktop.loading, desktop.workspace)
 	}
-	desktop.runOnUI(func() { desktop.navigateInspectorRelatedAssetOnUI(frameContext, stale, sourceID) })
+	desktop.runOnUI(func() {
+		desktop.navigateInspectorRelatedAssetOnUI(stale, sourceID)
+	})
 	if desktop.selectedID != relatedID {
 		t.Fatalf("old relationship action changed selection while destination load was gated: %d", desktop.selectedID)
 	}
@@ -327,7 +327,7 @@ func clickSwitchInspectorRelationship(t *testing.T, tester *ui.Tester, name stri
 		t.Fatalf("mounted Inspector relationship %q is missing or disabled: %+v", name, row)
 	}
 	if !rectContainedBy(row.Bounds, panel.Bounds) || row.Offscreen {
-		tester.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, 840)
+		tester.Scroll(ui.Point{X: panel.Bounds.X + panel.Bounds.W/2, Y: panel.Bounds.Y + panel.Bounds.H/2}, 0, 840)
 		tester.Frame()
 		row, found = tester.AccessByRole(ui.RoleButton, name)
 		if !found || !rectContainedBy(row.Bounds, panel.Bounds) || row.Offscreen {
@@ -359,7 +359,7 @@ func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t 
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.selectAsset(1)
 	desktop.page = canvasPage
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
 		if command.kind == setCameraCommand {
 			select {
@@ -541,7 +541,7 @@ func TestWorkspaceHeaderSelectsLateRepositoryWithoutLeavingSource(t *testing.T) 
 	}
 
 	const width, height = 900, 480
-	tester := ui.NewTester(desktop.View, width, height)
+	tester := ui.NewTester(desktop.View, float32(width), float32(height))
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open repository picker: %v", err)
 	}
@@ -585,7 +585,7 @@ func TestWorkspaceHeaderDisablesRepositorySwitchWhileLoadingOrClosed(t *testing.
 				desktop.Close()
 				awaitShutdown(t, desktop.owner, "closed workspace header fixture")
 			}
-			tester := ui.NewTester(desktop.View, 800, 500)
+			tester := ui.NewTester(desktop.View, float32(800), float32(500))
 			button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
 			if !ok || !button.Disabled || button.Expanded {
 				t.Fatalf("switch control in %s state = %#v, found %v", state.name, button, ok)

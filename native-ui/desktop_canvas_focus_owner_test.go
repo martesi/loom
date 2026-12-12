@@ -14,7 +14,7 @@ import (
 
 func TestNativeFocusCanvasKeepsAssetsSelectionOwner(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	a, b, c := fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
@@ -64,7 +64,7 @@ func TestNativeFocusCanvasClipboardUsesRetainedAssets(t *testing.T) {
 		d.fileClipboard = clipboard
 		d.clipboardStageDir = t.TempDir()
 	})
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")

@@ -4,22 +4,17 @@ package hostcontract
 
 import "github.com/egoist/mygo/ui"
 
-// ForwardInputToHost converts an event from a descendant's target-local
-// coordinates to the host's target-local coordinates. The caller must first
-// verify HostChainPreconditions for the entire path: translations from layout
-// rectangles are not valid across transformed or scrolled ancestors.
-func ForwardInputToHost(event ui.InputEvent, hostLayout, targetLayout ui.Rect) (ui.InputEvent, bool) {
+// ForwardPointToHost converts a point from a descendant to the host's
+// local coordinates. First verify HostChainPreconditions for the full path.
+func ForwardPointToHost(at ui.Point, hostLayout, targetLayout ui.Rect) (ui.Point, bool) {
 	host := fromUIRect(hostLayout)
 	target := fromUIRect(targetLayout)
 	if !validRect(host) || !validRect(target) {
-		return ui.InputEvent{}, false
+		return ui.Point{}, false
 	}
-	switch event.Kind {
-	case ui.InputPointerDown, ui.InputPointerUp, ui.InputPointerMove, ui.InputScroll, ui.InputZoom:
-		event.X += float32(target.X - host.X)
-		event.Y += float32(target.Y - host.Y)
-	}
-	return event, true
+	at.X += float32(target.X - host.X)
+	at.Y += float32(target.Y - host.Y)
+	return at, true
 }
 
 func fromUIRect(rect ui.Rect) Rect {

@@ -273,7 +273,7 @@ func selectNativeSetting(
 	if !found || control.Disabled {
 		t.Fatalf("%s selector is unavailable: %#v found=%t", label, control, found)
 	}
-	tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 	tester.Frame()
 	if err := tester.Click(value); err != nil {
 		t.Fatalf("select %s %s: %v; texts=%q", label, value, err, tester.Texts())

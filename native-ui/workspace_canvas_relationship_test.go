@@ -178,7 +178,7 @@ func selectPaintedRelationship(t *testing.T, d *Desktop, tester *ui.Tester, reco
 			if nearestCanvasEdge(curves, ui.Point{X: point.X, Y: point.Y}, d.workspace.Viewport.Zoom) != id {
 				continue
 			}
-			tester.ClickAt(point.X, point.Y)
+			tester.ClickAt(ui.Point{X: point.X, Y: point.Y})
 			if d.singleCanvasEdgeIDOnUI() == id {
 				return
 			}

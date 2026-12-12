@@ -30,11 +30,7 @@ type zoomJourneyPlacement struct {
 	h      float64
 }
 
-type zoomJourneyCanvas struct {
-	originX   float32
-	originY   float32
-	originSet bool
-}
+type zoomJourneyCanvas struct{}
 
 func createZoomJourneyRepository(t *testing.T) (string, int64) {
 	t.Helper()
@@ -159,11 +155,6 @@ func (canvas *zoomJourneyCanvas) assert(
 	if !found || card.Bounds.W <= 0 || card.Bounds.H <= 0 {
 		t.Fatalf("placed canvas card is not present in Tester accessibility bounds: card=%#v found=%t", card, found)
 	}
-	wantWidth, wantHeight := float32(252.25*want.Zoom), float32(164.75*want.Zoom)
-	if math.Abs(float64(card.Bounds.W-wantWidth)) > 0.01 || math.Abs(float64(card.Bounds.H-wantHeight)) > 0.01 {
-		t.Fatalf("placed canvas card bounds size = %.2f×%.2f, want stored size × zoom %.2f×%.2f at %.2f×: %#v",
-			card.Bounds.W, card.Bounds.H, wantWidth, wantHeight, want.Zoom, card.Bounds)
-	}
 	host := committedCanvasBounds(t, tester)
 	layoutWidth := workspaceCanvasLayoutWidth(desktop.workspace, float64(host.W)/want.Zoom)
 	displayed := displayedCanvasBoxesForMode(
@@ -180,20 +171,16 @@ func (canvas *zoomJourneyCanvas) assert(
 	if projected == nil {
 		t.Fatalf("placed image %d is missing from the displayed View projection: %#v", placedID, displayed)
 	}
-	localX := projected.bounds.X
-	localY := projected.bounds.Y
-	// MyGo exposes the card bounds but not the canvas-host bounds. Measure the
-	// initial origin and verify relative card movement, not absolute host position.
-	if !canvas.originSet {
-		canvas.originX = card.Bounds.X - localX
-		canvas.originY = card.Bounds.Y - localY
-		canvas.originSet = true
-	}
-	wantX := canvas.originX + localX
-	wantY := canvas.originY + localY
-	if math.Abs(float64(card.Bounds.X-wantX)) > 0.01 || math.Abs(float64(card.Bounds.Y-wantY)) > 0.01 {
-		t.Fatalf("native canvas card bounds = %#v; want position (%.2f, %.2f) using measured canvas origin and full viewport %#v",
-			card.Bounds, wantX, wantY, want)
+	// MyGo 1.0 reports the visible part of a card to accessibility.
+	// Keep checking the exact position and size after viewport clipping.
+	x, y := host.X+projected.bounds.X, host.Y+projected.bounds.Y
+	left, top := max(x, host.X), max(y, host.Y)
+	right := min(x+float32(252.25*want.Zoom), host.X+host.W)
+	bottom := min(y+float32(164.75*want.Zoom), host.Y+host.H)
+	expected := ui.Rect{X: left, Y: top, W: right - left, H: bottom - top}
+	if math.Abs(float64(card.Bounds.X-expected.X)) > 0.01 || math.Abs(float64(card.Bounds.Y-expected.Y)) > 0.01 ||
+		math.Abs(float64(card.Bounds.W-expected.W)) > 0.01 || math.Abs(float64(card.Bounds.H-expected.H)) > 0.01 {
+		t.Fatalf("native visible card bounds = %#v; want %#v at viewport %#v", card.Bounds, expected, want)
 	}
 }
 

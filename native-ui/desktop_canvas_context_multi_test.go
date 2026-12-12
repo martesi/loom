@@ -27,7 +27,7 @@ func TestNativeCanvasEdgeContextMenuKeepsTheExactRelationshipSelection(t *testin
 		}
 	}
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	rightClickPaintedContextEdge(t, d, window, recorder, second)
 	requireCanvasMenuItem(t, window, "Reverse relationship")
 	requireCanvasMenuItem(t, window, "Remove selected relationships")
@@ -72,8 +72,8 @@ func TestNativeCanvasSelectedCardContextMenuTrashesOnlyTheClickedCard(t *testing
 	d, dispatch, window, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
 	b := canvasPointerCard(t, window, fixture, "b.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	window.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
+	testerClickAtWith(window, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	primary, cards := d.selectedID, slices.Clone(d.selectedCanvasIDs)
 	if primary == 0 || len(cards) == 0 {
 		t.Fatalf("fixture did not select both cards: primary=%d additional=%v", primary, cards)
@@ -82,7 +82,7 @@ func TestNativeCanvasSelectedCardContextMenuTrashesOnlyTheClickedCard(t *testing
 	if primary == fixture.ids[clickedName] {
 		clickedBox, clickedName = a, "a.png"
 	}
-	window.RightClickAt(clickedBox.X+clickedBox.W/2, clickedBox.Y+clickedBox.H/2)
+	window.RightClickAt(ui.Point{X: clickedBox.X + clickedBox.W/2, Y: clickedBox.Y + clickedBox.H/2})
 	requireCanvasMenuItem(t, window, "Auto-arrange selection")
 	requireCanvasMenuItem(t, window, "Show commands")
 	if _, ok := window.AccessByRole(ui.RoleMenuItem, "Find in Assets"); ok {
@@ -119,13 +119,13 @@ func TestNativeCanvasSelectedCardContextMenuArrangesTheSelection(t *testing.T) {
 	d, dispatch, window, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
 	b := canvasPointerCard(t, window, fixture, "b.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	window.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
+	testerClickAtWith(window, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	api := &service.ImageService{}
 	ids := []int64{fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]}
 	original := mustAlignmentGeometry(t, api, fixture.path, ids)
 	history := countNativeArrangeHistory(t, fixture.path)
-	window.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+	window.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	clickCanvasMenuItem(t, window, "Auto-arrange selection")
 	awaitCanvasEdit(t, d, dispatch, window, "Arrange selection complete.")
 	actual := mustAlignmentGeometry(t, api, fixture.path, ids)
@@ -145,7 +145,7 @@ func rightClickPaintedContextEdge(t *testing.T, d *Desktop, window *ui.Tester, r
 		}
 		p := nativeBezierPoint(curve.Points, 0.5)
 		if nearestCanvasEdge(curves, ui.Point{X: p.X, Y: p.Y}, d.workspace.Viewport.Zoom) == id {
-			window.RightClickAt(p.X, p.Y)
+			window.RightClickAt(ui.Point{X: p.X, Y: p.Y})
 			window.Frame()
 			return
 		}

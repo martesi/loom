@@ -24,7 +24,7 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(desktop.View, float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open persisted tagged repository: %v", err)
 	}

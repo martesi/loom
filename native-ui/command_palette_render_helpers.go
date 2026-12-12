@@ -1,9 +1,12 @@
 package nativeui
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func paletteStatus(c *ui.Context, text string, theme *ui.Theme) {
-	ui.Text(c, text).Role(ui.RoleStatus).Padding(4, 0).TextColor(theme.TextMuted)
+func paletteStatus(text string, theme *ui.Theme) {
+	ui.Text(text).Role(ui.RoleStatus).Style(s.Padding(4, 0), s.TextColor(theme.TextMuted))
 }
 
 func paletteOwnerCurrent(data CommandPaletteData, actions CommandPaletteActions) bool {

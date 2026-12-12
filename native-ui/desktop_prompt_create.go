@@ -3,6 +3,7 @@ package nativeui
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -28,28 +29,38 @@ func (d *Desktop) inspectorPromptCreateActionOnUI(owner *inspectorState, draft *
 	}
 }
 
-func (d *Desktop) renderPromptCreate(c *ui.Context, owner *inspectorState, draft *promptCreateDraft, saving bool, height float32) {
-	ui.Scroll(c).FillWidth().Height(min(height, 375)).Label("Create prompt form").Children(func() {
-		ui.Column(c).FillWidth().Padding(20).Gap(10).Children(func() {
-			ui.Text(c, "Create and attach prompt").Role(ui.RoleHeading).Level(2).FontSize(18)
-			ui.TextInput(c, &draft.name).FillWidth().Label("Prompt name (optional)").Disabled(saving).AutoFocus()
-			ui.TextArea(c, &draft.text).FillWidth().Height(80).Label("Prompt text").Disabled(saving)
-			ui.TextArea(c, &draft.negative).FillWidth().Height(64).Label("Negative prompt (optional)").Disabled(saving)
+func (d *Desktop) renderPromptCreate(owner *inspectorState, draft *promptCreateDraft, saving bool, height float32) {
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(min(height, 375))).Label("Create prompt form").Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(10)).Children(func() {
+			ui.Text("Create and attach prompt").Role(ui.RoleHeading).Level(2).Style(s.FontSize(18))
+			name := ui.NewSignal(draft.name)
+			ui.TextInput(name).Style(s.Width(s.Fill)).Label("Prompt name (optional)").Disabled(saving).AutoFocus().
+				OnChange(func() { draft.name = name.Get() })
+			text := ui.NewSignal(draft.text)
+			ui.TextArea(text).Style(s.Width(s.Fill), s.Height(80)).Label("Prompt text").Disabled(saving).
+				OnChange(func() { draft.text = text.Get() })
+			negative := ui.NewSignal(draft.negative)
+			ui.TextArea(negative).Style(s.Width(s.Fill), s.Height(64)).Label("Negative prompt (optional)").Disabled(saving).
+				OnChange(func() { draft.negative = negative.Get() })
 			if draft.errorText != "" {
-				ui.Text(c, draft.errorText).Role(ui.RoleAlert).TextColor(c.Theme().Danger).Wrap()
+				ui.Text(draft.errorText).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
 			}
 			if saving {
-				ui.Text(c, "Attaching prompt…")
+				ui.Text("Attaching prompt…")
 				return
 			}
 			submit := d.inspectorPromptCreateActionOnUI(owner, draft)
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Back to prompt library").Clicked() && d.promptLibrary.createDraft == draft {
-					d.promptLibrary.createDraft = nil
-				}
-				if ui.Button(c, "Create and attach").Disabled(draft.text == "").Clicked() {
-					submit()
-				}
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("Back to prompt library").OnClick(func() {
+					d.runOnUI(func() {
+						if d.promptLibrary.createDraft == draft {
+							d.promptLibrary.createDraft = nil
+						}
+					})
+				})
+				ui.Button("Create and attach").Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" }).OnClick(func() {
+					d.runOnUI(submit)
+				})
 			})
 		})
 	})

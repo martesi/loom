@@ -32,7 +32,7 @@ func TestLightboxSwipeShowsAndCancelsLiveOffset(t *testing.T) {
 	}
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -58,9 +58,9 @@ func TestLightboxSwipeShowsAndCancelsLiveOffset(t *testing.T) {
 		return bytes.Clone(screen.Pix[left:right])
 	}
 	baseline := row()
-	tester.Press(x, y)
-	tester.Move(x-50, y)
-	tester.Move(x-200, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x - 50, Y: y})
+	tester.MoveTo(ui.Point{X: x - 200, Y: y})
 	if bytes.Equal(row(), baseline) || box.position.id != first.ID {
 		t.Fatal("the current image did not follow the drag before release")
 	}
@@ -69,8 +69,8 @@ func TestLightboxSwipeShowsAndCancelsLiveOffset(t *testing.T) {
 		t.Fatal("cancel did not restore the initial image position")
 	}
 
-	tester.Scroll(x, y, 40, 0)
-	tester.Scroll(x, y, 100, 0)
+	tester.Scroll(ui.Point{X: x, Y: y}, 40, 0)
+	tester.Scroll(ui.Point{X: x, Y: y}, 100, 0)
 	if bytes.Equal(row(), baseline) || box.position.id != first.ID {
 		t.Fatal("the current image did not follow the incomplete trackpad swipe")
 	}
@@ -91,7 +91,7 @@ func TestLightboxSwipeShowsTheIncomingSlide(t *testing.T) {
 	}
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	if err := tester.Click(filepath.Base(repoPath)); err != nil {
 		t.Fatal(err)
 	}
@@ -109,9 +109,9 @@ func TestLightboxSwipeShowsTheIncomingSlide(t *testing.T) {
 	pixel := func(at int) color.RGBA { return tester.Image().RGBAAt(at, int(y)) }
 	leftStart, rightStart := pixel(left), pixel(right)
 	drag := func(delta float32) {
-		tester.Press(x, y)
-		tester.Move(x+delta/5, y)
-		tester.Move(x+delta, y)
+		tester.Press(ui.Point{X: x, Y: y}, 0)
+		tester.MoveTo(ui.Point{X: x + delta/5, Y: y})
+		tester.MoveTo(ui.Point{X: x + delta, Y: y})
 	}
 	waitPixel := func(at int, expected color.RGBA) {
 		t.Helper()

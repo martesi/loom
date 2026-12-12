@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -47,7 +48,7 @@ func (d *Desktop) openAssetFolderRenameOnUI(id int64, drawer bool) {
 	}
 }
 
-func (d *Desktop) renderAssetFolderRename(c *ui.Context) {
+func (d *Desktop) renderAssetFolderRename(read func() assetDialogsPresentation) {
 	state := d.assetFolderRename
 	if state == nil {
 		return
@@ -57,38 +58,60 @@ func (d *Desktop) renderAssetFolderRename(c *ui.Context) {
 		d.assetFolderRename = nil
 		return
 	}
-	open := true
-	dialog := ui.Modal(c, &open, func() {
-		ui.Column(c).Width(350).MaxWidth(350).Padding(12).Gap(10).Children(func() {
-			ui.Text(c, "Rename").FontSize(18).FontWeight(650)
-			field := ui.TextInput(c, &state.name).FillWidth().Label("Rename file").Disabled(state.running)
+	open := ui.NewSignal(true)
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label("Rename")
+		ui.Column().Style(style.Width(350), style.MaxWidth(350), style.Padding(12), style.Gap(10)).Children(func() {
+			ui.Text("Rename").Style(style.FontSize(18), style.FontWeight(650))
+			name := ui.NewSignal(state.name)
+			field := ui.TextInput(name)
+			field.Label("Rename file").Style(style.Width(style.Fill)).Disabled(func() bool { return read().renameRunning })
+			field.OnChange(func() { state.name = name.Get() })
 			if state.focus {
-				field.Focus()
+				field.AutoFocus()
 				state.focus = false
 			}
-			if state.message != "" {
-				ui.Text(c, state.message).Role(ui.RoleStatus).Wrap()
-			}
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Cancel").Disabled(state.running).Clicked() {
-					open = false
+			ui.Watch(func() bool { return read().renameRunning }, func(busy, wasBusy bool) {
+				if !busy && wasBusy && read().renameMessage != "" {
+					field.Focus()
 				}
-				name := strings.TrimSpace(state.name)
-				ready := !state.running && name != "" && name != state.target.FileName && d.assetLifecycleReadyOnUI()
-				label := "Rename"
-				if state.running {
-					label = "Renaming…"
+			})
+			ui.DynamicOn(func() string { return read().renameMessage }, func(message string) {
+				if message != "" {
+					ui.Text(message).Role(ui.RoleStatus)
 				}
-				if (ui.Button(c, label).Disabled(!ready).Clicked() || field.Submitted()) && ready {
-					d.submitAssetFolderRenameOnUI(state, name)
+			})
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Button("Cancel").Disabled(func() bool { return read().renameRunning }).OnClick(func() {
+					open.Set(false)
+				})
+				ready := func() bool {
+					value := strings.TrimSpace(name.Get())
+					return !read().renameRunning && value != "" && value != state.target.FileName && d.assetLifecycleReadyOnUI()
 				}
+				submit := func() {
+					d.runOnUI(func() {
+						if ready() {
+							d.submitAssetFolderRenameOnUI(state, strings.TrimSpace(name.Get()))
+						}
+					})
+				}
+				label := func() string {
+					if read().renameRunning {
+						return "Renaming…"
+					}
+					return "Rename"
+				}
+				ui.Button(label).Disabled(func() bool { return !ready() }).OnClick(submit)
+				field.OnSubmit(submit)
 			})
 		})
 	})
-	dialog.Label("Rename")
-	if !state.running && (!open || dialog.Dismissed()) {
-		d.closeAssetFolderRenameOnUI(state)
-	}
+	d.watchDialogClose(open, func() bool { return !state.running }, func() {
+		if d.assetFolderRename == state {
+			d.closeAssetFolderRenameOnUI(state)
+		}
+	})
 }
 
 func (d *Desktop) closeAssetFolderRenameOnUI(state *assetFolderRenameDialog) {
@@ -96,6 +119,9 @@ func (d *Desktop) closeAssetFolderRenameOnUI(state *assetFolderRenameDialog) {
 	if state.current(d) {
 		state.folder.revealID = state.target.ID
 		d.assetFolderFocus = state.folder
+		if state.drawer {
+			d.canvasDrawers.assetsRevealID = state.target.ID
+		}
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
 }

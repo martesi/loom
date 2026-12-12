@@ -75,7 +75,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
 		} else if len(placedSelection) != 0 {
 			if !d.canvasDrawers.assetsPinned {
-				d.setCanvasDrawerOpenOnUI(nil, false, false)
+				d.setCanvasDrawerOpenOnUI(false, false)
 			}
 			d.setCanvasSelectionOnUI(placedSelection)
 			d.restoreCanvasFocus = true

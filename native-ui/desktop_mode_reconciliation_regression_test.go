@@ -341,7 +341,7 @@ func TestNativeViewTransitionRendersCommittedSampledWidth(t *testing.T) {
 		t.Fatalf("initial render did not sample a fallback width: %g", initialWidth)
 	}
 
-	tester.SetSize(720, 800)
+	tester.Resize(float32(720), float32(800))
 	tester.Frame()
 	tester.Frame()
 	resizedHost := committedCanvasBounds(t, tester)

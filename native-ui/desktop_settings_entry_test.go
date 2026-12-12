@@ -46,7 +46,7 @@ func TestNativeWorkspaceOpensSettingsFromRepositoryMenuPaletteAndShortcut(t *tes
 	dismiss("Show commands")
 
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	if !tester.Focused(canvasAssetLabel(fixture.ids["a.png"], "a.png")) || d.selectedID != fixture.ids["a.png"] {
 		t.Fatalf("fixture did not focus the selected Canvas card (selected ID %d)", d.selectedID)
 	}
@@ -73,7 +73,7 @@ func TestNativeSettingsShortcutYieldsToMountedPromptLibraryAndCanvasCapture(t *t
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	x, y := card.X+card.W/2, card.Y+card.H/2
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	if d.canvasPointer.scope.workspace == nil {
 		t.Fatal("fixture did not capture the Canvas press")
 	}
@@ -81,7 +81,7 @@ func TestNativeSettingsShortcutYieldsToMountedPromptLibraryAndCanvasCapture(t *t
 	if d.settingsOpen || d.canvasPointer.scope.workspace == nil {
 		t.Fatal("Settings interrupted the active Canvas pointer")
 	}
-	tester.Release(x, y)
+	tester.Release(ui.Point{X: x, Y: y})
 	tester.Frame()
 	if d.selectedID != fixture.ids["a.png"] || !tester.Focused(canvasAssetLabel(fixture.ids["a.png"], "a.png")) {
 		t.Fatalf("release did not finish the original Canvas click (selected ID %d)", d.selectedID)

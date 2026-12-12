@@ -89,7 +89,9 @@
         nativeSmokePackages = [
           pkgs.go
           pkgs.go-task
-          pkgs.gtk3
+          pkgs.gtk4
+          pkgs.vulkan-loader
+          pkgs.mesa
           pkgs.glib
           pkgs.gdk-pixbuf
           pkgs.cairo
@@ -114,15 +116,13 @@
           export DISPLAY="''${DISPLAY:-:99}"
           export GDK_BACKEND=x11
           export NO_AT_BRIDGE=1
-          export LD_LIBRARY_PATH="${pkgs.gtk3}/lib:${pkgs.glib.out}/lib:${pkgs.gdk-pixbuf}/lib:${pkgs.cairo}/lib:${pkgs.pango}/lib:${pkgs.libx11}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath (with pkgs; [ gtk4 vulkan-loader glib.out gdk-pixbuf cairo pango libx11 ])}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export PKG_CONFIG_PATH="${pkgs.libx11.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           export FONTCONFIG_FILE="${pkgs.makeFontsConf {
             fontDirectories = with pkgs; [ dejavu_fonts liberation_ttf ];
           }}"
 
-          if [ -n "''${GSETTINGS_SCHEMAS_PATH:-}" ]; then
-            export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-          fi
+          export XDG_DATA_DIRS="${pkgs.mesa}/share''${GSETTINGS_SCHEMAS_PATH:+:$GSETTINGS_SCHEMAS_PATH}:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
         '';
 
         wslGpuChromium = pkgs.writeShellScript "chromium-wsl-gpu" ''
@@ -194,8 +194,8 @@
           '';
         };
 
-        # The opt-in MyGo window uses GTK3 and X11 directly. Keep this smoke
-        # shell independent from Chromium and the browser E2E environment.
+        # MyGo uses GTK 4 and Vulkan or CPU rendering. Keep the X11
+        # smoke shell independent from Chromium and WebKitGTK.
         devShells.native-smoke = pkgs.mkShell {
           packages = nativeSmokePackages;
           shellHook = nativeSmokeHook;

@@ -19,16 +19,16 @@ func TestCanvasEscapeAndPaletteClearActiveSelection(t *testing.T) {
 		}
 	}
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	tester.Key(0, ui.KeyEscape)
 	assertClear()
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 
 	tester.Advance(time.Second)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
-	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	testerClickAtWith(tester, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	tester.Key(0, ui.KeyEscape)

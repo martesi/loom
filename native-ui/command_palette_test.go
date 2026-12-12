@@ -16,12 +16,12 @@ func TestCommandPaletteRecentSearchAndRun(t *testing.T) {
 		{ID: "rename", Label: "Rename asset", Description: "Change the filename", Category: "Assets", Enabled: true},
 	}
 	var ran string
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions, RecentIDs: []string{"open-assets"}}, CommandPaletteActions{
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions, RecentIDs: []string{"open-assets"}}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return 1 },
 			Run:                    func(action CommandAction) { ran = action.ID },
 		})
-	}, 900, 700)
+	}, float32(900), float32(700))
 
 	if !tester.HasText("Command palette") || !tester.HasText("Open Assets") {
 		t.Fatalf("palette did not show its title and recent result: %q", tester.Texts())
@@ -123,6 +123,18 @@ func TestCommandPaletteSortsEqualMatchesByLabelBeforeID(t *testing.T) {
 	}
 }
 
+func retainedPaletteTestSource(state *CommandPaletteState, supply func() (CommandPaletteData, CommandPaletteActions)) {
+	commandPalette(state, func(query string) (CommandPaletteData, CommandPaletteActions) {
+		state.Query = query
+		return supply()
+	}, func(run func()) { run() })
+}
+
+func replacePaletteTestQuery(tester *ui.Tester, query string) {
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type(query)
+}
+
 func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	assets := []PaletteAsset{
 		{ID: "portrait", FileName: "Café portrait.png", FilePath: "images/portraits/cafe.png", Tags: []string{"People", "Portrait"}},
@@ -132,34 +144,32 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	state := &CommandPaletteState{Open: true, Query: "@portrait", AssetRepositoryID: "repo-a", AssetRequestID: "portrait-1"}
 	assetQuery, assetRequestID := "portrait", "portrait-1"
 	var selected string
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Assets: visibleAssets, AssetRepositoryID: "repo-a", AssetQuery: assetQuery, AssetRequestID: assetRequestID}, CommandPaletteActions{
-			ChooseAsset: func(asset PaletteAsset) { selected = asset.ID },
+	tester := ui.NewTester(func() {
+		retainedPaletteTestSource(state, func() (CommandPaletteData, CommandPaletteActions) {
+			return CommandPaletteData{Assets: visibleAssets, AssetRepositoryID: "repo-a", AssetQuery: assetQuery, AssetRequestID: assetRequestID}, CommandPaletteActions{
+				ChooseAsset: func(asset PaletteAsset) { selected = asset.ID },
+			}
 		})
-	}, 900, 700)
+	}, float32(900), float32(700))
 	assertPaletteAssetListItem(t, tester, assets[0], true)
 	assertPaletteAssetListItem(t, tester, assets[1], false)
-	state.Query = "@people"
 	state.AssetRequestID, assetRequestID, assetQuery = "people-2", "people-2", "people"
-	tester.Frame()
+	replacePaletteTestQuery(tester, "@people")
 	assertPaletteAssetListItem(t, tester, assets[0], true)
 	assertPaletteAssetListItem(t, tester, assets[1], false)
-	state.Query = "@images/portraits"
 	state.AssetRequestID, assetRequestID, assetQuery = "path-3", "path-3", "images/portraits"
-	tester.Frame()
+	replacePaletteTestQuery(tester, "@images/portraits")
 	assertPaletteAssetListItem(t, tester, assets[0], true)
 	assertPaletteAssetListItem(t, tester, assets[1], false)
-	state.Query = "@missing-file"
 	state.AssetRequestID, assetRequestID, assetQuery = "missing-4", "missing-4", "missing-file"
 	visibleAssets = nil
-	tester.Frame()
+	replacePaletteTestQuery(tester, "@missing-file")
 	if !tester.HasText("No matching assets") {
 		t.Fatalf("asset empty state = %q", tester.Texts())
 	}
-	state.Query = "@portrait"
 	state.AssetRequestID, assetRequestID, assetQuery = "portrait-5", "portrait-5", "portrait"
 	visibleAssets = []PaletteAsset{assets[0]}
-	tester.Frame()
+	replacePaletteTestQuery(tester, "@portrait")
 	if err := tester.Click("Café portrait.png"); err != nil {
 		t.Fatalf("choose asset: %v", err)
 	}
@@ -168,9 +178,9 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	}
 
 	loadingState := &CommandPaletteState{Open: true, Query: "@"}
-	loadingTester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, loadingState, CommandPaletteData{Assets: assets, AssetRepositoryID: "repo-a", AssetQuery: "", AssetRequestID: "load-1", AssetsLoading: true}, CommandPaletteActions{})
-	}, 900, 700)
+	loadingTester := ui.NewTester(func() {
+		CommandPalette(loadingState, CommandPaletteData{Assets: assets, AssetRepositoryID: "repo-a", AssetQuery: "", AssetRequestID: "load-1", AssetsLoading: true}, CommandPaletteActions{})
+	}, float32(900), float32(700))
 	if !loadingTester.HasText("Loading assets…") || loadingTester.HasText("No matching assets") {
 		t.Fatalf("asset loading state = %q", loadingTester.Texts())
 	}
@@ -179,14 +189,16 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 	var retries int
 	assetsError := "Could not load assets."
 	assetsLoading := false
-	errorTester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, errorState, CommandPaletteData{
-			Assets: visibleAssets, AssetRepositoryID: "repo-a", AssetQuery: "", AssetRequestID: "error-1",
-			AssetsError: assetsError, AssetsLoading: assetsLoading,
-		}, CommandPaletteActions{
-			RetryAssets: func() { retries++; assetsLoading = true },
+	refresh := ui.NewSignal(0)
+	errorTester := ui.NewTester(func() {
+		retainedPaletteTestSource(errorState, func() (CommandPaletteData, CommandPaletteActions) {
+			refresh.Get()
+			return CommandPaletteData{
+				Assets: visibleAssets, AssetRepositoryID: "repo-a", AssetQuery: "", AssetRequestID: "error-1",
+				AssetsError: assetsError, AssetsLoading: assetsLoading,
+			}, CommandPaletteActions{RetryAssets: func() { retries++; assetsLoading = true }}
 		})
-	}, 900, 700)
+	}, float32(900), float32(700))
 	if !errorTester.HasText("Could not load assets.") {
 		t.Fatalf("asset error state = %q", errorTester.Texts())
 	}
@@ -204,6 +216,7 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 		t.Fatalf("retry loading state must hide the retained error and retry control: %q", errorTester.Texts())
 	}
 	assetsLoading, assetsError = false, ""
+	refresh.Set(1)
 	errorTester.Frame()
 	if !errorTester.Focused("Search repository assets") {
 		t.Fatalf("focus=%t did not return to asset search and reopen results: %q", errorTester.Focused("Search repository assets"), errorTester.Texts())
@@ -227,12 +240,12 @@ func TestCommandPaletteAssetModeSearchLoadingErrorAndSelection(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			staleState := &CommandPaletteState{Open: true, Query: "@portrait", AssetRepositoryID: test.stateRepo, AssetRequestID: test.stateRequest}
 			selected := false
-			staleTester := ui.NewTester(func(c *ui.Context) {
-				CommandPalette(c, staleState, CommandPaletteData{
+			staleTester := ui.NewTester(func() {
+				CommandPalette(staleState, CommandPaletteData{
 					OwnerGeneration: 1, OwnerGenerationRequired: true,
 					Assets: assets[:1], AssetRepositoryID: test.dataRepo, AssetQuery: "portrait", AssetRequestID: test.dataRequest,
 				}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
-			}, 900, 700)
+			}, float32(900), float32(700))
 			if !staleTester.HasText("Loading assets…") {
 				t.Fatalf("stale asset results shown: %q", staleTester.Texts())
 			}
@@ -263,17 +276,22 @@ func TestCommandPaletteStaleAssetCannotBeSelectedByKeyboard(t *testing.T) {
 				AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
 			}
 			selected := false
-			tester := ui.NewTester(func(c *ui.Context) {
-				CommandPalette(c, state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
-			}, 900, 700)
+			refresh := ui.NewSignal(false)
+			tester := ui.NewTester(func() {
+				retainedPaletteTestSource(state, func() (CommandPaletteData, CommandPaletteActions) {
+					refresh.Get()
+					return data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }}
+				})
+			}, float32(900), float32(700))
 			assertPaletteAssetListItem(t, tester, data.Assets[0], true)
 			tester.Key(0, ui.KeyDown)
 			if test.switchRepo {
 				state.AssetRepositoryID = "repo-b"
+				refresh.Set(true)
 			} else {
-				state.Query = test.staleQuery
 				state.AssetRequestID = "request-landscape"
 				data.AssetRequestID = "request-landscape"
+				replacePaletteTestQuery(tester, test.staleQuery)
 			}
 			tester.Frame()
 			assertPaletteAssetListItem(t, tester, data.Assets[0], false)
@@ -299,9 +317,9 @@ func TestCommandPaletteShortcutOnlyGroupsAndFilters(t *testing.T) {
 		},
 	}
 	var ran string
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
-	}, 900, 700)
+	tester := ui.NewTester(func() {
+		CommandPalette(state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
+	}, float32(900), float32(700))
 	if !tester.HasText("Zoom in") || !tester.HasText("Select all") || tester.HasText("Delete asset") || tester.HasText("Open panel") {
 		t.Fatalf("shortcut-only results = %q", tester.Texts())
 	}
@@ -344,14 +362,14 @@ func TestCommandPaletteLongResultsScrollByPointerAndKeyboard(t *testing.T) {
 		actions[index] = CommandAction{ID: fmt.Sprintf("action-%02d", index), Label: fmt.Sprintf("Command %02d", index), Enabled: true}
 	}
 	var ran string
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return 1 },
 			Run:                    func(action CommandAction) { ran = action.ID },
 		})
-	}, 900, 700)
+	}, float32(900), float32(700))
 	firstBefore := mustFind(t, tester, "Command 00")
-	tester.Scroll(firstBefore.X+firstBefore.W/2, firstBefore.Y+firstBefore.H/2, 0, 320)
+	tester.Scroll(ui.Point{X: firstBefore.X + firstBefore.W/2, Y: firstBefore.Y + firstBefore.H/2}, 0, 320)
 	firstAfter := mustFind(t, tester, "Command 00")
 	if firstAfter.Y >= firstBefore.Y {
 		t.Fatalf("pointer scrolling did not move the first result: before=%#v after=%#v", firstBefore, firstAfter)
@@ -377,9 +395,9 @@ func TestCommandPaletteSearchEmptyAndEscape(t *testing.T) {
 		{ID: "zoom-in", Label: "Zoom in", Category: "Canvas", Enabled: true},
 	}
 	var dismissed int
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, Actions: actions}, CommandPaletteActions{Dismiss: func() { dismissed++ }})
-	}, 800, 600)
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{OwnerGeneration: 1, Actions: actions}, CommandPaletteActions{Dismiss: func() { dismissed++ }})
+	}, float32(800), float32(600))
 
 	tester.Type("filename")
 	tester.Frame()
@@ -400,18 +418,22 @@ func TestCommandPaletteSearchEmptyAndEscape(t *testing.T) {
 
 func TestCommandPaletteOutsideDismisses(t *testing.T) {
 	state := &CommandPaletteState{}
-	tester := ui.NewTester(func(c *ui.Context) {
-		if ui.Button(c, "Show commands").AutoFocus().Clicked() {
+	tester := ui.NewTester(func() {
+		open := ui.NewSignal(false)
+		ui.Button("Show commands").AutoFocus().OnClick(func() {
 			state.Open = true
-		}
-		CommandPalette(c, state, CommandPaletteData{}, CommandPaletteActions{})
-	}, 800, 600)
+			open.Set(true)
+		})
+		ui.Show(open.Get, func() {
+			CommandPalette(state, CommandPaletteData{}, CommandPaletteActions{Dismiss: func() { open.Set(false) }})
+		})
+	}, float32(800), float32(600))
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if !state.Open {
 		t.Fatal("palette did not open")
 	}
-	tester.ClickAt(4, 4)
+	tester.ClickAt(ui.Point{X: 4, Y: 4})
 	tester.Frame()
 	if state.Open {
 		t.Fatalf("outside click did not dismiss: open=%t texts=%q", state.Open, tester.Texts())
@@ -422,13 +444,15 @@ func TestCommandPaletteErrorRetryAndDisabledAction(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
 	var retries, runs int
 	errorText := "Could not load commands."
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{
-			OwnerGeneration: 1, OwnerGenerationRequired: true,
-			Actions: []CommandAction{{ID: "delete", Label: "Delete asset", Enabled: false, DisabledReason: "Select an asset"}},
-			Error:   errorText,
-		}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Retry: func() { retries++; errorText = "" }, Run: func(CommandAction) { runs++ }})
-	}, 800, 600)
+	tester := ui.NewTester(func() {
+		retainedPaletteTestSource(state, func() (CommandPaletteData, CommandPaletteActions) {
+			return CommandPaletteData{
+				OwnerGeneration: 1, OwnerGenerationRequired: true,
+				Actions: []CommandAction{{ID: "delete", Label: "Delete asset", Enabled: false, DisabledReason: "Select an asset"}},
+				Error:   errorText,
+			}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Retry: func() { retries++; errorText = "" }, Run: func(CommandAction) { runs++ }}
+		})
+	}, float32(800), float32(600))
 	if !tester.HasText("Could not load commands.") {
 		t.Fatalf("error state missing: %q", tester.Texts())
 	}
@@ -462,11 +486,11 @@ func TestCommandPaletteStandaloneCommandRetryWithoutOwnerGeneration(t *testing.T
 	state := &CommandPaletteState{Open: true}
 	retries := 0
 	errorText := "Could not load commands."
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Error: errorText}, CommandPaletteActions{
-			Retry: func() { retries++; errorText = "" },
+	tester := ui.NewTester(func() {
+		retainedPaletteTestSource(state, func() (CommandPaletteData, CommandPaletteActions) {
+			return CommandPaletteData{Error: errorText}, CommandPaletteActions{Retry: func() { retries++; errorText = "" }}
 		})
-	}, 800, 600)
+	}, float32(800), float32(600))
 	if !tester.HasText("Could not load commands.") {
 		t.Fatalf("error state missing: %q", tester.Texts())
 	}

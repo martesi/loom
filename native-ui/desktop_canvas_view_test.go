@@ -46,7 +46,7 @@ func TestNativeFitSelectionFramesCardsWithoutMovingThem(t *testing.T) {
 			var second int64
 			if mode == "edit" {
 				second = fixture.ids["b.png"]
-				if err := tester.ClickWith(ui.Shift, fmt.Sprintf("b.png · %d", second)); err != nil {
+				if err := testerClickWith(tester, ui.Shift, fmt.Sprintf("b.png · %d", second)); err != nil {
 					t.Fatal(err)
 				}
 				tester.Frame()
@@ -97,10 +97,10 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	fixture := seedNativeModeFixture(t, "Focus mode fixture")
 	desktop, _, tester := openNativeArrangeJourney(t, fixture.path, 680, 480)
 	for _, width := range []float32{1000, 680} {
-		tester.SetSize(int(width), 480)
+		tester.Resize(float32(int(width)), float32(480))
 		tester.Frame()
 		for _, label := range []string{"Fit all", "Fit selection", "Reset 100%", "Auto-arrange", "View", "Edit", "Show commands"} {
-			control, ok := tester.Access(label)
+			control, ok := tester.AccessNamed(label)
 			if !ok || control.Bounds.X < 0 || control.Bounds.X+control.Bounds.W > width {
 				t.Fatalf("%q is clipped at %.0f px: %+v found=%v", label, width, control.Bounds, ok)
 			}
@@ -123,7 +123,7 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	if !ok {
 		t.Fatal("Focus Canvas has no accessible exit")
 	}
-	tester.Move(exit.Bounds.X+exit.Bounds.W/2, exit.Bounds.Y+exit.Bounds.H/2)
+	tester.MoveTo(ui.Point{X: exit.Bounds.X + exit.Bounds.W/2, Y: exit.Bounds.Y + exit.Bounds.H/2})
 	tester.Frame()
 	if expanded, _ := tester.AccessByRole(ui.RoleButton, "Exit Focus Canvas"); expanded.Bounds.W <= exit.Bounds.W {
 		t.Fatal("the Focus Canvas exit did not reveal its label on hover")

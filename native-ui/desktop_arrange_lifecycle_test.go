@@ -93,13 +93,13 @@ func TestNativeArrangeReloadFailureFencesCanvasAndRecovers(t *testing.T) {
 		t.Fatalf("committed Arrange left a stale interactive canvas: gate=%t status=%q history=%d",
 			desktop.modeReconciliationRequired, desktop.modeStatus, countNativeArrangeHistory(t, fixture.path))
 	}
-	if fit, ok := tester.Access("Fit all"); !ok || !fit.Disabled {
+	if fit, ok := tester.AccessNamed("Fit all"); !ok || !fit.Disabled {
 		t.Fatalf("Fit remained enabled while canvas reload was required: %#v found=%t", fit, ok)
 	}
-	if arrange, ok := tester.Access("Auto-arrange"); !ok || !arrange.Disabled {
+	if arrange, ok := tester.AccessNamed("Auto-arrange"); !ok || !arrange.Disabled {
 		t.Fatalf("Arrange remained enabled while canvas reload was required: %#v found=%t", arrange, ok)
 	}
-	if reload, ok := tester.Access("Reload canvas"); !ok || reload.Disabled {
+	if reload, ok := tester.AccessNamed("Reload canvas"); !ok || reload.Disabled {
 		t.Fatalf("canvas recovery control is unavailable: %#v found=%t", reload, ok)
 	}
 

@@ -31,7 +31,7 @@ func TestNativeClipboardCopiesAllSelectedAssets(t *testing.T) {
 	tester.Frame()
 	tester.Advance(time.Second)
 	row := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(fixture.ids["b.png"], "b.png"))
-	tester.ClickAtWith(ui.Cmd, row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	testerClickAtWith(tester, ui.Cmd, ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	tester.Frame()
 	if !d.drawerOwnsAssetSelectionOnUI() || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["a.png"], fixture.ids["b.png"]}) ||
 		d.selectedID != fixture.ids["c.png"] {
@@ -97,7 +97,7 @@ func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
 		d.fileClipboard = clipboard
 		d.clipboardStageDir = t.TempDir()
 	})
-	tester.SetSize(680, 480)
+	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
@@ -112,7 +112,7 @@ func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
 	viewport := gallery.Bounds
 	// The default sort can place the target on the second row.
 	if row.Y < viewport.Y || row.Y+12 > viewport.Y+viewport.H {
-		tester.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, row.Y-viewport.Y)
+		tester.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, row.Y-viewport.Y)
 		tester.Frame()
 		row = requirePageButton(t, tester, d, canvasPage, label).Bounds
 	}
@@ -120,7 +120,7 @@ func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
 	if bottom-top < 12 {
 		t.Fatalf("fixture row could not be selected: row=%+v gallery=%+v", row, viewport)
 	}
-	tester.ClickAt(row.X+row.W/2, top+min(16, (bottom-top)/2))
+	tester.ClickAt(ui.Point{X: row.X + row.W/2, Y: top + min(16, (bottom-top)/2)})
 	tester.Key(ui.Cmd, ui.KeyI)
 	tester.Frame()
 	awaitInspectorReady(t, d, dispatcher, tester)

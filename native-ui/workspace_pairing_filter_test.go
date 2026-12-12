@@ -55,7 +55,7 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	}
 	desktop := NewDesktop(nil)
 	t.Cleanup(desktop.Close)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Frame()
 	recentLabel := fmt.Sprintf("Pairing filter, %s, 3 images, Opened just now", recentRepository.Path)
 	if err := tester.Click(recentLabel); err != nil {
@@ -66,7 +66,7 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 		t.Fatalf("loaded pairing rows = %#v", desktop.workspace)
 	}
 	openCatalogFilters(t, tester)
-	access, ok := tester.Access("Asset pairing")
+	access, ok := tester.AccessNamed("Asset pairing")
 	if !ok || access.Role != ui.RolePopUpButton || access.Value != "All" || access.Expanded || access.Expandable {
 		t.Fatalf("pairing filter accessibility = %#v, found=%v", access, ok)
 	}
@@ -136,19 +136,19 @@ func TestPairingFilterRejectsStaleGeneration(t *testing.T) {
 		t.Fatalf("stale action for reused row ID changed state: filter=%v selected=%d", desktop.pairingFilter, desktop.selectedID)
 	}
 
-	tester := ui.NewTester(desktop.View, 800, 500)
+	tester := ui.NewTester(desktop.View, float32(800), float32(500))
 	tester.Frame()
-	if _, visible := tester.Access("Asset pairing"); !visible {
+	if _, visible := tester.AccessNamed("Asset pairing"); !visible {
 		t.Fatal("pairing filter is missing while repository is ready")
 	}
-	desktop.loading = true
+	desktop.runOnUI(func() { desktop.loading = true })
 	tester.Frame()
-	if _, visible := tester.Access("Asset pairing"); visible {
+	if _, visible := tester.AccessNamed("Asset pairing"); visible {
 		t.Fatal("pairing control remained visible while loading")
 	}
-	desktop.loading = false
+	desktop.runOnUI(func() { desktop.loading = false })
 	tester.Frame()
-	if _, visible := tester.Access("Asset pairing"); !visible {
+	if _, visible := tester.AccessNamed("Asset pairing"); !visible {
 		t.Fatal("pairing filter did not return after loading")
 	}
 	desktop.pairingFilter = pairingPaired
@@ -157,7 +157,7 @@ func TestPairingFilterRejectsStaleGeneration(t *testing.T) {
 	if desktop.pairingFilter != pairingAll {
 		t.Fatalf("closing desktop retained filter %v", desktop.pairingFilter)
 	}
-	if _, visible := tester.Access("Asset pairing"); visible {
+	if _, visible := tester.AccessNamed("Asset pairing"); visible {
 		t.Fatal("pairing control remained visible after close")
 	}
 }
@@ -176,35 +176,35 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	desktop.workspace = workspace
 	desktop.page = canvasPage
 	t.Cleanup(desktop.Close)
-	tester := ui.NewTester(desktop.View, 900, 600)
+	tester := ui.NewTester(desktop.View, float32(900), float32(600))
 	tester.Frame()
 	openCatalogFilters(t, tester)
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
-	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.Role != ui.RolePopUpButton || !popupTrigger.Expanded {
+	if popupTrigger, ok := tester.AccessNamed("Asset pairing"); !ok || popupTrigger.Role != ui.RolePopUpButton || !popupTrigger.Expanded {
 		t.Fatalf("open pairing filter accessibility = %#v, found=%v", popupTrigger, ok)
 	}
-	if _, open := tester.Access("Paired"); !open {
+	if _, open := tester.AccessNamed("Paired"); !open {
 		t.Fatal("pairing popup did not open before Escape")
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if popupTrigger, ok := tester.Access("Asset pairing"); !ok || popupTrigger.Role != ui.RolePopUpButton || popupTrigger.Expanded || !tester.Focused("Asset pairing") {
+	if popupTrigger, ok := tester.AccessNamed("Asset pairing"); !ok || popupTrigger.Role != ui.RolePopUpButton || popupTrigger.Expanded || !tester.Focused("Asset pairing") {
 		t.Fatalf("Escape did not dismiss filter popup and retain trigger focus: accessibility=%#v found=%v focused=%v", popupTrigger, ok, tester.Focused("Asset pairing"))
 	}
-	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll {
+	if _, open := tester.AccessNamed("Paired"); open || desktop.pairingFilter != pairingAll {
 		t.Fatalf("Escape left popup open or changed the filter: open=%v filter=%v", open, desktop.pairingFilter)
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
-	if _, open := tester.Access("Paired"); !open {
+	if _, open := tester.AccessNamed("Paired"); !open {
 		t.Fatal("pairing popup did not open before the outside click")
 	}
 	// Click outside the measured listbox in the detail pane, without
 	// unmounting Assets.
-	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
+	popup, ok := mountedAssetFilterListBox(tester)
 	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
 		t.Fatalf("open pairing popup accessibility bounds = %#v, found=%v", popup, ok)
 	}
@@ -213,24 +213,24 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
 		t.Fatalf("outside click (%v, %v) falls inside popup bounds %#v", outsideX, outsideY, popup.Bounds)
 	}
-	tester.ClickAt(outsideX, outsideY)
+	tester.ClickAt(ui.Point{X: outsideX, Y: outsideY})
 	tester.Frame()
-	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != canvasPage {
+	if _, open := tester.AccessNamed("Paired"); open || desktop.pairingFilter != pairingAll || desktop.page != canvasPage {
 		t.Fatalf("outside click did not dismiss the popup while Assets stayed mounted: open=%v filter=%v page=%v", open, desktop.pairingFilter, desktop.page)
 	}
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
-	if _, open := tester.Access("Paired"); !open {
+	if _, open := tester.AccessNamed("Paired"); !open {
 		t.Fatal("pairing popup did not reopen before the Canvas click")
 	}
 	canvas, ok := tester.AccessByRole(ui.RoleRegion, "Canvas viewport")
 	if !ok {
 		t.Fatal("Canvas surface is missing")
 	}
-	tester.ClickAt(canvas.Bounds.X+canvas.Bounds.W-60, canvas.Bounds.Y+canvas.Bounds.H-60)
+	tester.ClickAt(ui.Point{X: canvas.Bounds.X + canvas.Bounds.W - 60, Y: canvas.Bounds.Y + canvas.Bounds.H - 60})
 	tester.Frame()
-	if _, open := tester.Access("Paired"); open || desktop.pairingFilter != pairingAll || !desktop.drawerAssetsVisibleOnUI() {
+	if _, open := tester.AccessNamed("Paired"); open || desktop.pairingFilter != pairingAll || !desktop.drawerAssetsVisibleOnUI() {
 		t.Fatal("Canvas press should dismiss the popup without changing filter or closing the drawer")
 	}
 	if err := tester.Click("Asset pairing"); err != nil {

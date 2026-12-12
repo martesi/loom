@@ -27,7 +27,7 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 		copied = append([]byte(nil), data...)
 		return writeErr
 	}
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	desktop.openRepository(repoPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()

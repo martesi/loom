@@ -205,7 +205,7 @@ func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixtur
 		if i == 1 {
 			mod = mods
 		}
-		tester.ClickAtWith(mod, row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		testerClickAtWith(tester, mod, ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		tester.Frame()
 	}
 	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids[first], fixture.ids[second]}) || len(d.selectedCanvasIDs) != 0 {

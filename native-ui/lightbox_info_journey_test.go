@@ -20,7 +20,7 @@ func TestLightboxInfoStaysOpenUntilTheWorkspaceChanges(t *testing.T) {
 	}
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {

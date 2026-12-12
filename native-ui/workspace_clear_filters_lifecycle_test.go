@@ -69,7 +69,7 @@ func TestClearAssetFiltersRejectsStaleCallbacksByLifecycle(t *testing.T) {
 				d.switchRecentRepository(pathB)
 				assertLoading()
 				tester.Frame()
-				if _, visible := tester.Access("Clear filters"); visible {
+				if _, visible := tester.AccessNamed("Clear filters"); visible {
 					t.Fatal("Clear remained interactive during loading")
 				}
 			case "SwitchSuccess":

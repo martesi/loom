@@ -2,15 +2,13 @@ package nativeui
 
 import (
 	"slices"
-
-	"github.com/egoist/mygo/ui"
 )
 
 type paletteActionCatalog func() []CommandAction
 
-func nativePaletteCatalog(d *Desktop, c *ui.Context) []CommandAction {
+func nativePaletteCatalog(d *Desktop) []CommandAction {
 	catalog := paletteCatalogSpecs()
-	state := d.paletteEligibilityOnUI(c)
+	state := d.paletteEligibilityOnUI()
 	for index := range catalog {
 		action := &catalog[index]
 		if override := d.shortcutState().overrides[action.ID]; override != "" {
@@ -19,7 +17,7 @@ func nativePaletteCatalog(d *Desktop, c *ui.Context) []CommandAction {
 				action.Shortcuts = nil
 			}
 		}
-		action.Enabled, action.DisabledReason = d.paletteActionEligibility(c, action.ID, state)
+		action.Enabled, action.DisabledReason = d.paletteActionEligibility(action.ID, state)
 		if action.Enabled && !paletteActionAllowedInMode(action.ID, d.currentCanvasMode()) {
 			action.Enabled = false
 			action.DisabledReason = paletteModeDisabledReason(action.ID)
