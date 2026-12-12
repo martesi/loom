@@ -22,7 +22,7 @@ func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActi
 				order := actions.AssetSort.label()
 				control := ui.Select(c, &order, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
 					Label("Asset sort").HasPopup(ui.PopupListBox).MarginStart(ui.Auto).
-					Width(98).MinWidth(0).Height(28).Padding(0, 8).Gap(4).Radius(4).FontSize(11).Background(theme.Background)
+					Width(108).MinWidth(0).Height(28).Padding(0, 8).Gap(4).Radius(4).FontSize(11).Background(theme.Background)
 				if control.Changed() {
 					if sort, ok := parseAssetSortOrder(order); ok {
 						actions.SetAssetSort(sort)
@@ -59,7 +59,15 @@ func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActi
 		if chipCount > 0 {
 			ui.Row(c).FillWidth().Wrap().Gap(4).Role(ui.RoleGroup).Label("Active asset filters").Children(func() {
 				chip := func(text, label string, remove func()) {
-					if ui.Button(c.Key(label), text+" ×").Label(label).FontSize(11).MaxWidth(175).MinWidth(0).Clicked() {
+					badge := ui.ButtonBase(c.Key(label)).Label(label).Height(23).Padding(0, 8).Radius(12).
+						MaxWidth(175).MinWidth(0).Center().Background(canvasPrimarySoft(theme))
+					badge.Children(func() {
+						ui.Row(c).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, text).FontSize(11).FontWeight(600).MinWidth(0).SingleLine().Ellipsis("…")
+							ui.Text(c, "×").FontSize(11).FontWeight(600).Shrink(0)
+						})
+					})
+					if badge.Clicked() {
 						remove()
 					}
 				}
@@ -78,7 +86,14 @@ func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActi
 					tag := actions.TagFilterCatalog.displayNameForKey(actions.TagFilterKey)
 					chip(tag, "Remove tag filter: "+tag, func() { actions.SetTagFilter(0) })
 				}
-				if ui.Button(c, "Clear filters").Clicked() && actions.ClearAssetFilters != nil {
+				clear := ui.ButtonBase(c).Label("Clear filters").Height(23).Padding(0, 8).Radius(12).Center()
+				if clear.Hovered() {
+					clear.Background(theme.Background)
+				}
+				clear.Children(func() {
+					ui.Text(c, "Clear filters").FontSize(11).FontWeight(600).Underline().TextColor(theme.TextMuted)
+				})
+				if clear.Clicked() && actions.ClearAssetFilters != nil {
 					actions.ClearAssetFilters()
 					d.tagFilterKey = 0
 					d.changeDrawerAssetState(actions, "Active")
@@ -198,7 +213,9 @@ func renderCanvasGalleryCaptions(c *ui.Context, actions workspaceActions, theme 
 		if options.contain {
 			fit = "Fit"
 		}
-		if ui.Select(c, &fit, []string{"Crop", "Fit"}).Label("Gallery image fit").Changed() {
+		control := ui.Select(c, &fit, []string{"Crop", "Fit"}).Label("Gallery image fit").
+			Width(64).MinWidth(0).Height(28).Padding(0, 8).Gap(4).Radius(4).FontSize(11)
+		if control.Changed() {
 			options.contain = fit == "Fit"
 		}
 		filename, dimensions := !options.hideFilename, !options.hideDimensions

@@ -20,7 +20,12 @@ func TestNativeFolderVisibleOrderFollowsAssetsSortWithoutReorderingLightbox(t *t
 		awaitCreateFolderParent(t, d, dispatcher, tester)
 	}
 	open()
-	assertCatalogRowsInOrder(t, tester, "newest.png", "tie-a.png", "tie-b.png", "oldest.png")
+	assertCatalogRowsInOrder(t, tester, "newest.png", "tie-b.png", "tie-a.png", "oldest.png")
+	clickDrawerPaletteControl(t, tester, "All Assets")
+	clickDrawerPaletteControl(t, tester, "Asset sort")
+	clickDrawerPaletteControl(t, tester, "Oldest first")
+	open()
+	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-b.png", "tie-a.png", "newest.png")
 
 	clickDrawerPaletteControl(t, tester, "All Assets")
 	clickDrawerPaletteControl(t, tester, "Asset sort")

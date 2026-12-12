@@ -30,7 +30,7 @@ func TestNativeCanvasAssetSortStaysCompactAndAligned(t *testing.T) {
 		filters := bounds("Filters")
 		list := bounds("Asset list")
 		right := trigger.X + trigger.W
-		if trigger.W < 96 || trigger.W > 100 || right != savedView.X+savedView.W ||
+		if trigger.W < 106 || trigger.W > 110 || right != savedView.X+savedView.W ||
 			trigger.X <= listView.X+listView.W || trigger.Y != listView.Y {
 			t.Fatalf("sort is not compact and aligned at %v: sort=%+v saved view=%+v list view=%+v", viewport, trigger, savedView, listView)
 		}

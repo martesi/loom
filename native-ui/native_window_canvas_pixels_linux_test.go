@@ -23,7 +23,13 @@ type nativeSmokePixelSample struct {
 	want color.RGBA
 }
 
-func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSample {
+const (
+	nativeSmokeMissingName = "missing-canvas.png"
+	nativeSmokeMissingX    = 52.0
+	nativeSmokeMissingY    = 145.0
+)
+
+func seedNativeSmokeCanvasMedia(t *testing.T, path string, zoom float64, includeMissingCard bool) []nativeSmokePixelSample {
 	t.Helper()
 	if err := (&service.SettingsService{}).Set(path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
@@ -39,6 +45,13 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 		{"plain-canvas.jpg", 182, false, color.RGBA{R: 30, G: 213, B: 70, A: 255}, color.RGBA{R: 30, G: 103, B: 230, A: 255}},
 		{"loose-canvas.png", 0, true, color.RGBA{R: 126, G: 49, B: 210, A: 255}, color.RGBA{R: 233, G: 134, B: 20, A: 255}},
 	}
+	if includeMissingCard {
+		missing := fixtures[0]
+		missing.name, missing.x = nativeSmokeMissingName, nativeSmokeMissingX
+		fixtures = append(fixtures, missing)
+	}
+	// Keep the same expected window positions at both saved zoom levels.
+	worldScale := nativeSmokeWheelStartZoom / zoom
 	const y, width, height = 39.0, 110.0, 90.0
 	for _, fixture := range fixtures {
 		source := image.NewRGBA(image.Rect(0, 0, 220, 180))
@@ -80,14 +93,23 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	samples := make([]nativeSmokePixelSample, 0, 2*len(fixtures))
 	for _, fixture := range fixtures {
 		x, top, w, h := fixture.x, y, width, height
-		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &x, Y: &top, W: &w, H: &h}
+		if fixture.name == nativeSmokeMissingName {
+			top, h = nativeSmokeMissingY, 52
+		}
+		worldX, worldY := x*worldScale, top*worldScale
+		worldW, worldH := w*worldScale, h*worldScale
+		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &worldX, Y: &worldY, W: &worldW, H: &worldH}
 		if fixture.loose {
 			// Saved Edit restores this unplaced card at the world origin.
 			// A small card keeps its samples clear of the other two images.
 			top, w, h = 0, 40, 35
+			worldW, worldH = w*worldScale, h*worldScale
 			geometry.X, geometry.Y = nil, nil
 		}
 		updates = append(updates, geometry)
+		if fixture.name == nativeSmokeMissingName {
+			continue
+		}
 		samples = append(samples,
 			nativeSmokePixelSample{int((x + w*0.38) * nativeSmokeWheelStartZoom), int((top + h*0.5) * nativeSmokeWheelStartZoom), fixture.left},
 			nativeSmokePixelSample{int((x + w*0.62) * nativeSmokeWheelStartZoom), int((top + h*0.5) * nativeSmokeWheelStartZoom), fixture.right})
@@ -102,6 +124,11 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	if err := api.LinkSource(path, updates[0].ImageID, updates[1].ImageID); err != nil {
 		t.Fatal(err)
 	}
+	if includeMissingCard {
+		if err := os.Remove(filepath.Join(path, nativeSmokeMissingName)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cache, err := os.ReadDir(filepath.Join(path, ".loom", "thumbs"))
 	if err != nil || len(cache) != 0 {
 		t.Fatalf("expected an empty on-disk preview cache before native launch: %d entries / %v", len(cache), err)
@@ -109,10 +136,11 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	return samples
 }
 
-func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProcess, binaryPath, windowID string, scale int, samples []nativeSmokePixelSample) {
+func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProcess, binaryPath, windowID string, scale int, samples []nativeSmokePixelSample, requireMissingCard bool) {
 	t.Helper()
 	deadline := time.Now().Add(12 * time.Second)
 	var missing []nativeSmokePixelSample
+	var placeholderOK bool
 	for time.Now().Before(deadline) {
 		if err := verifyNativeSmokeWindowProcess(windowID, process.command.Process.Pid, binaryPath); err != nil {
 			t.Fatal(err)
@@ -134,8 +162,12 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 				missing = append(missing, sample)
 			}
 		}
-		if len(missing) == 0 {
-			t.Log("first opened repository presents real cold PNG and JPEG pixels at the Canvas world positions, before workspace input")
+		placeholderOK = !requireMissingCard || nativeSmokeHasMissingCard(frame, scale)
+		if len(missing) == 0 && placeholderOK {
+			if requireMissingCard {
+				t.Log("the first frame shows the missing card’s gray bands and danger outline")
+			}
+			t.Log("the initial Canvas presents real PNG and JPEG pixels at the saved positions before Canvas input")
 			return
 		}
 		select {
@@ -144,7 +176,43 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	t.Fatalf("first repository view lacks source pixels at the full-window Canvas positions before any tab click: missing %+v", missing)
+	t.Fatalf("first repository view lacks source pixels at the full-window Canvas positions before any tab click: missing source pixels=%+v; placeholder check passed=%t", missing, placeholderOK)
+}
+
+func nativeSmokeHasMissingCard(frame image.Image, scale int) bool {
+	zoom := nativeSmokeWheelStartZoom
+	left := int(nativeSmokeMissingX * zoom)
+	top := int(nativeSmokeMissingY * zoom)
+	pixel := func(x, y int) color.RGBA {
+		return color.RGBAModel.Convert(frame.At(x*scale, y*scale)).(color.RGBA)
+	}
+	light, shade := 0, 0
+	// Sample far from the badge, corners and outline. A flat placeholder
+	// cannot pass even if it matches one of the neutral colors.
+	for y := top + 45; y < top+75; y++ {
+		for x := left + 50; x < left+180; x++ {
+			c := pixel(x, y)
+			if c.R != c.G || c.G != c.B {
+				continue
+			}
+			switch c.R {
+			case 236:
+				light++
+			case 225:
+				shade++
+			}
+		}
+	}
+	danger := 0
+	for y := top + 44; y < top+155; y++ {
+		for x := left; x < left+8; x++ {
+			c := pixel(x, y)
+			if int(c.R) > int(c.G)+35 && int(c.R) > int(c.B)+35 {
+				danger++
+			}
+		}
+	}
+	return light > 500 && shade > 500 && danger > 35
 }
 
 func nativeSmokeHasSourceColor(frame image.Image, sample nativeSmokePixelSample, scale int) bool {

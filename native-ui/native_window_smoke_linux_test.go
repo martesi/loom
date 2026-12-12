@@ -39,7 +39,38 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	t.Logf("entrypoint=./cmd/loom-native-dev; FFmpeg=%s", encoder)
 	binaryPath := buildNativeDevBinary(t, moduleRoot)
 	closeSenderPath := buildNativeSmokeCloseSender(t, moduleRoot)
-	root := t.TempDir()
+	t.Run("cursor-zoom", func(t *testing.T) {
+		root := t.TempDir()
+		paths := nativeSmokePaths(t, root)
+		repoPath, oldOpenedAt := seedNativeSmokeRecent(t, root)
+		samples := seedNativeSmokeCanvasMedia(t, repoPath, nativeSmokeWheelStartZoom, true)
+		setNativeSmokeViewport(t, repoPath, nativeSmokeWheelStartZoom)
+		runNativeSmokeJourney(t, binaryPath, closeSenderPath, paths, repoPath, oldOpenedAt, samples, true)
+	})
+	t.Run("saved-overview", func(t *testing.T) {
+		const zoom = 0.05
+		root := t.TempDir()
+		paths := nativeSmokePaths(t, root)
+		repoPath, oldOpenedAt := seedNativeSmokeRecent(t, root)
+		samples := seedNativeSmokeCanvasMedia(t, repoPath, zoom, false)
+		setNativeSmokeViewport(t, repoPath, zoom)
+		for _, stage := range []string{"cold", "reopen"} {
+			if !t.Run(stage, func(t *testing.T) {
+				runNativeSmokeJourney(t, binaryPath, closeSenderPath, paths, repoPath, oldOpenedAt, samples, false)
+				v, err := (&service.ImageService{}).GetViewport(repoPath)
+				if err != nil || v == nil || *v != (service.Viewport{Zoom: zoom}) {
+					t.Fatalf("saved overview camera changed: %+v / %v", v, err)
+				}
+			}) {
+				return
+			}
+			oldOpenedAt = nativeSmokeRecentOpenedAt(t, repoPath)
+		}
+	})
+}
+
+func nativeSmokePaths(t *testing.T, root string) map[string]string {
+	t.Helper()
 	paths := map[string]string{
 		"HOME":            filepath.Join(root, "home"),
 		"XDG_CONFIG_HOME": filepath.Join(root, "config"),
@@ -57,14 +88,18 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 			t.Fatalf("create synthetic %s directory: %v", name, err)
 		}
 	}
-	// Seed through Loom's existing repo/config APIs. The old timestamp makes
-	// the real click's TouchRecent write the observable acceptance signal.
 	t.Setenv("XDG_CONFIG_HOME", paths["XDG_CONFIG_HOME"])
-	repoPath, oldOpenedAt := seedNativeSmokeRecent(t, root)
-	canvasSamples := seedNativeSmokeCanvasMedia(t, repoPath)
-	if err := (&service.ImageService{}).SetViewport(repoPath, service.Viewport{Zoom: nativeSmokeWheelStartZoom}); err != nil {
+	return paths
+}
+func setNativeSmokeViewport(t *testing.T, path string, zoom float64) {
+	t.Helper()
+	if err := (&service.ImageService{}).SetViewport(path, service.Viewport{Zoom: zoom}); err != nil {
 		t.Fatalf("seed native Canvas camera: %v", err)
 	}
+}
+func runNativeSmokeJourney(t *testing.T, binaryPath, closeSenderPath string, paths map[string]string, repoPath string,
+	oldOpenedAt time.Time, canvasSamples []nativeSmokePixelSample, checkWheel bool) {
+	t.Helper()
 	if got := nativeSmokeRecentOpenedAt(t, repoPath); !got.Equal(oldOpenedAt) {
 		t.Fatalf("seeded recent timestamp = %s; want %s", got, oldOpenedAt)
 	}
@@ -113,8 +148,10 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 	// directly below the header (~73px), RECENT label (~36px), and scroll padding
 	// (~8px), spanning roughly y=117..185. This sends a real X11 pointer click;
 	// the config write below, not a screenshot, proves handling.
+	// The pointer can already be on this row after relaunch. Do not wait
+	// for motion before clicking.
 	scale := nativeSmokeWindowScale(t, windowID)
-	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--sync", "--window", windowID, strconv.Itoa(500*scale), strconv.Itoa(148*scale), "click", "1"); err != nil {
+	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--window", windowID, strconv.Itoa(500*scale), strconv.Itoa(148*scale), "click", "1"); err != nil {
 		t.Fatalf("click synthetic recent row: %v", err)
 	}
 	openedAt := waitForNativeSmokeRecentTouch(t, process, repoPath, oldOpenedAt)
@@ -125,8 +162,10 @@ func TestLinuxNativeWindowSmoke(t *testing.T) {
 		t.Fatal("native app exited after recent-row input and before close request")
 	}
 
-	verifyNativeSmokeFirstCanvasPixels(t, process, binaryPath, windowID, scale, canvasSamples)
-	verifyNativeSmokeWheel(t, process, repoPath, windowID, scale)
+	verifyNativeSmokeFirstCanvasPixels(t, process, binaryPath, windowID, scale, canvasSamples, checkWheel)
+	if checkWheel {
+		verifyNativeSmokeWheel(t, process, repoPath, windowID, scale)
+	}
 	title, err := runNativeSmokeCommand(3*time.Second, "xdotool", "getwindowname", windowID)
 	if err != nil || strings.TrimSpace(string(title)) != nativeSmokeWindowTitle {
 		t.Fatalf("opening a repository must retain the Loom window title: %q, %v", title, err)

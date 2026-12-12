@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,36 @@ import (
 	"loom/internal/service"
 	"loom/internal/store"
 )
+
+func TestLightboxFolderDismissalRestoresOpeningRow(t *testing.T) {
+	path, images := seedAssetSortAssets(t)
+	desktop, dispatcher, tester := openArchivedAssetBrowser(t, path)
+	openCatalogDrawer(t, tester)
+	label := assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")
+	for _, dismiss := range []string{"Escape", "Close preview"} {
+		openFolderPreviewForID(t, desktop, dispatcher, tester, images["tie-a.png"].ID)
+		waitLightboxBitmap(t, desktop.lightbox, dispatcher, tester)
+		if dismiss == "Escape" {
+			tester.Key(0, ui.KeyEscape)
+		} else if err := tester.Click(dismiss); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(80 * time.Millisecond)
+		tester.Frame()
+		if desktop.lightbox != nil || !tester.Focused(label) {
+			t.Fatalf("%s did not close Lightbox and restore focus to %q", dismiss, label)
+		}
+		tester.Key(0, ui.KeyTab)
+		tester.Frame()
+		focusInFolder := slices.ContainsFunc(tester.AccessAll(), func(node ui.AccessInfo) bool {
+			return node.Focused && node.Role == ui.RoleButton &&
+				node.Name != label && strings.HasPrefix(node.Name, "Asset list item ")
+		})
+		if !focusInFolder {
+			t.Fatalf("Tab after %s did not advance to another folder row", dismiss)
+		}
+	}
+}
 
 func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	isolateConfigDir(t)
@@ -421,6 +452,20 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 	}
 	for _, asset := range []store.Image{first, second, outside} {
 		button(canvasAssetLabel(asset.ID, filepath.Base(asset.FilePath)))
+	}
+	if !tester.Focused(label) {
+		t.Fatal("Close did not return focus to the Canvas card that opened Lightbox")
+	}
+	tester.Advance(time.Second)
+	firstLabel := canvasAssetLabel(first.ID, filepath.Base(first.FilePath))
+	card := button(firstLabel).Bounds
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	assertImage(first)
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if desktop.lightbox != nil || !tester.Focused(firstLabel) {
+		t.Fatal("Escape did not close Lightbox and return focus to the opening Canvas card")
 	}
 }
 

@@ -76,6 +76,7 @@ type Desktop struct {
 	assetDetailsScroll           ui.ScrollState
 	assetGallery                 bool
 	assetSearch                  string
+	assetSearchResults           *assetSearchResults
 	assetSearchFocus             ui.Handle
 	focusAssetSearch             bool
 	galleryOptions               assetGalleryOptions
@@ -567,6 +568,7 @@ func (d *Desktop) viewOnUI(c *ui.Context, questionMark func() bool) {
 			SelectAllAssets:        func() { d.selectAllActiveSurfaceOnUI(c) },
 			SetAssetGallery:        d.setAssetGalleryOnUI,
 			AssetSearch:            d.assetSearch,
+			AssetSearchMatches:     d.assetSearchMatcherOnUI(),
 			AssetSearchFocus:       &d.assetSearchFocus,
 			SetAssetSearch:         d.setAssetSearchOnUI,
 			AssetViews:             d.assetSavedViewActionsOnUI(),

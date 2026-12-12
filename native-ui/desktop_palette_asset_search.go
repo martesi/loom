@@ -311,8 +311,13 @@ func fuzzyAssetTokenMatch(term, candidate string) bool {
 	if maxDistance == 0 || lengthDifference > maxDistance {
 		return false
 	}
-	previous := make([]int, len(candidateRunes)+1)
-	current := make([]int, len(candidateRunes)+1)
+	width := len(candidateRunes) + 1
+	var shortRows [2 * 64]int
+	rows := shortRows[:]
+	if 2*width > len(rows) {
+		rows = make([]int, 2*width)
+	}
+	previous, current := rows[:width], rows[width:2*width]
 	for index := range previous {
 		previous[index] = index
 	}
