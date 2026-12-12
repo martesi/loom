@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 )
 
 func TestNativeAssetsSearchToleratesAnAlphabeticTypo(t *testing.T) {
@@ -46,5 +48,30 @@ func TestNativeAssetsSearchToleratesAnAlphabeticTypo(t *testing.T) {
 				t.Fatalf("search %q: newest.png not visibly selected", tc.query)
 			}
 		}
+	}
+}
+
+func TestAssetSearchReusesMatchesUntilCatalogChanges(t *testing.T) {
+	d := &Desktop{workspace: &WorkspaceData{}, assetSearch: "newesx"}
+	row := service.LibraryRow{ID: 42, FileName: "newest.png"}
+	if !d.assetSearchMatcherOnUI()(row) {
+		t.Fatal("typo search did not match the first catalog")
+	}
+	row.FileName = "older.png"
+	if !d.assetSearchMatcherOnUI()(row) {
+		t.Fatal("same catalog revision did not reuse its result")
+	}
+	d.bumpPaletteContextOnUI()
+	if d.assetSearchMatcherOnUI()(row) {
+		t.Fatal("catalog update reused a stale result")
+	}
+	d.assetSearch = "older"
+	if !d.assetSearchMatcherOnUI()(row) {
+		t.Fatal("new query reused a stale result")
+	}
+	d.workspace = &WorkspaceData{}
+	row.FileName = "fresh.png"
+	if d.assetSearchMatcherOnUI()(row) {
+		t.Fatal("new workspace reused another workspace's result")
 	}
 }

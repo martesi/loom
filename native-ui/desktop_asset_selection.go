@@ -187,9 +187,9 @@ func (d *Desktop) currentVisibleAssetRowsOnUI() ([]service.LibraryRow, iter.Seq[
 	} else if d.assetOrderStatus == d.assetStatus {
 		order = d.assetOrder
 	}
-	search := newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path)
+	matchesSearch := d.assetSearchMatcherOnUI()
 	return rows, visibleAssetIndices(rows, order, func(row service.LibraryRow) bool {
-		return folder != nil || d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key) && search.matches(row)
+		return folder != nil || d.pairingFilter.matches(row) && d.availabilityFilter.matches(row) && catalog.matches(row, key) && matchesSearch(row)
 	})
 }
 

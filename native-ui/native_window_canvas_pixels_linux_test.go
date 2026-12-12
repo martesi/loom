@@ -29,8 +29,7 @@ const (
 	nativeSmokeMissingY    = 145.0
 )
 
-// The missing card shares the cold Canvas frame, but no preview file is made for it.
-func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSample {
+func seedNativeSmokeCanvasMedia(t *testing.T, path string, zoom float64, includeMissingCard bool) []nativeSmokePixelSample {
 	t.Helper()
 	if err := (&service.SettingsService{}).Set(path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
@@ -44,9 +43,15 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	}{
 		{"plain-canvas.png", 52, false, color.RGBA{R: 238, G: 31, B: 27, A: 255}, color.RGBA{R: 214, G: 25, B: 211, A: 255}},
 		{"plain-canvas.jpg", 182, false, color.RGBA{R: 30, G: 213, B: 70, A: 255}, color.RGBA{R: 30, G: 103, B: 230, A: 255}},
-		{nativeSmokeMissingName, nativeSmokeMissingX, false, color.RGBA{R: 245, G: 180, B: 40, A: 255}, color.RGBA{R: 245, G: 180, B: 40, A: 255}},
 		{"loose-canvas.png", 0, true, color.RGBA{R: 126, G: 49, B: 210, A: 255}, color.RGBA{R: 233, G: 134, B: 20, A: 255}},
 	}
+	if includeMissingCard {
+		missing := fixtures[0]
+		missing.name, missing.x = nativeSmokeMissingName, nativeSmokeMissingX
+		fixtures = append(fixtures, missing)
+	}
+	// Keep the same expected window positions at both saved zoom levels.
+	worldScale := nativeSmokeWheelStartZoom / zoom
 	const y, width, height = 39.0, 110.0, 90.0
 	for _, fixture := range fixtures {
 		source := image.NewRGBA(image.Rect(0, 0, 220, 180))
@@ -88,19 +93,23 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	samples := make([]nativeSmokePixelSample, 0, 2*len(fixtures))
 	for _, fixture := range fixtures {
 		x, top, w, h := fixture.x, y, width, height
-		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &x, Y: &top, W: &w, H: &h}
 		if fixture.name == nativeSmokeMissingName {
 			top, h = nativeSmokeMissingY, 52
-			updates = append(updates, geometry)
-			continue
 		}
+		worldX, worldY := x*worldScale, top*worldScale
+		worldW, worldH := w*worldScale, h*worldScale
+		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &worldX, Y: &worldY, W: &worldW, H: &worldH}
 		if fixture.loose {
 			// Saved Edit restores this unplaced card at the world origin.
 			// A small card keeps its samples clear of the other two images.
 			top, w, h = 0, 40, 35
+			worldW, worldH = w*worldScale, h*worldScale
 			geometry.X, geometry.Y = nil, nil
 		}
 		updates = append(updates, geometry)
+		if fixture.name == nativeSmokeMissingName {
+			continue
+		}
 		samples = append(samples,
 			nativeSmokePixelSample{int((x + w*0.38) * nativeSmokeWheelStartZoom), int((top + h*0.5) * nativeSmokeWheelStartZoom), fixture.left},
 			nativeSmokePixelSample{int((x + w*0.62) * nativeSmokeWheelStartZoom), int((top + h*0.5) * nativeSmokeWheelStartZoom), fixture.right})
@@ -115,8 +124,10 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	if err := api.LinkSource(path, updates[0].ImageID, updates[1].ImageID); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(path, nativeSmokeMissingName)); err != nil {
-		t.Fatal(err)
+	if includeMissingCard {
+		if err := os.Remove(filepath.Join(path, nativeSmokeMissingName)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cache, err := os.ReadDir(filepath.Join(path, ".loom", "thumbs"))
 	if err != nil || len(cache) != 0 {
@@ -125,11 +136,11 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	return samples
 }
 
-func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProcess, binaryPath, windowID string, scale int, samples []nativeSmokePixelSample) {
+func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProcess, binaryPath, windowID string, scale int, samples []nativeSmokePixelSample, requireMissingCard bool) {
 	t.Helper()
 	deadline := time.Now().Add(12 * time.Second)
 	var missing []nativeSmokePixelSample
-	var placeholder bool
+	var placeholderOK bool
 	for time.Now().Before(deadline) {
 		if err := verifyNativeSmokeWindowProcess(windowID, process.command.Process.Pid, binaryPath); err != nil {
 			t.Fatal(err)
@@ -151,9 +162,12 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 				missing = append(missing, sample)
 			}
 		}
-		placeholder = nativeSmokeHasMissingCard(frame, scale)
-		if len(missing) == 0 && placeholder {
-			t.Log("first repository frame has cold PNG/JPEG pixels and the missing card's gray bands and danger outline")
+		placeholderOK = !requireMissingCard || nativeSmokeHasMissingCard(frame, scale)
+		if len(missing) == 0 && placeholderOK {
+			if requireMissingCard {
+				t.Log("the first frame shows the missing card’s gray bands and danger outline")
+			}
+			t.Log("the initial Canvas presents real PNG and JPEG pixels at the saved positions before Canvas input")
 			return
 		}
 		select {
@@ -162,7 +176,7 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	t.Fatalf("first repository frame at Canvas positions: missing source pixels=%+v; missing card styled=%t", missing, placeholder)
+	t.Fatalf("first repository view lacks source pixels at the full-window Canvas positions before any tab click: missing source pixels=%+v; placeholder check passed=%t", missing, placeholderOK)
 }
 
 func nativeSmokeHasMissingCard(frame image.Image, scale int) bool {

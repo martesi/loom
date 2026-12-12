@@ -268,6 +268,7 @@ type workspaceActions struct {
 	SelectAllAssets        func()
 	SetAssetGallery        func(bool)
 	AssetSearch            string
+	AssetSearchMatches     func(service.LibraryRow) bool
 	AssetSearchFocus       *ui.Handle
 	SetAssetSearch         func(string)
 	AssetViews             assetSavedViewActions
@@ -301,10 +302,13 @@ func assetNavigatorRows(data *WorkspaceData, actions workspaceActions) ([]servic
 	} else if actions.AssetOrderStatus != actions.AssetStatus {
 		order = nil
 	}
-	search := newAssetSearchFilter(actions.AssetSearch, data.Repository.Path)
+	matchesSearch := actions.AssetSearchMatches
+	if matchesSearch == nil {
+		matchesSearch = newAssetSearchFilter(actions.AssetSearch, data.Repository.Path).matches
+	}
 	visible := visibleAssetIndices(assets, order, func(row service.LibraryRow) bool {
 		return actions.PairingFilter.matches(row) && actions.AvailabilityFilter.matches(row) &&
-			actions.TagFilterCatalog.matches(row, actions.TagFilterKey) && (actions.AssetFolder != nil || search.matches(row))
+			actions.TagFilterCatalog.matches(row, actions.TagFilterKey) && (actions.AssetFolder != nil || matchesSearch(row))
 	})
 	return assets, visible, actions
 }

@@ -112,6 +112,42 @@ func renderAssetSearch(c *ui.Context, actions workspaceActions) ui.Element {
 	return input
 }
 
+type assetSearchResults struct {
+	workspace *WorkspaceData
+	revision  uint64
+	status    assetStatusMode
+	query     string
+	filter    assetSearchFilter
+	rows      map[int64]bool
+}
+
+func (d *Desktop) assetSearchMatcherOnUI() func(service.LibraryRow) bool {
+	if d.assetSearch == "" || d.workspace == nil {
+		d.assetSearchResults = nil
+		return func(service.LibraryRow) bool { return true }
+	}
+	cached := d.assetSearchResults
+	// The palette context revision also tracks in-place catalog changes.
+	if cached == nil || cached.workspace != d.workspace || cached.revision != d.paletteContextRevision ||
+		cached.status != d.assetStatus || cached.query != d.assetSearch {
+		cached = &assetSearchResults{
+			workspace: d.workspace, revision: d.paletteContextRevision, status: d.assetStatus, query: d.assetSearch,
+			filter: newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path), rows: make(map[int64]bool),
+		}
+		d.assetSearchResults = cached
+	}
+	return cached.matches
+}
+
+func (cached *assetSearchResults) matches(row service.LibraryRow) bool {
+	if match, found := cached.rows[row.ID]; found {
+		return match
+	}
+	match := cached.filter.matches(row)
+	cached.rows[row.ID] = match
+	return match
+}
+
 type assetSearchFilter struct {
 	terms      []string
 	repository string
