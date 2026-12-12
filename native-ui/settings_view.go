@@ -350,7 +350,7 @@ func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 			if data.ImportMode != "move" && data.ImportMode != "link" {
 				value = "Copy"
 			}
-			control := ui.Select(c, &value, []string{"Copy", "Move", "Link"}).Label("Import files as").Disabled(settingDisabled(data, SettingImportMode))
+			control := ui.Select(c, &value, []string{"Copy", "Move", "Link"}).Label("Import files as").AlignSelf(ui.Start).MinWidth(0).Disabled(settingDisabled(data, SettingImportMode))
 			if control.Changed() && actions.OnImportModeChange != nil {
 				actions.OnImportModeChange(strings.ToLower(value))
 			}
