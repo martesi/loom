@@ -278,7 +278,7 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 				snapshot := d.desktopInspectorSnapshotOnUI()
 				snapshot.edges = edges
 				return &snapshot
-			})
+			}, d.canvasPosterOnUI)
 		}
 	}
 	return actions

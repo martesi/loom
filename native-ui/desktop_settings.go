@@ -102,7 +102,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	}
 	d.settingsSession++
 	d.settingsOpen = true
-	d.bumpPaletteContextOnUI()
+	d.settingsPaletteContextChangedOnUI()
 	d.settingsShortcutRevision = d.shortcutState().revision
 	d.settingsSnapshot = SettingsSnapshot{
 		ImportMode:      "copy",
@@ -429,7 +429,7 @@ func (d *Desktop) closeSettingsOnUI() {
 	d.settingsState.cancelShortcutRecording()
 	d.settingsSession++
 	d.settingsPaletteRecentID = ""
-	d.bumpPaletteContextOnUI()
+	d.settingsPaletteContextChangedOnUI()
 	focus := d.settingsReturnFocus
 	d.settingsReturnFocus = nil
 	if focus == nil || focus == &d.canvasHost && d.page != canvasPage {
@@ -438,6 +438,15 @@ func (d *Desktop) closeSettingsOnUI() {
 	focus.Focus()
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}
+
+func (d *Desktop) settingsPaletteContextChangedOnUI() {
+	scope := d.currentAssetPosterScopeOnUI()
+	d.bumpPaletteContextOnUI()
+	if d.canvasPosterDemand.drawer == scope {
+		// Settings only covers the drawer. Keep demand for its same painted rows.
+		d.canvasPosterDemand.drawer = d.currentAssetPosterScopeOnUI()
 	}
 }
 

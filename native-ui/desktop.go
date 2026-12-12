@@ -479,7 +479,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		drawers, drawerActions = p.drawers.Get, func() canvasDrawerActions {
 			actions := d.canvasDrawerActionsOnUI()
 			if actions.renderInspector != nil {
-				actions.renderInspector = func(_ []int64) { d.renderPinnedCanvasInspector(p.inspector.Get) }
+				actions.renderInspector = func(_ []int64) { d.renderPinnedCanvasInspector(p.inspector.Get, poster) }
 			}
 			return actions
 		}
