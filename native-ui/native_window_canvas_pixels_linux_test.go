@@ -23,6 +23,13 @@ type nativeSmokePixelSample struct {
 	want color.RGBA
 }
 
+const (
+	nativeSmokeMissingName = "missing-canvas.png"
+	nativeSmokeMissingX    = 52.0
+	nativeSmokeMissingY    = 145.0
+)
+
+// The missing card shares the cold Canvas frame, but no preview file is made for it.
 func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSample {
 	t.Helper()
 	if err := (&service.SettingsService{}).Set(path, canvasModeSetting, "edit"); err != nil {
@@ -37,6 +44,7 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	}{
 		{"plain-canvas.png", 52, false, color.RGBA{R: 238, G: 31, B: 27, A: 255}, color.RGBA{R: 214, G: 25, B: 211, A: 255}},
 		{"plain-canvas.jpg", 182, false, color.RGBA{R: 30, G: 213, B: 70, A: 255}, color.RGBA{R: 30, G: 103, B: 230, A: 255}},
+		{nativeSmokeMissingName, nativeSmokeMissingX, false, color.RGBA{R: 245, G: 180, B: 40, A: 255}, color.RGBA{R: 245, G: 180, B: 40, A: 255}},
 		{"loose-canvas.png", 0, true, color.RGBA{R: 126, G: 49, B: 210, A: 255}, color.RGBA{R: 233, G: 134, B: 20, A: 255}},
 	}
 	const y, width, height = 39.0, 110.0, 90.0
@@ -81,6 +89,11 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	for _, fixture := range fixtures {
 		x, top, w, h := fixture.x, y, width, height
 		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &x, Y: &top, W: &w, H: &h}
+		if fixture.name == nativeSmokeMissingName {
+			top, h = nativeSmokeMissingY, 52
+			updates = append(updates, geometry)
+			continue
+		}
 		if fixture.loose {
 			// Saved Edit restores this unplaced card at the world origin.
 			// A small card keeps its samples clear of the other two images.
@@ -102,6 +115,9 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	if err := api.LinkSource(path, updates[0].ImageID, updates[1].ImageID); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(path, nativeSmokeMissingName)); err != nil {
+		t.Fatal(err)
+	}
 	cache, err := os.ReadDir(filepath.Join(path, ".loom", "thumbs"))
 	if err != nil || len(cache) != 0 {
 		t.Fatalf("expected an empty on-disk preview cache before native launch: %d entries / %v", len(cache), err)
@@ -113,6 +129,7 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 	t.Helper()
 	deadline := time.Now().Add(12 * time.Second)
 	var missing []nativeSmokePixelSample
+	var placeholder bool
 	for time.Now().Before(deadline) {
 		if err := verifyNativeSmokeWindowProcess(windowID, process.command.Process.Pid, binaryPath); err != nil {
 			t.Fatal(err)
@@ -134,8 +151,9 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 				missing = append(missing, sample)
 			}
 		}
-		if len(missing) == 0 {
-			t.Log("first opened repository presents real cold PNG and JPEG pixels at the Canvas world positions, before workspace input")
+		placeholder = nativeSmokeHasMissingCard(frame, scale)
+		if len(missing) == 0 && placeholder {
+			t.Log("first repository frame has cold PNG/JPEG pixels and the missing card's gray bands and danger outline")
 			return
 		}
 		select {
@@ -144,7 +162,43 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	t.Fatalf("first repository view lacks source pixels at the full-window Canvas positions before any tab click: missing %+v", missing)
+	t.Fatalf("first repository frame at Canvas positions: missing source pixels=%+v; missing card styled=%t", missing, placeholder)
+}
+
+func nativeSmokeHasMissingCard(frame image.Image, scale int) bool {
+	zoom := nativeSmokeWheelStartZoom
+	left := int(nativeSmokeMissingX * zoom)
+	top := int(nativeSmokeMissingY * zoom)
+	pixel := func(x, y int) color.RGBA {
+		return color.RGBAModel.Convert(frame.At(x*scale, y*scale)).(color.RGBA)
+	}
+	light, shade := 0, 0
+	// Sample far from the badge, corners and outline. A flat placeholder
+	// cannot pass even if it matches one of the neutral colors.
+	for y := top + 45; y < top+75; y++ {
+		for x := left + 50; x < left+180; x++ {
+			c := pixel(x, y)
+			if c.R != c.G || c.G != c.B {
+				continue
+			}
+			switch c.R {
+			case 236:
+				light++
+			case 225:
+				shade++
+			}
+		}
+	}
+	danger := 0
+	for y := top + 44; y < top+155; y++ {
+		for x := left; x < left+8; x++ {
+			c := pixel(x, y)
+			if int(c.R) > int(c.G)+35 && int(c.R) > int(c.B)+35 {
+				danger++
+			}
+		}
+	}
+	return light > 500 && shade > 500 && danger > 35
 }
 
 func nativeSmokeHasSourceColor(frame image.Image, sample nativeSmokePixelSample, scale int) bool {

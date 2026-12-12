@@ -13,6 +13,7 @@ func (d *Desktop) assetRowMenuOnUI(row ui.Element, id int64) {
 }
 
 func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bool) {
+	restoreFocus := ui.Local(row, "asset-menu-escape", func() bool { return false })
 	row.PopoverMenu(func(menu *ui.Menu) {
 		if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 			return
@@ -74,7 +75,26 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			addLifecycle("unarchive-selection", "Unarchive", false)
 		}
 		AssetContextMenu(actions)(menu)
+	}, ui.PopoverMenuOptions{
+		Panel: func(panel ui.Element) {
+			panel.MinWidth(226).Padding(6).Radius(8)
+			if !drawer {
+				return
+			}
+			panel.ObserveInput(func(event ui.InputEvent) {
+				if event.Kind == ui.InputKeyDown && event.Key == ui.KeyEscape {
+					*restoreFocus = true
+				}
+			})
+		},
+		Item: func(item ui.Element) { item.FontSize(12.5).Padding(8, 12).Radius(6) },
 	})
+	// MyGo restores the focus from before the menu opened. On Escape,
+	// return it to the invoking drawer row without moving the scroll.
+	if *restoreFocus {
+		*restoreFocus = false
+		row.Focus(ui.FocusOptions{PreventScroll: true})
+	}
 }
 
 // Clicking an unselected row targets that row only. Clicking a selected row

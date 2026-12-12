@@ -22,6 +22,7 @@ func renderAssetLayoutChoice(c *ui.Context, actions workspaceActions) {
 
 type assetGalleryState struct {
 	grid               ui.GridState
+	focus              ui.Handle
 	chosen             ui.Selection[int64]
 	cursor             int
 	cursorID           int64
@@ -78,6 +79,9 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 			state.cursor = revealIndex
 		case (state.primary != selectedID || cursorIndex < 0) && selectedIndex >= 0:
 			state.cursor = selectedIndex
+		case len(indices) != 0 && c.WindowActive() && !state.focus.Focused(c):
+			// Re-enter on the selected card, not a card passed over with the arrow keys.
+			state.cursor = max(0, selectedIndex)
 		case cursorIndex >= 0:
 			state.cursor = cursorIndex
 		case len(indices) != 0:
@@ -125,6 +129,7 @@ func renderAssetGallery(c *ui.Context, assets []service.LibraryRow, visible iter
 			checked := state.chosen.Has(asset.ID)
 			renderAssetCard(c, asset, primary, checked, actions, theme, preview, paint, true).FillHeight()
 		}).Label("Asset gallery").Grow(1).MinWidth(0).MinHeight(0)
+		grid.Bind(&state.focus)
 		grid.ObserveInput(func(event ui.InputEvent) {
 			switch event.Kind {
 			case ui.InputKeyDown:

@@ -113,12 +113,12 @@ func (d *Desktop) renderInspectorTags(c *ui.Context, s *inspectorState) {
 		if s.docked {
 			const label = "Add to selected assets"
 			field.Placeholder("Add tag")
-			add = ui.ButtonBase(c).Label(label).Width(152).MinWidth(68).Height(34).Center().
-				Padding(4).Radius(4).Border(1, c.Theme().Border).Disabled(saveDisabled)
+			add = ui.ButtonBase(c).Label(label).MinWidth(68).Height(32).Center().
+				Padding(0, 12).Radius(4).Border(1, c.Theme().Border).Disabled(saveDisabled)
 			if add.Hovered() && !saveDisabled {
 				add.Background(c.Theme().Text.Alpha(.03))
 			}
-			add.Children(func() { ui.Text(c, label).FontSize(11).FontWeight(600).Wrap() })
+			add.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(600).SingleLine() })
 		} else {
 			add = ui.Button(c, "Add tag").Disabled(saveDisabled)
 		}

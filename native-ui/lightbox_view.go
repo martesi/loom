@@ -51,7 +51,6 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 	})
 	if dialog.Dismissed() || !open {
 		d.dismissLightboxOnUI()
-		d.pageFocus.Focus(c)
 	}
 }
 
