@@ -50,7 +50,18 @@ func (d *Desktop) publishLightboxOnUI() {
 		return
 	}
 	p.last = next
-	d.deferUIEffect(func() { p.context.Post(func() { p.signal.Set(next) }) })
+	d.deferUIEffect(func() {
+		p.context.Post(func() {
+			// Native dialogs can pump input before earlier effects post. Read
+			// the latest snapshot so a canceled picker cannot leave Save disabled.
+			d.uiMu.Lock()
+			current, mounted := p.last, d.lightbox == s && s.projection == p
+			d.uiMu.Unlock()
+			if mounted {
+				p.signal.Set(current)
+			}
+		})
+	})
 }
 
 func (d *Desktop) renderLightbox() {

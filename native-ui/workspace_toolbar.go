@@ -189,23 +189,19 @@ func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
 	})
 }
 
-func renderWorkspaceRepositorySwitch(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
-	if actions.ReadRepositories == nil {
-		switchRepository(data, actions, theme)
-		return
-	}
-	ui.Dynamic(func() {
-		current := data
-		current.Repositories = actions.ReadRepositories()
-		switchRepository(current, actions, theme)
-	})
-}
-
 func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
 	c := ui.Current()
-	enabled := actions.RefreshRepoSwitcher != nil || actions.SelectRepository != nil && slices.ContainsFunc(data.Repositories, func(repo repoapp.Repository) bool {
-		return repo.Path != "" && repo.Path != data.Repository.Path
-	})
+	repositories := func() []repoapp.Repository {
+		if actions.ReadRepositories != nil {
+			return actions.ReadRepositories()
+		}
+		return data.Repositories
+	}
+	canSwitch := func() bool {
+		return actions.RefreshRepoSwitcher != nil || actions.SelectRepository != nil && slices.ContainsFunc(repositories(), func(repo repoapp.Repository) bool {
+			return repo.Path != "" && repo.Path != data.Repository.Path
+		})
+	}
 	var button ui.Element
 	if data.Compact {
 		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
@@ -213,7 +209,7 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 		// TODO(mygo 1.0): .Width(min(208, width*.34)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		button = ui.ButtonBase().Key("canvas-repository-switcher").Label("Switch repository").
-			Tooltip(data.Repository.Path).Style(s.Width(min(208, width*.34)), s.Height(32), s.Padding(0, 12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border)).Disabled(!enabled)
+			Tooltip(data.Repository.Path).Style(s.Width(min(208, width*.34)), s.Height(32), s.Padding(0, 12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border))
 		button.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(repositoryDisplayName(data.Repository)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12))
@@ -221,8 +217,9 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 			})
 		})
 	} else {
-		button = toolbarButton("Switch repository", "Switch to another repository", "", theme, enabled)
+		button = toolbarButton("Switch repository", "Switch to another repository", "", theme, true)
 	}
+	button.Disabled(func() bool { return !canSwitch() })
 	if actions.RepoSwitcherFocus != nil {
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		button.Ref(actions.RepoSwitcherFocus)
@@ -243,7 +240,7 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 		menu.Separator()
 		// The native popover scrolls within the window. Build the full list
 		// here, not during the closed toolbar's normal frame build.
-		choices := repositoryMenuChoices(data.Repository, data.Repositories)
+		choices := repositoryMenuChoices(data.Repository, repositories())
 		labels := repositoryMenuLabels(data.Repository, choices)
 		for i, repository := range choices {
 			item := menu.Item(labels[i]).ID(repository.Path).Disabled(actions.SelectRepository == nil)

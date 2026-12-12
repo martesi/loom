@@ -100,7 +100,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				RefreshRepoSwitcher: actions.RefreshRepoSwitcher, RepoWindowIsOpen: actions.RepoWindowIsOpen,
 				ReadRepositories: actions.ReadRepositories, RepositoryMenuOpen: actions.RepositoryMenuOpen,
 			}
-			renderWorkspaceRepositorySwitch(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
+			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
 			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
 			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)

@@ -197,6 +197,7 @@ func (d *Desktop) renderInspectorPrompt(s *inspectorState) {
 	// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep s.draftPrompt in a *ui.Signal and pass it
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	draft := ui.NewSignal(s.draftPrompt)
+	dirty := ui.NewSignal(s.dirty)
 	editor := ui.TextArea(draft)
 	if s.docked {
 		placeholder := "No prompt"
@@ -209,6 +210,7 @@ func (d *Desktop) renderInspectorPrompt(s *inspectorState) {
 		d.runOnUI(func() {
 			s.draftPrompt = draft.Peek()
 			s.dirty = true
+			dirty.Set(true)
 		})
 	}).Style(style.Width(style.Fill), style.Height(105)).Label("Prompt text").
 		Disabled(s.busy || s.confirm).Ref(&s.promptField)
@@ -241,7 +243,7 @@ func (d *Desktop) renderInspectorPrompt(s *inspectorState) {
 	ui.Row().Style(style.Gap(8)).Children(func() {
 		inspectorActionButton(s, "Save prompt", false, false).Disabled(func() bool {
 			value := draft.Get()
-			return s.busy || d.arrangeCommandID != 0 ||
+			return s.busy || d.arrangeCommandID != 0 || !dirty.Get() ||
 				!slices.ContainsFunc(s.records, func(r inspectorRecord) bool { return r.image.PromptText != value })
 		}).OnClick(func() {
 			d.runOnUI(func() {

@@ -43,10 +43,9 @@ func TestNativeFolderVisibleOrderFollowsAssetsSortWithoutReorderingLightbox(t *t
 	}
 	label := assetListItemLabel(assets["oldest.png"].ID, "oldest.png")
 	clickDrawerPaletteControl(t, tester, label)
-	if err := tester.Click(label); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
+	point := requirePageButton(t, tester, d, canvasPage, label).Bounds.Center()
+	tester.PressButton(point, 0, 2)
+	tester.ReleaseButton(point, 0)
 	if d.lightbox == nil || d.lightbox.position.id != assets["oldest.png"].ID {
 		t.Fatal("double click missed the asset after changing visible order")
 	}

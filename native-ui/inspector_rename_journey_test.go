@@ -155,7 +155,9 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	renamedLabel := assetListItemLabel(bID, renamed)
 	tester.Advance(time.Second)
 	click(renamedLabel)
-	click(renamedLabel)
+	point := requirePageButton(t, tester, desktop, canvasPage, renamedLabel).Bounds.Center()
+	tester.PressButton(point, 0, 2)
+	tester.ReleaseButton(point, 0)
 	if desktop.lightbox == nil || desktop.lightbox.position.id != bID || !tester.HasText(renamed) {
 		t.Fatal("the reopened folder preview did not show the renamed original")
 	}

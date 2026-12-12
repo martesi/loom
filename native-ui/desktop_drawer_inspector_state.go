@@ -41,9 +41,11 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 			}
 			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			ui.Button(label).Disabled(request == nil).OnClick(func() {
-				if request != nil {
-					d.submitAssetLifecycleOnUI(request)
-				}
+				d.runOnUI(func() {
+					if request != nil && d.inspector == state && d.inspectorScopeCurrentOnUI(state.scope) {
+						d.submitAssetLifecycleOnUI(request)
+					}
+				})
 			})
 		} else if drawer {
 			var request *assetLifecycleRequest
@@ -52,9 +54,11 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 			}
 			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			ui.Button("Restore from trash").Disabled(request == nil).OnClick(func() {
-				if request != nil {
-					d.startTrashRequestOnUI(request)
-				}
+				d.runOnUI(func() {
+					if request != nil {
+						d.startTrashRequestOnUI(request)
+					}
+				})
 			})
 		}
 		var request *assetLifecycleRequest
@@ -70,7 +74,10 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Button("Move to trash").Disabled(request == nil).OnClick(func() {
-			if request != nil {
+			d.runOnUI(func() {
+				if request == nil || state == nil || d.inspector != state || !d.inspectorScopeCurrentOnUI(state.scope) {
+					return
+				}
 				d.startTrashRequestOnUI(request)
 				if d.trashConfirmation != nil {
 					if drawer {
@@ -79,7 +86,7 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 						d.trashConfirmation.canvasInspector = state
 					}
 				}
-			}
+			})
 		})
 	})
 }

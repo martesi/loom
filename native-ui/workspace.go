@@ -135,7 +135,7 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
 				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
 			})
-			renderWorkspaceRepositorySwitch(WorkspaceToolbarData{
+			switchRepository(WorkspaceToolbarData{
 				Repository: data.Repository, Repositories: actions.Repositories,
 			}, WorkspaceToolbarActions{
 				SelectRepository: actions.SelectRepository, ReadRepositories: actions.ReadRepositories,
@@ -202,15 +202,16 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 		if loading {
 			ui.Text("Loading repository data…").Style(s.Padding(10, 16), s.TextColor(s.Palette.TextMuted))
 		}
+		gallery := galleryControls{ui.NewSignal(false), ui.NewSignal(false)}
 		if actions.ReadAssetBrowse == nil {
-			assetsWorkspace(data, selectedID, actions, theme, preview)
+			assetsWorkspace(data, selectedID, actions, theme, preview, gallery)
 		} else {
 			ui.Dynamic(func() {
 				actions.ReadAssetBrowse()
 				current := actions.RefreshAssetActions()
 				current.ReadAssetBrowse, current.ReadAssetDetails = actions.ReadAssetBrowse, actions.ReadAssetDetails
 				current.RefreshAssetActions, current.AssetsPoster = actions.RefreshAssetActions, actions.AssetsPoster
-				assetsWorkspace(data, selectedID, current, theme, preview)
+				assetsWorkspace(data, selectedID, current, theme, preview, gallery)
 			})
 		}
 		renderWorkspaceFocusNotice(actions, theme)
@@ -371,7 +372,7 @@ func assetNavigatorRows(data *WorkspaceData, actions workspaceActions) ([]servic
 	return assets, visible, actions
 }
 
-func assetsWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
+func assetsWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane, gallery galleryControls) {
 	assets, visible, actions := assetNavigatorRows(data, actions)
 	var selected *service.LibraryRow
 	visibleCount := 0
@@ -386,7 +387,7 @@ func assetsWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 				visibleCount, len(data.PendingTrashCleanup))
 		}
 		if actions.ReadAssetDetails == nil {
-			renderAssetDetails(selected, data, actions, theme, preview, len(assets), visibleCount)
+			renderAssetDetails(selected, data, actions, theme, preview, len(assets), visibleCount, gallery)
 		} else {
 			ui.Dynamic(func() {
 				details := actions.ReadAssetDetails()
@@ -398,7 +399,7 @@ func assetsWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 						break
 					}
 				}
-				renderAssetDetails(picked, data, current, theme, details.preview, len(assets), visibleCount)
+				renderAssetDetails(picked, data, current, theme, details.preview, len(assets), visibleCount, gallery)
 			})
 		}
 	})
@@ -429,7 +430,7 @@ func renderAssetList(assets []service.LibraryRow, visible iter.Seq[int], selecte
 }
 
 func renderAssetDetails(selected *service.LibraryRow, data *WorkspaceData,
-	actions workspaceActions, theme *ui.Theme, preview previewPane, assetCount, visibleCount int,
+	actions workspaceActions, theme *ui.Theme, preview previewPane, assetCount, visibleCount int, gallery galleryControls,
 ) {
 	// TODO(mygo 1.0): .Background(theme.Surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	details := ui.ScrollView().Style(s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Padding(20), s.Background(theme.Surface))
@@ -445,8 +446,7 @@ func renderAssetDetails(selected *service.LibraryRow, data *WorkspaceData,
 		details = details.TrackScroll(actions.AssetDetailsScroll)
 	}
 	details.Role(ui.RoleRegion).Label("Asset details")
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	showControls := ui.NewSignal(false)
+	showControls := gallery.show
 	details.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Children(func() {
 			if actions.AssetGallery {
@@ -459,7 +459,7 @@ func renderAssetDetails(selected *service.LibraryRow, data *WorkspaceData,
 				})
 				ui.DynamicOn(showControls.Get, func(show bool) {
 					if show {
-						renderGalleryOptions(actions, theme)
+						renderGalleryOptions(actions, theme, gallery.captions)
 						renderAssetBrowseControls(actions, theme, assetCount, visibleCount, len(data.PendingTrashCleanup))
 					} else {
 						renderAssetBrowseStatus(actions, theme, assetCount, visibleCount)

@@ -12,7 +12,7 @@ func TestNativeKeyboardHelpUsesTheLayoutSymbolOutsideEditors(t *testing.T) {
 	d, dispatcher, _, _ := openCanvasPointerFixture(t)
 	question := false
 	tester := ui.NewTester(func() {
-		d.runOnUI(func() { d.viewOnUI(func() bool { return question }) })
+		d.viewPresentation(func() bool { return question })
 	}, float32(1200), float32(800))
 	tester.ClickAt(ui.Point{X: 1100, Y: 450})
 	testRawKey(tester, ui.Shift, ui.CodeSlash)
@@ -45,7 +45,9 @@ func TestNativeKeyboardHelpUsesTheLayoutSymbolOutsideEditors(t *testing.T) {
 	tester.Key(0, ui.KeyEscape)
 
 	d.runOnUI(func() {
-		d.shortcutState().overrides = repoconfig.ShortcutOverrides{"show-shortcuts": "Shift+H"}
+		state := d.shortcutState()
+		state.overrides = repoconfig.ShortcutOverrides{"show-shortcuts": "Shift+H"}
+		state.revision++
 	})
 	tester.Frame()
 	testRawKey(tester, ui.Shift, ui.CodeSlash)

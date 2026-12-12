@@ -66,6 +66,7 @@ type desktopInspectorSnapshot struct {
 	message    string
 	focus      string
 	move       *inspectorMoveRequest
+	moveReady  bool
 	arranging  bool
 	attachment bool
 }
@@ -82,6 +83,7 @@ func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
 		snapshot.records = slices.Clone(owner.records)
 		snapshot.busy, snapshot.confirm, snapshot.mixed = owner.busy, owner.confirm, owner.mixed
 		snapshot.message, snapshot.focus, snapshot.move = owner.message, owner.focusTarget, owner.move
+		snapshot.moveReady = owner.move != nil && owner.move.ready
 		snapshot.attachment = d.promptLibrary.open && d.promptLibrary.attachment == owner
 	}
 	return snapshot
@@ -222,7 +224,7 @@ func (d *Desktop) desktopLandingOnUI() desktopLanding {
 	return desktopLanding{slices.Clone(d.recent), d.displayErrorText(), d.loading}
 }
 
-func (d *Desktop) viewPresentation() {
+func (d *Desktop) viewPresentation(questionMark func() bool) {
 	c := ui.Current()
 	var p *desktopPresentation
 	d.runOnUI(func() {
@@ -293,7 +295,7 @@ func (d *Desktop) viewPresentation() {
 		})
 	})
 	ui.DynamicOn(p.surface.Get, func(surface desktopSurface) {
-		d.runOnUI(func() { d.viewOnUI(nativeQuestionMark, p) })
+		d.runOnUI(func() { d.viewOnUI(questionMark, p) })
 	})
 	ui.DynamicOn(p.lightbox.Get, func(lightbox *lightboxState) {
 		if lightbox != nil {
@@ -398,7 +400,8 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		promptsChanged := !reflect.DeepEqual(prompts, *p.lastPrompts)
 		browseChanged := !reflect.DeepEqual(browse, *p.lastBrowse)
 		detailsChanged := details != p.lastDetails
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && repositoryMenu == p.lastRepoMenu && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
+		repositoryMenuChanged := repositoryMenu != p.lastRepoMenu
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && !repositoryMenuChanged && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
@@ -451,7 +454,12 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				p.trash.Set(trash)
 				p.notice.Set(notice)
 				p.assetDialogs.Set(dialogs)
-				p.repositoryMenu.Set(repositoryMenu)
+				if repositoryMenuChanged {
+					d.uiMu.Lock()
+					open := p.lastRepoMenu
+					d.uiMu.Unlock()
+					p.repositoryMenu.Set(open)
+				}
 				p.recent.Set(recent)
 				p.windowNotice.Set(windowNotice)
 				if browseChanged {

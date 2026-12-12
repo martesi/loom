@@ -7,6 +7,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type galleryControls struct {
+	show, captions *ui.Signal[bool]
+}
+
 type assetGalleryOptions struct {
 	size           int // -1 compact, 0 standard, 1 large
 	contain        bool
@@ -31,13 +35,12 @@ func (d *Desktop) changeGallerySizeOnUI(delta int) {
 	d.galleryOptions.size = max(-1, min(1, d.galleryOptions.size+delta))
 }
 
-func renderGalleryOptions(actions workspaceActions, theme *ui.Theme) {
+func renderGalleryOptions(actions workspaceActions, theme *ui.Theme, captionsOpen *ui.Signal[bool]) {
 	if actions.SetGalleryOptions == nil {
 		return
 	}
 	options := actions.GalleryOptions
 	save := func() { actions.SetGalleryOptions(options) }
-	captionsOpen := ui.NewSignal(false)
 	ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1))).Children(func() {
 		sizes := []string{"Small", "Standard", "Large"}
 		size := ui.NewSignal(sizes[options.size+1])

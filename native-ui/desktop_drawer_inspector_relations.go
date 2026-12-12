@@ -124,7 +124,9 @@ func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdg
 				}
 			}
 		}
-		ui.DynamicOn(confirm.Get, d.renderInspectorRelationshipRemoval)
+		ui.DynamicOn(confirm.Get, func(target inspectorRelationScope) {
+			d.renderInspectorRelationshipRemoval(target, func() { confirm.Set(inspectorRelationScope{}) })
+		})
 	})
 }
 
@@ -165,7 +167,7 @@ func (d *Desktop) inspectorRelatedFolderTargetOnUI(relation inspectorRelationSco
 	return row.FilePath, found && row.FilePath != "" && !row.Missing && !row.Trashed
 }
 
-func (d *Desktop) renderInspectorRelationshipRemoval(confirm inspectorRelationScope) {
+func (d *Desktop) renderInspectorRelationshipRemoval(confirm inspectorRelationScope, clear func()) {
 	if confirm.edge.ID == 0 {
 		return
 	}
@@ -187,14 +189,17 @@ func (d *Desktop) renderInspectorRelationshipRemoval(confirm inspectorRelationSc
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Button("Remove relationship").Disabled(!ready).OnClick(func() {
-					if ready {
-						d.queueCanvasEditOnUI(canvasEditRequest{relationship: unlinkCanvasRelationship,
-							edgeIDs: []int64{confirm.edge.ID}, revision: scope.canvas.Layout.Revision})
-						open.Set(false)
-					}
+					d.runOnUI(func() {
+						current := d.canvasPointerScopeOnUI()
+						if d.currentInspectorRelationshipOnUI(confirm) && d.canEditCanvasRelationshipsOnUI(current) {
+							d.queueCanvasEditOnUI(canvasEditRequest{relationship: unlinkCanvasRelationship,
+								edgeIDs: []int64{confirm.edge.ID}, revision: current.canvas.Layout.Revision})
+							open.Set(false)
+						}
+					})
 				})
 			})
 		})
 	})
-	d.watchDialogClose(open, nil, func() {})
+	d.watchDialogClose(open, nil, clear)
 }

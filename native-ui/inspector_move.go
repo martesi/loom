@@ -39,14 +39,22 @@ func (d *Desktop) renderInspectorMove(s *inspectorState) {
 			ui.Row().Style(style.Gap(6)).Children(func() {
 				// TODO(mygo 1.0): this handler changes request.ready, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button("Confirm Move").Disabled(!d.inspectorFileSelectionReadyOnUI()).OnClick(func() {
-					request.ready = false
-					close(request.confirm)
+					d.runOnUI(func() {
+						if d.inspector == s && s.move == request && request.ready &&
+							d.inspectorFileSelectionReadyOnUI() && d.inspectorScopeCurrentOnUI(s.scope) {
+							request.ready = false
+							close(request.confirm)
+						}
+					})
 				})
 				// TODO(mygo 1.0): this handler changes s.move, s.busy, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button("Cancel Move").OnClick(func() {
-					request.cancel()
-					s.move = nil
-					s.busy = false
+					d.runOnUI(func() {
+						if d.inspector == s && s.move == request && request.ready {
+							request.cancel()
+							s.move, s.busy = nil, false
+						}
+					})
 				})
 			})
 		}

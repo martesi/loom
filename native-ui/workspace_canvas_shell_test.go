@@ -229,6 +229,7 @@ func TestNativeCanvasToolbarHintUsesActiveShortcut(t *testing.T) {
 	desktop.runOnUI(func() {
 		state := desktop.shortcutState()
 		state.overrides = map[string]string{"toggle-assets": "Mod+Shift+B"}
+		state.revision++
 	})
 	tester.Frame()
 	button, ok := tester.AccessByRole(ui.RoleToggleButton, "Assets")
