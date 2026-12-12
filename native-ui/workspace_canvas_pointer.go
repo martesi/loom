@@ -66,13 +66,10 @@ func (d *Desktop) canvasPointerInputOnUI() (
 	if scope.workspace == nil {
 		return nil, nil
 	}
-	// Wails reserves Space for canvas navigation only off interactive
-	// controls. Keep native buttons' Space activation when they have focus.
-	spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused() || d.pageFocus.Focused())
-	// Hit testing stays aligned to the displayed boxes until repaint.
-	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
-	frameBounds := d.canvasHost.Bounds()
-	frameAssetsOwnSelection := d.canvasSelectionUsesAssetsOnUI()
+	sameCanvas := func(current canvasPointerScope) bool {
+		return current.workspace == scope.workspace && current.canvas == scope.canvas &&
+			current.generation == scope.generation && current.mode == scope.mode
+	}
 	// A sibling can replace MyGo's capture without ending our press.
 	// Observe second presses before routing, even if they miss the Canvas.
 	interrupted := false
@@ -81,7 +78,8 @@ func (d *Desktop) canvasPointerInputOnUI() (
 			return
 		}
 		d.runOnUI(func() {
-			interrupted = d.canvasPointer.scope == scope && scope == d.canvasPointerScopeOnUI()
+			current := d.canvasPointerScopeOnUI()
+			interrupted = d.canvasPointer.scope == current && sameCanvas(current)
 			if interrupted {
 				d.canvasPointer = canvasPointerGesture{}
 			}
@@ -90,11 +88,15 @@ func (d *Desktop) canvasPointerInputOnUI() (
 	handle = func(event surfaceInput, boxes []displayedCanvasBox) bool {
 		handled := false
 		d.runOnUI(func() {
-			if scope != d.canvasPointerScopeOnUI() {
-				if d.canvasPointer.scope == scope {
+			current := d.canvasPointerScopeOnUI()
+			if !sameCanvas(current) {
+				if sameCanvas(d.canvasPointer.scope) {
 					d.canvasPointer = canvasPointerGesture{}
 				}
 				return
+			}
+			if sameCanvas(d.canvasPointer.scope) && d.canvasPointer.scope != current {
+				d.canvasPointer = canvasPointerGesture{}
 			}
 			if event.Kind == ui.InputPointerDown && interrupted {
 				// This second press must not start a new gesture either.
@@ -105,15 +107,10 @@ func (d *Desktop) canvasPointerInputOnUI() (
 				handled = true
 				return
 			}
-			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown, frameAssetsOwnSelection)
-			// A frame can receive several wheel/pinch events. Advance this
-			// callback's viewport after its own accepted event, but still
-			// reject external viewport, repository or mode changes.
-			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-			if handled && (event.Kind == inputScroll || event.Kind == inputZoom) && d.workspace == scope.workspace {
-				scope.viewport = d.workspace.Viewport
-			}
-
+			spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused() || d.pageFocus.Focused())
+			frameViewport := d.canvasPointer.displayedViewport(current.viewport)
+			handled = d.handleCanvasPointerOnUI(current, event, boxes, frameViewport, d.canvasHost.Bounds(),
+				spaceDown, d.canvasSelectionUsesAssetsOnUI())
 		})
 		return handled
 	}

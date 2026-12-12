@@ -218,8 +218,7 @@ func TestCanvasEditClickStillOpensLightbox(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	x, y := card.X+card.W/2, card.Y+card.H/2
-	tester.ClickAt(ui.Point{X: x, Y: y})
-	tester.ClickAt(ui.Point{X: x, Y: y})
+	tester.ClickCount(ui.Point{X: x, Y: y}, 2)
 	if d.lightbox == nil || d.arrangeCommandID != 0 {
 		t.Fatalf("double click should open preview without editing: preview=%v pending=%d", d.lightbox != nil, d.arrangeCommandID)
 	}

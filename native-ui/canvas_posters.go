@@ -440,6 +440,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 	keys = keys[:min(scope.keyLimit(), len(keys))]
 	if d.posterSource != scope {
 		d.posterSource, d.canvasPosterBitmaps = scope, nil
+		d.canvasPosterRevision++
 		d.canvasPosterPromotions, d.canvasPosterRequest = nil, canvasPosterProjection{}
 	}
 	if len(d.canvasPosterBitmaps) != 0 {
@@ -450,6 +451,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 		for key := range d.canvasPosterBitmaps {
 			if !visible[key] {
 				delete(d.canvasPosterBitmaps, key)
+				d.canvasPosterRevision++
 			}
 		}
 	}
@@ -491,25 +493,22 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		}
 		d.canvasPosterBitmaps[work.key] = ui.NewBitmap(pixels)
 	}
+	d.canvasPosterRevision++
 	return true
 }
 
-func canvasPosterCard(bounds ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) {
-	width, height := max(1, bounds.W-2), max(1, bounds.H-2)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+func canvasPosterCard(bounds func() ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) ui.Element {
+	width := func() float32 { return max(1, bounds().W-2) }
+	height := func() float32 { return max(1, bounds().H-2) }
+	style := s.Of(s.Position(s.Absolute), s.Left(1), s.Top(1), s.Width(width), s.Height(height))
 	if promoted == nil {
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Image(bitmap).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Left(1), s.Top(1), s.Width(width), s.Height(height))
-	} else {
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Top(1), s.Width(width), s.Height(height)).Draw(func(p *ui.Painter, bounds ui.Rect) {
-			current := promoted(p)
-			if current == nil {
-				current = bitmap
-			}
-			p.Image(current, bounds, ui.Cover)
-		})
+		return ui.Image(bitmap).Fit(ui.Cover).Style(style)
 	}
+	return ui.Box().Style(style).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		current := promoted(p)
+		if current == nil {
+			current = bitmap
+		}
+		p.Image(current, bounds, ui.Cover)
+	})
 }

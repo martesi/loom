@@ -67,7 +67,12 @@ func openFolderPreviewForID(t *testing.T, d *Desktop, dispatcher *queuedDispatch
 	if d.lightbox != nil {
 		t.Fatalf("single click opened the folder viewer for %q", label)
 	}
-	click(label)
+	if bounds, found := tester.Find(label); found {
+		tester.ClickCount(bounds.Center(), 2)
+		tester.Frame()
+	} else {
+		t.Fatalf("missing double-click option %q", label)
+	}
 	if d.lightbox == nil || d.lightbox.position.id != id {
 		t.Fatalf("folder double-click did not open %q: %q", label, tester.Texts())
 	}

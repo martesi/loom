@@ -3,8 +3,6 @@ package nativeui
 import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"loom/internal/service"
 )
 
 const lightboxInfoWidth = 300
@@ -14,6 +12,45 @@ var (
 	lightboxInfoSurface = style.RGBA(32, 32, 32, 1)
 	lightboxWhite       = style.RGBA(255, 255, 255, .9)
 )
+
+type lightboxViewSnapshot struct {
+	index                                        int64
+	filename, status, copyStatus, exportStatus   string
+	info, thumbnailOnly, previous, back, forward bool
+	copyReady, exportReady                       bool
+	bitmap                                       *ui.Bitmap
+	neighbors                                    [2]lightboxNeighbor
+}
+
+type lightboxProjection struct {
+	context *ui.Context
+	signal  *ui.Signal[lightboxViewSnapshot]
+	last    lightboxViewSnapshot
+}
+
+func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
+	asset, _ := s.asset(s.position.id)
+	return lightboxViewSnapshot{
+		index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
+		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
+		copyReady: d.canCopyLightboxPreviewOnUI(s), exportReady: s.export == nil && !d.lightboxSavePending && d.lightboxExportReadyOnUI(s, asset),
+		bitmap: s.bitmap, neighbors: s.neighbors,
+	}
+}
+
+func (d *Desktop) publishLightboxOnUI() {
+	s := d.lightbox
+	if s == nil || s.projection == nil {
+		return
+	}
+	p := s.projection
+	next := d.lightboxSnapshotOnUI(s)
+	if next == p.last {
+		return
+	}
+	p.last = next
+	d.deferUIEffect(func() { p.context.Post(func() { p.signal.Set(next) }) })
+}
 
 func (d *Desktop) renderLightbox() {
 	c := ui.Current()
@@ -25,33 +62,35 @@ func (d *Desktop) renderLightbox() {
 		d.dismissLightboxOnUI()
 		return
 	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	size := c.Size().Get()
-	width := size.Width
+	initial := d.lightboxSnapshotOnUI(s)
+	p := &lightboxProjection{c, ui.NewSignal(initial), initial}
+	s.projection = p
+	model := p.signal.Get
 	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(_, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
-		panel.Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(lightboxSurface)).Label("Image preview")
-		// Escape closes the viewer, even while a toolbar tooltip is open.
+		panel.Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(lightboxSurface)).
+			Label("Image preview")
 		ui.Shortcut(0, ui.KeyEscape, func() { open.Set(false) })
 		d.lightboxShortcuts(s)
-
-		asset, _ := s.asset(s.position.id)
-		stageWidth := width
-		if s.info {
-			stageWidth -= lightboxInfoWidth
+		stageWidth := func() float32 {
+			width := c.Size().Get().Width
+			if model().info {
+				width -= lightboxInfoWidth
+			}
+			return max(0, width)
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			// TODO(mygo 1.0): .Width(max(0, stageWidth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(max(0, stageWidth)), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
-				d.renderLightboxStage(s, asset)
-				d.renderLightboxChrome(s, asset, stageWidth, open)
+			ui.Box().Style(style.Width(stageWidth), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+				d.renderLightboxStage(s, model)
+				d.renderLightboxChrome(s, model, stageWidth, open)
 			})
-			if s.info {
-				d.renderLightboxInfo(asset)
-			}
+			ui.Show(func() bool { return model().info }, func() {
+				ui.DynamicOn(func() int64 { return model().index }, func(id int64) {
+					if asset, ok := s.asset(id); ok {
+						d.renderLightboxInfo(asset)
+					}
+				})
+			})
 		})
 	})
 	d.watchDialogClose(open, nil, func() {
@@ -123,17 +162,32 @@ func (d *Desktop) lightboxShortcuts(s *lightboxState) {
 	}
 }
 
-func (d *Desktop) renderLightboxStage(s *lightboxState, asset service.LibraryRow) {
-	stage := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip)).
-		Role(ui.RoleRegion).Label("Preview image").Description(asset.FileName).Ref(&s.stage)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if s.bitmap == nil {
-		// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
-		stage.Style(style.Justify(style.Center), style.Align(style.Center)).Children(func() { ui.Text(s.status).Style(style.TextColor(lightboxWhite)).Role(ui.RoleStatus) })
-		return
-	}
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
+func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxViewSnapshot) {
+	stage := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0),
+		style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center)).
+		Role(ui.RoleRegion).Label("Preview image").Description(func() string { return model().filename }).Ref(&s.stage)
+	stage.Children(func() {
+		ui.Show(func() bool { return model().bitmap == nil }, func() {
+			ui.Text(func() string { return model().status }).Style(style.TextColor(lightboxWhite)).Role(ui.RoleStatus)
+		})
+	})
+	ui.Watch(func() struct {
+		bitmap    *ui.Bitmap
+		neighbors [2]lightboxNeighbor
+	} {
+		current := model()
+		return struct {
+			bitmap    *ui.Bitmap
+			neighbors [2]lightboxNeighbor
+		}{current.bitmap, current.neighbors}
+	}, func(_, _ struct {
+		bitmap    *ui.Bitmap
+		neighbors [2]lightboxNeighbor
+	}) { stage.Repaint() })
 	stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		if s.bitmap == nil {
+			return
+		}
 		s.advanceAnimation(p)
 		placement := s.camera.imageBounds(bounds)
 		offset := float32(0)

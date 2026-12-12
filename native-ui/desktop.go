@@ -199,6 +199,7 @@ type Desktop struct {
 	posterSource                 posterScope
 	canvasPosterDemand           canvasAndDrawerPosterDemand
 	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
+	canvasPosterRevision         uint64
 	canvasPosterPromotions       map[canvasPosterKey]*canvasPosterPromotion
 	canvasPosterRequest          canvasPosterProjection
 	stateMu                      sync.Mutex
@@ -281,7 +282,7 @@ func (d *Desktop) View() {
 
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
-func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[desktopLanding]) {
+func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPresentation) {
 	c := ui.Current()
 	d.applyAppearanceOnUI()
 	d.syncCanvasDrawersOnUI()
@@ -375,9 +376,9 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 		}
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Recent repositories").Ref(&d.pageFocus).Children(func() {
-			if len(landing) != 0 {
+			if len(presentation) != 0 {
 				ui.Dynamic(func() {
-					state := landing[0].Get()
+					state := presentation[0].landing.Get()
 					landingState(state.recent, actions, state.error, state.loading)()
 				})
 			} else {
@@ -412,8 +413,10 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 		selectRepository = d.switchRecentRepositoryOnUI
 		refreshRepositorySwitcher = d.refreshRepoSwitcherOnUI
 		openCommandPalette = func() {
-			d.paletteFromHeader = true
-			d.openCommandPaletteOnUI()
+			d.runOnUI(func() {
+				d.paletteFromHeader = true
+				d.openCommandPaletteOnUI()
+			})
 		}
 	}
 	var openPromptLibrary func()
@@ -424,7 +427,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 	setAvailabilityFilter := d.availabilityFilterActionOnUI()
 	setTagFilter := d.tagFilterActionOnUI()
 	setAssetStatus := d.assetStatusActionOnUI()
-	selectAsset := d.selectAssetActionOnUI()
+	selectAsset := desktopOnUI(d, d.selectAssetActionOnUI())
 	canvasPointer, observeCanvasPointer := d.canvasPointerInputOnUI()
 	canvasNudge, canvasNudgeMarquee := d.canvasNudgeActionOnUI()
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
@@ -435,10 +438,10 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 	if arrangeEnabled {
 		arrange = func() { d.arrangeCanvasOnUI() }
 	}
-	modeReady := d.canChangeCanvasModeOnUI()
+	modeReady := d.canChangeCanvasModeOnUI() || len(presentation) != 0
 	var changeMode func(string)
 	if modeReady {
-		changeMode = func(target string) { d.changeCanvasModeOnUI(target) }
+		changeMode = func(target string) { d.runOnUI(func() { d.changeCanvasModeOnUI(target) }) }
 	}
 	var fitCamera func()
 	if d.canFitCanvasOnUI() {
@@ -468,6 +471,31 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
 		page.AutoFocus()
 	}
+	poster := d.canvasPosterOnUI
+	var posterRevision func() uint64
+	var frame func() canvasFrameState
+	var drawers func() canvasDrawerView
+	var drawerActions func() canvasDrawerActions
+	var canvasModeReady, canvasFitReady func() bool
+	if len(presentation) != 0 {
+		p := presentation[0]
+		poster = func(key canvasPosterKey) *ui.Bitmap { return p.posters.Get().bitmaps[key] }
+		posterRevision = func() uint64 { return p.posters.Get().revision }
+		frame = p.canvas.Get
+		drawers, drawerActions = p.drawers.Get, d.canvasDrawerActionsOnUI
+		afterCanvasLayout := func(check func() bool) func() bool {
+			return func() bool {
+				p.surface.Get()
+				if !d.canvasHost.Valid() {
+					return false
+				}
+				d.canvasHost.Size().Get()
+				return check()
+			}
+		}
+		canvasModeReady = afterCanvasLayout(d.canChangeCanvasModeOnUI)
+		canvasFitReady = afterCanvasLayout(d.canFitCanvasOnUI)
+	}
 	page.ObserveInput(func(event ui.InputEvent) {
 		if observeCanvasPointer != nil {
 			observeCanvasPointer(event)
@@ -494,7 +522,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
 			Back:                   d.backToRecent,
 			OpenCommandPalette:     openCommandPalette,
-			CanvasAction:           func(id string) { d.runPaletteActionOnUI(id) },
+			CanvasAction:           func(id string) { d.runOnUI(func() { d.runPaletteActionOnUI(id) }) },
 			CanvasShortcut:         d.canvasControlShortcut,
 			CanvasDismissedNotice:  &d.canvasDismissedNotice,
 			CanvasCanReset:         d.canNavigateCanvasCameraOnUI(),
@@ -510,12 +538,18 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 			AssetRowDrag:           d.bindAssetFolderDragOnUI,
 			AssetRowMenu:           d.assetRowMenuOnUI,
 			SelectedAssetIDs:       d.selectedAssetIDs,
-			OpenLightbox:           d.lightboxOpenActionOnUI(),
+			OpenLightbox:           desktopOnUI(d, d.lightboxOpenActionOnUI()),
 			OpenInspector:          d.inspectorActionOnUI(),
 			SetCanvasPosters:       d.setDrawnCanvasPosters,
 			SetAssetsPosters:       d.assetsPosterDemandActionOnUI(),
 			AssetsPoster:           d.assetPosterOnUI,
-			CanvasPoster:           d.canvasPosterOnUI,
+			CanvasPoster:           poster,
+			CanvasPosterRevision:   posterRevision,
+			CanvasFrame:            frame,
+			CanvasDrawerState:      drawers,
+			CanvasDrawerActions:    drawerActions,
+			CanvasModeReady:        canvasModeReady,
+			CanvasFitReady:         canvasFitReady,
 			CanvasPromotedPoster:   d.canvasPosterForDraw,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
@@ -614,7 +648,9 @@ func (d *Desktop) viewOnUI(questionMark func() bool, landing ...*ui.Signal[deskt
 	d.renderCommandPalette()
 	d.renderPromptLibrary()
 	d.renderSettingsModal()
-	d.renderLightbox()
+	if len(presentation) == 0 {
+		d.renderLightbox()
+	}
 	d.renderInspector()
 	d.renderTrashConfirmation()
 	d.renderAssetMenuCompression()

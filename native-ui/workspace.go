@@ -218,6 +218,12 @@ type workspaceActions struct {
 	SetAssetsPosters       func([]canvasPosterKey)
 	AssetsPoster           func(canvasPosterKey) *ui.Bitmap
 	CanvasPoster           func(canvasPosterKey) *ui.Bitmap
+	CanvasPosterRevision   func() uint64
+	CanvasFrame            func() canvasFrameState
+	CanvasDrawerState      func() canvasDrawerView
+	CanvasDrawerActions    func() canvasDrawerActions
+	CanvasModeReady        func() bool
+	CanvasFitReady         func() bool
 	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) *ui.Bitmap
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(surfaceInput, []displayedCanvasBox) bool

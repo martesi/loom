@@ -62,12 +62,12 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			tester.Frame()
 			row := assetListItemLabel(first.ID, filepath.Base(first.FilePath))
 			tester.Advance(time.Second)
-			for range 2 {
-				if err := tester.Click(row); err != nil {
-					t.Fatalf("double-click %s in root Folders list: %v", row, err)
-				}
-				tester.Frame()
+			bounds, found := tester.Find(row)
+			if !found {
+				t.Fatalf("missing root Folders row %q", row)
 			}
+			tester.ClickCount(bounds.Center(), 2)
+			tester.Frame()
 			if desktop.lightbox == nil || desktop.lightbox.position.id != first.ID || desktop.page != canvasPage {
 				t.Fatal("Folders did not open the selected file over Canvas")
 			}

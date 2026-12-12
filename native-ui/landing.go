@@ -138,7 +138,8 @@ func landingButton(label string, primary, compact bool) ui.Element {
 	var button ui.Element
 	fontSize, height, horizontalPadding := float32(13), float32(34), float32(16)
 	if primary {
-		button = ui.PrimaryButton(label)
+		button = ui.PrimaryButton(label).Style(s.Background(s.Hex("#0067c6")), s.TextColor(s.Hex("#ffffff")),
+			s.Hover(s.Background(s.Hex("#005ba8"))), s.Pressed(s.Background(s.Hex("#005094"))))
 	} else {
 		button = ui.Button(label)
 	}

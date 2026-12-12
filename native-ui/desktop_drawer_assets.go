@@ -90,7 +90,12 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	panel.Ref(&drawers.assetsHandle)
 
-	actions.ClickAssetListRow = d.clickDrawerAssetOnUI
+	actions.ClickAssetListRow = func(id int64, mods ui.Modifiers) {
+		d.runOnUI(func() { d.clickDrawerAssetOnUI(id, mods) })
+	}
+	actions.AssetFolder = d.assetFolder
+	actions.ChangeAssetFolder = desktopOnUI(d, d.changeAssetFolderOnUI)
+	actions.ShowAllAssets = func() { d.runOnUI(d.showAllAssetsOnUI) }
 	actions.SelectAllAssets = func() { d.selectAllDrawerAssetsOnUI() }
 	actions.SelectedAssetIDs, actions.SelectedCanvasIDs = drawers.assetsSelection, nil
 	actions.AssetRowFocus = nil
@@ -104,7 +109,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	actions.RetryTrashCleanup = nil
 	actions.AssetRowMenu = func(row ui.Element, id int64) { d.assetRowMenuForSurfaceOnUI(row, id, true) }
 	actions.AssetsPoster, actions.SetAssetsPosters = actions.CanvasPoster, d.drawerPosterDemandActionOnUI()
-	actions.OpenLightbox = func(id int64) { d.openLightboxFromAssetsOnUI(id, true) }
+	actions.OpenLightbox = func(id int64) { d.runOnUI(func() { d.openLightboxFromAssetsOnUI(id, true) }) }
 	assets, visible, actions := assetNavigatorRows(data, actions)
 	folder := actions.AssetFolder
 	actions.AssetGallery = actions.AssetGallery && folder == nil

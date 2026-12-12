@@ -9,6 +9,7 @@ func (d *Desktop) runOnUI(update func()) {
 	d.uiMu.Lock()
 	defer func() {
 		d.publishDesktopPresentationOnUI()
+		d.publishLightboxOnUI()
 		effects := d.takeUIEffectsOnUI()
 		d.uiMu.Unlock()
 		runUIEffects(effects)
@@ -94,4 +95,12 @@ func (d *Desktop) watchDialogClose(open *ui.Signal[bool], canClose func() bool, 
 			d.runOnUI(close)
 		})
 	})
+}
+
+// desktopOnUI adapts callbacks that used to run inside an immediate View.
+func desktopOnUI[T any](d *Desktop, run func(T)) func(T) {
+	if run == nil {
+		return nil
+	}
+	return func(value T) { d.runOnUI(func() { run(value) }) }
 }

@@ -14,15 +14,34 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 	// TODO(mygo 1.0): .Background(canvasShellBackground(theme)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("canvas-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(canvasShellBackground(theme)), s.Font("Segoe UI,Segoe UI Variable,system-ui")).Children(func() {
 		drawers := canvasWorkspace(data, selectedID, actions, theme)
-		drawers()
 		if actions.RenderCanvasConnect != nil {
 			actions.RenderCanvasConnect()
 		}
-		if actions.FocusCanvas {
-			canvasFocusExit(actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"), theme)
+		chrome := func(actions workspaceActions) {
+			if actions.FocusCanvas {
+				canvasFocusExit(actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"), theme)
+			} else {
+				canvasTopPill(data, actions, theme)
+				canvasBottomDock(data.Mode, selectedID, actions, theme)
+			}
+		}
+		if actions.CanvasDrawerState == nil || actions.CanvasDrawerActions == nil {
+			drawers()
+			chrome(actions)
 		} else {
-			canvasTopPill(data, actions, theme)
-			canvasBottomDock(data.Mode, selectedID, actions, theme)
+			ui.DynamicOn(actions.CanvasDrawerState, func(state canvasDrawerView) {
+				current := actions
+				current.FocusCanvas = state.focus
+				current.CanvasAssetsOpen = state.assets
+				current.CanvasInspectorOpen = state.inspector
+				current.Drawers = actions.CanvasDrawerActions()
+				edges := actions.SelectedCanvasEdges
+				if actions.CanvasFrame != nil {
+					edges = actions.CanvasFrame().selectedEdges
+				}
+				renderCanvasDrawers(data, current, theme, edges)
+				chrome(current)
+			})
 		}
 		canvasShellNotice(actions, errorText, loading, theme)
 		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
@@ -38,7 +57,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				RefreshRepoSwitcher: actions.RefreshRepoSwitcher, RepoWindowIsOpen: actions.RepoWindowIsOpen,
 			}
 			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
-			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme)
+			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
 			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
 			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
 			if actions.CommandPaletteFocus != nil {
@@ -84,11 +103,13 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 	})
 }
 
-func canvasModeSegment(mode string, change func(string), theme *ui.Theme) {
+func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready ...func() bool) {
 	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4)).Children(func() {
 		for _, state := range []struct{ id, label string }{{"view", "View"}, {"edit", "Edit"}} {
 			button := ui.ButtonBase().Key(state.id).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
-				Disabled(change == nil).Style(s.Height(32), s.Padding(0, 12), s.Radius(4))
+				Disabled(func() bool {
+					return change == nil || len(ready) > 0 && ready[0] != nil && !ready[0]()
+				}).Style(s.Height(32), s.Padding(0, 12), s.Radius(4))
 			textColor := theme.Text
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if mode == state.id {
@@ -121,7 +142,7 @@ func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, t
 	}
 	ui.Row().Key("canvas-dock-overlay").Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(16), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		canvasPill("Canvas Actions", theme, .90).Children(func() {
-			command := func(label, id string, icon *ui.SVG, enabled bool) {
+			command := func(label, id string, icon *ui.SVG, enabled bool) ui.Element {
 				control := canvasIconControl(label, icon, false, enabled && actions.CanvasAction != nil, theme).Style(s.Width(32), s.Height(32))
 				canvasControlHint(control, label, canvasShortcut(actions, id), false)
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
@@ -130,6 +151,7 @@ func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, t
 						actions.CanvasAction(id)
 					}
 				})
+				return control
 			}
 			connect := func(label string, icon *ui.SVG, tool canvasConnectTool) {
 				control := canvasIconControl(label, icon, actions.CanvasConnect == tool, actions.CanvasConnectAction != nil, theme).Style(s.Width(32), s.Height(32))
@@ -152,7 +174,10 @@ func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, t
 			}
 			switch selection {
 			case 0:
-				command("Fit all", "fit-all", fitIcon, actions.Fit != nil)
+				fit := command("Fit all", "fit-all", fitIcon, actions.Fit != nil || actions.CanvasFitReady != nil)
+				if actions.CanvasFitReady != nil {
+					fit.Disabled(func() bool { return actions.CanvasAction == nil || !actions.CanvasFitReady() })
+				}
 				command("Fit selection", "fit-selection", focusIcon, false)
 				command("Reset 100%", "reset-zoom", resetIcon, actions.CanvasCanReset)
 			case 1:

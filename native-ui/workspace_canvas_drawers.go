@@ -37,6 +37,25 @@ type canvasDrawerState struct {
 	focus                           canvasDrawerFocus
 }
 
+type canvasDrawerView struct {
+	assets, inspector             bool
+	assetsPinned, inspectorPinned bool
+	focus                         bool
+	folder                        *assetFolderView
+	folderPending, folderFailed   bool
+}
+
+func (d *Desktop) canvasDrawerViewOnUI() canvasDrawerView {
+	drawers := &d.canvasDrawers
+	view := canvasDrawerView{assets: drawers.assetsVisible, inspector: drawers.inspectorVisible,
+		assetsPinned: drawers.assetsPinned, inspectorPinned: drawers.inspectorPinned,
+		focus: d.focusCanvas && !d.repoSwitcherOpen, folder: d.assetFolder}
+	if view.folder != nil {
+		view.folderPending, view.folderFailed = view.folder.pending, view.folder.failed
+	}
+	return view
+}
+
 type canvasDrawerActions struct {
 	assetsVisible               bool
 	assetsOwnSelection          bool
@@ -180,6 +199,7 @@ func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
 		drawers.focus = canvasViewportFocus
 	}
 	d.bumpPaletteContextOnUI()
+	d.syncCanvasDrawersOnUI()
 	return true
 }
 
@@ -375,7 +395,7 @@ func (d *Desktop) renderCanvasDrawerHeader(inspector bool) {
 			p.StrokePath(&path, 1.4, ink)
 		})
 		pin.OnClick(func() {
-			d.setCanvasDrawerPinnedOnUI(inspector, !pinned)
+			d.runOnUI(func() { d.setCanvasDrawerPinnedOnUI(inspector, !pinned) })
 		})
 		label = "Collapse " + title + " shelf"
 		collapse := ui.ButtonBase().Key("collapse-drawer").Label(label).Tooltip(label).
@@ -401,7 +421,7 @@ func (d *Desktop) renderCanvasDrawerHeader(inspector bool) {
 			p.StrokePath(&path, 1.4, ink)
 		})
 		collapse.OnClick(func() {
-			d.setCanvasDrawerOpenOnUI(inspector, false)
+			d.runOnUI(func() { d.setCanvasDrawerOpenOnUI(inspector, false) })
 		})
 	})
 	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))

@@ -18,31 +18,34 @@ type canvasEditPose struct {
 	position       chronolayout.Point
 }
 
-func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point)) {
+func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point), enabled ...func() bool) {
 	if nudge == nil {
 		return
 	}
-	for _, step := range [...]struct {
-		key  ui.Key
-		x, y float64
-	}{
-		{ui.KeyLeft, -1, 0}, {ui.KeyRight, 1, 0},
-		{ui.KeyUp, 0, -1}, {ui.KeyDown, 0, 1},
-	} {
-		// React Flow moves the card with any arrow modifiers; only Shift
-		// changes the distance. Register them only on the focused card.
-		for mods := ui.Modifiers(0); mods <= ui.Shift|ui.Ctrl|ui.Alt|ui.Super; mods++ {
-			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-			modifiers := mods
-			target.OnShortcut(modifiers, step.key, func() {
-				distance := 5.0
-				if modifiers&ui.Shift != 0 {
-					distance = 20
-				}
-				nudge(chronolayout.Point{X: distance * step.x, Y: distance * step.y})
-			})
+	target.OnKey(func(event ui.KeyEvent) bool {
+		if len(enabled) > 0 && !enabled[0]() {
+			return false
 		}
-	}
+		distance := 5.0
+		if event.Mods&ui.Shift != 0 {
+			distance = 20
+		}
+		var offset chronolayout.Point
+		switch event.Key {
+		case ui.KeyLeft:
+			offset.X = -distance
+		case ui.KeyRight:
+			offset.X = distance
+		case ui.KeyUp:
+			offset.Y = -distance
+		case ui.KeyDown:
+			offset.Y = distance
+		default:
+			return false
+		}
+		nudge(offset)
+		return true
+	})
 }
 
 func (d *Desktop) canvasNudgeActionOnUI() (func(chronolayout.Point), bool) {

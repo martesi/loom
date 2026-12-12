@@ -125,7 +125,12 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{ids[delta]}) || desktop.lightbox != nil {
 		t.Fatal("single click did not select without opening a preview")
 	}
-	click(label)
+	if bounds, found := tester.Find(label); found {
+		tester.ClickCount(bounds.Center(), 2)
+		tester.Frame()
+	} else {
+		t.Fatalf("missing double-click option %q", label)
+	}
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); !found {
 		t.Fatal("folder row double click did not open the preview")
 	}

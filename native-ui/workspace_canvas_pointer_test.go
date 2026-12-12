@@ -157,8 +157,7 @@ func TestCanvasPointerModifiedCardClicks(t *testing.T) {
 	tester.Advance(time.Second)
 	card := canvasPointerCard(t, tester, fixture, "a.png", true)
 	x, y := card.X+card.W/2, card.Y+card.H/2
-	tester.ClickAt(ui.Point{X: x, Y: y})
-	tester.ClickAt(ui.Point{X: x, Y: y})
+	tester.ClickCount(ui.Point{X: x, Y: y}, 2)
 	if desktop.lightbox == nil || desktop.lightbox.position.id != fixture.ids["a.png"] {
 		t.Fatal("unmodified double click did not open the selected Canvas image")
 	}

@@ -335,7 +335,9 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); found || desktop.selectedID != outside.ID {
 		t.Fatal("single Canvas click did not select without preview")
 	}
-	click(label)
+	bounds := button(label).Bounds
+	tester.ClickCount(bounds.Center(), 2)
+	tester.Frame()
 	assertImage(outside)
 	dialog, found := tester.AccessByRole(ui.RoleDialog, "Image preview")
 	if !found {
