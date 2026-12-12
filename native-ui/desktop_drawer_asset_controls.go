@@ -61,7 +61,12 @@ func (d *Desktop) renderCanvasAssetControls(c *ui.Context, actions workspaceActi
 				chip := func(text, label string, remove func()) {
 					badge := ui.ButtonBase(c.Key(label)).Label(label).Height(23).Padding(0, 8).Radius(12).
 						MaxWidth(175).MinWidth(0).Center().Background(canvasPrimarySoft(theme))
-					badge.Children(func() { ui.Text(c, text+" ×").FontSize(11).FontWeight(600).MinWidth(0) })
+					badge.Children(func() {
+						ui.Row(c).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, text).FontSize(11).FontWeight(600).MinWidth(0).SingleLine().Ellipsis("…")
+							ui.Text(c, "×").FontSize(11).FontWeight(600).Shrink(0)
+						})
+					})
 					if badge.Clicked() {
 						remove()
 					}
