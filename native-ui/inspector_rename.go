@@ -115,6 +115,7 @@ func (d *Desktop) updateRenamedAssetOnUI(oldPath string, renamed service.ImageIn
 	}
 	update(d.workspace.Assets)
 	update(d.workspace.ArchivedAssets)
+	update(d.workspace.allAssets)
 	if row, ok := d.workspace.relations.active[id]; ok && row.FilePath == oldPath {
 		row.FileName, row.FilePath, row.ThumbURL = renamed.FileName, renamed.FilePath, renamed.ThumbURL
 		d.workspace.relations.active[id] = row
