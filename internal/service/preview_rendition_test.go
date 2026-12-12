@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -296,5 +297,29 @@ func TestRenditionStaysVisibleWhenCacheWriteIsBusy(t *testing.T) {
 	}
 	if _, err := os.Stat(cacheFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("cache written despite busy cache lock: %v", err)
+	}
+}
+
+func TestRenditionDoesNotPublishIncompleteOptionalEncoding(t *testing.T) {
+	repo, _, id, _, cacheFile := snapshotFixture(t)
+	if err := os.Remove(cacheFile); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPreviewSession(repo.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { <-s.Close() }()
+	result, err := s.lookupRenditionFor(t.Context(), PreviewRequest{ImageID: id, Tier: 640}, func(_ context.Context, _, dst string, _ int, _ bool) (image.Image, bool, error) {
+		if err := os.WriteFile(dst, []byte("incomplete"), 0o600); err != nil {
+			return nil, false, err
+		}
+		return image.NewRGBA(image.Rect(0, 0, 1, 1)), false, nil
+	}, nil, false)
+	if err != nil || result.Outcome != PreviewReady || result.Image == nil {
+		t.Fatalf("optional cache failure hid decoded pixels: %v / %v", result.Outcome, err)
+	}
+	if _, err := os.Stat(cacheFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("incomplete encoding reached the disk cache: %v", err)
 	}
 }

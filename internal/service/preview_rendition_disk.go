@@ -29,7 +29,7 @@ func advanceNativePreviewCacheEpoch(repoPath string) {
 	nativePreviewCacheEpochs.Unlock()
 }
 
-// persistNativeRendition publishes already validated WebP bytes under the
+// persistNativeRendition publishes complete WebP bytes under the
 // Wails cache key. The caller holds the repository and image locks after
 // checking the latest source. Cache failure does not hide a valid preview.
 func (p *previewSession) persistNativeRendition(ctx context.Context, r PreviewRequest, token, encodedPath string) {

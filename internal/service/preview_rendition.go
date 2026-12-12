@@ -19,36 +19,37 @@ import (
 const maxStagedRenditionBytes = 256 << 20
 
 type stagedRenditionEncoder func(context.Context, string, string, int, bool) error
-type stagedRenditionRenderer func(context.Context, string, string, int, bool) (image.Image, error)
+type stagedRenditionRenderer func(context.Context, string, string, int, bool) (image.Image, bool, error)
 
 func renderEncodedPreview(encode stagedRenditionEncoder) stagedRenditionRenderer {
-	return func(ctx context.Context, src, dst string, tier int, video bool) (image.Image, error) {
+	return func(ctx context.Context, src, dst string, tier int, video bool) (image.Image, bool, error) {
 		if err := encode(ctx, src, dst, tier, video); err != nil {
 			if canceled := ctx.Err(); canceled != nil {
-				return nil, canceled
+				return nil, false, canceled
 			}
-			return nil, err
+			return nil, false, err
 		}
-		return decodeStagedRendition(ctx, dst)
+		img, err := decodeStagedRendition(ctx, dst)
+		return img, err == nil, err
 	}
 }
 
-func renderStagedPreview(ctx context.Context, src, dst string, tier int, video bool) (image.Image, error) {
+func renderStagedPreview(ctx context.Context, src, dst string, tier int, video bool) (image.Image, bool, error) {
 	if !video {
 		img, err := decodeStagedStillPreview(ctx, src, tier)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if img != nil {
-			// Render the decoded pixels directly. A WebP is only for reuse
-			// on disk; do not decode the encoded copy on the cold path.
-			if file, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
-				encodeErr := encodeStillPreviewWebP(ctx, file, img)
-				if closeErr := file.Close(); encodeErr != nil || closeErr != nil {
-					_ = os.Remove(dst)
-				}
+			// Render the decoded pixels directly. Cache preparation is
+			// optional and must never expose a failed or partial encoding.
+			file, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err != nil {
+				return img, false, ctx.Err()
 			}
-			return img, ctx.Err()
+			encodeErr := encodeStillPreviewWebP(ctx, file, img)
+			closeErr := file.Close()
+			return img, encodeErr == nil && closeErr == nil, ctx.Err()
 		}
 	}
 	return renderEncodedPreview((media.FFmpegProcessor{}).PreviewStaged)(ctx, src, dst, tier, video)
@@ -274,7 +275,7 @@ func (p *previewSession) renderMissingRendition(ctx context.Context, r PreviewRe
 	if err := joinRenditionErrors(copyVerifiedRenditionSource(ctx, staged, source, before, row.fingerprint), staged.Close()); err != nil {
 		return nil, err
 	}
-	pixels, err = render(ctx, src, dst, r.Tier, r.IsVideo)
+	pixels, webpReady, err := render(ctx, src, dst, r.Tier, r.IsVideo)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +321,9 @@ func (p *previewSession) renderMissingRendition(ctx context.Context, r PreviewRe
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p.persistNativeRendition(ctx, r, token, dst)
+	if webpReady {
+		p.persistNativeRendition(ctx, r, token, dst)
+	}
 	return pixels, ctx.Err()
 }
 
