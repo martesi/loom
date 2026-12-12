@@ -100,6 +100,7 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 	desktop.workspace = workspace
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
+	desktop.preview.canvasPosterLookup = skipBackgroundPosterInOrderingTest
 	desktop.preview.setRepository(repoPath)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	tester := ui.NewTester(desktop.View, 1200, 800)

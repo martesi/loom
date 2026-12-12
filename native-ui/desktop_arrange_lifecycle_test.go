@@ -166,7 +166,7 @@ func TestNativeArrangeCommitSurvivesFailedNavigation(t *testing.T) {
 	release()
 	awaitCommand(t, desktop.owner, arrangeID)
 	awaitCommand(t, desktop.owner, navigationID)
-	awaitUpdate(t, dispatcher)()
+	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path {

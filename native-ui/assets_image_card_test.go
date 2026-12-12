@@ -14,12 +14,11 @@ func TestAssetsCardsShowSelectionAndBoundCachedPreview(t *testing.T) {
 	available := fixture.images["active-plain.png"]
 	missing := fixture.images["active-missing.png"]
 	seedPreviewCache(t, fixture.path, available, canvasPosterTier)
-	// Prove the displayed pixels come from the existing WebP, not FFmpeg.
-	t.Setenv("PATH", t.TempDir())
 
 	desktop := NewDesktop(nil)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
+	desktop.preview.openSession = openCachedOnlyPreviewSession
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(fixture.path)
 	awaitDesktopLoad(t, desktop, dispatcher)

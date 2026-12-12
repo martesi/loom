@@ -16,6 +16,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
+	"loom/internal/service"
 	"loom/internal/store"
 )
 
@@ -412,4 +413,14 @@ func assertPreviewScreenshotRejectsShiftAndScale(t *testing.T, screenshot *image
 	if hasExpectedPreviewPixels(scaled, bitmap) {
 		t.Fatal("screenshot assertions accepted a deliberately mis-scaled preview bitmap")
 	}
+}
+
+// Open a real confined reader without enabling generation. Use this in tests
+// that isolate cached pixels or test behavior unrelated to the preview writer.
+func openCachedOnlyPreviewSession(path string) (desktopPreviewSession, error) {
+	session, err := service.OpenPreviewSession(path)
+	if err != nil {
+		return nil, err
+	}
+	return struct{ desktopPreviewSession }{session}, nil
 }

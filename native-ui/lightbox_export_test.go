@@ -19,7 +19,17 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		t.Skip("publishing from a held file requires Linux or Windows")
 	}
 	fixture := seedNativeArchiveFixture(t)
-	d, dispatch, tester := openArchivedAssetBrowser(t, fixture.path)
+	d := NewDesktop(nil)
+	dispatch := newQueuedDispatcher()
+	d.attachDispatcher(dispatch)
+	t.Cleanup(func() { closeDesktopAndWait(t, d) })
+	d.preview.openSession = openCachedOnlyPreviewSession
+	d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI, false)
+	d.lightboxPreview.openSession = openCachedOnlyPreviewSession
+	d.openRepository(fixture.path)
+	awaitDesktopLoad(t, d, dispatch)
+	tester := ui.NewTester(d.View, 1200, 800)
+	tester.Frame()
 	chosenDir := t.TempDir()
 	dest := filepath.Join(chosenDir, "saved.png")
 	call := 0
