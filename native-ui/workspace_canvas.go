@@ -137,10 +137,14 @@ func canvasWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actio
 					label := fmt.Sprintf("%s · %d", item.FileName, item.ID)
 					isSelected := box.selected
 					corner := min(8*zoom, box.bounds.W/2, box.bounds.H/2)
+					border, bottomCorner := theme.Border, float32(0)
+					if item.Missing {
+						border, bottomCorner = ui.Color{}, corner
+					}
 					node := ui.ButtonBase(c.Key(item.ID)).Absolute().Left(box.bounds.X).Top(box.bounds.Y).Checked(isSelected).
 						Disabled(!actions.CanvasInteractive).
 						Width(box.bounds.W).Height(box.bounds.H).Padding(12*zoom).
-						Background(theme.Surface).Border(1, theme.Border).Radius(corner, corner, 0, 0).Clip().Label(label).Children(func() {
+						Background(theme.Surface).Border(1, border).Radius(corner, corner, bottomCorner, bottomCorner).Clip().Label(label).Children(func() {
 						if !item.Missing && actions.CanvasPoster != nil {
 							if bitmap := actions.CanvasPoster(posterKey(item)); bitmap != nil {
 								var promoted func(*ui.Painter) *ui.Bitmap
@@ -241,23 +245,32 @@ func canvasSelectionRing(c *ui.Context, id int64, bounds ui.Rect, zoom float32, 
 func drawCanvasCardFallback(c *ui.Context, zoom float32, missing bool, theme *ui.Theme) {
 	ui.Box(c.Key("canvas-placeholder")).Absolute().Fill().IgnoreInput(true).Draw(func(p *ui.Painter, bounds ui.Rect) {
 		light, shade := ui.RGB(237, 235, 233), ui.RGB(225, 223, 221)
-		p.Fill(bounds, light, 0)
-		if zoom < .2 {
-			return
+		if missing {
+			// Wails grays the media and badge, but keeps the danger outline.
+			light, shade = ui.RGB(236, 236, 236), ui.RGB(225, 225, 225)
 		}
-		// Keep the original 10px bands at readable zoom, without submitting
-		// unbounded stripe strokes for very large or deeply zoomed-out cards.
-		step := max(4, 20*zoom, (bounds.W+bounds.H)/96)
-		p.Clip(bounds, 0, func() {
-			for x := bounds.X - bounds.H; x < bounds.X+bounds.W+step; x += step {
-				p.Line(x, bounds.Y, x+bounds.H, bounds.Y+bounds.H, step/2*0.7071, shade)
-			}
-		})
+		p.Fill(bounds, light, 0)
+		if zoom >= .2 {
+			// Bound stripe work for very large cards. Wails uses 10 px bands.
+			step := max(4, 20*math.Sqrt2*zoom, (bounds.W+bounds.H)/96)
+			width := step / (2 * math.Sqrt2)
+			p.Clip(bounds, 0, func() {
+				for x := bounds.X - bounds.H - step/4; x < bounds.X+bounds.W+step; x += step {
+					p.StrokePolyline([][2]float32{
+						{x - width, bounds.Y - width},
+						{x + bounds.H + width, bounds.Y + bounds.H + width},
+					}, width, shade)
+				}
+			})
+		}
+		if missing {
+			p.StrokeDashed(bounds, theme.Danger, min(8*zoom, bounds.W/2, bounds.H/2), max(1, 1.5*zoom))
+		}
 	})
 	if missing {
 		size := max(1, 18*zoom)
 		ui.Box(c.Key("canvas-file-missing")).Absolute().Top(6*zoom).Right(6*zoom).Size(size, size).
-			Radius(size / 2).Background(theme.Danger).IgnoreInput(true).
+			Radius(size / 2).Background(ui.RGB(91, 91, 91)).IgnoreInput(true).
 			Role(ui.RoleImage).Label("File not found on disk").Center().Children(func() {
 			ui.Text(c, "!").FontSize(max(1, 11*zoom)).FontWeight(700).TextColor(ui.RGB(255, 255, 255))
 		})

@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -187,6 +188,16 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	if card, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["unavailable.png"], "unavailable.png")); !found ||
 		card.Description != "File not found on disk" || !tester.HasText("!") {
 		t.Fatalf("visible missing card does not expose or show its fallback: %+v found=%t", card, found)
+	}
+	missingRect := canvasPointerCard(t, tester, fixture, "unavailable.png", false)
+	frame := tester.Image()
+	stripeY := int(missingRect.Y + missingRect.H/2)
+	colors := map[color.RGBA]bool{}
+	for x := int(missingRect.X) + 8; x < int(missingRect.X+missingRect.W)-8; x++ {
+		colors[color.RGBAModel.Convert(frame.At(x, stripeY)).(color.RGBA)] = true
+	}
+	if !colors[color.RGBA{R: 236, G: 236, B: 236, A: 255}] || !colors[color.RGBA{R: 225, G: 225, B: 225, A: 255}] {
+		t.Fatalf("missing Canvas card did not paint both diagonal fallback bands: %v", colors)
 	}
 	if _, found := tester.AccessByRole(ui.RoleButton, canvasAssetLabel(fixture.ids["outside.png"], "outside.png")); found {
 		t.Fatal("offscreen card was rendered")
