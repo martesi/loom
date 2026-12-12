@@ -192,8 +192,13 @@ func (d *Desktop) renderCanvasAssetsNavigator(c *ui.Context, data *WorkspaceData
 
 func renderCanvasAssetTab(c *ui.Context, label string, selected bool) ui.Element {
 	tab := ui.ButtonBase(c).Label(label).Checked(selected).Grow(1).Height(32).Radius(4).Center()
-	if selected || tab.Hovered() {
-		tab.Background(c.Theme().Selection)
+	theme := c.Theme()
+	ink := theme.TextMuted
+	if selected {
+		tab.Background(canvasPrimarySoft(theme))
+		ink = theme.Text
+	} else if tab.Hovered() {
+		tab.Background(theme.Text.Alpha(.03))
 	}
-	return tab.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(650) })
+	return tab.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(ink) })
 }

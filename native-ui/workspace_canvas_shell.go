@@ -10,7 +10,7 @@ import (
 )
 
 func renderCanvasShell(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
-	ui.Column(c.Key("canvas-shell")).Fill().Background(canvasShellBackground(theme)).Children(func() {
+	ui.Column(c.Key("canvas-shell")).Fill().Background(canvasShellBackground(theme)).Font("Segoe UI,Segoe UI Variable,system-ui").Children(func() {
 		drawers := canvasWorkspace(c, data, selectedID, actions, theme)
 		drawers()
 		if actions.RenderCanvasConnect != nil {
@@ -87,12 +87,16 @@ func canvasModeSegment(c *ui.Context, mode string, change func(string), theme *u
 				Disabled(change == nil).Height(32).Padding(0, 12).Radius(4)
 			textColor := theme.Text
 			if mode == state.id {
-				button.Background(ui.RGB(0, 103, 198))
+				background := ui.RGB(0, 103, 198)
+				if button.Hovered() && change != nil {
+					background = ui.RGB(0, 91, 168)
+				}
+				button.Background(background)
 				textColor = ui.RGB(255, 255, 255)
-			} else if button.Hovered() {
-				button.Background(theme.SurfaceHover)
+			} else if button.Hovered() && change != nil {
+				button.Background(theme.Text.Alpha(.04))
 			}
-			button.Children(func() { ui.Text(c, state.label).FontSize(12).FontWeight(650).TextColor(textColor).SingleLine() })
+			button.Children(func() { ui.Text(c, state.label).FontSize(12).FontWeight(600).TextColor(textColor).SingleLine() })
 			if button.Clicked() && change != nil {
 				change(state.id)
 			}
@@ -169,22 +173,27 @@ func canvasPill(c *ui.Context, label string, theme *ui.Theme, opacity float32) u
 func canvasIconControl(c *ui.Context, label string, icon *ui.SVG, pressed, enabled bool, theme *ui.Theme) ui.Element {
 	button := ui.ButtonBase(c.Key(label)).Label(label).Size(36, 36).Radius(18).Disabled(!enabled)
 	if pressed {
-		if theme.Dark {
-			button.Background(ui.RGBA(0, 103, 198, .15))
-		} else {
-			button.Background(ui.RGB(234, 243, 252))
-		}
+		button.Background(canvasPrimarySoft(theme))
 	} else if button.Hovered() {
 		button.Background(theme.SurfaceHover)
 	}
 	return button.Draw(func(p *ui.Painter, bounds ui.Rect) {
-		color := theme.Text
+		ink := theme.Text
 		if !enabled {
-			color = theme.TextMuted
+			ink = ink.Alpha(.4)
+		} else if !pressed && !button.Hovered() && !button.Focused() {
+			ink = ink.Alpha(.75)
 		}
 		side := min(16, bounds.W-18)
-		p.Icon(icon, ui.Rect{X: bounds.X + (bounds.W-side)/2, Y: bounds.Y + (bounds.H-side)/2, W: side, H: side}, color)
+		p.Icon(icon, ui.Rect{X: bounds.X + (bounds.W-side)/2, Y: bounds.Y + (bounds.H-side)/2, W: side, H: side}, ink)
 	})
+}
+
+func canvasPrimarySoft(theme *ui.Theme) ui.Color {
+	if theme.Dark {
+		return ui.RGBA(0, 103, 198, .15)
+	}
+	return ui.RGB(234, 243, 252)
 }
 
 func canvasShortcut(actions workspaceActions, id string) shortcutChord {

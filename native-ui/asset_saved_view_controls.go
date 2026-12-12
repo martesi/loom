@@ -95,8 +95,21 @@ func renderAssetSavedViewFields(c *ui.Context, actions assetSavedViewActions, th
 				}
 			}
 		}
+		compactButton := func(label string, disabled bool) ui.Element {
+			if !compact {
+				return ui.Button(c, label).Disabled(disabled)
+			}
+			button := ui.ButtonBase(c).Label(label).Height(28).Padding(0, 8).Radius(4).
+				Border(1, theme.Border).Disabled(disabled)
+			if button.Hovered() && !disabled {
+				button.Background(theme.Text.Alpha(.03))
+			}
+			return button.Children(func() {
+				ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(theme.TextMuted).SingleLine()
+			})
+		}
 		deleteView := func() {
-			if exists && style(ui.Button(c, "Delete").Label("Delete saved view").Disabled(s.busy)).Clicked() {
+			if exists && compactButton("Delete", s.busy).Label("Delete saved view").Clicked() {
 				actions.Delete()
 			}
 		}
@@ -106,7 +119,7 @@ func renderAssetSavedViewFields(c *ui.Context, actions assetSavedViewActions, th
 			if exists {
 				label = "Save changes"
 			}
-			if style(ui.Button(c, label).Disabled(disabled || strings.TrimSpace(s.name) == "")).Clicked() {
+			if compactButton(label, disabled || strings.TrimSpace(s.name) == "").Clicked() {
 				actions.Save()
 			}
 		}

@@ -318,7 +318,7 @@ func (d *Desktop) renderCanvasDrawerHeader(c *ui.Context, inspector bool) {
 	}
 	theme := c.Theme()
 	ui.Row(c).FillWidth().Height(34).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).Role(ui.RoleHeading).FontSize(12).FontWeight(650)
+		ui.Text(c, title).Role(ui.RoleHeading).FontSize(12).FontWeight(600)
 		chord, _ := d.effectiveShortcut(shortcut)
 		shortcutKeycaps(c, chord.label())
 		ui.Spacer(c).Grow(1)
@@ -326,12 +326,15 @@ func (d *Desktop) renderCanvasDrawerHeader(c *ui.Context, inspector bool) {
 		if pinned {
 			label = "Unpin " + title + " drawer"
 		}
-		pin := ui.ButtonBase(c.Key("pin-drawer")).Label(label).Tooltip(label).Size(28, 28).Radius(4).Checked(pinned)
+		pin := ui.ButtonBase(c.Key("pin-drawer")).Label(label).Tooltip(label).Size(32, 32).Radius(4).Checked(pinned)
 		if pin.Hovered() {
-			pin.Background(theme.Selection)
+			pin.Background(theme.Text.Alpha(.05))
 		}
 		pin.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			ink := theme.TextMuted
+			ink := theme.Text.Alpha(.70)
+			if pin.Hovered() {
+				ink = theme.Text
+			}
 			if pinned {
 				ink = theme.Accent
 			}
@@ -356,7 +359,7 @@ func (d *Desktop) renderCanvasDrawerHeader(c *ui.Context, inspector bool) {
 		collapse := ui.ButtonBase(c.Key("collapse-drawer")).Label(label).Tooltip(label).
 			KeyShortcuts(chord.mods, chord.key).Size(28, 28).Radius(4)
 		if collapse.Hovered() {
-			collapse.Background(theme.Selection)
+			collapse.Background(theme.Text.Alpha(.05))
 		}
 		collapse.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			direction := float32(1)
@@ -368,7 +371,11 @@ func (d *Desktop) renderCanvasDrawerHeader(c *ui.Context, inspector bool) {
 			path.MoveTo(cx+2*direction, cy-5)
 			path.LineTo(cx-3*direction, cy)
 			path.LineTo(cx+2*direction, cy+5)
-			p.StrokePath(&path, 1.4, theme.TextMuted)
+			ink := theme.Text.Alpha(.70)
+			if collapse.Hovered() {
+				ink = theme.Text
+			}
+			p.StrokePath(&path, 1.4, ink)
 		})
 		if collapse.Clicked() {
 			d.setCanvasDrawerOpenOnUI(c, inspector, false)
