@@ -198,7 +198,9 @@ func renderCanvasGalleryCaptions(c *ui.Context, actions workspaceActions, theme 
 		if options.contain {
 			fit = "Fit"
 		}
-		if ui.Select(c, &fit, []string{"Crop", "Fit"}).Label("Gallery image fit").Changed() {
+		control := ui.Select(c, &fit, []string{"Crop", "Fit"}).Label("Gallery image fit").
+			Width(64).MinWidth(0).Height(28).Padding(0, 8).Gap(4).Radius(4).FontSize(11)
+		if control.Changed() {
 			options.contain = fit == "Fit"
 		}
 		filename, dimensions := !options.hideFilename, !options.hideDimensions

@@ -204,6 +204,11 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 	openCatalogDrawer(t, tester)
 	click := func(label string) { clickDrawerPaletteControl(t, tester, label) }
 	click("Asset gallery view")
+	filename, hasFilename := tester.AccessByRole(ui.RoleCheckBox, "Filename")
+	prompt, hasPrompt := tester.AccessByRole(ui.RoleCheckBox, "Prompt")
+	if !hasFilename || !hasPrompt || filename.Bounds.Y != prompt.Bounds.Y {
+		t.Fatal("Gallery caption controls do not fit one row at minimum window size")
+	}
 	label := assetListItemLabel(target, "a.png")
 	cardPoint := func() (float32, float32) {
 		t.Helper()
