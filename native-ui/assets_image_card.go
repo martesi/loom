@@ -37,8 +37,10 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 		Description(description)
 	if drawer && !gallery {
 		row.Padding(6, 0)
-		if selected || row.Hovered() {
+		if selected {
 			row.Background(theme.Selection)
+		} else if row.Hovered() {
+			row.Background(ui.RGBA(0, 0, 0, 0.03))
 		}
 	} else if drawer {
 		row.Radius(6).Background(theme.Surface).Border(1, border)
