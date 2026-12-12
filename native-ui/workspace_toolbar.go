@@ -256,19 +256,25 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			row(truncateRepositoryLabel(repositoryDisplayName(data.Repository), repositoryMenuLabelLimit), "Current", true)
 			ui.Divider()
-			choices := repositoryMenuChoices(data.Repository, repositories())
-			labels := repositoryMenuLabels(data.Repository, choices)
-			for i, repository := range choices {
-				trailing := ""
-				if actions.RepoWindowIsOpen != nil && actions.RepoWindowIsOpen(repository.Path) {
-					trailing = "Open"
+			type repositoryChoice struct{ path, label, trailing string }
+			ui.For(func() []repositoryChoice {
+				choices := repositoryMenuChoices(data.Repository, repositories())
+				labels := repositoryMenuLabels(data.Repository, choices)
+				items := make([]repositoryChoice, len(choices))
+				for i, repository := range choices {
+					items[i] = repositoryChoice{path: repository.Path, label: labels[i]}
+					if actions.RepoWindowIsOpen != nil && actions.RepoWindowIsOpen(repository.Path) {
+						items[i].trailing = "Open"
+					}
 				}
-				row(labels[i], trailing, actions.SelectRepository == nil).OnClick(func() {
+				return items
+			}, func(choice repositoryChoice) string { return choice.path }, func(choice repositoryChoice) {
+				row(choice.label, choice.trailing, actions.SelectRepository == nil).OnClick(func() {
 					if actions.SelectRepository != nil {
-						actions.SelectRepository(repository.Path)
+						actions.SelectRepository(choice.path)
 					}
 				})
-			}
+			})
 			if path := data.Repository.Path; path != "" {
 				const hint = "Imports land at the repository root without placing them on the Canvas."
 				ui.Divider()

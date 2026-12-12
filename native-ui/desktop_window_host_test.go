@@ -230,6 +230,7 @@ func TestPaletteRepositorySwitcherPreservesMountedWorkspace(t *testing.T) {
 
 func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 	isolateConfigDir(t)
+	existing := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Existing Workspace"))
 	source := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Source Workspace"))
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
@@ -256,9 +257,16 @@ func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 	if err := view.Click("Switch repository"); err != nil {
 		t.Fatal(err)
 	}
+	view.Key(0, ui.KeyHome)
+	if !view.Focused(existing.Name) {
+		t.Fatal("Home did not focus the existing repository")
+	}
 	for !slices.ContainsFunc(d.recent, func(r repoapp.Repository) bool { return r.Path == target.Path }) {
 		awaitUpdate(t, dispatcher)()
 		view.Frame()
+	}
+	if !view.Focused(existing.Name) {
+		t.Fatal("refresh did not retain focus on the same repository")
 	}
 	item, ok := view.AccessByRole(ui.RoleMenuItem, target.Name)
 	if !ok || item.Description != "Open" {
