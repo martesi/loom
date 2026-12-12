@@ -101,8 +101,14 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 				return
 			}
 			if d.canvasContextMenu != nil {
-				handled = true
-				return
+				switch event.Kind {
+				case ui.InputPointerDown, ui.InputPointerMove, ui.InputPointerUp:
+					// The popup owns presses inside it. An outside press still
+					// belongs to the Canvas that MyGo routes it to.
+				default:
+					handled = true
+					return
+				}
 			}
 			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown, frameAssetsOwnSelection)
 			// A frame can receive several wheel/pinch events. Advance this
