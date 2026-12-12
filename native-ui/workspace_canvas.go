@@ -27,6 +27,8 @@ type displayedCanvasBox struct {
 }
 
 type canvasFrameState struct {
+	poseRevision            uint64
+	canvas                  *service.CanvasData
 	viewport                service.Viewport
 	gesture                 canvasPointerGesture
 	primary                 int64
@@ -38,7 +40,7 @@ func (d *Desktop) canvasFrameOnUI() canvasFrameState {
 	if d.workspace == nil || d.page != canvasPage {
 		return canvasFrameState{}
 	}
-	return canvasFrameState{
+	return canvasFrameState{poseRevision: d.canvasPoseRevision, canvas: d.workspace.Canvas,
 		viewport: d.workspace.Viewport, gesture: d.canvasPointer,
 		primary: d.selectedID, selected: slices.Clone(d.selectedCanvasIDs), selectedEdges: slices.Clone(d.selectedCanvasEdges),
 		assetsOwnSelection: d.inspectorUsesAssetsSelectionOnUI(),
@@ -89,8 +91,9 @@ func projectCanvasFrame(data *WorkspaceData, model canvasFrameState, width float
 func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) func() {
 	c := ui.Current()
 	frame := ui.NewMemoFunc(func() canvasFrame {
-		model := canvasFrameState{data.Viewport, actions.CanvasGesture, selectedID, actions.SelectedCanvasIDs,
-			actions.SelectedCanvasEdges, actions.Drawers.assetsOwnSelection}
+		model := canvasFrameState{canvas: data.Canvas, viewport: data.Viewport, gesture: actions.CanvasGesture,
+			primary: selectedID, selected: actions.SelectedCanvasIDs, selectedEdges: actions.SelectedCanvasEdges,
+			assetsOwnSelection: actions.Drawers.assetsOwnSelection}
 		if actions.CanvasFrame != nil {
 			model = actions.CanvasFrame()
 		}
@@ -114,12 +117,29 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					return actions.CanvasPointer(event, frame.Peek().boxes)
 				})
 			}
-			if drawer := actions.Drawers.placement; !actions.FocusCanvas && drawer != nil {
-				host.ObserveInput(func(event ui.InputEvent) { drawer.observe(event, frame.Peek().viewport) })
-				host.OnDrop(func(source canvasShelfAssetSource, _ ui.Point) { drawer.drop(source) })
+			drawerPlacement := func() *canvasAssetsShelfView {
+				if actions.CanvasDrawerActions != nil {
+					return actions.CanvasDrawerActions().placement
+				}
+				if actions.FocusCanvas {
+					return nil
+				}
+				return actions.Drawers.placement
 			}
-			if actions.CanvasNudgeMarquee {
-				canvasNudgeKeys(host, actions.CanvasNudge)
+			if actions.CanvasDrawerActions != nil || actions.Drawers.placement != nil {
+				host.ObserveInput(func(event ui.InputEvent) {
+					if drawer := drawerPlacement(); drawer != nil {
+						drawer.observe(event, frame.Peek().viewport)
+					}
+				})
+				host.OnDrop(func(source canvasShelfAssetSource, _ ui.Point) {
+					if drawer := drawerPlacement(); drawer != nil {
+						drawer.drop(source)
+					}
+				})
+			}
+			if actions.CanvasNudge != nil {
+				canvasNudgeKeys(host, func(delta chronolayout.Point) bool { return actions.CanvasNudge(delta, true) })
 			}
 			if actions.CanvasDrop != nil {
 				host.OnFileDrop(actions.CanvasDrop)
@@ -306,7 +326,10 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 		return true
 	})
 	node.OnShortcut(0, ui.KeyEnter, selectItem).OnShortcut(0, ui.KeySpace, selectItem)
-	canvasNudgeKeys(node, actions.CanvasNudge, func() bool { return row.Peek().selected })
+	if actions.CanvasNudge != nil {
+		canvasNudgeKeys(node, func(delta chronolayout.Point) bool { return actions.CanvasNudge(delta, false) },
+			func() bool { return row.Peek().selected })
+	}
 	ui.Dynamic(func() {
 		box, f := row.Get(), frame.Get()
 		if !box.selected {

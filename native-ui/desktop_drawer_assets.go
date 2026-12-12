@@ -135,9 +135,14 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if folder == nil {
 				d.renderCanvasAssetControls(actions, current, theme)
+			} else if actions.ReadAssetBrowse != nil {
+				ui.DynamicOn(func() string { return actions.ReadAssetBrowse().folderNotice }, func(notice string) {
+					if notice != "" {
+						ui.Text(notice).Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
+					}
+				})
 			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
-				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(actions.AssetFolderMoveNotice).Style(s.TextColor(theme.TextMuted))
+				ui.Text(actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
 			}
 			if actions.ReadAssetBrowse == nil {
 				d.renderCanvasAssetBrowseRows(data, actions, theme)

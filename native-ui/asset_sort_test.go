@@ -145,14 +145,18 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
-	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
-	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
-		t.Fatalf("open sort popup bounds = %#v, found=%v", popup, ok)
-	}
 	const outsideX, outsideY = float32(1000), float32(700)
-	if outsideX >= popup.Bounds.X && outsideX < popup.Bounds.X+popup.Bounds.W &&
-		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
-		t.Fatalf("outside click (%v, %v) falls inside popup %#v", outsideX, outsideY, popup.Bounds)
+	var previous float32
+	for _, label := range []string{"Oldest first", "Name A to Z", "Name Z to A"} {
+		bounds, exists := tester.Find(label)
+		if !exists || bounds.W <= 0 || bounds.H <= 0 || bounds.Y <= previous {
+			t.Fatalf("sort option %q has no ordered visible bounds: %#v", label, bounds)
+		}
+		previous = bounds.Y
+		if outsideX >= bounds.X && outsideX < bounds.X+bounds.W &&
+			outsideY >= bounds.Y && outsideY < bounds.Y+bounds.H {
+			t.Fatalf("outside click falls inside sort option %q: %#v", label, bounds)
+		}
 	}
 	tester.ClickAt(ui.Point{X: outsideX, Y: outsideY})
 	tester.Frame()

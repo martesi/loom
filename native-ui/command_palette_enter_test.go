@@ -95,10 +95,14 @@ func TestCommandPaletteEnterAfterResultsReorderUsesCurrentResult(t *testing.T) {
 	}
 	var ran string
 	ownerGeneration := uint64(1)
+	refresh := ui.NewSignal(false)
 	tester := ui.NewTester(func() {
-		CommandPalette(state, CommandPaletteData{OwnerGeneration: ownerGeneration, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{
-			CurrentOwnerGeneration: func() uint64 { return ownerGeneration },
-			Run:                    func(action CommandAction) { ran = action.ID },
+		retainedPaletteTestSource(state, func() (CommandPaletteData, CommandPaletteActions) {
+			refresh.Get()
+			return CommandPaletteData{OwnerGeneration: ownerGeneration, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{
+				CurrentOwnerGeneration: func() uint64 { return ownerGeneration },
+				Run:                    func(action CommandAction) { ran = action.ID },
+			}
 		})
 	}, float32(900), float32(700))
 	tester.Key(0, ui.KeyDown)
@@ -113,6 +117,9 @@ func TestCommandPaletteEnterAfterResultsReorderUsesCurrentResult(t *testing.T) {
 	if ran != "" || !state.Open {
 		t.Fatalf("Enter against reordered options ran=%q open=%t; stale highlight must not dispatch", ran, state.Open)
 	}
+	// Publish the replacement only after testing the stale key.
+	refresh.Set(true)
+	tester.Frame()
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if ran != "second" || state.Open {
@@ -124,18 +131,22 @@ func TestCommandPaletteOwnerGenerationRejectsSameIDCallbackReplacement(t *testin
 	state := &CommandPaletteState{Open: true}
 	generation := uint64(1)
 	oldCalls, currentCalls := 0, 0
+	refresh := ui.NewSignal(false)
 	tester := ui.NewTester(func() {
-		CommandPalette(state, CommandPaletteData{
-			OwnerGeneration:         generation,
-			OwnerGenerationRequired: true,
-			Actions:                 []CommandAction{{ID: "same", Label: "Same action", Enabled: true}},
-		}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return generation }, Run: func(CommandAction) {
-			if generation == 1 {
-				oldCalls++
-			} else {
-				currentCalls++
-			}
-		}})
+		retainedPaletteTestSource(state, func() (CommandPaletteData, CommandPaletteActions) {
+			refresh.Get()
+			return CommandPaletteData{
+				OwnerGeneration:         generation,
+				OwnerGenerationRequired: true,
+				Actions:                 []CommandAction{{ID: "same", Label: "Same action", Enabled: true}},
+			}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return generation }, Run: func(CommandAction) {
+				if generation == 1 {
+					oldCalls++
+				} else {
+					currentCalls++
+				}
+			}}
+		})
 	}, float32(900), float32(700))
 	tester.Key(0, ui.KeyDown)
 	tester.Frame()
@@ -145,6 +156,9 @@ func TestCommandPaletteOwnerGenerationRejectsSameIDCallbackReplacement(t *testin
 	if oldCalls != 0 || currentCalls != 0 || !state.Open {
 		t.Fatalf("replacement owner received stale selection: old=%d current=%d open=%t", oldCalls, currentCalls, state.Open)
 	}
+	// Publish the replacement only after testing the stale key.
+	refresh.Set(true)
+	tester.Frame()
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	if oldCalls != 0 || currentCalls != 1 || state.Open {

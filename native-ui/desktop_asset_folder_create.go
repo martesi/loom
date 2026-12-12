@@ -111,7 +111,7 @@ func (d *Desktop) submitAssetFolderCreateOnUI(s *assetFolderCreate) {
 	}()
 }
 
-func (d *Desktop) renderAssetFolderCreate() {
+func (d *Desktop) renderAssetFolderCreate(read func() assetDialogsPresentation) {
 	s := d.folderCreate
 	if s == nil {
 		return
@@ -134,21 +134,28 @@ func (d *Desktop) renderAssetFolderCreate() {
 			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 			name := ui.NewSignal(s.name)
 			field := ui.TextInput(name).Label("Folder name").Style(style.Width(style.Fill)).
-				Disabled(s.busy).Ref(&s.nameField)
+				Disabled(func() bool { return read().createBusy }).Ref(&s.nameField)
 			field.OnChange(func() { s.name = name.Get() })
 			if s.focusName {
 				field.AutoFocus()
 				s.focusName = false
 			}
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if s.message != "" {
-				ui.Text(s.message)
-			}
+			ui.Watch(func() bool { return read().createBusy }, func(busy, wasBusy bool) {
+				if !busy && wasBusy && read().createMessage != "" {
+					field.Focus()
+				}
+			})
+			ui.DynamicOn(func() string { return read().createMessage }, func(message string) {
+				if message != "" {
+					ui.Text(message).Role(ui.RoleStatus)
+				}
+			})
 			ui.Row().Style(style.Gap(8)).Children(func() {
-				ui.Button("Cancel").Disabled(s.busy).OnClick(func() {
+				ui.Button("Cancel").Disabled(func() bool { return read().createBusy }).OnClick(func() {
 					open.Set(false)
 				})
-				ui.Button("Create folder").Disabled(func() bool { return s.busy || strings.TrimSpace(name.Get()) == "" }).OnClick(func() {
+				ui.Button("Create folder").Disabled(func() bool { return read().createBusy || strings.TrimSpace(name.Get()) == "" }).OnClick(func() {
 					d.runOnUI(func() { d.submitAssetFolderCreateOnUI(s) })
 				})
 			})

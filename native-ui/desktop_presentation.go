@@ -164,41 +164,52 @@ func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
 // Route changes unmount the old page. Landing updates keep the window and its
 // shortcuts mounted. Canvas gestures and viewport changes keep their own host.
 type desktopPresentation struct {
-	context         *ui.Context
-	surface         *ui.Signal[desktopSurface]
-	landing         *ui.Signal[desktopLanding]
-	lastSurface     desktopSurface
-	lastLanding     desktopLanding
-	posters         *ui.Signal[desktopPosters]
-	lastPosters     uint64
-	canvas          *ui.Signal[canvasFrameState]
-	lastCanvas      canvasFrameState
-	lightbox        *ui.Signal[*lightboxState]
-	lastLightbox    *lightboxState
-	drawers         *ui.Signal[canvasDrawerView]
-	lastDrawers     canvasDrawerView
-	palette         *ui.Signal[desktopPaletteSnapshot]
-	lastPalette     desktopPaletteSnapshot
-	contextMenu     *ui.Signal[*canvasContextMenu]
-	lastContextMenu *canvasContextMenu
-	trash           *ui.Signal[*assetTrashConfirmation]
-	lastTrash       *assetTrashConfirmation
-	inspector       *ui.Signal[*desktopInspectorSnapshot]
-	lastInspector   *desktopInspectorSnapshot
-	assetSelection  *ui.Signal[desktopAssetSelection]
-	lastAssets      desktopAssetSelection
-	settings        *ui.Signal[*desktopSettingsSnapshot]
-	lastSettings    *desktopSettingsSnapshot
-	appearance      *ui.Signal[repoconfig.Appearance]
-	lastAppearance  repoconfig.Appearance
-	prompts         *ui.Signal[*desktopPromptSnapshot]
-	lastPrompts     *desktopPromptSnapshot
-	browse          *ui.Signal[*assetBrowsePresentation]
-	lastBrowse      *assetBrowsePresentation
-	details         *ui.Signal[assetDetailsPresentation]
-	lastDetails     assetDetailsPresentation
-	notice          *ui.Signal[desktopShellNotice]
-	lastNotice      desktopShellNotice
+	context          *ui.Context
+	surface          *ui.Signal[desktopSurface]
+	landing          *ui.Signal[desktopLanding]
+	lastSurface      desktopSurface
+	lastLanding      desktopLanding
+	posters          *ui.Signal[desktopPosters]
+	lastPosters      uint64
+	canvas           *ui.Signal[canvasFrameState]
+	lastCanvas       canvasFrameState
+	lightbox         *ui.Signal[*lightboxState]
+	lastLightbox     *lightboxState
+	drawers          *ui.Signal[canvasDrawerView]
+	lastDrawers      canvasDrawerView
+	palette          *ui.Signal[desktopPaletteSnapshot]
+	lastPalette      desktopPaletteSnapshot
+	contextMenu      *ui.Signal[*canvasContextMenu]
+	lastContextMenu  *canvasContextMenu
+	trash            *ui.Signal[*assetTrashConfirmation]
+	lastTrash        *assetTrashConfirmation
+	inspector        *ui.Signal[*desktopInspectorSnapshot]
+	lastInspector    *desktopInspectorSnapshot
+	assetSelection   *ui.Signal[desktopAssetSelection]
+	lastAssets       desktopAssetSelection
+	settings         *ui.Signal[*desktopSettingsSnapshot]
+	lastSettings     *desktopSettingsSnapshot
+	appearance       *ui.Signal[repoconfig.Appearance]
+	lastAppearance   repoconfig.Appearance
+	prompts          *ui.Signal[*desktopPromptSnapshot]
+	lastPrompts      *desktopPromptSnapshot
+	browse           *ui.Signal[*assetBrowsePresentation]
+	lastBrowse       *assetBrowsePresentation
+	details          *ui.Signal[assetDetailsPresentation]
+	lastDetails      assetDetailsPresentation
+	notice           *ui.Signal[desktopShellNotice]
+	lastNotice       desktopShellNotice
+	assetDialogs     *ui.Signal[assetDialogsPresentation]
+	lastDialogs      assetDialogsPresentation
+	repositoryMenu   *ui.Signal[bool]
+	lastRepoMenu     bool
+	recent           *ui.Signal[[]repoapp.Repository]
+	lastRecent       []repoapp.Repository
+	windowNotice     *ui.Signal[*repositoryFocusNotice]
+	lastWindowNotice *repositoryFocusNotice
+	focusedAsset     ui.Element
+	focusedAssetID   int64
+	restoreAssetID   int64
 }
 
 func (d *Desktop) desktopLandingOnUI() desktopLanding {
@@ -221,6 +232,9 @@ func (d *Desktop) viewPresentation() {
 		prompts := d.desktopPromptSnapshotOnUI()
 		browse, details := d.assetBrowsePresentationOnUI(), d.assetDetailsPresentationOnUI()
 		notice := d.desktopShellNoticeOnUI()
+		dialogs := d.assetDialogsPresentationOnUI()
+		recent := slices.Clone(d.recent)
+		windowNotice := d.repositoryFocusNoticeOnUI()
 		p = &desktopPresentation{
 			context: c, surface: ui.NewSignal(initial), lastSurface: initial,
 			landing: ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
@@ -242,6 +256,10 @@ func (d *Desktop) viewPresentation() {
 			browse: ui.NewSignal(&browse), lastBrowse: &browse,
 			details: ui.NewSignal(details), lastDetails: details,
 			notice: ui.NewSignal(notice), lastNotice: notice,
+			assetDialogs: ui.NewSignal(dialogs), lastDialogs: dialogs,
+			repositoryMenu: ui.NewSignal(d.repoSwitcherOpen), lastRepoMenu: d.repoSwitcherOpen,
+			recent: ui.NewSignalFunc(recent, slices.Equal), lastRecent: recent,
+			windowNotice: ui.NewSignal(windowNotice), lastWindowNotice: windowNotice,
 		}
 		if d.presentations == nil {
 			d.presentations = make(map[*desktopPresentation]struct{})
@@ -258,6 +276,16 @@ func (d *Desktop) viewPresentation() {
 		d.runOnUI(func() { d.canvasDrawers.compact = compact })
 	})
 	ui.Effect(func() { applyDesktopAppearance(c, p.appearance.Get()) })
+	ui.Watch(p.repositoryMenu.Get, func(open, _ bool) {
+		d.runOnUI(func() {
+			if d.repoSwitcherOpen != open {
+				d.repoSwitcherOpen = open
+				if open {
+					d.refreshRepoSwitcherOnUI()
+				}
+			}
+		})
+	})
 	ui.DynamicOn(p.surface.Get, func(surface desktopSurface) {
 		d.runOnUI(func() { d.viewOnUI(nativeQuestionMark, p) })
 	})
@@ -298,6 +326,21 @@ func (d *Desktop) viewPresentation() {
 			d.runOnUI(func() { d.renderPromptLibrary(p.prompts.Get) })
 		}
 	})
+	ui.DynamicOn(func() *assetFolderCreate { return p.assetDialogs.Get().create }, func(owner *assetFolderCreate) {
+		if owner != nil {
+			d.runOnUI(func() { d.renderAssetFolderCreate(p.assetDialogs.Get) })
+		}
+	})
+	ui.DynamicOn(func() *assetFolderRenameDialog { return p.assetDialogs.Get().rename }, func(owner *assetFolderRenameDialog) {
+		if owner != nil {
+			d.runOnUI(func() { d.renderAssetFolderRename(p.assetDialogs.Get) })
+		}
+	})
+	ui.DynamicOn(func() *assetCompressionDialog { return p.assetDialogs.Get().compress }, func(owner *assetCompressionDialog) {
+		if owner != nil {
+			d.runOnUI(func() { d.renderAssetMenuCompression(p.assetDialogs.Get) })
+		}
+	})
 	ui.DynamicOn(p.trash.Get, func(dialog *assetTrashConfirmation) {
 		if dialog != nil {
 			d.runOnUI(d.renderTrashConfirmation)
@@ -332,6 +375,10 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	prompts := d.desktopPromptSnapshotOnUI()
 	browse, details := d.assetBrowsePresentationOnUI(), d.assetDetailsPresentationOnUI()
 	notice := d.desktopShellNoticeOnUI()
+	dialogs := d.assetDialogsPresentationOnUI()
+	recent := slices.Clone(d.recent)
+	repositoryMenu := d.repoSwitcherOpen
+	windowNotice := d.repositoryFocusNoticeOnUI()
 	for p := range d.presentations {
 		landing := p.lastLanding
 		if surface.workspace == nil {
@@ -345,7 +392,7 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		promptsChanged := !reflect.DeepEqual(prompts, *p.lastPrompts)
 		browseChanged := !reflect.DeepEqual(browse, *p.lastBrowse)
 		detailsChanged := details != p.lastDetails
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice {
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && repositoryMenu == p.lastRepoMenu && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
@@ -354,6 +401,8 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		p.lastAppearance = appearance
 		p.lastDetails = details
 		p.lastNotice = notice
+		p.lastDialogs = dialogs
+		p.lastRepoMenu, p.lastRecent, p.lastWindowNotice = repositoryMenu, recent, windowNotice
 		if browseChanged {
 			p.lastBrowse = &browse
 		}
@@ -380,6 +429,9 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		}
 		d.deferUIEffect(func() {
 			p.context.Post(func() {
+				if browseChanged && p.focusedAsset.Valid() && p.focusedAsset.Focused() {
+					p.restoreAssetID = p.focusedAssetID
+				}
 				if postersChanged {
 					p.posters.Set(posters)
 				}
@@ -392,8 +444,13 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				p.contextMenu.Set(contextMenu)
 				p.trash.Set(trash)
 				p.notice.Set(notice)
+				p.assetDialogs.Set(dialogs)
+				p.repositoryMenu.Set(repositoryMenu)
+				p.recent.Set(recent)
+				p.windowNotice.Set(windowNotice)
 				if browseChanged {
 					p.browse.Set(&browse)
+					p.context.Post(func() { p.restoreAssetID = 0 })
 				}
 				if detailsChanged {
 					p.details.Set(details)

@@ -135,11 +135,12 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
 				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
 			})
-			switchRepository(WorkspaceToolbarData{
+			renderWorkspaceRepositorySwitch(WorkspaceToolbarData{
 				Repository: data.Repository, Repositories: actions.Repositories,
 			}, WorkspaceToolbarActions{
-				SelectRepository: actions.SelectRepository,
-				RepoSwitcherOpen: actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
+				SelectRepository: actions.SelectRepository, ReadRepositories: actions.ReadRepositories,
+				RepositoryMenuOpen: actions.RepositoryMenuOpen,
+				RepoSwitcherOpen:   actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
 				RefreshRepoSwitcher: actions.RefreshRepoSwitcher,
 				RepoWindowIsOpen:    actions.RepoWindowIsOpen,
 			}, theme)
@@ -169,7 +170,7 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 			})
 			repositoryActions(WorkspaceToolbarActions{
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
-				ImportMedia: actions.ImportMedia, RepositoryActionsFocus: actions.RepositoryActionsFocus,
+				ImportMedia: actions.ImportMedia, ImportMediaAvailable: actions.ImportMediaAvailable, RepositoryActionsFocus: actions.RepositoryActionsFocus,
 			}, theme)
 			if actions.ReadAssetBrowse != nil {
 				ui.Show(func() bool { return actions.ReadAssetBrowse().folder == nil && actions.SetAssetSearch != nil }, func() {
@@ -212,13 +213,14 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				assetsWorkspace(data, selectedID, current, theme, preview)
 			})
 		}
-		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
+		renderWorkspaceFocusNotice(actions, theme)
 	})
 }
 
 // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type workspaceActions struct {
 	WindowFocusNotice      *repositoryFocusNotice
+	ReadWindowFocusNotice  func() *repositoryFocusNotice
 	Back                   func()
 	OpenCommandPalette     func()
 	CanvasAction           func(string)
@@ -263,9 +265,10 @@ type workspaceActions struct {
 	WorkspaceGeneration    uint64
 	CanvasCardFocus        *ui.Element
 	AssetRowFocus          *ui.Element
+	AssetFocused           func(int64, ui.Element)
+	RestoreAssetFocus      func() int64
 	CanvasGesture          canvasPointerGesture
-	CanvasNudge            func(chronolayout.Point)
-	CanvasNudgeMarquee     bool
+	CanvasNudge            func(chronolayout.Point, bool) bool
 	CanvasResize           bool
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)
@@ -300,6 +303,8 @@ type workspaceActions struct {
 	SelectedCanvasEdges    []int64
 	ObserveCanvasCurves    func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
+	ReadRepositories       func() []repoapp.Repository
+	RepositoryMenuOpen     *ui.Signal[bool]
 	SelectRepository       func(string)
 	RepoSwitcherOpen       *bool
 	RepoSwitcherFocus      *ui.Element
@@ -309,6 +314,7 @@ type workspaceActions struct {
 	OpenSettings           func()
 	RepositoryActionsFocus *ui.Element
 	ImportMedia            func()
+	ImportMediaAvailable   func() bool
 	AssetFolder            *assetFolderView
 	AssetFolderDrop        func(ui.Element, string)
 	AssetFolderMoveNotice  string

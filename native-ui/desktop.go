@@ -165,6 +165,7 @@ type Desktop struct {
 	modeReload                   func(string) (*service.CanvasData, string, service.Viewport, bool, error)
 	cameraIntentSequence         uint64
 	pendingCanvasFit             canvasFitKey
+	canvasPoseRevision           uint64
 	canvasFitFocusReady          bool
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Element
@@ -403,15 +404,15 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	}
 	d.ensurePreviewBitmap()
 	var importMedia func()
-	if !d.mediaPickerPending && d.mediaPickerReadyOnUI() {
-		importMedia = d.importMediaOnUI
+	if len(presentation) != 0 || !d.mediaPickerPending && d.mediaPickerReadyOnUI() {
+		importMedia = d.assetUIAction(d.importMediaOnUI)
 	}
 	d.registerFileClipboardShortcuts()
 	var selectRepository func(string)
 	var refreshRepositorySwitcher func()
 	var openCommandPalette func()
 	if !d.closed && !d.loading && d.owner != nil && d.dispatcher != nil {
-		selectRepository = d.switchRecentRepositoryOnUI
+		selectRepository = desktopOnUI(d, d.switchRecentRepositoryOnUI)
 		refreshRepositorySwitcher = d.refreshRepoSwitcherOnUI
 		openCommandPalette = func() {
 			d.runOnUI(func() {
@@ -430,7 +431,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	setAssetStatus := d.assetStatusActionOnUI()
 	selectAsset := desktopOnUI(d, d.selectAssetActionOnUI())
 	canvasPointer, observeCanvasPointer := d.canvasPointerInputOnUI()
-	canvasNudge, canvasNudgeMarquee := d.canvasNudgeActionOnUI()
 	clearAssetFilters := d.clearAssetFiltersActionOnUI()
 	assetTagCatalog := d.currentAssetTagCatalog()
 	assetTagKey := d.currentAssetTagKey()
@@ -589,8 +589,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CanvasCardFocus:        &d.canvasCardFocus,
 			AssetRowFocus:          &d.assetRowFocus,
 			CanvasGesture:          d.canvasPointer,
-			CanvasNudge:            canvasNudge,
-			CanvasNudgeMarquee:     canvasNudgeMarquee,
+			CanvasNudge:            d.nudgeCanvasSelectionFromUI,
 			CanvasResize:           d.canvasGeometryReadyOnUI(d.canvasPointerScopeOnUI()),
 			AssetStatus:            d.assetStatus,
 			SetAssetStatus:         setAssetStatus,
@@ -624,12 +623,15 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			RepoSwitcherOpen:       &d.repoSwitcherOpen,
 			RepoSwitcherFocus:      &d.repoSwitcherFocus,
 			RefreshRepoSwitcher:    refreshRepositorySwitcher,
-			RepoWindowIsOpen:       d.repoWindowIsOpen,
+			RepoWindowIsOpen: func(path string) bool {
+				return d.repoWindowIsOpen != nil && d.repoWindowIsOpen(path)
+			},
 			WindowFocusNotice:      d.repositoryFocusNoticeOnUI(),
 			OpenPromptLibrary:      openPromptLibrary,
 			OpenSettings:           d.repositorySettingsActionOnUI(),
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
 			ImportMedia:            importMedia,
+			ImportMediaAvailable:   func() bool { return !d.mediaPickerPending && d.mediaPickerReadyOnUI() },
 			AssetFolder:            d.assetFolder,
 			AssetFolderDrop:        d.assetFolderDropActionOnUI(c.Theme()),
 			AssetFolderMoveNotice:  d.assetFolderMoveNoticeOnUI(),
@@ -662,8 +664,13 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		if len(presentation) != 0 {
 			p := presentation[0]
 			actions.ReadShellNotice = p.notice.Get
+			actions.RepositoryMenuOpen = p.repositoryMenu
+			actions.ReadRepositories = p.recent.Get
+			actions.ReadWindowFocusNotice = p.windowNotice.Get
 			actions.ReadAssetBrowse = p.browse.Get
 			actions.ReadAssetDetails = p.details.Get
+			actions.AssetFocused = func(id int64, row ui.Element) { p.focusedAssetID, p.focusedAsset = id, row }
+			actions.RestoreAssetFocus = func() int64 { return p.restoreAssetID }
 			actions.ReadDrawerSelection = func() []int64 { return p.assetSelection.Get().drawer }
 			actions.AssetsPoster = func(key canvasPosterKey) *ui.Bitmap {
 				posters := p.posters.Get()
@@ -708,10 +715,12 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		d.renderInspector(nil)
 		d.renderTrashConfirmation()
 	}
-	d.renderAssetMenuCompression()
-	d.renderAssetFolderCreate()
+	if len(presentation) == 0 {
+		d.renderAssetMenuCompression(d.assetDialogsPresentationOnUI)
+		d.renderAssetFolderCreate(d.assetDialogsPresentationOnUI)
+		d.renderAssetFolderRename(d.assetDialogsPresentationOnUI)
+	}
 	d.restoreAssetFolderFocusOnUI()
-	d.renderAssetFolderRename()
 }
 
 func (d *Desktop) switchRecentRepository(path string) {
@@ -723,6 +732,7 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 		return
 	}
 	if open := d.openRepositoryWindow; open != nil {
+		d.repoSwitcherFocus.Focus()
 		var name string
 		for _, repository := range d.recent {
 			if repository.Path == path {

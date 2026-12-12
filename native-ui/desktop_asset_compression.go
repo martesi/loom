@@ -254,7 +254,7 @@ func compressionDimensionField(name string, draft *string, locked bool) {
 	})
 }
 
-func (d *Desktop) renderAssetMenuCompression() {
+func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentation) {
 	c := ui.Current()
 	state := d.assetCompression
 	if state == nil {
@@ -264,8 +264,18 @@ func (d *Desktop) renderAssetMenuCompression() {
 		d.assetCompression = nil
 		return
 	}
-	running := state.commandID != 0
-	locked := state.loading || running
+	view := func() struct {
+		locked, running bool
+		options         assetCompressionOptions
+		notice          string
+	} {
+		v := read()
+		return struct {
+			locked, running bool
+			options         assetCompressionOptions
+			notice          string
+		}{v.compressBusy, state.commandID != 0, v.compression, v.compressNotice}
+	}
 	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		theme := c.Theme()
@@ -286,7 +296,7 @@ func (d *Desktop) renderAssetMenuCompression() {
 			ui.Row().Style(style.Width(style.Fill), style.Height(28), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 				ui.Text("Compress images").Role(ui.RoleHeading).Style(style.FontSize(14), style.FontWeight(650))
 				ui.Spacer().Style(style.Grow(1))
-				close := ui.ButtonBase().Label("Close operation").Disabled(running).Style(style.Height(28), style.Padding(0, 9), style.Radius(4))
+				close := ui.ButtonBase().Label("Close operation").Disabled(func() bool { return view().running }).Style(style.Height(28), style.Padding(0, 9), style.Radius(4))
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				close.Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
 				close.Children(func() { ui.Text("Close").Style(style.FontSize(12)) })
@@ -296,54 +306,62 @@ func (d *Desktop) renderAssetMenuCompression() {
 			})
 			ui.ScrollView().Style(style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-					noun := "assets"
-					if len(state.rows) == 1 {
-						noun = "asset"
-					}
-					ui.Textf("%d %s selected", len(state.rows), noun).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					choice := func(title, label string, value *string, options []string) {
-						ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-							ui.Text(title).Style(style.FontSize(12))
-							selected := ui.NewSignal(*value)
-							ui.Select(selected, options).OnChange(func() { *value = selected.Peek() }).Label(label).Style(style.Width(style.Fill), style.Height(32), style.Radius(4)).Disabled(locked)
-						})
-					}
-					choice("Result", "Compression result", &state.options.result, []string{"Create compressed copy", "Replace original"})
-					choice("Format", "Compression format", &state.options.format, assetCompressionFormats)
-					ui.Column().Style(style.Gap(4), style.Width(style.Fill)).Children(func() {
-						quality := ui.NewSignal(state.options.quality)
-						ui.Text(func() string { return fmt.Sprintf("Quality: %d", int(quality.Get())) }).Style(style.FontSize(12))
-						ui.Slider(quality, 1, 100).OnChange(func() { state.options.quality = quality.Peek() }).Label("Compression quality").Disabled(locked)
-					})
-					ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-						compressionDimensionField("width", &state.dimensions[0], locked)
-						compressionDimensionField("height", &state.dimensions[1], locked)
-					})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if state.options.replace() {
-						ui.Text("Replacement keeps the asset ID and can be undone.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if state.notice != "" {
-						ui.Text(state.notice).Role(ui.RoleStatus).Style(style.FontSize(12))
-					}
-					label := "Compress"
-					if state.options.replace() {
-						label = "Replace originals"
+					ui.DynamicOn(func() bool { return view().locked }, func(locked bool) {
+						noun := "assets"
 						if len(state.rows) == 1 {
-							label = "Replace original"
+							noun = "asset"
 						}
-					}
-					if running {
-						label = "Compressing…"
-					}
-					button := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.Height(36), style.Align(style.Center), style.Justify(style.Center), style.Radius(4), style.Background(style.Palette.
-						Accent)).Disabled(locked || len(state.rows) == 0 || !d.assetLifecycleReadyOnUI())
-					button.Children(func() {
-						ui.Text(label).Style(style.FontSize(12), style.FontWeight(650), style.TextColor(style.Palette.AccentText))
-					})
-					button.OnClick(func() {
-						d.startAssetMenuCompressionOnUI(state)
+						ui.Textf("%d %s selected", len(state.rows), noun).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						choice := func(title, label string, value *string, options []string) {
+							ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+								ui.Text(title).Style(style.FontSize(12))
+								selected := ui.NewSignal(*value)
+								ui.Select(selected, options).OnChange(func() {
+									d.runOnUI(func() { *value = selected.Peek() })
+								}).Label(label).Style(style.Width(style.Fill), style.Height(32), style.Radius(4)).Disabled(locked)
+							})
+						}
+						choice("Result", "Compression result", &state.options.result, []string{"Create compressed copy", "Replace original"})
+						choice("Format", "Compression format", &state.options.format, assetCompressionFormats)
+						ui.Column().Style(style.Gap(4), style.Width(style.Fill)).Children(func() {
+							quality := ui.NewSignal(state.options.quality)
+							ui.Text(func() string { return fmt.Sprintf("Quality: %d", int(quality.Get())) }).Style(style.FontSize(12))
+							ui.Slider(quality, 1, 100).OnChange(func() { state.options.quality = quality.Peek() }).Label("Compression quality").Disabled(locked)
+						})
+						ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+							compressionDimensionField("width", &state.dimensions[0], locked)
+							compressionDimensionField("height", &state.dimensions[1], locked)
+						})
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						ui.Show(func() bool { return view().options.replace() }, func() {
+							ui.Text("Replacement keeps the asset ID and can be undone.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						})
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						ui.DynamicOn(func() string { return view().notice }, func(notice string) {
+							if notice != "" {
+								ui.Text(notice).Role(ui.RoleStatus).Style(style.FontSize(12))
+							}
+						})
+						label := func() string {
+							if view().running {
+								return "Compressing…"
+							}
+							if view().options.replace() {
+								if len(state.rows) == 1 {
+									return "Replace original"
+								}
+								return "Replace originals"
+							}
+							return "Compress"
+						}
+						button := ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.Height(36), style.Align(style.Center), style.Justify(style.Center), style.Radius(4), style.Background(style.Palette.
+							Accent)).Disabled(locked || len(state.rows) == 0 || !d.assetLifecycleReadyOnUI())
+						button.Children(func() {
+							ui.Text(label).Style(style.FontSize(12), style.FontWeight(650), style.TextColor(style.Palette.AccentText))
+						})
+						button.OnClick(func() {
+							d.runOnUI(func() { d.startAssetMenuCompressionOnUI(state) })
+						})
 					})
 				})
 			})
@@ -352,6 +370,10 @@ func (d *Desktop) renderAssetMenuCompression() {
 	d.watchDialogClose(open, func() bool { return state.commandID == 0 }, func() {
 		if d.assetCompression == state {
 			d.assetCompression = nil
+			if state.drawer && state.targetID > 0 && d.drawerAssetsVisibleOnUI() &&
+				d.workspace != nil && d.workspace.Repository.Path == state.source.Repository.Path {
+				d.canvasDrawers.assetsRevealID = state.targetID
+			}
 		}
 	})
 }

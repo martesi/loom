@@ -263,6 +263,13 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 		return selected
 	}
 	row := assetImageCard(asset, isSelected, currentPreview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible)
+	if actions.AssetFocused != nil {
+		row.OnFocus(func(focused bool) {
+			if focused {
+				actions.AssetFocused(asset.ID, row)
+			}
+		})
+	}
 	if actions.AssetRowFocus != nil && row.Focused() {
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		row.Ref(actions.AssetRowFocus)
@@ -272,6 +279,9 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 	}
 	if actions.AssetRowMenu != nil {
 		actions.AssetRowMenu(row, asset.ID)
+	}
+	if actions.RevealAssetID == 0 && actions.RestoreAssetFocus != nil && actions.RestoreAssetFocus() == asset.ID {
+		row.Focus(ui.FocusOptions{PreventScroll: true})
 	}
 	if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
 		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()

@@ -56,3 +56,13 @@ func renderRepositoryFocusNotice(notice *repositoryFocusNotice, theme *ui.Theme)
 			}
 		})
 }
+
+func renderWorkspaceFocusNotice(actions workspaceActions, theme *ui.Theme) {
+	if actions.ReadWindowFocusNotice == nil {
+		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
+		return
+	}
+	ui.DynamicOn(actions.ReadWindowFocusNotice, func(notice *repositoryFocusNotice) {
+		renderRepositoryFocusNotice(notice, theme)
+	})
+}

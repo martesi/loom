@@ -52,7 +52,7 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 				canvasShellNotice(current, notice.errorText, loading, theme)
 			})
 		}
-		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
+		renderWorkspaceFocusNotice(actions, theme)
 	})
 }
 
@@ -63,8 +63,9 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				ChangeMode: actions.ChangeMode, SelectRepository: actions.SelectRepository,
 				RepoSwitcherOpen: actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
 				RefreshRepoSwitcher: actions.RefreshRepoSwitcher, RepoWindowIsOpen: actions.RepoWindowIsOpen,
+				ReadRepositories: actions.ReadRepositories, RepositoryMenuOpen: actions.RepositoryMenuOpen,
 			}
-			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
+			renderWorkspaceRepositorySwitch(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
 			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
 			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
@@ -104,7 +105,9 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				}{
 					{"Settings…", actions.OpenSettings}, {"Prompt library…", actions.OpenPromptLibrary}, {"Import media", actions.ImportMedia},
 				} {
-					menu.Item(item.label).Disabled(item.run == nil).OnClick(item.run)
+					disabled := item.run == nil || item.label == "Import media" &&
+						actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()
+					menu.Item(item.label).Disabled(disabled).OnClick(item.run)
 				}
 			})
 		})

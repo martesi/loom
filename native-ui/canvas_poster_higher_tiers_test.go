@@ -121,10 +121,10 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 
 	zoom(2.5)
 	assertCanvasTransitionPixel(t, tester, fixture, color.RGBA{R: 224, G: 32, B: 208, A: 255})
-	tester.Advance(canvasPromotionDelay - time.Millisecond)
+	advanceBeforeCanvasPromotion(tester)
 	assertNoCanvasPromotionDemand(t, d)
 	assertCanvasTransitionPixel(t, tester, fixture, color.RGBA{R: 224, G: 32, B: 208, A: 255})
-	tester.Advance(time.Millisecond)
+	tester.Frame()
 	read(1280, service.PreviewReady)
 	expectTier(1280, 640, id, fixture.ids["second.png"])
 	assertHigherCanvasPixels(t, tester, fixture, color.RGBA{R: 19, G: 67, B: 238}, color.RGBA{R: 44, G: 229, B: 238})

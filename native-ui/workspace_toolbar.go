@@ -46,8 +46,11 @@ type WorkspaceToolbarActions struct {
 	RepositoryActionsFocus *ui.Element
 	OpenPromptLibrary      func()
 	ImportMedia            func()
+	ImportMediaAvailable   func() bool
 	ToggleFocusCanvas      func()
 	SelectRepository       func(string)
+	ReadRepositories       func() []repoapp.Repository
+	RepositoryMenuOpen     *ui.Signal[bool]
 	RepoSwitcherOpen       *bool
 	RepoSwitcherFocus      *ui.Element
 	RefreshRepoSwitcher    func()
@@ -181,7 +184,20 @@ func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
 	button.PopoverMenuButton(func(menu *ui.Menu) {
 		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
 		menu.Item("Prompt library…").Disabled(actions.OpenPromptLibrary == nil).OnClick(actions.OpenPromptLibrary)
-		menu.Item("Import media").Disabled(actions.ImportMedia == nil).OnClick(actions.ImportMedia)
+		menu.Item("Import media").Disabled(actions.ImportMedia == nil ||
+			actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()).OnClick(actions.ImportMedia)
+	})
+}
+
+func renderWorkspaceRepositorySwitch(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
+	if actions.ReadRepositories == nil {
+		switchRepository(data, actions, theme)
+		return
+	}
+	ui.Dynamic(func() {
+		current := data
+		current.Repositories = actions.ReadRepositories()
+		switchRepository(current, actions, theme)
 	})
 }
 
@@ -197,7 +213,7 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 		// TODO(mygo 1.0): .Width(min(208, width*.34)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		button = ui.ButtonBase().Key("canvas-repository-switcher").Label("Switch repository").
-			Description(data.Repository.Path).Tooltip(data.Repository.Path).Style(s.Width(min(208, width*.34)), s.Height(32), s.Padding(0, 12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border)).Disabled(!enabled)
+			Tooltip(data.Repository.Path).Style(s.Width(min(208, width*.34)), s.Height(32), s.Padding(0, 12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border)).Disabled(!enabled)
 		button.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(repositoryDisplayName(data.Repository)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12))
@@ -211,8 +227,8 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		button.Ref(actions.RepoSwitcherFocus)
 	}
-	var open *ui.Signal[bool]
-	if state := actions.RepoSwitcherOpen; state != nil {
+	open := actions.RepositoryMenuOpen
+	if state := actions.RepoSwitcherOpen; open == nil && state != nil {
 		open = ui.NewSignal(*state)
 		ui.Watch(open.Get, func(show, _ bool) {
 			*state = show
@@ -342,7 +358,7 @@ func toolbarButton(label, description, shortcut string, theme *ui.Theme, enabled
 	// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	button := ui.ButtonBase().Label(label).Description(description).Tooltip(description).
+	button := ui.ButtonBase().Label(label).Tooltip(description).
 		Style(s.Padding(6, 9), s.Radius(6), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border), s.TextColor(theme.Text)).Disabled(!enabled)
 	button.Children(func() {
 		ui.Text(label).Style(s.FontSize(12), s.SingleLine(true))

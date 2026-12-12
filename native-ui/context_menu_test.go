@@ -30,7 +30,7 @@ func TestAssetContextMenuGroupsAvailabilityDangerAndCallbacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"Rename…", "-", "Archive", "Move to trash", "-", "Delete permanently"}
-	if got := tester.Menu(); !slices.Equal(got, want) {
+	if got := mountedContextMenu(tester); !slices.Equal(got, want) {
 		t.Fatalf("menu groups = %q, want %q", got, want)
 	}
 	deleteBounds, ok := tester.Find("Delete permanently")
@@ -41,7 +41,7 @@ func TestAssetContextMenuGroupsAvailabilityDangerAndCallbacks(t *testing.T) {
 		t.Fatal("danger action did not use the configured theme danger color")
 	}
 	writeScreenshot(t, "asset-context-menu-danger-theme", tester.Image())
-	if err := tester.ChooseMenuItem("Archive"); err != nil {
+	if err := tester.Click("Archive"); err != nil {
 		t.Fatal(err)
 	}
 	if archived != 1 || deleted != 0 || trashed != 0 {
@@ -51,13 +51,15 @@ func TestAssetContextMenuGroupsAvailabilityDangerAndCallbacks(t *testing.T) {
 	if err := tester.RightClick("asset.png"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.ChooseMenuItem("Move to trash"); err == nil {
-		t.Fatal("disabled dangerous action was selectable")
+	if disabled, ok := tester.AccessByRole(ui.RoleMenuItem, "Move to trash"); !ok || !disabled.Disabled {
+		t.Fatal("unavailable dangerous action does not expose disabled state")
 	}
+	_ = tester.Click("Move to trash")
+	tester.Frame()
 	if trashed != 0 {
 		t.Fatalf("disabled action callback ran %d times", trashed)
 	}
-	if err := tester.ChooseMenuItem("Delete permanently"); err != nil {
+	if err := tester.Click("Delete permanently"); err != nil {
 		t.Fatal(err)
 	}
 	if deleted != 1 {
@@ -94,15 +96,15 @@ func TestCanvasContextMenuKeyboardFocusDismissalAndSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyEscape)
-	if tester.Menu() != nil {
-		t.Fatalf("Escape left menu open: %q", tester.Menu())
+	if got := mountedContextMenu(tester); len(got) != 0 {
+		t.Fatalf("Escape left menu open: %q", got)
 	}
 	if err := tester.RightClick("canvas"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Click("outside")
-	if tester.Menu() != nil {
-		t.Fatalf("outside pointer left menu open: %q", tester.Menu())
+	if got := mountedContextMenu(tester); len(got) != 0 {
+		t.Fatalf("outside pointer left menu open: %q", got)
 	}
 }
 
@@ -142,7 +144,7 @@ func TestContextMenuPresentationIsPerElementInEitherRenderOrder(t *testing.T) {
 		if err := tester.RightClick("asset"); err != nil {
 			t.Fatal(err)
 		}
-		if got := tester.Menu(); !slices.Equal(got, []string{"Asset action"}) || !tester.HasText("Asset action") {
+		if got := mountedContextMenu(tester); !slices.Equal(got, []string{"Asset action"}) || !tester.HasText("Asset action") {
 			t.Fatalf("assetFirst=%v: themed asset menu = %q", assetFirst, got)
 		}
 	}
@@ -206,10 +208,10 @@ func TestAssetContextMenuSnapshotsActionsBeforeValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := []string{"First", "-", "Second"}
-			if got := tester.Menu(); !slices.Equal(got, want) {
+			if got := mountedContextMenu(tester); !slices.Equal(got, want) {
 				t.Fatalf("menu after caller mutation = %q, want %q", got, want)
 			}
-			if err := tester.ChooseMenuItem("Second"); err != nil {
+			if err := tester.Click("Second"); err != nil {
 				t.Fatal(err)
 			}
 			if firstCalls != 0 || secondCalls != 1 || mutatedCallbackCalls != 0 {
@@ -217,6 +219,21 @@ func TestAssetContextMenuSnapshotsActionsBeforeValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Tester.Menu reads the system menus. The themed popover is an accessible
+// subtree in the window, with real pointer targets and separators.
+func mountedContextMenu(tester *ui.Tester) []string {
+	var labels []string
+	for _, node := range tester.AccessAll() {
+		switch node.Role {
+		case ui.RoleMenuItem:
+			labels = append(labels, node.Name)
+		case ui.RoleSeparator:
+			labels = append(labels, "-")
+		}
+	}
+	return labels
 }
 
 func containsThemeDanger(img *image.RGBA, bounds ui.Rect, danger s.Color) bool {

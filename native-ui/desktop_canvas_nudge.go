@@ -18,7 +18,7 @@ type canvasEditPose struct {
 	position       chronolayout.Point
 }
 
-func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point), enabled ...func() bool) {
+func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point) bool, enabled ...func() bool) {
 	if nudge == nil {
 		return
 	}
@@ -43,9 +43,20 @@ func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point), enabled 
 		default:
 			return false
 		}
-		nudge(offset)
-		return true
+		return nudge(offset)
 	})
+}
+
+func (d *Desktop) nudgeCanvasSelectionFromUI(delta chronolayout.Point, wholeMarquee bool) bool {
+	handled := false
+	d.runOnUI(func() {
+		nudge, marquee := d.canvasNudgeActionOnUI()
+		if nudge != nil && (!wholeMarquee || marquee) {
+			nudge(delta)
+			handled = true
+		}
+	})
+	return handled
 }
 
 func (d *Desktop) canvasNudgeActionOnUI() (func(chronolayout.Point), bool) {
@@ -84,8 +95,7 @@ func (d *Desktop) canvasNudgeActionOnUI() (func(chronolayout.Point), bool) {
 			}
 			box.layout.X, box.layout.Y = next.X, next.Y
 		}
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-		d.dispatcher.Invalidate()
+		d.canvasPoseRevision++
 	}, d.canvasMarqueeCurrentOnUI(scope)
 }
 

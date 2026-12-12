@@ -147,7 +147,7 @@ func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T
 		CommandPalette(state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
 	}, float32(900), float32(700))
 	tester.Key(0, ui.KeyDown)
-	state.Query = "@" + strings.Repeat("x", commandPaletteMaxInputUTF16)
+	replacePaletteTestQuery(tester, "@"+strings.Repeat("x", commandPaletteMaxInputUTF16))
 	tester.Frame()
 	if !tester.HasText("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.") {
 		t.Fatalf("oversized @ query rendered stale options: %q", tester.Texts())

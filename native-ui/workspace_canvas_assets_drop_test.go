@@ -314,7 +314,7 @@ func TestCanvasShelfTypedDropRejectsCoalescedSameRowCancel(t *testing.T) {
 	if firstRelease == nil || shelf.release != firstRelease || !shelf.dropAmbiguous {
 		t.Fatal("the second same-row gesture replaced the pending release")
 	}
-	d.runOnUI(func() { view.drop(source) })
+	view.drop(source)
 	if d.arrangeCommandID != 0 || shelf.dropAmbiguous || shelf.release != nil ||
 		countNativeArrangeHistory(t, fixture.path) != initialHistory || !reflect.DeepEqual(initialLayout, canvasRelationshipFixtureSnapshot(t, fixture.path)) {
 		t.Fatal("ambiguous delivery changed Canvas or was not cleared at the build boundary")

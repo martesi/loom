@@ -7,19 +7,47 @@ import (
 )
 
 type assetBrowsePresentation struct {
-	status           assetStatusMode
-	pairing          assetPairingFilter
-	availability     assetAvailabilityFilter
-	tag, folderCount int
-	statusVersion    uint64
-	search, notice   string
-	gallery          bool
-	options          assetGalleryOptions
-	sort             assetSortOrder
-	folder           *assetFolderView
-	folderPending    bool
-	folderFailed     bool
-	saved            assetSavedViewsState
+	status                         assetStatusMode
+	pairing                        assetPairingFilter
+	availability                   assetAvailabilityFilter
+	tag, folderCount, folderDirs   int
+	statusVersion                  uint64
+	folderRevealID, drawerRevealID int64
+	search, notice, folderNotice   string
+	gallery                        bool
+	options                        assetGalleryOptions
+	sort                           assetSortOrder
+	folder                         *assetFolderView
+	folderPending                  bool
+	folderFailed                   bool
+	saved                          assetSavedViewsState
+}
+
+type assetDialogsPresentation struct {
+	create         *assetFolderCreate
+	createBusy     bool
+	createMessage  string
+	rename         *assetFolderRenameDialog
+	renameRunning  bool
+	renameMessage  string
+	compress       *assetCompressionDialog
+	compression    assetCompressionOptions
+	compressBusy   bool
+	compressNotice string
+}
+
+func (d *Desktop) assetDialogsPresentationOnUI() assetDialogsPresentation {
+	v := assetDialogsPresentation{create: d.folderCreate, rename: d.assetFolderRename, compress: d.assetCompression}
+	if v.create != nil {
+		v.createBusy, v.createMessage = v.create.busy, v.create.message
+	}
+	if v.rename != nil {
+		v.renameRunning, v.renameMessage = v.rename.running, v.rename.message
+	}
+	if v.compress != nil {
+		v.compression, v.compressBusy, v.compressNotice = v.compress.options, v.compress.loading || v.compress.commandID != 0, v.compress.notice
+	}
+	return v
 }
 
 type assetDetailsPresentation struct {
@@ -40,6 +68,11 @@ func (d *Desktop) assetBrowsePresentationOnUI() assetBrowsePresentation {
 	}
 	if v.folder != nil {
 		v.folderPending, v.folderFailed, v.folderCount = v.folder.pending, v.folder.failed, len(v.folder.rows)
+		v.folderDirs, v.folderRevealID = len(v.folder.dirs), v.folder.revealID
+	}
+	v.drawerRevealID = d.canvasDrawers.assetsRevealID
+	if move := d.assetFolderMove; move != nil && move.failed {
+		v.folderNotice = d.assetFolderMoveNoticeOnUI()
 	}
 	v.saved.views = slices.Clone(v.saved.views)
 	v.saved.tags = slices.Clone(v.saved.tags)
