@@ -266,3 +266,43 @@ func TestNativeInspectorRenameRejectsStaleOrHiddenSelectionDuringAssetLifecycle(
 		t.Fatalf("rejected rename left a destination: %v", err)
 	}
 }
+
+func TestNativeInspectorRenameUpdatesAllStatusesGallery(t *testing.T) {
+	path, assets := seedAssetSortAssets(t)
+	desktop, dispatcher, tester := openArchivedAssetBrowser(t, path)
+	click := func(label string) {
+		t.Helper()
+		exposeInspectorControl(tester, label)
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		tester.Frame()
+	}
+	openCatalogDrawer(t, tester)
+	openCatalogFilters(t, tester)
+	click("Asset status")
+	click("All statuses")
+	click("Filters")
+	click("Asset gallery view")
+
+	id := assets["newest.png"].ID
+	old := assetListItemLabel(id, "newest.png")
+	exposeMetadataJourneyControl(tester, "Asset gallery", old)
+	click(old)
+	openPaletteCommand(t, tester, "rename file")
+	awaitInspectorReady(t, desktop, dispatcher, tester)
+	click("File path")
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("renamed.png")
+	click("Move or rename")
+	awaitInspectorReady(t, desktop, dispatcher, tester)
+	if !tester.HasText("Renamed to renamed.png.") {
+		t.Fatalf("rename confirmation missing: %q", tester.Texts())
+	}
+	if _, found := tester.AccessByRole(ui.RoleButton, old); found {
+		t.Fatal("All statuses still shows the old filename")
+	}
+	if _, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, "renamed.png")); !found {
+		t.Fatal("All statuses does not show the new filename")
+	}
+}

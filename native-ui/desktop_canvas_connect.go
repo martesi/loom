@@ -130,7 +130,6 @@ func (d *Desktop) renderCanvasConnectTools() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(12), style.Padding(8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
 			Border)).Role(ui.RoleStatus).Children(func() {
 			ui.Text(message).Style(style.FontSize(12))
-			// TODO(mygo 1.0): this handler changes d.canvasConnect, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("Exit · Esc").OnClick(func() {
 				d.runOnUI(func() {
 					d.canvasConnect = canvasConnectState{}

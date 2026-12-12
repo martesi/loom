@@ -2,6 +2,8 @@ package nativeui
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -29,7 +31,6 @@ func (d *Desktop) installAssetLayoutShortcuts() {
 		{ui.Cmd | ui.Alt, ui.KeyDown, "assets-gallery-smaller"},
 		{ui.Cmd | ui.Alt, ui.KeyUp, "assets-gallery-larger"},
 	} {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 		ui.Shortcut(shortcut.mods, shortcut.key, func() { run(shortcut.id) })
 	}
 }
@@ -131,21 +132,62 @@ func renderAssetSearch(actions workspaceActions) *ui.TextInputElement {
 	return input
 }
 
+type assetSearchResults struct {
+	workspace     *WorkspaceData
+	revision      uint64
+	statusVersion uint64
+	status        assetStatusMode
+	query         string
+	filter        assetSearchFilter
+	rows          map[int64]bool
+}
+
+func (d *Desktop) assetSearchMatcherOnUI() func(service.LibraryRow) bool {
+	if d.assetSearch == "" || d.workspace == nil {
+		d.assetSearchResults = nil
+		return func(service.LibraryRow) bool { return true }
+	}
+	cached := d.assetSearchResults
+	// Catalog refresh can advance the status version before the palette revision.
+	if cached == nil || cached.workspace != d.workspace || cached.revision != d.paletteContextRevision ||
+		cached.status != d.assetStatus || cached.statusVersion != d.assetStatusVersion || cached.query != d.assetSearch {
+		cached = &assetSearchResults{
+			workspace: d.workspace, revision: d.paletteContextRevision, statusVersion: d.assetStatusVersion,
+			status: d.assetStatus, query: d.assetSearch,
+			filter: newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path), rows: make(map[int64]bool),
+		}
+		d.assetSearchResults = cached
+	}
+	return cached.matches
+}
+
+func (cached *assetSearchResults) matches(row service.LibraryRow) bool {
+	if match, found := cached.rows[row.ID]; found {
+		return match
+	}
+	match := cached.filter.matches(row)
+	cached.rows[row.ID] = match
+	return match
+}
+
 type assetSearchFilter struct {
 	terms      []string
 	repository string
+	fuzzy      map[[2]string]bool
 }
 
 func newAssetSearchFilter(query, repository string) assetSearchFilter {
-	return assetSearchFilter{terms: nativeAssetSearchTokens(query), repository: repository}
+	return assetSearchFilter{
+		terms: nativeAssetSearchTokens(query), repository: repository,
+		fuzzy: make(map[[2]string]bool),
+	}
 }
 
 func (filter assetSearchFilter) matches(row service.LibraryRow) bool {
 	if len(filter.terms) == 0 {
 		return true
 	}
-	// Match the same fields as @ search without ranking visible Assets or
-	// running edit-distance calculations as the list renders.
+	// Use the same metadata as @ search without ranking visible Assets.
 	fields := [...]string{
 		normalizePaletteSearchText(row.FileName),
 		normalizePaletteSearchText(repositoryRelativeAssetPath(filter.repository, row.FilePath)),
@@ -158,6 +200,21 @@ func (filter assetSearchFilter) matches(row service.LibraryRow) bool {
 			if pathFragmentMatch(field, term) {
 				matched = true
 				break
+			}
+		}
+		if !matched && !containsASCIIDigit(term) && utf8.RuneCountInString(term) >= 5 {
+			for _, field := range fields {
+				for token := range strings.FieldsFuncSeq(field, func(r rune) bool {
+					return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+				}) {
+					if filter.fuzzyMatch(term, token) {
+						matched = true
+						break
+					}
+				}
+				if matched {
+					break
+				}
 			}
 		}
 		if !matched {
@@ -173,4 +230,18 @@ func (d *Desktop) restoreAssetSearchFocusOnUI() {
 		d.focusAssetSearch = false
 		d.assetSearchFocus.Focus()
 	}
+}
+
+// Reuse results for recurring filename, path, tag and prompt words during a
+// filter pass without retaining the entire library's vocabulary.
+func (filter assetSearchFilter) fuzzyMatch(term, token string) bool {
+	key := [2]string{term, token}
+	if matched, ok := filter.fuzzy[key]; ok {
+		return matched
+	}
+	matched := fuzzyAssetTokenMatch(term, token)
+	if len(filter.fuzzy) < 256 {
+		filter.fuzzy[key] = matched
+	}
+	return matched
 }

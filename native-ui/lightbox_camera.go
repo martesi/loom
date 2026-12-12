@@ -86,7 +86,6 @@ func (camera *lightboxCamera) imageBounds(stage ui.Rect) ui.Rect {
 func (camera *lightboxCamera) input(event surfaceInput) bool {
 	x, y := float64(event.X), float64(event.Y)
 	anchorX, anchorY := x-float64(camera.viewport.W)/2, y-float64(camera.viewport.H)/2
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch event.Kind {
 	case inputScroll:
 		if math.Abs(float64(event.DY)) > math.Abs(float64(event.DX)) {

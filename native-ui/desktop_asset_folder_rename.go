@@ -63,17 +63,14 @@ func (d *Desktop) renderAssetFolderRename(read func() assetDialogsPresentation) 
 		panel.Label("Rename")
 		ui.Column().Style(style.Width(350), style.MaxWidth(350), style.Padding(12), style.Gap(10)).Children(func() {
 			ui.Text("Rename").Style(style.FontSize(18), style.FontWeight(650))
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep state.name in a *ui.Signal and pass it
 			name := ui.NewSignal(state.name)
 			field := ui.TextInput(name)
 			field.Label("Rename file").Style(style.Width(style.Fill)).Disabled(func() bool { return read().renameRunning })
 			field.OnChange(func() { state.name = name.Get() })
 			if state.focus {
-				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				field.AutoFocus()
 				state.focus = false
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			ui.Watch(func() bool { return read().renameRunning }, func(busy, wasBusy bool) {
 				if !busy && wasBusy && read().renameMessage != "" {
 					field.Focus()
@@ -105,9 +102,6 @@ func (d *Desktop) renderAssetFolderRename(read func() assetDialogsPresentation) 
 					}
 					return "Rename"
 				}
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Button(label).Disabled(func() bool { return !ready() }).OnClick(submit)
 				field.OnSubmit(submit)
 			})

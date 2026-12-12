@@ -378,6 +378,7 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 	assetFilter := filterName(d.currentAssetTagCatalog(), d.currentAssetTagKey())
 	updateInspectorRows(d.workspace.Assets, byID)
 	updateInspectorRows(d.workspace.ArchivedAssets, byID)
+	updateInspectorRows(d.workspace.allAssets, byID)
 	for _, row := range d.workspace.Assets {
 		if _, edited := byID[row.ID]; edited {
 			if _, active := d.workspace.relations.active[row.ID]; active {

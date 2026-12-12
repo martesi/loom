@@ -50,7 +50,6 @@ func renderAssetBrowseOptions(actions workspaceActions, theme *ui.Theme, pending
 		})
 	}
 	if actions.AssetFolder == nil {
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text("Availability uses the snapshot from the last repository load. File access errors count as missing.").
 			Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 	}
@@ -68,7 +67,6 @@ func renderAssetBrowseOptions(actions workspaceActions, theme *ui.Theme, pending
 			}
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if actions.ClearAssetFilters != nil && (actions.PairingFilter != pairingAll ||
 		actions.AvailabilityFilter != availabilityAllActive || actions.TagFilterKey != 0 || actions.AssetSearch != "") {
 		ui.Button("Clear filters").Label("Clear asset filters").OnClick(func() {
@@ -76,7 +74,6 @@ func renderAssetBrowseOptions(actions workspaceActions, theme *ui.Theme, pending
 		})
 	}
 	if actions.AssetFolder == nil {
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(actions.TagFilterCatalog.noticeForSnapshot(actions.AssetStatus)).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 	}
 	if actions.SetAssetSort != nil {
@@ -89,9 +86,7 @@ func renderAssetBrowseOptions(actions workspaceActions, theme *ui.Theme, pending
 			}
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if actions.AssetFolder == nil && actions.UndatedAssetCount && actions.AssetSort <= assetsOldestFirst {
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text("Some timestamps are not canonical UTC values; those assets remain after dated assets in loaded order.").
 			Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 	}
@@ -99,7 +94,6 @@ func renderAssetBrowseOptions(actions workspaceActions, theme *ui.Theme, pending
 
 func renderAssetBrowseStatus(actions workspaceActions, theme *ui.Theme, assetCount, visibleCount int) {
 	if actions.AssetFolder == nil {
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Textf("%d shown of %d %s", visibleCount, assetCount, actions.AssetStatus.labelLower()).
 			Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 	}
@@ -109,19 +103,14 @@ func renderAssetBrowseStatus(actions workspaceActions, theme *ui.Theme, assetCou
 func renderAssetEmptyStatus(actions workspaceActions, theme *ui.Theme, assetCount, visibleCount int) {
 	if actions.AssetFolder != nil {
 		if !actions.AssetFolder.pending && !actions.AssetFolder.failed && assetCount == 0 {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("No image assets in this folder.").Style(s.TextColor(theme.TextMuted))
 		}
 	} else if visibleCount == 0 && assetCount == 0 {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if actions.AssetStatus == assetStatusTrashed {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("Trash is empty.").Style(s.Padding(12), s.TextColor(theme.TextMuted))
 		} else if actions.AssetStatus == assetStatusArchived {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("No archived assets in this repository.").Style(s.Padding(12), s.TextColor(theme.TextMuted))
 		} else {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("No image assets in this repository.").Style(s.Padding(12), s.TextColor(theme.TextMuted))
 		}
 	} else if visibleCount == 0 {
@@ -149,7 +138,6 @@ func renderAssetEmptyStatus(actions workspaceActions, theme *ui.Theme, assetCoun
 				message = "No unpaired assets in this repository."
 			}
 		}
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(message).Style(s.Padding(12), s.TextColor(theme.TextMuted))
 	}
 }

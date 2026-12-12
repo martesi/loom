@@ -90,14 +90,29 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || d.selectedID != 0 {
 		t.Fatal("Gallery Enter did not select the focused row without opening Lightbox")
 	}
+	// Return to the selected card when Tab leaves and re-enters the grid.
+	tester.Key(0, ui.KeyLeft)
+	tester.Frame()
+	tester.Key(0, ui.KeyTab)
+	tester.Frame()
+	tester.Key(ui.Shift, ui.KeyTab)
+	tester.Frame()
+	if !tester.Focused("Asset gallery") {
+		t.Fatal("Shift+Tab did not return to Gallery")
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if !card("oldest.png").Checked || card("newest.png").Checked {
+		t.Fatal("re-entering Gallery selected the card from its last arrow position")
+	}
 	doubleClick := func(name string) {
 		t.Helper()
 		tester.Advance(time.Second)
-		box := card(name).Bounds
-		for range 2 {
-			tester.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
-			tester.Frame()
-		}
+		point := card(name).Bounds.Center()
+		tester.ClickAt(point)
+		tester.Frame()
+		tester.ClickCount(point, 2)
+		tester.Frame()
 	}
 	doubleClick("oldest.png")
 	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || d.selectedID != 0 {
@@ -206,6 +221,11 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 	openCatalogDrawer(t, tester)
 	click := func(label string) { clickDrawerPaletteControl(t, tester, label) }
 	click("Asset gallery view")
+	filename, hasFilename := tester.AccessByRole(ui.RoleCheckBox, "Filename")
+	prompt, hasPrompt := tester.AccessByRole(ui.RoleCheckBox, "Prompt")
+	if !hasFilename || !hasPrompt || filename.Bounds.Y != prompt.Bounds.Y {
+		t.Fatal("Gallery caption controls do not fit one row at minimum window size")
+	}
 	label := assetListItemLabel(target, "a.png")
 	cardPoint := func() (float32, float32) {
 		t.Helper()

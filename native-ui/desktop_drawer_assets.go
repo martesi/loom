@@ -85,10 +85,8 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	if drawers.assetsPinned {
 		label = "Pinned Assets"
 	}
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 	panel := ui.Column().Key("pinned-assets").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(6), s.Overflow(s.Clip)).Style(s.Padding(2, 8, 10)).
 		Role(ui.RoleRegion).Label(label).Focusable()
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	panel.Ref(&drawers.assetsHandle)
 	if drawers.focus == assetsDrawerFocus {
 		drawers.focus = noCanvasDrawerFocus
@@ -123,20 +121,17 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 				}
 			}).Children(func() {
 			ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
 					if folder != nil {
 						d.runOnUI(d.showAllAssetsOnUI)
 					}
 				})
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
 					if folder == nil {
 						d.runOnUI(func() { d.changeAssetFolderOnUI("") })
 					}
 				})
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if folder == nil {
 				d.renderCanvasAssetControls(actions, current, theme)
 			} else if actions.ReadAssetBrowse != nil {
@@ -199,9 +194,7 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 		if visibleCount == 1 {
 			label = "%d asset"
 		}
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(func() string {
 			if actions.ReadDrawerSelection != nil {
 				return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
@@ -231,7 +224,6 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 		list.Children(func() {
 			rows := ui.Column().Style(s.Width(s.Fill))
 			if folder != nil {
-				// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 				rows.Style(s.Gap(4))
 			}
 			rows.Children(func() {
@@ -250,13 +242,10 @@ func renderCanvasAssetTab(label string, selected bool) ui.Element {
 	tab := ui.ButtonBase().Label(label).Checked(selected).Style(s.Grow(1), s.Height(32), s.Radius(4), s.Align(s.Center), s.Justify(s.Center))
 	theme := c.Theme()
 	ink := s.Palette.TextMuted
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		tab.Style(s.Background(canvasPrimarySoft(theme)))
 		ink = s.Palette.Text
 	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		tab.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.03))))
 	}
 	return tab.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink)) })

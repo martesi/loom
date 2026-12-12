@@ -37,7 +37,6 @@ func (d *Desktop) currentInspectorRelationshipOnUI(s inspectorRelationScope) boo
 func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdges []int64) {
 	data := d.workspace
 	panel := ui.Column().Key("inspector-relations").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(6)).Role(ui.RoleRegion).Label("Canvas relationships")
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	confirm := ui.NewSignal(inspectorRelationScope{})
 	panel.Children(func() {
 		row := func(edge service.RelationshipInfo, direction string, endpoint int64, multiple bool) {
@@ -61,7 +60,6 @@ func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdg
 					ui.Text(name).Style(style.SingleLine(true)).TruncateMiddle()
 					goTo(endpoint, direction, true)
 					path, ready := d.inspectorRelatedFolderTargetOnUI(scope, endpoint)
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 					ui.Button("Reveal in Folders").Label("Reveal " + direction + " asset " + name + " in Folders").
 						Disabled(!ready || d.assetFolderReveal != nil).OnClick(func() {
 						if ready && d.assetFolderReveal == nil {
@@ -83,7 +81,6 @@ func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdg
 					label += " from " + source + " to " + derived
 				}
 				ready := d.currentInspectorRelationshipOnUI(scope) && d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI())
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				ui.Button("Remove relationship").Label(label).Disabled(!ready).OnClick(func() {
 					if ready {
 						confirm.Set(scope)
@@ -93,7 +90,6 @@ func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdg
 		}
 		if selected == 0 {
 			edges := selectedCanvasRelationships(data.Canvas, selectedEdges)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(edges) == 1 {
 				ui.Text("1 relationship").Role(ui.RoleHeading).Style(style.FontWeight(650))
 			} else {
@@ -103,7 +99,6 @@ func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdg
 				row(edge, "", 0, len(edges) > 1)
 			}
 		} else {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, section := range []struct {
 				title, direction string
 				edges            []service.RelationshipInfo
@@ -186,8 +181,6 @@ func (d *Desktop) renderInspectorRelationshipRemoval(confirm inspectorRelationSc
 				})
 				scope := d.canvasPointerScopeOnUI()
 				ready := d.currentInspectorRelationshipOnUI(confirm) && d.canEditCanvasRelationshipsOnUI(scope)
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Button("Remove relationship").Disabled(!ready).OnClick(func() {
 					d.runOnUI(func() {
 						current := d.canvasPointerScopeOnUI()

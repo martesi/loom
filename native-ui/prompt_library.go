@@ -59,7 +59,6 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 	return func() {
 		c := ui.Current()
 		query := source().Query
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		size := c.Size().Get()
 		width, height := size.Width, size.Height
 		shortNarrow := width < 560 && height < 380
@@ -68,21 +67,16 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 			if fill {
 				content = ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 			}
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 			content.Style(s.Padding(20)).Style(s.Gap(12)).Style(s.Background(s.Palette.Background)).Children(func() {
 				ui.Column().Style(s.Gap(4)).Children(func() {
 					ui.Text("Prompt library").Style(s.FontSize(18), s.FontWeight(650), s.TextColor(s.Palette.Text))
 					ui.Text("Browse saved prompts for this repository.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep query in a *ui.Signal and pass it
 				search := ui.NewSignal(query)
 				input := ui.TextInput(search).Style(s.Width(s.Fill)).Label("Search prompts").Disabled(actions.Search == nil)
 				if source().AutoFocusSearch {
 					input.AutoFocus()
 				}
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 				if actions.Search != nil {
 					input.OnChange(func() { actions.Search(search.Get()) })
 				}
@@ -90,7 +84,6 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 					if data.Error != "" {
 						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 							ui.Text(data.Error).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger), s.Grow(1))
-							// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 							ui.Button("Retry").Disabled(actions.Retry == nil).OnClick(func() {
 								if actions.Retry != nil {
 									actions.Retry()
@@ -126,10 +119,8 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 										})
 									})
 									if prompt.ID == data.SelectedID {
-										// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 										row.Style(s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
 									}
-									// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 									row.OnClick(func() {
 										if actions.Select != nil {
 											actions.Select(prompt.ID)
@@ -149,11 +140,8 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 							}
 							content := ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0)).Label("Prompt content")
 							if width < 560 {
-								// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 								content.Style(s.Height(max(float32(60), min(float32(140), height-380))))
 							} else {
-								// TODO(mygo 1.0): .FillHeight is an attribute now: put s.Height(s.Fill) in the element's Style, given a signal or a function of the state
-								// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 								content.Style(s.Grow(1)).Style(s.Height(s.Fill))
 							}
 							content.Children(func() {
@@ -161,14 +149,12 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 									ui.Text(libraryPromptDetailName(selected)).Role(ui.RoleHeading).Level(3).
 										Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text))
 									ui.Text("Prompt").Style(s.FontWeight(600), s.TextColor(s.Palette.Text))
-									// TODO(mygo 1.0): .MaxWidth(detailTextWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(selected.Text).Style(s.Width(s.Fill), s.MaxWidth(detailTextWidth), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 									ui.Text("Negative prompt").Style(s.FontWeight(600), s.TextColor(s.Palette.Text))
 									negative := selected.Negative
 									if negative == "" {
 										negative = "(None)"
 									}
-									// TODO(mygo 1.0): .MaxWidth(detailTextWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(negative).Style(s.Width(s.Fill), s.MaxWidth(detailTextWidth), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 									ui.Textf("Used %d times", selected.UsageCount).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 								})
@@ -215,13 +201,11 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 20)).Children(func() {
 				ui.Spacer().Style(s.Grow(1))
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if actions.Create != nil {
 					ui.Button("New prompt").OnClick(func() {
 						actions.Create()
 					})
 				}
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if actions.Close != nil {
 					ui.Button("Close").Label("Close prompt library").OnClick(func() {
 						actions.Close()
@@ -229,7 +213,6 @@ func promptLibraryView(source func() *PromptLibraryData, actions PromptLibraryAc
 				}
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if shortNarrow {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Label("Prompt library viewport").Children(func() { renderContent(false) })

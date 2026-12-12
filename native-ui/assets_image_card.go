@@ -43,19 +43,11 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 			return description
 		}).Checked(selected)
 	if drawer && !gallery {
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		row.Style(s.Padding(6, 0))
-		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(theme.Selection)))
+		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		row.Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
 	} else {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		row.Style(s.Padding(theme.Space(2))).Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
 	}
 	return row.Children(func() {
@@ -69,27 +61,17 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 		if drawer && gallery {
 			gap = 0
 		}
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 		body.Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.Gap(gap)).Children(func() {
-			// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			well := ui.Box().Style(s.NoShrink(true), s.Radius(4), s.Background(theme.Background), s.Overflow(s.Clip))
 			switch {
 			case drawer && gallery:
-				// TODO(mygo 1.0): .AspectRatio is an attribute now: put s.AspectRatio(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 				well.Style(s.Width(s.Fill)).Style(s.AspectRatio(1))
 			case gallery:
 				_, _, imageHeight := options.dimensions()
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 				well.Style(s.Width(s.Fill)).Style(s.Height(imageHeight))
 			case drawer:
-				// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
 				well.Style(s.Width(36), s.Height(36))
 			default:
-				// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
 				well.Style(s.Width(50), s.Height(36))
 			}
 			if observe != nil {
@@ -134,7 +116,6 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 
 func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme, drawer bool) {
 	if drawer && !gallery {
-		// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(asset.FileName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(theme.Text))
 		return
 	}
@@ -161,35 +142,26 @@ func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery
 	if !filename && status == "" && !tags && !prompt {
 		return
 	}
-	// TODO(mygo 1.0): .Gap(theme.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	caption := ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1)))
 	if gallery {
-		// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 		caption.Style(s.Width(s.Fill))
 		if drawer {
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 			caption.Style(s.Gap(2)).Style(s.Padding(6))
 		}
 	} else {
-		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 		caption.Style(s.Grow(1))
 	}
 	caption.Children(func() {
 		if filename {
-			// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(asset.FileName).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600), s.TextColor(theme.Text))
 		}
 		if status != "" {
-			// TODO(mygo 1.0): .TextColor(statusColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(status).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(statusColor))
 		}
 		if tags {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(joinTags(asset.Tags)).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(theme.TextMuted))
 		}
 		if prompt {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(asset.PromptText).Style(s.Width(s.Fill), s.MaxLines(2), s.FontSize(11), s.TextColor(theme.TextMuted))
 		}
 	})
@@ -286,10 +258,7 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 		row.Focus(ui.FocusOptions{PreventScroll: true})
 	}
 	if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-		row.Focus()
-		// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		row.AutoFocus()
 	}
 	if actions.OpenLightbox != nil {
 		row.OnPointer(func(event ui.PointerEvent) {
@@ -329,7 +298,6 @@ func observeAssetPosters(surface ui.Element, actions workspaceActions, paint *as
 // from this build. A bound element from a prior frame does not Resolve.
 func restoreMissingAssetFocus(asset *ui.Element, surface ui.Element) {
 	if asset != nil && asset.Focused() && !asset.Valid() {
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		surface.Focus()
 	}
 }

@@ -169,19 +169,15 @@ func renderAssetFolderNavigation(actions workspaceActions, theme *ui.Theme) {
 
 func renderAssetFolderEntries(folder *assetFolderView, actions workspaceActions, theme *ui.Theme) {
 	renderAssetFolderBreadcrumbs(folder.path, actions, theme)
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case folder.pending:
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text("Loading folder…").Style(s.TextColor(theme.TextMuted))
 	case folder.failed:
-		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text("Folder could not be opened.").Style(s.TextColor(theme.TextMuted))
 		ui.Button("Retry folder").OnClick(func() {
 			actions.ChangeAssetFolder(folder.path)
 		})
 	default:
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		if actions.NewAssetFolder != nil {
 			ui.Button("New folder").OnClick(func() {
 				actions.NewAssetFolder()
@@ -219,7 +215,6 @@ func renderAssetFolderBreadcrumbs(path string, actions workspaceActions, theme *
 		link("Repository root", "Repository root", "")
 		ancestor := ""
 		for index, name := range parts {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("/").Style(s.TextColor(theme.TextMuted))
 			ancestor = filepath.Join(ancestor, name)
 			if index == len(parts)-1 {

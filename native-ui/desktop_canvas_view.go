@@ -46,7 +46,7 @@ func (d *Desktop) canUseCanvasViewShortcutsOnUI(c *ui.Context) bool {
 
 func (d *Desktop) installCanvasViewShortcuts() {
 	c := ui.Current()
-	if !d.canUseCanvasViewShortcutsOnUI(c) {
+	if d.page != canvasPage {
 		return
 	}
 	for _, shortcut := range canvasViewShortcuts {

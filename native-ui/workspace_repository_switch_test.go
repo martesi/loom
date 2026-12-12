@@ -284,7 +284,6 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 		t.Fatalf("gated switch state: loading=%v workspace=%#v", desktop.loading, desktop.workspace)
 	}
 	desktop.runOnUI(func() {
-		// TODO(mygo 1.0): navigateInspectorRelatedAssetOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 		desktop.navigateInspectorRelatedAssetOnUI(stale, sourceID)
 	})
 	if desktop.selectedID != relatedID {

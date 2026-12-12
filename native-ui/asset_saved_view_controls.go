@@ -34,10 +34,8 @@ func renderAssetSavedViewFields(actions assetSavedViewActions, theme *ui.Theme, 
 	if compact {
 		gap = 8
 	}
-	// TODO(mygo 1.0): .Gap(gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(gap)).Children(func() {
 		if s.feedback != "" {
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(s.feedback).Role(ui.RoleStatus).Style(mygostyle.TextColor(theme.TextMuted))
 		}
 		if s.busy {
@@ -45,12 +43,9 @@ func renderAssetSavedViewFields(actions assetSavedViewActions, theme *ui.Theme, 
 			if compact && !s.loaded {
 				label = "Loading saved views…"
 			}
-			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(label).Role(ui.RoleStatus).Style(mygostyle.TextColor(theme.TextMuted))
 		}
 		if !s.loaded {
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !s.busy {
 				ui.Button("Retry").Label("Retry saved views").OnClick(func() {
 					actions.Load()
@@ -85,17 +80,11 @@ func renderAssetSavedViewFields(actions assetSavedViewActions, theme *ui.Theme, 
 		exists := slices.ContainsFunc(s.views, func(view assetSavedView) bool { return view.ID == s.selected })
 		style := func(control ui.Element) ui.Element {
 			if compact {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 				control.Style(mygostyle.Height(28)).Style(mygostyle.Padding(0, 8)).Style(mygostyle.Radius(4)).Style(mygostyle.FontSize(11), mygostyle.Background(theme.Background))
 			}
 			return control
 		}
 		selectView := func() {
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep current in a *ui.Signal and pass it
 			chosen := ui.NewSignal(current)
 			control := style(ui.Select(chosen, labels).Label("Saved asset view").Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).Disabled(disabled))
 			if s.focusPicker {
@@ -114,15 +103,11 @@ func renderAssetSavedViewFields(actions assetSavedViewActions, theme *ui.Theme, 
 			if !compact {
 				return ui.Button(label).Disabled(disabled)
 			}
-			// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			button := ui.ButtonBase().Label(label).Style(mygostyle.Height(28), mygostyle.Padding(0, 8), mygostyle.Radius(4), mygostyle.BorderWidth(1), mygostyle.BorderColor(theme.Border)).Disabled(disabled)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if !disabled {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				button.Style(mygostyle.Hover(mygostyle.Background(theme.Text.Alpha(.03))))
 			}
 			return button.Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Style(mygostyle.FontSize(11), mygostyle.FontWeight(500), mygostyle.TextColor(theme.TextMuted), mygostyle.SingleLine(true))
 			})
 		}
@@ -134,7 +119,6 @@ func renderAssetSavedViewFields(actions assetSavedViewActions, theme *ui.Theme, 
 			}
 		}
 		nameAndSave := func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.name in a *ui.Signal and pass it
 			name := ui.NewSignal(s.name)
 			style(ui.TextInput(name).Placeholder("Name this view").Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).Label("Saved view name").Disabled(s.busy)).
 				OnChange(func() { s.name = name.Get() })

@@ -24,7 +24,6 @@ func TestCanvasLinkDragThresholdUndoAndReopen(t *testing.T) {
 	link := canvasLinkFixtureInput(t, d, tester)
 
 	link(ui.InputPointerDown, a, ui.Ctrl, false)
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	link(inputPointerMove, ui.Point{X: a.X + 4, Y: a.Y}, ui.Ctrl, false)
 	if d.canvasPointer.linkStarted() {
 		t.Fatal("preview started below the original five-pixel threshold")
@@ -95,7 +94,6 @@ func TestCanvasLinkDragRejectsSelfCycleStaleAndCancel(t *testing.T) {
 	} {
 		link := canvasLinkFixtureInput(t, d, tester)
 		link(ui.InputPointerDown, test.from, ui.Super, false)
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		link(inputPointerMove, test.to, ui.Super, false)
 		if d.canvasPointer.linkError != test.status {
 			t.Fatalf("drop preview missing rejection: got %q, want %q", d.canvasPointer.linkError, test.status)
@@ -152,7 +150,6 @@ func TestCanvasLinkDragRejectsFileLostAfterPreview(t *testing.T) {
 	}
 	link := canvasLinkFixtureInput(t, d, tester)
 	link(ui.InputPointerDown, a, ui.Ctrl, false)
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	link(inputPointerMove, b, ui.Ctrl, false)
 	if d.canvasPointer.linkTarget != target.ID || d.canvasPointer.linkError != "" {
 		t.Fatal("fixture target was not eligible while its source file existed")
@@ -182,7 +179,6 @@ func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T)
 	}
 	before := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	action := canvasLinkFixtureAction(t, d, tester)
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	if !action(surfaceInput{Kind: ui.InputPointerDown, X: a.X, Y: a.Y, Mods: ui.Ctrl}) ||
 		!action(surfaceInput{Kind: inputPointerMove, X: b.X, Y: b.Y, Mods: ui.Ctrl}) ||
 		!d.canvasPointer.linkStarted() || d.canvasPointer.linkTarget != fixture.ids["b.png"] {

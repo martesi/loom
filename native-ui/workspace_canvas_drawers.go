@@ -227,7 +227,6 @@ func (d *Desktop) focusCanvasDrawerOnUI() {
 			}
 			return
 		}
-		// TODO(mygo 1.0): c.Resolve(h) is gone: keep the ui.Element itself (.Ref(&el))
 		if !drawers.assetsHandle.Valid() {
 			return
 		}
@@ -290,7 +289,6 @@ func renderCanvasDrawerOverlay(inspector bool, width *float32, content func()) {
 	if *width == 0 {
 		*width = canvasDrawerDefaultWidth
 	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport := func() float32 { return c.Size().Get().Width }
 	narrow := func() bool { return viewport() <= canvasDrawerCompactViewport }
 	drawerWidth := ui.NewSignal(*width)
@@ -305,19 +303,15 @@ func renderCanvasDrawerOverlay(inspector bool, width *float32, content func()) {
 		drawerWidth.Set(*width)
 	}
 
-	// TODO(mygo 1.0): .Width(shownWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(style.Palette.Background.Alpha(.95)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	panel := ui.Column().Key(inspector).Style(style.Position(style.Absolute), style.Top(canvasDrawerInset), style.Bottom(canvasDrawerInset), style.Width(shownWidth), style.MinHeight(0), style.ZIndex(20), style.Radius(12), style.Background(style.Palette.
 		Background.Alpha(.95)), style.BorderWidth(1), style.BorderColor(style.Palette.
 		Border), style.FontSize(12))
 	edgeLabel := "Resize Assets shelf"
 	direction := float32(1)
 	if inspector {
-		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 		panel.Style(style.Right(canvasDrawerInset))
 		edgeLabel, direction = "Resize Inspector shelf", -1
 	} else {
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 		panel.Style(style.Left(canvasDrawerInset))
 	}
 	panel.Children(func() {
@@ -326,13 +320,10 @@ func renderCanvasDrawerOverlay(inspector bool, width *float32, content func()) {
 			edge := ui.Box().Key("drawer-resize").Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(8), style.ZIndex(21), style.Cursor(style.CursorResizeEW)).Focusable().Label(edgeLabel).Role(ui.RoleSeparator).Orientation(ui.Vertical).
 				Range(canvasDrawerMinWidth, canvasDrawerMaxWidth, func() float64 { return float64(drawerWidth.Get()) })
 			if inspector {
-				// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 				edge.Style(style.Left(-4))
 			} else {
-				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 				edge.Style(style.Right(-4))
 			}
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			edge.Style(style.Hover(style.Background(style.Palette.Selection)), style.Focused(style.Background(style.Palette.Selection)))
 			var startX, startWidth float32
 			edge.OnPointer(func(event ui.PointerEvent) {
@@ -350,7 +341,6 @@ func renderCanvasDrawerOverlay(inspector bool, width *float32, content func()) {
 				OnShortcut(0, ui.KeyEnd, func() { changeWidth(canvasDrawerMaxWidth) }).
 				OnShortcut(0, ui.KeyLeft, func() { changeWidth(drawerWidth.Peek() - 8*direction) }).
 				OnShortcut(0, ui.KeyRight, func() { changeWidth(drawerWidth.Peek() + 8*direction) })
-			// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
 			edge.Style(style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 				ui.Box().Style(style.Width(2), style.Height(32), style.Radius(1), style.Background(style.Palette.Border))
 			})
@@ -375,12 +365,10 @@ func (d *Desktop) renderCanvasDrawerHeader(inspector bool) {
 			label = "Unpin " + title + " drawer"
 		}
 		pin := ui.ButtonBase().Key("pin-drawer").Label(label).Tooltip(label).Style(style.Width(32), style.Height(32), style.Radius(4)).Checked(pinned)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		pinHover := ui.NewSignal(false)
 		pin.OnHover(pinHover.Set).Style(style.Hover(style.Background(style.Palette.Text.Alpha(.05))))
 		pin.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			ink := style.Palette.Text.Alpha(.70)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if pinHover.Peek() {
 				ink = style.Palette.Text
 			}
@@ -407,7 +395,6 @@ func (d *Desktop) renderCanvasDrawerHeader(inspector bool) {
 		label = "Collapse " + title + " shelf"
 		collapse := ui.ButtonBase().Key("collapse-drawer").Label(label).Tooltip(label).
 			KeyShortcuts(chord.mods, chord.key).Style(style.Width(28), style.Height(28), style.Radius(4))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		collapseHover := ui.NewSignal(false)
 		collapse.OnHover(collapseHover.Set).Style(style.Hover(style.Background(style.Palette.Text.Alpha(.05))))
 		collapse.Draw(func(p *ui.Painter, bounds ui.Rect) {
@@ -421,7 +408,6 @@ func (d *Desktop) renderCanvasDrawerHeader(inspector bool) {
 			path.LineTo(cx-3*direction, cy)
 			path.LineTo(cx+2*direction, cy+5)
 			ink := style.Palette.Text.Alpha(.70)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if collapseHover.Peek() {
 				ink = style.Palette.Text
 			}

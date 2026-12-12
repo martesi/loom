@@ -130,8 +130,6 @@ func (d *Desktop) renderAssetFolderCreate(read func() assetDialogsPresentation) 
 		ui.Column().Style(style.Width(350), style.MaxWidth(350), style.Padding(16), style.Gap(12), style.Background(style.Palette.Surface)).Children(func() {
 			ui.Text("New folder").Style(style.FontSize(16), style.FontWeight(650))
 			ui.Text("Create in: " + parent)
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.name in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 			name := ui.NewSignal(s.name)
 			field := ui.TextInput(name).Label("Folder name").Style(style.Width(style.Fill)).
 				Disabled(func() bool { return read().createBusy }).Ref(&s.nameField)
@@ -140,7 +138,6 @@ func (d *Desktop) renderAssetFolderCreate(read func() assetDialogsPresentation) 
 				field.AutoFocus()
 				s.focusName = false
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			ui.Watch(func() bool { return read().createBusy }, func(busy, wasBusy bool) {
 				if !busy && wasBusy && read().createMessage != "" {
 					field.Focus()

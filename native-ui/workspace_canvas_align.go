@@ -129,11 +129,9 @@ func assetWorkspaceFeedback(errorText string, actions workspaceActions, theme *u
 		arrangeStatus(actions, theme)
 	}
 	if errorText != "" {
-		// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(errorText).Style(s.Padding(10, 16), s.TextColor(theme.Danger))
 	}
 	if strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
-		// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(actions.CameraStatus).Style(s.Padding(10, 16), s.TextColor(theme.Danger))
 	}
 }

@@ -226,7 +226,6 @@ func (d *Desktop) clipboardScopeCurrentOnUI(want clipboardScope) bool {
 
 func (d *Desktop) registerFileClipboardShortcuts() {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
 		d.runOnUI(func() {
 			if !d.palette.Open && !c.FocusTakesText() {

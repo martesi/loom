@@ -381,10 +381,6 @@ func finiteCanvasBound(value float32) bool {
 
 func canvasSelectionRing(id int64, bounds ui.Rect, zoom float32, theme *ui.Theme) {
 	offset := 4 * zoom
-	// TODO(mygo 1.0): .Left(bounds.X - offset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Top(bounds.Y - offset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Width(bounds.W + 2*offset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Height(bounds.H + 2*offset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Key(struct{ selectedID int64 }{id}).Style(s.Position(s.Absolute), s.ZIndex(canvasSelectedCardZ), s.Left(bounds.X-offset), s.Top(bounds.Y-offset), s.Width(bounds.W+2*offset), s.Height(bounds.H+2*offset)).IgnoreInput(true).
 		Draw(func(p *ui.Painter, ring ui.Rect) {
 			radius := min(12*zoom, ring.W/2, ring.H/2)

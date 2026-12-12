@@ -223,8 +223,7 @@ func (d *Desktop) effectiveShortcut(id string) (shortcutChord, bool) {
 
 func (d *Desktop) onCustomizableShortcut(id string, fn func()) {
 	c := ui.Current()
-	if chord, ok := d.effectiveShortcut(id); ok && !c.FocusTakesText() {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+	if chord, ok := d.effectiveShortcut(id); ok {
 		ui.Shortcut(chord.mods, chord.key, func() {
 			if !c.FocusTakesText() && !c.ShortcutRepeated() {
 				fn()

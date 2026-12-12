@@ -55,24 +55,28 @@ type desktopPosters struct {
 }
 
 type desktopInspectorSnapshot struct {
-	owner      *inspectorState
-	records    []inspectorRecord
-	edges      []int64
-	assetCount int
-	docked     bool
-	busy       bool
-	confirm    bool
-	mixed      bool
-	message    string
-	focus      string
-	move       *inspectorMoveRequest
-	moveReady  bool
-	arranging  bool
-	attachment bool
+	relationRevision uint64
+	owner            *inspectorState
+	records          []inspectorRecord
+	edges            []int64
+	assetCount       int
+	docked           bool
+	busy             bool
+	confirm          bool
+	mixed            bool
+	message          string
+	focus            string
+	move             *inspectorMoveRequest
+	moveReady        bool
+	arranging        bool
+	attachment       bool
 }
 
 func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
 	snapshot := desktopInspectorSnapshot{owner: d.inspector, arranging: d.arrangeCommandID != 0}
+	if d.canvasDrawers.inspectorVisible {
+		snapshot.relationRevision = d.paletteContextRevision
+	}
 	if d.inspectorUsesAssetsSelectionOnUI() {
 		snapshot.assetCount = len(d.canvasDrawers.assetsSelection)
 	} else {

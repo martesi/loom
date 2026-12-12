@@ -118,23 +118,14 @@ func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsAct
 				state.ConfirmCacheInvalidation = open
 			})
 			ui.DialogBase(state.cacheConfirm, func(_, panel ui.Element) {
-				// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 				width := c.Size().Get().Width
 				const title = "Invalidate generated renditions?"
-				// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 				panel.Label(title).Style(s.Width(min(448, max(0, width-32))), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
 					ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(s.Palette.Text))
 					ui.Text("This deletes generated renditions only. It never deletes source files.").
 						Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Justify(s.End), s.Margin(12, 0, 0, 0)).Children(func() {
 						cancel := ui.Button("Cancel").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600))
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						cancel.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
 						cancel.OnClick(func() {
 							state.cacheConfirm.Set(false)
@@ -143,11 +134,9 @@ func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsAct
 							snapshot := data()
 							return snapshot.BusyOperation != "" || !snapshot.RepositoryOpen
 						}
-						// TODO(mygo 1.0): .Border(s.Palette.Danger.Alpha(.30)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						confirm := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.
 							Danger), s.BorderWidth(1), s.BorderColor(s.Palette.
 							Danger.Alpha(.30))).Disabled(busy)
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						confirm.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.Danger.Alpha(.08))))
 						confirm.OnClick(func() {
 							if !busy() && state.cacheConfirm.Peek() {
@@ -166,7 +155,6 @@ func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsAct
 
 func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width := c.Size().Get().Width
 	wide := width >= 640
 	activeTab := ui.NewSignal(state.ActiveTab)
@@ -190,10 +178,8 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 			for index, label := range []string{"Appearance", "Keyboard", "Repository"} {
 				item := ui.ButtonBase().Label(label).Style(s.MinHeight(32), s.Padding(4, 10), s.Radius(4))
 				if wide {
-					// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 					item.Style(s.Width(s.Fill))
 				}
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				ui.Effect(func() {
 					if index == activeTab.Get() {
 						item.Current(ui.CurrentPage)
@@ -208,7 +194,6 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 					return s.Transparent
 				}))
 				item.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true)) })
-				// TODO(mygo 1.0): this handler changes state.ActiveTab, state.jumpToSection, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				item.OnClick(func() { navigate(index) })
 			}
 		})
@@ -216,22 +201,18 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 	sections := func() {
 		scroll := ui.ScrollView().Key("settings-scroll").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(0))
 		if wide {
-			// TODO(mygo 1.0): .FillHeight is an attribute now: put s.Height(s.Fill) in the element's Style, given a signal or a function of the state
 			scroll.Style(s.Height(s.Fill))
 		} else {
-			// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 			scroll.Style(s.Width(s.Fill))
 		}
 		scroll.Label("Settings content").Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(20)).Children(func() {
-				// TODO(mygo 1.0): settingsSection no longer takes a context: give the key to the element it makes with .Key
 				settingsSection(state, settingsTabAppearance, &targets[settingsTabAppearance], func() {
 					appearanceSettings(data, actions)
 					ui.Show(func() bool { return data().StorageFailed }, func() {
 						ui.Text("Changes will not be saved on this device.").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.Danger))
 					})
 				})
-				// TODO(mygo 1.0): settingsSection no longer takes a context: give the key to the element it makes with .Key
 				settingsSection(state, settingsTabKeyboard, &targets[settingsTabKeyboard], func() {
 					ui.DynamicOn(func() string {
 						if recording.Get() != "" {
@@ -254,14 +235,12 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 					shortcuts := ui.NewMemoFunc(func() []SettingsShortcut { return data().Shortcuts }, slices.Equal)
 					ui.Dynamic(func() { keyboardSettings(shortcuts.Get(), data, actions, state, recording) })
 				})
-				// TODO(mygo 1.0): settingsSection no longer takes a context: give the key to the element it makes with .Key
 				settingsSection(state, settingsTabRepository, &targets[settingsTabRepository], func() {
 					ui.DynamicOn(data, func(snapshot *SettingsSnapshot) { repositorySettings(snapshot, actions, state) })
 				})
 			})
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if wide {
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(16), s.Align(s.Start)).Children(func() {
 			nav()
@@ -286,7 +265,6 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 		ui.Text("Appearance").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		ui.Field("Theme", func() {
 			value := func() string { return titleCaseSetting(data().Theme, "System") }
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
 			chosen := ui.NewSignal(value())
 			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
 			ui.Select(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
@@ -300,7 +278,6 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 		})
 		ui.Field("Density", func() {
 			value := func() string { return titleCaseSetting(data().Density, "Comfortable") }
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
 			chosen := ui.NewSignal(value())
 			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
 			ui.Select(chosen, []string{"Comfortable", "Compact"}).Label("Density").Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
@@ -323,13 +300,11 @@ func (state *SettingsViewState) cancelShortcutRecording() {
 func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Text("Keyboard").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(shortcuts) == 0 {
 			ui.Text("No keyboard shortcuts are available.").Style(s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		category := ""
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, shortcut := range shortcuts {
 			if shortcut.Category != category {
 				category = shortcut.Category
@@ -351,7 +326,6 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 						Tooltip("Change shortcut").Description(displayShortcutText(shortcut.Shortcut)).
 						Style(s.MinWidth(96), s.Height(32), s.Padding(0, 8), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.
 							Border)).Disabled(disabled)
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					button.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 					button.Children(func() {
 						ui.Show(active, func() { ui.Text("Press keys…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
@@ -407,7 +381,6 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Text("Repository").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		ui.Text("Scan for source changes or remove generated renditions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !data.RepositoryOpen {
 			ui.Text("Open a repository to use repository settings and actions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			return
@@ -417,7 +390,6 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 			if data.ImportMode != "move" && data.ImportMode != "link" {
 				value = "Copy"
 			}
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
 			chosen := ui.NewSignal(value)
 			ui.Select(chosen, []string{"Copy", "Move", "Link"}).Label("Import files as").Disabled(settingDisabled(data, SettingImportMode)).OnChange(func() {
 				if actions.OnImportModeChange != nil {
@@ -436,7 +408,6 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 			if data.ViewLayoutWidth != "" && !containsString(options, data.ViewLayoutWidth) {
 				options = append(options, data.ViewLayoutWidth)
 			}
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
 			chosen := ui.NewSignal(value)
 			ui.Select(chosen, options).Label("View layout width").Disabled(settingDisabled(data, SettingViewLayoutWidth)).OnChange(func() {
 				if actions.OnViewLayoutWidthChange != nil {
@@ -455,7 +426,6 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 			if value == "120" {
 				value = "120 (default)"
 			}
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
 			chosen := ui.NewSignal(value)
 			ui.Select(chosen, []string{"60", "120 (default)", "180", "240"}).Label("Group spacing").Disabled(settingDisabled(data, SettingGroupSpacing)).OnChange(func() {
 				raw := chosen.Get()
@@ -475,29 +445,24 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 			if data.BusyOperation == "rescan" {
 				rescan.Label("Rescanning…")
 			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			rescan.OnClick(func() {
 				if actions.OnRescan != nil {
 					actions.OnRescan()
 				}
 			})
-			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 			invalidate := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 10), s.FontSize(12), s.TextColor(s.Palette.Danger)).
 				Ref(&state.cacheOpener).Disabled(data.BusyOperation != "" || actions.OnInvalidateCache == nil)
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			invalidate.OnClick(func() {
 				if actions.OnInvalidateCache != nil {
 					state.cacheConfirm.Set(true)
 				}
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if data.BusyOperation == "rescan" {
 			ui.Text("Rescanning repository…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		} else if data.BusyOperation == "invalidate" {
 			ui.Text("Removing generated renditions…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if data.Feedback != "" {
 			ui.Text(data.Feedback).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		}

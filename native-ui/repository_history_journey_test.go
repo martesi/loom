@@ -49,7 +49,6 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	draft := ui.NewSignal("")
 	textWindow := ui.NewTester(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
 			ui.TextInput(draft).Label("Editable text")
 			d.View()
 		})

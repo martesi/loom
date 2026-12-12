@@ -448,18 +448,10 @@ func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 	c := ui.Current()
 	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		contentWidth := func() float32 { return min(704, max(0, c.Size().Get().Width-32)) }
 		contentHeight := func() float32 { return max(0, c.Size().Get().Height-32) }
 
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
 			Style(s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
 			Children(func() {
@@ -468,10 +460,8 @@ func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 					ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600)).Role(ui.RoleHeading).Level(2)
 					ui.Spacer().Style(s.Grow(1))
 					close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(4))
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					close.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 					close.Children(func() { ui.Icon(settingsCloseIcon).Style(s.Width(16), s.Height(16)).AccessHidden(true) })
-					// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					close.OnClick(func() {
 						open.Set(false)
 					})

@@ -22,10 +22,8 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 			d.View()
 			// Keep an editable field in the same window scope, without a
 			// modal that independently stops app shortcuts.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !d.settingsOpen && !d.palette.Open {
 				ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(160)).Children(func() {
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
 					ui.TextInput(text).Label("Editable test field")
 				})
 			}

@@ -27,7 +27,6 @@ func (d *Desktop) renderPinnedCanvasInspector(inspector func() *desktopInspector
 		label = "Pinned Inspector"
 	}
 	theme := c.Theme()
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	panel := ui.Column().Key("pinned-inspector").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(8), s.Overflow(s.Clip)).
 		Role(ui.RoleRegion).Label(label).Focusable().Ref(&d.canvasDrawers.inspectorHandle)
 	if d.canvasDrawers.focus == inspectorDrawerFocus {
@@ -50,7 +49,6 @@ func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorS
 		d.renderCanvasInspectorRelationships(0, snapshot.edges)
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state == nil || !state.docked {
 		if snapshot.assetCount > 0 {
 			ui.Textf("%d assets selected", snapshot.assetCount).Style(s.FontWeight(600))
@@ -68,13 +66,11 @@ func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorS
 		})
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(state.records) == 0 && state.busy {
 		ui.Text("Loading selection…").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
 		return
 	}
 	var selected int64
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(state.scope.ids) == 1 && len(state.records) == 1 {
 		image := state.records[0].image
 		selected = image.ID
@@ -86,7 +82,6 @@ func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorS
 	} else {
 		ui.Textf("%d assets selected", len(state.scope.ids)).Style(s.FontWeight(600))
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.busy {
 		ui.Text("Working…").Role(ui.RoleStatus)
 	} else if state.message != "" {
@@ -121,22 +116,17 @@ func (d *Desktop) renderCanvasInspectorImage(image service.ImageInfo, theme *ui.
 		status = "Placed"
 	}
 	if !image.Missing && !image.Trashed {
-		// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		preview := ui.Box().Style(s.Width(s.Fill), s.MaxHeight(256), s.Overflow(s.Clip), s.Background(theme.Background)).
 			Role(ui.RoleImage).Label(image.FileName)
 		if image.Width > 0 && image.Height > 0 {
-			// TODO(mygo 1.0): .AspectRatio is an attribute now: put s.AspectRatio(…) in the element's Style, given a signal or a function of the state
 			preview.Style(s.AspectRatio(float32(image.Width) / float32(image.Height)))
 		} else {
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 			preview.Style(s.Height(150))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if bitmap := d.canvasPosterOnUI(posterKey(image)); bitmap != nil {
 			preview.Children(func() { ui.Image(bitmap).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill)) })
 		}
 	}
 	ui.Text(image.FileName).Style(s.FontWeight(600), s.SingleLine(true)).TruncateMiddle()
-	// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Textf("%d × %d · %s", image.Width, image.Height, status).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 }

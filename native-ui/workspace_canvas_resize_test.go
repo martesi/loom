@@ -139,7 +139,6 @@ func TestCanvasEditExposedResizeControlsKeepModifierGestures(t *testing.T) {
 	}
 	drag := func(start ui.Point, mods ui.Modifiers, cancel bool) {
 		t.Helper()
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		if !action(surfaceInput{Kind: ui.InputPointerDown, Mods: mods, X: start.X, Y: start.Y}, boxes) ||
 			!action(surfaceInput{Kind: inputPointerMove, Mods: mods, X: 165, Y: 158}, boxes) {
 			t.Fatalf("modified grip gesture was not routed: start=%+v mods=%v", start, mods)

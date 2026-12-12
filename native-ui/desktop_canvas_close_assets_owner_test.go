@@ -53,7 +53,6 @@ func TestNativeCloseAssetsKeepsSelectionOwner(t *testing.T) {
 	closedDuringRead := false
 	clipboard.onRead = func() {
 		d.runOnUI(func() {
-			// TODO(mygo 1.0): setCanvasDrawerOpenOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 			closedDuringRead = d.setCanvasDrawerOpenOnUI(false, false)
 		})
 	}

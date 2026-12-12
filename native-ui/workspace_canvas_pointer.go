@@ -106,8 +106,16 @@ func (d *Desktop) canvasPointerInputOnUI() (
 				return
 			}
 			if d.canvasContextMenu != nil {
-				handled = true
-				return
+				switch event.Kind {
+				case ui.InputPointerDown:
+					// MyGo routes only outside presses to the Canvas. Drop the
+					// old domain menu before handling this new gesture.
+					d.canvasContextMenu = nil
+				case inputPointerMove, ui.InputPointerUp:
+				default:
+					handled = true
+					return
+				}
 			}
 			spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused() || d.pageFocus.Focused())
 			if current.canvas != frame.source && event.Kind == ui.InputPointerDown {
@@ -125,7 +133,6 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event surfac
 	point := ui.Point{X: event.X, Y: event.Y}
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch event.Kind {
 	case ui.InputKeyDown:
 		// Only the focused Canvas host receives these keys. Keep text,
@@ -300,7 +307,6 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event surfac
 			}
 			d.selectCanvasAssetOnUI(0)
 			if d.canvasDrawers.inspectorOpen && !d.canvasDrawers.inspectorPinned {
-				// TODO(mygo 1.0): setCanvasDrawerOpenOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 				d.setCanvasDrawerOpenOnUI(true, false)
 			}
 		}

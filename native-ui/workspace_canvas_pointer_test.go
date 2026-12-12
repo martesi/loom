@@ -275,7 +275,6 @@ func TestCanvasPointerBatchedWheelAccumulatesBeforeNextFrame(t *testing.T) {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 	}, float32(300), float32(300))
 	adapter.Frame()
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	wheel := surfaceInput{Kind: inputScroll, X: 40, Y: 60, DY: 30}
 	if !action(wheel, nil) || !action(wheel, nil) {
 		t.Fatal("one Canvas callback did not accept both wheel events")

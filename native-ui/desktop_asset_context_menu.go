@@ -3,6 +3,7 @@ package nativeui
 import (
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -13,12 +14,17 @@ func (d *Desktop) assetRowMenuOnUI(row ui.Element, id int64) {
 }
 
 func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bool) {
-	row.PopoverMenu(func(menu *ui.Menu) {
+	c := ui.Current()
+	open := ui.NewSignal(false)
+	popup := ui.ContextMenuBase(row, open)
+	popup.Popup(func(panel ui.Element) {
 		if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
+			open.Set(false)
 			return
 		}
 		rows := d.assetMenuRowsForSurfaceOnUI(id, drawer)
 		if len(rows) == 0 {
+			open.Set(false)
 			return
 		}
 		workspace, generation, revision := d.workspace, d.generation, d.paletteContextRevision
@@ -27,12 +33,14 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			actions = append(actions, ContextMenuAction{
 				ID: action, Label: label, Group: group, Enabled: true, Dangerous: dangerous,
 				Run: func() {
-					if d.workspace != workspace || d.generation != generation || d.paletteContextRevision != revision ||
-						!d.assetsNavigatorSurfaceCurrentOnUI(drawer) {
-						return
-					}
-					row.Focus()
-					run()
+					d.runOnUI(func() {
+						if d.workspace != workspace || d.generation != generation || d.paletteContextRevision != revision ||
+							!d.assetsNavigatorSurfaceCurrentOnUI(drawer) {
+							return
+						}
+						row.Focus(ui.FocusOptions{PreventScroll: true})
+						run()
+					})
 				},
 			})
 		}
@@ -73,7 +81,36 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			addLifecycle("archive-selection", "Archive", false)
 			addLifecycle("unarchive-selection", "Unarchive", false)
 		}
-		AssetContextMenu(actions)(menu)
+		if len(actions) == 0 {
+			open.Set(false)
+			return
+		}
+		panel.Style(style.MinWidth(226), style.Padding(6), style.Radius(8), style.Background(style.Palette.Background),
+			style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, .16)}))
+		if drawer {
+			panel.ObserveInput(func(event ui.InputEvent) {
+				if event.Kind == ui.InputKeyDown && event.Key == ui.KeyEscape && event.Mods == 0 {
+					c.Post(func() {
+						if d.workspace == workspace && d.generation == generation && !open.Peek() {
+							row.Focus(ui.FocusOptions{PreventScroll: true})
+						}
+					})
+				}
+			})
+		}
+		for i, action := range actions {
+			if i > 0 && actions[i-1].Group != action.Group {
+				popup.Separator()
+			}
+			item := popup.Item().Label(action.Label).Disabled(!action.Enabled).Style(
+				style.MinHeight(24), style.Padding(8, 12), style.Radius(6), style.Focused(style.Background(style.Palette.SurfaceHover)))
+			ink := style.Palette.Text
+			if action.Dangerous {
+				ink = style.Palette.Danger
+			}
+			item.Children(func() { ui.Text(action.Label).Style(style.FontSize(12.5), style.TextColor(ink)) })
+			item.OnClick(action.Run)
+		}
 	})
 }
 

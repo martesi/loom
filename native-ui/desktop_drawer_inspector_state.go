@@ -24,7 +24,6 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 	}
 	ui.Text("State").Role(ui.RoleHeading).Style(s.FontWeight(650))
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state != nil {
 			archived := !slices.ContainsFunc(state.records, func(record inspectorRecord) bool { return !record.image.Archived })
 			action, label := "archive-selection", "Archive"
@@ -39,7 +38,6 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 					request = &assetLifecycleRequest{source: d.workspace, action: action, ids: ids}
 				}
 			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			ui.Button(label).Disabled(request == nil).OnClick(func() {
 				d.runOnUI(func() {
 					if request != nil && d.inspector == state && d.inspectorScopeCurrentOnUI(state.scope) {
@@ -52,7 +50,6 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 			if ready {
 				request = d.drawerAssetLifecycleRequestOnUI(restoreAssetsAction)
 			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			ui.Button("Restore from trash").Disabled(request == nil).OnClick(func() {
 				d.runOnUI(func() {
 					if request != nil {
@@ -71,8 +68,6 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 				request = &assetLifecycleRequest{source: d.workspace, action: trashAssetsAction, ids: slices.Clone(state.scope.ids), batchTargets: targets}
 			}
 		}
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Button("Move to trash").Disabled(request == nil).OnClick(func() {
 			d.runOnUI(func() {
 				if request == nil || state == nil || d.inspector != state || !d.inspectorScopeCurrentOnUI(state.scope) {

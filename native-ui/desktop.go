@@ -22,12 +22,10 @@ type uiDispatcher interface {
 type windowDispatcher struct{ window *mygo.Window }
 
 func (d windowDispatcher) Invalidate() {
-	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	d.window.Invalidate()
 }
 func (d windowDispatcher) Dispatch(update func()) { d.window.Update(update) }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type Desktop struct {
 	presentations        map[*desktopPresentation]struct{}
 	mediaPicker          mediaPicker
@@ -84,6 +82,7 @@ type Desktop struct {
 	assetGallery                 bool
 	assetSearch                  string
 	assetSearchFocus             ui.Element
+	assetSearchResults           *assetSearchResults
 	focusAssetSearch             bool
 	galleryOptions               assetGalleryOptions
 	assetViews                   assetSavedViewsState
@@ -349,7 +348,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	if !d.posterScopeCurrentOnUI(d.posterSource) {
 		d.clearPostersOnUI()
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.workspace == nil {
 		d.pendingCanvasFit = canvasFitKey{}
 		d.canvasFitFocusReady = false
@@ -362,7 +360,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CreateRepo: d.createRepo,
 			SelectRepo: d.openRepository,
 		}
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Recent repositories").Ref(&d.pageFocus).Children(func() {
 			if len(presentation) != 0 {
 				ui.Dynamic(func() {
@@ -454,7 +451,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		// Do not reuse the landing page's mount and focus state.
 		page.Key("workspace-page")
 	}
-	// TODO(mygo 1.0): .Fill is an attribute now: put s.Width(s.Fill), s.Height(s.Fill) in the element's Style, given a signal or a function of the state
 	page.Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Workspace page").Ref(&d.pageFocus)
 	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
 		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
@@ -635,6 +631,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			SelectAllAssets:        func() { d.selectAllActiveSurfaceOnUI() },
 			SetAssetGallery:        d.setAssetGalleryOnUI,
 			AssetSearch:            d.assetSearch,
+			AssetSearchMatches:     d.assetSearchMatcherOnUI(),
 			AssetSearchFocus:       &d.assetSearchFocus,
 			TakeAssetSearchFocus: func() bool {
 				if !d.focusAssetSearch || d.assetFolder != nil {

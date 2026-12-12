@@ -43,7 +43,6 @@ func TestNativeModifiedCanvasSelectionStartsFreshFromAssets(t *testing.T) {
 					{item: service.ImageInfo{ID: a}, bounds: ui.Rect{X: 40, Y: 40, W: 40, H: 40}},
 					{item: service.ImageInfo{ID: c}, bounds: ui.Rect{X: 180, Y: 100, W: 40, H: 40}},
 				}
-				// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 				if !action(surfaceInput{Kind: ui.InputPointerDown, X: 170, Y: 110, Mods: ui.Shift}, boxes) ||
 					!action(surfaceInput{Kind: inputPointerMove, X: 208, Y: 135, Mods: ui.Shift}, boxes) ||
 					!action(surfaceInput{Kind: ui.InputPointerUp, X: 208, Y: 135, Mods: ui.Shift}, boxes) {

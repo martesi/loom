@@ -65,15 +65,12 @@ func WorkspaceToolbar(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 	return func() {
 		c := ui.Current()
 		theme := c.Theme()
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		size := c.Size().Get()
 		width, height := size.Width, size.Height
 		if data.FocusCanvas {
 			top := max(float32(0), height/2-16)
-			// TODO(mygo 1.0): .Top(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(top)).Role(ui.RoleToolbar).Label("Canvas workspace controls").Children(func() {
 				button := toolbarButton("Exit Focus Canvas", "Leave Focus Canvas mode", data.ShortcutHints["toggle-focus-canvas"], theme, actions.ToggleFocusCanvas != nil)
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				button.OnClick(func() {
 					if actions.ToggleFocusCanvas != nil {
 						actions.ToggleFocusCanvas()
@@ -94,7 +91,6 @@ func WorkspaceToolbar(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 				repositoryActions(actions, theme)
 			})
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if width < 520 {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					modeControls(data, actions, theme)
@@ -130,10 +126,8 @@ func modeButton(label string, mode workspaceToolbarMode, data WorkspaceToolbarDa
 	button := toolbarButton(label, label+" mode", "", theme, data.Ready && actions.ChangeMode != nil).
 		Role(ui.RoleToggleButton).Checked(data.Mode == string(mode))
 	if data.Mode == string(mode) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		button.Style(s.Background(theme.Accent))
 	}
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	button.OnClick(func() {
 		if data.Ready && actions.ChangeMode != nil {
 			actions.ChangeMode(string(mode))
@@ -143,7 +137,6 @@ func modeButton(label string, mode workspaceToolbarMode, data WorkspaceToolbarDa
 
 func commandPaletteControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
 	button := toolbarButton("Show commands", "Open the command palette", data.ShortcutHints["show-commands"], theme, actions.OpenCommandPalette != nil)
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	button.OnClick(func() {
 		if actions.OpenCommandPalette != nil {
 			actions.OpenCommandPalette()
@@ -163,10 +156,8 @@ func toggleControl(label, description, shortcut string, pressed bool, action fun
 	button := toolbarButton(label, description, shortcut, theme, action != nil).
 		Role(ui.RoleToggleButton).Checked(pressed)
 	if pressed {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		button.Style(s.Background(theme.Accent))
 	}
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	button.OnClick(func() {
 		if action != nil {
 			action()
@@ -175,7 +166,6 @@ func toggleControl(label, description, shortcut string, pressed bool, action fun
 }
 
 func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	button := toolbarButton("Repository actions", "Open repository actions", "", theme,
 		actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil)
 	if actions.RepositoryActionsFocus != nil {
@@ -204,10 +194,7 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 	}
 	var button ui.Element
 	if data.Compact {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		width := c.Size().Get().Width
-		// TODO(mygo 1.0): .Width(min(208, width*.34)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		button = ui.ButtonBase().Key("canvas-repository-switcher").Label("Switch repository").
 			Tooltip(data.Repository.Path).Style(s.Width(min(208, width*.34)), s.Height(32), s.Padding(0, 12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border))
 		button.Children(func() {
@@ -221,7 +208,6 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 	}
 	button.Disabled(func() bool { return !canSwitch() })
 	if actions.RepoSwitcherFocus != nil {
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		button.Ref(actions.RepoSwitcherFocus)
 	}
 	open := actions.RepositoryMenuOpen
@@ -255,9 +241,7 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 			const hint = "Imports land at the repository root without placing them on the Canvas."
 			menu.Separator()
 			menu.Item(path).Disabled(true).Tooltip(path).Subtitle(hint).Content(func(ui.MenuItemContent) {
-				// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.FontWeight(600), s.TextColor(theme.Text))
-				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(hint).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(theme.TextMuted))
 			})
 		}
@@ -340,7 +324,6 @@ func truncateRepositoryLabel(label string, limit int) string {
 
 func focusControl(actions WorkspaceToolbarActions, theme *ui.Theme) {
 	button := toolbarButton("Focus Canvas", "Toggle Focus Canvas mode", "", theme, actions.ToggleFocusCanvas != nil)
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	button.OnClick(func() {
 		if actions.ToggleFocusCanvas != nil {
 			actions.ToggleFocusCanvas()
@@ -352,9 +335,6 @@ func toolbarButton(label, description, shortcut string, theme *ui.Theme, enabled
 	if shortcut != "" {
 		description = fmt.Sprintf("%s · %s", description, shortcut)
 	}
-	// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	button := ui.ButtonBase().Label(label).Tooltip(description).
 		Style(s.Padding(6, 9), s.Radius(6), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border), s.TextColor(theme.Text)).Disabled(!enabled)
 	button.Children(func() {

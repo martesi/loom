@@ -75,6 +75,45 @@ func TestNativeCanvasContextMenuStationaryReleaseAndDismissal(t *testing.T) {
 	}
 }
 
+func TestNativeCanvasContextMenuPassesOutsidePressToCanvas(t *testing.T) {
+	for _, mode := range []string{"view", "edit"} {
+		t.Run(mode, func(t *testing.T) {
+			var d *Desktop
+			var window *ui.Tester
+			var fixture nativeArrangeFixture
+			if mode == "edit" {
+				d, _, window, fixture = openCanvasPointerFixture(t)
+			} else {
+				fixture = seedNativeModeFixture(t, "Outside Canvas menu")
+				if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, mode); err != nil {
+					t.Fatal(err)
+				}
+				d, _, window = openNativeArrangeJourney(t, fixture.path, 1440, 960)
+			}
+			host := mustFind(t, window, "Canvas viewport")
+			card := canvasPointerCard(t, window, fixture, "a.png", false)
+			x, y := host.X+760, host.Y+470
+			cardX, cardY := card.X+card.W/2, card.Y+card.H/2
+
+			window.RightClickAt(ui.Point{X: x, Y: y})
+			requireCanvasMenuItem(t, window, "Select all")
+			window.RightClickAt(ui.Point{X: cardX, Y: cardY})
+			requireCanvasMenuItem(t, window, "Find in Assets")
+			if d.canvasContextMenu == nil || d.canvasContextMenu.target.id != fixture.ids["a.png"] {
+				t.Fatalf("the next secondary press opened a menu for the wrong card: selected=%d want=%d", d.selectedID, fixture.ids["a.png"])
+			}
+			window.Key(0, ui.KeyEscape)
+
+			window.RightClickAt(ui.Point{X: x, Y: y})
+			requireCanvasMenuItem(t, window, "Select all")
+			other := canvasPointerCard(t, window, fixture, "b.png", false)
+			window.ClickAt(other.Center())
+			assertCanvasMenuClosed(t, d, window)
+			canvasPointerCard(t, window, fixture, "b.png", true)
+		})
+	}
+}
+
 func TestNativeCanvasContextShowCommandsOpensFocusedBlankPalette(t *testing.T) {
 	d, _, window, _ := openCanvasPointerFixture(t)
 	host := mustFind(t, window, "Canvas viewport")

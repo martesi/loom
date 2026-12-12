@@ -38,9 +38,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	var neutralTargetClicks int
 	testView := func() {
 		desktop.View()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.Box().Style(s.Position(s.Absolute), s.Right(12), s.Top(12), s.Width(180), s.Height(40)).Children(func() {
-			// TODO(mygo 1.0): this handler changes neutralTargetClicks, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(neutralPopupTargetLabel).OnClick(func() {
 				neutralTargetClicks++
 			})

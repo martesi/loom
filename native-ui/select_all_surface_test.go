@@ -79,10 +79,18 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	assertSelection()
 
 	click("Asset gallery view")
-	if _, ok := tester.AccessByRole(ui.RoleList, "Asset gallery"); !ok {
+	gallery, ok := tester.AccessByRole(ui.RoleList, "Asset gallery")
+	if !ok {
 		t.Fatalf("Gallery not mounted: %q", tester.Texts())
 	}
-	click(asset)
+	row, visible := tester.AccessByRole(ui.RoleButton, asset)
+	if !visible || row.Bounds.W <= 0 || row.Bounds.H <= 0 || !rectContainedBy(row.Bounds, gallery.Bounds) {
+		t.Fatalf("Gallery card is not visible inside its scroller: row=%+v gallery=%+v", row.Bounds, gallery.Bounds)
+	}
+	// Click the visible portion of the clipped card, not the virtual row's
+	// center, which can be below the gallery's scroll window.
+	tester.ClickAt(row.Bounds.Center())
+	tester.Frame()
 	if d.selectedID != 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID}) {
 		t.Fatalf("Gallery card selection = Canvas %d, Assets %v", d.selectedID, d.canvasDrawers.assetsSelection)
 	}

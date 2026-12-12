@@ -87,7 +87,6 @@ func TestRepositoryWindowFocusNoticeDoesNotBlockPointer(t *testing.T) {
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): this handler changes clicks, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("Behind notice").Style(s.Position(s.Absolute), s.Right(16), s.Bottom(16), s.Width(320), s.Height(64)).OnClick(func() {
 				clicks++
 			})

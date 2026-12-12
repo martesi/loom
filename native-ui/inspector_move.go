@@ -32,12 +32,10 @@ func (d *Desktop) renderInspectorMove(s *inspectorState) {
 	if !service.InspectorMoveSupported() || len(s.records) != 1 || s.records[0].moveIdentity == "" {
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if request := s.move; request != nil {
 		if request.ready {
 			ui.Text("Move this file to " + request.destination + "?")
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): this handler changes request.ready, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button("Confirm Move").Disabled(!d.inspectorFileSelectionReadyOnUI()).OnClick(func() {
 					d.runOnUI(func() {
 						if d.inspector == s && s.move == request && request.ready &&
@@ -47,7 +45,6 @@ func (d *Desktop) renderInspectorMove(s *inspectorState) {
 						}
 					})
 				})
-				// TODO(mygo 1.0): this handler changes s.move, s.busy, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				ui.Button("Cancel Move").OnClick(func() {
 					d.runOnUI(func() {
 						if d.inspector == s && s.move == request && request.ready {

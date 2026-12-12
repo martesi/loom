@@ -98,6 +98,7 @@ func (d *Desktop) currentAssetViewActions(base workspaceActions, theme *ui.Theme
 	base.SetTagFilter = desktopOnUI(d, d.tagFilterActionOnUI())
 	base.ClearAssetFilters = d.assetUIAction(d.clearAssetFiltersActionOnUI())
 	base.AssetGallery, base.AssetSearch, base.GalleryOptions = d.assetGallery, d.assetSearch, d.galleryOptions
+	base.AssetSearchMatches = d.assetSearchMatcherOnUI()
 	base.AssetSort, base.AssetOrder, base.AssetOrderStatus = d.assetSort, d.assetOrder, d.assetOrderStatus
 	base.UndatedAssetCount, base.FilterNotice = d.undatedAssetCount, d.filterNotice
 	base.SetAssetSort = desktopOnUI(d, d.assetSortActionOnUI())

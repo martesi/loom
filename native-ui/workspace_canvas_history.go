@@ -45,7 +45,6 @@ func (d *Desktop) installRepositoryHistoryShortcuts() {
 			})
 		}
 	}
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 	ui.Shortcut(ui.Cmd, ui.KeyZ, run("Undo"))
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, run("Redo"))
 	ui.Shortcut(ui.Ctrl, ui.KeyY, run("Redo"))

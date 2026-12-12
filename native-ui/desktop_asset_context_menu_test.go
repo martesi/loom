@@ -11,6 +11,71 @@ import (
 	"loom/internal/service"
 )
 
+func TestNativeAssetsDrawerMenuRestoresInvokingRowFocus(t *testing.T) {
+	path, images := seedAssetSortAssets(t)
+	d, _, tester := openArchivedAssetBrowser(t, path)
+	openCatalogDrawer(t, tester)
+	tester.Resize(1240, 1000)
+	tester.Frame()
+	label := func(name string) string { return assetListItemLabel(images[name].ID, name) }
+
+	selected := label("tie-a.png")
+	if err := tester.Click(selected); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	for _, name := range []string{"tie-b.png", "newest.png", "tie-b.png"} {
+		if err := tester.Click("Search Assets"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if !tester.Focused("Search Assets") {
+			t.Fatal("search field did not get focus")
+		}
+		if err := tester.RightClick(label(name)); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Compress…"); !ok {
+			t.Fatal("row context menu did not open")
+		}
+
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Compress…"); ok {
+			t.Fatal("Escape did not close the row context menu")
+		}
+		if !tester.Focused(label(name)) {
+			t.Fatalf("Escape did not restore focus to %s", name)
+		}
+		tester.Type("xyz")
+		tester.Frame()
+		if search, ok := tester.AccessNamed("Search Assets"); !ok || search.Value != "" {
+			t.Fatalf("typing after Escape reached search: %q", search.Value)
+		}
+		if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID}) {
+			t.Fatal("opening and dismissing the context menu changed selection")
+		}
+	}
+
+	if err := tester.Click("Search Assets"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.RightClick(label("tie-a.png")); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyTab)
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Compress…"); ok {
+		t.Fatal("Tab did not close the row context menu")
+	}
+	if tester.Focused(label("tie-a.png")) {
+		t.Fatal("Tab did not advance focus from the invoking row")
+	}
+}
+
 func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)

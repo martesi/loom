@@ -115,7 +115,8 @@ func scrollToRelationshipAction(t *testing.T, d *Desktop, tester *ui.Tester, lab
 			if button.Bounds.Y < owner.Y {
 				delta = -delta
 			}
-			tester.Scroll(ui.Point{X: owner.X + owner.W/2, Y: owner.Y + owner.H/2}, 0, delta)
+			// Scroll the Inspector gutter, not the nested prompt editor.
+			tester.Scroll(ui.Point{X: owner.X + 2, Y: owner.Y + owner.H/2}, 0, delta)
 		}
 		tester.Frame()
 		if d.canvasRelScroll.Y() == prev {

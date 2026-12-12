@@ -12,7 +12,6 @@ import (
 
 func renderAssetLayoutChoice(actions workspaceActions) {
 	c := ui.Current()
-	// TODO(mygo 1.0): .Gap(c.Theme().Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Role(ui.RoleGroup).Label("Asset view").Style(s.Gap(c.Theme().Space(1))).Children(func() {
 		gallery := func() bool {
 			if actions.ReadAssetBrowse != nil {
@@ -110,6 +109,25 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 			CellSize(width, height).Select(cursor).
 			ItemLabel(func(asset service.LibraryRow) string { return asset.FileName }).
 			Label("Asset gallery").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+		ui.Effect(func() {
+			if !grid.Focused() || !c.WindowActive().Peek() {
+				return
+			}
+			primary := selectedID
+			if drawer && actions.ReadDrawerSelection != nil {
+				primary = 0
+				if ids := actions.ReadDrawerSelection(); len(ids) != 0 {
+					primary = ids[0]
+				}
+			} else if !drawer && actions.ReadAssetDetails != nil {
+				primary = actions.ReadAssetDetails().primary
+			}
+			if _, visible := positions[primary]; visible {
+				cursor.Set(primary)
+			} else if len(items) > 0 {
+				cursor.Set(items[0].ID)
+			}
+		})
 		grid.OnKey(func(event ui.KeyEvent) bool {
 			id := cursor.Get()
 			switch {

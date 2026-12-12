@@ -279,25 +279,14 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		theme := c.Theme()
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		size := c.Size().Get()
 		width, height := size.Width, size.Height
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .20)))
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Label("Compress images").Style(style.Width(min(512, max(0, width-32))), style.MaxHeight(max(0, height-32)), style.Padding(16), style.Gap(12), style.Radius(8), style.Background(canvasShellCard(theme)), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, .22)})).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Height(28), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 				ui.Text("Compress images").Role(ui.RoleHeading).Style(style.FontSize(14), style.FontWeight(650))
 				ui.Spacer().Style(style.Grow(1))
 				close := ui.ButtonBase().Label("Close operation").Disabled(func() bool { return view().running }).Style(style.Height(28), style.Padding(0, 9), style.Radius(4))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				close.Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
 				close.Children(func() { ui.Text("Close").Style(style.FontSize(12)) })
 				close.OnClick(func() {
@@ -332,11 +321,9 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 							compressionDimensionField("width", &state.dimensions[0], locked)
 							compressionDimensionField("height", &state.dimensions[1], locked)
 						})
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						ui.Show(func() bool { return view().options.replace() }, func() {
 							ui.Text("Replacement keeps the asset ID and can be undone.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 						})
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						ui.DynamicOn(func() string { return view().notice }, func(notice string) {
 							if notice != "" {
 								ui.Text(notice).Role(ui.RoleStatus).Style(style.FontSize(12))

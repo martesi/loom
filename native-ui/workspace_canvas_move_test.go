@@ -131,7 +131,6 @@ func TestCanvasEditRelationshipModifierDragDoesNotWrite(t *testing.T) {
 				}
 				found = true
 				x, y := box.bounds.X+box.bounds.W/2, box.bounds.Y+box.bounds.H/2
-				// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 				for _, event := range []surfaceInput{
 					{Kind: ui.InputPointerDown, X: x, Y: y, Mods: modifier.key},
 					{Kind: inputPointerMove, X: x + 6, Y: y + 3, Mods: modifier.key},

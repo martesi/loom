@@ -17,12 +17,10 @@ func (d *Desktop) renderCanvasInspectorFile(s *inspectorState) {
 	image := s.records[0].image
 	relative := repositoryRelativeAssetPath(s.scope.path, image.FilePath)
 	panel := ui.Column().Key(image.FilePath).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	draft := ui.NewSignal(relative)
 	panel.Children(func() {
 		ui.Text("FILE").Role(ui.RoleHeading).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 		ui.Text(image.FilePath).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.move != nil {
 			d.renderInspectorMove(s)
 		} else {
@@ -56,7 +54,6 @@ func (d *Desktop) renderCanvasInspectorFile(s *inspectorState) {
 			})
 			if !disabled && (s.focusTarget == "rename" || s.focusTarget == "move") {
 				if s.docked {
-					// TODO(mygo 1.0): c.Resolve(h) is gone: keep the ui.Element itself (.Ref(&el))
 					s.moveField.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				}
 				s.moveField.Focus()

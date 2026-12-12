@@ -56,9 +56,7 @@ func TestNativePaletteFindUsesActiveCanvasSelection(t *testing.T) {
 					} else {
 						// Invoke cached command IDs after another surface has taken ownership.
 						d.runOnUI(func() {
-							// TODO(mygo 1.0): runPaletteActionOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 							d.runPaletteActionOnUI("find-in-assets")
-							// TODO(mygo 1.0): runPaletteActionOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 							d.runPaletteActionOnUI("locate-selection")
 						})
 						tester.Frame()

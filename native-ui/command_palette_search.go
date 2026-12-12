@@ -131,7 +131,6 @@ func renderCommandOption(result paletteResult, query string, shortcutsOnly, owne
 
 func paletteCommandLabel(label, query string) {
 	remaining := []rune(normalizePaletteText(query))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(remaining) == 0 {
 		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
 		return
@@ -165,7 +164,6 @@ func paletteCommandLabel(label, query string) {
 		run.WriteRune(character)
 	}
 	flush()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(remaining) != 0 {
 		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
 		return

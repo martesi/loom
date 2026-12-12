@@ -75,7 +75,6 @@ func displayShortcutText(shortcut string) string {
 
 func shortcutKeycaps(shortcut string) {
 	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for index, keys := range shortcutKeyLabels(shortcut, runtime.GOOS == "darwin") {
 			if index > 0 {
 				ui.Text("/").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))

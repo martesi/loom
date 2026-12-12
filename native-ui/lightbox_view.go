@@ -114,7 +114,6 @@ func (d *Desktop) renderLightbox() {
 	d.watchDialogClose(open, nil, func() {
 		if d.lightbox == s {
 			d.dismissLightboxOnUI()
-			d.pageFocus.Focus()
 		}
 	})
 }

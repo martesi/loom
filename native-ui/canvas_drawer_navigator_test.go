@@ -57,8 +57,9 @@ func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 	for _, name := range []string{"a.png", "b.png", "c.png"} {
 		label := assetListItemLabel(fixture.ids[name], name)
 		row, ok := tester.AccessByRole(ui.RoleButton, label)
-		if ok && row.Bounds.Y+row.Bounds.H/2 < gallery.Bounds.Y+gallery.Bounds.H {
-			click(label)
+		if ok && row.Bounds.W > 0 && row.Bounds.H > 0 && rectContainedBy(row.Bounds, gallery.Bounds) {
+			tester.ClickAt(row.Bounds.Center())
+			tester.Frame()
 			galleryChoice = fixture.ids[name]
 			break
 		}

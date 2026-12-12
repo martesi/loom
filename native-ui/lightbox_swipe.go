@@ -57,7 +57,6 @@ func (s *lightboxState) zoomAtCenter(target float64) {
 // Wails' carousel starts after horizontal intent, commits a quick or
 // long drag on release, and treats trackpad motion as one gesture.
 func (s *lightboxSwipe) input(event surfaceInput, width float32) (step int, handled bool) {
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch event.Kind {
 	case ui.InputPointerDown:
 		if event.Button != 0 {
@@ -157,7 +156,6 @@ func (d *Desktop) lightboxStageInput(s *lightboxState, event surfaceInput) (hand
 		}
 		zoomBefore := s.camera.zoom
 		if handled = s.camera.input(event); handled {
-			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 			if zoomBefore != s.camera.zoom || s.camera.zoom > 1 ||
 				event.Kind == inputZoom || event.Kind == ui.InputPointerDown {
 				s.swipe.resetUnfinished()

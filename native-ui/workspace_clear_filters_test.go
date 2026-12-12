@@ -73,6 +73,15 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	if !ok || clear.Role != ui.RoleButton {
 		t.Fatalf("clear control is not an accessible button: %#v, found=%v", clear, ok)
 	}
+	if clear.Bounds.H != 23 {
+		t.Fatalf("Clear filters height = %g, want 23", clear.Bounds.H)
+	}
+	for _, name := range []string{"Remove asset state filter: Missing", "Remove relationship filter: Paired", "Remove tag filter: Shared"} {
+		chip, ok := tester.AccessByRole(ui.RoleButton, name)
+		if !ok || chip.Bounds.H != clear.Bounds.H {
+			t.Fatalf("filter chip %q is not the same height as Clear filters: %+v", name, chip)
+		}
+	}
 	writeScreenshot(t, "workspace-clear-filters", tester.Image())
 	// Record after repository loading and filter setup. The subsequent keyboard
 	// clear must not produce a write to the repository database.

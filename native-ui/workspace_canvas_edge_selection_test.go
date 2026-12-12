@@ -203,7 +203,6 @@ func TestCanvasSelectsRenderedRelationshipAfterBatchedWheelBeforeRepaint(t *test
 
 	x, y := point.X-host.X, point.Y-host.Y
 	const delta = 160
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	wheel := surfaceInput{Kind: inputScroll, X: x, Y: y, DY: delta}
 	if !action(wheel, boxes) || !action(wheel, boxes) {
 		t.Fatal("one Canvas callback did not accept both wheel events")

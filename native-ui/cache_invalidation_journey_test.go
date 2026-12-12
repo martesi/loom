@@ -79,16 +79,14 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
 	for _, unavailable := range []string{"unmounted", "disabled"} {
 		t.Run(unavailable, func(t *testing.T) {
-			data := &SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+			initial := SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+			data := ui.NewSignal(&initial)
 			state := &SettingsViewState{}
 			invalidations := 0
-			view := SettingsViewWithState(data, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state)
+			view := settingsViewWithSnapshot(data.Get, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state, true)
 			settingsOpen := ui.NewSignal(true)
 			tester := ui.NewTester(func() {
-				// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep settingsOpen in a *ui.Signal and pass it
 				ui.DialogBase(settingsOpen, func(_, panel ui.Element) {
-					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 					panel.Style(s.Width(700), s.Height(760)).Children(func() {
 						ui.Button("Settings home")
 						view()
@@ -101,18 +99,20 @@ func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
 				}
 				tester.Frame()
 			}
+			updated := initial
 			if unavailable == "unmounted" {
-				data.RepositoryOpen = false
+				updated.RepositoryOpen = false
 			} else {
-				data.BusyOperation = "rescan"
+				updated.BusyOperation = "rescan"
 			}
+			data.Set(&updated)
 			tester.Frame()
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
 			if !settingsOpen.Peek() || state.ConfirmCacheInvalidation || tester.Focused("Invalidate cache") {
 				t.Fatalf("cancel focused an unavailable opener (%s)", unavailable)
 			}
-			data.RepositoryOpen, data.BusyOperation = true, ""
+			data.Set(&initial)
 			tester.Frame()
 			if tester.Focused("Invalidate cache") || invalidations != 0 {
 				t.Fatalf("cancel left a pending request after %s: focus=%t invalidations=%d", unavailable, tester.Focused("Invalidate cache"), invalidations)
