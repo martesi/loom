@@ -43,9 +43,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	assertContained(t, tester, "Density", 900, 700)
 	writeScreenshot(t, "settings-appearance", tester.Image())
 
-	if err := tester.Click("Theme"); err != nil {
-		t.Fatalf("open theme select: %v", err)
-	}
+	clickSettingsSelector(t, tester, "Theme")
 	if err := tester.Click("Dark"); err != nil {
 		t.Fatalf("choose dark theme: %v; text=%q", err, tester.Texts())
 	}
@@ -125,18 +123,14 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	if rescans != 1 || invalidations != 1 {
 		t.Fatalf("repository callbacks: rescan=%d invalidate=%d", rescans, invalidations)
 	}
-	if err := tester.Click("Group spacing"); err != nil {
-		t.Fatal(err)
-	}
+	clickSettingsSelector(t, tester, "Group spacing")
 	if err := tester.Click("180"); err != nil {
 		t.Fatal(err)
 	}
 	if groupSpacingChange != "180" {
 		t.Fatalf("non-default group spacing override = %q, want 180", groupSpacingChange)
 	}
-	if err := tester.Click("Group spacing"); err != nil {
-		t.Fatal(err)
-	}
+	clickSettingsSelector(t, tester, "Group spacing")
 	if err := tester.Click("120 (default)"); err != nil {
 		t.Fatal(err)
 	}
@@ -148,9 +142,10 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 func TestSettingsViewRepositoryUnavailableAndBusyStates(t *testing.T) {
 	data := &SettingsSnapshot{Theme: "system", Density: "comfortable", BusyOperation: "rescan", Feedback: "No changes found."}
 	rescanCalls, invalidateCalls := 0, 0
-	tester := ui.NewTester(SettingsView(data, SettingsActions{
+	snapshot := ui.NewSignal(data)
+	tester := ui.NewTester(settingsViewWithSnapshot(snapshot.Get, SettingsActions{
 		OnRescan: func() { rescanCalls++ }, OnInvalidateCache: func() { invalidateCalls++ },
-	}), float32(520), float32(420))
+	}, &SettingsViewState{}, true), float32(520), float32(420))
 	assertContained(t, tester, "Settings", 520, 420)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
@@ -161,7 +156,9 @@ func TestSettingsViewRepositoryUnavailableAndBusyStates(t *testing.T) {
 		t.Fatalf("repository-only controls shown without an open repository: %q", tester.Texts())
 	}
 
-	data.RepositoryOpen = true
+	open := *data
+	open.RepositoryOpen = true
+	snapshot.Set(&open)
 	tester.Frame()
 	assertFound(t, tester, "Rescanning…")
 	assertFound(t, tester, "No changes found.")
@@ -407,4 +404,14 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 	if invalidations != 1 || tester.HasText("Invalidate generated renditions?") || !tester.Focused("Invalidate cache") {
 		t.Fatalf("outside click did not dismiss and restore focus: calls=%d text=%q focused=%v", invalidations, tester.Texts(), tester.Focused("Invalidate cache"))
 	}
+}
+
+func clickSettingsSelector(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	node, ok := tester.AccessByRole(ui.RolePopUpButton, label)
+	if !ok || node.Disabled {
+		t.Fatalf("unavailable selector %q: %+v", label, node)
+	}
+	tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
+	tester.Frame()
 }

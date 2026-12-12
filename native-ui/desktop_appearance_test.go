@@ -21,7 +21,7 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		desktop.View()
-		dark, spacing = c.Theme().Dark, c.Theme().Space(1)
+		ui.Effect(func() { dark, spacing = c.Theme().Dark, c.Theme().Space(1) })
 	}, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
@@ -66,7 +66,7 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 	reopenedTester := ui.NewTester(func() {
 		c := ui.Current()
 		reopened.View()
-		dark, spacing = c.Theme().Dark, c.Theme().Space(1)
+		ui.Effect(func() { dark, spacing = c.Theme().Dark, c.Theme().Space(1) })
 	}, float32(1000), float32(700))
 	reopenedTester.Frame()
 	if !dark || spacing != 3 {
@@ -93,7 +93,7 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 		v.tester = ui.NewTester(func() {
 			c := ui.Current()
 			d.View()
-			v.dark, v.spacing = c.Theme().Dark, c.Theme().Space(1)
+			ui.Effect(func() { v.dark, v.spacing = c.Theme().Dark, c.Theme().Space(1) })
 		}, float32(1000), float32(700))
 		openPaletteCommand(t, v.tester, "open settings")
 		awaitSettingsLoad(t, d, v.tester, v.dispatcher)

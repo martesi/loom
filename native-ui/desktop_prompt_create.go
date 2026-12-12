@@ -58,11 +58,13 @@ func (d *Desktop) renderPromptCreate(owner *inspectorState, draft *promptCreateD
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Button("Back to prompt library").OnClick(func() {
-					if d.promptLibrary.createDraft == draft {
-						d.promptLibrary.createDraft = nil
-					}
+					d.runOnUI(func() {
+						if d.promptLibrary.createDraft == draft {
+							d.promptLibrary.createDraft = nil
+						}
+					})
 				})
-				ui.Button("Create and attach").Disabled(func() bool { return text.Get() == "" }).OnClick(func() {
+				ui.Button("Create and attach").Disabled(func() bool { return strings.TrimSpace(text.Get()) == "" }).OnClick(func() {
 					d.runOnUI(submit)
 				})
 			})

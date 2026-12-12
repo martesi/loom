@@ -58,7 +58,7 @@ func (d *Desktop) repositorySettingsActionOnUI() func() {
 	if !d.canOpenWorkspaceSettingsOnUI() {
 		return nil
 	}
-	return func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) }
+	return func() { d.runOnUI(func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) }) }
 }
 
 func (d *Desktop) installWorkspaceSettingsShortcut() {
@@ -219,14 +219,23 @@ func settingValue(value, fallback string) string {
 
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
-		OnThemeChange:           func(value string) { d.changeAppearanceOnUI(SettingTheme, value) },
-		OnDensityChange:         func(value string) { d.changeAppearanceOnUI(SettingDensity, value) },
-		OnImportModeChange:      func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) },
-		OnViewLayoutWidthChange: func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) },
-		OnGroupSpacingChange:    func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) },
-		OnRescan:                func() { d.startPaletteRescanOnUI("rescan-repository") },
-		OnInvalidateCache:       d.invalidateCacheActionOnUI(),
-		OnShortcutSave:          d.saveShortcutOnUI,
+		OnThemeChange:           desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
+		OnDensityChange:         desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingDensity, value) }),
+		OnImportModeChange:      desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
+		OnViewLayoutWidthChange: desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) }),
+		OnGroupSpacingChange:    desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) }),
+		OnRescan:                func() { d.runOnUI(func() { d.startPaletteRescanOnUI("rescan-repository") }) },
+		OnInvalidateCache: func() {
+			d.runOnUI(func() {
+				if run := d.invalidateCacheActionOnUI(); run != nil {
+					run()
+				}
+			})
+		},
+		ShortcutSaving: func() bool { return d.shortcutState().saving },
+		OnShortcutSave: func(id string, chord shortcutChord) {
+			d.runOnUI(func() { d.saveShortcutOnUI(id, chord) })
+		},
 	}
 }
 
@@ -435,38 +444,13 @@ func (d *Desktop) closeSettingsOnUI() {
 // The Wails Settings header uses Lucide's X icon.
 var settingsCloseIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
 
-func (d *Desktop) renderSettingsModal() {
+func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 	c := ui.Current()
-	open := ui.NewSignal(d.settingsOpen)
-	if open.Peek() {
-		d.syncAppearanceSettingsOnUI()
-	}
-	if open.Peek() {
-		state := d.shortcutState()
-		if d.settingsShortcutRevision != state.revision {
-			d.settingsShortcutRevision = state.revision
-			d.settingsSnapshot.Shortcuts = d.settingsShortcutsFromCatalog()
-		}
-		d.settingsSnapshot.ShortcutFeedback = state.feedback
-		d.settingsSnapshot.RebindingUnavailable = state.loadErr || state.saving
-	}
-	if d.cacheInvalidating {
-		d.settingsSnapshot.BusyOperation = "invalidate"
-	} else if d.paletteRescanPending {
-		d.settingsSnapshot.BusyOperation = "rescan"
-	} else {
-		d.settingsSnapshot.BusyOperation = ""
-	}
-	if d.paletteRescanError != "" {
-		d.settingsSnapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
-	}
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
+	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		size := c.Size().Get()
-		width, height := size.Width, size.Height
-		contentWidth := min(float32(704), max(float32(0), width-32))
-		contentHeight := max(float32(0), height-32)
+		contentWidth := func() float32 { return min(704, max(0, c.Size().Get().Width-32)) }
+		contentHeight := func() float32 { return max(0, c.Size().Get().Height-32) }
 
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
@@ -492,7 +476,7 @@ func (d *Desktop) renderSettingsModal() {
 						open.Set(false)
 					})
 				})
-				settingsViewWithState(&d.settingsSnapshot, d.settingsActionsOnUI(), &d.settingsState, false)()
+				settingsViewWithSnapshot(data, d.settingsActionsOnUI(), &d.settingsState, false)()
 			})
 	})
 	d.watchDialogClose(open, nil, func() {

@@ -37,27 +37,24 @@ func loadDesktopAppearance() desktopAppearance {
 	return desktopAppearance{values: values, loadErr: err != nil}
 }
 
-func (d *Desktop) applyAppearanceOnUI() {
-	c := ui.Current()
-	theme := c.Theme()
-	values := d.appearanceState().values
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+func applyDesktopAppearance(c *ui.Context, values repoconfig.Appearance) {
+	if values.Theme == "system" && values.Density != "compact" {
+		c.SetThemes(nil, nil)
+		return
+	}
+	light := ui.LightTheme().WithPreferences(c.Preferences())
+	dark := ui.DarkTheme().WithPreferences(c.Preferences())
+	if values.Density == "compact" {
+		light.Spacing, dark.Spacing = 3, 3
+	}
 	switch values.Theme {
 	case "light":
-		if theme.Dark {
-			theme = ui.LightTheme().WithPreferences(c.Preferences())
-		}
+		c.SetTheme(light)
 	case "dark":
-		if !theme.Dark {
-			theme = ui.DarkTheme().WithPreferences(c.Preferences())
-		}
+		c.SetTheme(dark)
+	default:
+		c.SetThemes(light, dark)
 	}
-	if values.Density == "compact" {
-		compact := *theme
-		compact.Spacing = 3
-		theme = &compact
-	}
-	c.SetTheme(theme)
 }
 
 func (d *Desktop) syncAppearanceSettingsOnUI() {

@@ -230,67 +230,79 @@ func (d *Desktop) dismissPromptLibraryOnUI() {
 	}
 }
 
-func (d *Desktop) renderPromptLibrary() {
+func (d *Desktop) renderPromptLibrary(source func() *desktopPromptSnapshot) {
 	c := ui.Current()
 	attachment := d.promptLibrary.attachment
 	if attachment != nil && !d.inspectorPromptReuseReadyOnUI(attachment) {
 		d.dismissPromptLibraryOnUI()
+		return
 	}
-	open := ui.NewSignal(d.promptLibrary.open)
-	saving := d.promptLibrary.open && attachment != nil && attachment.busy
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	open := ui.NewSignal(true)
+	owner, session := attachment, d.promptLibrary.session
+	current := func() bool { return d.promptLibrary.open && d.promptLibrary.session == session }
 	ui.Dialog(open, func(panel ui.Element) {
 		panel.Label("Prompt library")
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		size := c.Size().Get()
-		width, height := size.Width, size.Height
-		contentWidth := min(float32(700), max(float32(0), width-32))
-		contentHeight := min(float32(640), max(float32(0), height-32))
-		// TODO(mygo 1.0): .Width(contentWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxWidth(contentWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(contentHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(contentWidth), s.MaxWidth(contentWidth), s.MaxHeight(contentHeight), s.Background(s.Palette.
-			Surface)).Children(func() {
-			if draft := d.promptLibrary.createDraft; draft != nil {
-				d.renderPromptCreate(attachment, draft, saving, contentHeight)
-				return
+		contentWidth := func() float32 { return min(700, max(0, c.Size().Get().Width-32)) }
+		contentHeight := func() float32 { return min(640, max(0, c.Size().Get().Height-32)) }
+		ui.Column().Style(s.Width(contentWidth), s.MaxWidth(contentWidth), s.MaxHeight(contentHeight),
+			s.Background(s.Palette.Surface)).Children(func() {
+			type contents struct {
+				draft  *promptCreateDraft
+				saving bool
+				error  string
 			}
-			actions := PromptLibraryActions{
-				Search: func(query string) { d.promptLibrary.query = query },
-				Select: func(id int64) { d.promptLibrary.selectedID = id },
-				Retry:  d.retryPromptLibraryOnUI,
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if saving {
-				ui.Text("Attaching prompt…").Style(s.Padding(8, 20))
-			} else {
-				actions.Use = d.inspectorPromptUseActionOnUI(c.Locale())
-				owner, session := attachment, d.promptLibrary.session
-				if d.inspectorPromptPickerReadyOnUI(owner, session) {
-					actions.Create = func() {
-						if d.inspectorPromptPickerReadyOnUI(owner, session) && d.promptLibrary.createDraft == nil {
-							d.promptLibrary.createDraft = &promptCreateDraft{}
+			ui.DynamicOn(func() contents {
+				snapshot := source()
+				return contents{snapshot.draft, snapshot.saving, snapshot.draftError}
+			}, func(view contents) {
+				if view.draft != nil {
+					d.renderPromptCreate(owner, view.draft, view.saving, contentHeight())
+					return
+				}
+				actions := PromptLibraryActions{
+					Search: func(query string) {
+						d.runOnUI(func() {
+							if current() {
+								d.promptLibrary.query = query
+							}
+						})
+					},
+					Select: func(id int64) {
+						d.runOnUI(func() {
+							if current() {
+								d.promptLibrary.selectedID = id
+							}
+						})
+					},
+					Retry: func() { d.runOnUI(d.retryPromptLibraryOnUI) },
+				}
+				if view.saving {
+					ui.Text("Attaching prompt…").Role(ui.RoleStatus).Style(s.Padding(8, 20))
+				} else {
+					if owner != nil {
+						actions.Use = func(id int64) {
+							d.runOnUI(func() {
+								if use := d.inspectorPromptUseActionOnUI(c.Locale()); use != nil && current() {
+									use(id)
+								}
+							})
+						}
+						actions.Create = func() {
+							d.runOnUI(func() {
+								if d.inspectorPromptPickerReadyOnUI(owner, session) && d.promptLibrary.createDraft == nil {
+									d.promptLibrary.createDraft = &promptCreateDraft{}
+								}
+							})
 						}
 					}
+					actions.Close = func() { open.Set(false) }
 				}
-				actions.Close = func() {
-					open.Set(false)
-				}
-			}
-			PromptLibrary(PromptLibraryData{
-				Items:           d.promptLibrary.items,
-				Query:           d.promptLibrary.query,
-				SelectedID:      d.promptLibrary.selectedID,
-				Loading:         d.promptLibrary.loading,
-				Error:           d.promptLibrary.errorText,
-				AutoFocusSearch: true,
-			}, actions)()
+				promptLibraryView(func() *PromptLibraryData { return &source().data }, actions)()
+			})
 		})
 	})
-	// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
 	d.watchDialogClose(open, func() bool { return attachment == nil || !attachment.busy }, func() {
-		if d.promptLibrary.open {
+		if current() {
 			d.dismissPromptLibraryOnUI()
 			if attachment == nil {
 				d.restorePromptLibraryFocusOnUI()

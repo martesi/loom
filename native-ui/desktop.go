@@ -285,7 +285,9 @@ func (d *Desktop) View() {
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPresentation) {
 	c := ui.Current()
-	d.applyAppearanceOnUI()
+	if len(presentation) == 0 {
+		applyDesktopAppearance(c, d.appearanceState().values)
+	}
 	d.canvasDrawers.compact = c.Size().Peek().Width <= canvasDrawerCompactViewport
 	d.syncCanvasDrawersOnUI()
 	d.dismissStaleCanvasContextMenuOnUI()
@@ -390,7 +392,10 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		if len(presentation) == 0 {
 			d.renderCommandPalette()
 		}
-		d.renderSettingsModal()
+		if len(presentation) == 0 && d.settingsOpen {
+			snapshot := d.desktopSettingsSnapshotOnUI()
+			d.renderSettingsModal(func() *SettingsSnapshot { return &snapshot.data })
+		}
 		return
 	}
 	d.installRepositoryHistoryShortcuts()
@@ -425,7 +430,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	}
 	var openPromptLibrary func()
 	if !d.closed && !d.loading && d.dispatcher != nil {
-		openPromptLibrary = d.openPromptLibraryOnUI
+		openPromptLibrary = d.openPromptLibrary
 	}
 	setPairingFilter := d.pairingFilterActionOnUI()
 	setAvailabilityFilter := d.availabilityFilterActionOnUI()
@@ -675,8 +680,14 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	if len(presentation) == 0 {
 		d.renderCommandPalette()
 	}
-	d.renderPromptLibrary()
-	d.renderSettingsModal()
+	if len(presentation) == 0 && d.promptLibrary.open {
+		snapshot := d.desktopPromptSnapshotOnUI()
+		d.renderPromptLibrary(func() *desktopPromptSnapshot { return &snapshot })
+	}
+	if len(presentation) == 0 && d.settingsOpen {
+		snapshot := d.desktopSettingsSnapshotOnUI()
+		d.renderSettingsModal(func() *SettingsSnapshot { return &snapshot.data })
+	}
 	if len(presentation) == 0 {
 		d.renderLightbox()
 	}

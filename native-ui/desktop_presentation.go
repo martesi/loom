@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
+	"loom/internal/repoconfig"
 )
 
 type desktopAssetSelection struct {
@@ -29,6 +30,7 @@ type desktopSurface struct {
 	mode        string
 	modeCommand uint64
 	reconcile   bool
+	shortcuts   uint64
 }
 
 type desktopLanding struct {
@@ -79,6 +81,62 @@ func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
 	return snapshot
 }
 
+type desktopSettingsSnapshot struct {
+	open bool
+	data SettingsSnapshot
+}
+
+func (d *Desktop) desktopSettingsSnapshotOnUI() desktopSettingsSnapshot {
+	if !d.settingsOpen {
+		return desktopSettingsSnapshot{}
+	}
+	state := d.shortcutState()
+	if d.settingsShortcutRevision != state.revision {
+		d.settingsShortcutRevision = state.revision
+		d.settingsSnapshot.Shortcuts = d.settingsShortcutsFromCatalog()
+	}
+	d.syncAppearanceSettingsOnUI()
+	snapshot := d.settingsSnapshot
+	snapshot.Availability = maps.Clone(snapshot.Availability)
+	snapshot.Shortcuts = slices.Clone(snapshot.Shortcuts)
+	snapshot.ShortcutFeedback = state.feedback
+	snapshot.RebindingUnavailable = state.loadErr || state.saving
+	switch {
+	case d.cacheInvalidating:
+		snapshot.BusyOperation = "invalidate"
+	case d.paletteRescanPending:
+		snapshot.BusyOperation = "rescan"
+	}
+	if d.paletteRescanError != "" {
+		snapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
+	}
+	return desktopSettingsSnapshot{open: true, data: snapshot}
+}
+
+type desktopPromptSnapshot struct {
+	session    uint64
+	data       PromptLibraryData
+	draft      *promptCreateDraft
+	saving     bool
+	draftError string
+}
+
+func (d *Desktop) desktopPromptSnapshotOnUI() desktopPromptSnapshot {
+	state := &d.promptLibrary
+	if !state.open {
+		return desktopPromptSnapshot{}
+	}
+	snapshot := desktopPromptSnapshot{
+		session: state.session, draft: state.createDraft, saving: state.attachment != nil && state.attachment.busy,
+		data: PromptLibraryData{Items: slices.Clone(state.items), Query: state.query, SelectedID: state.selectedID,
+			Loading: state.loading, Error: state.errorText, AutoFocusSearch: true},
+	}
+	if state.createDraft != nil {
+		snapshot.draftError = state.createDraft.errorText
+	}
+	return snapshot
+}
+
 type desktopPaletteSnapshot struct {
 	open, loading      bool
 	owner, request     uint64
@@ -121,6 +179,12 @@ type desktopPresentation struct {
 	lastInspector   *desktopInspectorSnapshot
 	assetSelection  *ui.Signal[desktopAssetSelection]
 	lastAssets      desktopAssetSelection
+	settings        *ui.Signal[*desktopSettingsSnapshot]
+	lastSettings    *desktopSettingsSnapshot
+	appearance      *ui.Signal[repoconfig.Appearance]
+	lastAppearance  repoconfig.Appearance
+	prompts         *ui.Signal[*desktopPromptSnapshot]
+	lastPrompts     *desktopPromptSnapshot
 }
 
 func (d *Desktop) desktopLandingOnUI() desktopLanding {
@@ -138,6 +202,9 @@ func (d *Desktop) viewPresentation() {
 		palette := d.desktopPaletteSnapshotOnUI()
 		inspector := d.desktopInspectorSnapshotOnUI()
 		assets := d.desktopAssetSelectionOnUI()
+		settings := d.desktopSettingsSnapshotOnUI()
+		appearance := d.appearanceState().values
+		prompts := d.desktopPromptSnapshotOnUI()
 		p = &desktopPresentation{
 			context: c, surface: ui.NewSignal(initial), lastSurface: initial,
 			landing: ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
@@ -153,6 +220,9 @@ func (d *Desktop) viewPresentation() {
 			inspector: ui.NewSignal(&inspector), lastInspector: &inspector,
 			assetSelection: ui.NewSignalFunc(assets, func(a, b desktopAssetSelection) bool { return reflect.DeepEqual(a, b) }),
 			lastAssets:     assets,
+			settings:       ui.NewSignal(&settings), lastSettings: &settings,
+			appearance: ui.NewSignal(appearance), lastAppearance: appearance,
+			prompts: ui.NewSignal(&prompts), lastPrompts: &prompts,
 		}
 		if d.presentations == nil {
 			d.presentations = make(map[*desktopPresentation]struct{})
@@ -168,6 +238,7 @@ func (d *Desktop) viewPresentation() {
 	ui.Watch(func() bool { return c.Size().Get().Width <= canvasDrawerCompactViewport }, func(compact, _ bool) {
 		d.runOnUI(func() { d.canvasDrawers.compact = compact })
 	})
+	ui.Effect(func() { applyDesktopAppearance(c, p.appearance.Get()) })
 	ui.DynamicOn(p.surface.Get, func(surface desktopSurface) {
 		d.runOnUI(func() { d.viewOnUI(nativeQuestionMark, p) })
 	})
@@ -198,6 +269,16 @@ func (d *Desktop) viewPresentation() {
 			d.runOnUI(func() { d.renderInspector(p.inspector.Get) })
 		}
 	})
+	ui.Show(func() bool { return p.settings.Get().open }, func() {
+		d.runOnUI(func() {
+			d.renderSettingsModal(func() *SettingsSnapshot { return &p.settings.Get().data })
+		})
+	})
+	ui.DynamicOn(func() uint64 { return p.prompts.Get().session }, func(session uint64) {
+		if session != 0 {
+			d.runOnUI(func() { d.renderPromptLibrary(p.prompts.Get) })
+		}
+	})
 	ui.DynamicOn(p.trash.Get, func(dialog *assetTrashConfirmation) {
 		if dialog != nil {
 			d.runOnUI(d.renderTrashConfirmation)
@@ -207,7 +288,8 @@ func (d *Desktop) viewPresentation() {
 
 func (d *Desktop) desktopSurfaceOnUI() desktopSurface {
 	surface := desktopSurface{workspace: d.workspace, page: d.page, loading: d.loading,
-		modeCommand: d.modeCommandID, reconcile: d.modeReconciliationRequired}
+		modeCommand: d.modeCommandID, reconcile: d.modeReconciliationRequired,
+		shortcuts: d.shortcutState().revision}
 	if d.workspace != nil {
 		surface.mode = d.workspace.Mode
 	}
@@ -226,6 +308,9 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	palette := d.desktopPaletteSnapshotOnUI()
 	inspector := d.desktopInspectorSnapshotOnUI()
 	assets := d.desktopAssetSelectionOnUI()
+	settings := d.desktopSettingsSnapshotOnUI()
+	appearance := d.appearanceState().values
+	prompts := d.desktopPromptSnapshotOnUI()
 	for p := range d.presentations {
 		landing := p.lastLanding
 		if surface.workspace == nil {
@@ -234,12 +319,22 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		postersChanged := p.lastPosters != d.canvasPosterRevision
 		inspectorChanged := p.lastInspector.owner != inspector.owner || !reflect.DeepEqual(*p.lastInspector, inspector)
 		assetsChanged := !reflect.DeepEqual(assets, p.lastAssets)
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged {
+		settingsChanged := !reflect.DeepEqual(settings, *p.lastSettings)
+		appearanceChanged := appearance != p.lastAppearance
+		promptsChanged := !reflect.DeepEqual(prompts, *p.lastPrompts)
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
 		p.lastLightbox = d.lightbox
 		p.lastAssets = assets
+		p.lastAppearance = appearance
+		if promptsChanged {
+			p.lastPrompts = &prompts
+		}
+		if settingsChanged {
+			p.lastSettings = &settings
+		}
 		p.lastDrawers = drawers
 		p.lastPalette = palette
 		p.lastContextMenu = d.canvasContextMenu
@@ -268,6 +363,15 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				p.palette.Set(palette)
 				p.contextMenu.Set(contextMenu)
 				p.trash.Set(trash)
+				if promptsChanged {
+					p.prompts.Set(&prompts)
+				}
+				if appearanceChanged {
+					p.appearance.Set(appearance)
+				}
+				if settingsChanged {
+					p.settings.Set(&settings)
+				}
 				if assetsChanged {
 					p.assetSelection.Set(assets)
 				}

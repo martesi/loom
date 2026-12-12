@@ -129,7 +129,7 @@ func (d *Desktop) renderInspectorTags(s *inspectorState) {
 			}
 			ui.Textf("%s · %d of %d", tag.Name, counts[tag.ID], len(s.records)).Style(style.Grow(1))
 			ui.Button("Remove").Label("Remove tag " + tag.Name).Disabled(saveDisabled).OnClick(func() {
-				d.runInspectorWorkOnUI(s, inspectorEdit{removeTag: tag.ID})
+				d.runOnUI(func() { d.runInspectorWorkOnUI(s, inspectorEdit{removeTag: tag.ID}) })
 			})
 		})
 	}
@@ -181,7 +181,7 @@ func (d *Desktop) renderInspectorPrompt(s *inspectorState) {
 		reuse := inspectorActionButton(s, "Reuse prompt", s.busy || s.confirm ||
 			!d.inspectorPromptReuseReadyOnUI(s), false)
 		reuse.OnClick(func() {
-			d.openPromptLibraryModeOnUI(s)
+			d.runOnUI(func() { d.openPromptLibraryModeOnUI(s) })
 		})
 		if name := s.records[0].image.PromptName; name != "" {
 			ui.Text("Name: " + name)
@@ -230,28 +230,33 @@ func (d *Desktop) renderInspectorPrompt(s *inspectorState) {
 		ui.Row().Style(style.Gap(8)).Children(func() {
 			// TODO(mygo 1.0): this handler changes s.confirm, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("Cancel prompt change").OnClick(func() {
-				s.confirm = false
+				d.runOnUI(func() { s.confirm = false })
 			})
 			ui.Button("Confirm prompt save").Disabled(d.arrangeCommandID != 0).OnClick(func() {
-				d.confirmInspectorPromptOnUI(s)
+				d.runOnUI(func() { d.confirmInspectorPromptOnUI(s) })
 			})
 		})
 		return
 	}
 	ui.Row().Style(style.Gap(8)).Children(func() {
-		inspectorActionButton(s, "Save prompt", s.busy || d.arrangeCommandID != 0 || !s.dirty || !s.promptChanged(), false).OnClick(func() {
-			if len(s.records) > 1 {
-				s.confirm = true
-			} else {
-				d.confirmInspectorPromptOnUI(s)
-			}
+		inspectorActionButton(s, "Save prompt", false, false).Disabled(func() bool {
+			value := draft.Get()
+			return s.busy || d.arrangeCommandID != 0 ||
+				!slices.ContainsFunc(s.records, func(r inspectorRecord) bool { return r.image.PromptText != value })
+		}).OnClick(func() {
+			d.runOnUI(func() {
+				if len(s.records) > 1 {
+					s.confirm = true
+				} else {
+					d.confirmInspectorPromptOnUI(s)
+				}
+			})
 		})
 		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.mixed {
 			ui.Button("Clear mixed prompts").Disabled(s.busy || d.arrangeCommandID != 0).OnClick(func() {
-				s.draftPrompt = ""
-				s.dirty, s.confirm = true, true
+				d.runOnUI(func() { s.draftPrompt, s.dirty, s.confirm = "", true, true })
 			})
 		}
 	})

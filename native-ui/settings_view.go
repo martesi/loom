@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -75,6 +76,7 @@ type SettingsActions struct {
 	OnViewLayoutWidthChange func(string)
 	OnGroupSpacingChange    func(string)
 	OnShortcutSave          func(string, shortcutChord)
+	ShortcutSaving          func() bool
 	OnRescan                func()
 	OnInvalidateCache       func()
 }
@@ -92,6 +94,10 @@ func SettingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 }
 
 func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, showHeading bool) func() {
+	return settingsViewWithSnapshot(func() *SettingsSnapshot { return data }, actions, state, showHeading)
+}
+
+func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, showHeading bool) func() {
 	if state == nil {
 		state = &SettingsViewState{}
 	}
@@ -133,7 +139,10 @@ func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 						cancel.OnClick(func() {
 							state.cacheConfirm.Set(false)
 						})
-						busy := data.BusyOperation != "" || !data.RepositoryOpen
+						busy := func() bool {
+							snapshot := data()
+							return snapshot.BusyOperation != "" || !snapshot.RepositoryOpen
+						}
 						// TODO(mygo 1.0): .Border(s.Palette.Danger.Alpha(.30)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						confirm := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.
 							Danger), s.BorderWidth(1), s.BorderColor(s.Palette.
@@ -141,7 +150,7 @@ func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						confirm.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.Danger.Alpha(.08))))
 						confirm.OnClick(func() {
-							if !busy && state.cacheConfirm.Peek() {
+							if !busy() && state.cacheConfirm.Peek() {
 								state.cacheConfirm.Set(false)
 								if actions.OnInvalidateCache != nil {
 									actions.OnInvalidateCache()
@@ -155,11 +164,21 @@ func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, stat
 	}
 }
 
-func settingsSections(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
+func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width := c.Size().Get().Width
 	wide := width >= 640
+	activeTab := ui.NewSignal(state.ActiveTab)
+	var targets [3]ui.Element
+	recording := ui.NewSignal(state.recordingShortcut)
+	navigate := func(index int) {
+		state.ActiveTab = index
+		activeTab.Set(index)
+		targets[index].ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+		state.cancelShortcutRecording()
+		recording.Set("")
+	}
 	nav := func() {
 		var items ui.Element
 		if wide {
@@ -175,19 +194,22 @@ func settingsSections(data *SettingsSnapshot, actions SettingsActions, state *Se
 					item.Style(s.Width(s.Fill))
 				}
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if index == state.ActiveTab {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					item.Current(ui.CurrentPage).Style(s.Background(s.Palette.SurfaceHover))
-				} else {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					item.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
-				}
+				ui.Effect(func() {
+					if index == activeTab.Get() {
+						item.Current(ui.CurrentPage)
+					} else {
+						item.Current(ui.CurrentNone)
+					}
+				})
+				item.Style(s.Hover(s.Background(s.Palette.SurfaceHover)), s.Background(func() s.Color {
+					if index == activeTab.Get() {
+						return c.Theme().SurfaceHover
+					}
+					return s.Transparent
+				}))
 				item.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true)) })
 				// TODO(mygo 1.0): this handler changes state.ActiveTab, state.jumpToSection, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				item.OnClick(func() {
-					state.ActiveTab, state.jumpToSection = index, true
-					state.cancelShortcutRecording()
-				})
+				item.OnClick(func() { navigate(index) })
 			}
 		})
 	}
@@ -203,24 +225,38 @@ func settingsSections(data *SettingsSnapshot, actions SettingsActions, state *Se
 		scroll.Label("Settings content").Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(20)).Children(func() {
 				// TODO(mygo 1.0): settingsSection no longer takes a context: give the key to the element it makes with .Key
-				settingsSection(state, settingsTabAppearance, func() {
+				settingsSection(state, settingsTabAppearance, &targets[settingsTabAppearance], func() {
 					appearanceSettings(data, actions)
-					if data.StorageFailed {
+					ui.Show(func() bool { return data().StorageFailed }, func() {
 						ui.Text("Changes will not be saved on this device.").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.Danger))
-					}
+					})
 				})
 				// TODO(mygo 1.0): settingsSection no longer takes a context: give the key to the element it makes with .Key
-				settingsSection(state, settingsTabKeyboard, func() {
-					if state.recordingShortcut != "" {
-						ui.Text("Press a shortcut. Press Escape to cancel.").Key("shortcut-status").Role(ui.RoleStatus)
-					} else if data.ShortcutFeedback != "" {
-						ui.Text(data.ShortcutFeedback).Key("shortcut-status").Role(ui.RoleStatus)
-					}
-					keyboardSettings(data, actions, state)
+				settingsSection(state, settingsTabKeyboard, &targets[settingsTabKeyboard], func() {
+					ui.DynamicOn(func() string {
+						if recording.Get() != "" {
+							return "Press a shortcut. Press Escape to cancel."
+						}
+						return data().ShortcutFeedback
+					}, func(message string) {
+						if message != "" {
+							ui.Text(message).Key("shortcut-status").Role(ui.RoleStatus)
+						}
+					})
+					ui.Watch(func() bool { return !data().RebindingUnavailable }, func(ready, _ bool) {
+						if ready && state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
+							id, chord := state.recordingShortcut, state.pendingShortcut
+							state.cancelShortcutRecording()
+							recording.Set("")
+							c.Post(func() { actions.OnShortcutSave(id, chord) })
+						}
+					})
+					shortcuts := ui.NewMemoFunc(func() []SettingsShortcut { return data().Shortcuts }, slices.Equal)
+					ui.Dynamic(func() { keyboardSettings(shortcuts.Get(), data, actions, state, recording) })
 				})
 				// TODO(mygo 1.0): settingsSection no longer takes a context: give the key to the element it makes with .Key
-				settingsSection(state, settingsTabRepository, func() {
-					repositorySettings(data, actions, state)
+				settingsSection(state, settingsTabRepository, &targets[settingsTabRepository], func() {
+					ui.DynamicOn(data, func(snapshot *SettingsSnapshot) { repositorySettings(snapshot, actions, state) })
 				})
 			})
 		})
@@ -238,37 +274,43 @@ func settingsSections(data *SettingsSnapshot, actions SettingsActions, state *Se
 	state.jumpToSection = false
 }
 
-func settingsSection(state *SettingsViewState, index int, content func()) {
-	section := ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(content)
+func settingsSection(state *SettingsViewState, index int, target *ui.Element, content func()) {
+	section := ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Ref(target).Children(content)
 	if state.jumpToSection && state.ActiveTab == index {
 		section.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 	}
 }
 
-func appearanceSettings(data *SettingsSnapshot, actions SettingsActions) {
+func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
 		ui.Text("Appearance").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		ui.Field("Theme", func() {
-			value := titleCaseSetting(data.Theme, "System")
+			value := func() string { return titleCaseSetting(data().Theme, "System") }
 			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-			chosen := ui.NewSignal(value)
-			ui.Select(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Disabled(settingDisabled(data, SettingTheme)).OnChange(func() {
+			chosen := ui.NewSignal(value())
+			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
+			ui.Select(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
 				if actions.OnThemeChange != nil {
 					actions.OnThemeChange(strings.ToLower(chosen.Get()))
 				}
 			})
-			settingStatus(data, SettingTheme, "Theme")
+			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingTheme] }, func(_ SettingAvailability) {
+				settingStatus(data(), SettingTheme, "Theme")
+			})
 		})
 		ui.Field("Density", func() {
-			value := titleCaseSetting(data.Density, "Comfortable")
+			value := func() string { return titleCaseSetting(data().Density, "Comfortable") }
 			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-			chosen := ui.NewSignal(value)
-			ui.Select(chosen, []string{"Comfortable", "Compact"}).Label("Density").Disabled(settingDisabled(data, SettingDensity)).OnChange(func() {
+			chosen := ui.NewSignal(value())
+			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
+			ui.Select(chosen, []string{"Comfortable", "Compact"}).Label("Density").Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
 				if actions.OnDensityChange != nil {
 					actions.OnDensityChange(strings.ToLower(chosen.Get()))
 				}
 			})
-			settingStatus(data, SettingDensity, "Density")
+			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingDensity] }, func(_ SettingAvailability) {
+				settingStatus(data(), SettingDensity, "Density")
+			})
 		})
 	})
 }
@@ -278,23 +320,17 @@ func (state *SettingsViewState) cancelShortcutRecording() {
 	state.pendingShortcut = shortcutChord{}
 }
 
-func keyboardSettings(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
-	if !data.RebindingUnavailable && state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
-		id, chord := state.recordingShortcut, state.pendingShortcut
-		state.cancelShortcutRecording()
-		actions.OnShortcutSave(id, chord)
-	}
-
+func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Text("Keyboard").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(data.Shortcuts) == 0 {
+		if len(shortcuts) == 0 {
 			ui.Text("No keyboard shortcuts are available.").Style(s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		category := ""
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, shortcut := range data.Shortcuts {
+		for _, shortcut := range shortcuts {
 			if shortcut.Category != category {
 				category = shortcut.Category
 				ui.Text(category).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(s.Palette.TextMuted))
@@ -307,7 +343,10 @@ func keyboardSettings(data *SettingsSnapshot, actions SettingsActions, state *Se
 					}
 				})
 				if shortcut.Customizable {
-					disabled := data.RebindingUnavailable || !shortcut.Rebindable || actions.OnShortcutSave == nil
+					active := func() bool { return recording.Get() == shortcut.ID }
+					disabled := func() bool {
+						return !shortcut.Rebindable || actions.OnShortcutSave == nil || data().RebindingUnavailable && !active()
+					}
 					button := ui.ButtonBase().Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
 						Tooltip("Change shortcut").Description(displayShortcutText(shortcut.Shortcut)).
 						Style(s.MinWidth(96), s.Height(32), s.Padding(0, 8), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.
@@ -315,42 +354,43 @@ func keyboardSettings(data *SettingsSnapshot, actions SettingsActions, state *Se
 					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					button.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 					button.Children(func() {
-						if state.recordingShortcut == shortcut.ID {
-							ui.Text("Press keys…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-						} else {
-							shortcutKeycaps(shortcut.Shortcut)
-						}
+						ui.Show(active, func() { ui.Text("Press keys…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
+						ui.Show(func() bool { return !active() }, func() { shortcutKeycaps(shortcut.Shortcut) })
 					})
-					if state.recordingShortcut == shortcut.ID {
-						// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-						button.AutoFocus().OnShortcut(0, ui.KeyEscape, state.cancelShortcutRecording)
-						// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-						button.OnKey(func(event ui.KeyEvent) bool {
-							if !event.Repeat && event.Key != ui.KeyUnknown {
-								if event.Key == ui.KeyEscape {
-									state.cancelShortcutRecording()
-								} else {
-									state.pendingShortcut = shortcutChord{event.Mods, event.Key}
-								}
-							}
-							return true
-						})
+					stop := func() {
+						state.cancelShortcutRecording()
+						recording.Set("")
 					}
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					button.OnClick(func() {
-						if !disabled {
-							if state.recordingShortcut == shortcut.ID {
-								state.cancelShortcutRecording()
+					button.OnKey(func(event ui.KeyEvent) bool {
+						if !active() || event.Repeat || event.Key == ui.KeyUnknown {
+							return false
+						}
+						if event.Key == ui.KeyEscape {
+							stop()
+							return true
+						}
+						chord := shortcutChord{event.Mods, event.Key}
+						if data().RebindingUnavailable || actions.ShortcutSaving != nil && actions.ShortcutSaving() {
+							state.pendingShortcut = chord
+							return true
+						}
+						stop()
+						actions.OnShortcutSave(shortcut.ID, chord)
+						return true
+					}).OnClick(func() {
+						if !disabled() {
+							if active() {
+								stop()
 							} else {
 								state.recordingShortcut = shortcut.ID
-								// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
+								recording.Set(shortcut.ID)
 								button.Focus()
 							}
 						}
 					})
 					if shortcut.Overridden && actions.OnShortcutSave != nil {
 						ui.Button("Reset").Label(fmt.Sprintf("Reset shortcut for %s", shortcut.Label)).Disabled(disabled).OnClick(func() {
-							state.cancelShortcutRecording()
+							stop()
 							actions.OnShortcutSave(shortcut.ID, shortcutChord{})
 						})
 					}

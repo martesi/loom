@@ -63,8 +63,10 @@ func TestPromptLibrarySearchUsesTheActiveLocale(t *testing.T) {
 		{ID: 31, Name: "Istanbul", Text: "old city"},
 		{ID: 32, Name: "Paris", Text: "river"},
 	}}
-	actions := PromptLibraryActions{Search: func(query string) { data.Query = query }}
-	tester := ui.NewTester(func() { PromptLibrary(data, actions)() }, float32(700), float32(500))
+	snapshot := ui.NewSignal(&data)
+	publish := func() { next := data; snapshot.Set(&next) }
+	actions := PromptLibraryActions{Search: func(query string) { data.Query = query; publish() }}
+	tester := ui.NewTester(promptLibraryView(snapshot.Get, actions), float32(700), float32(500))
 	tester.SetLocale("tr-TR")
 	if err := tester.Click("Search prompts"); err != nil {
 		t.Fatal(err)
@@ -85,11 +87,13 @@ func TestPromptLibrarySelectionHidesAndReturnsWithSearch(t *testing.T) {
 		{ID: 41, Name: "Mountain", Text: "misty peaks"},
 		{ID: 42, Name: "Portrait", Text: "studio light"},
 	}, SelectedID: 41}
+	snapshot := ui.NewSignal(&data)
+	publish := func() { next := data; snapshot.Set(&next) }
 	actions := PromptLibraryActions{
-		Search: func(query string) { data.Query = query },
-		Select: func(id int64) { data.SelectedID = id },
+		Search: func(query string) { data.Query = query; publish() },
+		Select: func(id int64) { data.SelectedID = id; publish() },
 	}
-	tester := ui.NewTester(func() { PromptLibrary(data, actions)() }, float32(800), float32(560))
+	tester := ui.NewTester(promptLibraryView(snapshot.Get, actions), float32(800), float32(560))
 	assertFound(t, tester, "misty peaks")
 	if err := tester.Click("Search prompts"); err != nil {
 		t.Fatal(err)
@@ -124,11 +128,13 @@ func TestPromptLibraryControlledTypingAndKeyboardSelection(t *testing.T) {
 		{ID: 22, Name: "Portrait", Text: "studio light"},
 	}}
 	searched, selected := "", int64(0)
+	snapshot := ui.NewSignal(&data)
+	publish := func() { next := data; snapshot.Set(&next) }
 	actions := PromptLibraryActions{
-		Search: func(query string) { searched = query; data.Query = query },
-		Select: func(id int64) { selected = id; data.SelectedID = id },
+		Search: func(query string) { searched = query; data.Query = query; publish() },
+		Select: func(id int64) { selected = id; data.SelectedID = id; publish() },
 	}
-	view := func() { PromptLibrary(data, actions)() }
+	view := promptLibraryView(snapshot.Get, actions)
 	tester := ui.NewTester(view, float32(800), float32(560))
 	tester.Key(0, ui.KeyTab)
 	if !tester.Focused("Search prompts") {
@@ -213,10 +219,12 @@ func TestPromptLibraryLoadingEmptyAndErrorStates(t *testing.T) {
 func TestPromptLibrarySelectionWithoutAttachAction(t *testing.T) {
 	data := PromptLibraryData{Items: []LibraryPrompt{{ID: 41, Name: "Reusable", Text: "sample prompt"}}}
 	selected := int64(0)
+	snapshot := ui.NewSignal(&data)
+	publish := func() { next := data; snapshot.Set(&next) }
 	actions := PromptLibraryActions{
-		Select: func(id int64) { selected = id; data.SelectedID = id },
+		Select: func(id int64) { selected = id; data.SelectedID = id; publish() },
 	}
-	view := func() { PromptLibrary(data, actions)() }
+	view := promptLibraryView(snapshot.Get, actions)
 	tester := ui.NewTester(view, float32(700), float32(500))
 	if err := tester.Click("Reusable, 0 uses"); err != nil {
 		t.Fatal(err)

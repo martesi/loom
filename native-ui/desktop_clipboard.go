@@ -101,9 +101,8 @@ func (d *Desktop) clipboardAssetsOwnSelectionOnUI() bool {
 }
 
 func (d *Desktop) clipboardDrawerTargetOnUI() bool {
-	c := ui.Current()
 	return d.clipboardAssetsOwnSelectionOnUI() ||
-		c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin()
+		d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin()
 }
 
 func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
@@ -281,8 +280,7 @@ func (d *Desktop) clipboardPastePositionOnUI() (clipboardPastePosition, bool) {
 }
 
 func (d *Desktop) canvasMediaCenterOnUI() (clipboardPastePosition, bool) {
-	c := ui.Current()
-	if c == nil {
+	if d.workspace == nil || !d.canvasHost.Valid() {
 		return clipboardPastePosition{}, false
 	}
 	view, bounds := d.workspace.Viewport, d.canvasHost.Bounds()
