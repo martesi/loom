@@ -389,7 +389,7 @@ func newPreviewPaneHarness(t *testing.T, repoPath string, assets []service.Libra
 	}
 	desktop.preview.setRepository(repoPath)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	return desktop, tester, dispatcher
 }

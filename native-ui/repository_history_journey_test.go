@@ -3,6 +3,7 @@ package nativeui
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,19 +46,19 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	assertVisible(false)
 
 	// A regular text field also keeps its own Undo, without a modal.
-	var draft string
-	textWindow := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			ui.TextInput(c, &draft).Label("Editable text")
-			d.View(c)
+	draft := ui.NewSignal("")
+	textWindow := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.TextInput(draft).Label("Editable text")
+			d.View()
 		})
-	}, 1200, 800)
+	}, float32(1200), float32(800))
 	clickNativeBatchTrashControl(t, textWindow, "Editable text")
 	textWindow.Type("local edit")
 	textWindow.Key(ui.Cmd, ui.KeyZ)
 	textWindow.Frame()
-	if draft != "" || d.arrangeCommandID != 0 {
-		t.Fatalf("Undo did not stay in the text input: draft=%q, pending=%d", draft, d.arrangeCommandID)
+	if draft.Peek() != "" || d.arrangeCommandID != 0 {
+		t.Fatalf("Undo did not stay in the text input: draft=%q, pending=%d", draft.Peek(), d.arrangeCommandID)
 	}
 	assertVisible(false)
 
@@ -80,7 +81,7 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 func TestNativeRepositoryHistoryWithPinnedInspectorAndTrashConfirmation(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyI)
 	tester.Frame()
@@ -115,13 +116,13 @@ func TestNativeRepositoryHistoryWithPinnedInspectorAndTrashConfirmation(t *testi
 	}
 	assertInspectorName("a.png")
 
-	tester.SetSize(680, 800)
+	tester.Resize(float32(680), float32(800))
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !ok || d.inspectorModalOnUI() {
 		t.Fatal("narrow Inspector should still be a nonmodal drawer")
 	}
 	card = canvasPointerCard(t, tester, fixture, "a.png", true)
-	tester.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.RightClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	clickCanvasMenuItem(t, tester, "Move to trash")
 	if d.trashConfirmation == nil {
 		t.Fatal("the real Canvas Trash confirmation did not open")
@@ -134,7 +135,7 @@ func TestNativeRepositoryHistoryWithPinnedInspectorAndTrashConfirmation(t *testi
 	clickNativeBatchTrashControl(t, tester, "Cancel")
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
-	tester.SetSize(1440, 960)
+	tester.Resize(float32(1440), float32(960))
 	tester.Frame()
 	clickNativeBatchTrashControl(t, tester, "Pin Inspector drawer")
 	awaitInspectorReady(t, d, dispatch, tester)

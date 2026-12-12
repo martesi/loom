@@ -184,7 +184,7 @@ func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, desktop *Deskto
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	control, ok := tester.Access("Asset tags")
+	control, ok := tester.AccessNamed("Asset tags")
 	selectedKey := -1
 	if ok {
 		for _, option := range catalog.options {
@@ -207,11 +207,11 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 		t.Fatal(err)
 	}
 	label := catalog.labelForKey(key)
-	option, ok := tester.Access(label)
+	option, ok := tester.AccessNamed(label)
 	var listbox ui.AccessInfo
 	listboxCount := 0
 	for _, node := range tester.AccessAll() {
-		if node.Role == ui.RoleListBox {
+		if node.Role == ui.RoleList && node.Selectable {
 			listbox = node
 			listboxCount++
 		}
@@ -220,7 +220,7 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 	if listboxCount != 1 || !validTagFilterTestRect(listbox.Bounds) {
 		t.Fatalf("found %d listboxes; want exactly one with positive bounds: %#v", listboxCount, listbox)
 	}
-	if !ok || option.Role != ui.RoleOption || !validTagFilterTestRect(option.Bounds) ||
+	if !ok || (option.Role != ui.RoleListItem || !option.Selectable) || !validTagFilterTestRect(option.Bounds) ||
 		!tagFilterTestRectContains(listbox.Bounds, option.Bounds) ||
 		option.Bounds.X < float32(viewport.Min.X) || option.Bounds.Y < float32(viewport.Min.Y) ||
 		option.Bounds.X+option.Bounds.W > float32(viewport.Max.X) ||
@@ -229,14 +229,14 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 			label, listbox.Bounds, viewport, option, ok)
 	}
 	centerX, centerY := option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2
-	if tester.WebViewAt(centerX, centerY) != nil {
+	if tester.WebViewAt(ui.Point{X: centerX, Y: centerY}) != nil {
 		t.Fatalf("option %q center (%g,%g) is covered by a web view", label, centerX, centerY)
 	}
 	if err := tester.Click(label); err != nil {
 		t.Fatalf("click visible tag option %q: %v", label, err)
 	}
 	tester.Frame()
-	control, found := tester.Access("Asset tags")
+	control, found := tester.AccessNamed("Asset tags")
 	selectedKey := -1
 	if found {
 		for _, candidate := range catalog.options {
@@ -418,4 +418,15 @@ func equalAssetIDs(a, b []int64) bool {
 		}
 	}
 	return true
+}
+
+// MyGo 1.0 exposes a listbox as a selectable platform list and its options
+// as selectable list items. Use that exact platform accessibility contract.
+func mountedAssetFilterListBox(tester *ui.Tester) (ui.AccessInfo, bool) {
+	for _, node := range tester.AccessAll() {
+		if node.Role == ui.RoleList && node.Selectable {
+			return node, true
+		}
+	}
+	return ui.AccessInfo{}, false
 }

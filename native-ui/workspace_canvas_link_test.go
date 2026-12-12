@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -18,20 +19,20 @@ func TestCanvasLinkDragThresholdUndoAndReopen(t *testing.T) {
 	fixtureA, fixtureB := fixture.ids["a.png"], fixture.ids["b.png"]
 	a, b := canvasLinkFixturePoint(t, tester, fixture, "a.png", false), canvasLinkFixturePoint(t, tester, fixture, "b.png", false)
 	host := committedCanvasBounds(t, tester)
-	tester.ClickAtWith(ui.Ctrl, a.X+host.X, a.Y+host.Y)
+	testerClickAtWith(tester, ui.Ctrl, ui.Point{X: a.X + host.X, Y: a.Y + host.Y})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	link := canvasLinkFixtureInput(t, d, tester)
 
 	link(ui.InputPointerDown, a, ui.Ctrl, false)
-	link(ui.InputPointerMove, ui.Point{X: a.X + 4, Y: a.Y}, ui.Ctrl, false)
+	link(inputPointerMove, ui.Point{X: a.X + 4, Y: a.Y}, ui.Ctrl, false)
 	if d.canvasPointer.linkStarted() {
 		t.Fatal("preview started below the original five-pixel threshold")
 	}
-	link(ui.InputPointerMove, ui.Point{X: a.X + 3, Y: a.Y + 4}, ui.Ctrl, false)
+	link(inputPointerMove, ui.Point{X: a.X + 3, Y: a.Y + 4}, ui.Ctrl, false)
 	if !d.canvasPointer.linkStarted() || d.canvasPointer.start != a {
 		t.Fatal("preview did not start at five pixels from the original press")
 	}
-	link(ui.InputPointerMove, b, ui.Ctrl, false)
+	link(inputPointerMove, b, ui.Ctrl, false)
 	if d.canvasPointer.linkTarget != fixtureB || d.canvasPointer.linkError != "" {
 		t.Fatalf("eligible preview target was not recognized: %+v", d.canvasPointer)
 	}
@@ -93,7 +94,7 @@ func TestCanvasLinkDragRejectsSelfCycleStaleAndCancel(t *testing.T) {
 	} {
 		link := canvasLinkFixtureInput(t, d, tester)
 		link(ui.InputPointerDown, test.from, ui.Super, false)
-		link(ui.InputPointerMove, test.to, ui.Super, false)
+		link(inputPointerMove, test.to, ui.Super, false)
 		if d.canvasPointer.linkError != test.status {
 			t.Fatalf("drop preview missing rejection: got %q, want %q", d.canvasPointer.linkError, test.status)
 		}
@@ -106,7 +107,7 @@ func TestCanvasLinkDragRejectsSelfCycleStaleAndCancel(t *testing.T) {
 
 	link := canvasLinkFixtureInput(t, d, tester)
 	link(ui.InputPointerDown, b, ui.Ctrl, false)
-	link(ui.InputPointerMove, a, ui.Ctrl, false)
+	link(inputPointerMove, a, ui.Ctrl, false)
 	link(ui.InputPointerUp, a, ui.Ctrl, true)
 	if d.canvasPointer.linkStarted() || d.arrangeCommandID != 0 {
 		t.Fatal("canceled capture retained a preview or queued a mutation")
@@ -123,7 +124,7 @@ func TestCanvasLinkDragRejectsSelfCycleStaleAndCancel(t *testing.T) {
 	tester.Frame()
 	link = canvasLinkFixtureInput(t, d, tester)
 	link(ui.InputPointerDown, a, ui.Ctrl, false)
-	link(ui.InputPointerMove, b, ui.Ctrl, false)
+	link(inputPointerMove, b, ui.Ctrl, false)
 	if err := (&service.ImageService{}).SetPosition(fixture.path, fixture.ids["b.png"], 365, 203); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestCanvasLinkDragRejectsFileLostAfterPreview(t *testing.T) {
 	}
 	link := canvasLinkFixtureInput(t, d, tester)
 	link(ui.InputPointerDown, a, ui.Ctrl, false)
-	link(ui.InputPointerMove, b, ui.Ctrl, false)
+	link(inputPointerMove, b, ui.Ctrl, false)
 	if d.canvasPointer.linkTarget != target.ID || d.canvasPointer.linkError != "" {
 		t.Fatal("fixture target was not eligible while its source file existed")
 	}
@@ -178,8 +179,8 @@ func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T)
 	}
 	before := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	action := canvasLinkFixtureAction(t, d, tester)
-	if !action(ui.InputEvent{Kind: ui.InputPointerDown, X: a.X, Y: a.Y, Mods: ui.Ctrl}) ||
-		!action(ui.InputEvent{Kind: ui.InputPointerMove, X: b.X, Y: b.Y, Mods: ui.Ctrl}) ||
+	if !action(surfaceInput{Kind: ui.InputPointerDown, X: a.X, Y: a.Y, Mods: ui.Ctrl}) ||
+		!action(surfaceInput{Kind: inputPointerMove, X: b.X, Y: b.Y, Mods: ui.Ctrl}) ||
 		!d.canvasPointer.linkStarted() || d.canvasPointer.linkTarget != fixture.ids["b.png"] {
 		t.Fatal("fixture did not capture an eligible link before opening the modal")
 	}
@@ -192,7 +193,7 @@ func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T)
 	if _, open := tester.AccessByRole(ui.RoleDialog, "Prompt library"); !open || d.inspector != nil {
 		t.Fatal("standalone Prompt Library did not mount")
 	}
-	if action(ui.InputEvent{Kind: ui.InputPointerUp, X: b.X, Y: b.Y, Mods: ui.Ctrl}) {
+	if action(surfaceInput{Kind: ui.InputPointerUp, X: b.X, Y: b.Y, Mods: ui.Ctrl}) {
 		t.Fatal("old Canvas callback accepted a release behind Prompt Library")
 	}
 	if d.arrangeCommandID != 0 || d.selectedID != 0 || len(d.selectedCanvasEdges) != 0 || !d.promptLibrary.open {
@@ -219,29 +220,29 @@ func canvasLinkFixtureInput(t *testing.T, d *Desktop, window *ui.Tester) func(ui
 	action := canvasLinkFixtureAction(t, d, window)
 	return func(kind ui.InputKind, point ui.Point, mods ui.Modifiers, cancel bool) {
 		t.Helper()
-		if !action(ui.InputEvent{Kind: kind, X: point.X, Y: point.Y, Mods: mods, Canceled: cancel}) {
+		if !action(surfaceInput{Kind: kind, X: point.X, Y: point.Y, Mods: mods, Canceled: cancel}) {
 			t.Fatalf("production Canvas did not route link event: kind=%v point=%+v mods=%v", kind, point, mods)
 		}
 	}
 }
 
-func canvasLinkFixtureAction(t *testing.T, d *Desktop, window *ui.Tester) func(ui.InputEvent) bool {
+func canvasLinkFixtureAction(t *testing.T, d *Desktop, window *ui.Tester) func(surfaceInput) bool {
 	t.Helper()
 	// MyGo Tester's held Press/Move methods send events with zero modifiers.
 	// Capture the exact native host callback on a Tester frame and send the
 	// held events through it, using the real displayed SQLite Canvas boxes.
-	var action func(ui.InputEvent, []displayedCanvasBox) bool
-	adapter := ui.NewTester(func(c *ui.Context) {
-		d.runOnUI(func() { action = d.canvasPointerActionOnUI(c) })
-		ui.Box(c).Fill()
-	}, 300, 300)
+	var action func(surfaceInput, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func() {
+		d.runOnUI(func() { action = d.canvasPointerActionOnUI() })
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(300), float32(300))
 	adapter.Frame()
 	workspace := d.workspace
 	host := committedCanvasBounds(t, window)
 	width := workspaceCanvasLayoutWidth(workspace, float64(host.W)/workspace.Viewport.Zoom)
 	boxes := displayedCanvasBoxesForMode(workspace.Canvas.Images, workspace.Canvas.Relationships, workspace.Mode,
 		workspace.Viewport, width, workspaceCanvasGroupSpacing(workspace))
-	return func(event ui.InputEvent) bool {
+	return func(event surfaceInput) bool {
 		accepted := action != nil && action(event, boxes)
 		window.Frame()
 		return accepted

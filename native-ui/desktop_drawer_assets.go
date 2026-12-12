@@ -1,8 +1,10 @@
 package nativeui
 
 import (
+	"fmt"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -77,47 +79,35 @@ func (d *Desktop) selectAllDrawerAssetsOnUI() bool {
 	return true
 }
 
-func (d *Desktop) renderCanvasAssetsNavigator(c *ui.Context, data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
 	drawers := &d.canvasDrawers
 	label := "Assets drawer"
 	if drawers.assetsPinned {
 		label = "Pinned Assets"
 	}
-	panel := ui.Column(c.Key("pinned-assets")).FillWidth().FillHeight().MinHeight(0).Padding(2, 8, 10).
-		Gap(6).Clip().Role(ui.RoleRegion).Label(label).Focusable()
-	panel.Bind(&drawers.assetsHandle)
+	panel := ui.Column().Key("pinned-assets").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(6), s.Overflow(s.Clip)).Style(s.Padding(2, 8, 10)).
+		Role(ui.RoleRegion).Label(label).Focusable()
+	panel.Ref(&drawers.assetsHandle)
+	if drawers.focus == assetsDrawerFocus {
+		drawers.focus = noCanvasDrawerFocus
+		panel.AutoFocus(ui.FocusOptions{PreventScroll: true})
+	}
 
-	actions.ClickAssetListRow = d.clickDrawerAssetOnUI
-	actions.SelectAllAssets = func() { d.selectAllDrawerAssetsOnUI() }
-	actions.SelectedAssetIDs, actions.SelectedCanvasIDs = drawers.assetsSelection, nil
-	actions.AssetRowFocus = nil
-	if drawers.assetsRevealID > 0 {
-		actions.RevealAssetID, drawers.assetsRevealID = drawers.assetsRevealID, 0
+	current := func() workspaceActions {
+		if actions.ReadAssetBrowse == nil {
+			return actions
+		}
+		current := actions.RefreshAssetActions()
+		current.Drawers = actions.Drawers
+		current.ReadAssetBrowse, current.ReadDrawerSelection = actions.ReadAssetBrowse, actions.ReadDrawerSelection
+		return current
 	}
-	actions.AssetRowDrag = func(row ui.Element, asset service.LibraryRow) {
-		d.bindCanvasAssetDragOnUI(drawers.assetsPlacement, row, asset, d.assetFolderDragSourceOnUI(asset, true))
-	}
-	actions.AssetFolderDrop, actions.NewAssetFolder = d.drawerFolderDropActionOnUI(theme), nil
-	actions.RetryTrashCleanup = nil
-	actions.AssetRowMenu = func(row ui.Element, id int64) { d.assetRowMenuForSurfaceOnUI(row, id, true) }
-	actions.AssetsPoster, actions.SetAssetsPosters = actions.CanvasPoster, d.drawerPosterDemandActionOnUI()
-	actions.OpenLightbox = func(id int64) { d.openLightboxFromAssetsOnUI(id, true) }
-	assets, visible, actions := assetNavigatorRows(data, actions)
-	folder := actions.AssetFolder
-	actions.AssetGallery = actions.AssetGallery && folder == nil
-	visibleCount := 0
-	for range visible {
-		visibleCount++
-	}
-	var primary int64
-	if len(drawers.assetsSelection) != 0 {
-		primary = drawers.assetsSelection[0]
-	}
+	folder := d.assetFolder
 
 	panel.Children(func() {
-		d.renderCanvasDrawerHeader(c, false)
+		d.renderCanvasDrawerHeader(false)
 		workspace, generation := d.workspace, d.generation
-		ui.Column(c.Key("assets-library")).FillWidth().Grow(1).MinWidth(0).MinHeight(0).Gap(6).
+		ui.Column().Key("assets-library").Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(6)).
 			ObserveInput(func(event ui.InputEvent) {
 				if event.Kind == ui.InputPointerDown && event.Button == 0 {
 					d.runOnUI(func() {
@@ -130,75 +120,133 @@ func (d *Desktop) renderCanvasAssetsNavigator(c *ui.Context, data *WorkspaceData
 					})
 				}
 			}).Children(func() {
-			ui.Row(c).FillWidth().Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
-				if renderCanvasAssetTab(c, "All Assets", folder == nil).Clicked() && folder != nil {
-					actions.ShowAllAssets()
-				}
-				if renderCanvasAssetTab(c, "Folders", folder != nil).Clicked() && folder == nil {
-					actions.ChangeAssetFolder("")
-				}
+			ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
+				renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
+					if folder != nil {
+						d.runOnUI(d.showAllAssetsOnUI)
+					}
+				})
+				renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
+					if folder == nil {
+						d.runOnUI(func() { d.changeAssetFolderOnUI("") })
+					}
+				})
 			})
 			if folder == nil {
-				d.renderCanvasAssetControls(c, actions, theme)
+				d.renderCanvasAssetControls(actions, current, theme)
+			} else if actions.ReadAssetBrowse != nil {
+				ui.DynamicOn(func() string { return actions.ReadAssetBrowse().folderNotice }, func(notice string) {
+					if notice != "" {
+						ui.Text(notice).Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
+					}
+				})
 			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
-				ui.Text(c, actions.AssetFolderMoveNotice).Wrap().TextColor(theme.TextMuted)
+				ui.Text(actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
 			}
-			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-				label := "%d assets"
-				if visibleCount == 1 {
-					label = "%d asset"
-				}
-				ui.Textf(c, label, visibleCount).FontSize(11).TextColor(theme.TextMuted)
-				ui.Textf(c, "%d selected", len(drawers.assetsSelection)).FontSize(11).TextColor(theme.TextMuted)
-				if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
-					label := "Select all results"
-					if folder != nil {
-						label = "Select all files in folder"
-					}
-					button := ui.ButtonBase(c).Label(label).Padding(2, 0)
-					button.Children(func() { ui.Text(c, label).FontSize(11).FontWeight(600).Underline() })
-					if button.Clicked() {
-						d.selectAllDrawerAssetsOnUI()
-					}
-				}
-			})
-			if actions.AssetGallery && visibleCount > 0 {
-				renderAssetGallery(c, assets, visible, primary, actions, theme, previewPane{})
+			if actions.ReadAssetBrowse == nil {
+				d.renderCanvasAssetBrowseRows(data, actions, theme)
 			} else {
-				list := ui.Scroll(c.Key("drawer-assets")).FillWidth().Grow(1).MinHeight(0).Focusable().
-					Role(ui.RoleRegion).Label("Asset list")
-				var paint *assetPosterPaint
-				if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
-					paint = &assetPosterPaint{}
-					observeAssetPosters(list, actions, paint)
-				}
-				list.Children(func() {
-					rows := ui.Column(c).FillWidth()
-					if folder != nil {
-						rows.Gap(4)
-					}
-					rows.Children(func() {
-						if folder != nil {
-							renderAssetFolderEntries(c, folder, actions, theme)
-						}
-						renderAssetEmptyStatus(c, actions, theme, len(assets), visibleCount)
-						renderAssetListRows(c, assets, visible, primary, actions, theme, previewPane{}, paint)
-					})
+				ui.Dynamic(func() {
+					actions.ReadAssetBrowse()
+					d.renderCanvasAssetBrowseRows(data, current(), theme)
 				})
 			}
 		})
 	})
 }
 
-func renderCanvasAssetTab(c *ui.Context, label string, selected bool) ui.Element {
-	tab := ui.ButtonBase(c).Label(label).Checked(selected).Grow(1).Height(32).Radius(4).Center()
-	theme := c.Theme()
-	ink := theme.TextMuted
-	if selected {
-		tab.Background(canvasPrimarySoft(theme))
-		ink = theme.Text
-	} else if tab.Hovered() {
-		tab.Background(theme.Text.Alpha(.03))
+func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+	drawers := &d.canvasDrawers
+
+	actions.ClickAssetListRow = func(id int64, mods ui.Modifiers) {
+		d.runOnUI(func() { d.clickDrawerAssetOnUI(id, mods) })
 	}
-	return tab.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(ink) })
+	actions.AssetFolder = d.assetFolder
+	actions.ChangeAssetFolder = desktopOnUI(d, d.changeAssetFolderOnUI)
+	actions.ShowAllAssets = func() { d.runOnUI(d.showAllAssetsOnUI) }
+	actions.SelectAllAssets = func() { d.runOnUI(func() { d.selectAllDrawerAssetsOnUI() }) }
+	actions.SelectedAssetIDs, actions.SelectedCanvasIDs = drawers.assetsSelection, nil
+	actions.AssetRowFocus = nil
+	if drawers.assetsRevealID > 0 {
+		actions.RevealAssetID, drawers.assetsRevealID = drawers.assetsRevealID, 0
+	}
+	actions.AssetRowDrag = func(row ui.Element, asset service.LibraryRow) {
+		d.bindCanvasAssetDragOnUI(drawers.assetsPlacement, row, asset, d.assetFolderDragSourceOnUI(asset, true))
+	}
+	actions.AssetFolderDrop, actions.NewAssetFolder = d.drawerFolderDropActionOnUI(theme), nil
+	actions.RetryTrashCleanup = nil
+	actions.AssetRowMenu = func(row ui.Element, id int64) { d.assetRowMenuForSurfaceOnUI(row, id, true) }
+	actions.AssetsPoster, actions.SetAssetsPosters = actions.CanvasPoster, d.drawerPosterDemandActionOnUI()
+	actions.OpenLightbox = func(id int64) { d.runOnUI(func() { d.openLightboxFromAssetsOnUI(id, true) }) }
+	assets, visible, actions := assetNavigatorRows(data, actions)
+	folder := actions.AssetFolder
+	visibleCount := 0
+	for range visible {
+		visibleCount++
+	}
+	var primary int64
+	if len(drawers.assetsSelection) != 0 {
+		primary = drawers.assetsSelection[0]
+	}
+
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+		label := "%d assets"
+		if visibleCount == 1 {
+			label = "%d asset"
+		}
+		ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+		ui.Text(func() string {
+			if actions.ReadDrawerSelection != nil {
+				return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
+			}
+			return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
+		}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+		if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
+			label := "Select all results"
+			if folder != nil {
+				label = "Select all files in folder"
+			}
+			button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
+			button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
+			button.OnClick(actions.SelectAllAssets)
+		}
+	})
+	if actions.AssetGallery && visibleCount > 0 {
+		renderAssetGallery(assets, visible, primary, actions, theme, previewPane{})
+	} else {
+		list := ui.ScrollView().Key("drawer-assets").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Focusable().
+			Role(ui.RoleRegion).Label("Asset list")
+		var paint *assetPosterPaint
+		if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
+			paint = &assetPosterPaint{}
+			observeAssetPosters(list, actions, paint)
+		}
+		list.Children(func() {
+			rows := ui.Column().Style(s.Width(s.Fill))
+			if folder != nil {
+				rows.Style(s.Gap(4))
+			}
+			rows.Children(func() {
+				if folder != nil {
+					renderAssetFolderEntries(folder, actions, theme)
+				}
+				renderAssetEmptyStatus(actions, theme, len(assets), visibleCount)
+				renderAssetListRows(assets, visible, primary, actions, theme, previewPane{}, paint)
+			})
+		})
+	}
+}
+
+func renderCanvasAssetTab(label string, selected bool) ui.Element {
+	c := ui.Current()
+	tab := ui.ButtonBase().Label(label).Checked(selected).Style(s.Grow(1), s.Height(32), s.Radius(4), s.Align(s.Center), s.Justify(s.Center))
+	theme := c.Theme()
+	ink := s.Palette.TextMuted
+	if selected {
+		tab.Style(s.Background(canvasPrimarySoft(theme)))
+		ink = s.Palette.Text
+	} else {
+		tab.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.03))))
+	}
+	return tab.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink)) })
 }

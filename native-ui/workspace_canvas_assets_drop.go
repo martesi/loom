@@ -39,72 +39,63 @@ func (d *Desktop) canvasShelfDropScopeOnUI(shelf *canvasAssetsShelfState) canvas
 	return scope
 }
 
-// MyGo v0.10.0 starts a typed drag at four untransformed DIPs.
-const canvasShelfDragStartDistance = 4
-
-type canvasShelfDragBinding struct {
-	source               canvasShelfAssetSource
-	workspace            *WorkspaceData
-	generation, revision uint64
-	origin               ui.Point
-	pressed, started     bool
-}
-
 func (d *Desktop) bindCanvasAssetDragOnUI(shelf *canvasAssetsShelfState, row ui.Element, asset service.LibraryRow, folderMove assetFolderDrag) {
-	// Leave a live toolkit source mounted if a modal takes focus so its
-	// eventual release terminates the drag. The placement scope rejects it.
-	dragging := row.Dragging()
-	if asset.ID <= 0 || asset.Missing || asset.Trashed || (!dragging && !d.canSelectActiveSurfaceOnUI()) {
+	if asset.ID <= 0 || asset.Missing || asset.Trashed || !d.canSelectActiveSurfaceOnUI() {
 		return
 	}
-	binding := ui.Local(row, "assets-drag-binding", func() canvasShelfDragBinding { return canvasShelfDragBinding{} })
-	if binding.source.id != asset.ID || (!dragging && (!binding.pressed || binding.started)) {
-		if asset.Archived || d.canvasShelfDropScopeOnUI(shelf).canvas == nil {
-			shelf = nil
-		}
-		if folderMove.id != 0 {
-			folderMove.selectionRevision = new(uint64)
-		}
-		*binding = canvasShelfDragBinding{source: canvasShelfAssetSource{
-			shelf: shelf, id: asset.ID, folderMove: folderMove,
-		}}
+	if asset.Archived || d.canvasShelfDropScopeOnUI(shelf).canvas == nil {
+		shelf = nil
 	}
-	source := binding.source
-	row.Drag(source)
-	if source.shelf != nil {
-		row.ObserveInput(func(event ui.InputEvent) {
-			if event.Kind == ui.InputPointerDown && event.Button == 0 {
-				d.runOnUI(func() { d.beginCanvasShelfPressOnUI(source.shelf, source) })
-			}
-		})
+	if folderMove.id != 0 {
+		folderMove.selectionRevision = new(uint64)
 	}
-	row.HandleInput(func(event ui.InputEvent) bool {
-		if event.Button != 0 || event.Kind != ui.InputPointerDown && event.Kind != ui.InputPointerMove && event.Kind != ui.InputPointerUp {
-			return false
+	source := canvasShelfAssetSource{shelf: shelf, id: asset.ID, folderMove: folderMove}
+	var workspace *WorkspaceData
+	var generation, revision uint64
+	row.ObserveInput(func(event ui.InputEvent) {
+		if event.Kind != ui.InputPointerDown || event.Button != 0 {
+			return
 		}
 		d.runOnUI(func() {
-			switch event.Kind {
-			case ui.InputPointerDown:
-				binding.pressed, binding.started = true, false
-				binding.origin = ui.Point{X: event.X, Y: event.Y}
-				binding.workspace, binding.generation, binding.revision = d.workspace, d.generation, d.paletteContextRevision
-			case ui.InputPointerMove:
-				dx, dy := event.X-binding.origin.X, event.Y-binding.origin.Y
-				// Match MyGo's typed drag threshold in these untransformed rows.
-				// Element handles expire before this input callback.
-				if !binding.pressed || binding.started || dx*dx+dy*dy < canvasShelfDragStartDistance*canvasShelfDragStartDistance || !d.drawerAssetsVisibleOnUI() ||
-					!d.canSelectActiveSurfaceOnUI() || d.workspace != binding.workspace || d.generation != binding.generation ||
-					d.paletteContextRevision != binding.revision {
-					return
-				}
-				binding.started = true
-				d.selectCanvasShelfDragSourceOnUI(source)
-			case ui.InputPointerUp:
-				binding.pressed = false
+			workspace, generation, revision = d.workspace, d.generation, d.paletteContextRevision
+			if move := &source.folderMove; move.workspace == workspace && move.generation == generation && move.folder == d.assetFolder &&
+				move.selectionRevision != nil && d.assetFolderDropReadyOnUI(true) {
+				*move.selectionRevision = revision
+			}
+			if source.shelf != nil {
+				d.beginCanvasShelfPressOnUI(source.shelf, source)
 			}
 		})
-		return false
+	}).DragFrom(func() any {
+		var result any
+		d.runOnUI(func() {
+			if workspace == nil || d.workspace != workspace || d.generation != generation ||
+				d.paletteContextRevision != revision || !d.drawerAssetsVisibleOnUI() || !d.canSelectActiveSurfaceOnUI() {
+				return
+			}
+			d.selectCanvasShelfDragSourceOnUI(source)
+			result = source
+		})
+		return result
 	})
+	if shelf != nil {
+		context := ui.Current()
+		row.OnDragging(func(dragging bool) {
+			if dragging {
+				return
+			}
+			// OnDragging(false) is before the synchronous typed drop. Expire
+			// abandoned raw releases only after that drop has had its turn.
+			press := shelf.press
+			context.Post(func() {
+				d.runOnUI(func() {
+					if shelf.press == press || shelf.press == nil {
+						shelf.press, shelf.release, shelf.dropAmbiguous = nil, nil, false
+					}
+				})
+			})
+		})
+	}
 }
 
 func (d *Desktop) selectCanvasShelfDragSourceOnUI(source canvasShelfAssetSource) {
@@ -187,9 +178,7 @@ func (d *Desktop) captureCanvasShelfRelease(shelf *canvasAssetsShelfState, event
 			return
 		}
 		if event.Canceled || !d.canvasShelfPressCurrentOnUI(press) || painted != press.scope.viewport || !validViewport(painted) {
-			// An unauthorized raw up can still have an older typed result
-			// waiting. Do not pair it with any subsequent press this frame.
-			shelf.dropAmbiguous = true
+			// Invalid releases have no candidate for the synchronous typed drop.
 			return
 		}
 		// ObserveInput sees the exact release in host axes, before MyGo

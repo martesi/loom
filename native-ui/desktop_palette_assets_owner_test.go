@@ -22,7 +22,7 @@ func TestNativePaletteFindUsesActiveCanvasSelection(t *testing.T) {
 			for _, dispatch := range []string{"keyboard", "stale action"} {
 				t.Run(dispatch, func(t *testing.T) {
 					d, _, tester, fixture := openCanvasPointerFixture(t)
-					tester.SetSize(1200, 800)
+					tester.Resize(float32(1200), float32(800))
 					tester.Frame()
 					a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 					clickCanvasAsset(t, tester, d, a, "a.png")
@@ -56,8 +56,8 @@ func TestNativePaletteFindUsesActiveCanvasSelection(t *testing.T) {
 					} else {
 						// Invoke cached command IDs after another surface has taken ownership.
 						d.runOnUI(func() {
-							d.runPaletteActionOnUI("find-in-assets", nil)
-							d.runPaletteActionOnUI("locate-selection", nil)
+							d.runPaletteActionOnUI("find-in-assets")
+							d.runPaletteActionOnUI("locate-selection")
 						})
 						tester.Frame()
 					}
@@ -96,7 +96,7 @@ func TestNativePaletteFindRevealsExplicitCanvasSelection(t *testing.T) {
 
 func TestNativePaletteLocateCentersDisplayedCardWithoutChangingLayout(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	api := &service.ImageService{}
 	start := service.Viewport{X: 70, Y: 90, Zoom: 2}

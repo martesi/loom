@@ -19,7 +19,7 @@ func TestWorkspaceToolbarSwitchPreservesDistinctPathsAndDisambiguatesNames(t *te
 		Repositories: []repoapp.Repository{current, first, second},
 	}, WorkspaceToolbarActions{
 		SelectRepository: func(path string) { selected = path },
-	}), 640, 240)
+	}), float32(640), float32(240))
 
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open switch menu: %v", err)

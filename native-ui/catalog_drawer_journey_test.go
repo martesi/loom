@@ -18,7 +18,7 @@ func openCatalogDrawer(t *testing.T, tester *ui.Tester) {
 			tester.Frame()
 		}
 	}
-	if _, ok := tester.Access("Asset browsing mode"); !ok {
+	if _, ok := tester.AccessNamed("Asset browsing mode"); !ok {
 		t.Fatal("the actual Canvas Assets drawer did not open")
 	}
 }
@@ -26,7 +26,7 @@ func openCatalogDrawer(t *testing.T, tester *ui.Tester) {
 func openCatalogFilters(t *testing.T, tester *ui.Tester) {
 	t.Helper()
 	openCatalogDrawer(t, tester)
-	if _, open := tester.Access("Asset status"); !open {
+	if _, open := tester.AccessNamed("Asset status"); !open {
 		clickDrawerPaletteControl(t, tester, "Filters")
 	}
 }

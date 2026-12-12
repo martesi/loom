@@ -53,7 +53,7 @@ func TestCanvasEditArrangeSubgraphMatchesWailsAndReplays(t *testing.T) {
 		if i == 0 {
 			mods = 0
 		}
-		tester.ClickAtWith(mods, box.X+box.W/2, box.Y+box.H/2)
+		testerClickAtWith(tester, mods, ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	}
 	unselected := filepath.Join(fixture.path, "Do not discover.png")
 	if err := os.WriteFile(unselected, []byte("unrelated fixture"), 0o600); err != nil {
@@ -113,7 +113,7 @@ func TestCanvasEditArrangeSubgraphRejectsStaleRevision(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	if _, ok := tester.AccessByRole(ui.RoleButton, "Arrange Subgraph"); ok {
 		t.Fatal("subgraph control appeared for one card")
 	}
@@ -137,8 +137,7 @@ func TestCanvasEditArrangeSubgraphRejectsStaleRevision(t *testing.T) {
 	if err != nil || current.Revision != initialRevision || countNativeArrangeHistory(t, fixture.path) != initialHistory {
 		t.Fatalf("single-card action changed layout or history: %v", err)
 	}
-
-	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	testerClickAtWith(tester, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	if err := api.SetPosition(fixture.path, ids[2], 440, 120); err != nil {
 		t.Fatal(err)
 	}

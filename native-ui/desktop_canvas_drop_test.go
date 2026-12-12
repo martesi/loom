@@ -40,7 +40,7 @@ func TestNativeExternalFileDropMatchesCanvasMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			bounds := committedCanvasBounds(t, tester)
-			if !tester.DropFiles(bounds.X+8, bounds.Y+8, source) {
+			if !tester.DropFiles(ui.Point{X: bounds.X + 8, Y: bounds.Y + 8}, source) {
 				t.Fatal("the real Canvas drop target did not take a file")
 			}
 			awaitDesktopLoad(t, desktop, dispatcher)
@@ -105,7 +105,7 @@ func TestNativeExternalFileDropRejectsNonMediaAndRemotePaths(t *testing.T) {
 	}
 	for _, bad := range []string{unsupported, "https://example.invalid/media.png", "file://remote.invalid/media.png", "//remote.invalid/share/media.png"} {
 		bounds := committedCanvasBounds(t, tester)
-		if !tester.DropFiles(bounds.X+8, bounds.Y+8, source, bad) {
+		if !tester.DropFiles(ui.Point{X: bounds.X + 8, Y: bounds.Y + 8}, source, bad) {
 			t.Fatalf("the Canvas drop target did not validate the fixture: %q", bad)
 		}
 		awaitDesktopLoad(t, desktop, dispatcher)
@@ -147,7 +147,7 @@ func TestNativeExternalFileDropYieldsToSurfaceAndRepositoryChanges(t *testing.T)
 				other, _, _ = seedCachedPreviewRepositoryAt(t, filepath.Join(t.TempDir(), "Next repository"))
 				desktop.openRepository(other)
 			}
-			taken := tester.DropFiles(dropX, dropY, source)
+			taken := tester.DropFiles(ui.Point{X: dropX, Y: dropY}, source)
 			if transition == "Assets" && taken {
 				t.Fatal("external file drops reached a non-Canvas surface")
 			}

@@ -155,7 +155,9 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	renamedLabel := assetListItemLabel(bID, renamed)
 	tester.Advance(time.Second)
 	click(renamedLabel)
-	click(renamedLabel)
+	point := requirePageButton(t, tester, desktop, canvasPage, renamedLabel).Bounds.Center()
+	tester.PressButton(point, 0, 2)
+	tester.ReleaseButton(point, 0)
 	if desktop.lightbox == nil || desktop.lightbox.position.id != bID || !tester.HasText(renamed) {
 		t.Fatal("the reopened folder preview did not show the renamed original")
 	}
@@ -183,7 +185,7 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	dispatcher = newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester = ui.NewTester(desktop.View, 1200, 800)
+	tester = ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	recent := desktop.recent[0]
 	click(fmt.Sprintf("%s, %s, 2 images, %s", recent.Name, recent.Path, recent.OpenedAt))

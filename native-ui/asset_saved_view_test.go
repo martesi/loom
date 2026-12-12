@@ -143,7 +143,7 @@ func TestSavedAssetViewAppliesTagWithNoMatchesInSavedStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
-	tester.SetSize(680, 480)
+	tester.Resize(float32(680), float32(480))
 	click := func(label string) {
 		t.Helper()
 		tester.Advance(time.Second)
@@ -188,11 +188,11 @@ func TestSavedAssetViewKeepsVisibleSelectionAndPickerFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
-	tester.SetSize(1200, 1000)
+	tester.Resize(float32(1200), float32(1000))
 	click := func(label string, mods ui.Modifiers) {
 		t.Helper()
 		tester.Advance(time.Second)
-		if err := tester.ClickWith(mods, label); err != nil {
+		if err := testerClickWith(tester, mods, label); err != nil {
 			t.Fatalf("click %q: %v", label, err)
 		}
 		tester.Frame()

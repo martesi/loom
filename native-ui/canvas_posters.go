@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
@@ -427,6 +428,16 @@ func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasDat
 	})
 }
 
+func (d *Desktop) clearDrawerPostersOnUI() {
+	demand := &d.canvasPosterDemand
+	if len(demand.drawerKeys) != 0 {
+		demand.drawer, demand.drawerKeys = assetPosterScope{}, nil
+		if scope := (posterScope{canvas: demand.canvas}); d.posterSource == scope && d.posterScopeCurrentOnUI(scope) {
+			d.setPosterScopeOnUI(scope, d.canvasPosterKeysWithDrawerOnUI(demand.canvasKeys, demand.inspector))
+		}
+	}
+}
+
 func (d *Desktop) clearPostersOnUI() {
 	d.canvasPosterDemand = canvasAndDrawerPosterDemand{}
 	d.setPosterScopeOnUI(posterScope{}, nil)
@@ -439,6 +450,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 	keys = keys[:min(scope.keyLimit(), len(keys))]
 	if d.posterSource != scope {
 		d.posterSource, d.canvasPosterBitmaps = scope, nil
+		d.canvasPosterRevision++
 		d.canvasPosterPromotions, d.canvasPosterRequest = nil, canvasPosterProjection{}
 	}
 	if len(d.canvasPosterBitmaps) != 0 {
@@ -449,6 +461,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 		for key := range d.canvasPosterBitmaps {
 			if !visible[key] {
 				delete(d.canvasPosterBitmaps, key)
+				d.canvasPosterRevision++
 			}
 		}
 	}
@@ -490,20 +503,22 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		}
 		d.canvasPosterBitmaps[work.key] = ui.NewBitmap(pixels)
 	}
+	d.canvasPosterRevision++
 	return true
 }
 
-func canvasPosterCard(c *ui.Context, bounds ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) {
-	width, height := max(1, bounds.W-2), max(1, bounds.H-2)
+func canvasPosterCard(bounds func() ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) ui.Element {
+	width := func() float32 { return max(1, bounds().W-2) }
+	height := func() float32 { return max(1, bounds().H-2) }
+	style := s.Of(s.Position(s.Absolute), s.Left(1), s.Top(1), s.Width(width), s.Height(height))
 	if promoted == nil {
-		ui.Image(c, bitmap).Absolute().Left(1).Top(1).Width(width).Height(height).Fit(ui.Cover)
-	} else {
-		ui.Box(c).Absolute().Left(1).Top(1).Width(width).Height(height).Draw(func(p *ui.Painter, bounds ui.Rect) {
-			current := promoted(p)
-			if current == nil {
-				current = bitmap
-			}
-			p.Image(current, bounds, ui.Cover)
-		})
+		return ui.Image(bitmap).Fit(ui.Cover).Style(style)
 	}
+	return ui.Box().Style(style).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		current := promoted(p)
+		if current == nil {
+			current = bitmap
+		}
+		p.Image(current, bounds, ui.Cover)
+	})
 }

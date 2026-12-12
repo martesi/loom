@@ -214,7 +214,7 @@ func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T)
 		t.Fatal("the registered clipboard PNG did not paint any real pixels")
 	}
 	checkStagedPNG()
-	tester.ClickAt(before.X+before.W*0.75, before.Y+before.H*0.75)
+	tester.ClickAt(ui.Point{X: before.X + before.W*0.75, Y: before.Y + before.H*0.75})
 	tester.Frame()
 	if desktop.selectedID != oldID {
 		t.Fatalf("new paste covered the restored selection: selected=%d want=%d", desktop.selectedID, oldID)
@@ -302,7 +302,7 @@ func TestNativeClipboardPasteRejectsAStaleSurface(t *testing.T) {
 	clickDrawerPaletteControl(t, tester, "Assets")
 	// The open shelf overlays the cards at the left. Defocus it through
 	// the unobstructed Canvas, not through an underlay card.
-	tester.ClickAt(950, 400)
+	tester.ClickAt(ui.Point{X: 950, Y: 400})
 	tester.Frame()
 	if desktop.drawerOwnsAssetSelectionOnUI() {
 		t.Fatal("the Canvas did not claim the original Paste")

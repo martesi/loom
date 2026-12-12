@@ -14,12 +14,12 @@ func exposeInspectorControl(tester *ui.Tester, name string) {
 }
 
 func exposeMetadataJourneyControl(tester *ui.Tester, owner, name string) {
-	panel, ok := tester.Access(owner)
+	panel, ok := tester.AccessNamed(owner)
 	if !ok {
 		return
 	}
 	for range 3 {
-		target, found := tester.Access(name)
+		target, found := tester.AccessNamed(name)
 		if !found || !target.Offscreen && rectContainedBy(target.Bounds, panel.Bounds) {
 			return
 		}
@@ -27,7 +27,7 @@ func exposeMetadataJourneyControl(tester *ui.Tester, owner, name string) {
 		if delta == 0 {
 			return
 		}
-		tester.Scroll(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+panel.Bounds.H/2, 0, delta)
+		tester.Scroll(ui.Point{X: panel.Bounds.X + panel.Bounds.W/2, Y: panel.Bounds.Y + panel.Bounds.H/2}, 0, delta)
 		tester.Frame()
 	}
 }

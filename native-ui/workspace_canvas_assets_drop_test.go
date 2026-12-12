@@ -61,15 +61,15 @@ func TestCanvasShelfTypedDropPlacesFrozenSelectionAndReplaysNullPositions(t *tes
 		if i == 0 {
 			mods = 0
 		}
-		tester.ClickAtWith(mods, at.X, at.Y)
+		testerClickAtWith(tester, mods, ui.Point{X: at.X, Y: at.Y})
 	}
 	if !slices.Equal(d.canvasDrawers.assetsSelection, ids[:3]) {
 		t.Fatalf("fixture did not select the exact visible batch: %v", d.canvasDrawers.assetsSelection)
 	}
 	source := canvasShelfRowPoint(t, tester, fixture, "b.png")
 	x, y := host.X+530, host.Y+202.5 // world (400,150), not the center or last hover
-	tester.Press(source.X, source.Y)
-	tester.Move(x+24, y+16)
+	tester.Press(ui.Point{X: source.X, Y: source.Y}, 0)
+	tester.MoveTo(ui.Point{X: x + 24, Y: y + 16})
 	press := d.canvasDrawers.assetsPlacement.press
 	if press == nil || !slices.Equal(press.ids, ids[:3]) {
 		t.Fatal("the actual drag press did not freeze all three IDs")
@@ -81,7 +81,7 @@ func TestCanvasShelfTypedDropPlacesFrozenSelectionAndReplaysNullPositions(t *tes
 	if !slices.Equal(d.canvasDrawers.assetsSelection, ids[3:]) {
 		t.Fatal("fixture did not change selection during the drag")
 	}
-	tester.Release(x, y)
+	tester.Release(ui.Point{X: x, Y: y})
 	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
 	if d.canvasDrawers.assetsPlacement != nil || d.selectedID != ids[0] || !slices.Equal(d.selectedCanvasIDs, ids[1:3]) ||
 		!tester.Focused("Canvas viewport") || d.workspace.Viewport != camera || committedCanvasBounds(t, tester) != host {
@@ -126,8 +126,8 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 	clickShelfControl(t, tester, "Pin Assets drawer")
 	api := &service.ImageService{}
 	a, b := canvasShelfRowPoint(t, tester, fixture, "a.png"), canvasShelfRowPoint(t, tester, fixture, "b.png")
-	tester.ClickAt(a.X, a.Y)
-	tester.ClickAtWith(ui.Ctrl, b.X, b.Y)
+	tester.ClickAt(ui.Point{X: a.X, Y: a.Y})
+	testerClickAtWith(tester, ui.Ctrl, ui.Point{X: b.X, Y: b.Y})
 	history := countNativeArrangeHistory(t, fixture.path)
 	state := canvasRelationshipFixtureSnapshot(t, fixture.path)
 	host := committedCanvasBounds(t, tester)
@@ -139,28 +139,28 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 			t.Fatalf("%s committed placement or dismissed the shelf", reason)
 		}
 	}
-	tester.Press(a.X, a.Y)
-	tester.Move(targetX, targetY)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: targetX, Y: targetY})
 	tester.Key(0, ui.KeyEscape)
-	tester.Release(targetX, targetY)
+	tester.Release(ui.Point{X: targetX, Y: targetY})
 	assertUnchanged("canceled drag")
 
 	shelf, ok := tester.AccessByRole(ui.RoleRegion, "Pinned Assets")
 	if !ok {
 		t.Fatal("shelf disappeared before the occluded drop")
 	}
-	tester.Press(a.X, a.Y)
-	tester.Move(shelf.Bounds.X+15, shelf.Bounds.Y+shelf.Bounds.H-15)
-	tester.Release(shelf.Bounds.X+15, shelf.Bounds.Y+shelf.Bounds.H-15)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: shelf.Bounds.X + 15, Y: shelf.Bounds.Y + shelf.Bounds.H - 15})
+	tester.Release(ui.Point{X: shelf.Bounds.X + 15, Y: shelf.Bounds.Y + shelf.Bounds.H - 15})
 	assertUnchanged("drop over opaque shelf")
 
-	tester.Press(a.X, a.Y)
-	tester.Move(targetX, targetY)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: targetX, Y: targetY})
 	tester.Key(ui.Cmd, ui.KeyK)
 	if !d.palette.Open {
 		t.Fatal("real command palette did not cover the held drop")
 	}
-	tester.Release(targetX, targetY)
+	tester.Release(ui.Point{X: targetX, Y: targetY})
 	if !d.palette.Open {
 		t.Fatal("drag release dismissed the mounted command palette")
 	}
@@ -168,14 +168,14 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
 
-	tester.Press(a.X, a.Y)
-	tester.Move(targetX, targetY)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: targetX, Y: targetY})
 	if err := api.SetPosition(fixture.path, fixture.ids["d.png"], 50, 315); err != nil {
 		t.Fatal(err)
 	}
 	state = canvasRelationshipFixtureSnapshot(t, fixture.path)
 	history = countNativeArrangeHistory(t, fixture.path)
-	tester.Release(targetX, targetY)
+	tester.Release(ui.Point{X: targetX, Y: targetY})
 	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas failed: stale layout revision")
 	assertUnchanged("stale batch layout revision")
 	if !reflect.DeepEqual(d.workspace.Canvas.Layout, state) {
@@ -184,12 +184,12 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 
 	// A registered row can become unavailable without changing its layout
 	// revision. The locked worker preflight still rejects the whole batch.
-	tester.Press(a.X, a.Y)
-	tester.Move(targetX, targetY)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: targetX, Y: targetY})
 	if err := os.Remove(filepath.Join(fixture.path, "b.png")); err != nil {
 		t.Fatal(err)
 	}
-	tester.Release(targetX, targetY)
+	tester.Release(ui.Point{X: targetX, Y: targetY})
 	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas failed: asset")
 	assertUnchanged("registered source became unavailable while held")
 }
@@ -213,8 +213,8 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 		return host.X + 530, host.Y + 202
 	}
 	a := canvasShelfRowPoint(t, tester, fixture, "a.png")
-	tester.Press(a.X, a.Y)
-	tester.Move(a.X+35, a.Y+8)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: a.X + 35, Y: a.Y + 8})
 	oldShelf := d.canvasDrawers.assetsPlacement
 	// A real shortcut dismisses the drawer while its typed drag is held.
 	tester.Advance(time.Second)
@@ -224,8 +224,8 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 		t.Fatal("held drag prevented closing the Assets drawer")
 	}
 	x, y := mountNewShelf()
-	tester.Move(x, y)
-	tester.Release(x, y)
+	tester.MoveTo(ui.Point{X: x, Y: y})
+	tester.Release(ui.Point{X: x, Y: y})
 	if d.arrangeCommandID != 0 || d.canvasDrawers.assetsPlacement == nil || d.canvasDrawers.assetsPlacement == oldShelf {
 		t.Fatal("route roundtrip reused an old shelf or accepted its drag")
 	}
@@ -236,8 +236,8 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	a = canvasShelfRowPoint(t, tester, fixture, "a.png")
-	tester.Press(a.X, a.Y)
-	tester.Move(a.X+35, a.Y+8)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: a.X + 35, Y: a.Y + 8})
 	d.openRepository(other.Path)
 	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()
@@ -245,8 +245,8 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 	x, y = mountNewShelf()
 	before := canvasRelationshipFixtureSnapshot(t, other.Path)
 	history := countNativeArrangeHistory(t, other.Path)
-	tester.Move(x, y)
-	tester.Release(x, y)
+	tester.MoveTo(ui.Point{X: x, Y: y})
+	tester.Release(ui.Point{X: x, Y: y})
 	if d.arrangeCommandID != 0 || d.canvasDrawers.assetsPlacement == nil || !reflect.DeepEqual(before, canvasRelationshipFixtureSnapshot(t, other.Path)) ||
 		countNativeArrangeHistory(t, other.Path) != history {
 		t.Fatal("typed drop crossed repositories or dismissed the replacement shelf")
@@ -257,13 +257,13 @@ func TestCanvasShelfTypedDropDoesNotCrossRoutesOrRepositories(t *testing.T) {
 func TestCanvasShelfTypedDropRejectsHeldBatchWhenOneAssetIsArchived(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
 	a, c := canvasShelfRowPoint(t, tester, fixture, "a.png"), canvasShelfRowPoint(t, tester, fixture, "c.png")
-	tester.ClickAt(a.X, a.Y)
-	tester.ClickAtWith(ui.Ctrl, c.X, c.Y)
+	tester.ClickAt(ui.Point{X: a.X, Y: a.Y})
+	testerClickAtWith(tester, ui.Ctrl, ui.Point{X: c.X, Y: c.Y})
 	host := committedCanvasBounds(t, tester)
 	x, y := host.X+530, host.Y+202
 	before := canvasRelationshipFixtureSnapshot(t, fixture.path)
-	tester.Press(a.X, a.Y)
-	tester.Move(x, y)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: x, Y: y})
 	if press := d.canvasDrawers.assetsPlacement.press; press == nil || !slices.Equal(press.ids, []int64{fixture.ids["a.png"], fixture.ids["c.png"]}) {
 		t.Fatal("fixture did not start a mounted two-asset drag")
 	}
@@ -276,7 +276,7 @@ func TestCanvasShelfTypedDropRejectsHeldBatchWhenOneAssetIsArchived(t *testing.T
 		t.Fatal("fixture archive changed the layout revision")
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
-	tester.Release(x, y)
+	tester.Release(ui.Point{X: x, Y: y})
 	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas failed: asset")
 	rows, err := service.ListImagesContext(t.Context(), fixture.path, service.LibraryQuery{Status: "all"})
 	if err != nil {
@@ -314,7 +314,7 @@ func TestCanvasShelfTypedDropRejectsCoalescedSameRowCancel(t *testing.T) {
 	if firstRelease == nil || shelf.release != firstRelease || !shelf.dropAmbiguous {
 		t.Fatal("the second same-row gesture replaced the pending release")
 	}
-	d.runOnUI(func() { view.drop(source) })
+	view.drop(source)
 	if d.arrangeCommandID != 0 || shelf.dropAmbiguous || shelf.release != nil ||
 		countNativeArrangeHistory(t, fixture.path) != initialHistory || !reflect.DeepEqual(initialLayout, canvasRelationshipFixtureSnapshot(t, fixture.path)) {
 		t.Fatal("ambiguous delivery changed Canvas or was not cleared at the build boundary")
@@ -322,9 +322,9 @@ func TestCanvasShelfTypedDropRejectsCoalescedSameRowCancel(t *testing.T) {
 
 	host := committedCanvasBounds(t, tester)
 	a := canvasShelfRowPoint(t, tester, fixture, "a.png")
-	tester.Press(a.X, a.Y)
-	tester.Move(host.X+530, host.Y+202.5)
-	tester.Release(host.X+530, host.Y+202.5)
+	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
+	tester.MoveTo(ui.Point{X: host.X + 530, Y: host.Y + 202.5})
+	tester.Release(ui.Point{X: host.X + 530, Y: host.Y + 202.5})
 	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
 	geometry := mustAlignmentGeometry(t, &service.ImageService{}, fixture.path, []int64{id})
 	got := geometry[0]
@@ -346,9 +346,9 @@ func TestCanvasAssetsDrawerDragPlacesOnlyInEditAndKeepsPin(t *testing.T) {
 		source := canvasShelfRowPoint(t, tester, fixture, name)
 		host := committedCanvasBounds(t, tester)
 		target := ui.Point{X: host.X + host.W*0.65, Y: host.Y + host.H*0.33}
-		tester.Press(source.X, source.Y)
-		tester.Move(target.X, target.Y)
-		tester.Release(target.X, target.Y)
+		tester.Press(ui.Point{X: source.X, Y: source.Y}, 0)
+		tester.MoveTo(ui.Point{X: target.X, Y: target.Y})
+		tester.Release(ui.Point{X: target.X, Y: target.Y})
 		tester.Frame()
 	}
 	drag("a.png")

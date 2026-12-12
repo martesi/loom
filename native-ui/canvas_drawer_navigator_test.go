@@ -16,7 +16,7 @@ import (
 func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -57,8 +57,9 @@ func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 	for _, name := range []string{"a.png", "b.png", "c.png"} {
 		label := assetListItemLabel(fixture.ids[name], name)
 		row, ok := tester.AccessByRole(ui.RoleButton, label)
-		if ok && row.Bounds.Y+row.Bounds.H/2 < gallery.Bounds.Y+gallery.Bounds.H {
-			click(label)
+		if ok && row.Bounds.W > 0 && row.Bounds.H > 0 && rectContainedBy(row.Bounds, gallery.Bounds) {
+			tester.ClickAt(row.Bounds.Center())
+			tester.Frame()
 			galleryChoice = fixture.ids[name]
 			break
 		}
@@ -67,7 +68,7 @@ func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 		t.Fatal("visible Gallery card did not update the shared navigator selection")
 	}
 	outside := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(outside.X+outside.W/2, outside.Y+outside.H/2)
+	tester.ClickAt(ui.Point{X: outside.X + outside.W/2, Y: outside.Y + outside.H/2})
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Frame()
@@ -91,7 +92,7 @@ func TestNativeCanvasDrawerReusesSearchFoldersAndBrowseControls(t *testing.T) {
 		tester.Frame()
 	}
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
@@ -167,7 +168,7 @@ func TestNativeCanvasDrawerMenuRevealPreservesSelectionAndSkipsDiscovery(t *test
 	}
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -215,12 +216,16 @@ func TestNativeCanvasDrawerLightboxOnlyFromFolders(t *testing.T) {
 	doubleClick := func() {
 		t.Helper()
 		tester.Advance(time.Second)
-		for range 2 {
-			if err := tester.Click(label); err != nil {
-				t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
-			}
-			tester.Frame()
+		bounds, found := tester.Find(label)
+		if !found {
+			t.Fatalf("missing %q: %q", label, tester.Texts())
 		}
+		tester.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
+		if d.lightbox != nil {
+			t.Fatal("single click opened Lightbox")
+		}
+		tester.ClickCount(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 2)
+		tester.Frame()
 	}
 	doubleClick()
 	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
@@ -256,7 +261,7 @@ func TestNativeCanvasDrawerLightboxOnlyFromFolders(t *testing.T) {
 func TestNativeCanvasNavigatorCommandsOpenDrawerWithoutLeavingCanvas(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	host := committedCanvasBounds(t, tester)
 	assertPage := func() {

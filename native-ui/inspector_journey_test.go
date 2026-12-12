@@ -73,7 +73,7 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 
 	click(canvasAssetLabel(ids["a.png"], "a.png"))
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
-	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	testerClickAtWith(tester, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Type("add tag")
 	tester.Key(0, ui.KeyEnter)
@@ -83,7 +83,7 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !found {
 		t.Fatal("palette did not open Inspector")
 	}
-	field, ok := tester.Access("Prompt text")
+	field, ok := tester.AccessNamed("Prompt text")
 	save, found := tester.AccessByRole(ui.RoleButton, "Save prompt")
 	if !ok || field.Value != "" || !found || !save.Disabled {
 		t.Fatalf("mixed prompts must remain untouched: field=%+v Save=%+v", field, save)

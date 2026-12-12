@@ -15,7 +15,7 @@ func TestNativeFolderRowRenameKeepsSelectionAndRejectsPathNames(t *testing.T) {
 	fixture, parent := seedAssetFolderRevealFixture(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
 	openCatalogDrawer(t, tester)
-	tester.SetSize(1250, 1000)
+	tester.Resize(float32(1250), float32(1000))
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()

@@ -65,7 +65,7 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 		t.Fatalf("pinned Inspector clips Replace original: button=%+v drawer=%+v", replace.Bounds, inspector)
 	}
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	expectInspector("c.png")
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Inspector"); ok {
@@ -138,7 +138,7 @@ func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
 	command("Open Assets")
 	region("Assets drawer", true)
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	command("Open Inspector")
 	awaitInspectorReady(t, d, dispatcher, tester)
@@ -159,7 +159,7 @@ func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
 	key(ui.Cmd, ui.KeyB)
 	region("Assets drawer", false)
 
-	tester.SetSize(680, 800)
+	tester.Resize(float32(680), float32(800))
 	tester.Frame()
 	before, ok := tester.AccessByRole(ui.RoleRegion, "Canvas viewport")
 	if !ok {

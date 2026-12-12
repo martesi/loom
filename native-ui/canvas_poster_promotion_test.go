@@ -80,14 +80,14 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			}
 			desktop.openRepository(fixture.path)
 			awaitDesktopLoad(t, desktop, dispatcher)
-			tester := ui.NewTester(desktop.View, 1100, 720)
+			tester := ui.NewTester(desktop.View, float32(1100), float32(720))
 			tester.Frame()
 			if err := openCanvasInJourney(tester); err != nil {
 				t.Fatal(err)
 			}
 			awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 2)
 			card := canvasPointerCard(t, tester, fixture, "poster.png", false)
-			tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+			tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 			assertCanvasPromotionPixels(t, tester, fixture, false)
 			tester.Key(ui.Cmd, ui.KeyEqual)
 			tester.Frame()
@@ -96,11 +96,10 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			assertNoCanvasPromotionDemand(t, desktop)
 			// The same real projection crosses 320 backing pixels at DPR 2.
 			tester.SetScale(2)
-			tester.Frame()
-			tester.Advance(canvasPromotionDelay - time.Millisecond)
+			advanceBeforeCanvasPromotion(tester)
 			assertNoCanvasPromotionDemand(t, desktop)
 			assertCanvasPromotionPixels(t, tester, fixture, false)
-			tester.Advance(time.Millisecond)
+			tester.Frame()
 			var loaded result
 			select {
 			case loaded = <-read:
@@ -218,6 +217,15 @@ func seedCanvasPromotionFixture(t *testing.T, warm bool) nativeArrangeFixture {
 	return fixture
 }
 
+// MyGo 1.0 advances the clock by 16 ms for each Frame, and Advance
+// adds a final Frame. Stop at 112 ms; the next Frame crosses 120 ms.
+func advanceBeforeCanvasPromotion(tester *ui.Tester) {
+	const frame = 16 * time.Millisecond
+	for elapsed := frame; elapsed < canvasPromotionDelay; elapsed += frame {
+		tester.Frame()
+	}
+}
+
 func assertNoCanvasPromotionDemand(t *testing.T, desktop *Desktop) {
 	t.Helper()
 	desktop.preview.mu.Lock()
@@ -291,10 +299,9 @@ func TestNativeCanvasPromotesUnselectedVisibleCards(t *testing.T) {
 	desktop, dispatch, tester := openNativeArrangeJourney(t, fixture.path, 1100, 720)
 	awaitCanvasPosters(t, desktop, dispatch, tester, 2, 2)
 	tester.SetScale(2)
-	tester.Frame()
-	tester.Advance(canvasPromotionDelay - time.Millisecond)
+	advanceBeforeCanvasPromotion(tester)
 	assertNoCanvasPromotionDemand(t, desktop)
-	tester.Advance(time.Millisecond)
+	tester.Frame()
 	awaitRepositoryPhase(t, dispatch, func() bool {
 		for _, id := range fixture.ids {
 			entry := desktop.canvasPosterPromotions[canvasPosterKey{id: id}]

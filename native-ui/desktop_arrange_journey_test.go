@@ -238,7 +238,7 @@ func openNativeArrangeJourney(t *testing.T, path string, width, height int, reco
 		t.Fatal("native Arrange did not load its repository")
 	}
 	assertRepositoryPathSameFile(t, path, desktop.workspace.Repository.Path)
-	tester := ui.NewTester(desktop.View, width, height)
+	tester := ui.NewTester(desktop.View, float32(width), float32(height))
 	tester.Frame()
 	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("open Canvas for native Arrange: %v; texts=%q", err, tester.Texts())
@@ -381,7 +381,7 @@ func reopenNativeArrangeThroughRecent(t *testing.T, previous *Desktop, fixture n
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1440, 960)
+	tester := ui.NewTester(desktop.View, float32(1440), float32(960))
 	if len(desktop.recent) != 1 {
 		t.Fatalf("fresh window has %d recent repositories, want one", len(desktop.recent))
 	}

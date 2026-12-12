@@ -2,8 +2,10 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,7 +51,8 @@ type SettingsViewState struct {
 	ActiveTab                int
 	jumpToSection            bool
 	ConfirmCacheInvalidation bool
-	cacheOpener              ui.Handle
+	cacheOpener              ui.Element
+	cacheConfirm             *ui.Signal[bool]
 	restoreCacheOpener       bool
 	recordingShortcut        string
 	pendingShortcut          shortcutChord
@@ -73,142 +76,173 @@ type SettingsActions struct {
 	OnViewLayoutWidthChange func(string)
 	OnGroupSpacingChange    func(string)
 	OnShortcutSave          func(string, shortcutChord)
+	ShortcutSaving          func() bool
 	OnRescan                func()
 	OnInvalidateCache       func()
 }
 
 // SettingsView renders the settings dialog's three Wails sections using only
 // injected data and actions. The returned view owns only transient tab state.
-func SettingsView(data *SettingsSnapshot, actions SettingsActions) func(*ui.Context) {
+func SettingsView(data *SettingsSnapshot, actions SettingsActions) func() {
 	return SettingsViewWithState(data, actions, &SettingsViewState{})
 }
 
 // SettingsViewWithState keeps tab and nested-confirmation state with its host.
 // The host can select an initial tab before opening the persistent view.
-func SettingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) func(*ui.Context) {
+func SettingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) func() {
 	return settingsViewWithState(data, actions, state, true)
 }
 
-func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, showHeading bool) func(*ui.Context) {
+func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, showHeading bool) func() {
+	return settingsViewWithSnapshot(func() *SettingsSnapshot { return data }, actions, state, showHeading)
+}
+
+func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, showHeading bool) func() {
 	if state == nil {
 		state = &SettingsViewState{}
 	}
-	return func(c *ui.Context) {
+	return func() {
+		c := ui.Current()
 		theme := c.Theme()
-		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(theme.Surface).Padding(16).Gap(12).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(s.Palette.Surface), s.Padding(16), s.Gap(12)).Children(func() {
 			if showHeading {
-				ui.Text(c, "Settings").FontSize(16).FontWeight(600).TextColor(theme.Text)
+				ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
 			}
-			settingsSections(c, data, actions, state)
-			if state.restoreCacheOpener {
-				state.restoreCacheOpener = false
-				// The closing frame still contains the nested dialog. Restore
-				// focus only now, with the opener resolved in the new frame.
-				if opener := c.Resolve(state.cacheOpener); !state.ConfirmCacheInvalidation && opener.Valid() && !opener.IsDisabled() {
-					opener.Focus(ui.FocusOptions{PreventScroll: true})
+			state.cacheConfirm = ui.NewSignal(state.ConfirmCacheInvalidation)
+			settingsSections(data, actions, state)
+			ui.Effect(func() {
+				open := state.cacheConfirm.Get()
+				if state.ConfirmCacheInvalidation && !open && state.cacheOpener.Valid() {
+					state.cacheOpener.Focus(ui.FocusOptions{PreventScroll: true})
 				}
-			}
-			wasOpen := state.ConfirmCacheInvalidation
-			ui.DialogBase(c, &state.ConfirmCacheInvalidation, func(_, panel ui.Element) {
-				width, _ := c.Size()
+				state.ConfirmCacheInvalidation = open
+			})
+			ui.DialogBase(state.cacheConfirm, func(_, panel ui.Element) {
+				width := c.Size().Get().Width
 				const title = "Invalidate generated renditions?"
-				panel.Label(title).Width(min(448, max(0, width-32))).Padding(20).Gap(8).Radius(8).
-					Background(canvasShellCard(theme)).Border(1, theme.Border).
-					Shadow(0, 10, 24, 0, ui.RGBA(0, 0, 0, .18)).Children(func() {
-					ui.Text(c, title).Role(ui.RoleHeading).FontSize(14).FontWeight(650).TextColor(theme.Text)
-					ui.Text(c, "This deletes generated renditions only. It never deletes source files.").
-						FontSize(13).LineHeight(1.5).TextColor(theme.TextMuted).Wrap()
-					ui.Row(c).FillWidth().Wrap().Gap(8).Justify(ui.End).Margin(12, 0, 0, 0).Children(func() {
-						cancel := ui.Button(c, "Cancel").Height(32).Padding(0, 12).FontSize(12).FontWeight(600)
-						if !cancel.Hovered() {
-							cancel.Background(ui.Transparent)
+				panel.Label(title).Style(s.Width(min(448, max(0, width-32))), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
+					ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(s.Palette.Text))
+					ui.Text("This deletes generated renditions only. It never deletes source files.").
+						Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Justify(s.End), s.Margin(12, 0, 0, 0)).Children(func() {
+						cancel := ui.Button("Cancel").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600))
+						cancel.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
+						cancel.OnClick(func() {
+							state.cacheConfirm.Set(false)
+						})
+						busy := func() bool {
+							snapshot := data()
+							return snapshot.BusyOperation != "" || !snapshot.RepositoryOpen
 						}
-						if cancel.Clicked() {
-							state.ConfirmCacheInvalidation = false
-						}
-						busy := data.BusyOperation != "" || !data.RepositoryOpen
-						confirm := ui.Button(c, "Invalidate cache").Height(32).Padding(0, 12).FontSize(12).FontWeight(600).
-							TextColor(theme.Danger).Border(1, theme.Danger.Alpha(.30)).Disabled(busy)
-						if confirm.Hovered() && !busy {
-							confirm.Background(theme.Danger.Alpha(.08))
-						} else {
-							confirm.Background(ui.Transparent)
-						}
-						if state.ConfirmCacheInvalidation && confirm.Clicked() && !busy {
-							state.ConfirmCacheInvalidation = false
-							if actions.OnInvalidateCache != nil {
-								actions.OnInvalidateCache()
+						confirm := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.
+							Danger), s.BorderWidth(1), s.BorderColor(s.Palette.
+							Danger.Alpha(.30))).Disabled(busy)
+						confirm.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.Danger.Alpha(.08))))
+						confirm.OnClick(func() {
+							if !busy() && state.cacheConfirm.Peek() {
+								state.cacheConfirm.Set(false)
+								if actions.OnInvalidateCache != nil {
+									actions.OnInvalidateCache()
+								}
 							}
-						}
+						})
 					})
 				})
 			})
-			state.restoreCacheOpener = wasOpen && !state.ConfirmCacheInvalidation
 		})
 	}
 }
 
-func settingsSections(c *ui.Context, data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
-	theme := c.Theme()
-	width, _ := c.Size()
+func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
+	c := ui.Current()
+	width := c.Size().Get().Width
 	wide := width >= 640
+	activeTab := ui.NewSignal(state.ActiveTab)
+	var targets [3]ui.Element
+	recording := ui.NewSignal(state.recordingShortcut)
+	navigate := func(index int) {
+		state.ActiveTab = index
+		activeTab.Set(index)
+		targets[index].ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+		state.cancelShortcutRecording()
+		recording.Set("")
+	}
 	nav := func() {
 		var items ui.Element
 		if wide {
-			items = ui.Column(c).Width(160).Shrink(0).Gap(6)
+			items = ui.Column().Style(s.Width(160), s.NoShrink(true), s.Gap(6))
 		} else {
-			items = ui.Row(c).FillWidth().Gap(8)
+			items = ui.Row().Style(s.Width(s.Fill), s.Gap(8))
 		}
 		items.Role(ui.RoleNavigation).Label("Settings sections").Children(func() {
 			for index, label := range []string{"Appearance", "Keyboard", "Repository"} {
-				item := ui.ButtonBase(c).Label(label).MinHeight(32).Padding(4, 10).Radius(4)
+				item := ui.ButtonBase().Label(label).Style(s.MinHeight(32), s.Padding(4, 10), s.Radius(4))
 				if wide {
-					item.FillWidth()
+					item.Style(s.Width(s.Fill))
 				}
-				if index == state.ActiveTab {
-					item.Current(ui.CurrentPage).Background(theme.SurfaceHover)
-				} else if item.Hovered() {
-					item.Background(theme.SurfaceHover)
-				}
-				item.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(600).SingleLine() })
-				if item.Clicked() {
-					state.ActiveTab, state.jumpToSection = index, true
-					state.cancelShortcutRecording()
-				}
+				ui.Effect(func() {
+					if index == activeTab.Get() {
+						item.Current(ui.CurrentPage)
+					} else {
+						item.Current(ui.CurrentNone)
+					}
+				})
+				item.Style(s.Hover(s.Background(s.Palette.SurfaceHover)), s.Background(func() s.Color {
+					if index == activeTab.Get() {
+						return c.Theme().SurfaceHover
+					}
+					return s.Transparent
+				}))
+				item.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true)) })
+				item.OnClick(func() { navigate(index) })
 			}
 		})
 	}
 	sections := func() {
-		scroll := ui.Scroll(c.Key("settings-scroll")).Grow(1).Shrink(1).MinWidth(0).MinHeight(0)
+		scroll := ui.ScrollView().Key("settings-scroll").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(0))
 		if wide {
-			scroll.FillHeight()
+			scroll.Style(s.Height(s.Fill))
 		} else {
-			scroll.FillWidth()
+			scroll.Style(s.Width(s.Fill))
 		}
 		scroll.Label("Settings content").Children(func() {
-			ui.Column(c).FillWidth().Gap(20).Children(func() {
-				settingsSection(c.Key("settings-appearance"), state, settingsTabAppearance, func() {
-					appearanceSettings(c, data, actions)
-					if data.StorageFailed {
-						ui.Text(c, "Changes will not be saved on this device.").Role(ui.RoleStatus).TextColor(theme.Danger).Wrap()
-					}
+			ui.Column().Style(s.Width(s.Fill), s.Gap(20)).Children(func() {
+				settingsSection(state, settingsTabAppearance, &targets[settingsTabAppearance], func() {
+					appearanceSettings(data, actions)
+					ui.Show(func() bool { return data().StorageFailed }, func() {
+						ui.Text("Changes will not be saved on this device.").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.Danger))
+					})
 				})
-				settingsSection(c.Key("settings-keyboard"), state, settingsTabKeyboard, func() {
-					if state.recordingShortcut != "" {
-						ui.Text(c.Key("shortcut-status"), "Press a shortcut. Press Escape to cancel.").Role(ui.RoleStatus).Wrap()
-					} else if data.ShortcutFeedback != "" {
-						ui.Text(c.Key("shortcut-status"), data.ShortcutFeedback).Role(ui.RoleStatus).Wrap()
-					}
-					keyboardSettings(c, data, actions, state)
+				settingsSection(state, settingsTabKeyboard, &targets[settingsTabKeyboard], func() {
+					ui.DynamicOn(func() string {
+						if recording.Get() != "" {
+							return "Press a shortcut. Press Escape to cancel."
+						}
+						return data().ShortcutFeedback
+					}, func(message string) {
+						if message != "" {
+							ui.Text(message).Key("shortcut-status").Role(ui.RoleStatus)
+						}
+					})
+					ui.Watch(func() bool { return !data().RebindingUnavailable }, func(ready, _ bool) {
+						if ready && state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
+							id, chord := state.recordingShortcut, state.pendingShortcut
+							state.cancelShortcutRecording()
+							recording.Set("")
+							c.Post(func() { actions.OnShortcutSave(id, chord) })
+						}
+					})
+					shortcuts := ui.NewMemoFunc(func() []SettingsShortcut { return data().Shortcuts }, slices.Equal)
+					ui.Dynamic(func() { keyboardSettings(shortcuts.Get(), data, actions, state, recording) })
 				})
-				settingsSection(c.Key("settings-repository"), state, settingsTabRepository, func() {
-					repositorySettings(c, data, actions, state)
+				settingsSection(state, settingsTabRepository, &targets[settingsTabRepository], func() {
+					ui.DynamicOn(data, func(snapshot *SettingsSnapshot) { repositorySettings(snapshot, actions, state) })
 				})
 			})
 		})
 	}
 	if wide {
-		ui.Row(c).FillWidth().Grow(1).MinHeight(0).Gap(16).AlignItems(ui.Start).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(16), s.Align(s.Start)).Children(func() {
 			nav()
 			sections()
 		})
@@ -219,32 +253,41 @@ func settingsSections(c *ui.Context, data *SettingsSnapshot, actions SettingsAct
 	state.jumpToSection = false
 }
 
-func settingsSection(c *ui.Context, state *SettingsViewState, index int, content func()) {
-	section := ui.Column(c).FillWidth().Gap(10).Children(content)
+func settingsSection(state *SettingsViewState, index int, target *ui.Element, content func()) {
+	section := ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Ref(target).Children(content)
 	if state.jumpToSection && state.ActiveTab == index {
-		section.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+		section.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 	}
 }
 
-func appearanceSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions) {
-	theme := c.Theme()
-	ui.Column(c).FillWidth().Gap(14).Children(func() {
-		ui.Text(c, "Appearance").FontSize(16).FontWeight(600).TextColor(theme.Text)
-		ui.Field(c, "Theme", func() {
-			value := titleCaseSetting(data.Theme, "System")
-			control := ui.Select(c, &value, []string{"System", "Light", "Dark"}).Label("Theme").Disabled(settingDisabled(data, SettingTheme))
-			if control.Changed() && actions.OnThemeChange != nil {
-				actions.OnThemeChange(strings.ToLower(value))
-			}
-			settingStatus(c, data, SettingTheme, "Theme")
+func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+		ui.Text("Appearance").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Field("Theme", func() {
+			value := func() string { return titleCaseSetting(data().Theme, "System") }
+			chosen := ui.NewSignal(value())
+			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
+			ui.Select(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
+				if actions.OnThemeChange != nil {
+					actions.OnThemeChange(strings.ToLower(chosen.Get()))
+				}
+			})
+			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingTheme] }, func(_ SettingAvailability) {
+				settingStatus(data(), SettingTheme, "Theme")
+			})
 		})
-		ui.Field(c, "Density", func() {
-			value := titleCaseSetting(data.Density, "Comfortable")
-			control := ui.Select(c, &value, []string{"Comfortable", "Compact"}).Label("Density").Disabled(settingDisabled(data, SettingDensity))
-			if control.Changed() && actions.OnDensityChange != nil {
-				actions.OnDensityChange(strings.ToLower(value))
-			}
-			settingStatus(c, data, SettingDensity, "Density")
+		ui.Field("Density", func() {
+			value := func() string { return titleCaseSetting(data().Density, "Comfortable") }
+			chosen := ui.NewSignal(value())
+			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
+			ui.Select(chosen, []string{"Comfortable", "Compact"}).Label("Density").Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
+				if actions.OnDensityChange != nil {
+					actions.OnDensityChange(strings.ToLower(chosen.Get()))
+				}
+			})
+			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingDensity] }, func(_ SettingAvailability) {
+				settingStatus(data(), SettingDensity, "Density")
+			})
 		})
 	})
 }
@@ -254,109 +297,109 @@ func (state *SettingsViewState) cancelShortcutRecording() {
 	state.pendingShortcut = shortcutChord{}
 }
 
-func keyboardSettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
-	if !data.RebindingUnavailable && state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
-		id, chord := state.recordingShortcut, state.pendingShortcut
-		state.cancelShortcutRecording()
-		actions.OnShortcutSave(id, chord)
-	}
-	theme := c.Theme()
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
-		ui.Text(c, "Keyboard").FontSize(16).FontWeight(600).TextColor(theme.Text)
-		if len(data.Shortcuts) == 0 {
-			ui.Text(c, "No keyboard shortcuts are available.").TextColor(theme.TextMuted)
+func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Text("Keyboard").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		if len(shortcuts) == 0 {
+			ui.Text("No keyboard shortcuts are available.").Style(s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		category := ""
-		for _, shortcut := range data.Shortcuts {
+		for _, shortcut := range shortcuts {
 			if shortcut.Category != category {
 				category = shortcut.Category
-				ui.Text(c, category).FontSize(12).FontWeight(650).TextColor(theme.TextMuted)
+				ui.Text(category).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(s.Palette.TextMuted))
 			}
-			ui.Row(c.Key(shortcut.ID)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, shortcut.Label).TextColor(theme.Text)
+			ui.Row().Key(shortcut.ID).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Text(shortcut.Label).Style(s.TextColor(s.Palette.Text))
 					if shortcut.Context != "" {
-						ui.Text(c, shortcut.Context).FontSize(11).TextColor(theme.TextMuted)
+						ui.Text(shortcut.Context).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 				if shortcut.Customizable {
-					disabled := data.RebindingUnavailable || !shortcut.Rebindable || actions.OnShortcutSave == nil
-					button := ui.ButtonBase(c).Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
-						Tooltip("Change shortcut").Description(displayShortcutText(shortcut.Shortcut)).
-						MinWidth(96).Height(32).Padding(0, 8).Radius(4).Center().
-						Border(1, theme.Border).Disabled(disabled)
-					if button.Hovered() && !disabled {
-						button.Background(theme.SurfaceHover)
+					active := func() bool { return recording.Get() == shortcut.ID }
+					disabled := func() bool {
+						return !shortcut.Rebindable || actions.OnShortcutSave == nil || data().RebindingUnavailable && !active()
 					}
+					button := ui.ButtonBase().Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
+						Tooltip("Change shortcut").Description(displayShortcutText(shortcut.Shortcut)).
+						Style(s.MinWidth(96), s.Height(32), s.Padding(0, 8), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.
+							Border)).Disabled(disabled)
+					button.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 					button.Children(func() {
-						if state.recordingShortcut == shortcut.ID {
-							ui.Text(c, "Press keys…").FontSize(12).TextColor(theme.TextMuted)
-						} else {
-							shortcutKeycaps(c, shortcut.Shortcut)
+						ui.Show(active, func() { ui.Text("Press keys…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
+						ui.Show(func() bool { return !active() }, func() { shortcutKeycaps(shortcut.Shortcut) })
+					})
+					stop := func() {
+						state.cancelShortcutRecording()
+						recording.Set("")
+					}
+					button.OnKey(func(event ui.KeyEvent) bool {
+						if !active() || event.Repeat || event.Key == ui.KeyUnknown {
+							return false
+						}
+						if event.Key == ui.KeyEscape {
+							stop()
+							return true
+						}
+						chord := shortcutChord{event.Mods, event.Key}
+						if data().RebindingUnavailable || actions.ShortcutSaving != nil && actions.ShortcutSaving() {
+							state.pendingShortcut = chord
+							return true
+						}
+						stop()
+						actions.OnShortcutSave(shortcut.ID, chord)
+						return true
+					}).OnClick(func() {
+						if !disabled() {
+							if active() {
+								stop()
+							} else {
+								state.recordingShortcut = shortcut.ID
+								recording.Set(shortcut.ID)
+								button.Focus()
+							}
 						}
 					})
-					if state.recordingShortcut == shortcut.ID {
-						button.Focus().OnShortcut(0, ui.KeyEscape, state.cancelShortcutRecording)
-						button.HandleInput(func(event ui.InputEvent) bool {
-							if event.Kind != ui.InputKeyDown {
-								return false
-							}
-							if !event.Repeat && event.Key != ui.KeyUnknown {
-								if event.Key == ui.KeyEscape {
-									state.cancelShortcutRecording()
-								} else {
-									state.pendingShortcut = shortcutChord{event.Mods, event.Key}
-								}
-							}
-							return true
+					if shortcut.Overridden && actions.OnShortcutSave != nil {
+						ui.Button("Reset").Label(fmt.Sprintf("Reset shortcut for %s", shortcut.Label)).Disabled(disabled).OnClick(func() {
+							stop()
+							actions.OnShortcutSave(shortcut.ID, shortcutChord{})
 						})
 					}
-					if button.Clicked() && !disabled {
-						if state.recordingShortcut == shortcut.ID {
-							state.cancelShortcutRecording()
-						} else {
-							state.recordingShortcut = shortcut.ID
-							button.Focus()
-						}
-					}
-					if shortcut.Overridden && actions.OnShortcutSave != nil {
-						if ui.Button(c, "Reset").Label(fmt.Sprintf("Reset shortcut for %s", shortcut.Label)).Disabled(disabled).Clicked() {
-							state.cancelShortcutRecording()
-							actions.OnShortcutSave(shortcut.ID, shortcutChord{})
-						}
-					}
 				} else {
-					shortcutKeycaps(c, shortcut.Shortcut)
+					shortcutKeycaps(shortcut.Shortcut)
 				}
 			})
 		}
-		ui.Text(c, "Scroll to pan, Ctrl/Cmd + scroll to zoom, and Space + drag to pan.").FontSize(11).TextColor(theme.TextMuted)
+		ui.Text("Scroll to pan, Ctrl/Cmd + scroll to zoom, and Space + drag to pan.").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
-func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
-	theme := c.Theme()
-	ui.Column(c).FillWidth().Gap(12).Children(func() {
-		ui.Text(c, "Repository").FontSize(16).FontWeight(600).TextColor(theme.Text)
-		ui.Text(c, "Scan for source changes or remove generated renditions.").FontSize(12).TextColor(theme.TextMuted)
+func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Text("Repository").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text("Scan for source changes or remove generated renditions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		if !data.RepositoryOpen {
-			ui.Text(c, "Open a repository to use repository settings and actions.").FontSize(12).TextColor(theme.TextMuted)
+			ui.Text("Open a repository to use repository settings and actions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			return
 		}
-		ui.Field(c, "Import files as", func() {
+		ui.Field("Import files as", func() {
 			value := titleCaseSetting(data.ImportMode, "Copy")
 			if data.ImportMode != "move" && data.ImportMode != "link" {
 				value = "Copy"
 			}
-			control := ui.Select(c, &value, []string{"Copy", "Move", "Link"}).Label("Import files as").Disabled(settingDisabled(data, SettingImportMode))
-			if control.Changed() && actions.OnImportModeChange != nil {
-				actions.OnImportModeChange(strings.ToLower(value))
-			}
-			settingStatus(c, data, SettingImportMode, "Import files as")
+			chosen := ui.NewSignal(value)
+			ui.Select(chosen, []string{"Copy", "Move", "Link"}).Label("Import files as").Disabled(settingDisabled(data, SettingImportMode)).OnChange(func() {
+				if actions.OnImportModeChange != nil {
+					actions.OnImportModeChange(strings.ToLower(chosen.Get()))
+				}
+			})
+			settingStatus(data, SettingImportMode, "Import files as")
 		})
-		ui.Text(c, "Applies when importing from the desktop file picker. Clipboard import copies unless marked as cut.").FontSize(11).TextColor(theme.TextMuted)
-		ui.Field(c, "View layout width", func() {
+		ui.Text("Applies when importing from the desktop file picker. Clipboard import copies unless marked as cut.").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.Field("View layout width", func() {
 			value := data.ViewLayoutWidth
 			if value == "" {
 				value = "Use canvas width"
@@ -365,54 +408,63 @@ func repositorySettings(c *ui.Context, data *SettingsSnapshot, actions SettingsA
 			if data.ViewLayoutWidth != "" && !containsString(options, data.ViewLayoutWidth) {
 				options = append(options, data.ViewLayoutWidth)
 			}
-			control := ui.Select(c, &value, options).Label("View layout width").Disabled(settingDisabled(data, SettingViewLayoutWidth))
-			if control.Changed() && actions.OnViewLayoutWidthChange != nil {
-				if value == "Use canvas width" {
-					actions.OnViewLayoutWidthChange("")
-				} else {
-					actions.OnViewLayoutWidthChange(value)
+			chosen := ui.NewSignal(value)
+			ui.Select(chosen, options).Label("View layout width").Disabled(settingDisabled(data, SettingViewLayoutWidth)).OnChange(func() {
+				if actions.OnViewLayoutWidthChange != nil {
+					if chosen.Get() == "Use canvas width" {
+						actions.OnViewLayoutWidthChange("")
+					} else {
+						actions.OnViewLayoutWidthChange(chosen.Get())
+					}
 				}
-			}
-			settingStatus(c, data, SettingViewLayoutWidth, "View layout width")
+			})
+			settingStatus(data, SettingViewLayoutWidth, "View layout width")
 		})
-		ui.Text(c, "Controls how View arranges components. The canvas width is sampled when arranging.").FontSize(11).TextColor(theme.TextMuted)
-		ui.Field(c, "Group spacing", func() {
+		ui.Text("Controls how View arranges components. The canvas width is sampled when arranging.").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.Field("Group spacing", func() {
 			value := normalizeGroupSpacing(data.GroupSpacing)
 			if value == "120" {
 				value = "120 (default)"
 			}
-			control := ui.Select(c, &value, []string{"60", "120 (default)", "180", "240"}).Label("Group spacing").Disabled(settingDisabled(data, SettingGroupSpacing))
-			if control.Changed() && actions.OnGroupSpacingChange != nil {
-				if value == "120 (default)" {
-					value = ""
+			chosen := ui.NewSignal(value)
+			ui.Select(chosen, []string{"60", "120 (default)", "180", "240"}).Label("Group spacing").Disabled(settingDisabled(data, SettingGroupSpacing)).OnChange(func() {
+				raw := chosen.Get()
+				if actions.OnGroupSpacingChange != nil {
+					if raw == "120 (default)" {
+						raw = ""
+					}
+					actions.OnGroupSpacingChange(raw)
 				}
-				actions.OnGroupSpacingChange(value)
-			}
-			settingStatus(c, data, SettingGroupSpacing, "Group spacing")
+			})
+			settingStatus(data, SettingGroupSpacing, "Group spacing")
 		})
-		ui.Text(c, "Space between groups in canvas units. Applies the next time you arrange View or the whole canvas in Edit.").FontSize(11).TextColor(theme.TextMuted)
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-			rescan := ui.Button(c, "Rescan repository").Height(32).Padding(0, 10).FontSize(12).
+		ui.Text("Space between groups in canvas units. Applies the next time you arrange View or the whole canvas in Edit.").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+			rescan := ui.Button("Rescan repository").Style(s.Height(32), s.Padding(0, 10), s.FontSize(12)).
 				Disabled(data.BusyOperation != "" || actions.OnRescan == nil)
 			if data.BusyOperation == "rescan" {
 				rescan.Label("Rescanning…")
 			}
-			if rescan.Clicked() && actions.OnRescan != nil {
-				actions.OnRescan()
-			}
-			invalidate := ui.Button(c, "Invalidate cache").Height(32).Padding(0, 10).FontSize(12).TextColor(theme.Danger).
-				Bind(&state.cacheOpener).Disabled(data.BusyOperation != "" || actions.OnInvalidateCache == nil)
-			if invalidate.Clicked() && actions.OnInvalidateCache != nil {
-				state.ConfirmCacheInvalidation = true
-			}
+			rescan.OnClick(func() {
+				if actions.OnRescan != nil {
+					actions.OnRescan()
+				}
+			})
+			invalidate := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 10), s.FontSize(12), s.TextColor(s.Palette.Danger)).
+				Ref(&state.cacheOpener).Disabled(data.BusyOperation != "" || actions.OnInvalidateCache == nil)
+			invalidate.OnClick(func() {
+				if actions.OnInvalidateCache != nil {
+					state.cacheConfirm.Set(true)
+				}
+			})
 		})
 		if data.BusyOperation == "rescan" {
-			ui.Text(c, "Rescanning repository…").FontSize(11).TextColor(theme.TextMuted)
+			ui.Text("Rescanning repository…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		} else if data.BusyOperation == "invalidate" {
-			ui.Text(c, "Removing generated renditions…").FontSize(11).TextColor(theme.TextMuted)
+			ui.Text("Removing generated renditions…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		}
 		if data.Feedback != "" {
-			ui.Text(c, data.Feedback).FontSize(11).TextColor(theme.TextMuted)
+			ui.Text(data.Feedback).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		}
 	})
 }
@@ -431,7 +483,7 @@ func normalizeGroupSpacing(value string) string {
 	}
 }
 
-func settingStatus(c *ui.Context, data *SettingsSnapshot, key SettingKey, label string) {
+func settingStatus(data *SettingsSnapshot, key SettingKey, label string) {
 	state := data.Availability[key]
 	message := ""
 	switch {
@@ -447,7 +499,7 @@ func settingStatus(c *ui.Context, data *SettingsSnapshot, key SettingKey, label 
 		message = label + " is not available in the native preview."
 	}
 	if message != "" {
-		ui.Text(c, message).Role(ui.RoleStatus).FontSize(11).TextColor(c.Theme().Danger)
+		ui.Text(message).Role(ui.RoleStatus).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
 	}
 }
 

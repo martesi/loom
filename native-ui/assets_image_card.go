@@ -5,6 +5,7 @@ import (
 	"iter"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -12,7 +13,7 @@ import (
 )
 
 // assetImageCard reuses the inspector's selected bitmap; other rows use cached posters.
-func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool, options assetGalleryOptions, drawer bool) ui.Element {
+func assetImageCard(asset service.LibraryRow, selected func() bool, preview func() previewPane, poster func() *ui.Bitmap, observe func(ui.Element), theme *ui.Theme, gallery bool, options assetGalleryOptions, drawer bool) ui.Element {
 	kind := "Image"
 	if store.IsVideoFile(asset.FilePath) {
 		kind = "Video"
@@ -28,83 +29,94 @@ func assetImageCard(c *ui.Context, asset service.LibraryRow, selected bool, prev
 	if asset.Missing {
 		description += ", missing source"
 	}
-	border := theme.Border
-	if selected {
-		border = theme.Accent
-		description = "Selected. " + description
-	}
-	row := ui.ButtonBase(c.Key(asset.ID)).FillWidth().MinWidth(0).Clip().Label(assetListItemLabel(asset.ID, asset.FileName)).
-		Description(description)
-	if drawer && !gallery {
-		row.Padding(6, 0)
-		if selected {
-			row.Background(theme.Selection)
-		} else if row.Hovered() {
-			row.Background(ui.RGBA(0, 0, 0, 0.03))
+	border := func() s.Color {
+		if selected() {
+			return theme.Accent
 		}
+		return theme.Border
+	}
+	row := ui.ButtonBase().Key(asset.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.Clip)).Label(assetListItemLabel(asset.ID, asset.FileName)).
+		Description(func() string {
+			if selected() {
+				return "Selected. " + description
+			}
+			return description
+		}).Checked(selected)
+	if drawer && !gallery {
+		row.Style(s.Padding(6, 0))
+		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
-		row.Radius(6).Background(theme.Surface).Border(1, border)
+		row.Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
 	} else {
-		row.Padding(theme.Space(2)).Radius(6).Background(theme.Surface).Border(1, border)
+		row.Style(s.Padding(theme.Space(2))).Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
 	}
 	return row.Children(func() {
 		var body ui.Element
 		if gallery {
-			body = ui.Column(c)
+			body = ui.Column()
 		} else {
-			body = ui.Row(c).AlignItems(ui.Center)
+			body = ui.Row().Style(s.Align(s.Center))
 		}
 		gap := theme.Space(2)
 		if drawer && gallery {
 			gap = 0
 		}
-		body.FillWidth().MinWidth(0).Gap(gap).Children(func() {
-			well := ui.Box(c).Shrink(0).Radius(4).Background(theme.Background).Clip()
+		body.Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.Gap(gap)).Children(func() {
+			well := ui.Box().Style(s.NoShrink(true), s.Radius(4), s.Background(theme.Background), s.Overflow(s.Clip))
 			switch {
 			case drawer && gallery:
-				well.FillWidth().AspectRatio(1)
+				well.Style(s.Width(s.Fill)).Style(s.AspectRatio(1))
 			case gallery:
 				_, _, imageHeight := options.dimensions()
-				well.FillWidth().Height(imageHeight)
+				well.Style(s.Width(s.Fill)).Style(s.Height(imageHeight))
 			case drawer:
-				well.Size(36, 36)
+				well.Style(s.Width(36), s.Height(36))
 			default:
-				well.Size(50, 36)
+				well.Style(s.Width(50), s.Height(36))
 			}
 			if observe != nil {
-				well.Draw(observe)
+				observe(well)
+			}
+			type assetCardSource struct {
+				bitmap *ui.Bitmap
+				fit    ui.Fit
+			}
+			bitmap := func() assetCardSource {
+				if selected() && !asset.Missing {
+					preview := preview()
+					if preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
+						fit := ui.Contain
+						if gallery && !options.contain {
+							fit = ui.Cover
+						}
+						return assetCardSource{preview.Bitmap, fit}
+					}
+				}
+				fit := ui.Cover
+				if gallery && options.contain {
+					fit = ui.Contain
+				}
+				return assetCardSource{poster(), fit}
 			}
 			well.Children(func() {
-				if !asset.Missing && selected && preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
-					fit := ui.Contain
-					if gallery && !options.contain {
-						fit = ui.Cover
-					}
-					ui.Image(c, preview.Bitmap).Fill().Fit(fit)
-					return
-				}
-				if poster != nil {
-					fit := ui.Cover
-					if gallery && options.contain {
-						fit = ui.Contain
-					}
-					ui.Image(c, poster).Fill().Fit(fit)
-					return
-				}
-				ui.Row(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					if !drawer {
-						ui.Text(c, kind).FontSize(10).TextColor(theme.TextMuted)
+				ui.DynamicOn(bitmap, func(src assetCardSource) {
+					if src.bitmap != nil {
+						ui.Image(src.bitmap).Fit(src.fit).Style(s.Width(s.Fill), s.Height(s.Fill))
+					} else if !drawer {
+						ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+							ui.Text(kind).Style(s.FontSize(10), s.TextColor(theme.TextMuted))
+						})
 					}
 				})
 			})
-			renderAssetCardCaption(c, asset, dimensions, gallery, options, theme, drawer)
+			renderAssetCardCaption(asset, dimensions, gallery, options, theme, drawer)
 		})
 	})
 }
 
-func renderAssetCardCaption(c *ui.Context, asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme, drawer bool) {
+func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme, drawer bool) {
 	if drawer && !gallery {
-		ui.Text(c, asset.FileName).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(12).TextColor(theme.Text)
+		ui.Text(asset.FileName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(theme.Text))
 		return
 	}
 	filename := !gallery || !options.hideFilename
@@ -130,27 +142,27 @@ func renderAssetCardCaption(c *ui.Context, asset service.LibraryRow, dimensions 
 	if !filename && status == "" && !tags && !prompt {
 		return
 	}
-	caption := ui.Column(c).MinWidth(0).Gap(theme.Space(1))
+	caption := ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1)))
 	if gallery {
-		caption.FillWidth()
+		caption.Style(s.Width(s.Fill))
 		if drawer {
-			caption.Gap(2).Padding(6)
+			caption.Style(s.Gap(2)).Style(s.Padding(6))
 		}
 	} else {
-		caption.Grow(1)
+		caption.Style(s.Grow(1))
 	}
 	caption.Children(func() {
 		if filename {
-			ui.Text(c, asset.FileName).FillWidth().SingleLine().Ellipsis("…").FontWeight(600).TextColor(theme.Text)
+			ui.Text(asset.FileName).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600), s.TextColor(theme.Text))
 		}
 		if status != "" {
-			ui.Text(c, status).FillWidth().SingleLine().Ellipsis("…").FontSize(11).TextColor(statusColor)
+			ui.Text(status).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(statusColor))
 		}
 		if tags {
-			ui.Text(c, joinTags(asset.Tags)).FillWidth().SingleLine().Ellipsis("…").FontSize(11).TextColor(theme.TextMuted)
+			ui.Text(joinTags(asset.Tags)).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(theme.TextMuted))
 		}
 		if prompt {
-			ui.Text(c, asset.PromptText).FillWidth().Wrap().MaxLines(2).FontSize(11).TextColor(theme.TextMuted)
+			ui.Text(asset.PromptText).Style(s.Width(s.Fill), s.MaxLines(2), s.FontSize(11), s.TextColor(theme.TextMuted))
 		}
 	})
 }
@@ -170,7 +182,7 @@ func joinTags(tags []string) string {
 	return result
 }
 
-func renderAssetListRows(c *ui.Context, assets []service.LibraryRow, visible iter.Seq[int], selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane, paint *assetPosterPaint) *service.LibraryRow {
+func renderAssetListRows(assets []service.LibraryRow, visible iter.Seq[int], selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane, paint *assetPosterPaint) *service.LibraryRow {
 	var selected *service.LibraryRow
 	var extraSelection map[int64]bool
 	if len(actions.SelectedAssetIDs) != 0 {
@@ -186,29 +198,55 @@ func renderAssetListRows(c *ui.Context, assets []service.LibraryRow, visible ite
 		if primary {
 			selected = &assets[i]
 		}
-		renderAssetCard(c, asset, primary, isSelected, actions, theme, preview, paint, false)
+		renderAssetCard(asset, primary, isSelected, actions, theme, preview, paint, false)
 	}
 	return selected
 }
 
-func renderAssetCard(c *ui.Context, asset service.LibraryRow, primary, selected bool, actions workspaceActions,
+func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions workspaceActions,
 	theme *ui.Theme, preview previewPane, paint *assetPosterPaint, gallery bool,
 ) ui.Element {
-	if !primary {
-		preview = previewPane{}
+	currentPreview := func() previewPane {
+		if actions.ReadAssetDetails != nil && !actions.Drawers.assetsVisible {
+			details := actions.ReadAssetDetails()
+			if details.primary == asset.ID {
+				return details.preview
+			}
+			return previewPane{}
+		}
+		if primary {
+			return preview
+		}
+		return previewPane{}
 	}
-	var poster *ui.Bitmap
-	var observe func(*ui.Painter, ui.Rect)
-	if (paint != nil && (!primary || actions.Drawers.assetsVisible) || paint == nil && preview.Bitmap == nil) && actions.AssetsPoster != nil && asset.ID > 0 && !asset.Missing && !asset.Trashed {
+	poster := func() *ui.Bitmap { return nil }
+	var observe func(ui.Element)
+	if actions.AssetsPoster != nil && asset.ID > 0 && !asset.Missing && !asset.Trashed {
 		key := assetPosterKey(asset)
-		poster = actions.AssetsPoster(key)
+		poster = func() *ui.Bitmap { return actions.AssetsPoster(key) }
 		if paint != nil {
-			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
+			observe = func(well ui.Element) { paint.mount(key, well) }
 		}
 	}
-	row := assetImageCard(c, asset, selected, preview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible).Checked(selected)
-	if actions.AssetRowFocus != nil && row.Focused() {
-		row.Bind(actions.AssetRowFocus)
+	isSelected := func() bool {
+		if actions.AssetSelected != nil {
+			return actions.AssetSelected(actions.Drawers.assetsVisible, asset.ID)
+		}
+		return selected
+	}
+	row := assetImageCard(asset, isSelected, currentPreview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible)
+	if actions.AssetFocused != nil || actions.AssetRowFocus != nil {
+		row.OnFocus(func(focused bool) {
+			if !focused {
+				return
+			}
+			if actions.AssetRowFocus != nil {
+				*actions.AssetRowFocus = row
+			}
+			if actions.AssetFocused != nil {
+				actions.AssetFocused(asset.ID, row)
+			}
+		})
 	}
 	if actions.AssetRowDrag != nil {
 		actions.AssetRowDrag(row, asset)
@@ -216,28 +254,50 @@ func renderAssetCard(c *ui.Context, asset service.LibraryRow, primary, selected 
 	if actions.AssetRowMenu != nil {
 		actions.AssetRowMenu(row, asset.ID)
 	}
+	if actions.RevealAssetID == 0 && actions.RestoreAssetFocus != nil && actions.RestoreAssetFocus() == asset.ID {
+		row.Focus(ui.FocusOptions{PreventScroll: true})
+	}
 	if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
-		row.Focus()
-		row.ScrollIntoView()
+		row.AutoFocus()
 	}
-	if row.DoubleClicked() && actions.OpenLightbox != nil {
-		actions.OpenLightbox(asset.ID)
+	if actions.OpenLightbox != nil {
+		row.OnPointer(func(event ui.PointerEvent) {
+			if event.Kind == ui.PointerRelease && event.Button == 0 && event.Clicks == 2 {
+				bounds := row.Bounds()
+				if event.X >= 0 && event.Y >= 0 && event.X < bounds.W && event.Y < bounds.H {
+					actions.OpenLightbox(asset.ID)
+				}
+			}
+		})
 	}
-	if row.Clicked() && actions.ClickAssetListRow != nil {
-		actions.ClickAssetListRow(asset.ID, row.ClickModifiers())
+	if actions.ClickAssetListRow != nil {
+		row.OnClick(func() {
+			actions.ClickAssetListRow(asset.ID, ui.Current().Modifiers())
+		})
 	}
 	return row
 }
 
 func observeAssetPosters(surface ui.Element, actions workspaceActions, paint *assetPosterPaint) {
-	surface.Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).
-		DrawOver(func(_ *ui.Painter, _ ui.Rect) { actions.SetAssetsPosters(paint.keys[:paint.len]) })
+	scroll := ui.NewScrollState()
+	surface.TrackScroll(scroll).DrawOver(func(p *ui.Painter, _ ui.Rect) {
+		clip, viewport := p.Visible(), surface.Bounds()
+		left, top := max(clip.X, viewport.X), max(clip.Y, viewport.Y)
+		right, bottom := min(clip.X+clip.W, viewport.X+viewport.W), min(clip.Y+clip.H, viewport.Y+viewport.H)
+		paint.collect(ui.Rect{X: left, Y: top, W: max(0, right-left), H: max(0, bottom-top)})
+		actions.SetAssetsPosters(paint.keys[:paint.len])
+	})
+	ui.Effect(func() {
+		scroll.X()
+		scroll.Y()
+		surface.Repaint()
+	})
 }
 
 // Focus the containing surface if the previously focused asset was omitted
 // from this build. A bound element from a prior frame does not Resolve.
-func restoreMissingAssetFocus(c *ui.Context, asset *ui.Handle, surface ui.Element) {
-	if asset != nil && asset.Focused(c) && !c.Resolve(*asset).Valid() {
+func restoreMissingAssetFocus(asset *ui.Element, surface ui.Element) {
+	if asset != nil && asset.Focused() && !asset.Valid() {
 		surface.Focus()
 	}
 }

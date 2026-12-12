@@ -22,7 +22,7 @@ func TestNativeLinuxCanvasFitUsesShiftedDigitPositions(t *testing.T) {
 	}
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
-	window := ui.NewTester(d.View, 1200, 800)
+	window := ui.NewTester(d.View, float32(1200), float32(800))
 	if err := window.Click(filepath.Base(fixture.path)); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestNativeLinuxCanvasFitUsesShiftedDigitPositions(t *testing.T) {
 
 func TestNativeLinuxPendingCanvasFitKeepsOriginalIntent(t *testing.T) {
 	queue := func(d *Desktop, code ui.KeyCode) {
-		d.observeCanvasFitKeys(ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Shift, Code: code})
+		d.observeCanvasFitKeys(nil, ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Shift, Code: code})
 	}
 	for _, scenario := range []string{"Assets owns selection", "new primary card", "added secondary card", "newer camera intent"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -187,7 +187,7 @@ func TestNativeLinuxPendingCanvasFitDoesNotFollowEditorFocus(t *testing.T) {
 			}
 			intent := d.cameraIntentSequence
 			// Run the raw observer without the Tester's automatic repaint.
-			d.observeCanvasFitKeys(ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Shift, Code: ui.CodeDigit1})
+			d.observeCanvasFitKeys(nil, ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Shift, Code: ui.CodeDigit1})
 			switch transition {
 			case "Tab":
 				window.Key(0, ui.KeyTab)

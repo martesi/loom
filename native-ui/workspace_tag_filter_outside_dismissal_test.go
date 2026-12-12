@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
@@ -35,21 +36,19 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	var neutralTargetClicks int
-	testView := func(c *ui.Context) {
-		desktop.View(c)
-		if desktop.workspace != nil {
-			ui.Box(c).Absolute().Right(12).Top(12).Size(180, 40).Children(func() {
-				if ui.Button(c, neutralPopupTargetLabel).Clicked() {
-					neutralTargetClicks++
-				}
+	testView := func() {
+		desktop.View()
+		ui.Box().Style(s.Position(s.Absolute), s.Right(12), s.Top(12), s.Width(180), s.Height(40)).Children(func() {
+			ui.Button(neutralPopupTargetLabel).OnClick(func() {
+				neutralTargetClicks++
 			})
-		}
+		})
 	}
 	if workspaceTagFilterTestWidth <= 0 || workspaceTagFilterTestHeight <= 0 ||
 		math.IsInf(float64(workspaceTagFilterTestWidth), 0) || math.IsInf(float64(workspaceTagFilterTestHeight), 0) {
 		t.Fatalf("invalid headless tester viewport: %dx%d", workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
 	}
-	tester := ui.NewTester(testView, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(testView, float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open tagged SQLite repository from Recent: %v", err)
 	}
@@ -59,7 +58,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 		t.Fatalf("loaded assets = %d, want 4", len(desktop.workspace.Assets))
 	}
 
-	neutral, ok := tester.Access(neutralPopupTargetLabel)
+	neutral, ok := tester.AccessNamed(neutralPopupTargetLabel)
 	if !ok || neutral.Role != ui.RoleButton || !neutral.Focusable || !validTagFilterTestRect(neutral.Bounds) {
 		t.Fatalf("test-only neutral button geometry = %#v, found=%v", neutral, ok)
 	}
@@ -96,7 +95,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	}
 	posterBefore := snapshotTagFilterPoster(t, tester, label)
 
-	control, ok := tester.Access("Asset tags")
+	control, ok := tester.AccessNamed("Asset tags")
 	if !ok || control.Role != ui.RolePopUpButton ||
 		!validTagFilterTestRect(control.Bounds) || control.Value != allAssetTagsLabel {
 		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
@@ -104,8 +103,8 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	if err := tester.Click("Asset tags"); err != nil {
 		t.Fatal(err)
 	}
-	popup, popupFound := tester.AccessByRole(ui.RoleListBox, "")
-	control, triggerFound := tester.Access("Asset tags")
+	popup, popupFound := mountedAssetFilterListBox(tester)
+	control, triggerFound := tester.AccessNamed("Asset tags")
 	if !triggerFound || !control.Expanded || !validTagFilterTestRect(control.Bounds) ||
 		!popupFound || !validTagFilterTestRect(popup.Bounds) {
 		t.Fatalf("tag popup did not open with valid geometry: trigger=%#v found=%v popup=%#v found=%v",
@@ -115,7 +114,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 		t.Fatalf("measured neutral button overlaps popup or trigger: target=%#v popup=%#v trigger=%#v",
 			neutral.Bounds, popup.Bounds, control.Bounds)
 	}
-	if tester.WebViewAt(neutralX, neutralY) != nil {
+	if tester.WebViewAt(ui.Point{X: neutralX, Y: neutralY}) != nil {
 		t.Fatalf("neutral button center (%g,%g) is covered by a web view", neutralX, neutralY)
 	}
 	keyBefore := desktop.tagFilterKey
@@ -129,10 +128,10 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 
 	// The modal backdrop must consume this measured outside press. It must not
 	// activate the sibling button or change the active preview.
-	tester.ClickAt(neutralX, neutralY)
+	tester.ClickAt(ui.Point{X: neutralX, Y: neutralY})
 	tester.Frame()
-	control, triggerFound = tester.Access("Asset tags")
-	_, popupStillFound := tester.AccessByRole(ui.RoleListBox, "")
+	control, triggerFound = tester.AccessNamed("Asset tags")
+	_, popupStillFound := mountedAssetFilterListBox(tester)
 	posterAfter := snapshotTagFilterPoster(t, tester, label)
 	repositoryAfter := ""
 	if desktop.workspace != nil {

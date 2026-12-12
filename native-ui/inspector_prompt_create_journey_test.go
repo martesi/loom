@@ -30,7 +30,7 @@ func TestNativeInspectorCreatesNamedPromptsWithCanonicalReuse(t *testing.T) {
 		click(label)
 		tester.Type(value)
 		tester.Frame()
-		if field, found := tester.Access(label); !found || field.Value != value {
+		if field, found := tester.AccessNamed(label); !found || field.Value != value {
 			t.Fatalf("%s = %q, want exact %q", label, field.Value, value)
 		}
 	}
@@ -112,7 +112,7 @@ func TestNativeInspectorCreatesNamedPromptsWithCanonicalReuse(t *testing.T) {
 	if desktop.inspector.busy {
 		t.Fatal("old draft accepted a submit in a new session")
 	}
-	if field, found := tester.Access("Prompt name (optional)"); !found || field.Value != "" {
+	if field, found := tester.AccessNamed("Prompt name (optional)"); !found || field.Value != "" {
 		t.Fatalf("new prompt form retained discarded name: %q", field.Value)
 	}
 	click("Back to prompt library")

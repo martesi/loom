@@ -26,7 +26,7 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 		if !found {
 			t.Fatalf("missing Canvas card %q", label)
 		}
-		tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 		tester.Frame()
 	}
 	assertEdge := func(source, derivative string) int64 {

@@ -18,7 +18,7 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 	workspace, _ := loadPaletteWorkspace(t, "Rescan journey", []paletteWorkspaceAsset{{name: "existing.png"}})
 	desktop := &Desktop{workspace: workspace, page: assetsPage, generation: 1}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
@@ -280,7 +280,7 @@ func TestNativeFreshRepositoryKeepsSettingsPendingUntilViewTransition(t *testing
 		if !found || control.Disabled {
 			t.Fatalf("%s selector is unavailable: %#v found=%t", label, control, found)
 		}
-		tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 		tester.Frame()
 		if err := tester.Click(value); err != nil {
 			t.Fatalf("select %s %s: %v; texts=%q", label, value, err, tester.Texts())
@@ -346,7 +346,7 @@ func TestNativeRescanInstallsWorkspaceBeforeLaterRepositoryCommands(t *testing.T
 		<-release
 		return 0, nil
 	}
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
@@ -403,7 +403,7 @@ func TestNativeRescanPreservesCameraCommandQueuedBehindIt(t *testing.T) {
 			}
 			desktop := &Desktop{workspace: workspace, page: canvasPage, generation: 1}
 			dispatcher := attachPaletteTestDispatcher(t, desktop)
-			tester := ui.NewTester(desktop.View, 1000, 700)
+			tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 			rescanStarted, releaseRescan := make(chan struct{}), make(chan struct{})
 			var releaseRescanOnce sync.Once
 			openRescan := func() { releaseRescanOnce.Do(func() { close(releaseRescan) }) }

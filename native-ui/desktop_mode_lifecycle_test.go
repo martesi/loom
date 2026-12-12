@@ -115,7 +115,7 @@ func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *t
 	if card, ok := tester.AccessByRole(ui.RoleButton, "a.png · "+fmt.Sprint(fixture.ids["a.png"])); !ok || !card.Disabled {
 		t.Fatalf("stale canvas card remained interactive: %#v found=%t", card, ok)
 	}
-	if fit, ok := tester.Access("Fit all"); !ok || !fit.Disabled {
+	if fit, ok := tester.AccessNamed("Fit all"); !ok || !fit.Disabled {
 		t.Fatalf("Fit remained enabled during reconciliation: %#v found=%t", fit, ok)
 	}
 	if value, err := (&service.SettingsService{}).Get(fixture.path, canvasModeSetting); err != nil || value != "edit" {
@@ -177,10 +177,10 @@ func TestNativeModeEmptyGraphRepeatClickAndRapidSwitchesAreNoOps(t *testing.T) {
 	desktop.owner.mu.Lock()
 	beforeRepeat := desktop.owner.nextID
 	desktop.owner.mu.Unlock()
-	tester.Move(4, 4)
+	tester.MoveTo(ui.Point{X: 4, Y: 4})
 	tester.Frame()
 	edit, _ := tester.AccessByRole(ui.RoleToggleButton, "Edit")
-	tester.ClickAt(edit.Bounds.X+edit.Bounds.W/2, edit.Bounds.Y+edit.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: edit.Bounds.X + edit.Bounds.W/2, Y: edit.Bounds.Y + edit.Bounds.H/2})
 	tester.Frame()
 	desktop.owner.mu.Lock()
 	afterRepeat := desktop.owner.nextID
@@ -206,10 +206,10 @@ func TestNativeModeEmptyGraphRepeatClickAndRapidSwitchesAreNoOps(t *testing.T) {
 		t.Fatalf("conflicting mode control was not disabled during transition: %#v found=%t", state, ok)
 	}
 	view, _ := tester.AccessByRole(ui.RoleToggleButton, "View")
-	tester.Move(4, 4)
+	tester.MoveTo(ui.Point{X: 4, Y: 4})
 	tester.Frame()
 	view, _ = tester.AccessByRole(ui.RoleToggleButton, "View")
-	tester.ClickAt(view.Bounds.X+view.Bounds.W/2, view.Bounds.Y+view.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: view.Bounds.X + view.Bounds.W/2, Y: view.Bounds.Y + view.Bounds.H/2})
 	if desktop.modeCommandID != second {
 		t.Fatal("rapid conflicting View click replaced the active Edit command")
 	}
@@ -227,7 +227,7 @@ func TestNativeModeFitIntentOrderingPreservesLatestRequest(t *testing.T) {
 		started, release := holdNativeModeCommit(t, desktop)
 		modeID := startNativeCanvasMode(t, desktop, tester, "edit")
 		awaitSignal(t, started, "held Edit geometry transaction")
-		fitButton, found := tester.Access("Fit all")
+		fitButton, found := tester.AccessNamed("Fit all")
 		if !found || fitButton.Disabled {
 			t.Fatalf("Fit was unavailable while Edit was pending: %#v found=%t", fitButton, found)
 		}

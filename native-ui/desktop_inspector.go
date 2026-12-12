@@ -36,9 +36,9 @@ type inspectorState struct {
 	busy, dirty, mixed, confirm      bool
 	message, draftTag, draftPrompt   string
 	focusTarget, draftName           string
-	tagField, promptField, nameField ui.Handle
+	tagField, promptField, nameField ui.Element
 	draftMove                        string
-	moveField                        ui.Handle
+	moveField                        ui.Element
 	move                             *inspectorMoveRequest
 }
 
@@ -159,14 +159,14 @@ func (d *Desktop) inspectorUsesAssetsSelectionOnUI() bool {
 		d.page == canvasPage && drawers.inspectorOpen && !drawers.assetsOpen && drawers.assetsActive
 }
 
-func (d *Desktop) requestPaletteInspectorOnUI(c *ui.Context, target string) bool {
+func (d *Desktop) requestPaletteInspectorOnUI(target string) bool {
 	scope := d.inspectorScopeOnUI()
 	if scope.path == "" {
 		return false
 	}
 	docked := d.canvasDrawersAvailableOnUI()
 	if docked && (!d.canvasDrawers.inspectorOpen || d.focusCanvas) {
-		if !d.setCanvasDrawerOpenOnUI(c, true, true) {
+		if !d.setCanvasDrawerOpenOnUI(true, true) {
 			return false
 		}
 		// At narrow widths the opposite drawer closes, but an Inspector

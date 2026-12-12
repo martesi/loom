@@ -1,9 +1,9 @@
 package nativeui
 
 import (
-	"fmt"
 	"iter"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
@@ -104,33 +104,39 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 	}
 }
 
-func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
+func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
+	c := ui.Current()
 	theme := c.Theme()
 	if page == canvasPage {
-		renderCanvasShell(c, data, selectedID, actions, errorText, loading, theme)
+		renderCanvasShell(data, selectedID, actions, errorText, loading, theme)
 		return
 	}
-	ui.Column(c).Fill().Background(theme.Background).Children(func() {
-		ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "Recent").Clicked() && actions.Back != nil {
-				actions.Back()
-			}
-			commandButton := ui.Button(c, "Show commands")
-			if actions.CommandPaletteFocus != nil {
-				commandButton.Bind(actions.CommandPaletteFocus)
-			}
-			if commandButton.Clicked() && actions.OpenCommandPalette != nil {
-				actions.OpenCommandPalette()
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, data.Repository.Name).FontSize(16).FontWeight(650).TextColor(theme.Text).SingleLine()
-				ui.Text(c, data.Repository.Path).FontSize(11).TextColor(theme.TextMuted).SingleLine().TruncateMiddle()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Button("Recent").OnClick(func() {
+				if actions.Back != nil {
+					actions.Back()
+				}
 			})
-			switchRepository(c, WorkspaceToolbarData{
+			commandButton := ui.Button("Show commands")
+			if actions.CommandPaletteFocus != nil {
+				commandButton.Ref(actions.CommandPaletteFocus)
+			}
+			commandButton.OnClick(func() {
+				if actions.OpenCommandPalette != nil {
+					actions.OpenCommandPalette()
+				}
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
+				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
+			})
+			switchRepository(WorkspaceToolbarData{
 				Repository: data.Repository, Repositories: actions.Repositories,
 			}, WorkspaceToolbarActions{
-				SelectRepository: actions.SelectRepository,
-				RepoSwitcherOpen: actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
+				SelectRepository: actions.SelectRepository, ReadRepositories: actions.ReadRepositories,
+				RepositoryMenuOpen: actions.RepositoryMenuOpen,
+				RepoSwitcherOpen:   actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
 				RefreshRepoSwitcher: actions.RefreshRepoSwitcher,
 				RepoWindowIsOpen:    actions.RepoWindowIsOpen,
 			}, theme)
@@ -141,80 +147,120 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 					assetCount = len(actions.AssetFolder.rows)
 				}
 			}
-			ui.Textf(c, "%d assets", assetCount).FontSize(12).TextColor(theme.TextMuted)
+			ui.Textf("%d assets", assetCount).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Row(c).FillWidth().Padding(8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "Assets").Clicked() && actions.SetPage != nil {
-				actions.SetPage(assetsPage)
-			}
-			if ui.Button(c, "Canvas").Clicked() && actions.SetPage != nil {
-				actions.SetPage(canvasPage)
-			}
-			repositoryActions(c, WorkspaceToolbarActions{
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Button("Assets").OnClick(func() {
+				if actions.SetPage != nil {
+					actions.SetPage(assetsPage)
+				}
+			})
+			ui.Button("Canvas").OnClick(func() {
+				if actions.SetPage != nil {
+					actions.SetPage(canvasPage)
+				}
+			})
+			repositoryActions(WorkspaceToolbarActions{
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
-				ImportMedia: actions.ImportMedia, RepositoryActionsFocus: actions.RepositoryActionsFocus,
+				ImportMedia: actions.ImportMedia, ImportMediaAvailable: actions.ImportMediaAvailable, RepositoryActionsFocus: actions.RepositoryActionsFocus,
 			}, theme)
-			if page == assetsPage && actions.AssetFolder == nil && actions.SetAssetSearch != nil {
-				renderAssetSearch(c, actions)
+			if actions.ReadAssetBrowse != nil {
+				ui.Show(func() bool { return actions.ReadAssetBrowse().folder == nil && actions.SetAssetSearch != nil }, func() {
+					renderAssetSearch(actions)
+				})
+				ui.Show(func() bool { return actions.ReadAssetBrowse().folder != nil || actions.SetAssetSearch == nil }, func() {
+					ui.Spacer().Style(s.Grow(1))
+				})
+			} else if page == assetsPage && actions.AssetFolder == nil && actions.SetAssetSearch != nil {
+				renderAssetSearch(actions)
 			} else {
-				ui.Spacer(c).Grow(1)
+				ui.Spacer().Style(s.Grow(1))
 			}
 			if page == assetsPage && actions.SetAssetGallery != nil {
-				renderAssetLayoutChoice(c, actions)
+				renderAssetLayoutChoice(actions)
 			}
 		})
-		assetWorkspaceFeedback(c, errorText, actions, theme)
-		ui.Text(c, "Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
-			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
-		if loading {
-			ui.Text(c, "Loading repository data…").Padding(10, 16).TextColor(theme.TextMuted)
+		if actions.ReadShellNotice == nil {
+			assetWorkspaceFeedback(errorText, actions, theme)
+		} else {
+			ui.DynamicOn(actions.ReadShellNotice, func(notice desktopShellNotice) {
+				current := actions
+				current.CameraStatus, current.ArrangeStatus, current.ModeStatus = notice.camera, notice.arrange, notice.mode
+				assetWorkspaceFeedback(notice.errorText, current, theme)
+			})
 		}
-		assetsWorkspace(c, data, selectedID, actions, theme, preview)
-		renderRepositoryFocusNotice(c, actions.WindowFocusNotice, theme)
+		ui.Text("Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
+			Style(s.Padding(10, 16), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		if loading {
+			ui.Text("Loading repository data…").Style(s.Padding(10, 16), s.TextColor(s.Palette.TextMuted))
+		}
+		gallery := galleryControls{ui.NewSignal(false), ui.NewSignal(false)}
+		if actions.ReadAssetBrowse == nil {
+			assetsWorkspace(data, selectedID, actions, theme, preview, gallery)
+		} else {
+			ui.Dynamic(func() {
+				actions.ReadAssetBrowse()
+				current := actions.RefreshAssetActions()
+				current.ReadAssetBrowse, current.ReadAssetDetails = actions.ReadAssetBrowse, actions.ReadAssetDetails
+				current.RefreshAssetActions, current.AssetsPoster = actions.RefreshAssetActions, actions.AssetsPoster
+				assetsWorkspace(data, selectedID, current, theme, preview, gallery)
+			})
+		}
+		renderWorkspaceFocusNotice(actions, theme)
 	})
 }
 
 type workspaceActions struct {
 	WindowFocusNotice      *repositoryFocusNotice
+	ReadWindowFocusNotice  func() *repositoryFocusNotice
 	Back                   func()
 	OpenCommandPalette     func()
 	CanvasAction           func(string)
 	CanvasShortcut         func(string) shortcutChord
 	CanvasDismissedNotice  *string
 	CanvasCanReset         bool
+	CanvasResetReady       func() bool
 	CanvasCanConnect       bool
 	CanvasConnectAction    func(canvasConnectTool)
 	CanvasAssetsOpen       bool
 	CanvasInspectorOpen    bool
 	AssetsOwnSelection     bool
-	CommandPaletteFocus    *ui.Handle
+	CommandPaletteFocus    *ui.Element
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
 	ClickAssetListRow      func(int64, ui.Modifiers)
 	AssetRowDrag           func(ui.Element, service.LibraryRow)
 	AssetRowMenu           func(ui.Element, int64)
 	SelectedAssetIDs       []int64
+	AssetSelected          func(drawer bool, id int64) bool
 	OpenLightbox           func(int64)
 	OpenInspector          func()
 	SetCanvasPosters       func(*ui.Painter, *service.CanvasData, []canvasPosterKey, []canvasPosterProjection)
 	SetAssetsPosters       func([]canvasPosterKey)
 	AssetsPoster           func(canvasPosterKey) *ui.Bitmap
 	CanvasPoster           func(canvasPosterKey) *ui.Bitmap
+	CanvasPosterRevision   func() uint64
+	CanvasFrame            func() canvasFrameState
+	CanvasDrawerState      func() canvasDrawerView
+	CanvasDrawerActions    func() canvasDrawerActions
+	CanvasModeReady        func() bool
+	CanvasFitReady         func() bool
 	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) *ui.Bitmap
 	SelectedCanvasIDs      []int64
-	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
-	RenderCanvasMenu       func(*ui.Context)
-	RenderCanvasEdgeKeys   func(*ui.Context, ui.Element, []canvasDrawnCurve)
-	RenderCanvasConnect    func(*ui.Context)
+	CanvasPointer          func(surfaceInput, canvasFrame) bool
+	RenderCanvasMenu       func()
+	RenderCanvasEdgeKeys   func(ui.Element, func() canvasFrame)
+	RenderCanvasConnect    func()
 	CanvasConnect          canvasConnectTool
 	Drawers                canvasDrawerActions
-	CanvasDrop             func(*ui.Context, []string)
+	CanvasDrop             func([]string)
 	WorkspaceGeneration    uint64
-	CanvasCardFocus        *ui.Handle
-	AssetRowFocus          *ui.Handle
+	CanvasCardFocus        *ui.Element
+	AssetRowFocus          *ui.Element
+	AssetFocused           func(int64, ui.Element)
+	RestoreAssetFocus      func() int64
 	CanvasGesture          canvasPointerGesture
-	CanvasNudge            func(chronolayout.Point)
-	CanvasNudgeMarquee     bool
+	CanvasNudge            func(chronolayout.Point, bool) bool
 	CanvasResize           bool
 	AssetStatus            assetStatusMode
 	SetAssetStatus         func(assetStatusMode)
@@ -229,30 +275,38 @@ type workspaceActions struct {
 	ChangeMode             func(string)
 	ModeStatus             string
 	ReconciliationRequired bool
+	ReadShellNotice        func() desktopShellNotice
+	ReadAssetBrowse        func() *assetBrowsePresentation
+	ReadAssetDetails       func() assetDetailsPresentation
+	ReadDrawerSelection    func() []int64
+	RefreshAssetActions    func() workspaceActions
 	ReloadCanvas           func()
 	Fit                    func()
 	FitSelection           func()
 	FocusCanvas            bool
 	ToggleFocusCanvas      func()
 	CanvasInteractive      bool
-	CanvasHost             *ui.Handle
+	CanvasHost             *ui.Element
 	CameraStatus           string
 	Arrange                func()
 	ArrangeEnabled         bool
 	ArrangeStatus          string
 	EditCanvasSelection    func(string)
 	SelectedCanvasEdges    []int64
-	ObserveCanvasCurves    func([]canvasDrawnCurve)
+	CanvasCurveObserver    func() func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
+	ReadRepositories       func() []repoapp.Repository
+	RepositoryMenuOpen     *ui.Signal[bool]
 	SelectRepository       func(string)
 	RepoSwitcherOpen       *bool
-	RepoSwitcherFocus      *ui.Handle
+	RepoSwitcherFocus      *ui.Element
 	RefreshRepoSwitcher    func()
 	RepoWindowIsOpen       func(string) bool
 	OpenPromptLibrary      func()
 	OpenSettings           func()
-	RepositoryActionsFocus *ui.Handle
+	RepositoryActionsFocus *ui.Element
 	ImportMedia            func()
+	ImportMediaAvailable   func() bool
 	AssetFolder            *assetFolderView
 	AssetFolderDrop        func(ui.Element, string)
 	AssetFolderMoveNotice  string
@@ -269,7 +323,8 @@ type workspaceActions struct {
 	SetAssetGallery        func(bool)
 	AssetSearch            string
 	AssetSearchMatches     func(service.LibraryRow) bool
-	AssetSearchFocus       *ui.Handle
+	AssetSearchFocus       *ui.Element
+	TakeAssetSearchFocus   func() bool
 	SetAssetSearch         func(string)
 	AssetViews             assetSavedViewActions
 	GalleryOptions         assetGalleryOptions
@@ -313,29 +368,44 @@ func assetNavigatorRows(data *WorkspaceData, actions workspaceActions) ([]servic
 	return assets, visible, actions
 }
 
-func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
+func assetsWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane, gallery galleryControls) {
 	assets, visible, actions := assetNavigatorRows(data, actions)
 	var selected *service.LibraryRow
 	visibleCount := 0
 	for range visible {
 		visibleCount++
 	}
-	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
 		if actions.AssetGallery {
-			selected = renderAssetGallery(c, assets, visible, selectedID, actions, theme, preview)
+			selected = renderAssetGallery(assets, visible, selectedID, actions, theme, preview)
 		} else {
-			selected = renderAssetList(c, assets, visible, selectedID, actions, theme, preview,
+			selected = renderAssetList(assets, visible, selectedID, actions, theme, preview,
 				visibleCount, len(data.PendingTrashCleanup))
 		}
-		renderAssetDetails(c, selected, data, actions, theme, preview, len(assets), visibleCount)
+		if actions.ReadAssetDetails == nil {
+			renderAssetDetails(selected, data, actions, theme, preview, len(assets), visibleCount, gallery)
+		} else {
+			ui.Dynamic(func() {
+				details := actions.ReadAssetDetails()
+				current := actions.RefreshAssetActions()
+				var picked *service.LibraryRow
+				for i := range visible {
+					if assets[i].ID == details.primary {
+						picked = &assets[i]
+						break
+					}
+				}
+				renderAssetDetails(picked, data, current, theme, details.preview, len(assets), visibleCount, gallery)
+			})
+		}
 	})
 }
 
-func renderAssetList(c *ui.Context, assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
+func renderAssetList(assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
 	actions workspaceActions, theme *ui.Theme, preview previewPane, visibleCount, pendingTrash int,
 ) *service.LibraryRow {
 	var selected *service.LibraryRow
-	list := ui.Scroll(c.Key(actions.WorkspaceGeneration)).Width(280).MinHeight(0).FillHeight().Padding(8).Focusable().
+	list := ui.ScrollView().Key(actions.WorkspaceGeneration).Style(s.Width(280), s.MinHeight(0), s.Height(s.Fill), s.Padding(8)).Focusable().
 		Role(ui.RoleRegion).Label("Asset list")
 	var paint *assetPosterPaint
 	if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
@@ -344,102 +414,104 @@ func renderAssetList(c *ui.Context, assets []service.LibraryRow, visible iter.Se
 		observeAssetPosters(list, actions, paint)
 	}
 	list.Children(func() {
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			renderAssetBrowseControls(c, actions, theme, len(assets), visibleCount, pendingTrash)
-			selected = renderAssetListRows(c, assets, visible, selectedID, actions, theme, preview, paint)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			renderAssetBrowseControls(actions, theme, len(assets), visibleCount, pendingTrash)
+			selected = renderAssetListRows(assets, visible, selectedID, actions, theme, preview, paint)
 			if actions.RevealAssetID == 0 {
-				restoreMissingAssetFocus(c, actions.AssetRowFocus, list)
+				restoreMissingAssetFocus(actions.AssetRowFocus, list)
 			}
 		})
 	})
 	return selected
 }
 
-func renderAssetDetails(c *ui.Context, selected *service.LibraryRow, data *WorkspaceData,
-	actions workspaceActions, theme *ui.Theme, preview previewPane, assetCount, visibleCount int,
+func renderAssetDetails(selected *service.LibraryRow, data *WorkspaceData,
+	actions workspaceActions, theme *ui.Theme, preview previewPane, assetCount, visibleCount int, gallery galleryControls,
 ) {
-	details := ui.Scroll(c).MinWidth(0).MinHeight(0).FillHeight().Padding(20).Background(theme.Surface)
+	details := ui.ScrollView().Style(s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Padding(20), s.Background(theme.Surface))
 	if actions.AssetGallery {
-		details.Width(252).Shrink(0)
+		details.Style(s.Width(252)).Style(s.NoShrink(true))
 	} else {
-		details.Grow(1)
+		details.Style(s.Grow(1))
 	}
 	if actions.AssetDetailsScroll != nil {
 		details = details.TrackScroll(actions.AssetDetailsScroll)
 	}
 	details.Role(ui.RoleRegion).Label("Asset details")
-	showControls := ui.Local(details, "gallery-browse-controls", func() bool { return false })
+	showControls := gallery.show
 	details.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(12).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Children(func() {
 			if actions.AssetGallery {
 				if views := actions.AssetViews.State; views != nil && views.focusPicker {
-					*showControls = true
+					showControls.Set(true)
 				}
-				if ui.Button(c, "Browse controls").Expanded(*showControls).Clicked() {
-					*showControls = !*showControls
-				}
-				if *showControls {
-					renderGalleryOptions(c, actions, theme)
-					renderAssetBrowseControls(c, actions, theme, assetCount, visibleCount, len(data.PendingTrashCleanup))
-				} else {
-					renderAssetBrowseStatus(c, actions, theme, assetCount, visibleCount)
-				}
+				ui.Button("Browse controls").Expanded(showControls).OnClick(func() {
+					showControls.Set(!showControls.Peek())
+				})
+				ui.DynamicOn(showControls.Get, func(show bool) {
+					if show {
+						renderGalleryOptions(actions, theme, gallery.captions)
+						renderAssetBrowseControls(actions, theme, assetCount, visibleCount, len(data.PendingTrashCleanup))
+					} else {
+						renderAssetBrowseStatus(actions, theme, assetCount, visibleCount)
+					}
+				})
 			}
 			if actions.FilterNotice != "" {
-				ui.Text(c, actions.FilterNotice).TextColor(theme.Accent)
+				ui.Text(actions.FilterNotice).Style(s.TextColor(theme.Accent))
 			}
 			if selected == nil {
-				ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
+				ui.Text("Select an asset to inspect its repository record.").Style(s.TextColor(theme.TextMuted))
 				return
 			}
 			if actions.AssetGallery {
 				// Absolute buttons at opposite edges can overlap in the gallery sidebar.
-				ui.Column(c).FillWidth().Gap(theme.Space(1)).Children(func() {
-					renderAssetPreviewActions(c, selected, actions)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(theme.Space(1))).Children(func() {
+					renderAssetPreviewActions(selected, actions)
 				})
 			}
-			ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(260), s.Padding(8), s.Background(theme.Background)).Children(func() {
 				if preview.Bitmap != nil {
-					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+					ui.Image(preview.Bitmap).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 				}
 				if preview.Status.Text != "" {
-					ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
+					ui.Text(preview.Status.Text).Style(s.TextColor(theme.TextMuted))
 				} else if preview.Status.Kind == previewViewLoading {
-					ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+					ui.Text("Loading cached preview…").Style(s.TextColor(theme.TextMuted))
 				}
 				if !actions.AssetGallery {
-					renderAssetPreviewActions(c, selected, actions)
+					renderAssetPreviewActions(selected, actions)
 				}
 			})
-			if batch := actions.BatchTrash; batch.run != nil && ui.Button(c, batch.label).Clicked() {
-				batch.run()
+			if batch := actions.BatchTrash; batch.run != nil {
+				ui.Button(batch.label).OnClick(batch.run)
 			}
-			renderAssetTrashNotice(c, selected, theme)
-			title := ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
+			renderAssetTrashNotice(selected, theme)
+			title := ui.Text(selected.FileName).Style(s.FontSize(20), s.FontWeight(650), s.TextColor(theme.Text))
 			if actions.AssetGallery {
-				title.FillWidth().SingleLine().TruncateMiddle()
+				title.Style(s.Width(s.Fill)).Style(s.SingleLine(true)).TruncateMiddle()
 			}
-			ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
-			ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)
-			tags := ui.Text(c, fmt.Sprintf("Tags: %s", joinTags(selected.Tags))).FontSize(12).TextColor(theme.TextMuted)
+			ui.Text(selected.FilePath).Style(s.SingleLine(true), s.FontSize(12), s.TextColor(theme.TextMuted)).TruncateMiddle()
+			ui.Textf("Image %d · %d × %d", selected.ID, selected.Width, selected.Height).Style(s.FontSize(13), s.TextColor(theme.Text))
+			tags := ui.Textf("Tags: %s", joinTags(selected.Tags)).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			if actions.AssetGallery {
-				tags.FillWidth().Wrap()
+				tags.Style(s.Width(s.Fill)).Style(s.Wrap(true))
 			}
 			if selected.PromptText != "" {
-				ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
-				ui.Text(c, selected.PromptText).FontSize(12).TextColor(theme.TextMuted).Wrap()
+				ui.Text("Prompt").Style(s.FontWeight(600), s.TextColor(theme.Text))
+				ui.Text(selected.PromptText).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			}
 			if selected.Missing {
-				ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
+				ui.Text("The source file is missing from disk.").Style(s.TextColor(theme.Danger))
 			}
 			if selected.Trashed {
-				ui.Text(c, "This asset is in Trash.").FontSize(12).TextColor(theme.TextMuted)
+				ui.Text("This asset is in Trash.").Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			} else if !selected.Placed {
-				ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
+				ui.Text("Placement is unavailable in this native preview.").Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			} else {
-				ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
+				ui.Text("This asset is already on the canvas.").Style(s.TextColor(theme.TextMuted))
 			}
-			renderRelationshipPanel(c, data, selected.ID, actions, theme)
+			renderRelationshipPanel(data, selected.ID, actions, theme)
 		})
 	})
 }

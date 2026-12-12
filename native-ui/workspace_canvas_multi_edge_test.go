@@ -25,7 +25,7 @@ func TestCanvasShiftClickSelectsMultipleRelationshipsInInspectorOrder(t *testing
 
 	// A Shift edge click starts an edge selection, not a mixed node set.
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	assertSelection(second)
 	clickCanvasEdgeWithModifiers(t, d, tester, recorder, first, ui.Shift)
@@ -75,7 +75,7 @@ func TestCanvasShiftClickSelectsMultipleRelationshipsInInspectorOrder(t *testing
 	clickCanvasEdgeWithModifiers(t, d, tester, recorder, first, 0)
 	clickCanvasEdgeWithModifiers(t, d, tester, recorder, second, ui.Shift)
 	host := committedCanvasBounds(t, tester)
-	tester.ClickAt(host.X+5, host.Y+host.H-10)
+	tester.ClickAt(ui.Point{X: host.X + 5, Y: host.Y + host.H - 10})
 	assertSelection()
 	if d.workspace.Viewport != camera || !reflect.DeepEqual(original, canvasRelationshipFixtureSnapshot(t, fixture.path)) ||
 		countNativeArrangeHistory(t, fixture.path) != initialHistory {
@@ -112,7 +112,7 @@ func clickCanvasEdgeWithModifiers(t *testing.T, d *Desktop, tester *ui.Tester, r
 		}
 		point := nativeBezierPoint(curve.Points, 0.5)
 		if nearestCanvasEdge(curves, ui.Point{X: point.X, Y: point.Y}, d.workspace.Viewport.Zoom) == id {
-			tester.ClickAtWith(mods, point.X, point.Y)
+			testerClickAtWith(tester, mods, ui.Point{X: point.X, Y: point.Y})
 			return
 		}
 	}

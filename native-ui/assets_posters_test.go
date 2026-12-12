@@ -56,7 +56,7 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 
 	desktop.openRepository(fixture.path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 1200)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(1200))
 	tester.Frame()
 	desktop.runOnUI(func() { desktop.assetSortActionOnUI()(assetsNameAscending) })
 	openCatalogDrawer(t, tester)
@@ -107,13 +107,13 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 
 	// Keep the bottom viewport smaller than the 12-poster cap, so the last row
 	// must be admitted once visible rather than competing with earlier rows.
-	tester.SetSize(1200, 620)
+	tester.Resize(float32(1200), float32(620))
 	list, found := tester.AccessByRole(ui.RoleRegion, "Asset list")
 	if !found {
 		t.Fatal("Assets scroll region is missing")
 	}
 	for i := 0; i < 18 && !slices.Contains(demand(), last); i++ {
-		tester.Scroll(list.Bounds.X+90, list.Bounds.Y+list.Bounds.H/2, 0, 440)
+		tester.Scroll(ui.Point{X: list.Bounds.X + 90, Y: list.Bounds.Y + list.Bounds.H/2}, 0, 440)
 		tester.Frame()
 	}
 	keys = demand()

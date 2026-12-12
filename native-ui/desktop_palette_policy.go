@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
 
@@ -68,7 +66,7 @@ type paletteEligibility struct {
 	canvasOpen, canvasHostReady, canvasHasItems, selectedCanvas bool
 }
 
-func (d *Desktop) paletteEligibilityOnUI(c *ui.Context) paletteEligibility {
+func (d *Desktop) paletteEligibilityOnUI() paletteEligibility {
 	if d.closed || d.loading || d.workspace == nil {
 		return paletteEligibility{}
 	}
@@ -76,14 +74,14 @@ func (d *Desktop) paletteEligibilityOnUI(c *ui.Context) paletteEligibility {
 	return paletteEligibility{
 		ready:           true,
 		canvasOpen:      canvasOpen,
-		canvasHostReady: canvasOpen && c != nil && d.canFitCanvasOnUI(c),
+		canvasHostReady: canvasOpen && d.canFitCanvasOnUI(),
 		canvasHasItems:  d.paletteCanvasHasItems(),
 		selectedCanvas: canvasOpen && d.workspace.Canvas != nil && d.selectedID > 0 &&
 			modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID),
 	}
 }
 
-func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state paletteEligibility) (bool, string) {
+func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) (bool, string) {
 	if !state.ready {
 		return false, "Open a repository first."
 	}
@@ -115,7 +113,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "fit-all":
 		return state.canvasHostReady, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "reset-zoom", "zoom-in", "zoom-out":
-		return d.canNavigateCanvasCameraOnUI(c), canvasUnavailableReason(state.canvasOpen, true)
+		return d.canNavigateCanvasCameraOnUI(), canvasUnavailableReason(state.canvasOpen, true)
 	case "auto-arrange-active":
 		if !state.canvasHasItems {
 			return false, "There are no placed items."
@@ -123,7 +121,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		if !state.canvasOpen {
 			return false, "Open Canvas first."
 		}
-		if !d.canArrangeOnUI(c) {
+		if !d.canArrangeOnUI() {
 			return false, "Canvas is not ready for arrangement."
 		}
 		return true, ""
@@ -164,7 +162,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "close-assets":
 		return d.canvasDrawersAvailableOnUI() && d.canvasDrawers.assetsOpen, "Assets is already closed."
 	case "open-inspector", "toggle-inspector":
-		if d.canvasDrawersAvailableOnUI() && c != nil {
+		if d.canvasDrawersAvailableOnUI() && d.canvasHost.Valid() {
 			return true, ""
 		}
 		if d.inspectorScopeOnUI().path == "" {
@@ -195,7 +193,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "select-all-canvas":
 		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "select-all":
-		drawer := d.canvasSelectionUsesAssetsOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
+		drawer := d.canvasSelectionUsesAssetsOnUI() || d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin()
 		if state.canvasOpen && !drawer {
 			return state.canvasHasItems, canvasUnavailableReason(true, state.canvasHasItems)
 		}
@@ -214,7 +212,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 	case "preview-selection":
 		return state.selectedCanvas && len(d.selectedCanvasIDs) == 0 && d.lightboxOpenActionOnUI() != nil, "Select one Canvas item."
 	case "fit-selection":
-		_, ready := d.fitSelectionViewportOnUI(c)
+		_, ready := d.fitSelectionViewportOnUI()
 		return ready, "Select a Canvas item when the Canvas is ready."
 	case alignCanvasHorizontal, alignCanvasVertical:
 		if !d.canvasSelectionGeometryReadyOnUI() || len(d.selectedCanvasIDs) == 0 {
@@ -292,7 +290,7 @@ func (d *Desktop) paletteActionEligibility(c *ui.Context, id string, state palet
 		}
 		return true, ""
 	case "paste-media":
-		if _, allowed := d.clipboardPastePositionOnUI(c); !allowed {
+		if _, allowed := d.clipboardPastePositionOnUI(); !allowed {
 			return false, "Open a ready repository to paste files."
 		}
 		return true, ""

@@ -26,9 +26,9 @@ func TestCanvasEditDragsMarqueeGroupByTheGap(t *testing.T) {
 	// Partially intersect the first and second cards without including the third.
 	x0, y0 := a.X-8, a.Y+a.H/2
 	x1, y1 := b.X+b.W/2, b.Y+b.H/2+12
-	tester.Press(x0, y0)
-	tester.Move(x1, y1)
-	tester.Release(x1, y1)
+	tester.Press(ui.Point{X: x0, Y: y0}, 0)
+	tester.MoveTo(ui.Point{X: x1, Y: y1})
+	tester.Release(ui.Point{X: x1, Y: y1})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
@@ -43,13 +43,13 @@ func TestCanvasEditDragsMarqueeGroupByTheGap(t *testing.T) {
 		t.Fatalf("fixture has no horizontal gap: a=%+v b=%+v", a, b)
 	}
 	tester.Advance(time.Second)
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	tester.Advance(time.Second)
-	tester.Press(x, y)
-	tester.Move(x+6, y+3)
-	tester.Move(x+26, y+13)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 6, Y: y + 3})
+	tester.MoveTo(ui.Point{X: x + 26, Y: y + 13})
 	tester.CancelPress()
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 0, 0)
 	checkMovedCanvasCard(t, tester, fixture, "b.png", true, b, 0, 0)
@@ -57,9 +57,9 @@ func TestCanvasEditDragsMarqueeGroupByTheGap(t *testing.T) {
 		t.Fatal("a canceled group drag committed a move")
 	}
 	tester.Advance(time.Second)
-	tester.Press(x, y)
-	tester.Move(x+6, y+3)
-	tester.Move(x+66, y+33)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 6, Y: y + 3})
+	tester.MoveTo(ui.Point{X: x + 66, Y: y + 33})
 	if d.canvasPointer.move == nil {
 		t.Fatal("drag inside the selected group started a new marquee instead of moving the group")
 	}
@@ -67,7 +67,7 @@ func TestCanvasEditDragsMarqueeGroupByTheGap(t *testing.T) {
 	checkMovedCanvasCard(t, tester, fixture, "b.png", true, b, 60, 30)
 	checkMovedCanvasCard(t, tester, fixture, "c.png", false, c, 0, 0)
 	assertCanvasMovePositions(t, api, fixture.path, ids, before, 0, 0)
-	tester.Release(x+66, y+33)
+	tester.Release(ui.Point{X: x + 66, Y: y + 33})
 	awaitCanvasEdit(t, d, dispatch, tester, "Move images complete.")
 	assertCanvasMovePositions(t, api, fixture.path, ids, before, 60, 30)
 	if countNativeArrangeHistory(t, fixture.path) != history+1 || d.workspace.Viewport != viewport || d.canvasMarquee == nil {

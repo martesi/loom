@@ -160,7 +160,7 @@ func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, keys []canvasP
 		// this card. Keep its pixels visible until new detail arrives.
 		upgrade.paintedAt = now
 		if remaining := canvasPromotionDelay - now.Sub(upgrade.since); remaining > 0 {
-			p.After(remaining)
+			p.RepaintAfter(remaining)
 			continue
 		}
 		if d.canvasPosterBitmaps[projection.key] == nil {

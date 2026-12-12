@@ -18,10 +18,11 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	var dark bool
 	var spacing float32
-	tester := ui.NewTester(func(c *ui.Context) {
-		desktop.View(c)
-		dark, spacing = c.Theme().Dark, c.Theme().Space(1)
-	}, 1000, 700)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		desktop.View()
+		ui.Effect(func() { dark, spacing = c.Theme().Dark, c.Theme().Space(1) })
+	}, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 
@@ -38,7 +39,7 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 		if !ok || node.Disabled {
 			t.Fatalf("unavailable selector %q: %+v", label, node)
 		}
-		tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 		tester.Frame()
 	}
 	openSelect("Theme")
@@ -62,10 +63,11 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 	}
 
 	reopened := NewDesktop(nil)
-	reopenedTester := ui.NewTester(func(c *ui.Context) {
-		reopened.View(c)
-		dark, spacing = c.Theme().Dark, c.Theme().Space(1)
-	}, 1000, 700)
+	reopenedTester := ui.NewTester(func() {
+		c := ui.Current()
+		reopened.View()
+		ui.Effect(func() { dark, spacing = c.Theme().Dark, c.Theme().Space(1) })
+	}, float32(1000), float32(700))
 	reopenedTester.Frame()
 	if !dark || spacing != 3 {
 		t.Fatalf("reopened dark = %t, spacing = %g; want dark and compact", dark, spacing)
@@ -88,10 +90,11 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 		windows.shareAppearance(d)
 		d.workspace, d.page, d.generation = workspace, assetsPage, 1
 		v := &viewport{desktop: d, dispatcher: attachPaletteTestDispatcher(t, d)}
-		v.tester = ui.NewTester(func(c *ui.Context) {
-			d.View(c)
-			v.dark, v.spacing = c.Theme().Dark, c.Theme().Space(1)
-		}, 1000, 700)
+		v.tester = ui.NewTester(func() {
+			c := ui.Current()
+			d.View()
+			ui.Effect(func() { v.dark, v.spacing = c.Theme().Dark, c.Theme().Space(1) })
+		}, float32(1000), float32(700))
 		openPaletteCommand(t, v.tester, "open settings")
 		awaitSettingsLoad(t, d, v.tester, v.dispatcher)
 		return v
@@ -102,7 +105,7 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 		if !ok || node.Disabled {
 			t.Fatalf("unavailable selector %q: %+v", label, node)
 		}
-		v.tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		v.tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 		v.tester.Frame()
 		if err := v.tester.Click(option); err != nil {
 			t.Fatalf("choose %q: %v", option, err)

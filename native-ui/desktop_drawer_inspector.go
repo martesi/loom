@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -19,82 +20,92 @@ func (d *Desktop) canvasInspectorPosterKeyOnUI() canvasPosterKey {
 	return posterKey(image)
 }
 
-func (d *Desktop) renderPinnedCanvasInspector(c *ui.Context, selectedEdges []int64) {
+func (d *Desktop) renderPinnedCanvasInspector(inspector func() *desktopInspectorSnapshot, poster func(canvasPosterKey) *ui.Bitmap) {
+	c := ui.Current()
 	label := "Inspector drawer"
 	if d.canvasDrawers.inspectorPinned {
 		label = "Pinned Inspector"
 	}
 	theme := c.Theme()
-	ui.Column(c.Key("pinned-inspector")).FillWidth().Grow(1).MinHeight(0).Padding(10).Gap(8).Clip().
-		Role(ui.RoleRegion).Label(label).Focusable().Bind(&d.canvasDrawers.inspectorHandle).Children(func() {
-		d.renderCanvasDrawerHeader(c, true)
-		state := d.inspector
-		if !d.inspectorUsesAssetsSelectionOnUI() && len(selectedEdges) > 0 {
-			d.renderCanvasInspectorBody(c, func() { d.renderCanvasInspectorRelationships(c, 0, selectedEdges) })
-			return
-		}
-		if state == nil || !state.docked {
-			if d.inspectorUsesAssetsSelectionOnUI() && len(d.canvasDrawers.assetsSelection) > 0 {
-				d.renderCanvasInspectorBody(c, func() {
-					ui.Textf(c, "%d assets selected", len(d.canvasDrawers.assetsSelection)).FontWeight(600)
-					ui.Text(c, "Selection unavailable").Wrap().Role(ui.RoleStatus).TextColor(theme.TextMuted)
-					d.renderCanvasInspectorAssetState(c, nil)
-				})
-				return
-			}
-			ui.Column(c).Fill().Padding(12).Gap(6).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "No Selection").Role(ui.RoleHeading).FontWeight(600)
-				ui.Text(c, "Select an asset to inspect.").TextColor(theme.TextMuted)
-				ui.Text(c, "Select an image or relationship on the Canvas or in Assets to view metadata and links.").
-					FontSize(11).TextColor(theme.TextMuted).Wrap()
-				ui.Text(c, "Mod+A · Select all on active surface").FontSize(10).TextColor(theme.TextMuted)
-				ui.Text(c, "@ · Search assets in palette").FontSize(10).TextColor(theme.TextMuted)
+	panel := ui.Column().Key("pinned-inspector").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(8), s.Overflow(s.Clip)).
+		Role(ui.RoleRegion).Label(label).Focusable().Ref(&d.canvasDrawers.inspectorHandle)
+	if d.canvasDrawers.focus == inspectorDrawerFocus {
+		d.canvasDrawers.focus = noCanvasDrawerFocus
+		panel.AutoFocus(ui.FocusOptions{PreventScroll: true})
+	}
+	panel.Children(func() {
+		d.renderCanvasDrawerHeader(true)
+		d.renderCanvasInspectorBody(func() {
+			ui.DynamicOn(inspector, func(snapshot *desktopInspectorSnapshot) {
+				d.renderPinnedCanvasInspectorContent(snapshot, theme, poster)
 			})
-			return
-		}
-		d.renderCanvasInspectorBody(c, func() {
-			if len(state.records) == 0 && state.busy {
-				ui.Text(c, "Loading selection…").Role(ui.RoleStatus).TextColor(theme.TextMuted)
-				return
-			}
-			var selected int64
-			if len(state.scope.ids) == 1 && len(state.records) == 1 {
-				image := state.records[0].image
-				selected = image.ID
-				d.renderCanvasInspectorImage(c, image, theme)
-				if !state.scope.drawer {
-					ui.Text(c, "Ctrl/Cmd-drag this image onto another image to create a relationship.").
-						Padding(5).Radius(4).Background(theme.Background).TextColor(theme.TextMuted).FontSize(11).Wrap()
-				}
-			} else {
-				ui.Textf(c, "%d assets selected", len(state.scope.ids)).FontWeight(600)
-			}
-			if state.busy {
-				ui.Text(c, "Working…").Role(ui.RoleStatus)
-			} else if state.message != "" {
-				ui.Text(c, state.message).Role(ui.RoleStatus).Wrap()
-			}
-			if len(state.records) > 0 {
-				d.renderCanvasInspectorFile(c, state)
-				d.renderInspectorTags(c, state)
-				d.renderInspectorPrompt(c, state)
-				d.renderCanvasInspectorAssetState(c, state)
-			}
-			if selected > 0 {
-				d.renderCanvasInspectorRelationships(c, selected, nil)
-			}
 		})
 	})
 }
 
-func (d *Desktop) renderCanvasInspectorBody(c *ui.Context, content func()) {
-	ui.Scroll(c.Key("canvas-inspector-body")).FillWidth().Grow(1).MinHeight(0).Padding(0, 5).TrackScroll(&d.canvasRelScroll).
+func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorSnapshot, theme *ui.Theme, poster func(canvasPosterKey) *ui.Bitmap) {
+	state := snapshot.owner
+	if len(snapshot.edges) > 0 {
+		d.renderCanvasInspectorRelationships(0, snapshot.edges)
+		return
+	}
+	if state == nil || !state.docked {
+		if snapshot.assetCount > 0 {
+			ui.Textf("%d assets selected", snapshot.assetCount).Style(s.FontWeight(600))
+			ui.Text("Selection unavailable").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
+			d.renderCanvasInspectorAssetState(nil)
+			return
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Gap(6), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+			ui.Text("No Selection").Role(ui.RoleHeading).Style(s.FontWeight(600))
+			ui.Text("Select an asset to inspect.").Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text("Select an image or relationship on the Canvas or in Assets to view metadata and links.").
+				Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Text("Mod+A · Select all on active surface").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			ui.Text("@ · Search assets in palette").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+		})
+		return
+	}
+	if len(state.records) == 0 && state.busy {
+		ui.Text("Loading selection…").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
+		return
+	}
+	var selected int64
+	if len(state.scope.ids) == 1 && len(state.records) == 1 {
+		image := state.records[0].image
+		selected = image.ID
+		renderCanvasInspectorImage(image, theme, poster)
+		if !state.scope.drawer {
+			ui.Text("Ctrl/Cmd-drag this image onto another image to create a relationship.").
+				Style(s.Padding(5), s.Radius(4), s.Background(s.Palette.Background), s.TextColor(s.Palette.TextMuted), s.FontSize(11))
+		}
+	} else {
+		ui.Textf("%d assets selected", len(state.scope.ids)).Style(s.FontWeight(600))
+	}
+	if state.busy {
+		ui.Text("Working…").Role(ui.RoleStatus)
+	} else if state.message != "" {
+		ui.Text(state.message).Role(ui.RoleStatus)
+	}
+	if len(state.records) > 0 {
+		d.renderCanvasInspectorFile(state)
+		d.renderInspectorTags(state)
+		d.renderInspectorPrompt(state)
+		d.renderCanvasInspectorAssetState(state)
+	}
+	if selected > 0 {
+		d.renderCanvasInspectorRelationships(selected, nil)
+	}
+}
+
+func (d *Desktop) renderCanvasInspectorBody(content func()) {
+	ui.ScrollView().Key("canvas-inspector-body").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, 5)).TrackScroll(d.canvasRelScroll).
 		Role(ui.RoleRegion).Label("Inspector details").Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(content)
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(content)
 	})
 }
 
-func (d *Desktop) renderCanvasInspectorImage(c *ui.Context, image service.ImageInfo, theme *ui.Theme) {
+func renderCanvasInspectorImage(image service.ImageInfo, theme *ui.Theme, poster func(canvasPosterKey) *ui.Bitmap) {
 	status := "Unplaced"
 	switch {
 	case image.Missing:
@@ -105,17 +116,21 @@ func (d *Desktop) renderCanvasInspectorImage(c *ui.Context, image service.ImageI
 		status = "Placed"
 	}
 	if !image.Missing && !image.Trashed {
-		preview := ui.Box(c).FillWidth().MaxHeight(256).Clip().Background(theme.Background).
+		preview := ui.Box().Style(s.Width(s.Fill), s.MaxHeight(256), s.Overflow(s.Clip), s.Background(theme.Background)).
 			Role(ui.RoleImage).Label(image.FileName)
 		if image.Width > 0 && image.Height > 0 {
-			preview.AspectRatio(float32(image.Width) / float32(image.Height))
+			preview.Style(s.AspectRatio(float32(image.Width) / float32(image.Height)))
 		} else {
-			preview.Height(150)
+			preview.Style(s.Height(150))
 		}
-		if bitmap := d.canvasPosterOnUI(posterKey(image)); bitmap != nil {
-			preview.Children(func() { ui.Image(c, bitmap).Fill().Fit(ui.Contain) })
-		}
+		preview.Children(func() {
+			ui.DynamicOn(func() *ui.Bitmap { return poster(posterKey(image)) }, func(bitmap *ui.Bitmap) {
+				if bitmap != nil {
+					ui.Image(bitmap).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+				}
+			})
+		})
 	}
-	ui.Text(c, image.FileName).FontWeight(600).SingleLine().TruncateMiddle()
-	ui.Textf(c, "%d × %d · %s", image.Width, image.Height, status).FontSize(11).TextColor(theme.TextMuted)
+	ui.Text(image.FileName).Style(s.FontWeight(600), s.SingleLine(true)).TruncateMiddle()
+	ui.Textf("%d × %d · %s", image.Width, image.Height, status).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 }

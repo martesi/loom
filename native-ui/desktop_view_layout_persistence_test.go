@@ -32,7 +32,7 @@ func TestNativeViewLayoutWidthPersistsAcrossReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
-	tester.SetSize(720, 800)
+	tester.Resize(float32(720), float32(800))
 	tester.Frame()
 	tester.Frame()
 	if desktop.workspace.LayoutWidthSetting != "" {
@@ -217,7 +217,7 @@ func TestNativeViewLayoutWidthSurvivesInvalidConfiguredWidthReopen(t *testing.T)
 		t.Fatal(err)
 	}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
-	tester.SetSize(960, 800)
+	tester.Resize(float32(960), float32(800))
 	tester.Frame()
 	tester.Frame()
 	host := committedCanvasBounds(t, tester)

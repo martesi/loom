@@ -100,9 +100,9 @@ func (d *Desktop) clipboardAssetsOwnSelectionOnUI() bool {
 		d.canvasDrawers.inspectorVisible && !d.focusCanvas && d.inspectorUsesAssetsSelectionOnUI()
 }
 
-func (d *Desktop) clipboardDrawerTargetOnUI(c *ui.Context) bool {
+func (d *Desktop) clipboardDrawerTargetOnUI() bool {
 	return d.clipboardAssetsOwnSelectionOnUI() ||
-		c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c)
+		d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin()
 }
 
 func (d *Desktop) currentClipboardScopeOnUI(copySelection bool) clipboardScope {
@@ -224,25 +224,26 @@ func (d *Desktop) clipboardScopeCurrentOnUI(want clipboardScope) bool {
 		want.drawerVisible == got.drawerVisible && want.inspector == got.inspector && slices.Equal(want.ids, got.ids)
 }
 
-func (d *Desktop) registerFileClipboardShortcuts(c *ui.Context) {
-	c.OnWindowShortcut(ui.Cmd, ui.KeyC, func() {
+func (d *Desktop) registerFileClipboardShortcuts() {
+	c := ui.Current()
+	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
 		d.runOnUI(func() {
 			if !d.palette.Open && !c.FocusTakesText() {
-				if d.clipboardDrawerTargetOnUI(c) {
+				if d.clipboardDrawerTargetOnUI() {
 					d.canvasDrawers.assetsActive = true
 				}
 				d.copyFilesOnUI()
 			}
 		})
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyV, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyV, func() {
 		d.runOnUI(func() {
 			if d.palette.Open || c.FocusTakesText() {
 				return
 			}
-			position, available := d.clipboardPastePositionOnUI(c)
+			position, available := d.clipboardPastePositionOnUI()
 			if available {
-				if d.clipboardDrawerTargetOnUI(c) {
+				if d.clipboardDrawerTargetOnUI() {
 					d.canvasDrawers.assetsActive = true
 				}
 				d.pasteFilesOnUI(position)
@@ -259,16 +260,16 @@ func (scope clipboardScope) stagesInEdit() bool {
 	return scope.page == canvasPage && scope.drawer && scope.mode == string(workspaceToolbarEdit)
 }
 
-func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosition, bool) {
-	scope := d.clipboardScopeOnSurfaceOnUI(false, d.clipboardDrawerTargetOnUI(c))
+func (d *Desktop) clipboardPastePositionOnUI() (clipboardPastePosition, bool) {
+	scope := d.clipboardScopeOnSurfaceOnUI(false, d.clipboardDrawerTargetOnUI())
 	if scope.path == "" {
 		return clipboardPastePosition{}, false
 	}
 	if scope.placesOnCanvas() {
-		return d.canvasMediaCenterOnUI(c)
+		return d.canvasMediaCenterOnUI()
 	}
 	if scope.stagesInEdit() {
-		if center, ok := d.canvasMediaCenterOnUI(c); ok {
+		if center, ok := d.canvasMediaCenterOnUI(); ok {
 			return clipboardPastePosition{editStage: &canvasEditPasteStage{
 				center: chronolayout.Point{X: center.x, Y: center.y}, worldWidth: center.worldWidth,
 			}}, true
@@ -277,11 +278,11 @@ func (d *Desktop) clipboardPastePositionOnUI(c *ui.Context) (clipboardPastePosit
 	return clipboardPastePosition{}, true
 }
 
-func (d *Desktop) canvasMediaCenterOnUI(c *ui.Context) (clipboardPastePosition, bool) {
-	if c == nil {
+func (d *Desktop) canvasMediaCenterOnUI() (clipboardPastePosition, bool) {
+	if d.workspace == nil || !d.canvasHost.Valid() {
 		return clipboardPastePosition{}, false
 	}
-	view, bounds := d.workspace.Viewport, d.canvasHost.Bounds(c)
+	view, bounds := d.workspace.Viewport, d.canvasHost.Bounds()
 	if !validArrangeBounds(view, bounds) {
 		return clipboardPastePosition{}, false
 	}

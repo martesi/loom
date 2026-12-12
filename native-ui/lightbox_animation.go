@@ -41,7 +41,7 @@ func (s *lightboxState) advanceAnimation(p *ui.Painter) {
 		for i, frame := range frames {
 			if remaining < frame.Delay {
 				next = i
-				p.After(frame.Delay - remaining)
+				p.RepaintAfter(frame.Delay - remaining)
 				break
 			}
 			remaining -= frame.Delay

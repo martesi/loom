@@ -7,15 +7,19 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 	"loom/native-ui/chronolayout"
 )
 
-func (d *Desktop) canvasPointerActionOnUI(c *ui.Context) func(ui.InputEvent, []displayedCanvasBox) bool {
-	handle, _ := d.canvasPointerInputOnUI(c)
-	return handle
+func (d *Desktop) canvasPointerActionOnUI() func(surfaceInput, []displayedCanvasBox) bool {
+	handle, _ := d.canvasPointerInputOnUI()
+	scope := d.canvasPointerScopeOnUI()
+	return func(event surfaceInput, boxes []displayedCanvasBox) bool {
+		return handle(event, canvasFrame{source: scope.canvas, viewport: scope.viewport, boxes: boxes})
+	}
 }
 
 func openCanvasPointerFixture(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tester, nativeArrangeFixture) {
@@ -56,14 +60,14 @@ func TestCanvasPointerMarqueeKeepsAssetsSelectionIndependent(t *testing.T) {
 	// card, and release inside the second. Both only partially intersect.
 	x0, y0 := first.X-8, first.Y+first.H/2
 	x1, y1 := second.X+second.W/2, second.Y+second.H/2+12
-	tester.Press(x0, y0)
-	tester.Move(x1, y1)
+	tester.Press(ui.Point{X: x0, Y: y0}, 0)
+	tester.MoveTo(ui.Point{X: x1, Y: y1})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	if desktop.selectedID != 0 {
 		t.Fatal("marquee preview committed before the pointer was released")
 	}
-	tester.Release(x1, y1)
+	tester.Release(ui.Point{X: x1, Y: y1})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
@@ -91,12 +95,12 @@ func TestCanvasPointerMarqueeKeepsAssetsSelectionIndependent(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 	canvasPointerCard(t, tester, fixture, "b.png", false)
 
-	tester.Press(x0, y0)
-	tester.Move(x1, y1)
+	tester.Press(ui.Point{X: x0, Y: y0}, 0)
+	tester.MoveTo(ui.Point{X: x1, Y: y1})
 	tester.CancelPress()
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
-	tester.ClickAt(x0, y0)
+	tester.ClickAt(ui.Point{X: x0, Y: y0})
 	tester.Frame()
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 	canvasPointerCard(t, tester, fixture, "b.png", false)
@@ -116,7 +120,7 @@ func TestCanvasPointerModifiedCardClicks(t *testing.T) {
 		// These are distinct gestures, not the two presses of a double click.
 		tester.Advance(time.Second)
 		card := canvasPointerCard(t, tester, fixture, name, checked)
-		tester.ClickAtWith(mods, card.X+card.W/2, card.Y+card.H/2)
+		testerClickAtWith(tester, mods, ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	}
 	check := func(primary string, secondary ...string) {
 		t.Helper()
@@ -156,8 +160,7 @@ func TestCanvasPointerModifiedCardClicks(t *testing.T) {
 	tester.Advance(time.Second)
 	card := canvasPointerCard(t, tester, fixture, "a.png", true)
 	x, y := card.X+card.W/2, card.Y+card.H/2
-	tester.ClickAt(x, y)
-	tester.ClickAt(x, y)
+	tester.ClickCount(ui.Point{X: x, Y: y}, 2)
 	if desktop.lightbox == nil || desktop.lightbox.position.id != fixture.ids["a.png"] {
 		t.Fatal("unmodified double click did not open the selected Canvas image")
 	}
@@ -170,24 +173,24 @@ func TestCanvasPointerPanAndAnchorPersistAcrossReopen(t *testing.T) {
 	host := committedCanvasBounds(t, tester)
 	x, y := host.X+80, host.Y+240
 	before := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.PressButton(2, x, y)
-	tester.Move(x+72, y+30)
+	tester.PressButton(ui.Point{X: x, Y: y}, 2, 1)
+	tester.MoveTo(ui.Point{X: x + 72, Y: y + 30})
 	preview := canvasPointerCard(t, tester, fixture, "a.png", false)
 	if preview.X != before.X+72 || preview.Y != before.Y+30 || desktop.workspace.Viewport != (service.Viewport{Zoom: 1}) {
 		t.Fatalf("pan preview must move cards without mutating the saved camera: before=%+v preview=%+v viewport=%+v", before, preview, desktop.workspace.Viewport)
 	}
-	tester.ReleaseButton(2, x+72, y+30)
+	tester.ReleaseButton(ui.Point{X: x + 72, Y: y + 30}, 2)
 	panned := service.Viewport{X: 72, Y: 30, Zoom: 1}
 	awaitCurrentCamera(t, desktop, dispatcher, tester, api, panned)
 
-	tester.Wheel(x, y, 0, 30)
+	tester.Wheel(ui.Point{X: x, Y: y}, 0, 30, false, 0)
 	scrolled := service.Viewport{X: 72, Y: 15, Zoom: 1}
 	awaitCurrentCamera(t, desktop, dispatcher, tester, api, scrolled)
 
-	tester.ClickAt(x, y)
-	tester.KeyDown(ui.KeySpace)
-	tester.Wheel(x, y, 0, -120)
-	tester.KeyUp(ui.KeySpace)
+	tester.ClickAt(ui.Point{X: x, Y: y})
+	tester.KeyPress(0, ui.KeySpace)
+	tester.Wheel(ui.Point{X: x, Y: y}, 0, -120, false, 0)
+	tester.KeyRelease(0, ui.KeySpace)
 	zoomed := desktop.workspace.Viewport
 	if math.Abs(zoomed.Zoom-math.Exp2(120*0.002)) > 1e-9 {
 		t.Fatalf("Space+wheel did not match Wails' wheel curve: before=%+v after=%+v", scrolled, zoomed)
@@ -195,7 +198,7 @@ func TestCanvasPointerPanAndAnchorPersistAcrossReopen(t *testing.T) {
 	assertCanvasPointerAnchor(t, scrolled, zoomed, x-host.X, y-host.Y)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, api, zoomed)
 
-	tester.Pinch(x, y, 1.3)
+	tester.Pinch(ui.Point{X: x, Y: y}, 1.3)
 	pinched := desktop.workspace.Viewport
 	if pinched.Zoom <= zoomed.Zoom {
 		t.Fatalf("pinch did not zoom: before=%+v after=%+v", zoomed, pinched)
@@ -203,12 +206,12 @@ func TestCanvasPointerPanAndAnchorPersistAcrossReopen(t *testing.T) {
 	assertCanvasPointerAnchor(t, zoomed, pinched, x-host.X, y-host.Y)
 	awaitCurrentCamera(t, desktop, dispatcher, tester, api, pinched)
 
-	tester.KeyDown(ui.KeySpace)
-	tester.Press(x, y)
-	tester.Move(x+50, y+35)
+	tester.KeyPress(0, ui.KeySpace)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 50, Y: y + 35})
 	tester.SetFocused(false)
 	tester.SetFocused(true)
-	tester.KeyUp(ui.KeySpace)
+	tester.KeyRelease(0, ui.KeySpace)
 	if desktop.workspace.Viewport != pinched || desktop.canvasPointer.scope.workspace != nil {
 		t.Fatalf("focus loss committed or retained the canceled pan: viewport=%+v gesture=%+v", desktop.workspace.Viewport, desktop.canvasPointer)
 	}
@@ -233,14 +236,14 @@ func assertCanvasPointerAnchor(t *testing.T, before, after service.Viewport, x, 
 
 func TestCanvasPointerPanModifiersRespectNodeAndPane(t *testing.T) {
 	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	var action func(ui.InputEvent, []displayedCanvasBox) bool
-	adapter := ui.NewTester(func(c *ui.Context) {
-		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
-		ui.Box(c).Fill()
-	}, 300, 300)
+	var action func(surfaceInput, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func() {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI() })
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(300), float32(300))
 	adapter.Frame()
 	boxes := []displayedCanvasBox{{item: service.ImageInfo{ID: fixture.ids["a.png"]}, bounds: ui.Rect{X: 50, Y: 50, W: 30, H: 40}}}
-	for _, down := range []ui.InputEvent{
+	for _, down := range []surfaceInput{
 		{Kind: ui.InputPointerDown, X: 20, Y: 30, Button: 2, Mods: ui.Shift},
 		{Kind: ui.InputPointerDown, X: 20, Y: 30, Button: 1, Mods: ui.Shift},
 		{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 1, Mods: ui.Shift},
@@ -256,8 +259,8 @@ func TestCanvasPointerPanModifiersRespectNodeAndPane(t *testing.T) {
 			t.Fatalf("blocked press handled a release or opened a Canvas menu: %+v", up)
 		}
 	}
-	down := ui.InputEvent{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 2, Mods: ui.Shift}
-	up := ui.InputEvent{Kind: ui.InputPointerUp, X: 100, Y: 80, Button: 2, Mods: ui.Shift}
+	down := surfaceInput{Kind: ui.InputPointerDown, X: 60, Y: 60, Button: 2, Mods: ui.Shift}
+	up := surfaceInput{Kind: ui.InputPointerUp, X: 100, Y: 80, Button: 2, Mods: ui.Shift}
 	if !action(down, boxes) || !action(up, boxes) {
 		t.Fatal("Canvas did not accept Shift+middle drag over a node")
 	}
@@ -266,13 +269,13 @@ func TestCanvasPointerPanModifiersRespectNodeAndPane(t *testing.T) {
 
 func TestCanvasPointerBatchedWheelAccumulatesBeforeNextFrame(t *testing.T) {
 	desktop, dispatcher, tester, _ := openCanvasPointerFixture(t)
-	var action func(ui.InputEvent, []displayedCanvasBox) bool
-	adapter := ui.NewTester(func(c *ui.Context) {
-		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
-		ui.Box(c).Fill()
-	}, 300, 300)
+	var action func(surfaceInput, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func() {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI() })
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(300), float32(300))
 	adapter.Frame()
-	wheel := ui.InputEvent{Kind: ui.InputScroll, X: 40, Y: 60, DY: 30}
+	wheel := surfaceInput{Kind: inputScroll, X: 40, Y: 60, DY: 30}
 	if !action(wheel, nil) || !action(wheel, nil) {
 		t.Fatal("one Canvas callback did not accept both wheel events")
 	}
@@ -294,14 +297,14 @@ func TestCanvasPointerReleaseCannotChangeSelectionBehindLightbox(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var action func(ui.InputEvent, []displayedCanvasBox) bool
-	adapter := ui.NewTester(func(c *ui.Context) {
-		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
-		ui.Box(c).Fill()
-	}, 300, 300)
+	var action func(surfaceInput, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func() {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI() })
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(300), float32(300))
 	adapter.Frame()
 	boxes := []displayedCanvasBox{{item: service.ImageInfo{ID: second}, bounds: ui.Rect{X: 48, Y: 50, W: 30, H: 40}}}
-	if !action(ui.InputEvent{Kind: ui.InputPointerDown, X: 20, Y: 30}, boxes) {
+	if !action(surfaceInput{Kind: ui.InputPointerDown, X: 20, Y: 30}, boxes) {
 		t.Fatal("Canvas gesture did not start")
 	}
 	desktop.runOnUI(func() {
@@ -309,7 +312,7 @@ func TestCanvasPointerReleaseCannotChangeSelectionBehindLightbox(t *testing.T) {
 			t.Fatal("Lightbox did not open for the placed image")
 		}
 	})
-	if action(ui.InputEvent{Kind: ui.InputPointerUp, X: 70, Y: 70}, boxes) {
+	if action(surfaceInput{Kind: ui.InputPointerUp, X: 70, Y: 70}, boxes) {
 		t.Fatal("Canvas handled a release behind the Lightbox")
 	}
 	if desktop.canvasPointer.scope.workspace != nil || desktop.selectedID != first || len(desktop.selectedCanvasIDs) != 0 {
@@ -325,17 +328,17 @@ func TestCanvasPointerModifiedMarqueeAndStaleScope(t *testing.T) {
 	// MyGo Tester offers modified clicks but not a modified pointer-down
 	// held across moves. Exercise that input sequence through its canvas
 	// callback; plain pointer drags are covered by the Tester journey.
-	var action func(ui.InputEvent, []displayedCanvasBox) bool
-	adapter := ui.NewTester(func(c *ui.Context) {
-		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
-		ui.Box(c).Fill()
-	}, 300, 300)
+	var action func(surfaceInput, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func() {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI() })
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(300), float32(300))
 	adapter.Frame()
 	boxes := []displayedCanvasBox{
 		{item: service.ImageInfo{ID: fixture.ids["b.png"]}, bounds: ui.Rect{X: 48, Y: 50, W: 30, H: 40}},
 	}
-	down := ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, Mods: ui.Ctrl, X: 20, Y: 30}
-	up := ui.InputEvent{Kind: ui.InputPointerUp, Button: 0, Mods: ui.Ctrl, X: 70, Y: 70}
+	down := surfaceInput{Kind: ui.InputPointerDown, Button: 0, Mods: ui.Ctrl, X: 20, Y: 30}
+	up := surfaceInput{Kind: ui.InputPointerUp, Button: 0, Mods: ui.Ctrl, X: 70, Y: 70}
 	if !action(down, boxes) || !action(up, boxes) {
 		t.Fatal("modified background gesture was not captured")
 	}
@@ -361,8 +364,8 @@ func TestCanvasPointerSecondPressOverFloatingToolbarCancelsPan(t *testing.T) {
 	host := committedCanvasBounds(t, tester)
 	x, y := host.X+80, host.Y+240
 	before := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.PressButton(2, x, y)
-	tester.Move(x+45, y+25)
+	tester.PressButton(ui.Point{X: x, Y: y}, 2, 1)
+	tester.MoveTo(ui.Point{X: x + 45, Y: y + 25})
 	preview := canvasPointerCard(t, tester, fixture, "a.png", false)
 	if preview.X != before.X+45 || preview.Y != before.Y+25 {
 		t.Fatalf("pan did not preview in DIPs: before=%+v preview=%+v", before, preview)
@@ -375,12 +378,12 @@ func TestCanvasPointerSecondPressOverFloatingToolbarCancelsPan(t *testing.T) {
 	if !ok || !pointInsideCanvasRect(host, ui.Point{X: tx, Y: ty}) {
 		t.Fatalf("missing floating Assets button over Canvas: %+v", toolbar)
 	}
-	tester.Press(tx, ty)
+	tester.Press(ui.Point{X: tx, Y: ty}, 0)
 	if d.canvasPointer.scope.workspace != nil {
 		t.Fatal("second press over the floating toolbar left a stale Canvas gesture")
 	}
 	tester.CancelPress()
-	tester.ReleaseButton(2, tx, ty)
+	tester.ReleaseButton(ui.Point{X: tx, Y: ty}, 2)
 	if d.page != canvasPage || d.workspace.Viewport != (service.Viewport{Zoom: 1}) || d.cameraCommandID != 0 {
 		t.Fatalf("canceled pan changed page or camera: page=%v viewport=%+v", d.page, d.workspace.Viewport)
 	}
@@ -389,21 +392,21 @@ func TestCanvasPointerSecondPressOverFloatingToolbarCancelsPan(t *testing.T) {
 	}
 
 	// The same chord inside the viewport must not start a fresh marquee.
-	tester.PressButton(2, x, y)
-	tester.Move(x+30, y+20)
-	tester.Press(x+30, y+20)
-	tester.Move(x+50, y+45)
-	tester.Release(x+50, y+45)
-	tester.ReleaseButton(2, x+50, y+45)
+	tester.PressButton(ui.Point{X: x, Y: y}, 2, 1)
+	tester.MoveTo(ui.Point{X: x + 30, Y: y + 20})
+	tester.Press(ui.Point{X: x + 30, Y: y + 20}, 0)
+	tester.MoveTo(ui.Point{X: x + 50, Y: y + 45})
+	tester.Release(ui.Point{X: x + 50, Y: y + 45})
+	tester.ReleaseButton(ui.Point{X: x + 50, Y: y + 45}, 2)
 	if d.canvasPointer.scope.workspace != nil || d.selectedID != 0 || d.cameraCommandID != 0 {
 		t.Fatal("interrupted pan started another Canvas gesture")
 	}
 
 	// A single-button pan still receives an ordinary release even when
 	// it leaves the viewport and crosses the toolbar.
-	tester.PressButton(2, x, y)
-	tester.Move(x+26, host.Y-12)
-	tester.ReleaseButton(2, x+26, host.Y-12)
+	tester.PressButton(ui.Point{X: x, Y: y}, 2, 1)
+	tester.MoveTo(ui.Point{X: x + 26, Y: host.Y - 12})
+	tester.ReleaseButton(ui.Point{X: x + 26, Y: host.Y - 12}, 2)
 	panned := service.Viewport{X: 26, Y: float64(host.Y - 12 - y), Zoom: 1}
 	awaitCurrentCamera(t, d, dispatch, tester, &service.ImageService{}, panned)
 }

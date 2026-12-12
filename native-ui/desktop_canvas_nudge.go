@@ -18,32 +18,49 @@ type canvasEditPose struct {
 	position       chronolayout.Point
 }
 
-func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point)) {
-	if nudge == nil || !target.Focused() {
+func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point) bool, enabled ...func() bool) {
+	if nudge == nil {
 		return
 	}
-	for _, step := range [...]struct {
-		key  ui.Key
-		x, y float64
-	}{
-		{ui.KeyLeft, -1, 0}, {ui.KeyRight, 1, 0},
-		{ui.KeyUp, 0, -1}, {ui.KeyDown, 0, 1},
-	} {
-		// React Flow moves the card with any arrow modifiers; only Shift
-		// changes the distance. Register them only on the focused card.
-		for mods := ui.Modifiers(0); mods <= ui.Shift|ui.Ctrl|ui.Alt|ui.Super; mods++ {
-			if target.Shortcut(mods, step.key) {
-				distance := 5.0
-				if mods&ui.Shift != 0 {
-					distance = 20
-				}
-				nudge(chronolayout.Point{X: distance * step.x, Y: distance * step.y})
-			}
+	target.OnKey(func(event ui.KeyEvent) bool {
+		if !target.Focused() || len(enabled) > 0 && !enabled[0]() {
+			return false
 		}
-	}
+		distance := 5.0
+		if event.Mods&ui.Shift != 0 {
+			distance = 20
+		}
+		var offset chronolayout.Point
+		switch event.Key {
+		case ui.KeyLeft:
+			offset.X = -distance
+		case ui.KeyRight:
+			offset.X = distance
+		case ui.KeyUp:
+			offset.Y = -distance
+		case ui.KeyDown:
+			offset.Y = distance
+		default:
+			return false
+		}
+		return nudge(offset)
+	})
 }
 
-func (d *Desktop) canvasNudgeActionOnUI(c *ui.Context) (func(chronolayout.Point), bool) {
+func (d *Desktop) nudgeCanvasSelectionFromUI(delta chronolayout.Point, wholeMarquee bool) bool {
+	handled := false
+	d.runOnUI(func() {
+		nudge, marquee := d.canvasNudgeActionOnUI()
+		if nudge != nil && (!wholeMarquee || marquee) {
+			nudge(delta)
+			handled = true
+		}
+	})
+	return handled
+}
+
+func (d *Desktop) canvasNudgeActionOnUI() (func(chronolayout.Point), bool) {
+	c := ui.Current()
 	scope := d.canvasPointerScopeOnUI()
 	ready := func() bool {
 		return scope == d.canvasPointerScopeOnUI() && d.canvasGeometryReadyOnUI(scope) &&
@@ -78,7 +95,7 @@ func (d *Desktop) canvasNudgeActionOnUI(c *ui.Context) (func(chronolayout.Point)
 			}
 			box.layout.X, box.layout.Y = next.X, next.Y
 		}
-		c.Invalidate()
+		d.canvasPoseRevision++
 	}, d.canvasMarqueeCurrentOnUI(scope)
 }
 

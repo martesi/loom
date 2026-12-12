@@ -3,8 +3,6 @@ package nativeui
 import (
 	"slices"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
 
@@ -14,29 +12,33 @@ func (d *Desktop) canvasExternalDropReadyOnUI(scope canvasPointerScope) bool {
 		d.canvasPointer.scope.workspace == nil
 }
 
-func (d *Desktop) canvasExternalDropActionOnUI() func(*ui.Context, []string) {
+func (d *Desktop) canvasExternalDropActionOnUI() func([]string) {
 	scope := d.canvasPointerScopeOnUI()
 	if !d.canvasExternalDropReadyOnUI(scope) {
 		return nil
 	}
-	return func(c *ui.Context, paths []string) {
-		if scope != d.canvasPointerScopeOnUI() || !d.canvasExternalDropReadyOnUI(scope) {
-			return
-		}
-		// Match Wails external drops: editable Canvas places at its center;
-		// View imports without placing and reveals the new Assets selection.
-		position := clipboardPastePosition{}
-		if normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) {
-			var ok bool
-			position, ok = d.canvasMediaCenterOnUI(c)
-			if !ok {
+	return func(paths []string) {
+		d.runOnUI(func() {
+			current := d.canvasPointerScopeOnUI()
+			if current.workspace != scope.workspace || current.generation != scope.generation || current.mode != scope.mode ||
+				!d.canvasExternalDropReadyOnUI(current) {
 				return
 			}
-		}
-		repo := scope.workspace.Repository
-		selected := slices.Clone(paths)
-		d.startNativeMediaImportOnUI(repo, position.place, func() ([]int64, error) {
-			return service.ImportDroppedMedia(repo.Path, selected, position.place, position.x, position.y)
+			// Use the current center at drop time. The retained Canvas target
+			// outlives camera and Canvas snapshot updates.
+			position := clipboardPastePosition{}
+			if normalizeCanvasMode(current.mode) == string(workspaceToolbarEdit) {
+				var ok bool
+				position, ok = d.canvasMediaCenterOnUI()
+				if !ok {
+					return
+				}
+			}
+			repo := current.workspace.Repository
+			selected := slices.Clone(paths)
+			d.startNativeMediaImportOnUI(repo, position.place, func() ([]int64, error) {
+				return service.ImportDroppedMedia(repo.Path, selected, position.place, position.x, position.y)
+			})
 		})
 	}
 }

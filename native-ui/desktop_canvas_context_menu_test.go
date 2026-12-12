@@ -21,7 +21,7 @@ func TestNativeCanvasContextMenuStationaryReleaseAndDismissal(t *testing.T) {
 	x, y := host.Bounds.X+25, host.Bounds.Y+460
 	base := d.workspace.Viewport
 
-	window.PressButton(1, x, y)
+	window.PressButton(ui.Point{X: x, Y: y}, 1, 1)
 	if d.canvasContextMenu != nil {
 		t.Fatal("menu opened before secondary release")
 	}
@@ -31,21 +31,21 @@ func TestNativeCanvasContextMenuStationaryReleaseAndDismissal(t *testing.T) {
 		t.Fatal("canceled press changed the camera")
 	}
 
-	window.PressButton(1, x, y)
-	window.Move(x+30, y+20)
-	window.Move(x, y)
-	window.ReleaseButton(1, x, y)
+	window.PressButton(ui.Point{X: x, Y: y}, 1, 1)
+	window.MoveTo(ui.Point{X: x + 30, Y: y + 20})
+	window.MoveTo(ui.Point{X: x, Y: y})
+	window.ReleaseButton(ui.Point{X: x, Y: y}, 1)
 	assertCanvasMenuClosed(t, d, window)
 
-	window.PressButton(1, x, y)
-	window.Move(x+45, y+30)
-	window.ReleaseButton(1, x+45, y+30)
+	window.PressButton(ui.Point{X: x, Y: y}, 1, 1)
+	window.MoveTo(ui.Point{X: x + 45, Y: y + 30})
+	window.ReleaseButton(ui.Point{X: x + 45, Y: y + 30}, 1)
 	assertCanvasMenuClosed(t, d, window)
 	if d.workspace.Viewport.X != base.X+45 || d.workspace.Viewport.Y != base.Y+30 {
 		t.Fatalf("secondary drag did not pan: before=%+v after=%+v", base, d.workspace.Viewport)
 	}
 
-	window.RightClickAt(x, y)
+	window.RightClickAt(ui.Point{X: x, Y: y})
 	window.Frame()
 	popup, ok := window.AccessByRole(ui.RoleMenu, "Canvas context menu")
 	if !ok || popup.Bounds.W != 224 || math.Abs(float64(popup.Bounds.X-x)) > 3 || math.Abs(float64(popup.Bounds.Y-y)) > 3 {
@@ -59,15 +59,15 @@ func TestNativeCanvasContextMenuStationaryReleaseAndDismissal(t *testing.T) {
 		t.Fatal("Escape did not return Canvas focus")
 	}
 
-	window.RightClickAt(x, y)
+	window.RightClickAt(ui.Point{X: x, Y: y})
 	requireCanvasMenuItem(t, window, "Show commands")
-	window.ClickAt(host.Bounds.X+12, host.Bounds.Y+16)
+	window.ClickAt(ui.Point{X: host.Bounds.X + 12, Y: host.Bounds.Y + 16})
 	assertCanvasMenuClosed(t, d, window)
 	if !window.Focused("Canvas viewport") {
 		t.Fatal("outside click did not return Canvas focus")
 	}
 
-	window.RightClickAt(x, y)
+	window.RightClickAt(ui.Point{X: x, Y: y})
 	clickCanvasMenuItem(t, window, "Select all")
 	assertCanvasMenuClosed(t, d, window)
 	for _, name := range []string{"a.png", "b.png", "c.png"} {
@@ -95,19 +95,19 @@ func TestNativeCanvasContextMenuPassesOutsidePressToCanvas(t *testing.T) {
 			x, y := host.X+760, host.Y+470
 			cardX, cardY := card.X+card.W/2, card.Y+card.H/2
 
-			window.RightClickAt(x, y)
+			window.RightClickAt(ui.Point{X: x, Y: y})
 			requireCanvasMenuItem(t, window, "Select all")
-			window.RightClickAt(cardX, cardY)
+			window.RightClickAt(ui.Point{X: cardX, Y: cardY})
 			requireCanvasMenuItem(t, window, "Find in Assets")
 			if d.canvasContextMenu == nil || d.canvasContextMenu.target.id != fixture.ids["a.png"] {
 				t.Fatalf("the next secondary press opened a menu for the wrong card: selected=%d want=%d", d.selectedID, fixture.ids["a.png"])
 			}
 			window.Key(0, ui.KeyEscape)
 
-			window.RightClickAt(x, y)
+			window.RightClickAt(ui.Point{X: x, Y: y})
 			requireCanvasMenuItem(t, window, "Select all")
 			other := canvasPointerCard(t, window, fixture, "b.png", false)
-			window.ClickAt(other.X+other.W/2, other.Y+other.H/2)
+			window.ClickAt(other.Center())
 			assertCanvasMenuClosed(t, d, window)
 			canvasPointerCard(t, window, fixture, "b.png", true)
 		})
@@ -120,7 +120,7 @@ func TestNativeCanvasContextShowCommandsOpensFocusedBlankPalette(t *testing.T) {
 	x, y := host.X+760, host.Y+470
 	openFromMenu := func() {
 		t.Helper()
-		window.RightClickAt(x, y)
+		window.RightClickAt(ui.Point{X: x, Y: y})
 		clickCanvasMenuItem(t, window, "Show commands")
 		assertCanvasMenuClosed(t, d, window)
 		if _, shown := window.AccessByRole(ui.RoleDialog, "Command palette"); !shown ||
@@ -139,7 +139,7 @@ func TestNativeCanvasContextShowCommandsOpensFocusedBlankPalette(t *testing.T) {
 	if item, found := window.AccessByRole(ui.RoleListItem, "Appearance settings"); !found || !item.Selected {
 		t.Fatalf("typing after the menu click did not search commands: %+v", item)
 	}
-	window.ClickAt(host.X+30, host.Y+250)
+	window.ClickAt(ui.Point{X: host.X + 30, Y: host.Y + 250})
 	window.Frame()
 	if d.palette.Open {
 		t.Fatal("a later outside click did not dismiss the palette")
@@ -157,8 +157,8 @@ func TestNativeCanvasCardContextMenuCapturesTheClickedAsset(t *testing.T) {
 	d, _, window, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
 	b := canvasPointerCard(t, window, fixture, "b.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	window.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
+	window.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	requireCanvasMenuItem(t, window, "Archive")
 	trash := requireCanvasMenuItem(t, window, "Move to trash")
 	archive := requireCanvasMenuItem(t, window, "Archive")
@@ -184,7 +184,7 @@ func TestNativeCanvasCardContextMenuCapturesTheClickedAsset(t *testing.T) {
 		t.Fatal("old popup intercepted Enter or acted on the new selection")
 	}
 
-	window.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+	window.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	clickCanvasMenuItem(t, window, "Find in Assets")
 	assertCanvasMenuClosed(t, d, window)
 	id := fixture.ids["b.png"]
@@ -198,10 +198,10 @@ func TestNativeCanvasContextTrashConfirmsOnlyTheClickedAsset(t *testing.T) {
 	d, dispatch, window, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
 	b := canvasPointerCard(t, window, fixture, "b.png", false)
-	window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	openTrash := func() {
 		t.Helper()
-		window.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+		window.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		clickCanvasMenuItem(t, window, "Move to trash")
 		if d.trashConfirmation == nil || !window.HasText("Move 1 asset to trash?") {
 			t.Fatalf("clicked card has no exact confirmation: %q", window.Texts())
@@ -242,7 +242,7 @@ func requireCanvasMenuItem(t *testing.T, window *ui.Tester, label string) ui.Acc
 func clickCanvasMenuItem(t *testing.T, window *ui.Tester, label string) {
 	t.Helper()
 	item := requireCanvasMenuItem(t, window, label)
-	window.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+	window.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
 	window.Frame()
 }
 

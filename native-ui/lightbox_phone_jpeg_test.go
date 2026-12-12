@@ -72,7 +72,7 @@ func TestLightboxPhoneJPEGKeepsOrientedZoomAndClipboard(t *testing.T) {
 			}
 			desktop := NewDesktop(nil)
 			dispatcher := attachPaletteTestDispatcher(t, desktop)
-			tester := ui.NewTester(desktop.View, 1200, 800)
+			tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 			var clipboard []byte
 			desktop.lightboxClipboard.writePNG = func(bytesPNG []byte) error { clipboard = bytes.Clone(bytesPNG); return nil }
 			desktop.openRepository(repo.Path)

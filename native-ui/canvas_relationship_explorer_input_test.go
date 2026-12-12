@@ -41,7 +41,7 @@ func runDeepRelationshipInspectorJourney(t *testing.T, keyboard, fromAssets bool
 	openRelationshipInspector(t, d, dispatcher, tester)
 	window := ui.Rect{W: width, H: height}
 	owner := relationshipInspectorScroll(t, tester, window)
-	if d.canvasRelScroll.Y != 0 || d.canvasRelScroll.MaxY == 0 {
+	if d.canvasRelScroll.Y() != 0 || d.canvasRelScroll.MaxY() == 0 {
 		t.Fatalf("Inspector scroll did not start at TOP: %+v", d.canvasRelScroll)
 	}
 	first, deep := "Go to derived asset target-00.png", "Go to derived asset target-19.png"
@@ -55,14 +55,14 @@ func runDeepRelationshipInspectorJourney(t *testing.T, keyboard, fromAssets bool
 	if err := tester.Click(deep); err == nil {
 		t.Fatal("a clipped relationship action was hit-testable")
 	}
-	otherY := d.assetDetailsScroll.Y
+	otherY := d.assetDetailsScroll.Y()
 	before := d.workspace.Viewport
 	if keyboard {
 		tabToRelationshipButton(t, tester, first, 120)
 	}
 	scrollToRelationshipAction(t, d, tester, deep, window, keyboard)
-	if d.assetDetailsScroll.Y != otherY || d.workspace.Viewport != before {
-		t.Fatalf("Inspector scrolling moved another surface: camera=%+v non-Inspector offset=%f", d.workspace.Viewport, d.assetDetailsScroll.Y)
+	if d.assetDetailsScroll.Y() != otherY || d.workspace.Viewport != before {
+		t.Fatalf("Inspector scrolling moved another surface: camera=%+v non-Inspector offset=%f", d.workspace.Viewport, d.assetDetailsScroll.Y())
 	}
 	if keyboard {
 		tabToRelationshipButton(t, tester, deep, 120)
@@ -107,7 +107,7 @@ func scrollToRelationshipAction(t *testing.T, d *Desktop, tester *ui.Tester, lab
 		if rectContainedBy(button.Bounds, owner) {
 			return
 		}
-		prev := d.canvasRelScroll.Y
+		prev := d.canvasRelScroll.Y()
 		if keyboard {
 			tester.Key(0, ui.KeyPageDown)
 		} else {
@@ -115,10 +115,11 @@ func scrollToRelationshipAction(t *testing.T, d *Desktop, tester *ui.Tester, lab
 			if button.Bounds.Y < owner.Y {
 				delta = -delta
 			}
-			tester.Scroll(owner.X+owner.W/2, owner.Y+owner.H/2, 0, delta)
+			// Scroll the Inspector gutter, not the nested prompt editor.
+			tester.Scroll(ui.Point{X: owner.X + 2, Y: owner.Y + owner.H/2}, 0, delta)
 		}
 		tester.Frame()
-		if d.canvasRelScroll.Y == prev {
+		if d.canvasRelScroll.Y() == prev {
 			t.Fatalf("Inspector did not scroll to %q: button=%+v viewport=%+v offset=%f focus=%+v",
 				label, button.Bounds, owner, prev, focusedAccess(tester))
 		}

@@ -47,7 +47,7 @@ func TestNativeColdRenditionShowsJPEGInAssetsAndLightboxWithoutFFmpeg(t *testing
 	t.Cleanup(func() { closeDesktopAndWait(t, d) })
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, dispatch)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	tester.Frame()
 
 	row := rowForName(d.workspace.Assets, name)

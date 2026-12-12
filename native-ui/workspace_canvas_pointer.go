@@ -55,9 +55,10 @@ func (d *Desktop) canvasWorkspaceScopeOnUI() canvasPointerScope {
 	return canvasPointerScope{w, w.Canvas, w.Mode, w.Viewport, d.generation}
 }
 
-func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
-	handle func(ui.InputEvent, []displayedCanvasBox) bool, observe func(ui.InputEvent),
+func (d *Desktop) canvasPointerInputOnUI() (
+	handle func(surfaceInput, canvasFrame) bool, observe func(ui.InputEvent),
 ) {
+	c := ui.Current()
 	scope := d.canvasPointerScopeOnUI()
 	if d.canvasPointer.scope != scope {
 		d.canvasPointer = canvasPointerGesture{}
@@ -65,13 +66,12 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 	if scope.workspace == nil {
 		return nil, nil
 	}
-	// Wails reserves Space for canvas navigation only off interactive
-	// controls. Keep native buttons' Space activation when they have focus.
-	spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused(c) || d.pageFocus.Focused(c))
-	// Hit testing stays aligned to the displayed boxes until repaint.
-	frameViewport := d.canvasPointer.displayedViewport(scope.viewport)
-	frameBounds := d.canvasHost.Bounds(c)
-	frameAssetsOwnSelection := d.canvasSelectionUsesAssetsOnUI()
+	// A retained host outlives immutable Canvas snapshots. New input uses
+	// the current snapshot; an in-progress gesture still requires an exact match.
+	sameCanvas := func(current canvasPointerScope) bool {
+		return current.workspace == scope.workspace &&
+			current.generation == scope.generation && current.mode == scope.mode
+	}
 	// A sibling can replace MyGo's capture without ending our press.
 	// Observe second presses before routing, even if they miss the Canvas.
 	interrupted := false
@@ -80,20 +80,25 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 			return
 		}
 		d.runOnUI(func() {
-			interrupted = d.canvasPointer.scope == scope && scope == d.canvasPointerScopeOnUI()
+			current := d.canvasPointerScopeOnUI()
+			interrupted = d.canvasPointer.scope == current && sameCanvas(current)
 			if interrupted {
 				d.canvasPointer = canvasPointerGesture{}
 			}
 		})
 	}
-	handle = func(event ui.InputEvent, boxes []displayedCanvasBox) bool {
+	handle = func(event surfaceInput, frame canvasFrame) bool {
 		handled := false
 		d.runOnUI(func() {
-			if scope != d.canvasPointerScopeOnUI() {
-				if d.canvasPointer.scope == scope {
+			current := d.canvasPointerScopeOnUI()
+			if !sameCanvas(current) {
+				if sameCanvas(d.canvasPointer.scope) {
 					d.canvasPointer = canvasPointerGesture{}
 				}
 				return
+			}
+			if sameCanvas(d.canvasPointer.scope) && d.canvasPointer.scope != current {
+				d.canvasPointer = canvasPointerGesture{}
 			}
 			if event.Kind == ui.InputPointerDown && interrupted {
 				// This second press must not start a new gesture either.
@@ -102,29 +107,29 @@ func (d *Desktop) canvasPointerInputOnUI(c *ui.Context) (
 			}
 			if d.canvasContextMenu != nil {
 				switch event.Kind {
-				case ui.InputPointerDown, ui.InputPointerMove, ui.InputPointerUp:
-					// The popup owns presses inside it. An outside press still
-					// belongs to the Canvas that MyGo routes it to.
+				case ui.InputPointerDown:
+					// MyGo routes only outside presses to the Canvas. Drop the
+					// old domain menu before handling this new gesture.
+					d.canvasContextMenu = nil
+				case inputPointerMove, ui.InputPointerUp:
 				default:
 					handled = true
 					return
 				}
 			}
-			handled = d.handleCanvasPointerOnUI(scope, event, boxes, frameViewport, frameBounds, spaceDown, frameAssetsOwnSelection)
-			// A frame can receive several wheel/pinch events. Advance this
-			// callback's viewport after its own accepted event, but still
-			// reject external viewport, repository or mode changes.
-			if handled && (event.Kind == ui.InputScroll || event.Kind == ui.InputZoom) && d.workspace == scope.workspace {
-				scope.viewport = d.workspace.Viewport
+			spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused() || d.pageFocus.Focused())
+			if current.canvas != frame.source && event.Kind == ui.InputPointerDown {
+				return
 			}
-
+			handled = d.handleCanvasPointerOnUI(current, event, frame.boxes, frame.viewport, d.canvasHost.Bounds(),
+				spaceDown, d.canvasSelectionUsesAssetsOnUI())
 		})
 		return handled
 	}
 	return handle, observe
 }
 
-func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.InputEvent, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown, frameAssetsOwnSelection bool) bool {
+func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event surfaceInput, boxes []displayedCanvasBox, frameViewport service.Viewport, frameBounds ui.Rect, spaceDown, frameAssetsOwnSelection bool) bool {
 	point := ui.Point{X: event.X, Y: event.Y}
 	g := d.canvasPointer
 	active := g.scope.workspace != nil
@@ -205,7 +210,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 			d.canvasPointer.anchor = append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 		}
 		return true
-	case ui.InputPointerMove:
+	case inputPointerMove:
 		if !active {
 			return false
 		}
@@ -296,22 +301,22 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event ui.Inp
 						return true
 					}
 					d.selectCanvasEdgeOnUI(id, !g.fromAssets && event.Mods&ui.Shift != 0)
-					d.canvasEdgeFocus.request(scope, id)
+					d.canvasEdgeFocus.request(d.canvasHost, id)
 					return true
 				}
 			}
 			d.selectCanvasAssetOnUI(0)
 			if d.canvasDrawers.inspectorOpen && !d.canvasDrawers.inspectorPinned {
-				d.setCanvasDrawerOpenOnUI(nil, true, false)
+				d.setCanvasDrawerOpenOnUI(true, false)
 			}
 		}
 		return true
-	case ui.InputScroll, ui.InputZoom:
+	case inputScroll, inputZoom:
 		if active {
 			return true
 		}
 		next := scope.viewport
-		if event.Kind == ui.InputZoom {
+		if event.Kind == inputZoom {
 			next = zoomCanvasAt(next, float64(event.Scale), point)
 		} else if spaceDown || event.Mods&(ui.Cmd|ui.Ctrl) != 0 {
 			// Wails' pinned React Flow uses 2^wheelDelta with 0.002 for

@@ -1,6 +1,9 @@
 package nativeui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type canvasConnectTool uint8
 
@@ -37,7 +40,7 @@ func (d *Desktop) canvasConnectAnchorOnUI(scope canvasPointerScope) int64 {
 	return 0
 }
 
-func (d *Desktop) startCanvasConnectOnUI(c *ui.Context, tool canvasConnectTool) {
+func (d *Desktop) startCanvasConnectOnUI(tool canvasConnectTool) {
 	scope := d.canvasPointerScopeOnUI()
 	if !d.canEditCanvasRelationshipsOnUI(scope) || d.canvasContextMenu != nil || d.canvasPointer.scope.workspace != nil {
 		return
@@ -47,7 +50,7 @@ func (d *Desktop) startCanvasConnectOnUI(c *ui.Context, tool canvasConnectTool) 
 		return
 	}
 	d.canvasConnect = canvasConnectState{tool: tool, workspace: scope.workspace, generation: scope.generation, anchor: anchor}
-	d.canvasHost.Focus(c)
+	d.canvasHost.Focus()
 }
 
 // The tool changes only input routing. Both pointer and keyboard commits
@@ -76,42 +79,41 @@ func (d *Desktop) completeCanvasConnectOnUI(scope canvasPointerScope, id int64, 
 	return true
 }
 
-func (d *Desktop) installCanvasConnectShortcuts(c *ui.Context) bool {
-	active := d.currentCanvasConnectOnUI().tool != noCanvasConnect
+func (d *Desktop) installCanvasConnectShortcuts() {
+	c := ui.Current()
 	canUse := func() bool {
-		return d.canvasPointerScopeOnUI().workspace != nil && d.canvasContextMenu == nil && !c.FocusTakesText()
+		return !c.ShortcutRepeated() && !c.FocusTakesText() && d.canSelectActiveSurfaceOnUI() &&
+			d.canvasPointerScopeOnUI().workspace != nil
 	}
-	if !canUse() {
-		return active
-	}
-	if active {
-		c.OnWindowShortcut(0, ui.KeyEscape, func() {
-			d.runOnUI(func() {
-				if canUse() && !c.ShortcutRepeated() {
-					d.canvasConnect = canvasConnectState{}
-				}
-			})
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		d.runOnUI(func() {
+			if !canUse() {
+				return
+			}
+			if d.currentCanvasConnectOnUI().tool != noCanvasConnect {
+				d.canvasConnect = canvasConnectState{}
+				return
+			}
+			if !d.closeTemporaryCanvasDrawerOnUI() && d.hasActiveCanvasWorkspaceSelectionOnUI() {
+				d.clearActiveCanvasWorkspaceSelectionOnUI()
+			}
 		})
-	}
-	if !d.canvasHost.Focused(c) && !d.canvasCardFocus.Focused(c) && !d.canvasEdgeFocus.handle.Focused(c) {
-		return active
-	}
+	})
 	for _, binding := range []struct {
 		key  ui.Key
 		tool canvasConnectTool
 	}{{ui.KeyD, connectCanvasDerivative}, {ui.KeyS, connectCanvasSource}, {ui.KeyR, connectCanvasReverse}} {
-		c.OnWindowShortcut(0, binding.key, func() {
+		ui.Shortcut(0, binding.key, func() {
 			d.runOnUI(func() {
-				if canUse() && !c.ShortcutRepeated() {
-					d.startCanvasConnectOnUI(c, binding.tool)
+				if canUse() && (d.canvasHost.Focused() || d.canvasCardFocus.Focused() || d.canvasEdgeFocus.handle.Focused()) {
+					d.startCanvasConnectOnUI(binding.tool)
 				}
 			})
 		})
 	}
-	return active
 }
 
-func (d *Desktop) renderCanvasConnectTools(c *ui.Context) {
+func (d *Desktop) renderCanvasConnectTools() {
 	var message string
 	switch d.currentCanvasConnectOnUI().tool {
 	case connectCanvasDerivative:
@@ -123,15 +125,17 @@ func (d *Desktop) renderCanvasConnectTools(c *ui.Context) {
 	default:
 		return
 	}
-	theme := c.Theme()
-	ui.Row(c.Key("canvas-connect-overlay")).Absolute().PassThrough().Left(12).Right(12).Top(56).Justify(ui.Center).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Padding(8).Radius(6).Background(theme.Surface).
-			Border(1, theme.Border).Role(ui.RoleStatus).Children(func() {
-			ui.Text(c, message).FontSize(12)
-			if ui.Button(c, "Exit · Esc").Clicked() {
-				d.canvasConnect = canvasConnectState{}
-				d.canvasHost.Focus(c)
-			}
+
+	ui.Row().Key("canvas-connect-overlay").Style(style.Position(style.Absolute), style.Left(12), style.Right(12), style.Top(56), style.Justify(style.Center)).PassThrough(true).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(12), style.Padding(8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+			Border)).Role(ui.RoleStatus).Children(func() {
+			ui.Text(message).Style(style.FontSize(12))
+			ui.Button("Exit · Esc").OnClick(func() {
+				d.runOnUI(func() {
+					d.canvasConnect = canvasConnectState{}
+					d.canvasHost.Focus()
+				})
+			})
 		})
 	})
 }

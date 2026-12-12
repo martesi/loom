@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -27,40 +28,56 @@ func (d *Desktop) closeInspectorOnUI() {
 	d.inspector = nil
 }
 
-func (d *Desktop) renderInspectorMove(c *ui.Context, s *inspectorState) {
+func (d *Desktop) renderInspectorMove(s *inspectorState) {
 	if !service.InspectorMoveSupported() || len(s.records) != 1 || s.records[0].moveIdentity == "" {
 		return
 	}
 	if request := s.move; request != nil {
 		if request.ready {
-			ui.Text(c, "Move this file to "+request.destination+"?").Wrap()
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c, "Confirm Move").Disabled(!d.inspectorFileSelectionReadyOnUI()).Clicked() {
-					request.ready = false
-					close(request.confirm)
-				}
-				if ui.Button(c, "Cancel Move").Clicked() {
-					request.cancel()
-					s.move = nil
-					s.busy = false
-				}
+			ui.Text("Move this file to " + request.destination + "?")
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				ui.Button("Confirm Move").Disabled(!d.inspectorFileSelectionReadyOnUI()).OnClick(func() {
+					d.runOnUI(func() {
+						if d.inspector == s && s.move == request && request.ready &&
+							d.inspectorFileSelectionReadyOnUI() && d.inspectorScopeCurrentOnUI(s.scope) {
+							request.ready = false
+							close(request.confirm)
+						}
+					})
+				})
+				ui.Button("Cancel Move").OnClick(func() {
+					d.runOnUI(func() {
+						if d.inspector == s && s.move == request && request.ready {
+							request.cancel()
+							s.move, s.busy = nil, false
+						}
+					})
+				})
 			})
 		}
 		return
 	}
 	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
-	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		field := ui.TextInput(c, &s.draftMove).Grow(1).Label("Destination path").
-			Placeholder("folder/file.png").Disabled(disabled).Bind(&s.moveField)
-		path := strings.TrimSpace(s.draftMove)
-		canMove := !disabled && path != ""
-		move := ui.Button(c, "Move file").Disabled(!canMove)
-		if canMove && (field.Submitted() || move.Clicked()) {
-			d.prepareInspectorMoveOnUI(s, path)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		draft := ui.NewSignal(s.draftMove)
+		field := ui.TextInput(draft).Placeholder("folder/file.png")
+		field.OnChange(func() { d.runOnUI(func() { s.draftMove = draft.Peek() }) })
+		enabled := func() bool {
+			value := strings.TrimSpace(draft.Get())
+			return !disabled && value != ""
 		}
+		submit := func() {
+			d.runOnUI(func() {
+				if enabled() {
+					d.prepareInspectorMoveOnUI(s, strings.TrimSpace(draft.Peek()))
+				}
+			})
+		}
+		field.OnSubmit(submit).Style(style.Grow(1)).Label("Destination path").Disabled(disabled).Ref(&s.moveField)
+		ui.Button("Move file").Disabled(func() bool { return !enabled() }).OnClick(submit)
 	})
 	if !disabled && s.focusTarget == "move" {
-		s.moveField.Focus(c)
+		s.moveField.Focus()
 		s.focusTarget = ""
 	}
 }
