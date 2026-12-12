@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -525,7 +526,11 @@ func prunePreviewRevisions(dir string, id int64, revision string) {
 }
 
 func prunePreviewCache(dir string, now time.Time) {
-	entries, err := os.ReadDir(dir)
+	prunePreviewEntries(os.DirFS(dir), func(name string) error { return os.Remove(filepath.Join(dir, name)) }, now)
+}
+
+func prunePreviewEntries(dir fs.FS, remove func(string) error, now time.Time) {
+	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return
 	}
@@ -538,13 +543,13 @@ func prunePreviewCache(dir string, now time.Time) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".webp" {
 			continue
 		}
-		path := filepath.Join(dir, entry.Name())
+		path := entry.Name()
 		info, err := entry.Info()
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
 		if now.Sub(info.ModTime()) > 30*24*time.Hour {
-			_ = os.Remove(path)
+			_ = remove(path)
 			continue
 		}
 		files = append(files, cachedFile{path: path, modTime: info.ModTime()})
@@ -564,7 +569,7 @@ func prunePreviewCache(dir string, now time.Time) {
 		removeCount = len(candidates)
 	}
 	for _, file := range candidates[:removeCount] {
-		_ = os.Remove(file.path)
+		_ = remove(file.path)
 	}
 }
 

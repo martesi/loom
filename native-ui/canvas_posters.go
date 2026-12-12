@@ -284,6 +284,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	p.canvasPosters.active, p.canvasPosters.cancel = work.key, cancel
 	p.canvasPosters.activePromotion = work.promotion != 0
 	lightbox := p.canvasPosters.scope.lightbox != nil
+	canvas := p.canvasPosters.scope.canvas != nil
 	p.mu.Unlock()
 	tier, side := canvasPosterTier, canvasPosterMaxSide
 	if work.promotion != 0 {
@@ -305,6 +306,10 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	var err error
 	if lightbox {
 		result, err = retryLightboxBusy(ctx, lookup)
+	} else if canvas {
+		// Contention can clear without a change to the camera. Keep the
+		// delay short so another visible card does not wait on this one.
+		result, err = retryPreviewBusy(ctx, lookup, 2)
 	} else {
 		result, err = lookup()
 	}

@@ -54,7 +54,7 @@ func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 		tester.Frame()
 	}
 	awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 1)
-	assertColdPNGVisible(t, tester, row.ID, name, repoPath, report)
+	assertColdPNGVisible(t, tester, row.ID, name, repoPath, report, false)
 	openFolderPreviewForID(t, desktop, dispatcher, tester, row.ID)
 	assertWindowPreviewColor(t, desktop, dispatcher, tester, color.RGBA{G: 245, A: 255})
 	published, err := os.ReadFile(filepath.Join(repoPath, name))

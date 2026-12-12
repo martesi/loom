@@ -165,8 +165,11 @@ func (p *desktopPreview) dispatchPreviewUntil(update func(), canceled <-chan str
 // slot while opening the viewer. Wait only for transient contention, outside
 // the service budget, and stop when the slide or related tile is dismissed.
 func retryLightboxBusy(ctx context.Context, lookup func() (service.PreviewResult, error)) (service.PreviewResult, error) {
+	return retryPreviewBusy(ctx, lookup, 10)
+}
+
+func retryPreviewBusy(ctx context.Context, lookup func() (service.PreviewResult, error), maxRetries int) (service.PreviewResult, error) {
 	const retryDelay = 60 * time.Millisecond
-	const maxRetries = 10
 	for attempt := 0; ; attempt++ {
 		result, err := lookup()
 		if result.Outcome != service.PreviewBusy || result.CleanupFailed || attempt == maxRetries {

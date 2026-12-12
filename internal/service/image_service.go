@@ -123,6 +123,7 @@ func (s *ImageService) invalidateRenditions(ctx context.Context, repoPath string
 		return count, err
 	}
 	clearRenditionMetadataLocked(repo.Path)
+	advanceNativePreviewCacheEpoch(repo.Path)
 	for _, name := range []string{"thumbs", "previews"} {
 		dir := filepath.Join(repo.Path, ".loom", name)
 		removed, err := removeGeneratedPreviews(ctx, repo.Path, dir)

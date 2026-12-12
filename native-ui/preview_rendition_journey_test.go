@@ -15,8 +15,10 @@ import (
 	"loom/internal/store"
 )
 
-func TestNativeColdRenditionShowsJPEGInAssetsAndLightbox(t *testing.T) {
-	report := requireColdPNGEncoder(t)
+func TestNativeColdRenditionShowsJPEGInAssetsAndLightboxWithoutFFmpeg(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("confined native previews require Linux or Windows")
+	}
 	isolateConfigDir(t)
 	const name = "cold-rendition.jpg"
 	repo, err := store.Bootstrap(t.TempDir())
@@ -49,25 +51,25 @@ func TestNativeColdRenditionShowsJPEGInAssetsAndLightbox(t *testing.T) {
 	tester.Frame()
 
 	row := rowForName(d.workspace.Assets, name)
-	encoderPath := os.Getenv("PATH")
 	t.Setenv("PATH", t.TempDir())
 	if _, err := exec.LookPath("ffmpeg"); err == nil {
-		t.Fatal("FFmpeg is still available in the failed-encoder phase")
+		t.Fatal("the fixture must exclude external FFmpeg")
 	}
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	awaitCanvasPosters(t, d, dispatch, tester, 0, 1)
-	if poster := d.assetPosterOnUI(canvasPosterKey{id: row.ID}); poster != nil || d.lightbox != nil {
-		t.Fatal("a missing encoder published an Assets poster or changed the active surface")
-	}
-
-	t.Setenv("PATH", encoderPath)
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
 	awaitCanvasPosters(t, d, dispatch, tester, 1, 1)
-	assertColdPNGVisible(t, tester, row.ID, name, path, report)
+	card, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(row.ID, name))
+	if !ok {
+		t.Fatal("mounted Assets drawer did not show the JPEG row")
+	}
+	well := ui.Rect{X: card.Bounds.X + 8, Y: card.Bounds.Y + (card.Bounds.H-36)/2, W: 50, H: 36}
+	if !canvasPosterHasFixturePixels(tester.Image(), well) {
+		t.Fatal("Assets did not paint the cold JPEG without FFmpeg")
+	}
+	if entries, err := os.ReadDir(filepath.Join(path, ".loom", "thumbs")); err != nil || len(entries) != 1 ||
+		filepath.Ext(entries[0].Name()) != ".webp" {
+		t.Fatalf("Assets did not persist its WebP preview: %v / %v", entries, err)
+	}
 
 	openFolderPreviewForID(t, d, dispatch, tester, row.ID)
 	tester.Frame()

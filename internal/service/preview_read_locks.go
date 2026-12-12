@@ -11,6 +11,26 @@ import (
 // canonical path from the opened repository, as used by rendition callers.
 // It does not make filesystem or database operations nonblocking.
 func tryPreviewReadLocks(ctx context.Context, repoPath string, imageID int64) (func(), bool) {
+	unlockSource, ok := tryPreviewSourceLocks(ctx, repoPath, imageID)
+	if !ok {
+		return nil, false
+	}
+	if !previewCacheFiles.TryRLock() {
+		unlockSource()
+		return nil, false
+	}
+	unlock := func() {
+		previewCacheFiles.RUnlock()
+		unlockSource()
+	}
+	if ctx.Err() != nil {
+		unlock()
+		return nil, false
+	}
+	return unlock, true
+}
+
+func tryPreviewSourceLocks(ctx context.Context, repoPath string, imageID int64) (func(), bool) {
 	if ctx.Err() != nil {
 		return nil, false
 	}
@@ -28,14 +48,7 @@ func tryPreviewReadLocks(ctx context.Context, repoPath string, imageID int64) (f
 		op()
 		return nil, false
 	}
-	if !previewCacheFiles.TryRLock() {
-		renditionRepositoryState.RUnlock()
-		image()
-		op()
-		return nil, false
-	}
 	unlock := func() {
-		previewCacheFiles.RUnlock()
 		renditionRepositoryState.RUnlock()
 		image()
 		op()

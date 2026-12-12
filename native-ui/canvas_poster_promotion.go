@@ -56,25 +56,28 @@ func canvasWailsPreviewTier(card ui.Rect, sourceWidth, sourceHeight int, scale f
 // Include only in-frame baseline demand, with the focused card first when
 // present. All other entries use the same Wails tier calculation.
 func projectedCanvasPosters(boxes []displayedCanvasBox, keys []canvasPosterKey, selected int64, viewport service.Viewport, host ui.Rect, scale float32, mode string) []canvasPosterProjection {
-	// More visible cards can use small posters at overview scale, but
-	// only the detailed working set can retain full-sized promotions.
-	keys = keys[:min(len(keys), canvasPosterLimit)]
-	result := make([]canvasPosterProjection, 0, len(keys))
+	// Spend the bounded detail slots only on visible cards that need a
+	// higher tier. The selected card takes the first slot when eligible.
+	result := make([]canvasPosterProjection, 0, min(len(keys), canvasPosterLimit))
+	var focused canvasPosterProjection
 	for _, box := range boxes {
 		key := posterKey(box.item)
-		if key.isVideo || !slices.Contains(keys, key) {
+		if key.isVideo || (len(result) == canvasPosterLimit && key.id != selected) {
 			continue
 		}
 		tier := canvasWailsPreviewTier(box.bounds, box.item.Width, box.item.Height, scale)
-		if tier <= canvasPosterTier {
+		if tier <= canvasPosterTier || !slices.Contains(keys, key) {
 			continue
 		}
 		projection := canvasPosterProjection{key: key, tier: tier, viewport: viewport, card: box.bounds, host: host, scale: scale, mode: mode}
 		if key.id == selected {
-			result = append([]canvasPosterProjection{projection}, result...)
-		} else {
+			focused = projection
+		} else if !slices.ContainsFunc(result, func(q canvasPosterProjection) bool { return q.key == key }) {
 			result = append(result, projection)
 		}
+	}
+	if focused.key.id != 0 {
+		return slices.Insert(result[:min(len(result), canvasPosterLimit-1)], 0, focused)
 	}
 	return result
 }
@@ -116,15 +119,23 @@ func (up *canvasPosterPromotion) reset() {
 // Draw supplies the actual projected geometry and backing scale. Keep
 // one request in flight and advance to the next card on completion.
 func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, keys []canvasPosterKey, projections []canvasPosterProjection) {
-	keys = keys[:min(len(keys), canvasPosterLimit)]
+	// Keep a prior visible rendition only if it does not take a slot
+	// from an eligible projection. A gesture temporarily has no demand.
+	spare := canvasPosterLimit - len(projections)
 	for key, upgrade := range d.canvasPosterPromotions {
 		if !slices.Contains(keys, key) {
 			delete(d.canvasPosterPromotions, key)
 			continue
 		}
-		if !slices.ContainsFunc(projections, func(q canvasPosterProjection) bool { return q.key == key }) {
-			upgrade.reset()
+		if slices.ContainsFunc(projections, func(q canvasPosterProjection) bool { return q.key == key }) {
+			continue
 		}
+		if spare == 0 {
+			delete(d.canvasPosterPromotions, key)
+			continue
+		}
+		spare--
+		upgrade.reset()
 	}
 
 	var next canvasPosterProjection

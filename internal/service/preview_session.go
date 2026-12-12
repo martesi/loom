@@ -32,6 +32,7 @@ type previewSession struct {
 	closing               bool
 	work                  sync.WaitGroup
 	renditions            decodedRenditions
+	writtenPreviews       uint64 // guarded by previewCacheFiles
 	done                  chan struct{}
 	closeErr              error
 	afterClose            func() error

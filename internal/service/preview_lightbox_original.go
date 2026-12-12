@@ -10,14 +10,20 @@ import (
 	"strings"
 
 	"golang.org/x/image/webp"
+
+	"loom/internal/media"
 )
 
-// Only the selected still uses original pixels. The byte limit bounds the
-// detached source; validPreviewDimensions bounds each decoded 8-bit pixel
-// buffer to 32 MiB for PNG/WebP; JPEGs use their separate selected budget.
+// The selected PNG and JPEG paths can hold one 8-bit decoded image and
+// one premultiplied RGBA copy, together bounded to 96 MiB. Background
+// PNG previews keep the smaller budget, and all paths keep the axis limit.
+const lightboxSelectedStillPixelLimit = (96 << 20) / 8
+
+// Only the selected still uses original pixels. Keep the detached input
+// bytes bounded separately from the decoded pixels.
 func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string) (image.Image, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
-	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" {
+	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" {
 		return nil, nil
 	}
 	rel, err := filepath.Rel(p.root.path, row.path)
@@ -39,7 +45,14 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	pixels := decodeLightboxStill(data, ext)
+	var pixels image.Image
+	if ext == ".png" {
+		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit); decoded != nil {
+			pixels = decoded
+		}
+	} else {
+		pixels = decodeLightboxStill(data, ext)
+	}
 	if err := ctx.Err(); err != nil || pixels == nil {
 		return nil, err
 	}
@@ -64,6 +77,8 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 		}
 	case ".jpg", ".jpeg":
 		return decodeLightboxJPEG(data)
+	case ".avif":
+		return media.DecodeAVIFStill(data)
 	case ".webp":
 		if len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&0x08 != 0 {
 			return nil // Leave EXIF handling to the renderer.
@@ -81,13 +96,19 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 }
 
 func decodeLightboxPNG(data []byte) *image.RGBA {
+	return decodeLightboxPNGWithinBudget(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4))
+}
+
+func decodeLightboxPNGWithinBudget(data []byte, pixelLimit int) *image.RGBA {
 	// IHDR bit depth follows its eight dimension bytes. Exclude 16-bit
 	// pixels so the decoder and premultiplied bitmap each fit the 8-bit budget.
 	if !admitScannedPNGChunks(data) || data[24] > 8 {
 		return nil
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || !validPreviewDimensions(config.Width, config.Height) {
+	width, height := config.Width, config.Height
+	if err != nil || width <= 0 || height <= 0 || width > maxPreviewAxis || height > maxPreviewAxis ||
+		width > pixelLimit/height {
 		return nil
 	}
 	img, err := png.Decode(bytes.NewReader(data))

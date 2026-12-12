@@ -14,6 +14,7 @@ type renditionKey struct {
 	tier        int
 	video       bool
 	original    bool
+	epoch       uint64
 }
 
 type renditionEntry struct {

@@ -10,12 +10,19 @@ import (
 	"loom/internal/media"
 )
 
-// JPEG decode plus oriented RGBA uses no more than two four-byte buffers
-// at the selected-photo ceiling (twelve megapixels). The existing per-axis
-// guard and the shared preview worker slots remain in effect.
-const lightboxJPEGPixelLimit = (96 << 20) / 8
-
 func decodeLightboxJPEG(data []byte) image.Image {
+	view := decodeOrientedJPEG(data)
+	if view == nil {
+		return nil
+	}
+	// MyGo shares a tightly packed RGBA buffer for view and copy.
+	bounds := view.Bounds()
+	oriented := image.NewRGBA(bounds)
+	draw.Draw(oriented, bounds, view, image.Point{}, draw.Src)
+	return oriented
+}
+
+func decodeOrientedJPEG(data []byte) image.Image {
 	orientation, err := media.JPEGOrientation(bytes.NewReader(data))
 	if err != nil {
 		return nil
@@ -23,23 +30,17 @@ func decodeLightboxJPEG(data []byte) image.Image {
 	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	width, height := config.Width, config.Height
 	if err != nil || width <= 0 || height <= 0 || width > maxPreviewAxis || height > maxPreviewAxis ||
-		width > lightboxJPEGPixelLimit/height {
+		width > lightboxSelectedStillPixelLimit/height {
 		return nil
 	}
 	pixels, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil || pixels == nil || pixels.Bounds() != image.Rect(0, 0, width, height) {
 		return nil
 	}
-	// Make the renderer-ready bitmap on the preview worker. Since MyGo
-	// shares a tightly packed RGBA buffer, view and copy keep one image.
-	view := pixels
 	if orientation != 1 {
-		view = orientedJPEG{pixels, orientation}
+		return orientedJPEG{pixels, orientation}
 	}
-	bounds := view.Bounds()
-	oriented := image.NewRGBA(bounds)
-	draw.Draw(oriented, bounds, view, image.Point{}, draw.Src)
-	return oriented
+	return pixels
 }
 
 type orientedJPEG struct {
