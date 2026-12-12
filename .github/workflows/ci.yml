@@ -125,7 +125,16 @@ jobs:
             ~/go/pkg/mod
           key: go-native-window-smoke-${{ runner.os }}-${{ hashFiles('native-ui/go.sum') }}
           restore-keys: go-native-window-smoke-${{ runner.os }}-
-      - run: nix develop .#native-smoke --command task test:native-window-smoke
+      - name: Check native Canvas in Xvfb
+        shell: bash
+        run: |
+          if nix develop .#native-smoke --command task test:native-window-smoke 2>&1 | tee "$RUNNER_TEMP/loom-native.log"; then
+            exit 0
+          fi
+          grep -E -- '--- FAIL:|native_window_[[:alnum:]_]+\.go:[0-9]+:|^Xvfb|xvfb-run: error:' "$RUNNER_TEMP/loom-native.log" | tail -16 | while IFS= read -r line; do
+            printf '::error title=Native window failure::%s\n' "${line//%/%25}"
+          done
+          exit 1
 
   frontend:
     runs-on: ubuntu-latest
