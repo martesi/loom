@@ -34,6 +34,10 @@ func TestNativeSettingsShortcutKeycapsKeepRecordingAndFriendlyLabels(t *testing.
 	if !tester.HasText("Press keys…") || !tester.Focused(change) {
 		t.Fatal("recording status did not replace the keycaps on the focused button")
 	}
+	recording, found := tester.AccessByRole(ui.RoleButton, change)
+	if !found || recording.Bounds != binding.Bounds || !strings.Contains(recording.Description, "Escape to cancel") {
+		t.Fatalf("recording moved the focused button or did not explain how to cancel: %+v", recording)
+	}
 	click(change)
 	if desktop.settingsState.recordingShortcut != "" || tester.HasText("Press keys…") || !tester.HasText("K") {
 		t.Fatal("clicking the recording button again did not restore its keycaps unchanged")

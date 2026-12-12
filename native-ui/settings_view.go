@@ -213,7 +213,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 				settingsSection(state, settingsTabKeyboard, &targets[settingsTabKeyboard], func() {
 					ui.DynamicOn(func() string {
 						if recording.Get() != "" {
-							return "Press a shortcut. Press Escape to cancel."
+							return ""
 						}
 						return data().ShortcutFeedback
 					}, func(message string) {
@@ -324,7 +324,12 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 						return !shortcut.Rebindable || actions.OnShortcutSave == nil || data().RebindingUnavailable && !active()
 					}
 					button := ui.ButtonBase().Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
-						Tooltip("Change shortcut").Description(displayShortcutText(shortcut.Shortcut)).
+						Tooltip("Change shortcut").Description(func() string {
+						if active() {
+							return "Press a shortcut. Press Escape to cancel."
+						}
+						return displayShortcutText(shortcut.Shortcut)
+					}).
 						Style(s.MinWidth(96), s.Height(32), s.Padding(0, 8), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .15))).Disabled(disabled)
 					button.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 					button.Children(func() {
