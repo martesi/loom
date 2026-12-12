@@ -20,7 +20,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 		}
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
-	tester.SetSize(1400, 1100)
+	tester.Resize(float32(1400), float32(1100))
 	openCatalogDrawer(t, tester)
 	// Exercise the real keyboard shortcut without publishing to the OS clipboard.
 	clipboard := &fixtureFileClipboard{}
@@ -40,7 +40,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 		t.Helper()
 		tester.Advance(time.Second) // Keep adjacent deliberate clicks separate.
 		node := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images[name].ID, name))
-		tester.ClickAtWith(mods, node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		testerClickAtWith(tester, mods, ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 		tester.Frame()
 	}
 	assertSelection := func(names ...string) {
@@ -137,7 +137,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	tester.Advance(time.Second)
 	named := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")).Bounds
 	for range 2 {
-		tester.ClickAt(named.X+named.W/2, named.Y+named.H/2)
+		tester.ClickAt(ui.Point{X: named.X + named.W/2, Y: named.Y + named.H/2})
 	}
 	tester.Frame()
 	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID}) {
@@ -171,7 +171,7 @@ func TestNativeDrawerTrashSelectionNeverTargetsOnlyPrimary(t *testing.T) {
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
 	second := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(ids[1], "b.png"))
-	tester.ClickAtWith(ui.Cmd, second.Bounds.X+second.Bounds.W/2, second.Bounds.Y+second.Bounds.H/2)
+	testerClickAtWith(tester, ui.Cmd, ui.Point{X: second.Bounds.X + second.Bounds.W/2, Y: second.Bounds.Y + second.Bounds.H/2})
 	tester.Frame()
 	if !slices.Equal(d.canvasDrawers.assetsSelection, ids) {
 		t.Fatalf("Trash fixture did not select two drawer rows: %v", d.canvasDrawers.assetsSelection)

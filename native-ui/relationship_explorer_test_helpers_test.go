@@ -336,7 +336,7 @@ func fitProjectedCanvas(t *testing.T, desktop *Desktop, dispatcher *queuedDispat
 	for range 2 {
 		tester.Frame()
 	}
-	button, found := tester.Access("Fit all")
+	button, found := tester.AccessNamed("Fit all")
 	if !found || button.Disabled {
 		t.Fatalf("Fit is unavailable for the projected canvas: %#v found=%t", button, found)
 	}
@@ -382,8 +382,8 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, desk
 		t.Fatalf("clipped relationship action anchor starts inside its owner: action=%q button=%#v owner=%#v",
 			actionName, button, region)
 	}
-	lastY := ownerScroll.Y
-	otherY := otherScroll.Y
+	lastY := ownerScroll.Y()
+	otherY := otherScroll.Y()
 	var buttonFound bool
 	for event := 0; event < 12 && !rectContainedBy(button.Bounds, region.Bounds); event++ {
 		pointX := region.Bounds.X + region.Bounds.W/2
@@ -392,7 +392,7 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, desk
 		if button.Bounds.Y < region.Bounds.Y {
 			deltaY = -deltaY
 		}
-		tester.Scroll(pointX, pointY, 0, deltaY)
+		tester.Scroll(ui.Point{X: pointX, Y: pointY}, 0, deltaY)
 		tester.Frame()
 		button, buttonFound = tester.AccessByRole(ui.RoleButton, actionName)
 		region, regionFound = tester.AccessByRole(ui.RoleRegion, regionName)
@@ -404,12 +404,12 @@ func clickRelationshipActionInScrollRegion(t *testing.T, tester *ui.Tester, desk
 			t.Fatalf("relationship scroll event %d left a clipped action anchor inside its owner: action=%q button=%#v owner=%#v scroll=%#v",
 				event+1, actionName, button, region, *ownerScroll)
 		}
-		movedTowardTarget := (deltaY > 0 && ownerScroll.Y > lastY) || (deltaY < 0 && ownerScroll.Y < lastY)
-		if !movedTowardTarget || ownerScroll.Y < 0 || ownerScroll.Y > ownerScroll.MaxY || otherScroll.Y != otherY {
+		movedTowardTarget := (deltaY > 0 && ownerScroll.Y() > lastY) || (deltaY < 0 && ownerScroll.Y() < lastY)
+		if !movedTowardTarget || ownerScroll.Y() < 0 || ownerScroll.Y() > ownerScroll.MaxY() || otherScroll.Y() != otherY {
 			t.Fatalf("relationship scroll event %d did not move only the intended owner toward action %q: beforeY=%.1f owner=%#v otherY=%.1f target=%#v",
-				event+1, actionName, lastY, *ownerScroll, otherScroll.Y, button.Bounds)
+				event+1, actionName, lastY, *ownerScroll, otherScroll.Y(), button.Bounds)
 		}
-		lastY = ownerScroll.Y
+		lastY = ownerScroll.Y()
 	}
 	if !rectContainedBy(button.Bounds, region.Bounds) {
 		t.Fatalf("bounded scrolling did not reveal relationship action %q: owner=%#v button=%#v scroll=%#v",

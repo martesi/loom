@@ -60,14 +60,14 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	}
 	d.openRepository(fixture.path)
 	awaitDesktopLoad(t, d, dispatch)
-	tester := ui.NewTester(d.View, 1100, 720)
+	tester := ui.NewTester(d.View, float32(1100), float32(720))
 	tester.Frame()
 	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
 	}
 	awaitCanvasPosters(t, d, dispatch, tester, 2, 2)
 	card := canvasPointerCard(t, tester, fixture, "poster.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 
 	read := func(tier int, outcome service.PreviewOutcome) {
 		t.Helper()

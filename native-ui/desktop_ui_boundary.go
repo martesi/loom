@@ -1,11 +1,14 @@
 package nativeui
 
+import "github.com/egoist/mygo/ui"
+
 // runOnUI is the outer, non-reentrant boundary for Desktop presentation state.
 // Callbacks invoked while View is building a frame are already inside it and
 // must call their direct method implementations rather than runOnUI again.
 func (d *Desktop) runOnUI(update func()) {
 	d.uiMu.Lock()
 	defer func() {
+		d.publishDesktopPresentationOnUI()
 		effects := d.takeUIEffectsOnUI()
 		d.uiMu.Unlock()
 		runUIEffects(effects)
@@ -73,4 +76,22 @@ func (d *Desktop) pendingBackgroundWork() bool {
 	d.stateMu.Lock()
 	defer d.stateMu.Unlock()
 	return d.noOwnerWorkPending != 0
+}
+
+// watchDialogClose returns focus and clears the domain state after the
+// retained dialog closes. A pending operation can refuse dismissal.
+func (d *Desktop) watchDialogClose(open *ui.Signal[bool], canClose func() bool, close func()) {
+	c := ui.Current()
+	ui.Watch(open.Get, func(show, wasOpen bool) {
+		if show || !wasOpen {
+			return
+		}
+		if canClose != nil && !canClose() {
+			open.Set(true)
+			return
+		}
+		c.Post(func() {
+			d.runOnUI(close)
+		})
+	})
 }

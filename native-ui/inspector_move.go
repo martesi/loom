@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -27,40 +28,51 @@ func (d *Desktop) closeInspectorOnUI() {
 	d.inspector = nil
 }
 
-func (d *Desktop) renderInspectorMove(c *ui.Context, s *inspectorState) {
+func (d *Desktop) renderInspectorMove(s *inspectorState) {
 	if !service.InspectorMoveSupported() || len(s.records) != 1 || s.records[0].moveIdentity == "" {
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if request := s.move; request != nil {
 		if request.ready {
-			ui.Text(c, "Move this file to "+request.destination+"?").Wrap()
-			ui.Row(c).Gap(6).Children(func() {
-				if ui.Button(c, "Confirm Move").Disabled(!d.inspectorFileSelectionReadyOnUI()).Clicked() {
+			ui.Text("Move this file to " + request.destination + "?")
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				// TODO(mygo 1.0): this handler changes request.ready, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Confirm Move").Disabled(!d.inspectorFileSelectionReadyOnUI()).OnClick(func() {
 					request.ready = false
 					close(request.confirm)
-				}
-				if ui.Button(c, "Cancel Move").Clicked() {
+				})
+				// TODO(mygo 1.0): this handler changes s.move, s.busy, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Cancel Move").OnClick(func() {
 					request.cancel()
 					s.move = nil
 					s.busy = false
-				}
+				})
 			})
 		}
 		return
 	}
 	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
-	ui.Row(c).FillWidth().Gap(6).Children(func() {
-		field := ui.TextInput(c, &s.draftMove).Grow(1).Label("Destination path").
-			Placeholder("folder/file.png").Disabled(disabled).Bind(&s.moveField)
-		path := strings.TrimSpace(s.draftMove)
-		canMove := !disabled && path != ""
-		move := ui.Button(c, "Move file").Disabled(!canMove)
-		if canMove && (field.Submitted() || move.Clicked()) {
-			d.prepareInspectorMoveOnUI(s, path)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		draft := ui.NewSignal(s.draftMove)
+		field := ui.TextInput(draft).Placeholder("folder/file.png")
+		field.OnChange(func() { d.runOnUI(func() { s.draftMove = draft.Peek() }) })
+		enabled := func() bool {
+			value := strings.TrimSpace(draft.Get())
+			return !disabled && value != ""
 		}
+		submit := func() {
+			d.runOnUI(func() {
+				if enabled() {
+					d.prepareInspectorMoveOnUI(s, strings.TrimSpace(draft.Peek()))
+				}
+			})
+		}
+		field.OnSubmit(submit).Style(style.Grow(1)).Label("Destination path").Disabled(disabled).Ref(&s.moveField)
+		ui.Button("Move file").Disabled(func() bool { return !enabled() }).OnClick(submit)
 	})
 	if !disabled && s.focusTarget == "move" {
-		s.moveField.Focus(c)
+		s.moveField.Focus()
 		s.focusTarget = ""
 	}
 }

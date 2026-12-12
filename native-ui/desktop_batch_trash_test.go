@@ -118,10 +118,10 @@ func clickNativeBatchTrashControl(t *testing.T, tester *ui.Tester, label string)
 func openNativeBatchTrashConfirmation(t *testing.T, tester *ui.Tester, fixture nativeArrangeFixture) {
 	t.Helper()
 	c := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(c.X+c.W/2, c.Y+c.H/2)
+	tester.ClickAt(ui.Point{X: c.X + c.W/2, Y: c.Y + c.H/2})
 	openCatalogDrawer(t, tester)
 	clickNativeBatchTrashControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
-	if err := tester.ClickWith(ui.Cmd, assetListItemLabel(fixture.ids["b.png"], "b.png")); err != nil {
+	if err := testerClickWith(tester, ui.Cmd, assetListItemLabel(fixture.ids["b.png"], "b.png")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()

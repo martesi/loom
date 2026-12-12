@@ -36,8 +36,8 @@ func buildContextMenu(actions []ContextMenuAction) func(*ui.Menu) {
 			if action.Dangerous {
 				item.Danger()
 			}
-			if item.Chosen() && action.Enabled && action.Run != nil {
-				action.Run()
+			if action.Enabled && action.Run != nil {
+				item.OnClick(action.Run)
 			}
 			previousGroup = action.Group
 			first = false

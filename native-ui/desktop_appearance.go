@@ -37,9 +37,11 @@ func loadDesktopAppearance() desktopAppearance {
 	return desktopAppearance{values: values, loadErr: err != nil}
 }
 
-func (d *Desktop) applyAppearanceOnUI(c *ui.Context) {
+func (d *Desktop) applyAppearanceOnUI() {
+	c := ui.Current()
 	theme := c.Theme()
 	values := d.appearanceState().values
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch values.Theme {
 	case "light":
 		if theme.Dark {

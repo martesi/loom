@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -25,19 +26,19 @@ func TestCanvasEditMoveSelectionUndoRedo(t *testing.T) {
 	}
 
 	p := ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2}
-	tester.ClickAt(p.X, p.Y)
-	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
-	tester.Press(p.X, p.Y)
-	tester.Move(p.X+6, p.Y+3) // XYDrag takes the grab offset on this move.
+	tester.ClickAt(ui.Point{X: p.X, Y: p.Y})
+	testerClickAtWith(tester, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	tester.Press(ui.Point{X: p.X, Y: p.Y}, 0)
+	tester.MoveTo(ui.Point{X: p.X + 6, Y: p.Y + 3}) // XYDrag takes the grab offset on this move.
 	if got := canvasPointerCard(t, tester, fixture, "a.png", true); got != a {
 		t.Fatalf("threshold move changed the card: got %+v, want %+v", got, a)
 	}
-	tester.Move(p.X+66, p.Y+33)
+	tester.MoveTo(ui.Point{X: p.X + 66, Y: p.Y + 33})
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 60, 30)
 	checkMovedCanvasCard(t, tester, fixture, "b.png", true, b, 60, 30)
 	checkMovedCanvasCard(t, tester, fixture, "c.png", false, c, 0, 0)
 	assertCanvasMovePositions(t, api, fixture.path, ids, before, 0, 0)
-	tester.Release(p.X+66, p.Y+33)
+	tester.Release(ui.Point{X: p.X + 66, Y: p.Y + 33})
 	awaitCanvasEdit(t, d, dispatch, tester, "Move images complete.")
 	assertCanvasMovePositions(t, api, fixture.path, ids, before, 40, 20)
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 60, 30)
@@ -69,23 +70,23 @@ func TestCanvasEditRejectsStaleRevisionAndReloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	x, y := a.X+a.W/2, a.Y+a.H/2
-	tester.Press(x, y)
-	tester.Move(x+5, y)
-	tester.Move(x+55, y+20)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 5, Y: y})
+	tester.MoveTo(ui.Point{X: x + 55, Y: y + 20})
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 50, 20)
 	if err := api.SetPosition(fixture.path, ids[2], *before[2].X+25, *before[2].Y+10); err != nil {
 		t.Fatal(err)
 	}
-	tester.Release(x+55, y+20)
+	tester.Release(ui.Point{X: x + 55, Y: y + 20})
 	awaitCanvasEdit(t, d, dispatch, tester, "Move images failed: stale layout revision")
 	assertUnrelatedState()
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 0, 0)
 	checkMovedCanvasCard(t, tester, fixture, "c.png", false, c, 25, 10)
 
 	// A rejected edit must not leave a stale scope or its preview in use.
-	tester.Press(x, y)
-	tester.Move(x+5, y)
-	tester.Move(x+35, y+20)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 5, Y: y})
+	tester.MoveTo(ui.Point{X: x + 35, Y: y + 20})
 	tester.CancelPress()
 	checkMovedCanvasCard(t, tester, fixture, "a.png", true, a, 0, 0)
 	if d.arrangeCommandID != 0 {
@@ -114,11 +115,11 @@ func TestCanvasEditRelationshipModifierDragDoesNotWrite(t *testing.T) {
 
 			// The Tester cannot send a drag with modifiers. Use the same
 			// pointer callback with the real root and its projected cards.
-			var action func(ui.InputEvent, []displayedCanvasBox) bool
-			adapter := ui.NewTester(func(c *ui.Context) {
-				d.runOnUI(func() { action = d.canvasPointerActionOnUI(c) })
-				ui.Box(c).Fill()
-			}, 300, 300)
+			var action func(surfaceInput, []displayedCanvasBox) bool
+			adapter := ui.NewTester(func() {
+				d.runOnUI(func() { action = d.canvasPointerActionOnUI() })
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+			}, float32(300), float32(300))
 			adapter.Frame()
 			w := d.workspace
 			boxes := displayedCanvasBoxesForMode(w.Canvas.Images, w.Canvas.Relationships, w.Mode,
@@ -130,10 +131,11 @@ func TestCanvasEditRelationshipModifierDragDoesNotWrite(t *testing.T) {
 				}
 				found = true
 				x, y := box.bounds.X+box.bounds.W/2, box.bounds.Y+box.bounds.H/2
-				for _, event := range []ui.InputEvent{
+				// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
+				for _, event := range []surfaceInput{
 					{Kind: ui.InputPointerDown, X: x, Y: y, Mods: modifier.key},
-					{Kind: ui.InputPointerMove, X: x + 6, Y: y + 3, Mods: modifier.key},
-					{Kind: ui.InputPointerMove, X: x + 66, Y: y + 33, Mods: modifier.key},
+					{Kind: inputPointerMove, X: x + 6, Y: y + 3, Mods: modifier.key},
+					{Kind: inputPointerMove, X: x + 66, Y: y + 33, Mods: modifier.key},
 					{Kind: ui.InputPointerUp, X: x + 66, Y: y + 33, Mods: modifier.key},
 				} {
 					if !action(event, boxes) {
@@ -159,7 +161,7 @@ func TestCanvasEditRelationshipModifierDragDoesNotWrite(t *testing.T) {
 
 			tester.Frame() // Publish the source selection made by the held-event adapter.
 			a := canvasPointerCard(t, tester, fixture, "a.png", true)
-			tester.ClickAtWith(modifier.key, a.X+a.W/2, a.Y+a.H/2)
+			testerClickAtWith(tester, modifier.key, ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 			canvasPointerCard(t, tester, fixture, "a.png", true)
 			if d.arrangeCommandID != 0 {
 				t.Fatal("modifier click queued a geometry edit")
@@ -216,8 +218,8 @@ func TestCanvasEditClickStillOpensLightbox(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	x, y := card.X+card.W/2, card.Y+card.H/2
-	tester.ClickAt(x, y)
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	if d.lightbox == nil || d.arrangeCommandID != 0 {
 		t.Fatalf("double click should open preview without editing: preview=%v pending=%d", d.lightbox != nil, d.arrangeCommandID)
 	}

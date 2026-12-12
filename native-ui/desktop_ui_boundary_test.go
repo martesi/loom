@@ -168,7 +168,7 @@ func TestNoOwnerSynchronousNavigationReleasesBoundaryAndNilDispatcherCreatesNoWo
 	if desktop.owner != nil || desktop.preview != nil {
 		t.Fatalf("nil dispatcher created background UI workers: owner=%v preview=%v", desktop.owner != nil, desktop.preview != nil)
 	}
-	tester := ui.NewTester(desktop.View, 800, 500)
+	tester := ui.NewTester(desktop.View, float32(800), float32(500))
 	tester.Frame()
 
 	loadStarted := make(chan struct{})
@@ -219,7 +219,7 @@ func TestNoOwnerBlockedPickerReleasesBoundary(t *testing.T) {
 	picker := &gatedDirectoryPicker{started: make(chan struct{}), release: releasePicker}
 	desktop := NewDesktop(picker)
 	desktop.attachDispatcher(nil)
-	tester := ui.NewTester(desktop.View, 800, 500)
+	tester := ui.NewTester(desktop.View, float32(800), float32(500))
 	tester.Frame()
 
 	openDone := make(chan struct{})

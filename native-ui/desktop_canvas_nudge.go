@@ -19,7 +19,7 @@ type canvasEditPose struct {
 }
 
 func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point)) {
-	if nudge == nil || !target.Focused() {
+	if nudge == nil {
 		return
 	}
 	for _, step := range [...]struct {
@@ -32,18 +32,21 @@ func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point)) {
 		// React Flow moves the card with any arrow modifiers; only Shift
 		// changes the distance. Register them only on the focused card.
 		for mods := ui.Modifiers(0); mods <= ui.Shift|ui.Ctrl|ui.Alt|ui.Super; mods++ {
-			if target.Shortcut(mods, step.key) {
+			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
+			modifiers := mods
+			target.OnShortcut(modifiers, step.key, func() {
 				distance := 5.0
-				if mods&ui.Shift != 0 {
+				if modifiers&ui.Shift != 0 {
 					distance = 20
 				}
 				nudge(chronolayout.Point{X: distance * step.x, Y: distance * step.y})
-			}
+			})
 		}
 	}
 }
 
-func (d *Desktop) canvasNudgeActionOnUI(c *ui.Context) (func(chronolayout.Point), bool) {
+func (d *Desktop) canvasNudgeActionOnUI() (func(chronolayout.Point), bool) {
+	c := ui.Current()
 	scope := d.canvasPointerScopeOnUI()
 	ready := func() bool {
 		return scope == d.canvasPointerScopeOnUI() && d.canvasGeometryReadyOnUI(scope) &&
@@ -78,7 +81,8 @@ func (d *Desktop) canvasNudgeActionOnUI(c *ui.Context) (func(chronolayout.Point)
 			}
 			box.layout.X, box.layout.Y = next.X, next.Y
 		}
-		c.Invalidate()
+		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
+		d.dispatcher.Invalidate()
 	}, d.canvasMarqueeCurrentOnUI(scope)
 }
 

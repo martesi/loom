@@ -71,7 +71,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -116,7 +116,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 		t.Fatal("folder list did not use recency independently of carousel order")
 	}
 	row(root, false)
-	if _, found := tester.Access("Asset sort"); found {
+	if _, found := tester.AccessNamed("Asset sort"); found {
 		t.Fatal("the All assets sort control remained visible in folder view")
 	}
 
@@ -159,7 +159,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	click("All Assets")
 	row(root, true)
 	row(delta, true)
-	if _, found := tester.Access("Asset sort"); !found {
+	if _, found := tester.AccessNamed("Asset sort"); !found {
 		t.Fatal("leaving Folders did not restore All assets filters")
 	}
 }
@@ -184,7 +184,7 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 
 	click := func(label string) {

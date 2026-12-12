@@ -15,7 +15,7 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	path, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
 	openCatalogDrawer(t, tester)
-	tester.SetSize(1240, 1000)
+	tester.Resize(float32(1240), float32(1000))
 	tester.Frame()
 	clipboard := &fixtureFileClipboard{}
 	d.runOnUI(func() {
@@ -47,7 +47,7 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	}
 	click(label("tie-a.png"))
 	b := requirePageButton(t, tester, d, canvasPage, label("tie-b.png")).Bounds
-	tester.ClickAtWith(ui.Cmd, b.X+b.W/2, b.Y+b.H/2)
+	testerClickAtWith(tester, ui.Cmd, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tester.Frame()
 	assertSelection()
 
@@ -114,7 +114,7 @@ func TestNativeAssetRowMenuRevealPreservesOutsideSelection(t *testing.T) {
 	fixture, parent := seedAssetFolderRevealFixture(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
 	openCatalogDrawer(t, tester)
-	tester.SetSize(1240, 1000)
+	tester.Resize(float32(1240), float32(1000))
 	tester.Frame()
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	asset := assetListItemLabel(fixture.ids["a.png"], "a.png")
@@ -144,7 +144,7 @@ func TestNativeAssetRowMenuRestoresOneVerifiedTrashRow(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
 	openCatalogDrawer(t, tester)
-	tester.SetSize(1240, 1000)
+	tester.Resize(float32(1240), float32(1000))
 	tester.Frame()
 	image := images["newest.png"]
 	label := assetListItemLabel(image.ID, "newest.png")

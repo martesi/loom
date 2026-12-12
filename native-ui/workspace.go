@@ -1,9 +1,9 @@
 package nativeui
 
 import (
-	"fmt"
 	"iter"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
@@ -104,29 +104,38 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 	}
 }
 
-func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
+func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
+	c := ui.Current()
 	theme := c.Theme()
 	if page == canvasPage {
-		renderCanvasShell(c, data, selectedID, actions, errorText, loading, theme)
+		renderCanvasShell(data, selectedID, actions, errorText, loading, theme)
 		return
 	}
-	ui.Column(c).Fill().Background(theme.Background).Children(func() {
-		ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "Recent").Clicked() && actions.Back != nil {
-				actions.Back()
-			}
-			commandButton := ui.Button(c, "Show commands")
-			if actions.CommandPaletteFocus != nil {
-				commandButton.Bind(actions.CommandPaletteFocus)
-			}
-			if commandButton.Clicked() && actions.OpenCommandPalette != nil {
-				actions.OpenCommandPalette()
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, data.Repository.Name).FontSize(16).FontWeight(650).TextColor(theme.Text).SingleLine()
-				ui.Text(c, data.Repository.Path).FontSize(11).TextColor(theme.TextMuted).SingleLine().TruncateMiddle()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			ui.Button("Recent").OnClick(func() {
+				if actions.Back != nil {
+					actions.Back()
+				}
 			})
-			switchRepository(c, WorkspaceToolbarData{
+			commandButton := ui.Button("Show commands")
+			if actions.CommandPaletteFocus != nil {
+				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+				commandButton.Ref(actions.CommandPaletteFocus)
+			}
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			commandButton.OnClick(func() {
+				if actions.OpenCommandPalette != nil {
+					actions.OpenCommandPalette()
+				}
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
+				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
+			})
+			switchRepository(WorkspaceToolbarData{
 				Repository: data.Repository, Repositories: actions.Repositories,
 			}, WorkspaceToolbarActions{
 				SelectRepository: actions.SelectRepository,
@@ -141,39 +150,48 @@ func workspaceView(c *ui.Context, data *WorkspaceData, page workspacePage, selec
 					assetCount = len(actions.AssetFolder.rows)
 				}
 			}
-			ui.Textf(c, "%d assets", assetCount).FontSize(12).TextColor(theme.TextMuted)
+			ui.Textf("%d assets", assetCount).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Row(c).FillWidth().Padding(8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "Assets").Clicked() && actions.SetPage != nil {
-				actions.SetPage(assetsPage)
-			}
-			if ui.Button(c, "Canvas").Clicked() && actions.SetPage != nil {
-				actions.SetPage(canvasPage)
-			}
-			repositoryActions(c, WorkspaceToolbarActions{
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			ui.Button("Assets").OnClick(func() {
+				if actions.SetPage != nil {
+					actions.SetPage(assetsPage)
+				}
+			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			ui.Button("Canvas").OnClick(func() {
+				if actions.SetPage != nil {
+					actions.SetPage(canvasPage)
+				}
+			})
+			repositoryActions(WorkspaceToolbarActions{
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
 				ImportMedia: actions.ImportMedia, RepositoryActionsFocus: actions.RepositoryActionsFocus,
 			}, theme)
 			if page == assetsPage && actions.AssetFolder == nil && actions.SetAssetSearch != nil {
-				renderAssetSearch(c, actions)
+				renderAssetSearch(actions)
 			} else {
-				ui.Spacer(c).Grow(1)
+				ui.Spacer().Style(s.Grow(1))
 			}
 			if page == assetsPage && actions.SetAssetGallery != nil {
-				renderAssetLayoutChoice(c, actions)
+				renderAssetLayoutChoice(actions)
 			}
 		})
-		assetWorkspaceFeedback(c, errorText, actions, theme)
-		ui.Text(c, "Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
-			Padding(10, 16).FontSize(12).TextColor(theme.TextMuted)
+		assetWorkspaceFeedback(errorText, actions, theme)
+		ui.Text("Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
+			Style(s.Padding(10, 16), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		if loading {
-			ui.Text(c, "Loading repository data…").Padding(10, 16).TextColor(theme.TextMuted)
+			ui.Text("Loading repository data…").Style(s.Padding(10, 16), s.TextColor(s.Palette.TextMuted))
 		}
-		assetsWorkspace(c, data, selectedID, actions, theme, preview)
-		renderRepositoryFocusNotice(c, actions.WindowFocusNotice, theme)
+		assetsWorkspace(data, selectedID, actions, theme, preview)
+		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
 	})
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type workspaceActions struct {
 	WindowFocusNotice      *repositoryFocusNotice
 	Back                   func()
@@ -187,7 +205,7 @@ type workspaceActions struct {
 	CanvasAssetsOpen       bool
 	CanvasInspectorOpen    bool
 	AssetsOwnSelection     bool
-	CommandPaletteFocus    *ui.Handle
+	CommandPaletteFocus    *ui.Element
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
 	ClickAssetListRow      func(int64, ui.Modifiers)
@@ -202,16 +220,16 @@ type workspaceActions struct {
 	CanvasPoster           func(canvasPosterKey) *ui.Bitmap
 	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) *ui.Bitmap
 	SelectedCanvasIDs      []int64
-	CanvasPointer          func(ui.InputEvent, []displayedCanvasBox) bool
-	RenderCanvasMenu       func(*ui.Context)
-	RenderCanvasEdgeKeys   func(*ui.Context, ui.Element, []canvasDrawnCurve)
-	RenderCanvasConnect    func(*ui.Context)
+	CanvasPointer          func(surfaceInput, []displayedCanvasBox) bool
+	RenderCanvasMenu       func()
+	RenderCanvasEdgeKeys   func(ui.Element, []canvasDrawnCurve)
+	RenderCanvasConnect    func()
 	CanvasConnect          canvasConnectTool
 	Drawers                canvasDrawerActions
-	CanvasDrop             func(*ui.Context, []string)
+	CanvasDrop             func([]string)
 	WorkspaceGeneration    uint64
-	CanvasCardFocus        *ui.Handle
-	AssetRowFocus          *ui.Handle
+	CanvasCardFocus        *ui.Element
+	AssetRowFocus          *ui.Element
 	CanvasGesture          canvasPointerGesture
 	CanvasNudge            func(chronolayout.Point)
 	CanvasNudgeMarquee     bool
@@ -235,7 +253,7 @@ type workspaceActions struct {
 	FocusCanvas            bool
 	ToggleFocusCanvas      func()
 	CanvasInteractive      bool
-	CanvasHost             *ui.Handle
+	CanvasHost             *ui.Element
 	CameraStatus           string
 	Arrange                func()
 	ArrangeEnabled         bool
@@ -246,12 +264,12 @@ type workspaceActions struct {
 	Repositories           []repoapp.Repository
 	SelectRepository       func(string)
 	RepoSwitcherOpen       *bool
-	RepoSwitcherFocus      *ui.Handle
+	RepoSwitcherFocus      *ui.Element
 	RefreshRepoSwitcher    func()
 	RepoWindowIsOpen       func(string) bool
 	OpenPromptLibrary      func()
 	OpenSettings           func()
-	RepositoryActionsFocus *ui.Handle
+	RepositoryActionsFocus *ui.Element
 	ImportMedia            func()
 	AssetFolder            *assetFolderView
 	AssetFolderDrop        func(ui.Element, string)
@@ -268,7 +286,7 @@ type workspaceActions struct {
 	SelectAllAssets        func()
 	SetAssetGallery        func(bool)
 	AssetSearch            string
-	AssetSearchFocus       *ui.Handle
+	AssetSearchFocus       *ui.Element
 	SetAssetSearch         func(string)
 	AssetViews             assetSavedViewActions
 	GalleryOptions         assetGalleryOptions
@@ -309,29 +327,29 @@ func assetNavigatorRows(data *WorkspaceData, actions workspaceActions) ([]servic
 	return assets, visible, actions
 }
 
-func assetsWorkspace(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
+func assetsWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme, preview previewPane) {
 	assets, visible, actions := assetNavigatorRows(data, actions)
 	var selected *service.LibraryRow
 	visibleCount := 0
 	for range visible {
 		visibleCount++
 	}
-	ui.Row(c).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
 		if actions.AssetGallery {
-			selected = renderAssetGallery(c, assets, visible, selectedID, actions, theme, preview)
+			selected = renderAssetGallery(assets, visible, selectedID, actions, theme, preview)
 		} else {
-			selected = renderAssetList(c, assets, visible, selectedID, actions, theme, preview,
+			selected = renderAssetList(assets, visible, selectedID, actions, theme, preview,
 				visibleCount, len(data.PendingTrashCleanup))
 		}
-		renderAssetDetails(c, selected, data, actions, theme, preview, len(assets), visibleCount)
+		renderAssetDetails(selected, data, actions, theme, preview, len(assets), visibleCount)
 	})
 }
 
-func renderAssetList(c *ui.Context, assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
+func renderAssetList(assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
 	actions workspaceActions, theme *ui.Theme, preview previewPane, visibleCount, pendingTrash int,
 ) *service.LibraryRow {
 	var selected *service.LibraryRow
-	list := ui.Scroll(c.Key(actions.WorkspaceGeneration)).Width(280).MinHeight(0).FillHeight().Padding(8).Focusable().
+	list := ui.ScrollView().Key(actions.WorkspaceGeneration).Style(s.Width(280), s.MinHeight(0), s.Height(s.Fill), s.Padding(8)).Focusable().
 		Role(ui.RoleRegion).Label("Asset list")
 	var paint *assetPosterPaint
 	if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
@@ -340,102 +358,137 @@ func renderAssetList(c *ui.Context, assets []service.LibraryRow, visible iter.Se
 		observeAssetPosters(list, actions, paint)
 	}
 	list.Children(func() {
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			renderAssetBrowseControls(c, actions, theme, len(assets), visibleCount, pendingTrash)
-			selected = renderAssetListRows(c, assets, visible, selectedID, actions, theme, preview, paint)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			renderAssetBrowseControls(actions, theme, len(assets), visibleCount, pendingTrash)
+			selected = renderAssetListRows(assets, visible, selectedID, actions, theme, preview, paint)
 			if actions.RevealAssetID == 0 {
-				restoreMissingAssetFocus(c, actions.AssetRowFocus, list)
+				restoreMissingAssetFocus(actions.AssetRowFocus, list)
 			}
 		})
 	})
 	return selected
 }
 
-func renderAssetDetails(c *ui.Context, selected *service.LibraryRow, data *WorkspaceData,
+func renderAssetDetails(selected *service.LibraryRow, data *WorkspaceData,
 	actions workspaceActions, theme *ui.Theme, preview previewPane, assetCount, visibleCount int,
 ) {
-	details := ui.Scroll(c).MinWidth(0).MinHeight(0).FillHeight().Padding(20).Background(theme.Surface)
+	// TODO(mygo 1.0): .Background(theme.Surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	details := ui.ScrollView().Style(s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Padding(20), s.Background(theme.Surface))
 	if actions.AssetGallery {
-		details.Width(252).Shrink(0)
+		// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		details.Style(s.Width(252)).Style(s.NoShrink(true))
 	} else {
-		details.Grow(1)
+		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
+		details.Style(s.Grow(1))
 	}
 	if actions.AssetDetailsScroll != nil {
 		details = details.TrackScroll(actions.AssetDetailsScroll)
 	}
 	details.Role(ui.RoleRegion).Label("Asset details")
-	showControls := ui.Local(details, "gallery-browse-controls", func() bool { return false })
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
+	showControls := ui.NewSignal(false)
 	details.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(12).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(12)).Children(func() {
 			if actions.AssetGallery {
 				if views := actions.AssetViews.State; views != nil && views.focusPicker {
-					*showControls = true
+					showControls.Set(true)
 				}
-				if ui.Button(c, "Browse controls").Expanded(*showControls).Clicked() {
-					*showControls = !*showControls
-				}
-				if *showControls {
-					renderGalleryOptions(c, actions, theme)
-					renderAssetBrowseControls(c, actions, theme, assetCount, visibleCount, len(data.PendingTrashCleanup))
-				} else {
-					renderAssetBrowseStatus(c, actions, theme, assetCount, visibleCount)
-				}
+				// TODO(mygo 1.0): this handler changes *showControls, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Browse controls").Expanded(showControls).OnClick(func() {
+					showControls.Set(!showControls.Peek())
+				})
+				ui.DynamicOn(showControls.Get, func(show bool) {
+					if show {
+						renderGalleryOptions(actions, theme)
+						renderAssetBrowseControls(actions, theme, assetCount, visibleCount, len(data.PendingTrashCleanup))
+					} else {
+						renderAssetBrowseStatus(actions, theme, assetCount, visibleCount)
+					}
+				})
 			}
 			if actions.FilterNotice != "" {
-				ui.Text(c, actions.FilterNotice).TextColor(theme.Accent)
+				// TODO(mygo 1.0): .TextColor(theme.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(actions.FilterNotice).Style(s.TextColor(theme.Accent))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if selected == nil {
-				ui.Text(c, "Select an asset to inspect its repository record.").TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Select an asset to inspect its repository record.").Style(s.TextColor(theme.TextMuted))
 				return
 			}
 			if actions.AssetGallery {
 				// Absolute buttons at opposite edges can overlap in the gallery sidebar.
-				ui.Column(c).FillWidth().Gap(theme.Space(1)).Children(func() {
-					renderAssetPreviewActions(c, selected, actions)
+				// TODO(mygo 1.0): .Gap(theme.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(s.Fill), s.Gap(theme.Space(1))).Children(func() {
+					renderAssetPreviewActions(selected, actions)
 				})
 			}
-			ui.Box(c).FillWidth().Height(260).Padding(8).Background(theme.Background).Children(func() {
+			// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Width(s.Fill), s.Height(260), s.Padding(8), s.Background(theme.Background)).Children(func() {
 				if preview.Bitmap != nil {
-					ui.Image(c, preview.Bitmap).Fill().Fit(ui.Contain)
+					ui.Image(preview.Bitmap).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if preview.Status.Text != "" {
-					ui.Text(c, preview.Status.Text).TextColor(theme.TextMuted)
+					// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(preview.Status.Text).Style(s.TextColor(theme.TextMuted))
 				} else if preview.Status.Kind == previewViewLoading {
-					ui.Text(c, "Loading cached preview…").TextColor(theme.TextMuted)
+					// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("Loading cached preview…").Style(s.TextColor(theme.TextMuted))
 				}
 				if !actions.AssetGallery {
-					renderAssetPreviewActions(c, selected, actions)
+					renderAssetPreviewActions(selected, actions)
 				}
 			})
-			if batch := actions.BatchTrash; batch.run != nil && ui.Button(c, batch.label).Clicked() {
-				batch.run()
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if batch := actions.BatchTrash; batch.run != nil {
+				ui.Button(batch.label).OnClick(batch.run)
 			}
-			renderAssetTrashNotice(c, selected, theme)
-			title := ui.Text(c, selected.FileName).FontSize(20).FontWeight(650).TextColor(theme.Text)
+			renderAssetTrashNotice(selected, theme)
+			// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			title := ui.Text(selected.FileName).Style(s.FontSize(20), s.FontWeight(650), s.TextColor(theme.Text))
 			if actions.AssetGallery {
-				title.FillWidth().SingleLine().TruncateMiddle()
+				// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(true) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
+				title.Style(s.Width(s.Fill)).Style(s.SingleLine(true)).TruncateMiddle()
 			}
-			ui.Text(c, selected.FilePath).SingleLine().TruncateMiddle().FontSize(12).TextColor(theme.TextMuted)
-			ui.Textf(c, "Image %d · %d × %d", selected.ID, selected.Width, selected.Height).FontSize(13).TextColor(theme.Text)
-			tags := ui.Text(c, fmt.Sprintf("Tags: %s", joinTags(selected.Tags))).FontSize(12).TextColor(theme.TextMuted)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(selected.FilePath).Style(s.SingleLine(true), s.FontSize(12), s.TextColor(theme.TextMuted)).TruncateMiddle()
+			// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("Image %d · %d × %d", selected.ID, selected.Width, selected.Height).Style(s.FontSize(13), s.TextColor(theme.Text))
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			tags := ui.Textf("Tags: %s", joinTags(selected.Tags)).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			if actions.AssetGallery {
-				tags.FillWidth().Wrap()
+				// TODO(mygo 1.0): .Wrap is an attribute now: put s.Wrap(true) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
+				tags.Style(s.Width(s.Fill)).Style(s.Wrap(true))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if selected.PromptText != "" {
-				ui.Text(c, "Prompt").FontWeight(600).TextColor(theme.Text)
-				ui.Text(c, selected.PromptText).FontSize(12).TextColor(theme.TextMuted).Wrap()
+				// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Prompt").Style(s.FontWeight(600), s.TextColor(theme.Text))
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(selected.PromptText).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if selected.Missing {
-				ui.Text(c, "The source file is missing from disk.").TextColor(theme.Danger)
+				// TODO(mygo 1.0): .TextColor(theme.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("The source file is missing from disk.").Style(s.TextColor(theme.Danger))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if selected.Trashed {
-				ui.Text(c, "This asset is in Trash.").FontSize(12).TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("This asset is in Trash.").Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			} else if !selected.Placed {
-				ui.Text(c, "Placement is unavailable in this native preview.").FontSize(12).TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Placement is unavailable in this native preview.").Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			} else {
-				ui.Text(c, "This asset is already on the canvas.").TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("This asset is already on the canvas.").Style(s.TextColor(theme.TextMuted))
 			}
-			renderRelationshipPanel(c, data, selected.ID, actions, theme)
+			renderRelationshipPanel(data, selected.ID, actions, theme)
 		})
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -60,11 +61,11 @@ func (d *Desktop) repositorySettingsActionOnUI() func() {
 	return func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) }
 }
 
-func (d *Desktop) installWorkspaceSettingsShortcut(c *ui.Context) {
-	d.onCustomizableShortcut(c, "open-settings", func() {
+func (d *Desktop) installWorkspaceSettingsShortcut() {
+	d.onCustomizableShortcut("open-settings", func() {
 		d.runOnUI(func() {
 			focus := &d.pageFocus
-			if d.canvasHost.FocusWithin(c) {
+			if d.canvasHost.FocusWithin() {
 				focus = &d.canvasHost
 			}
 			d.openWorkspaceSettingsOnUI(focus)
@@ -72,7 +73,7 @@ func (d *Desktop) installWorkspaceSettingsShortcut(c *ui.Context) {
 	})
 }
 
-func (d *Desktop) openWorkspaceSettingsOnUI(focus *ui.Handle) {
+func (d *Desktop) openWorkspaceSettingsOnUI(focus *ui.Element) {
 	if !d.canOpenWorkspaceSettingsOnUI() {
 		return
 	}
@@ -409,7 +410,7 @@ func (d *Desktop) reconcileSettingsWorkspaceOnUI(sequence uint64, key SettingKey
 	d.bumpPaletteContextOnUI()
 }
 
-func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
+func (d *Desktop) closeSettingsOnUI() {
 	if !d.settingsOpen {
 		return
 	}
@@ -425,7 +426,7 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 	if focus == nil || focus == &d.canvasHost && d.page != canvasPage {
 		focus = &d.pageFocus
 	}
-	focus.Focus(c)
+	focus.Focus()
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
@@ -434,12 +435,13 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 // The Wails Settings header uses Lucide's X icon.
 var settingsCloseIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
 
-func (d *Desktop) renderSettingsModal(c *ui.Context) {
-	open := d.settingsOpen
-	if open {
+func (d *Desktop) renderSettingsModal() {
+	c := ui.Current()
+	open := ui.NewSignal(d.settingsOpen)
+	if open.Peek() {
 		d.syncAppearanceSettingsOnUI()
 	}
-	if open {
+	if open.Peek() {
 		state := d.shortcutState()
 		if d.settingsShortcutRevision != state.revision {
 			d.settingsShortcutRevision = state.revision
@@ -458,32 +460,44 @@ func (d *Desktop) renderSettingsModal(c *ui.Context) {
 	if d.paletteRescanError != "" {
 		d.settingsSnapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
 	}
-	modal := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		width, height := c.Size()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+		size := c.Size().Get()
+		width, height := size.Width, size.Height
 		contentWidth := min(float32(704), max(float32(0), width-32))
 		contentHeight := max(float32(0), height-32)
-		theme := c.Theme()
-		backdrop.Background(ui.RGBA(0, 0, 0, .30))
-		panel.Label("Settings").Width(contentWidth).Height(contentHeight).
-			Radius(8).Background(theme.Surface).Border(1, theme.Border).Shadow(0, 10, 24, 0, ui.RGBA(0, 0, 0, .25)).
+
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
+			Style(s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
 			Children(func() {
-				ui.Row(c).FillWidth().Shrink(0).Padding(12, 16).AlignItems(ui.Center).
-					BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-					ui.Text(c, "Settings").FontSize(16).FontWeight(600).Role(ui.RoleHeading).Level(2)
-					ui.Spacer(c).Grow(1)
-					close := ui.ButtonBase(c).Label("Close settings").Tooltip("Close").Size(32, 32).Center().Radius(4)
-					if close.Hovered() {
-						close.Background(theme.SurfaceHover)
-					}
-					close.Children(func() { ui.Icon(c, settingsCloseIcon).Size(16, 16).AccessHidden(true) })
-					if close.Clicked() {
-						open = false
-					}
+				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(12, 16), s.Align(s.Center), s.BorderColor(s.Palette.
+					Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+					ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600)).Role(ui.RoleHeading).Level(2)
+					ui.Spacer().Style(s.Grow(1))
+					close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(4))
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+					close.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
+					close.Children(func() { ui.Icon(settingsCloseIcon).Style(s.Width(16), s.Height(16)).AccessHidden(true) })
+					// TODO(mygo 1.0): this handler changes open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					close.OnClick(func() {
+						open.Set(false)
+					})
 				})
-				settingsViewWithState(&d.settingsSnapshot, d.settingsActionsOnUI(), &d.settingsState, false)(c)
+				settingsViewWithState(&d.settingsSnapshot, d.settingsActionsOnUI(), &d.settingsState, false)()
 			})
 	})
-	if modal.Dismissed() || d.settingsOpen && !open {
-		d.closeSettingsOnUI(c)
-	}
+	d.watchDialogClose(open, nil, func() {
+		if d.settingsOpen {
+			d.closeSettingsOnUI()
+		}
+	})
 }

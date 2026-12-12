@@ -39,30 +39,33 @@ func (d *Desktop) canvasControlShortcut(id string) shortcutChord {
 	return shortcutChord{}
 }
 
-func (d *Desktop) canUseCanvasViewShortcutsOnUI(c *ui.Context) bool {
+func (d *Desktop) canUseCanvasViewShortcutsOnUI() bool {
+	c := ui.Current()
 	return d.page == canvasPage && !d.competingTrashModalOnUI() && d.trashConfirmation == nil &&
 		d.canvasContextMenu == nil && (c == nil || !c.FocusTakesText())
 }
 
-func (d *Desktop) installCanvasViewShortcuts(c *ui.Context) {
-	if !d.canUseCanvasViewShortcutsOnUI(c) {
+func (d *Desktop) installCanvasViewShortcuts() {
+	c := ui.Current()
+	if !d.canUseCanvasViewShortcutsOnUI() {
 		return
 	}
 	for _, shortcut := range canvasViewShortcuts {
 		if canvasFitsByPosition && shortcut.physical != ui.CodeUnknown {
 			continue
 		}
-		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+		ui.Shortcut(shortcut.mods, shortcut.key, func() {
 			d.runOnUI(func() {
-				if d.canUseCanvasViewShortcutsOnUI(c) && !c.ShortcutRepeated() {
-					d.runPaletteActionOnUI(shortcut.id, c)
+				if d.canUseCanvasViewShortcutsOnUI() && !c.ShortcutRepeated() {
+					d.runPaletteActionOnUI(shortcut.id)
 				}
 			})
 		})
 	}
-	d.onCustomizableShortcut(c, "toggle-focus-canvas", func() {
+	d.onCustomizableShortcut("toggle-focus-canvas", func() {
 		d.runOnUI(func() {
-			if d.canUseCanvasViewShortcutsOnUI(c) && !c.ShortcutRepeated() {
+			if d.canUseCanvasViewShortcutsOnUI() && !c.ShortcutRepeated() {
 				d.toggleFocusCanvasOnUI()
 			}
 		})
@@ -93,7 +96,8 @@ func (d *Desktop) observeCanvasFitKeys(event ui.InputEvent) {
 			continue
 		}
 		d.runOnUI(func() {
-			if !d.canvasFitFocusReady || d.workspace == nil || d.closed || d.loading || d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI(nil) {
+			// TODO(mygo 1.0): canUseCanvasViewShortcutsOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			if !d.canvasFitFocusReady || d.workspace == nil || d.closed || d.loading || d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI() {
 				return
 			}
 			pending := canvasFitKey{
@@ -122,7 +126,8 @@ type canvasFitKey struct {
 	additional      []int64
 }
 
-func (d *Desktop) runPendingCanvasFitOnUI(c *ui.Context) {
+func (d *Desktop) runPendingCanvasFitOnUI() {
+	c := ui.Current()
 	if !canvasFitsByPosition {
 		return
 	}
@@ -130,10 +135,12 @@ func (d *Desktop) runPendingCanvasFitOnUI(c *ui.Context) {
 	d.pendingCanvasFit = canvasFitKey{}
 	// MyGo exposes text focus only during a build. Confirm it here and let
 	// the raw observer use it until another input can move focus.
-	d.canvasFitFocusReady = c.WindowActive() && !c.FocusTakesText()
+	// TODO(mygo 1.0): c.WindowActive() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
+	d.canvasFitFocusReady = c.WindowActive().Get() && !c.FocusTakesText()
+	// TODO(mygo 1.0): canUseCanvasViewShortcutsOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	if !d.canvasFitFocusReady || pending.id == "" || pending.workspace != d.workspace ||
 		pending.contextRevision != d.paletteContextRevision || pending.cameraIntent != d.cameraIntentSequence ||
-		d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI(nil) {
+		d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI() {
 		return
 	}
 	// A secondary-card change can keep the same primary and palette revision.
@@ -141,7 +148,7 @@ func (d *Desktop) runPendingCanvasFitOnUI(c *ui.Context) {
 		pending.primary != d.selectedID || !slices.Equal(pending.additional, d.selectedCanvasIDs)) {
 		return
 	}
-	d.runPaletteActionOnUI(pending.id, c)
+	d.runPaletteActionOnUI(pending.id)
 }
 
 func (d *Desktop) canToggleFocusCanvasOnUI() bool {
@@ -164,12 +171,13 @@ func (d *Desktop) canvasHasFitSelectionOnUI() bool {
 		(d.selectedID != 0 || len(d.selectedCanvasIDs) != 0)
 }
 
-func (d *Desktop) fitSelectionViewportOnUI(c *ui.Context) (service.Viewport, bool) {
-	if c == nil || !d.canvasHasFitSelectionOnUI() || !d.canFitCanvasOnUI(c) {
+func (d *Desktop) fitSelectionViewportOnUI() (service.Viewport, bool) {
+	c := ui.Current()
+	if c == nil || !d.canvasHasFitSelectionOnUI() || !d.canFitCanvasOnUI() {
 		return service.Viewport{}, false
 	}
 	w := d.workspace
-	host := d.canvasHost.Bounds(c)
+	host := d.canvasHost.Bounds()
 	width := workspaceCanvasLayoutWidth(w, float64(host.W)/w.Viewport.Zoom)
 	selected := make(map[int64]bool, 1+len(d.selectedCanvasIDs))
 	selected[d.selectedID] = true
@@ -189,15 +197,15 @@ func (d *Desktop) fitSelectionViewportOnUI(c *ui.Context) (service.Viewport, boo
 	return viewport, err == nil
 }
 
-func (d *Desktop) fitSelectionOnUI(c *ui.Context) bool {
+func (d *Desktop) fitSelectionOnUI() bool {
 	if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return false
 	}
-	viewport, ok := d.fitSelectionViewportOnUI(c)
+	viewport, ok := d.fitSelectionViewportOnUI()
 	if !ok {
 		return false
 	}
 	d.changeCameraOnUI(viewport)
-	d.canvasHost.Focus(c)
+	d.canvasHost.Focus()
 	return true
 }

@@ -221,9 +221,11 @@ func (d *Desktop) effectiveShortcut(id string) (shortcutChord, bool) {
 	return fallback, true
 }
 
-func (d *Desktop) onCustomizableShortcut(c *ui.Context, id string, fn func()) {
+func (d *Desktop) onCustomizableShortcut(id string, fn func()) {
+	c := ui.Current()
 	if chord, ok := d.effectiveShortcut(id); ok && !c.FocusTakesText() {
-		c.OnWindowShortcut(chord.mods, chord.key, func() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+		ui.Shortcut(chord.mods, chord.key, func() {
 			if !c.FocusTakesText() && !c.ShortcutRepeated() {
 				fn()
 			}
@@ -237,9 +239,10 @@ func (d *Desktop) openKeyboardSettingsOnUI() {
 	}
 }
 
-func (d *Desktop) observeKeyboardHelp(c *ui.Context, event ui.InputEvent, questionMark func() bool) {
+func (d *Desktop) observeKeyboardHelp(event ui.InputEvent, questionMark func() bool) {
 	// GTK's logical shortcut key cannot tell a literal slash from the
 	// question mark. Match the event's layout symbol, not its position.
+	c := ui.Current()
 	if questionMark == nil || event.Kind != ui.InputKeyDown ||
 		(event.Key != ui.KeyUnknown && event.Key != ui.KeySlash) ||
 		event.Mods&^ui.Shift != 0 || event.Repeat || c.FocusTakesText() {

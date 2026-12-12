@@ -3,8 +3,6 @@ package nativeui
 import (
 	"slices"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
 
@@ -14,12 +12,12 @@ func (d *Desktop) canvasExternalDropReadyOnUI(scope canvasPointerScope) bool {
 		d.canvasPointer.scope.workspace == nil
 }
 
-func (d *Desktop) canvasExternalDropActionOnUI() func(*ui.Context, []string) {
+func (d *Desktop) canvasExternalDropActionOnUI() func([]string) {
 	scope := d.canvasPointerScopeOnUI()
 	if !d.canvasExternalDropReadyOnUI(scope) {
 		return nil
 	}
-	return func(c *ui.Context, paths []string) {
+	return func(paths []string) {
 		if scope != d.canvasPointerScopeOnUI() || !d.canvasExternalDropReadyOnUI(scope) {
 			return
 		}
@@ -28,7 +26,7 @@ func (d *Desktop) canvasExternalDropActionOnUI() func(*ui.Context, []string) {
 		position := clipboardPastePosition{}
 		if normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) {
 			var ok bool
-			position, ok = d.canvasMediaCenterOnUI(c)
+			position, ok = d.canvasMediaCenterOnUI()
 			if !ok {
 				return
 			}

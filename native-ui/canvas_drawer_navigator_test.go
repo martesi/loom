@@ -16,7 +16,7 @@ import (
 func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -67,7 +67,7 @@ func TestNativeCanvasDrawerNavigatorOwnsSelectionAndKeyboard(t *testing.T) {
 		t.Fatal("visible Gallery card did not update the shared navigator selection")
 	}
 	outside := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(outside.X+outside.W/2, outside.Y+outside.H/2)
+	tester.ClickAt(ui.Point{X: outside.X + outside.W/2, Y: outside.Y + outside.H/2})
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Frame()
@@ -91,7 +91,7 @@ func TestNativeCanvasDrawerReusesSearchFoldersAndBrowseControls(t *testing.T) {
 		tester.Frame()
 	}
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
@@ -167,7 +167,7 @@ func TestNativeCanvasDrawerMenuRevealPreservesSelectionAndSkipsDiscovery(t *test
 	}
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960)
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -256,7 +256,7 @@ func TestNativeCanvasDrawerLightboxOnlyFromFolders(t *testing.T) {
 func TestNativeCanvasNavigatorCommandsOpenDrawerWithoutLeavingCanvas(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	host := committedCanvasBounds(t, tester)
 	assertPage := func() {

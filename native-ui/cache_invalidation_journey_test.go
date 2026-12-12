@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/store"
@@ -32,7 +33,7 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 			dispatcher := attachPaletteTestDispatcher(t, d)
 			d.openRepository(workspace.Repository.Path)
 			awaitDesktopLoad(t, d, dispatcher)
-			tester := ui.NewTester(d.View, layout.w, layout.h)
+			tester := ui.NewTester(d.View, float32(layout.w), float32(layout.h))
 			openPaletteCommand(t, tester, "open settings")
 			awaitSettingsLoad(t, d, tester, dispatcher)
 			click := func(label string) {
@@ -46,7 +47,7 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 			click("Repository")
 			if layout.name == "narrow" {
 				for range 4 {
-					tester.Scroll(float32(layout.w)/2, float32(layout.h)-75, 0, 640)
+					tester.Scroll(ui.Point{X: float32(layout.w) / 2, Y: float32(layout.h) - 75}, 0, 640)
 					tester.Frame()
 				}
 			}
@@ -82,15 +83,18 @@ func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
 			state := &SettingsViewState{}
 			invalidations := 0
 			view := SettingsViewWithState(data, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state)
-			settingsOpen := true
-			tester := ui.NewTester(func(c *ui.Context) {
-				ui.DialogBase(c, &settingsOpen, func(_, panel ui.Element) {
-					panel.Width(700).Height(760).Children(func() {
-						ui.Button(c, "Settings home")
-						view(c)
+			settingsOpen := ui.NewSignal(true)
+			tester := ui.NewTester(func() {
+				// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep settingsOpen in a *ui.Signal and pass it
+				ui.DialogBase(settingsOpen, func(_, panel ui.Element) {
+					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+					panel.Style(s.Width(700), s.Height(760)).Children(func() {
+						ui.Button("Settings home")
+						view()
 					})
 				})
-			}, 1200, 800)
+			}, float32(1200), float32(800))
 			for _, label := range []string{"Repository", "Invalidate cache"} {
 				if err := tester.Click(label); err != nil {
 					t.Fatal(err)
@@ -105,7 +109,7 @@ func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
 			tester.Frame()
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
-			if !settingsOpen || state.ConfirmCacheInvalidation || tester.Focused("Invalidate cache") {
+			if !settingsOpen.Peek() || state.ConfirmCacheInvalidation || tester.Focused("Invalidate cache") {
 				t.Fatalf("cancel focused an unavailable opener (%s)", unavailable)
 			}
 			data.RepositoryOpen, data.BusyOperation = true, ""
@@ -154,7 +158,7 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, d) })
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, dispatch)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()

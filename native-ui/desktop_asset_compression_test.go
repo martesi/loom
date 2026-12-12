@@ -43,13 +43,13 @@ func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 				}
 			}
 			d, dispatcher, tester := openArchivedAssetBrowser(t, path)
-			tester.SetSize(1250, 1040)
+			tester.Resize(float32(1250), float32(1040))
 			tester.Frame()
 			openCatalogDrawer(t, tester)
 			a, b := "newest.png", "tie-a.png"
 			clickDrawerPaletteControl(t, tester, assetListItemLabel(images[a].ID, a))
 			bLabel := assetListItemLabel(images[b].ID, b)
-			if err := tester.ClickWith(ui.Cmd, bLabel); err != nil {
+			if err := testerClickWith(tester, ui.Cmd, bLabel); err != nil {
 				t.Fatal(err)
 			}
 			tester.Frame()

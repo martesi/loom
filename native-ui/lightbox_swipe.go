@@ -56,7 +56,8 @@ func (s *lightboxState) zoomAtCenter(target float64) {
 
 // Wails' carousel starts after horizontal intent, commits a quick or
 // long drag on release, and treats trackpad motion as one gesture.
-func (s *lightboxSwipe) input(event ui.InputEvent, width float32) (step int, handled bool) {
+func (s *lightboxSwipe) input(event surfaceInput, width float32) (step int, handled bool) {
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch event.Kind {
 	case ui.InputPointerDown:
 		if event.Button != 0 {
@@ -65,7 +66,7 @@ func (s *lightboxSwipe) input(event ui.InputEvent, width float32) (step int, han
 		s.resetPointer()
 		s.press, s.startX, s.startY = true, event.X, event.Y
 		return 0, true
-	case ui.InputPointerMove:
+	case inputPointerMove:
 		if !s.press {
 			return 0, false
 		}
@@ -92,7 +93,7 @@ func (s *lightboxSwipe) input(event ui.InputEvent, width float32) (step int, han
 			return lightboxSwipeDirection(dx), true
 		}
 		return 0, true
-	case ui.InputScroll:
+	case inputScroll:
 		dx, dy := float64(event.DX), float64(event.DY)
 		if event.Mods&ui.Ctrl != 0 || dx == 0 || math.Abs(dy) > math.Abs(dx) {
 			return 0, false
@@ -138,7 +139,7 @@ func (s *lightboxSwipe) paintOffset(p *ui.Painter) float32 {
 	if remaining <= 0 {
 		return 0
 	}
-	p.After(remaining)
+	p.RepaintAfter(remaining)
 	return float32(s.wheelOffset)
 }
 
@@ -149,15 +150,16 @@ func lightboxSwipeDirection(offset float64) int {
 	return -1
 }
 
-func (d *Desktop) lightboxStageInput(s *lightboxState, event ui.InputEvent) (handled bool) {
+func (d *Desktop) lightboxStageInput(s *lightboxState, event surfaceInput) (handled bool) {
 	d.runOnUI(func() {
 		if d.lightbox != s || s.bitmap == nil {
 			return
 		}
 		zoomBefore := s.camera.zoom
 		if handled = s.camera.input(event); handled {
+			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 			if zoomBefore != s.camera.zoom || s.camera.zoom > 1 ||
-				event.Kind == ui.InputZoom || event.Kind == ui.InputPointerDown {
+				event.Kind == inputZoom || event.Kind == ui.InputPointerDown {
 				s.swipe.resetUnfinished()
 			}
 			return

@@ -5,8 +5,6 @@ import (
 	"log"
 	"slices"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
 
@@ -43,15 +41,15 @@ func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
 	return scope, asset.FilePath
 }
 
-func (d *Desktop) renderInspectorShowInFolders(c *ui.Context, owner *inspectorState) {
+func (d *Desktop) renderInspectorShowInFolders(owner *inspectorState) {
 	if len(owner.records) != 1 {
 		return
 	}
 	_, path := d.assetFolderRevealTargetOnUI()
 	disabled := path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
-	if inspectorActionButton(c, owner, "Show in Folders", disabled, true).Clicked() {
+	inspectorActionButton(owner, "Show in Folders", disabled, true).OnClick(func() {
 		d.showInAssetFolderOnUI(owner)
-	}
+	})
 }
 
 func (d *Desktop) allowedAssetFolderRevealOnUI(owner *inspectorState) (inspectorScope, string) {
@@ -195,13 +193,13 @@ func (d *Desktop) assetFolderRevealFocusIDOnUI() int64 {
 	return 0
 }
 
-func (d *Desktop) restoreAssetFolderFocusOnUI(c *ui.Context) {
+func (d *Desktop) restoreAssetFolderFocusOnUI() {
 	if folder := d.assetFolderFocus; folder != nil {
 		if folder.revealID == 0 && d.assetFolderFocusCurrentOnUI() {
 			if d.drawerAssetsVisibleOnUI() {
-				d.canvasDrawers.assetsHandle.Focus(c)
+				d.canvasDrawers.assetsHandle.Focus()
 			} else {
-				d.pageFocus.Focus(c)
+				d.pageFocus.Focus()
 			}
 		}
 		folder.revealID = 0

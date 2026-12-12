@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -83,19 +84,21 @@ func TestUnloadedRepositoryWindowNeverConfirmsFocus(t *testing.T) {
 
 func TestRepositoryWindowFocusNoticeDoesNotBlockPointer(t *testing.T) {
 	clicks := 0
-	tester := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			if ui.Button(c, "Behind notice").Absolute().Right(16).Bottom(16).Size(320, 64).Clicked() {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): this handler changes clicks, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Behind notice").Style(s.Position(s.Absolute), s.Right(16), s.Bottom(16), s.Width(320), s.Height(64)).OnClick(func() {
 				clicks++
-			}
-			renderRepositoryFocusNotice(c, &repositoryFocusNotice{name: "Beta"}, c.Theme())
+			})
+			renderRepositoryFocusNotice(&repositoryFocusNotice{name: "Beta"}, c.Theme())
 		})
-	}, 680, 480)
+	}, float32(680), float32(480))
 	status, ok := tester.AccessByRole(ui.RoleStatus, repositoryFocusNoticeTitle)
 	if !ok || status.Description != `Focused the window showing "Beta".` {
 		t.Fatalf("the compact notice lost accessible feedback: %+v", status)
 	}
-	tester.ClickAt(status.Bounds.X+status.Bounds.W/2, status.Bounds.Y+status.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: status.Bounds.X + status.Bounds.W/2, Y: status.Bounds.Y + status.Bounds.H/2})
 	if clicks != 1 {
 		t.Fatal("the notice intercepted a click on the control behind its title")
 	}

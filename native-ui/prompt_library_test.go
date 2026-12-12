@@ -30,7 +30,7 @@ func TestPromptLibraryBrowseSearchAndSelect(t *testing.T) {
 	tester := ui.NewTester(PromptLibrary(PromptLibraryData{Items: items}, PromptLibraryActions{
 		Select: func(id int64) { selected = id },
 		Use:    func(id int64) { used = id },
-	}), 900, 620)
+	}), float32(900), float32(620))
 	assertFound(t, tester, "Prompt library")
 	assertFound(t, tester, "Search prompts")
 	assertFound(t, tester, "Mountain study")
@@ -46,7 +46,7 @@ func TestPromptLibraryBrowseSearchAndSelect(t *testing.T) {
 	}
 	tester = ui.NewTester(PromptLibrary(PromptLibraryData{Items: items, SelectedID: 11}, PromptLibraryActions{
 		Use: func(id int64) { used = id },
-	}), 900, 620)
+	}), float32(900), float32(620))
 	assertFound(t, tester, "misty mountain at dawn")
 	assertFound(t, tester, "Negative prompt")
 	assertFound(t, tester, "Used 3 times")
@@ -64,7 +64,7 @@ func TestPromptLibrarySearchUsesTheActiveLocale(t *testing.T) {
 		{ID: 32, Name: "Paris", Text: "river"},
 	}}
 	actions := PromptLibraryActions{Search: func(query string) { data.Query = query }}
-	tester := ui.NewTester(func(c *ui.Context) { PromptLibrary(data, actions)(c) }, 700, 500)
+	tester := ui.NewTester(func() { PromptLibrary(data, actions)() }, float32(700), float32(500))
 	tester.SetLocale("tr-TR")
 	if err := tester.Click("Search prompts"); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestPromptLibrarySelectionHidesAndReturnsWithSearch(t *testing.T) {
 		Search: func(query string) { data.Query = query },
 		Select: func(id int64) { data.SelectedID = id },
 	}
-	tester := ui.NewTester(func(c *ui.Context) { PromptLibrary(data, actions)(c) }, 800, 560)
+	tester := ui.NewTester(func() { PromptLibrary(data, actions)() }, float32(800), float32(560))
 	assertFound(t, tester, "misty peaks")
 	if err := tester.Click("Search prompts"); err != nil {
 		t.Fatal(err)
@@ -128,8 +128,8 @@ func TestPromptLibraryControlledTypingAndKeyboardSelection(t *testing.T) {
 		Search: func(query string) { searched = query; data.Query = query },
 		Select: func(id int64) { selected = id; data.SelectedID = id },
 	}
-	view := func(c *ui.Context) { PromptLibrary(data, actions)(c) }
-	tester := ui.NewTester(view, 800, 560)
+	view := func() { PromptLibrary(data, actions)() }
+	tester := ui.NewTester(view, float32(800), float32(560))
 	tester.Key(0, ui.KeyTab)
 	if !tester.Focused("Search prompts") {
 		t.Fatal("Tab did not focus the required search input")
@@ -156,17 +156,17 @@ func TestPromptLibraryControlledTypingAndKeyboardSelection(t *testing.T) {
 }
 
 func TestPromptLibraryLoadingEmptyAndErrorStates(t *testing.T) {
-	loading := ui.NewTester(PromptLibrary(PromptLibraryData{Loading: true}, PromptLibraryActions{}), 700, 500)
+	loading := ui.NewTester(PromptLibrary(PromptLibraryData{Loading: true}, PromptLibraryActions{}), float32(700), float32(500))
 	assertFound(t, loading, "Loading prompts…")
-	noResults := ui.NewTester(PromptLibrary(PromptLibraryData{Items: []LibraryPrompt{{ID: 1, Name: "One"}}, Query: "missing"}, PromptLibraryActions{}), 700, 500)
+	noResults := ui.NewTester(PromptLibrary(PromptLibraryData{Items: []LibraryPrompt{{ID: 1, Name: "One"}}, Query: "missing"}, PromptLibraryActions{}), float32(700), float32(500))
 	assertFound(t, noResults, "No prompts match your search.")
-	empty := ui.NewTester(PromptLibrary(PromptLibraryData{}, PromptLibraryActions{}), 700, 500)
+	empty := ui.NewTester(PromptLibrary(PromptLibraryData{}, PromptLibraryActions{}), float32(700), float32(500))
 	assertFound(t, empty, "No saved prompts yet.")
 
 	retried := false
 	errorView := ui.NewTester(PromptLibrary(PromptLibraryData{Error: "Library unavailable"}, PromptLibraryActions{
 		Retry: func() { retried = true },
-	}), 700, 500)
+	}), float32(700), float32(500))
 	assertFound(t, errorView, "Library unavailable")
 	if err := errorView.Click("Retry"); err != nil {
 		t.Fatal(err)
@@ -176,8 +176,8 @@ func TestPromptLibraryLoadingEmptyAndErrorStates(t *testing.T) {
 	}
 
 	noActionsData := PromptLibraryData{Items: []LibraryPrompt{{ID: 1, Text: "sample"}}}
-	noActionsView := func(c *ui.Context) { PromptLibrary(noActionsData, PromptLibraryActions{})(c) }
-	noActions := ui.NewTester(noActionsView, 700, 500)
+	noActionsView := func() { PromptLibrary(noActionsData, PromptLibraryActions{})() }
+	noActions := ui.NewTester(noActionsView, float32(700), float32(500))
 	assertFound(t, noActions, "Search prompts")
 	for range 8 {
 		noActions.Key(0, ui.KeyTab)
@@ -202,7 +202,7 @@ func TestPromptLibraryLoadingEmptyAndErrorStates(t *testing.T) {
 	if !noActions.HasText("Select a prompt to inspect it.") {
 		t.Fatal("clicking a disabled selection control changed the preview")
 	}
-	noRetry := ui.NewTester(PromptLibrary(PromptLibraryData{Error: "Unavailable"}, PromptLibraryActions{}), 700, 500)
+	noRetry := ui.NewTester(PromptLibrary(PromptLibraryData{Error: "Unavailable"}, PromptLibraryActions{}), float32(700), float32(500))
 	assertFound(t, noRetry, "Retry")
 	noRetry.Key(0, ui.KeyTab)
 	if noRetry.Focused("Retry") {
@@ -216,8 +216,8 @@ func TestPromptLibrarySelectionWithoutAttachAction(t *testing.T) {
 	actions := PromptLibraryActions{
 		Select: func(id int64) { selected = id; data.SelectedID = id },
 	}
-	view := func(c *ui.Context) { PromptLibrary(data, actions)(c) }
-	tester := ui.NewTester(view, 700, 500)
+	view := func() { PromptLibrary(data, actions)() }
+	tester := ui.NewTester(view, float32(700), float32(500))
 	if err := tester.Click("Reusable, 0 uses"); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestPromptLibraryShortNarrowWindowKeepsUseReachable(t *testing.T) {
 		Search: func(string) { searched = true },
 		Select: func(int64) { selected = true },
 		Use:    func(id int64) { used = id },
-	}), 320, 280)
+	}), float32(320), float32(280))
 	window := ui.Rect{X: 0, Y: 0, W: 320, H: 280}
 	outerViewport, found := tester.Find("Prompt library viewport")
 	if !found {
@@ -290,7 +290,7 @@ func TestPromptLibraryScrollEventsKeepUseKeyboardAvailable(t *testing.T) {
 					Search: func(string) {},
 					Select: func(int64) {},
 					Use:    func(id int64) { used = id },
-				}), size[0], size[1])
+				}), float32(size[0]), float32(size[1]))
 				tester.SetDark(dark)
 				tester.Frame()
 
@@ -299,13 +299,13 @@ func TestPromptLibraryScrollEventsKeepUseKeyboardAvailable(t *testing.T) {
 				// they do not claim to prove visible text or scroll position.
 				if _, ok := tester.Find("Prompt library viewport"); ok {
 					for range 3 {
-						tester.Scroll(float32(size[0]-4), float32(size[1]-4), 0, 120)
+						tester.Scroll(ui.Point{X: float32(size[0] - 4), Y: float32(size[1] - 4)}, 0, 120)
 						tester.Frame()
 					}
 				}
 				if inner, ok := tester.Find("Prompt content"); ok {
 					for range 3 {
-						tester.Scroll(inner.X+inner.W/2, inner.Y+inner.H/2, 0, 120)
+						tester.Scroll(ui.Point{X: inner.X + inner.W/2, Y: inner.Y + inner.H/2}, 0, 120)
 						tester.Frame()
 						inner, _ = tester.Find("Prompt content")
 					}

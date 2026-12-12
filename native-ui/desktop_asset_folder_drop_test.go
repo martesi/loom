@@ -46,12 +46,12 @@ func TestNativeFolderDropMovesAssetsFromFolderList(t *testing.T) {
 			t.Fatalf("drag source or target is not visible: %#v %#v", card, folder)
 		}
 		x, y := folder.X+folder.W/2, folder.Y+folder.H/2
-		tester.Press(card.X+card.W/2, card.Y+card.H/2)
-		tester.Move(x, y)
+		tester.Press(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2}, 0)
+		tester.MoveTo(ui.Point{X: x, Y: y})
 		if cancel {
 			tester.Key(0, ui.KeyEscape)
 		}
-		tester.Release(x, y)
+		tester.Release(ui.Point{X: x, Y: y})
 		tester.Frame()
 	}
 	awaitMove := func() {
@@ -88,7 +88,7 @@ func TestNativeFolderDropMovesAssetsFromFolderList(t *testing.T) {
 		t.Fatal("drop from another repository or generation started a move")
 	}
 	click(assetListItemLabel(images["newest.png"].ID, "newest.png"))
-	if err := tester.ClickWith(ui.Ctrl, assetListItemLabel(images["oldest.png"].ID, "oldest.png")); err != nil {
+	if err := testerClickWith(tester, ui.Ctrl, assetListItemLabel(images["oldest.png"].ID, "oldest.png")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -106,7 +106,7 @@ func TestNativeFolderDropMovesAssetsFromFolderList(t *testing.T) {
 		t.Fatalf("partial result is not visible: %q", tester.Texts())
 	}
 
-	if _, found := tester.Access("Asset gallery view"); found {
+	if _, found := tester.AccessNamed("Asset gallery view"); found {
 		t.Fatal("Folders expose Gallery even though Wails only renders Gallery in All Assets")
 	}
 	previous := d.assetFolderMove

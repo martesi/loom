@@ -29,7 +29,7 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(desktop.View, float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	if !tester.HasText("2 assets") {
 		t.Fatalf("pre-clear count missing: %q", tester.Texts())
 	}
-	clear, ok := tester.Access("Clear filters")
+	clear, ok := tester.AccessNamed("Clear filters")
 	if !ok || clear.Role != ui.RoleButton {
 		t.Fatalf("clear control is not an accessible button: %#v, found=%v", clear, ok)
 	}
@@ -139,7 +139,7 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 		t.Fatalf("loaded rows changed during clear: %d -> %d", allRows, len(desktop.workspace.Assets))
 	}
 	assertCatalogRowsInOrder(t, tester, "tie-b.png", "tie-a.png", "oldest.png", "newest.png")
-	if _, ok := tester.Access("Clear filters"); ok {
+	if _, ok := tester.AccessNamed("Clear filters"); ok {
 		t.Fatal("clear control remained visible after all native filters were reset")
 	}
 }
@@ -157,7 +157,7 @@ func TestClearAssetFiltersKeepsVisibleSelectionAndCachedPreview(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(desktop.View, float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatal(err)
 	}
@@ -204,14 +204,14 @@ func TestClearFiltersVisibilityForEachNativeFilterAndNoMatches(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(desktop.View, float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatal(err)
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
 	openCatalogDrawer(t, tester)
-	if _, ok := tester.Access("Clear filters"); ok {
+	if _, ok := tester.AccessNamed("Clear filters"); ok {
 		t.Fatal("clear control was visible with no active native filters")
 	}
 	sharedKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, "Shared")
@@ -226,7 +226,7 @@ func TestClearFiltersVisibilityForEachNativeFilterAndNoMatches(t *testing.T) {
 		t.Run(filter.name, func(t *testing.T) {
 			filter.apply()
 			tester.Frame()
-			if _, ok := tester.Access("Clear filters"); !ok {
+			if _, ok := tester.AccessNamed("Clear filters"); !ok {
 				t.Fatalf("clear control was hidden for the single %s filter", filter.name)
 			}
 			if err := tester.Click("Clear filters"); err != nil {
@@ -236,7 +236,7 @@ func TestClearFiltersVisibilityForEachNativeFilterAndNoMatches(t *testing.T) {
 			if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 {
 				t.Fatalf("single %s clear did not reset all offered filters", filter.name)
 			}
-			if _, ok := tester.Access("Clear filters"); ok {
+			if _, ok := tester.AccessNamed("Clear filters"); ok {
 				t.Fatalf("clear control remained visible after clearing single %s filter", filter.name)
 			}
 		})
@@ -248,7 +248,7 @@ func TestClearFiltersVisibilityForEachNativeFilterAndNoMatches(t *testing.T) {
 	if !tester.HasText("No active assets match these filters.") {
 		t.Fatalf("no-match state is not rendered safely: %q", tester.Texts())
 	}
-	if _, ok := tester.Access("Clear filters"); !ok {
+	if _, ok := tester.AccessNamed("Clear filters"); !ok {
 		t.Fatal("clear control was hidden in the no-match state")
 	}
 	if err := tester.Click("Clear filters"); err != nil {
@@ -281,7 +281,7 @@ func TestClearFiltersEmptyRepositoryIsSafe(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(desktop.View, float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestClearFiltersEmptyRepositoryIsSafe(t *testing.T) {
 	if !tester.HasText("0 assets") || !tester.HasText("No image assets in this repository.") {
 		t.Fatalf("empty repository state is unsafe: %q", tester.Texts())
 	}
-	if _, ok := tester.Access("Clear filters"); ok {
+	if _, ok := tester.AccessNamed("Clear filters"); ok {
 		t.Fatal("clear control was visible in the empty repository with no filters")
 	}
 }

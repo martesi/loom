@@ -36,7 +36,7 @@ func TestTagFilterCancelsDelayedPreviewAndRejectsLateResult(t *testing.T) {
 	desktop.preview.canvasPosterLookup = skipBackgroundPosterInOrderingTest
 	desktop.preview.setRepository(path)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 
 	lookupStarted := make(chan int32, 2)

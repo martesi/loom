@@ -149,7 +149,7 @@ func TestNativeInspectorMoveReconciliationClosesOwnerBeforeNextFrame(t *testing.
 		t.Fatalf("first click did not mount the destination: %q", tester.Texts())
 	}
 	openInspectorOwnerFilePath(t, d, dispatcher, tester, id, "a.png")
-	field, found := tester.Access("File path")
+	field, found := tester.AccessNamed("File path")
 	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) || !found || field.Value != "album/a.png" {
 		t.Fatalf("destination did not show the same asset: %q", tester.Texts())
 	}

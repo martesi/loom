@@ -4,11 +4,12 @@ import (
 	"slices"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type canvasKeyboardEdgeFocus struct {
-	handle ui.Handle
+	handle ui.Element
 	scope  canvasPointerScope
 	target int64
 }
@@ -17,7 +18,8 @@ func (f *canvasKeyboardEdgeFocus) request(scope canvasPointerScope, id int64) {
 	f.scope, f.target = scope, id
 }
 
-func (d *Desktop) renderCanvasEdgeKeyboardOnUI(c *ui.Context, host ui.Element, curves []canvasDrawnCurve) {
+func (d *Desktop) renderCanvasEdgeKeyboardOnUI(host ui.Element, curves []canvasDrawnCurve) {
+	c := ui.Current()
 	focus := &d.canvasEdgeFocus
 	scope := d.canvasPointerScopeOnUI()
 	target := int64(0)
@@ -28,7 +30,9 @@ func (d *Desktop) renderCanvasEdgeKeyboardOnUI(c *ui.Context, host ui.Element, c
 	if scope.workspace == nil {
 		return
 	}
-	width, height := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	size := c.Size().Get()
+	width, height := size.Width, size.Height
 	found := false
 	for _, curve := range curves {
 		point, visible := canvasKeyboardEdgeAnchor(curve.Points, width, height)
@@ -40,25 +44,29 @@ func (d *Desktop) renderCanvasEdgeKeyboardOnUI(c *ui.Context, host ui.Element, c
 			continue
 		}
 		label := "Relationship: " + curve.sourceName + " to " + curve.targetName
-		edge := ui.Box(c.Key(struct{ edgeID int64 }{id})).
-			Absolute().Left(point.X-canvasKeyboardEdgeRadius).Top(point.Y-canvasKeyboardEdgeRadius).
-			Size(canvasKeyboardEdgeRadius*2, canvasKeyboardEdgeRadius*2).Radius(canvasKeyboardEdgeRadius).
-			Role(ui.RoleButton).Label(label).Checked(slices.Contains(d.selectedCanvasEdges, id)).
-			Focusable().PassThrough().ZIndex(canvasSelectedCardZ + 1).HandleInput(func(event ui.InputEvent) bool {
-			return d.handleCanvasEdgeKeyboard(scope, id, point, event)
+		// TODO(mygo 1.0): .Left(point.X - canvasKeyboardEdgeRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(point.Y - canvasKeyboardEdgeRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
+		edge := ui.Box().Key(struct{ edgeID int64 }{id}).
+			Style(s.Position(s.Absolute), s.Left(point.X-canvasKeyboardEdgeRadius), s.Top(point.Y-canvasKeyboardEdgeRadius), s.Width(canvasKeyboardEdgeRadius*2), s.Height(canvasKeyboardEdgeRadius*2), s.Radius(canvasKeyboardEdgeRadius), s.ZIndex(canvasSelectedCardZ+1)).Role(ui.RoleButton).Label(label).Checked(slices.Contains(d.selectedCanvasEdges, id)).
+			Focusable().PassThrough(true).OnKey(func(event ui.KeyEvent) bool {
+			return d.handleCanvasEdgeKeyboard(scope, id, point, ui.InputEvent{Kind: ui.InputKeyDown, Key: event.Key, Mods: event.Mods, Repeat: event.Repeat})
 		})
 		switch {
 		case target == id:
-			edge.Bind(&focus.handle).Focus(ui.FocusOptions{PreventScroll: true})
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			edge.Ref(&focus.handle).Focus(ui.FocusOptions{PreventScroll: true})
 			found = true
 		case target == 0 && edge.Focused():
-			edge.Bind(&focus.handle)
+			edge.Ref(&focus.handle)
 		}
 	}
 	if target != 0 && !found {
+		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		host.Focus()
 	} else {
-		restoreMissingAssetFocus(c, &focus.handle, host)
+		restoreMissingAssetFocus(&focus.handle, host)
 	}
 }
 

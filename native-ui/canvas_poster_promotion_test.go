@@ -80,14 +80,14 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			}
 			desktop.openRepository(fixture.path)
 			awaitDesktopLoad(t, desktop, dispatcher)
-			tester := ui.NewTester(desktop.View, 1100, 720)
+			tester := ui.NewTester(desktop.View, float32(1100), float32(720))
 			tester.Frame()
 			if err := openCanvasInJourney(tester); err != nil {
 				t.Fatal(err)
 			}
 			awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 2)
 			card := canvasPointerCard(t, tester, fixture, "poster.png", false)
-			tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+			tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 			assertCanvasPromotionPixels(t, tester, fixture, false)
 			tester.Key(ui.Cmd, ui.KeyEqual)
 			tester.Frame()

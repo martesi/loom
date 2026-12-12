@@ -56,10 +56,12 @@ func TestNativeShowInFoldersRevealsRegisteredNestedAssetWithoutDiscovery(t *test
 		}
 	}
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, d, dispatcher, tester)
-	if enabled, _ := d.paletteActionEligibility(nil, "show-in-folders", d.paletteEligibilityOnUI(nil)); !enabled {
+	// TODO(mygo 1.0): paletteEligibilityOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	// TODO(mygo 1.0): paletteActionEligibility reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if enabled, _ := d.paletteActionEligibility("show-in-folders", d.paletteEligibilityOnUI()); !enabled {
 		t.Fatal("palette cannot reveal the same valid selection as the docked Inspector")
 	}
 	clickCreateFolderFixture(t, tester, "Show in Folders")

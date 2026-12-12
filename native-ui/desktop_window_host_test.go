@@ -26,7 +26,7 @@ func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 	dispatcher := attachPaletteTestDispatcher(t, d)
 	d.openRepository(first.Path)
 	awaitDesktopLoad(t, d, dispatcher)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	clickCanvasAsset(t, tester, d, sourceID, "portrait.png")
 	d.pairingFilter = pairingPaired
 	source, generation := d.workspace, d.generation
@@ -66,7 +66,7 @@ func TestLandingRecentFocusesExistingRepositoryWithoutLoadingIt(t *testing.T) {
 	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Source Project"))
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	tester.Frame()
 
 	requested := make(chan string, 1)
@@ -151,7 +151,7 @@ func TestRecentControllerKeepsClaimWhileSettingsWriteIsPending(t *testing.T) {
 	d.openRepository(repo.Path)
 	awaitDesktopLoad(t, d, dispatcher)
 	d.runOnUI(func() { d.openSettingsOnUI(settingsTabRepository, "") })
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	awaitSettingsLoad(t, d, tester, dispatcher)
 
 	started, hold := make(chan struct{}), make(chan struct{})
@@ -201,7 +201,7 @@ func TestPaletteRepositorySwitcherPreservesMountedWorkspace(t *testing.T) {
 	dispatcher := attachPaletteTestDispatcher(t, d)
 	d.openRepository(source.Path)
 	awaitDesktopLoad(t, d, dispatcher)
-	view := ui.NewTester(d.View, 1200, 800)
+	view := ui.NewTester(d.View, float32(1200), float32(800))
 	view.Frame()
 	workspace, generation := d.workspace, d.generation
 	openPaletteCommand(t, view, "switch repository")
@@ -235,7 +235,7 @@ func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 	dispatcher := attachPaletteTestDispatcher(t, d)
 	d.openRepository(source.Path)
 	awaitDesktopLoad(t, d, dispatcher)
-	view := ui.NewTester(d.View, 1200, 800)
+	view := ui.NewTester(d.View, float32(1200), float32(800))
 	view.Frame()
 	target := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "New Other Window"))
 	targetWindow := &mygo.Window{}

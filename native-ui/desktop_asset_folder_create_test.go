@@ -21,7 +21,7 @@ func TestNativeFolderDrawerDoesNotOfferNewFolder(t *testing.T) {
 	for _, label := range []string{"Folders", "Folder: Album"} {
 		clickCreateFolderFixture(t, tester, label)
 		awaitCreateFolderParent(t, d, dispatcher, tester)
-		if _, found := tester.Access("New folder"); found {
+		if _, found := tester.AccessNamed("New folder"); found {
 			t.Fatalf("%s exposes a New folder action absent from Wails", label)
 		}
 		if d.folderCreate != nil {

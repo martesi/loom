@@ -49,11 +49,11 @@ func TestCanvasAssetsDrawerOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *test
 		}
 		rows[id] = row.Bounds
 	}
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	if d.canvasPointer.scope.workspace != nil {
 		t.Fatal("empty shelf area let pointer capture reach the underlying Canvas card")
 	}
-	tester.Release(x, y)
+	tester.Release(ui.Point{X: x, Y: y})
 	if d.selectedID != 0 || len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatal("press in the shelf's empty area changed selection")
 	}
@@ -66,7 +66,7 @@ func TestCanvasAssetsDrawerOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *test
 	clickRow := func(id int64, mods ui.Modifiers) {
 		t.Helper()
 		row := rows[id]
-		tester.ClickAtWith(mods, row.X+row.W/2, row.Y+row.H/2)
+		testerClickAtWith(tester, mods, ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 		tester.Frame()
 	}
 	clickRow(order[0], 0)
@@ -82,7 +82,7 @@ func TestCanvasAssetsDrawerOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *test
 	if _, stillShown := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); stillShown || d.canvasDrawers.assetsPlacement != nil {
 		t.Fatal("closing did not clear the shelf")
 	}
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	if committedCanvasBounds(t, tester) != host || d.workspace.Viewport != camera || !reflect.DeepEqual(baseline, canvasRelationshipFixtureSnapshot(t, fixture.path)) {
 		t.Fatal("shelf open/close changed Canvas bounds, camera, or persistent layout")
@@ -157,6 +157,6 @@ func clickShelfControl(t *testing.T, tester *ui.Tester, name string) {
 	if !ok || button.Disabled {
 		t.Fatalf("shelf control %q missing or disabled: %q", name, tester.Texts())
 	}
-	tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tester.Frame()
 }

@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -58,7 +59,7 @@ func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurv
 	painter.Clip(host, 0, func() {
 		for _, curve := range curves {
 			points := offsetCanvasCurve(curve, host).Points
-			width, color := 2*zoom, ui.RGB(0, 103, 198)
+			width, color := 2*zoom, s.RGB(0, 103, 198)
 			if selected[curve.EdgeID] {
 				width, color = 3*zoom, theme.Text
 			}
@@ -80,7 +81,7 @@ func offsetCanvasCurve(curve canvasDrawnCurve, host ui.Rect) canvasDrawnCurve {
 	return curve
 }
 
-func drawCanvasEdgeArrow(painter *ui.Painter, points [4]canvasDrawnPoint, width float32, color ui.Color) {
+func drawCanvasEdgeArrow(painter *ui.Painter, points [4]canvasDrawnPoint, width float32, color s.Color) {
 	target := points[3]
 	for i := 2; i >= 0; i-- {
 		dx, dy := float64(target.X)-float64(points[i].X), float64(target.Y)-float64(points[i].Y)

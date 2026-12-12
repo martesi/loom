@@ -61,21 +61,26 @@ func paletteResultLayoutFor(snapshot paletteSnapshot, data CommandPaletteData, o
 }
 
 type paletteResultViewportState struct {
-	scroll      ui.ScrollState
+	scroll      *ui.ScrollState
 	query       string
 	assetMode   bool
 	initialized bool
 }
 
 func (state *paletteResultViewportState) sync(query string, assetMode bool) {
+	if state.scroll == nil {
+		state.scroll = ui.NewScrollState()
+	}
 	if state.initialized && state.query == query && state.assetMode == assetMode {
 		return
 	}
-	state.scroll.X, state.scroll.Y = 0, 0
+	state.scroll.ScrollTo(0, 0)
 	state.query, state.assetMode, state.initialized = query, assetMode, true
 }
 
 func (state *paletteResultViewportState) reset() {
-	state.scroll.X, state.scroll.Y = 0, 0
+	if state.scroll != nil {
+		state.scroll.ScrollTo(0, 0)
+	}
 	state.query, state.assetMode, state.initialized = "", false, false
 }

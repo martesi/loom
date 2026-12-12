@@ -18,7 +18,7 @@ func TestNativeCanvasKeyboardEdgeContextMenuReturnsExactFocus(t *testing.T) {
 	if !ok {
 		t.Fatalf("painted relationship has no keyboard control: %q", window.Texts())
 	}
-	focusedExactly := func(role ui.Role, label string) bool {
+	focusedExactly := func(role ui.AccessRole, label string) bool {
 		info, found := window.AccessByRole(role, label)
 		return found && info.Focused
 	}
@@ -86,15 +86,15 @@ func TestNativeCanvasKeyboardEdgeContextMenuReturnsExactFocus(t *testing.T) {
 		t.Fatal("the surviving edge lost its keyboard control")
 	}
 	x, y := other.Bounds.X+other.Bounds.W/2, other.Bounds.Y+other.Bounds.H/2
-	window.ClickAt(x, y)
+	window.ClickAt(ui.Point{X: x, Y: y})
 	window.Frame()
 	if desktop.singleCanvasEdgeIDOnUI() != second || !focusedExactly(ui.RoleButton, secondLabel) {
 		t.Fatalf("pointer hit did not select and focus the painted edge: %v", desktop.selectedCanvasEdges)
 	}
 	camera := desktop.workspace.Viewport
-	window.PressButton(1, x, y)
-	window.Move(x+30, y+15)
-	window.ReleaseButton(1, x+30, y+15)
+	window.PressButton(ui.Point{X: x, Y: y}, 1, 1)
+	window.MoveTo(ui.Point{X: x + 30, Y: y + 15})
+	window.ReleaseButton(ui.Point{X: x + 30, Y: y + 15}, 1)
 	assertCanvasMenuClosed(t, desktop, window)
 	if desktop.workspace.Viewport.X != camera.X+30 || desktop.workspace.Viewport.Y != camera.Y+15 {
 		t.Fatal("the keyboard anchor intercepted right-drag panning")
@@ -112,7 +112,7 @@ func TestNativeCanvasKeyboardMenuFallsBackWhenItsEdgeDisappears(t *testing.T) {
 	}
 	// Pointer selection lands real focus on the painted edge. The shortcut
 	// opens its keyboard menu before the independent command reconciles it.
-	window.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+	window.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 	window.Key(0, ui.KeyContextMenu)
 	window.Frame()
 	requireCanvasMenuItem(t, window, "Remove selected relationships")

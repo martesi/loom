@@ -12,7 +12,7 @@ import (
 func TestNativeFolderVisibleOrderFollowsAssetsSortWithoutReorderingLightbox(t *testing.T) {
 	path, assets := seedChronologicalAssetsWithUndated(t, false)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
-	tester.SetSize(1200, 900)
+	tester.Resize(float32(1200), float32(900))
 	openCatalogDrawer(t, tester)
 	open := func() {
 		t.Helper()
@@ -30,7 +30,7 @@ func TestNativeFolderVisibleOrderFollowsAssetsSortWithoutReorderingLightbox(t *t
 	anchor := assetListItemLabel(assets["tie-b.png"].ID, "tie-b.png")
 	clickDrawerPaletteControl(t, tester, anchor)
 	last := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(assets["oldest.png"].ID, "oldest.png"))
-	tester.ClickAtWith(ui.Shift, last.Bounds.X+last.Bounds.W/2, last.Bounds.Y+last.Bounds.H/2)
+	testerClickAtWith(tester, ui.Shift, ui.Point{X: last.Bounds.X + last.Bounds.W/2, Y: last.Bounds.Y + last.Bounds.H/2})
 	tester.Frame()
 	wantRange := []int64{assets["tie-b.png"].ID, assets["tie-a.png"].ID, assets["oldest.png"].ID}
 	if !slices.Equal(d.canvasDrawers.assetsSelection, wantRange) {

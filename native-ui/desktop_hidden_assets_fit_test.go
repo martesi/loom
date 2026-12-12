@@ -8,7 +8,7 @@ import (
 
 func TestNativeFitSelectionRequiresTheActiveCanvasSelection(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(680, 480)
+	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")

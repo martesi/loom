@@ -3,6 +3,7 @@ package nativeui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,12 +19,13 @@ func TestNativeRelationshipMenuRemoveIsDestructiveAndSingleLine(t *testing.T) {
 				baseTheme = ui.DarkTheme()
 			}
 			alternate := *baseTheme
-			alternate.Danger = ui.RGB(8, 220, 35)
+			alternate.Danger = s.RGB(8, 220, 35)
 			menuTheme := baseTheme
-			window := ui.NewTester(func(c *ui.Context) {
+			window := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(menuTheme)
-				d.View(c)
-			}, 1200, 800)
+				d.View()
+			}, float32(1200), float32(800))
 			window.Frame()
 			original := canvasRelationshipFixtureSnapshot(t, fixture.path)
 			history := countNativeArrangeHistory(t, fixture.path)

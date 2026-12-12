@@ -41,14 +41,16 @@ func (d *Desktop) clearActiveCanvasWorkspaceSelectionOnUI() {
 	d.selectCanvasAssetOnUI(0)
 }
 
-func (d *Desktop) installCanvasClearSelectionShortcut(c *ui.Context) {
+func (d *Desktop) installCanvasClearSelectionShortcut() {
+	c := ui.Current()
 	canClear := func() bool {
 		return d.hasActiveCanvasWorkspaceSelectionOnUI() && d.canSelectActiveSurfaceOnUI() &&
 			d.canvasPointerScopeOnUI().workspace != nil && !d.canCloseTemporaryCanvasDrawerOnUI() &&
 			!c.FocusTakesText()
 	}
 	if canClear() {
-		c.OnWindowShortcut(0, ui.KeyEscape, func() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+		ui.Shortcut(0, ui.KeyEscape, func() {
 			d.runOnUI(func() {
 				if canClear() && !c.ShortcutRepeated() {
 					d.clearActiveCanvasWorkspaceSelectionOnUI()
@@ -199,41 +201,44 @@ func (d *Desktop) canSelectActiveSurfaceOnUI() bool {
 		d.canvasPointer.scope.workspace == nil
 }
 
-func (d *Desktop) selectAllActiveSurfaceOnUI(c *ui.Context) bool {
+func (d *Desktop) selectAllActiveSurfaceOnUI() bool {
+	c := ui.Current()
 	if !d.canSelectActiveSurfaceOnUI() {
 		return false
 	}
 	switch d.page {
 	case canvasPage:
-		if d.canvasSelectionUsesAssetsOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c) {
+		if d.canvasSelectionUsesAssetsOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin() {
 			return d.selectAllDrawerAssetsOnUI()
 		}
 		if d.canvasWorkspaceScopeOnUI().canvas == nil || !d.paletteCanvasHasItems() {
 			return false
 		}
-		d.selectAllCanvasAssetsOnUI(c)
+		d.selectAllCanvasAssetsOnUI()
 	case assetsPage:
 		ids := d.currentVisibleAssetIDsOnUI()
 		if len(ids) == 0 {
 			return false
 		}
 		d.setAssetListSelectionOnUI(ids, d.assetSelectionAnchor)
-		d.pageFocus.Focus(c)
+		d.pageFocus.Focus()
 	default:
 		return false
 	}
 	return true
 }
 
-func (d *Desktop) installSelectAllShortcut(c *ui.Context) {
+func (d *Desktop) installSelectAllShortcut() {
+	c := ui.Current()
 	if c.FocusTakesText() || !d.canSelectActiveSurfaceOnUI() {
 		return
 	}
-	c.OnWindowShortcut(ui.Cmd, ui.KeyA, func() {
+	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+	ui.Shortcut(ui.Cmd, ui.KeyA, func() {
 		if c.FocusTakesText() || c.ShortcutRepeated() {
 			return
 		}
-		d.runOnUI(func() { d.selectAllActiveSurfaceOnUI(c) })
+		d.runOnUI(func() { d.selectAllActiveSurfaceOnUI() })
 	})
 }
 

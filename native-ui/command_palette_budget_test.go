@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,9 +28,9 @@ func TestPaletteQueryRemovesExactlyOneLeadingModePrefix(t *testing.T) {
 
 func TestCommandPaletteBoundsTypedQuery(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{}, CommandPaletteActions{})
-	}, 900, 700)
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{}, CommandPaletteActions{})
+	}, float32(900), float32(700))
 	oversized := strings.Repeat("界", commandPaletteMaxInputUTF16+1)
 	tester.Type(oversized)
 	tester.Frame()
@@ -58,9 +59,9 @@ func TestCommandPalettePastePreservesOverLimitAndRecovers(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
 	var ran string
 	actions := []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
-	}, 900, 700)
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: actions}, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, Run: func(action CommandAction) { ran = action.ID }})
+	}, float32(900), float32(700))
 	tester.SetClipboard(oversized)
 	tester.Command("paste")
 	tester.Frame()
@@ -86,12 +87,12 @@ func TestCommandPaletteCompositionDefersKeyboardActions(t *testing.T) {
 	state := &CommandPaletteState{Open: true}
 	var ran string
 	var dismissed int
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{OwnerGeneration: 1, OwnerGenerationRequired: true, Actions: []CommandAction{{ID: "open-canvas", Label: "Open Canvas", Enabled: true}}}, CommandPaletteActions{
 			CurrentOwnerGeneration: func() uint64 { return 1 },
 			Run:                    func(action CommandAction) { ran = action.ID }, Dismiss: func() { dismissed++ },
 		})
-	}, 900, 700)
+	}, float32(900), float32(700))
 	tester.Compose("open canvas", len([]rune("open canvas")))
 	tester.Key(0, ui.KeyDown)
 	tester.Key(0, ui.KeyEnter)
@@ -111,25 +112,23 @@ func TestCommandPaletteCompositionDefersKeyboardActions(t *testing.T) {
 }
 
 func TestWindowPaletteShortcutWaitsBehindOtherModal(t *testing.T) {
-	modalOpen := false
+	modalOpen := ui.NewSignal(false)
 	opens := 0
-	tester := ui.NewTester(func(c *ui.Context) {
-		c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() { opens++ })
-		if modalOpen {
-			ui.Modal(c, &modalOpen, func() {
-				ui.Column(c).Padding(12).Children(func() {
-					ui.Text(c, "Other modal")
-					ui.Button(c, "Modal action")
-				})
+	tester := ui.NewTester(func() {
+		ui.Shortcut(ui.Cmd, ui.KeyK, func() { opens++ })
+		ui.Dialog(modalOpen, func(panel ui.Element) {
+			panel.Style(s.Padding(12)).Children(func() {
+				ui.Text("Other modal")
+				ui.Button("Modal action")
 			})
-		}
+		})
 	}, 800, 600)
-	modalOpen = true
+	modalOpen.Set(true)
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
-	if opens != 0 || !modalOpen {
-		t.Fatalf("window shortcut escaped another modal scope: opens=%d modalOpen=%t", opens, modalOpen)
+	if opens != 0 || !modalOpen.Peek() {
+		t.Fatalf("window shortcut escaped another modal scope: opens=%d modalOpen=%t", opens, modalOpen.Peek())
 	}
 }
 
@@ -144,9 +143,9 @@ func TestCommandPaletteOversizedQuerySuppressesStaleAssetActivation(t *testing.T
 		AssetRepositoryID: "repo-a", AssetQuery: "portrait", AssetRequestID: "request-portrait",
 	}
 	selected := false
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
-	}, 900, 700)
+	tester := ui.NewTester(func() {
+		CommandPalette(state, data, CommandPaletteActions{CurrentOwnerGeneration: func() uint64 { return 1 }, ChooseAsset: func(PaletteAsset) { selected = true }})
+	}, float32(900), float32(700))
 	tester.Key(0, ui.KeyDown)
 	state.Query = "@" + strings.Repeat("x", commandPaletteMaxInputUTF16)
 	tester.Frame()
@@ -199,9 +198,9 @@ func TestCommandPaletteReportsCommandSearchBudgets(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			state := &CommandPaletteState{Open: true, Query: test.query}
-			tester := ui.NewTester(func(c *ui.Context) {
-				CommandPalette(c, state, CommandPaletteData{Actions: test.actions, RecentIDs: test.recent}, CommandPaletteActions{})
-			}, 900, 700)
+			tester := ui.NewTester(func() {
+				CommandPalette(state, CommandPaletteData{Actions: test.actions, RecentIDs: test.recent}, CommandPaletteActions{})
+			}, float32(900), float32(700))
 			if test.name == "oversized action ID" {
 				if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok || tester.HasText(paletteCoverageNotice) {
 					t.Fatalf("invalid action ID was not reported distinctly: %q", tester.Texts())
@@ -238,11 +237,11 @@ func TestCommandPaletteReportsAssetDisplayBudgets(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			state := &CommandPaletteState{Open: true, Query: "@", AssetRepositoryID: "repo", AssetRequestID: "request"}
-			tester := ui.NewTester(func(c *ui.Context) {
-				CommandPalette(c, state, CommandPaletteData{
+			tester := ui.NewTester(func() {
+				CommandPalette(state, CommandPaletteData{
 					Assets: test.assets, AssetRepositoryID: "repo", AssetQuery: "", AssetRequestID: "request",
 				}, CommandPaletteActions{})
-			}, 900, 700)
+			}, float32(900), float32(700))
 			if test.name == "oversized asset ID is omitted" {
 				if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok || tester.HasText(paletteCoverageNotice) {
 					t.Fatalf("invalid asset ID was not reported distinctly: %q", tester.Texts())
@@ -347,11 +346,11 @@ func TestPaletteOversizedQueryPrecedesProviderErrorsAndStaleChoices(t *testing.T
 func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
 	t.Run("matching command", func(t *testing.T) {
 		state := &CommandPaletteState{Open: true, Query: "open"}
-		tester := ui.NewTester(func(c *ui.Context) {
-			CommandPalette(c, state, CommandPaletteData{
+		tester := ui.NewTester(func() {
+			CommandPalette(state, CommandPaletteData{
 				Actions: []CommandAction{{Label: "Open Canvas", Enabled: true}},
 			}, CommandPaletteActions{})
-		}, 900, 700)
+		}, float32(900), float32(700))
 		if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok ||
 			tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
 			t.Fatalf("empty command ID was omitted without an honest warning: %q", tester.Texts())
@@ -359,11 +358,11 @@ func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
 	})
 	t.Run("unrelated command has no false warning", func(t *testing.T) {
 		state := &CommandPaletteState{Open: true, Query: "open"}
-		tester := ui.NewTester(func(c *ui.Context) {
-			CommandPalette(c, state, CommandPaletteData{
+		tester := ui.NewTester(func() {
+			CommandPalette(state, CommandPaletteData{
 				Actions: []CommandAction{{Label: "Delete", Enabled: true}},
 			}, CommandPaletteActions{})
-		}, 900, 700)
+		}, float32(900), float32(700))
 		if tester.HasText(paletteCoverageNotice) || tester.HasText(paletteInvalidIdentityNotice) ||
 			!tester.HasText("No matching commands") {
 			t.Fatalf("unmatched empty command ID generated a warning: %q", tester.Texts())
@@ -372,23 +371,23 @@ func TestPaletteEmptyEligibleIDsReportIncompleteCoverage(t *testing.T) {
 	t.Run("clipped fields retain identity uncertainty", func(t *testing.T) {
 		state := &CommandPaletteState{Open: true, Query: "hidden"}
 		alias := strings.Repeat("x", commandPaletteMaxFieldRunes) + "hidden"
-		tester := ui.NewTester(func(c *ui.Context) {
-			CommandPalette(c, state, CommandPaletteData{
+		tester := ui.NewTester(func() {
+			CommandPalette(state, CommandPaletteData{
 				Actions: []CommandAction{{Label: "Delete", Aliases: []string{alias}, Enabled: true}},
 			}, CommandPaletteActions{})
-		}, 900, 700)
+		}, float32(900), float32(700))
 		if !tester.HasText(paletteCoverageNotice) || !tester.HasText(paletteInvalidIdentityNotice) {
 			t.Fatalf("clipped search field hid possible empty-ID match: %q", tester.Texts())
 		}
 	})
 	t.Run("asset", func(t *testing.T) {
 		state := &CommandPaletteState{Open: true, Query: "@portrait", AssetRepositoryID: "repo", AssetRequestID: "request"}
-		tester := ui.NewTester(func(c *ui.Context) {
-			CommandPalette(c, state, CommandPaletteData{
+		tester := ui.NewTester(func() {
+			CommandPalette(state, CommandPaletteData{
 				Assets: []PaletteAsset{{FileName: "portrait.png"}}, AssetRepositoryID: "repo",
 				AssetQuery: "portrait", AssetRequestID: "request",
 			}, CommandPaletteActions{})
-		}, 900, 700)
+		}, float32(900), float32(700))
 		if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok ||
 			tester.HasText(paletteCoverageNotice) || !tester.HasText("No matches among inspected candidates") {
 			t.Fatalf("empty asset ID was omitted without an honest warning: %q", tester.Texts())
@@ -401,9 +400,9 @@ func TestShortcutPaletteUnknownEligibilityReportsInvalidIdentity(t *testing.T) {
 	shortcuts[len(shortcuts)-1] = "Mod+X"
 	action := CommandAction{Label: "Open Canvas", Shortcuts: shortcuts, Enabled: true}
 	state := &CommandPaletteState{Open: true, Query: "open"}
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{ShortcutsOnly: true, Actions: []CommandAction{action}}, CommandPaletteActions{})
-	}, 900, 700)
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{ShortcutsOnly: true, Actions: []CommandAction{action}}, CommandPaletteActions{})
+	}, float32(900), float32(700))
 	if _, ok := tester.AccessByRole(ui.RoleStatus, paletteInvalidIdentityNotice); !ok ||
 		!tester.HasText(paletteCoverageNotice) || !tester.HasText("0 shown") || tester.HasText("Open Canvas") {
 		t.Fatalf("uncertain shortcut eligibility hid the invalid identity or count warning: %q", tester.Texts())
@@ -418,9 +417,9 @@ func TestShortcutPaletteIneligibleEmptyIDsDoNotReportIdentity(t *testing.T) {
 	}
 	for _, action := range []CommandAction{noShortcut, disabledShortcut} {
 		state := &CommandPaletteState{Open: true, Query: "open"}
-		tester := ui.NewTester(func(c *ui.Context) {
-			CommandPalette(c, state, CommandPaletteData{ShortcutsOnly: true, Actions: []CommandAction{action}}, CommandPaletteActions{})
-		}, 900, 700)
+		tester := ui.NewTester(func() {
+			CommandPalette(state, CommandPaletteData{ShortcutsOnly: true, Actions: []CommandAction{action}}, CommandPaletteActions{})
+		}, float32(900), float32(700))
 		if tester.HasText(paletteInvalidIdentityNotice) || tester.HasText(paletteCoverageNotice) || tester.HasText("Open Canvas") {
 			t.Fatalf("ineligible empty-ID action produced a warning or result: %q", tester.Texts())
 		}
@@ -454,10 +453,10 @@ func TestPaletteClippedLabelSortReportsOrderingUncertainty(t *testing.T) {
 	}
 	state := &CommandPaletteState{Open: true}
 	var snapshot paletteSnapshot
-	tester := ui.NewTester(func(c *ui.Context) {
-		CommandPalette(c, state, CommandPaletteData{Actions: actions}, CommandPaletteActions{})
+	tester := ui.NewTester(func() {
+		CommandPalette(state, CommandPaletteData{Actions: actions}, CommandPaletteActions{})
 		snapshot = preparePaletteSnapshot(state, CommandPaletteData{Actions: actions})
-	}, 900, 700)
+	}, float32(900), float32(700))
 	if !snapshot.report.CoverageIncomplete || len(snapshot.commands) != 2 ||
 		snapshot.commands[0].actionIndex != 0 || snapshot.commands[1].actionIndex != 1 {
 		t.Fatalf("clipped-label sort report/order = %#v", snapshot)

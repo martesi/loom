@@ -26,7 +26,7 @@ func newAssetCancellationDesktop(t *testing.T, baseline repoapp.Repository) (*De
 	if desktop.workspace == nil || desktop.workspace.Repository.Path != baseline.Path || len(desktop.workspace.Assets) != 1 {
 		t.Fatalf("baseline workspace = %#v", desktop.workspace)
 	}
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Frame()
 	return desktop, dispatcher, tester
 }

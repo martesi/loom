@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
@@ -493,12 +494,17 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 	return true
 }
 
-func canvasPosterCard(c *ui.Context, bounds ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) {
+func canvasPosterCard(bounds ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) {
 	width, height := max(1, bounds.W-2), max(1, bounds.H-2)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if promoted == nil {
-		ui.Image(c, bitmap).Absolute().Left(1).Top(1).Width(width).Height(height).Fit(ui.Cover)
+		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Image(bitmap).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Left(1), s.Top(1), s.Width(width), s.Height(height))
 	} else {
-		ui.Box(c).Absolute().Left(1).Top(1).Width(width).Height(height).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Top(1), s.Width(width), s.Height(height)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 			current := promoted(p)
 			if current == nil {
 				current = bitmap

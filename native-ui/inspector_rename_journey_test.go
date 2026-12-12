@@ -183,7 +183,7 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	dispatcher = newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester = ui.NewTester(desktop.View, 1200, 800)
+	tester = ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	recent := desktop.recent[0]
 	click(fmt.Sprintf("%s, %s, 2 images, %s", recent.Name, recent.Path, recent.OpenedAt))

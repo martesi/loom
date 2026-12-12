@@ -83,11 +83,12 @@ func (camera *lightboxCamera) imageBounds(stage ui.Rect) ui.Rect {
 	}
 }
 
-func (camera *lightboxCamera) input(event ui.InputEvent) bool {
+func (camera *lightboxCamera) input(event surfaceInput) bool {
 	x, y := float64(event.X), float64(event.Y)
 	anchorX, anchorY := x-float64(camera.viewport.W)/2, y-float64(camera.viewport.H)/2
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch event.Kind {
-	case ui.InputScroll:
+	case inputScroll:
 		if math.Abs(float64(event.DY)) > math.Abs(float64(event.DX)) {
 			delta := -float64(event.DY)
 			factor := math.Pow(min(1+math.Abs(delta/lightboxWheelFactor), 2), math.Copysign(1, delta))
@@ -95,7 +96,7 @@ func (camera *lightboxCamera) input(event ui.InputEvent) bool {
 			return true
 		}
 		return camera.zoom > 1
-	case ui.InputZoom:
+	case inputZoom:
 		if event.Scale > 0 {
 			camera.changeZoom(camera.zoom*float64(event.Scale), anchorX, anchorY)
 			return true
@@ -117,7 +118,7 @@ func (camera *lightboxCamera) input(event ui.InputEvent) bool {
 			camera.pointerX, camera.pointerY = x, y
 			return true
 		}
-	case ui.InputPointerMove:
+	case inputPointerMove:
 		if camera.dragging {
 			camera.pan((x-camera.pointerX)/camera.zoom, (y-camera.pointerY)/camera.zoom)
 			camera.pointerX, camera.pointerY = x, y

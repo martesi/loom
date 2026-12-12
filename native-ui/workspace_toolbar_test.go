@@ -26,7 +26,7 @@ func TestWorkspaceToolbarRoutesSupportedActionsAndReportsState(t *testing.T) {
 		ToggleAssets:       func() { assets++ },
 		ToggleInspector:    func() { inspector++ },
 		ToggleFocusCanvas:  func() { focus++ },
-	}), 900, 180)
+	}), float32(900), float32(180))
 
 	for _, label := range []string{
 		"Synthetic repository", "/tmp/synthetic repository", "View", "Edit",
@@ -44,7 +44,7 @@ func TestWorkspaceToolbarRoutesSupportedActionsAndReportsState(t *testing.T) {
 	if !ok || !assetsState.Checked || assetsState.Disabled {
 		t.Fatalf("assets toggle accessibility state = %#v, found %v", assetsState, ok)
 	}
-	if state, ok := tester.Access("Show commands"); !ok || state.Description != "Open the command palette · Ctrl+K" {
+	if state, ok := tester.AccessNamed("Show commands"); !ok || state.Description != "Open the command palette · Ctrl+K" {
 		t.Fatalf("command shortcut description = %#v, found %v", state, ok)
 	}
 	if _, ok := tester.AccessByRole(ui.RoleToolbar, "Canvas workspace controls"); !ok {
@@ -76,9 +76,9 @@ func TestWorkspaceToolbarReadinessAndMissingCallbacksDisableControls(t *testing.
 	}, WorkspaceToolbarActions{
 		ChangeMode:   func(string) { modeChanges++ },
 		OpenSettings: func() {},
-	}), 800, 160)
+	}), float32(800), float32(160))
 	for _, label := range []string{"View", "Edit"} {
-		state, ok := tester.Access(label)
+		state, ok := tester.AccessNamed(label)
 		if !ok || !state.Disabled {
 			t.Errorf("%q disabled state = %#v, found %v", label, state, ok)
 		}
@@ -88,7 +88,7 @@ func TestWorkspaceToolbarReadinessAndMissingCallbacksDisableControls(t *testing.
 		t.Fatalf("disabled mode button invoked callback %d times", modeChanges)
 	}
 	for _, label := range []string{"Show commands", "Assets", "Inspector", "Focus Canvas", "Switch repository"} {
-		state, ok := tester.Access(label)
+		state, ok := tester.AccessNamed(label)
 		if !ok || !state.Disabled {
 			t.Errorf("missing callback control %q disabled state = %#v, found %v", label, state, ok)
 		}
@@ -97,7 +97,7 @@ func TestWorkspaceToolbarReadinessAndMissingCallbacksDisableControls(t *testing.
 		t.Fatalf("open available repository action: %v", err)
 	}
 	for _, label := range []string{"Prompt library…", "Import media"} {
-		state, ok := tester.Access(label)
+		state, ok := tester.AccessNamed(label)
 		if !ok || !state.Disabled {
 			t.Errorf("missing menu callback %q disabled state = %#v, found %v", label, state, ok)
 		}
@@ -110,7 +110,7 @@ func TestWorkspaceToolbarFocusCanvasAndKeyboardAccessibility(t *testing.T) {
 		Repository:    repoapp.Repository{Name: "Focus fixture"},
 		FocusCanvas:   true,
 		ShortcutHints: map[string]string{"toggle-focus-canvas": "Shift+F"},
-	}, WorkspaceToolbarActions{ToggleFocusCanvas: func() { exits++ }}), 360, 120)
+	}, WorkspaceToolbarActions{ToggleFocusCanvas: func() { exits++ }}), float32(360), float32(120))
 	if !focused.HasText("Exit Focus Canvas") || focused.HasText("Show commands") || focused.HasText("Assets") {
 		t.Fatalf("focus state controls = %q", focused.Texts())
 	}
@@ -118,7 +118,7 @@ func TestWorkspaceToolbarFocusCanvasAndKeyboardAccessibility(t *testing.T) {
 	if !focused.Focused("Exit Focus Canvas") {
 		t.Fatal("Tab did not focus the focus-mode exit control")
 	}
-	exit, ok := focused.Access("Exit Focus Canvas")
+	exit, ok := focused.AccessNamed("Exit Focus Canvas")
 	if !ok || !strings.Contains(exit.Description, "Shift+F") {
 		t.Fatalf("focus-exit shortcut description = %#v, found %v", exit, ok)
 	}
@@ -136,13 +136,13 @@ func TestWorkspaceToolbarFocusCanvasAndKeyboardAccessibility(t *testing.T) {
 		Ready:      true,
 	}, WorkspaceToolbarActions{
 		ChangeMode: func(string) {},
-	}), 320, 220)
+	}), float32(320), float32(220))
 	keyboard.Key(0, ui.KeyTab)
 	if !keyboard.Focused("Repository actions") && !keyboard.Focused("Switch repository") && !keyboard.Focused("View") && !keyboard.Focused("Edit") {
 		t.Fatal("Tab did not focus a toolbar control")
 	}
 	for _, label := range []string{"View", "Edit", "Show commands", "Assets", "Inspector", "Focus Canvas", "Switch repository", "Repository actions"} {
-		access, ok := keyboard.Access(label)
+		access, ok := keyboard.AccessNamed(label)
 		if !ok {
 			t.Errorf("narrow toolbar has no accessible control %q", label)
 			continue
@@ -172,7 +172,7 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 	actions := WorkspaceToolbarActions{
 		SelectRepository: func(path string) { selected = path },
 	}
-	selection := ui.NewTester(WorkspaceToolbar(data, actions), 320, 220)
+	selection := ui.NewTester(WorkspaceToolbar(data, actions), float32(320), float32(220))
 	switchButton, ok := selection.AccessByRole(ui.RoleMenuButton, "Switch repository")
 	if !ok || switchButton.Disabled {
 		t.Fatalf("one distinct other repository should enable switching: %#v, found %v", switchButton, ok)
@@ -186,18 +186,18 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 		t.Fatalf("current repository menu entry = %#v, found %v", state, ok)
 	}
 	for _, duplicate := range []string{"Duplicate current path", "Duplicate path"} {
-		if _, ok := selection.Access(duplicate); ok {
+		if _, ok := selection.AccessNamed(duplicate); ok {
 			t.Errorf("duplicate repository path %q was shown", duplicate)
 		}
 	}
-	if _, ok := selection.Access("Duplicate current ID"); !ok {
+	if _, ok := selection.AccessNamed("Duplicate current ID"); !ok {
 		t.Fatal("distinct repository path was dropped because its ID collided")
 	}
-	if _, ok := selection.Access("Duplicate ID"); !ok {
+	if _, ok := selection.AccessNamed("Duplicate ID"); !ok {
 		t.Fatal("distinct repository path was dropped because its ID collided")
 	}
 	selection.Key(0, ui.KeyDown)
-	other, ok := selection.Access("Other repo")
+	other, ok := selection.AccessNamed("Other repo")
 	if !ok || other.Bounds.X < 0 || other.Bounds.Y < 0 || other.Bounds.X+other.Bounds.W > 320 || other.Bounds.Y+other.Bounds.H > 220 {
 		t.Fatalf("repository menu item is missing or clipped at 320×220: %#v, found %v", other, ok)
 	}
@@ -212,7 +212,7 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 	var pointerSelected string
 	pointerActions := actions
 	pointerActions.SelectRepository = func(path string) { pointerSelected = path }
-	pointer := ui.NewTester(WorkspaceToolbar(data, pointerActions), 320, 220)
+	pointer := ui.NewTester(WorkspaceToolbar(data, pointerActions), float32(320), float32(220))
 	if err := pointer.Click("Switch repository"); err != nil {
 		t.Fatalf("open repository menu by pointer: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 		OpenSettings:      func() { settings++ },
 		OpenPromptLibrary: func() { prompts++ },
 		ImportMedia:       func() { imports++ },
-	}), 700, 180)
+	}), float32(700), float32(180))
 	menu.Key(0, ui.KeyTab)
 	if !menu.Focused("Repository actions") {
 		t.Fatal("Tab did not focus Repository actions")
@@ -271,7 +271,7 @@ func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 		return ui.NewTester(WorkspaceToolbar(data, WorkspaceToolbarActions{
 			SelectRepository: func(string) {},
 			OpenSettings:     func() {},
-		}), 320, 220)
+		}), float32(320), float32(220))
 	}
 
 	escape := newTester()
@@ -279,7 +279,7 @@ func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 		t.Fatalf("open menu for Escape dismissal: %v", err)
 	}
 	escape.Key(0, ui.KeyEscape)
-	if _, ok := escape.Access("Other repo"); ok {
+	if _, ok := escape.AccessNamed("Other repo"); ok {
 		t.Fatal("Escape left the repository menu open")
 	}
 	if button, ok := escape.AccessByRole(ui.RoleMenuButton, "Switch repository"); !ok || button.Expanded {
@@ -293,8 +293,8 @@ func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 	if err := outside.Click("Switch repository"); err != nil {
 		t.Fatalf("open menu for outside-click dismissal: %v", err)
 	}
-	outside.ClickAt(318, 218)
-	if _, ok := outside.Access("Other repo"); ok {
+	outside.ClickAt(ui.Point{X: 318, Y: 218})
+	if _, ok := outside.AccessNamed("Other repo"); ok {
 		t.Fatal("outside click left the repository menu open")
 	}
 
@@ -305,13 +305,13 @@ func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 	if err := swap.Click("Repository actions"); err != nil {
 		t.Fatalf("activate another menu while repository selector is open: %v", err)
 	}
-	if _, ok := swap.Access("Other repo"); ok {
+	if _, ok := swap.AccessNamed("Other repo"); ok {
 		t.Fatal("repository selector remained open beside repository actions")
 	}
-	if _, ok := swap.Access("Settings…"); !ok {
+	if _, ok := swap.AccessNamed("Settings…"); !ok {
 		t.Fatal("one click on Repository actions did not open its menu while Switch repository was open")
 	}
-	if _, ok := swap.Access("Settings…"); !ok {
+	if _, ok := swap.AccessNamed("Settings…"); !ok {
 		t.Fatal("repository actions menu did not open after selector dismissal")
 	}
 	if button, ok := swap.AccessByRole(ui.RoleMenuButton, "Repository actions"); !ok || !button.Expanded {
@@ -331,7 +331,7 @@ func TestWorkspaceToolbarPreservesDistinctPathWithCollidingID(t *testing.T) {
 		},
 	}, WorkspaceToolbarActions{
 		SelectRepository: func(path string) { selected = path },
-	}), 320, 220)
+	}), float32(320), float32(220))
 	button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
 	if !ok || button.Disabled {
 		t.Fatalf("distinct path with a colliding ID should enable repository switching: %#v, found %v", button, ok)
@@ -339,7 +339,7 @@ func TestWorkspaceToolbarPreservesDistinctPathWithCollidingID(t *testing.T) {
 	if err := tester.Click("Switch repository"); err != nil {
 		t.Fatalf("open switch menu: %v", err)
 	}
-	if _, ok := tester.Access("Same ID"); !ok {
+	if _, ok := tester.AccessNamed("Same ID"); !ok {
 		t.Fatal("distinct path with colliding ID is absent from the menu")
 	}
 	if err := tester.Click("Same ID"); err != nil {
@@ -361,7 +361,7 @@ func TestWorkspaceToolbarSwitchAvailabilityUsesDistinctEligibleAlternatives(t *t
 			Repositories: []repoapp.Repository{other},
 		}, WorkspaceToolbarActions{
 			SelectRepository: func(path string) { selected = path },
-		}), 320, 220)
+		}), float32(320), float32(220))
 		button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
 		if !ok || button.Disabled {
 			t.Fatalf("one supplied alternative should enable switching: %#v, found %v", button, ok)
@@ -381,7 +381,7 @@ func TestWorkspaceToolbarSwitchAvailabilityUsesDistinctEligibleAlternatives(t *t
 		tester := ui.NewTester(WorkspaceToolbar(WorkspaceToolbarData{
 			Repository:   current,
 			Repositories: []repoapp.Repository{other},
-		}, WorkspaceToolbarActions{}), 320, 220)
+		}, WorkspaceToolbarActions{}), float32(320), float32(220))
 		button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
 		if !ok || !button.Disabled {
 			t.Fatalf("missing callback should disable an eligible alternative: %#v, found %v", button, ok)
@@ -397,7 +397,7 @@ func TestWorkspaceToolbarSwitchAvailabilityUsesDistinctEligibleAlternatives(t *t
 			},
 		}, WorkspaceToolbarActions{
 			SelectRepository: func(string) {},
-		}), 320, 220)
+		}), float32(320), float32(220))
 		button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
 		if !ok || !button.Disabled {
 			t.Fatalf("empty paths should not enable switching: %#v, found %v", button, ok)
@@ -422,17 +422,17 @@ func TestWorkspaceToolbarLongRepositoryMenuScrollsAndKeepsSelectionReachable(t *
 		Repositories: repositories,
 	}, WorkspaceToolbarActions{
 		SelectRepository: func(path string) { selected = path },
-	}), 320, 220)
+	}), float32(320), float32(220))
 	tester.Key(0, ui.KeyTab)
 	if !tester.Focused("Switch repository") {
 		t.Fatal("Tab did not focus Switch repository in narrow layout")
 	}
 	tester.Key(0, ui.KeyEnter)
-	if _, ok := tester.Access("Alternative repository 00 with a long menu label"); !ok {
+	if _, ok := tester.AccessNamed("Alternative repository 00 with a long menu label"); !ok {
 		t.Fatal("long repository list did not open")
 	}
 	tester.Key(0, ui.KeyEnd)
-	last, ok := tester.Access(target.Name)
+	last, ok := tester.AccessNamed(target.Name)
 	if !ok || last.Offscreen || last.Bounds.X < 0 || last.Bounds.Y < 0 || last.Bounds.X+last.Bounds.W > 320 || last.Bounds.Y+last.Bounds.H > 220 {
 		t.Fatalf("last long menu item is not reachable within 320×220: %#v, found %v", last, ok)
 	}

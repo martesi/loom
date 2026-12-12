@@ -109,7 +109,7 @@ func TestCanvasSelectionAvailabilityFilteredOnAssetsEntryCancelsLateRealPreview(
 	desktop.preview.canvasPosterLookup = skipBackgroundPosterInOrderingTest
 	desktop.preview.setRepository(repoPath)()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	var lookedUp struct {
 		result service.PreviewResult

@@ -25,7 +25,7 @@ func TestNativeFolderBreadcrumbsNavigateAndDropToAncestors(t *testing.T) {
 	}
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
 	openCatalogDrawer(t, tester)
-	tester.SetSize(1240, 1040)
+	tester.Resize(float32(1240), float32(1040))
 	tester.Frame()
 	open := func(label, target string) {
 		t.Helper()
@@ -57,9 +57,9 @@ func TestNativeFolderBreadcrumbsNavigateAndDropToAncestors(t *testing.T) {
 			src := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(row.ID, name)).Bounds
 			dst := requirePageButton(t, tester, d, canvasPage, target).Bounds
 			x, y := dst.X+dst.W/2, dst.Y+dst.H/2
-			tester.Press(src.X+src.W/2, src.Y+src.H/2)
-			tester.Move(x, y)
-			tester.Release(x, y)
+			tester.Press(ui.Point{X: src.X + src.W/2, Y: src.Y + src.H/2}, 0)
+			tester.MoveTo(ui.Point{X: x, Y: y})
+			tester.Release(ui.Point{X: x, Y: y})
 			tester.Frame()
 			if !d.assetFolderMovePendingOnUI() {
 				t.Fatalf("%s drop did not start: %q", target, tester.Texts())

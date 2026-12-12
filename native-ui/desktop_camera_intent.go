@@ -86,30 +86,31 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 	d.cameraStatus = "Camera saved."
 }
 
-func (d *Desktop) canNavigateCanvasCameraOnUI(c *ui.Context) bool {
+func (d *Desktop) canNavigateCanvasCameraOnUI() bool {
+	c := ui.Current()
 	return c != nil && !d.closed && !d.loading && !d.modeReconciliationRequired && d.workspace != nil &&
 		d.page == canvasPage && d.owner != nil && d.dispatcher != nil && d.workspace.Canvas != nil &&
-		validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds(c))
+		validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds())
 }
 
-func (d *Desktop) canFitCanvasOnUI(c *ui.Context) bool {
-	if !d.canNavigateCanvasCameraOnUI(c) {
+func (d *Desktop) canFitCanvasOnUI() bool {
+	if !d.canNavigateCanvasCameraOnUI() {
 		return false
 	}
 	mode := normalizeCanvasMode(d.workspace.Mode)
 	if d.modeCommandID != 0 {
 		mode = d.modeTarget
 	}
-	bounds := d.canvasHost.Bounds(c)
+	bounds := d.canvasHost.Bounds()
 	layoutWidth := workspaceCanvasLayoutWidth(d.workspace, float64(bounds.W)/d.workspace.Viewport.Zoom)
 	return d.workspace.hasCanvasWorldBox(mode, layoutWidth, workspaceCanvasGroupSpacing(d.workspace))
 }
 
-func (d *Desktop) fitCanvasOnUI(c *ui.Context) {
-	if !d.canFitCanvasOnUI(c) {
+func (d *Desktop) fitCanvasOnUI() {
+	if !d.canFitCanvasOnUI() {
 		return
 	}
-	bounds := d.canvasHost.Bounds(c)
+	bounds := d.canvasHost.Bounds()
 	mode, dependsOn := normalizeCanvasMode(d.workspace.Mode), uint64(0)
 	if d.modeCommandID != 0 {
 		mode, dependsOn = d.modeTarget, d.modeCommandID

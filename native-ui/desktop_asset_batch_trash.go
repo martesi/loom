@@ -75,9 +75,9 @@ func (d *Desktop) assetListTrashActionOnUI(action string) assetListTrashAction {
 	}}
 }
 
-func (d *Desktop) drawerAssetTrashShortcutRequestOnUI(c *ui.Context) *assetLifecycleRequest {
+func (d *Desktop) drawerAssetTrashShortcutRequestOnUI() *assetLifecycleRequest {
 	ids := d.canvasDrawers.assetsSelection
-	if len(ids) == 0 || !d.drawerOwnsAssetSelectionOnUI() || !d.canvasDrawers.assetsHandle.FocusWithin(c) ||
+	if len(ids) == 0 || !d.drawerOwnsAssetSelectionOnUI() || !d.canvasDrawers.assetsHandle.FocusWithin() ||
 		d.competingTrashModalOnUI() || d.trashConfirmation != nil || d.assetFolder == nil && d.assetStatus == assetStatusAll {
 		return nil
 	}
@@ -90,21 +90,23 @@ func (d *Desktop) drawerAssetTrashShortcutRequestOnUI(c *ui.Context) *assetLifec
 	return request
 }
 
-func (d *Desktop) installAssetTrashShortcut(c *ui.Context) {
+func (d *Desktop) installAssetTrashShortcut() {
+	c := ui.Current()
 	if c.FocusTakesText() || d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
-	if d.drawerOwnsAssetSelectionOnUI() && d.canvasDrawers.assetsHandle.FocusWithin(c) {
+	if d.drawerOwnsAssetSelectionOnUI() && d.canvasDrawers.assetsHandle.FocusWithin() {
 		if purge := d.drawerAssetLifecycleRequestOnUI(purgeAssetsAction); purge != nil {
 			for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
-				c.OnWindowShortcut(ui.Shift, key, func() {
+				// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+				ui.Shortcut(ui.Shift, key, func() {
 					if c.FocusTakesText() || c.ShortcutRepeated() {
 						return
 					}
 					d.runOnUI(func() {
 						current := d.drawerAssetLifecycleRequestOnUI(purgeAssetsAction)
 						if current != nil && current.source == purge.source && current.batchRevision == purge.batchRevision &&
-							slices.Equal(current.purgeTargets, purge.purgeTargets) && d.canvasDrawers.assetsHandle.FocusWithin(c) &&
+							slices.Equal(current.purgeTargets, purge.purgeTargets) && d.canvasDrawers.assetsHandle.FocusWithin() &&
 							d.trashConfirmation == nil && !d.competingTrashModalOnUI() {
 							d.startTrashRequestOnUI(current)
 						}
@@ -113,19 +115,19 @@ func (d *Desktop) installAssetTrashShortcut(c *ui.Context) {
 			}
 		}
 	}
-	drawer := d.drawerAssetTrashShortcutRequestOnUI(c)
+	drawer := d.drawerAssetTrashShortcutRequestOnUI()
 	batch := d.assetListTrashActionOnUI(trashAssetsAction)
 	if drawer == nil && batch.run == nil && len(d.trashTargetsOnUI(trashAssetsAction)) == 0 {
 		return
 	}
 	for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
-		c.OnWindowShortcut(0, key, func() {
+		ui.Shortcut(0, key, func() {
 			if c.FocusTakesText() || c.ShortcutRepeated() {
 				return
 			}
 			d.runOnUI(func() {
 				if drawer != nil {
-					current := d.drawerAssetTrashShortcutRequestOnUI(c)
+					current := d.drawerAssetTrashShortcutRequestOnUI()
 					if current != nil && current.source == drawer.source && current.batchRevision == drawer.batchRevision &&
 						slices.Equal(current.batchTargets, drawer.batchTargets) {
 						d.startTrashRequestOnUI(current)

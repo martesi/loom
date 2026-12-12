@@ -45,10 +45,10 @@ func TestNativeWholeEditArrangeRestagesLooseCardsAndReplays(t *testing.T) {
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800)
 	loose := canvasPointerCard(t, tester, fixture, "g.png", false)
 	x, y := loose.X+loose.W/2, loose.Y+loose.H/2
-	tester.Press(x, y)
-	tester.Move(x-8, y-5)
-	tester.Move(x-68, y-77)
-	tester.Release(x-68, y-77)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x - 8, Y: y - 5})
+	tester.MoveTo(ui.Point{X: x - 68, Y: y - 77})
+	tester.Release(ui.Point{X: x - 68, Y: y - 77})
 	awaitCanvasEdit(t, d, dispatcher, tester, "Move images complete.")
 
 	before := mustAlignmentGeometry(t, api, fixture.path, ids)

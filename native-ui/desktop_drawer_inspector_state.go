@@ -4,12 +4,13 @@ import (
 	"cmp"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
 
-func (d *Desktop) renderCanvasInspectorAssetState(c *ui.Context, state *inspectorState) {
+func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 	drawer := d.drawerOwnsAssetSelectionOnUI()
 	if state != nil {
 		drawer = state.scope.drawer
@@ -21,8 +22,9 @@ func (d *Desktop) renderCanvasInspectorAssetState(c *ui.Context, state *inspecto
 	if state == nil && (!drawer || !d.trashViewOnUI()) {
 		return
 	}
-	ui.Text(c, "State").Role(ui.RoleHeading).FontWeight(650)
-	ui.Row(c).FillWidth().Wrap().Gap(5).Children(func() {
+	ui.Text("State").Role(ui.RoleHeading).Style(s.FontWeight(650))
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state != nil {
 			archived := !slices.ContainsFunc(state.records, func(record inspectorRecord) bool { return !record.image.Archived })
 			action, label := "archive-selection", "Archive"
@@ -37,17 +39,23 @@ func (d *Desktop) renderCanvasInspectorAssetState(c *ui.Context, state *inspecto
 					request = &assetLifecycleRequest{source: d.workspace, action: action, ids: ids}
 				}
 			}
-			if ui.Button(c, label).Disabled(request == nil).Clicked() && request != nil {
-				d.submitAssetLifecycleOnUI(request)
-			}
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			ui.Button(label).Disabled(request == nil).OnClick(func() {
+				if request != nil {
+					d.submitAssetLifecycleOnUI(request)
+				}
+			})
 		} else if drawer {
 			var request *assetLifecycleRequest
 			if ready {
 				request = d.drawerAssetLifecycleRequestOnUI(restoreAssetsAction)
 			}
-			if ui.Button(c, "Restore from trash").Disabled(request == nil).Clicked() && request != nil {
-				d.startTrashRequestOnUI(request)
-			}
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			ui.Button("Restore from trash").Disabled(request == nil).OnClick(func() {
+				if request != nil {
+					d.startTrashRequestOnUI(request)
+				}
+			})
 		}
 		var request *assetLifecycleRequest
 		if ready && state != nil && !slices.ContainsFunc(state.records, func(record inspectorRecord) bool {
@@ -59,16 +67,20 @@ func (d *Desktop) renderCanvasInspectorAssetState(c *ui.Context, state *inspecto
 				request = &assetLifecycleRequest{source: d.workspace, action: trashAssetsAction, ids: slices.Clone(state.scope.ids), batchTargets: targets}
 			}
 		}
-		if ui.Button(c, "Move to trash").Disabled(request == nil).Clicked() && request != nil {
-			d.startTrashRequestOnUI(request)
-			if d.trashConfirmation != nil {
-				if drawer {
-					d.trashConfirmation.assetsInspector = state
-				} else {
-					d.trashConfirmation.canvasInspector = state
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		ui.Button("Move to trash").Disabled(request == nil).OnClick(func() {
+			if request != nil {
+				d.startTrashRequestOnUI(request)
+				if d.trashConfirmation != nil {
+					if drawer {
+						d.trashConfirmation.assetsInspector = state
+					} else {
+						d.trashConfirmation.canvasInspector = state
+					}
 				}
 			}
-		}
+		})
 	})
 }
 

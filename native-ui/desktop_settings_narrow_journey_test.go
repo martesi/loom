@@ -31,7 +31,7 @@ func TestNativeSettingsActionsReachableAtWindowMinimum(t *testing.T) {
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	click("Repository")
 	for range 4 {
-		tester.Scroll(float32(width)/2, float32(height)-75, 0, 640)
+		tester.Scroll(ui.Point{X: float32(width) / 2, Y: float32(height) - 75}, 0, 640)
 		tester.Frame()
 	}
 	for _, label := range []string{"Rescan repository", "Invalidate cache"} {

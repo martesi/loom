@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,11 +19,12 @@ func TestAssetContextMenuGroupsAvailabilityDangerAndCallbacks(t *testing.T) {
 		{ID: "delete", Label: "Delete permanently", Group: "destructive", Enabled: true, Dangerous: true, Run: func() { deleted++ }},
 	}
 	theme := ui.LightTheme()
-	theme.Danger = ui.RGB(8, 220, 35)
-	tester := ui.NewTester(func(c *ui.Context) {
+	theme.Danger = s.RGB(8, 220, 35)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(theme)
-		ui.Button(c, "asset.png").PopoverMenu(AssetContextMenu(actions))
-	}, 480, 320)
+		ui.Button("asset.png").PopoverMenu(AssetContextMenu(actions))
+	}, float32(480), float32(320))
 
 	if err := tester.RightClick("asset.png"); err != nil {
 		t.Fatal(err)
@@ -69,12 +71,12 @@ func TestCanvasContextMenuKeyboardFocusDismissalAndSelection(t *testing.T) {
 		ID: "select-all", Label: "Select all", Group: "selection", Enabled: true,
 		Run: func() { selected++ },
 	}}
-	tester := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Gap(8).Children(func() {
-			ui.Button(c, "canvas").PopoverMenu(CanvasContextMenu(actions))
-			ui.Button(c, "outside")
+	tester := ui.NewTester(func() {
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			ui.Button("canvas").PopoverMenu(CanvasContextMenu(actions))
+			ui.Button("outside")
 		})
-	}, 480, 320)
+	}, float32(480), float32(320))
 
 	if err := tester.Click("canvas"); err != nil {
 		t.Fatal(err)
@@ -107,15 +109,16 @@ func TestCanvasContextMenuKeyboardFocusDismissalAndSelection(t *testing.T) {
 func TestContextMenuPresentationIsPerElementInEitherRenderOrder(t *testing.T) {
 	assetActions := []ContextMenuAction{{ID: "asset-action", Label: "Asset action", Enabled: true}}
 	for _, assetFirst := range []bool{true, false} {
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetMenuPresentation(ui.SystemMenus)
 			assetMenu := func() {
-				ui.Button(c, "asset").PopoverMenu(AssetContextMenu(assetActions))
+				ui.Button("asset").PopoverMenu(AssetContextMenu(assetActions))
 			}
 			otherMenu := func() {
-				ui.Button(c, "other").ContextMenu(func(menu *ui.Menu) { menu.Item("System menu item") })
+				ui.Button("other").ContextMenu(func(menu *ui.Menu) { menu.Item("System menu item") })
 			}
-			ui.Column(c).Children(func() {
+			ui.Column().Children(func() {
 				if assetFirst {
 					assetMenu()
 					otherMenu()
@@ -124,7 +127,7 @@ func TestContextMenuPresentationIsPerElementInEitherRenderOrder(t *testing.T) {
 				otherMenu()
 				assetMenu()
 			})
-		}, 480, 320)
+		}, float32(480), float32(320))
 
 		if err := tester.RightClick("other"); err != nil {
 			t.Fatal(err)
@@ -196,9 +199,9 @@ func TestAssetContextMenuSnapshotsActionsBeforeValidation(t *testing.T) {
 			actions[1].Enabled = false
 			actions[1].Run = func() { mutatedCallbackCalls++ }
 
-			tester := ui.NewTester(func(c *ui.Context) {
-				ui.Button(c, "asset").PopoverMenu(buildMenu)
-			}, 480, 320)
+			tester := ui.NewTester(func() {
+				ui.Button("asset").PopoverMenu(buildMenu)
+			}, float32(480), float32(320))
 			if err := tester.RightClick("asset"); err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +219,7 @@ func TestAssetContextMenuSnapshotsActionsBeforeValidation(t *testing.T) {
 	}
 }
 
-func containsThemeDanger(img *image.RGBA, bounds ui.Rect, danger ui.Color) bool {
+func containsThemeDanger(img *image.RGBA, bounds ui.Rect, danger s.Color) bool {
 	for y := max(0, int(bounds.Y)); y < min(img.Bounds().Dy(), int(bounds.Y+bounds.H)); y++ {
 		for x := max(0, int(bounds.X)); x < min(img.Bounds().Dx(), int(bounds.X+bounds.W)); x++ {
 			pixel := img.RGBAAt(x, y)

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -75,7 +76,7 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	recorder := &canvasCurveRecorder{}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 
 	selectEdge := func() canvasDrawnPoint {
@@ -91,7 +92,7 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 		}
 		point := nativeBezierPoint(curves[0].Points, 0.5)
 		beforePaint := tester.Image()
-		tester.ClickAt(point.X, point.Y)
+		tester.ClickAt(ui.Point{X: point.X, Y: point.Y})
 		tester.Frame()
 		if desktop.singleCanvasEdgeIDOnUI() != id || desktop.selectedID != 0 || len(desktop.selectedCanvasIDs) != 0 {
 			t.Fatalf("midpoint should select only the rendered edge: edges=%v asset=%d others=%v", desktop.selectedCanvasEdges, desktop.selectedID, desktop.selectedCanvasIDs)
@@ -114,7 +115,7 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	// source card must still select the card, not the edge under it.
 	tester.Advance(time.Second)
 	card = canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W-2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W - 2, Y: card.Y + card.H/2})
 	if len(desktop.selectedCanvasEdges) != 0 {
 		t.Fatal("a card click retained the edge selection")
 	}
@@ -123,13 +124,13 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	midpoint := selectEdge()
 	tester.Advance(time.Second)
 	target := canvasPointerCard(t, tester, fixture, "b.png", false)
-	tester.Press(midpoint.X, midpoint.Y)
-	tester.Move(target.X+target.W/2, target.Y+target.H/2)
+	tester.Press(ui.Point{X: midpoint.X, Y: midpoint.Y}, 0)
+	tester.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	tester.Frame()
 	if tester.HasText("1 relationship") {
 		t.Fatal("edge feedback stayed visible during the marquee preview")
 	}
-	tester.Release(target.X+target.W/2, target.Y+target.H/2)
+	tester.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	if len(desktop.selectedCanvasEdges) != 0 {
 		t.Fatal("drag from an edge did not commit the marquee card selection")
@@ -137,7 +138,7 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 
 	selectEdge()
 	host := committedCanvasBounds(t, tester)
-	tester.ClickAt(host.X+5, host.Y+host.H-10)
+	tester.ClickAt(ui.Point{X: host.X + 5, Y: host.Y + host.H - 10})
 	if len(desktop.selectedCanvasEdges) != 0 || tester.HasText("1 relationship") {
 		t.Fatal("blank canvas click did not clear edge selection")
 	}
@@ -193,16 +194,17 @@ func TestCanvasSelectsRenderedRelationshipAfterBatchedWheelBeforeRepaint(t *test
 
 	// Tester settles a new frame after each public input method. Call one
 	// mounted fixture's input callback directly to keep geometry on one frame.
-	var action func(ui.InputEvent, []displayedCanvasBox) bool
-	adapter := ui.NewTester(func(c *ui.Context) {
-		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI(c) })
-		ui.Box(c).Fill()
-	}, 300, 300)
+	var action func(surfaceInput, []displayedCanvasBox) bool
+	adapter := ui.NewTester(func() {
+		desktop.runOnUI(func() { action = desktop.canvasPointerActionOnUI() })
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(300), float32(300))
 	adapter.Frame()
 
 	x, y := point.X-host.X, point.Y-host.Y
 	const delta = 160
-	wheel := ui.InputEvent{Kind: ui.InputScroll, X: x, Y: y, DY: delta}
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
+	wheel := surfaceInput{Kind: inputScroll, X: x, Y: y, DY: delta}
 	if !action(wheel, boxes) || !action(wheel, boxes) {
 		t.Fatal("one Canvas callback did not accept both wheel events")
 	}
@@ -213,7 +215,7 @@ func TestCanvasSelectsRenderedRelationshipAfterBatchedWheelBeforeRepaint(t *test
 	}
 	click := func(y float32) {
 		t.Helper()
-		event := ui.InputEvent{Kind: ui.InputPointerDown, X: x, Y: y}
+		event := surfaceInput{Kind: ui.InputPointerDown, X: x, Y: y}
 		if !action(event, boxes) {
 			t.Fatal("Canvas did not capture the click")
 		}
@@ -246,17 +248,17 @@ func TestCanvasEdgeReleaseCannotChangeSelectionBehindInspector(t *testing.T) {
 	recorder := &canvasCurveRecorder{}
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	curves := recorder.snapshot()
 	if len(curves) != 1 {
 		t.Fatalf("rendered Canvas edges = %+v, want one", curves)
 	}
 	point := nativeBezierPoint(curves[0].Points, 0.5)
-	tester.Press(point.X, point.Y)
+	tester.Press(ui.Point{X: point.X, Y: point.Y}, 0)
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, desktop, dispatcher, tester)
-	tester.Release(point.X, point.Y)
+	tester.Release(ui.Point{X: point.X, Y: point.Y})
 	if len(desktop.selectedCanvasEdges) != 0 || desktop.selectedID != fixture.ids["a.png"] {
 		t.Fatalf("Canvas changed behind Inspector: edges=%v asset=%d", desktop.selectedCanvasEdges, desktop.selectedID)
 	}
@@ -270,7 +272,7 @@ func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindInspector(t *testing
 	recorder := &canvasCurveRecorder{}
 	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	ids := []int64{fixture.ids["a.png"]}
 	api := &service.ImageService{}
@@ -280,14 +282,14 @@ func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindInspector(t *testing
 	if nearestCanvasEdge(recorder.snapshot(), grip, viewport.Zoom) == 0 {
 		t.Fatal("fixture grip does not overlap the painted edge's hit stroke")
 	}
-	tester.Press(grip.X, grip.Y)
-	tester.Move(grip.X+30, grip.Y)
+	tester.Press(ui.Point{X: grip.X, Y: grip.Y}, 0)
+	tester.MoveTo(ui.Point{X: grip.X + 30, Y: grip.Y})
 	if got := canvasPointerCard(t, tester, fixture, "a.png", true); got.W != card.W+30 || len(d.selectedCanvasEdges) != 0 {
 		t.Fatalf("painted edge intercepted the resize grip: width=%v selected edges=%v", got.W, d.selectedCanvasEdges)
 	}
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, d, dispatcher, tester)
-	tester.Release(grip.X+30, grip.Y)
+	tester.Release(ui.Point{X: grip.X + 30, Y: grip.Y})
 	got := readCanvasResizeGeometry(t, api, fixture.path, ids)
 	checkResizeRectangle(t, got[0], *before[0].X, *before[0].Y, *before[0].W, *before[0].H)
 	if d.arrangeCommandID != 0 || len(d.selectedCanvasEdges) != 0 || d.inspector == nil {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -88,39 +89,38 @@ type paletteSnapshot struct {
 	report           paletteRenderReport
 }
 
-func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result paletteResult, query string, shortcutsOnly, ownerCurrent bool, emitted *[]paletteEmittedOption) ui.Element {
-	theme := c.Theme()
+func renderCommandOption(result paletteResult, query string, shortcutsOnly, ownerCurrent bool, emitted *[]paletteEmittedOption) ui.Element {
 	id := commandOptionID(result.id)
-	item := combobox.Item(id)
+	item := ui.ButtonBase().Key(id).Role(ui.RoleOption)
 	*emitted = append(*emitted, paletteEmittedOption{ID: id, Enabled: result.enabled && ownerCurrent})
-	item.FillWidth().Padding(10, 12).Radius(6).Label(result.display.Label)
+	item.Style(s.Width(s.Fill)).Style(s.Padding(10, 12)).Style(s.Radius(6)).Label(result.display.Label)
 	item.Disabled(!result.enabled || !ownerCurrent).Children(func() {
-		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					if shortcutsOnly {
-						ui.Text(c, result.display.Label).FontSize(13).FontWeight(500).TextColor(theme.Text)
-						ui.Text(c, result.display.Context).FontSize(11).TextColor(theme.TextMuted)
+						ui.Text(result.display.Label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
+						ui.Text(result.display.Context).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					} else {
-						paletteCommandLabel(c, result.display.Label, query)
+						paletteCommandLabel(result.display.Label, query)
 						category := result.display.Category
 						if result.recent {
 							category = result.display.RecentCategory
 						}
-						ui.Text(c, strings.ToUpper(category)).FontSize(10).TextColor(theme.TextMuted)
+						ui.Text(strings.ToUpper(category)).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 				if !shortcutsOnly && result.display.Description != "" {
-					ui.Text(c, result.display.Description).FontSize(11).TextColor(theme.TextMuted)
+					ui.Text(result.display.Description).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
 			})
 			if result.display.Shortcut != "" || !shortcutsOnly && result.display.Context != "" {
-				ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(3).Children(func() {
+				ui.Column().Style(s.NoShrink(true), s.Align(s.End), s.Gap(3)).Children(func() {
 					if result.display.Shortcut != "" {
-						shortcutKeycaps(c, result.display.Shortcut)
+						shortcutKeycaps(result.display.Shortcut)
 					}
 					if !shortcutsOnly && result.display.Context != "" {
-						ui.Text(c, result.display.Context).FontSize(10).TextColor(theme.TextMuted)
+						ui.Text(result.display.Context).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			}
@@ -129,11 +129,11 @@ func renderCommandOption(c *ui.Context, combobox ui.ComboboxParts, result palett
 	return item
 }
 
-func paletteCommandLabel(c *ui.Context, label, query string) {
-	theme := c.Theme()
+func paletteCommandLabel(label, query string) {
 	remaining := []rune(normalizePaletteText(query))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(remaining) == 0 {
-		ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(theme.Text)
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
 		return
 	}
 	var spans []ui.Span
@@ -145,7 +145,7 @@ func paletteCommandLabel(c *ui.Context, label, query string) {
 		}
 		span := ui.Span{Text: run.String()}
 		if marked {
-			span.Background, span.Radius = ui.RGBA(0, 103, 198, .20), 2
+			span.Style = s.Of(s.Background(s.RGBA(0, 103, 198, .20)), s.Radius(2))
 		}
 		spans = append(spans, span)
 		run.Reset()
@@ -165,11 +165,12 @@ func paletteCommandLabel(c *ui.Context, label, query string) {
 		run.WriteRune(character)
 	}
 	flush()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(remaining) != 0 {
-		ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(theme.Text)
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
 		return
 	}
-	ui.RichText(c, spans...).FontSize(13).FontWeight(500).TextColor(theme.Text)
+	ui.Spans(spans).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
 }
 
 func dismissCommandPalette(state *CommandPaletteState, actions CommandPaletteActions) {

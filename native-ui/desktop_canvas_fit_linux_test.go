@@ -22,7 +22,7 @@ func TestNativeLinuxCanvasFitUsesShiftedDigitPositions(t *testing.T) {
 	}
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
-	window := ui.NewTester(d.View, 1200, 800)
+	window := ui.NewTester(d.View, float32(1200), float32(800))
 	if err := window.Click(filepath.Base(fixture.path)); err != nil {
 		t.Fatal(err)
 	}

@@ -43,6 +43,7 @@ func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
 }
 
 type lightboxState struct {
+	stage         ui.Element
 	repository    *WorkspaceData
 	folder        *assetFolderView
 	position      lightboxPosition

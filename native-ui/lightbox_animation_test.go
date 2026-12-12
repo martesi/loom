@@ -63,7 +63,7 @@ func TestNativeLightboxPlaysSelectedGIFAndStopsOnNavigation(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, d) })
 	d.openRepository(repo.Path)
 	awaitDesktopLoad(t, d, dispatch)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	tester.Frame()
 	id := rowForName(d.workspace.Assets, name).ID
 	openFolderPreviewForID(t, d, dispatch, tester, id)

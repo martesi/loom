@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -47,7 +48,7 @@ func (d *Desktop) openAssetFolderRenameOnUI(id int64, drawer bool) {
 	}
 }
 
-func (d *Desktop) renderAssetFolderRename(c *ui.Context) {
+func (d *Desktop) renderAssetFolderRename() {
 	state := d.assetFolderRename
 	if state == nil {
 		return
@@ -57,38 +58,57 @@ func (d *Desktop) renderAssetFolderRename(c *ui.Context) {
 		d.assetFolderRename = nil
 		return
 	}
-	open := true
-	dialog := ui.Modal(c, &open, func() {
-		ui.Column(c).Width(350).MaxWidth(350).Padding(12).Gap(10).Children(func() {
-			ui.Text(c, "Rename").FontSize(18).FontWeight(650)
-			field := ui.TextInput(c, &state.name).FillWidth().Label("Rename file").Disabled(state.running)
+	open := ui.NewSignal(true)
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label("Rename")
+		ui.Column().Style(style.Width(350), style.MaxWidth(350), style.Padding(12), style.Gap(10)).Children(func() {
+			ui.Text("Rename").Style(style.FontSize(18), style.FontWeight(650))
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep state.name in a *ui.Signal and pass it
+			name := ui.NewSignal(state.name)
+			field := ui.TextInput(name)
+			field.Label("Rename file").Style(style.Width(style.Fill)).Disabled(state.running)
+			field.OnChange(func() { state.name = name.Get() })
 			if state.focus {
-				field.Focus()
+				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
+				field.AutoFocus()
 				state.focus = false
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.message != "" {
-				ui.Text(c, state.message).Role(ui.RoleStatus).Wrap()
+				ui.Text(state.message).Role(ui.RoleStatus)
 			}
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Cancel").Disabled(state.running).Clicked() {
-					open = false
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Button("Cancel").Disabled(state.running).OnClick(func() {
+					open.Set(false)
+				})
+				ready := func() bool {
+					value := strings.TrimSpace(name.Get())
+					return !state.running && value != "" && value != state.target.FileName && d.assetLifecycleReadyOnUI()
 				}
-				name := strings.TrimSpace(state.name)
-				ready := !state.running && name != "" && name != state.target.FileName && d.assetLifecycleReadyOnUI()
+				submit := func() {
+					d.runOnUI(func() {
+						if ready() {
+							d.submitAssetFolderRenameOnUI(state, strings.TrimSpace(name.Get()))
+						}
+					})
+				}
 				label := "Rename"
 				if state.running {
 					label = "Renaming…"
 				}
-				if (ui.Button(c, label).Disabled(!ready).Clicked() || field.Submitted()) && ready {
-					d.submitAssetFolderRenameOnUI(state, name)
-				}
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				ui.Button(label).Disabled(func() bool { return !ready() }).OnClick(submit)
+				field.OnSubmit(submit)
 			})
 		})
 	})
-	dialog.Label("Rename")
-	if !state.running && (!open || dialog.Dismissed()) {
-		d.closeAssetFolderRenameOnUI(state)
-	}
+	d.watchDialogClose(open, func() bool { return !state.running }, func() {
+		if d.assetFolderRename == state {
+			d.closeAssetFolderRenameOnUI(state)
+		}
+	})
 }
 
 func (d *Desktop) closeAssetFolderRenameOnUI(state *assetFolderRenameDialog) {

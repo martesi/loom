@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -149,73 +150,80 @@ func (d *Desktop) assetSelectionRowsOnUI() []service.LibraryRow {
 	return d.workspace.assetSnapshot(d.assetStatus)
 }
 
-func renderAssetFolderNavigation(c *ui.Context, actions workspaceActions, theme *ui.Theme) {
+func renderAssetFolderNavigation(actions workspaceActions, theme *ui.Theme) {
 	folder := actions.AssetFolder
 	if actions.ChangeAssetFolder == nil || actions.ShowAllAssets == nil {
 		return
 	}
 	if folder == nil {
-		if ui.Button(c, "Folders").Clicked() {
+		ui.Button("Folders").OnClick(func() {
 			actions.ChangeAssetFolder("")
-		}
+		})
 		return
 	}
-	if ui.Button(c, "All assets").Clicked() {
+	ui.Button("All assets").OnClick(func() {
 		actions.ShowAllAssets()
-	}
-	renderAssetFolderEntries(c, folder, actions, theme)
+	})
+	renderAssetFolderEntries(folder, actions, theme)
 }
 
-func renderAssetFolderEntries(c *ui.Context, folder *assetFolderView, actions workspaceActions, theme *ui.Theme) {
-	renderAssetFolderBreadcrumbs(c, folder.path, actions, theme)
+func renderAssetFolderEntries(folder *assetFolderView, actions workspaceActions, theme *ui.Theme) {
+	renderAssetFolderBreadcrumbs(folder.path, actions, theme)
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case folder.pending:
-		ui.Text(c, "Loading folder…").TextColor(theme.TextMuted)
+		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("Loading folder…").Style(s.TextColor(theme.TextMuted))
 	case folder.failed:
-		ui.Text(c, "Folder could not be opened.").TextColor(theme.TextMuted)
-		if ui.Button(c, "Retry folder").Clicked() {
+		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("Folder could not be opened.").Style(s.TextColor(theme.TextMuted))
+		ui.Button("Retry folder").OnClick(func() {
 			actions.ChangeAssetFolder(folder.path)
-		}
+		})
 	default:
-		if actions.NewAssetFolder != nil && ui.Button(c, "New folder").Clicked() {
-			actions.NewAssetFolder()
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		if actions.NewAssetFolder != nil {
+			ui.Button("New folder").OnClick(func() {
+				actions.NewAssetFolder()
+			})
 		}
 		for _, dir := range folder.dirs {
 			path := filepath.Join(folder.path, dir)
-			button := ui.Button(c.Key(dir), dir).Label("Folder: " + dir).FillWidth()
+			button := ui.Button(dir).Key(dir).Label("Folder: " + dir).Style(s.Width(s.Fill))
 			if actions.AssetFolderDrop != nil {
 				actions.AssetFolderDrop(button, path)
 			}
-			if button.Clicked() {
+			button.OnClick(func() {
 				actions.ChangeAssetFolder(path)
-			}
+			})
 		}
 	}
 }
 
-func renderAssetFolderBreadcrumbs(c *ui.Context, path string, actions workspaceActions, theme *ui.Theme) {
+func renderAssetFolderBreadcrumbs(path string, actions workspaceActions, theme *ui.Theme) {
 	if path == "" {
-		ui.Text(c, "Repository root").FontWeight(650)
+		ui.Text("Repository root").Style(s.FontWeight(650))
 		return
 	}
 	parts := strings.Split(filepath.ToSlash(path), "/")
-	ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Center).Label("Folder path").Role(ui.RoleGroup).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Center)).Label("Folder path").Role(ui.RoleGroup).Children(func() {
 		link := func(name, label, target string) {
-			button := ui.Button(c.Key(target), name).Label(label).MaxWidth(180).MinWidth(0)
+			button := ui.Button(name).Key(target).Label(label).Style(s.MaxWidth(180), s.MinWidth(0))
 			if actions.AssetFolderDrop != nil {
 				actions.AssetFolderDrop(button, target)
 			}
-			if button.Clicked() {
+			button.OnClick(func() {
 				actions.ChangeAssetFolder(target)
-			}
+			})
 		}
 		link("Repository root", "Repository root", "")
 		ancestor := ""
 		for index, name := range parts {
-			ui.Text(c, "/").TextColor(theme.TextMuted)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("/").Style(s.TextColor(theme.TextMuted))
 			ancestor = filepath.Join(ancestor, name)
 			if index == len(parts)-1 {
-				ui.Text(c, name).FontWeight(650).MaxWidth(180).SingleLine().TruncateMiddle()
+				ui.Text(name).Style(s.FontWeight(650), s.MaxWidth(180), s.SingleLine(true)).TruncateMiddle()
 			} else {
 				link(name, "Folder path: "+filepath.ToSlash(ancestor), ancestor)
 			}

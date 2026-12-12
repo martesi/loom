@@ -59,7 +59,7 @@ func TestNativeShowCommandsReopensBlankAndLeadsRecent(t *testing.T) {
 		t.Fatal("opening with the shortcut did not show a blank palette without a Recent command")
 	}
 	tester.Key(0, ui.KeyEscape)
-	tester.RightClickAt(1100, 400)
+	tester.RightClickAt(ui.Point{X: 1100, Y: 400})
 	clickCanvasMenuItem(t, tester, "Show commands")
 	if len(desktop.paletteRecentIDs) != 0 {
 		t.Fatalf("the Canvas context menu added a Recent command: %v", desktop.paletteRecentIDs)

@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func (d *Desktop) bumpPaletteContextOnUI() {
@@ -60,14 +58,14 @@ func (d *Desktop) activePaletteAssets() ([]PaletteAsset, map[string]int64) {
 	return assets, assetIDs
 }
 
-func (d *Desktop) renderCommandPalette(c *ui.Context) {
+func (d *Desktop) renderCommandPalette() {
 	if !d.palette.Open {
 		return
 	}
 	if d.paletteContextRevision == 0 {
 		d.paletteContextRevision = 1
 	}
-	actions := slices.DeleteFunc(nativePaletteCatalog(d, c), func(action CommandAction) bool { return !action.Enabled })
+	actions := slices.DeleteFunc(nativePaletteCatalog(d), func(action CommandAction) bool { return !action.Enabled })
 	boundedQuery, queryTooLong := boundedPaletteInput(d.palette.Query)
 	assetMode := !queryTooLong && strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
 	assetQuery := paletteQuery(boundedQuery)
@@ -91,7 +89,7 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 	d.palette.AssetRequestID = assetRequestID
 	generation, contextRevision := d.generation, d.paletteContextRevision
 	requestID := d.paletteAssetSearch.requestID
-	CommandPalette(c, &d.palette, CommandPaletteData{
+	CommandPalette(&d.palette, CommandPaletteData{
 		OwnerGeneration:         contextRevision,
 		OwnerGenerationRequired: true,
 		Actions:                 actions,
@@ -110,12 +108,12 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 			d.paletteDismissedFromHeader = d.paletteFromHeader
 			d.cancelPaletteAssetSearchOnUI(false)
 			if d.paletteFromHeader {
-				d.commandButtonFocus.Focus(c)
+				d.commandButtonFocus.Focus()
 				d.paletteFromHeader = false
 			}
 		},
 		Run: func(action CommandAction) {
-			d.runPaletteActionOnUI(action.ID, c)
+			d.runPaletteActionOnUI(action.ID)
 			if action.ID == "show-commands" && d.palette.Open {
 				d.palette.Query = ""
 				d.recordPaletteRecentOnUI(action.ID)
@@ -128,7 +126,7 @@ func (d *Desktop) renderCommandPalette(c *ui.Context) {
 				d.paletteAssetSearch.requestID != requestID {
 				return
 			}
-			d.navigateWorkspaceAssetOnUI(c, id)
+			d.navigateWorkspaceAssetOnUI(id)
 		},
 		RetryAssets: func() { d.retryPaletteAssetSearchOnUI() },
 	})
@@ -151,19 +149,19 @@ func (d *Desktop) resetCommandPalette() {
 	d.bumpPaletteContextOnUI()
 }
 
-func (d *Desktop) navigateWorkspaceAssetOnUI(c *ui.Context, id int64) {
-	if !d.navigateCanvasEndpointOnUI(c, d.canvasWorkspaceScopeOnUI(), id) {
-		d.revealWorkspaceAssetOnUI(c, id)
+func (d *Desktop) navigateWorkspaceAssetOnUI(id int64) {
+	if !d.navigateCanvasEndpointOnUI(d.canvasWorkspaceScopeOnUI(), id) {
+		d.revealWorkspaceAssetOnUI(id)
 	}
 }
 
-func (d *Desktop) revealWorkspaceAssetOnUI(c *ui.Context, id int64) bool {
+func (d *Desktop) revealWorkspaceAssetOnUI(id int64) bool {
 	if !d.canvasDrawersAvailableOnUI() {
 		revealed := d.revealPaletteAssetOnUI(id)
-		d.pageFocus.Focus(c)
+		d.pageFocus.Focus()
 		return revealed
 	}
-	if !d.preparePaletteAssetRevealOnUI(id) || !d.setCanvasDrawerOpenOnUI(c, false, true) {
+	if !d.preparePaletteAssetRevealOnUI(id) || !d.setCanvasDrawerOpenOnUI(false, true) {
 		return false
 	}
 	drawers := &d.canvasDrawers
@@ -213,9 +211,9 @@ func (d *Desktop) preparePaletteAssetRevealOnUI(id int64) bool {
 	return true
 }
 
-func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
+func (d *Desktop) runPaletteActionOnUI(id string) {
 	var action *CommandAction
-	current := nativePaletteCatalog(d, c)
+	current := nativePaletteCatalog(d)
 	for index := range current {
 		if current[index].ID == id {
 			action = &current[index]
@@ -229,17 +227,17 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 	case "open-assets", "toggle-assets", "close-assets":
 		if d.canvasDrawersAvailableOnUI() {
 			open := id == "open-assets" || id == "toggle-assets" && !d.canvasDrawers.assetsOpen
-			d.setCanvasDrawerOpenOnUI(c, false, open)
+			d.setCanvasDrawerOpenOnUI(false, open)
 		} else {
 			d.changePageOnUI(assetsPage)
-			d.pageFocus.Focus(c)
+			d.pageFocus.Focus()
 		}
 		d.recordPaletteRecentOnUI(id)
 	case "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view", "focus-asset-search", "assets-gallery-smaller", "assets-gallery-larger":
-		d.runAssetNavigatorCommandOnUI(c, id)
+		d.runAssetNavigatorCommandOnUI(id)
 	case "switch-repository":
 		if d.dispatcher != nil {
-			d.repoSwitcherFocus.Focus(c)
+			d.repoSwitcherFocus.Focus()
 			d.repoSwitcherOpen = true
 			d.refreshRepoSwitcherOnUI()
 			d.recordPaletteRecentOnUI(id)
@@ -252,12 +250,12 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		open := id == "open-inspector" || id == "toggle-inspector" &&
 			!d.canvasDrawers.inspectorOpen && !d.inspectorModalOnUI()
 		if d.canvasDrawersAvailableOnUI() {
-			d.setCanvasDrawerOpenOnUI(c, true, open)
+			d.setCanvasDrawerOpenOnUI(true, open)
 		} else if open {
 			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
 		} else {
 			d.closeInspectorOnUI()
-			d.pageFocus.Focus(c)
+			d.pageFocus.Focus()
 		}
 		d.recordPaletteRecentOnUI(id)
 	case "add-tag", "save-prompt", "move-rename-file":
@@ -268,7 +266,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		case "save-prompt":
 			focus = "prompt"
 		}
-		if d.requestPaletteInspectorOnUI(c, focus) {
+		if d.requestPaletteInspectorOnUI(focus) {
 			d.recordPaletteRecentOnUI(id)
 		}
 	case "compress-selection":
@@ -281,8 +279,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 	case "copy-original":
 		d.copyFilesOnUI()
 	case "paste-media":
-		if position, allowed := d.clipboardPastePositionOnUI(c); allowed {
-			if d.clipboardDrawerTargetOnUI(c) {
+		if position, allowed := d.clipboardPastePositionOnUI(); allowed {
+			if d.clipboardDrawerTargetOnUI() {
 				d.canvasDrawers.assetsActive = true
 			}
 			d.pasteFilesOnUI(position)
@@ -308,15 +306,15 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		}
 	case "fit-selection":
 		previous := d.cameraCommandID
-		if d.fitSelectionOnUI(c) {
+		if d.fitSelectionOnUI() {
 			d.trackPaletteCameraCommandOnUI(previous, id)
 		}
 	case "fit-all":
 		previous := d.cameraCommandID
-		d.fitCanvasOnUI(c)
+		d.fitCanvasOnUI()
 		d.trackPaletteCameraCommandOnUI(previous, id)
 	case "reset-zoom", "zoom-in", "zoom-out":
-		if !d.canNavigateCanvasCameraOnUI(c) {
+		if !d.canNavigateCanvasCameraOnUI() {
 			return
 		}
 		previous := d.cameraCommandID
@@ -324,7 +322,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		switch id {
 		case "reset-zoom":
 			var ok bool
-			viewport, ok = resetCameraViewport(viewport, d.canvasHost.Bounds(c))
+			viewport, ok = resetCameraViewport(viewport, d.canvasHost.Bounds())
 			if !ok {
 				return
 			}
@@ -339,18 +337,18 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		}
 	case alignCanvasHorizontal, alignCanvasVertical, arrangeCanvasSelected:
 		previous := d.arrangeCommandID
-		d.canvasSelectionGeometryOnUI(c, id)
+		d.canvasSelectionGeometryOnUI(id)
 		d.trackPaletteArrangeCommandOnUI(previous, id)
 	case "auto-arrange-active":
 		previous := d.arrangeCommandID
-		d.arrangeCanvasOnUI(c)
+		d.arrangeCanvasOnUI()
 		d.trackPaletteArrangeCommandOnUI(previous, id)
 	case "select-all":
-		if d.selectAllActiveSurfaceOnUI(c) {
+		if d.selectAllActiveSurfaceOnUI() {
 			d.recordPaletteRecentOnUI(id)
 		}
 	case "select-all-canvas":
-		d.selectAllCanvasAssetsOnUI(c)
+		d.selectAllCanvasAssetsOnUI()
 		d.recordPaletteRecentOnUI(id)
 	case "clear-selection":
 		focusAssets := d.drawerOwnsAssetSelectionOnUI()
@@ -358,7 +356,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		if focusAssets {
 			d.canvasDrawers.focus = assetsDrawerFocus
 		} else if !d.canvasDrawers.inspectorVisible {
-			d.canvasHost.Focus(c)
+			d.canvasHost.Focus()
 		}
 		d.recordPaletteRecentOnUI(id)
 	case "preview-selection":
@@ -367,8 +365,8 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		}
 	case "find-in-assets", "locate-selection":
 		target, scope := d.selectedID, d.canvasWorkspaceScopeOnUI()
-		if d.revealWorkspaceAssetOnUI(c, target) && id == "locate-selection" {
-			if viewport, ok := d.centeredCanvasAssetViewport(c, scope, target); ok {
+		if d.revealWorkspaceAssetOnUI(target) && id == "locate-selection" {
+			if viewport, ok := d.centeredCanvasAssetViewport(scope, target); ok {
 				d.changeCameraOnUI(viewport)
 			}
 		}
@@ -377,7 +375,7 @@ func (d *Desktop) runPaletteActionOnUI(id string, c *ui.Context) {
 		d.showInAssetFolderOnUI(d.inspector)
 	case "go-to-source", "go-to-derived":
 		if target := d.paletteRelationshipTarget(id); target > 0 {
-			d.navigateWorkspaceAssetOnUI(c, target)
+			d.navigateWorkspaceAssetOnUI(target)
 			d.recordPaletteRecentOnUI(id)
 		}
 	case "remove-selected-relationships":

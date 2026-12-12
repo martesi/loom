@@ -13,7 +13,7 @@ import (
 func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, _, tester := openArchivedAssetBrowser(t, path)
-	tester.SetSize(1200, 950)
+	tester.Resize(float32(1200), float32(950))
 	tester.Frame()
 	openCatalogDrawer(t, tester)
 	click := func(label string) {
@@ -130,7 +130,7 @@ func TestNativeSelectAllTargetsPlacedCanvasItems(t *testing.T) {
 func TestNativeAssetBackspaceUsesExistingTrashConfirmation(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, _, tester := openArchivedAssetBrowser(t, path)
-	tester.SetSize(1200, 950)
+	tester.Resize(float32(1200), float32(950))
 	tester.Frame()
 	openCatalogDrawer(t, tester)
 	click := func(label string) {

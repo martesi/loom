@@ -6,105 +6,112 @@ import (
 
 	"loom/internal/service"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func renderCanvasShell(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
-	ui.Column(c.Key("canvas-shell")).Fill().Background(canvasShellBackground(theme)).Font("Segoe UI,Segoe UI Variable,system-ui").Children(func() {
-		drawers := canvasWorkspace(c, data, selectedID, actions, theme)
+func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
+	// TODO(mygo 1.0): .Background(canvasShellBackground(theme)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("canvas-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(canvasShellBackground(theme)), s.Font("Segoe UI,Segoe UI Variable,system-ui")).Children(func() {
+		drawers := canvasWorkspace(data, selectedID, actions, theme)
 		drawers()
 		if actions.RenderCanvasConnect != nil {
-			actions.RenderCanvasConnect(c)
+			actions.RenderCanvasConnect()
 		}
 		if actions.FocusCanvas {
-			canvasFocusExit(c, actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"), theme)
+			canvasFocusExit(actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"), theme)
 		} else {
-			canvasTopPill(c, data, actions, theme)
-			canvasBottomDock(c, data.Mode, selectedID, actions, theme)
+			canvasTopPill(data, actions, theme)
+			canvasBottomDock(data.Mode, selectedID, actions, theme)
 		}
-		canvasShellNotice(c, actions, errorText, loading, theme)
-		renderRepositoryFocusNotice(c, actions.WindowFocusNotice, theme)
+		canvasShellNotice(actions, errorText, loading, theme)
+		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
 	})
 }
 
-func canvasTopPill(c *ui.Context, data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
-	ui.Row(c.Key("canvas-top-overlay")).Absolute().ZIndex(30).PassThrough().Left(12).Right(12).Top(12).Justify(ui.Center).Children(func() {
-		canvasPill(c, "Canvas workspace controls", theme, .95).Children(func() {
+func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(12), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		canvasPill("Canvas workspace controls", theme, .95).Children(func() {
 			toolbar := WorkspaceToolbarActions{
 				ChangeMode: actions.ChangeMode, SelectRepository: actions.SelectRepository,
 				RepoSwitcherOpen: actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
 				RefreshRepoSwitcher: actions.RefreshRepoSwitcher, RepoWindowIsOpen: actions.RepoWindowIsOpen,
 			}
-			switchRepository(c, WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
-			canvasModeSegment(c, normalizeCanvasMode(data.Mode), actions.ChangeMode, theme)
-			button := canvasIconControl(c, "Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
-			canvasControlHint(c, button, "Show commands", canvasShortcut(actions, "show-commands"), true)
+			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
+			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme)
+			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
+			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
 			if actions.CommandPaletteFocus != nil {
-				button.Bind(actions.CommandPaletteFocus)
+				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+				button.Ref(actions.CommandPaletteFocus)
 			}
-			if button.Clicked() && actions.OpenCommandPalette != nil {
-				actions.OpenCommandPalette()
-			}
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			button.OnClick(func() {
+				if actions.OpenCommandPalette != nil {
+					actions.OpenCommandPalette()
+				}
+			})
 			run := func(id string) {
 				if actions.CanvasAction != nil {
 					actions.CanvasAction(id)
 				}
 			}
-			assets := canvasIconControl(c, "Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
+			assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
 				Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen)
-			canvasControlHint(c, assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
-			if assets.Clicked() {
+			canvasControlHint(assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
+			assets.OnClick(func() {
 				run("toggle-assets")
-			}
-			inspector := canvasIconControl(c, "Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
+			})
+			inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
 				Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
-			canvasControlHint(c, inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
-			if inspector.Clicked() {
+			canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
+			inspector.OnClick(func() {
 				run("toggle-inspector")
-			}
-			canvasIconControl(c, "Repository actions", moreIcon, false,
+			})
+			canvasIconControl("Repository actions", moreIcon, false,
 				actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil, theme).
-				Tooltip("Repository actions").Bind(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
+				Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
 				for _, item := range []struct {
 					label string
 					run   func()
 				}{
 					{"Settings…", actions.OpenSettings}, {"Prompt library…", actions.OpenPromptLibrary}, {"Import media", actions.ImportMedia},
 				} {
-					if menu.Item(item.label).Disabled(item.run == nil).Chosen() && item.run != nil {
-						item.run()
-					}
+					menu.Item(item.label).Disabled(item.run == nil).OnClick(item.run)
 				}
 			})
 		})
 	})
 }
 
-func canvasModeSegment(c *ui.Context, mode string, change func(string), theme *ui.Theme) {
-	ui.Row(c.Key("canvas-mode")).Role(ui.RoleGroup).Label("Canvas mode").Gap(4).Children(func() {
+func canvasModeSegment(mode string, change func(string), theme *ui.Theme) {
+	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4)).Children(func() {
 		for _, state := range []struct{ id, label string }{{"view", "View"}, {"edit", "Edit"}} {
-			button := ui.ButtonBase(c.Key(state.id)).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
-				Disabled(change == nil).Height(32).Padding(0, 12).Radius(4)
+			button := ui.ButtonBase().Key(state.id).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
+				Disabled(change == nil).Style(s.Height(32), s.Padding(0, 12), s.Radius(4))
 			textColor := theme.Text
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if mode == state.id {
-				background := ui.RGB(0, 103, 198)
-				if button.Hovered() && change != nil {
-					background = ui.RGB(0, 91, 168)
+				button.Style(s.Background(s.RGB(0, 103, 198)), s.Hover(s.Background(s.RGB(0, 91, 168))))
+				textColor = s.RGB(255, 255, 255)
+			} else {
+				button.Style(s.Hover(s.Background(theme.Text.Alpha(.04))))
+			}
+			button.Children(func() {
+				// TODO(mygo 1.0): .TextColor(textColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(textColor), s.SingleLine(true))
+			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			button.OnClick(func() {
+				if change != nil {
+					change(state.id)
 				}
-				button.Background(background)
-				textColor = ui.RGB(255, 255, 255)
-			} else if button.Hovered() && change != nil {
-				button.Background(theme.Text.Alpha(.04))
-			}
-			button.Children(func() { ui.Text(c, state.label).FontSize(12).FontWeight(600).TextColor(textColor).SingleLine() })
-			if button.Clicked() && change != nil {
-				change(state.id)
-			}
+			})
 		}
 	})
 }
 
-func canvasBottomDock(c *ui.Context, mode string, selectedID int64, actions workspaceActions, theme *ui.Theme) {
+func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, theme *ui.Theme) {
 	selection := len(actions.SelectedCanvasIDs)
 	if selectedID != 0 {
 		selection++
@@ -112,17 +119,20 @@ func canvasBottomDock(c *ui.Context, mode string, selectedID int64, actions work
 	if actions.AssetsOwnSelection {
 		selection = 0
 	}
-	ui.Row(c.Key("canvas-dock-overlay")).Absolute().PassThrough().Left(12).Right(12).Bottom(16).Justify(ui.Center).Children(func() {
-		canvasPill(c, "Canvas Actions", theme, .90).Children(func() {
+	ui.Row().Key("canvas-dock-overlay").Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(16), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		canvasPill("Canvas Actions", theme, .90).Children(func() {
 			command := func(label, id string, icon *ui.SVG, enabled bool) {
-				control := canvasIconControl(c, label, icon, false, enabled && actions.CanvasAction != nil, theme).Size(32, 32)
-				canvasControlHint(c, control, label, canvasShortcut(actions, id), false)
-				if control.Clicked() && actions.CanvasAction != nil {
-					actions.CanvasAction(id)
-				}
+				control := canvasIconControl(label, icon, false, enabled && actions.CanvasAction != nil, theme).Style(s.Width(32), s.Height(32))
+				canvasControlHint(control, label, canvasShortcut(actions, id), false)
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				control.OnClick(func() {
+					if actions.CanvasAction != nil {
+						actions.CanvasAction(id)
+					}
+				})
 			}
 			connect := func(label string, icon *ui.SVG, tool canvasConnectTool) {
-				control := canvasIconControl(c, label, icon, actions.CanvasConnect == tool, actions.CanvasConnectAction != nil, theme).Size(32, 32)
+				control := canvasIconControl(label, icon, actions.CanvasConnect == tool, actions.CanvasConnectAction != nil, theme).Style(s.Width(32), s.Height(32))
 				var key ui.Key
 				switch tool {
 				case connectCanvasDerivative:
@@ -132,10 +142,13 @@ func canvasBottomDock(c *ui.Context, mode string, selectedID int64, actions work
 				case connectCanvasReverse:
 					key = ui.KeyR
 				}
-				canvasControlHint(c, control, label, shortcutChord{key: key}, false)
-				if control.Clicked() && actions.CanvasConnectAction != nil {
-					actions.CanvasConnectAction(tool)
-				}
+				canvasControlHint(control, label, shortcutChord{key: key}, false)
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				control.OnClick(func() {
+					if actions.CanvasConnectAction != nil {
+						actions.CanvasConnectAction(tool)
+					}
+				})
 			}
 			switch selection {
 			case 0:
@@ -165,23 +178,29 @@ func canvasBottomDock(c *ui.Context, mode string, selectedID int64, actions work
 	})
 }
 
-func canvasPill(c *ui.Context, label string, theme *ui.Theme, opacity float32) ui.Element {
-	return ui.Row(c.Key(label)).Role(ui.RoleToolbar).Label(label).AlignItems(ui.Center).Gap(4).Padding(6).
-		Radius(24).Border(1, theme.Border).Background(canvasShellCard(theme).Alpha(opacity)).Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .16))
+func canvasPill(label string, theme *ui.Theme, opacity float32) ui.Element {
+	// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(canvasShellCard(theme).Alpha(opacity)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Row().Key(label).Role(ui.RoleToolbar).Label(label).Style(s.Align(s.Center), s.Gap(4), s.Padding(6), s.Radius(24), s.BorderWidth(1), s.BorderColor(theme.Border), s.Background(canvasShellCard(theme).Alpha(opacity)), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: 0, Color: s.RGBA(0, 0, 0, .16)}))
 }
 
-func canvasIconControl(c *ui.Context, label string, icon *ui.SVG, pressed, enabled bool, theme *ui.Theme) ui.Element {
-	button := ui.ButtonBase(c.Key(label)).Label(label).Size(36, 36).Radius(18).Disabled(!enabled)
+func canvasIconControl(label string, icon *ui.SVG, pressed, enabled bool, theme *ui.Theme) ui.Element {
+	button := ui.ButtonBase().Key(label).Label(label).Style(s.Width(36), s.Height(36), s.Radius(18)).Disabled(!enabled)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if pressed {
-		button.Background(canvasPrimarySoft(theme))
-	} else if button.Hovered() {
-		button.Background(theme.SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		button.Style(s.Background(canvasPrimarySoft(theme)))
+	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		button.Style(s.Hover(s.Background(theme.SurfaceHover)))
 	}
-	return button.Draw(func(p *ui.Painter, bounds ui.Rect) {
+	hover := ui.NewSignal(false)
+	return button.OnHover(hover.Set).Draw(func(p *ui.Painter, bounds ui.Rect) {
 		ink := theme.Text
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if !enabled {
 			ink = ink.Alpha(.4)
-		} else if !pressed && !button.Hovered() && !button.Focused() {
+		} else if !pressed && !hover.Peek() && !button.Focused() {
 			ink = ink.Alpha(.75)
 		}
 		side := min(16, bounds.W-18)
@@ -189,11 +208,11 @@ func canvasIconControl(c *ui.Context, label string, icon *ui.SVG, pressed, enabl
 	})
 }
 
-func canvasPrimarySoft(theme *ui.Theme) ui.Color {
+func canvasPrimarySoft(theme *ui.Theme) s.Color {
 	if theme.Dark {
-		return ui.RGBA(0, 103, 198, .15)
+		return s.RGBA(0, 103, 198, .15)
 	}
-	return ui.RGB(234, 243, 252)
+	return s.RGB(234, 243, 252)
 }
 
 func canvasShortcut(actions workspaceActions, id string) shortcutChord {
@@ -203,53 +222,62 @@ func canvasShortcut(actions workspaceActions, id string) shortcutChord {
 	return actions.CanvasShortcut(id)
 }
 
-func canvasControlHint(c *ui.Context, button ui.Element, label string, shortcut shortcutChord, below bool) {
+func canvasControlHint(button ui.Element, label string, shortcut shortcutChord, below bool) {
+	theme := ui.Current().Theme()
+	description := label
 	if shortcut.key != ui.KeyUnknown {
 		button.KeyShortcuts(shortcut.mods, shortcut.key)
-		button.Description(label + " · " + displayShortcutText(shortcut.label()))
-	} else {
-		button.Description(label)
+		description += " · " + displayShortcutText(shortcut.label())
 	}
-	theme := c.Theme()
-	ui.TooltipBase(c, button, func(tip ui.Element) {
-		if below {
-			tip.AttachTo(button, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0)
-		} else {
-			tip.AttachTo(button, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
-		}
-		tip.Padding(6, 10).Gap(8).AlignItems(ui.Center).Radius(6).Background(canvasShellCard(theme)).
-			Border(1, theme.Border).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .16)).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, label).FontSize(12).FontWeight(550)
+	// TooltipBase places tips above the anchor and flips at window edges.
+	// Keep the Canvas chrome's "below" intent available for a configurable tip.
+	ui.TooltipBase(button, description, func(tip ui.Element) {
+		tip.Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(6),
+			s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, .16)})).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(label).Style(s.FontSize(12), s.FontWeight(550))
 				if shortcut.key != ui.KeyUnknown {
-					shortcutKeycaps(c, shortcut.label())
+					shortcutKeycaps(shortcut.label())
 				}
 			})
 		})
 	})
 }
 
-func canvasFocusExit(c *ui.Context, toggle func(), shortcut shortcutChord, theme *ui.Theme) {
-	_, height := c.Size()
-	exit := ui.ButtonBase(c.Key("exit-focus-canvas")).Absolute().ZIndex(40).Left(0).Top(max(0, height/2-24)).
-		Label("Exit Focus Canvas").Height(48).Width(8).Radius(0, 24, 24, 0).Opacity(.55).
-		Background(canvasShellCard(theme).Alpha(.70)).Border(1, theme.Border).
-		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .14)).Disabled(toggle == nil)
-	canvasControlHint(c, exit, "Exit Focus Canvas", shortcut, false)
-	if exit.Hovered() || exit.Focused() {
-		exit.Width(192).Opacity(1).Background(canvasShellCard(theme).Alpha(.90)).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(0, 8).Children(func() {
-				ui.Icon(c, panelRightIcon).Size(16, 16)
-				ui.Text(c, "Exit Focus Canvas").FontSize(12).FontWeight(550).SingleLine()
+func canvasFocusExit(toggle func(), shortcut shortcutChord, theme *ui.Theme) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	height := c.Size().Get().Height
+	// TODO(mygo 1.0): .Top(max(0, height/2-24)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(canvasShellCard(theme).Alpha(.70)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	exit := ui.ButtonBase().Key("exit-focus-canvas").Style(s.Position(s.Absolute), s.ZIndex(40), s.Left(0), s.Top(max(0, height/2-24)), s.Height(48), s.Width(8), s.Opacity(.55), s.Background(canvasShellCard(theme).Alpha(.70)), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: s.RGBA(0, 0, 0, .14)}), s.Radius(0, 24, 24, 0)).Label("Exit Focus Canvas").
+		Disabled(toggle == nil)
+	canvasControlHint(exit, "Exit Focus Canvas", shortcut, false)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	hover, focused := ui.NewSignal(false), ui.NewSignal(false)
+	expanded := func() bool { return hover.Get() || focused.Get() }
+	expandedLook := []s.Attr{s.Width(192), s.Opacity(1), s.Background(canvasShellCard(theme).Alpha(.90))}
+	exit.OnHover(hover.Set).OnFocus(focused.Set).
+		Style(s.Hover(expandedLook...), s.Focused(expandedLook...), s.Overflow(s.Clip)).Children(func() {
+		ui.Show(expanded, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(0, 8)).Children(func() {
+				ui.Icon(panelRightIcon).Style(s.Width(16), s.Height(16))
+				ui.Text("Exit Focus Canvas").Style(s.FontSize(12), s.FontWeight(550), s.SingleLine(true))
 			})
 		})
-	}
-	if exit.Clicked() && toggle != nil {
-		toggle()
-	}
+	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+	exit.OnClick(func() {
+		if toggle != nil {
+			toggle()
+		}
+	})
 }
 
-func canvasShellNotice(c *ui.Context, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
+func canvasShellNotice(actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
 	var messages []string
 	if errorText != "" {
 		messages = append(messages, errorText)
@@ -280,32 +308,43 @@ func canvasShellNotice(c *ui.Context, actions workspaceActions, errorText string
 	if message == "" && !actions.ReconciliationRequired {
 		return
 	}
-	ui.Row(c.Key("canvas-notice")).Absolute().ZIndex(31).PassThrough().Left(12).Right(12).Top(64).Justify(ui.Center).Children(func() {
-		ui.Row(c).MaxWidth(620).AlignItems(ui.Center).Gap(12).Padding(8, 12).Radius(6).Background(canvasShellCard(theme)).
-			Border(1, border).Role(role).Children(func() {
-			ui.Text(c, message).Wrap().Shrink(1)
-			if actions.ReconciliationRequired && ui.Button(c, "Reload canvas").Disabled(actions.ReloadCanvas == nil).Clicked() && actions.ReloadCanvas != nil {
-				actions.ReloadCanvas()
+	ui.Row().Key("canvas-notice").Style(s.Position(s.Absolute), s.ZIndex(31), s.Left(12), s.Right(12), s.Top(64), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		// TODO(mygo 1.0): .Background(canvasShellCard(theme)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.MaxWidth(620), s.Align(s.Center), s.Gap(12), s.Padding(8, 12), s.Radius(6), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(border)).Role(role).Children(func() {
+			ui.Text(message).Style(s.Shrink(1))
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if actions.ReconciliationRequired {
+				ui.Button("Reload canvas").Disabled(actions.ReloadCanvas == nil).OnClick(func() {
+					if actions.ReloadCanvas != nil {
+						actions.ReloadCanvas()
+					}
+				})
 			}
-			if canDismiss && ui.Button(c, "Dismiss").Clicked() {
-				*dismissed = message
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if canDismiss {
+				ui.Button("Dismiss").OnClick(func() {
+					*dismissed = message
+				})
 			}
 		})
 	})
 }
 
-func canvasShellBackground(theme *ui.Theme) ui.Color {
+func canvasShellBackground(theme *ui.Theme) s.Color {
 	if theme.Dark {
-		return ui.RGB(15, 15, 17)
+		return s.RGB(15, 15, 17)
 	}
-	return ui.RGB(249, 249, 248)
+	return s.RGB(249, 249, 248)
 }
 
-func canvasShellCard(theme *ui.Theme) ui.Color {
+func canvasShellCard(theme *ui.Theme) s.Color {
 	if theme.Dark {
-		return ui.RGB(24, 24, 27)
+		return s.RGB(24, 24, 27)
 	}
-	return ui.RGB(255, 255, 255)
+	return s.RGB(255, 255, 255)
 }
 
 func drawCanvasPaper(p *ui.Painter, bounds ui.Rect, viewport service.Viewport, dark bool) {
@@ -319,9 +358,9 @@ func drawCanvasPaper(p *ui.Painter, bounds ui.Rect, viewport service.Viewport, d
 	start := func(translation float64) float32 {
 		return float32(math.Mod(translation+float64(step)*1.5, float64(step)))
 	}
-	color := ui.RGB(171, 171, 177)
+	color := s.RGB(171, 171, 177)
 	if dark {
-		color = ui.RGB(77, 77, 82)
+		color = s.RGB(77, 77, 82)
 	}
 	for y := start(viewport.Y); y < bounds.H; y += step {
 		for x := start(viewport.X); x < bounds.W; x += step {
@@ -330,19 +369,21 @@ func drawCanvasPaper(p *ui.Painter, bounds ui.Rect, viewport service.Viewport, d
 	}
 }
 
-func canvasEmptyCard(c *ui.Context, hasAssets bool, theme *ui.Theme) {
+func canvasEmptyCard(hasAssets bool, theme *ui.Theme) {
 	hint := "Import media or drop files onto the canvas."
 	if hasAssets {
 		hint = "Drag an asset from Assets onto the canvas."
 	}
-	ui.Column(c.Key("canvas-empty-overlay")).Absolute().PassThrough().Top(0).Bottom(0).Left(32).Right(32).
-		Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Column(c.Key("canvas-empty-card")).PassThrough().FillWidth().MaxWidth(384).Padding(20).Radius(12).
-			Background(theme.Surface).Border(1, theme.Border).Children(func() {
-			ui.Text(c, "Start with an asset").Role(ui.RoleHeading).FontSize(14).FontWeight(600)
-			ui.Text(c, hint).Margin(4, 0, 0, 0).FontSize(12).Wrap().TextColor(theme.TextMuted)
-			ui.Text(c, "Ctrl/Cmd-drag image → image to create a relationship.").Margin(16, 0, 0, 0).
-				FontSize(12).Wrap().TextColor(theme.TextMuted)
+	ui.Column().Key("canvas-empty-overlay").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(32), s.Right(32), s.Justify(s.Center), s.Align(s.Center)).PassThrough(true).
+		Children(func() {
+			// TODO(mygo 1.0): .Background(theme.Surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Key("canvas-empty-card").PassThrough(true).Style(s.Width(s.Fill), s.MaxWidth(384), s.Padding(20), s.Radius(12), s.Background(theme.Surface), s.BorderWidth(1), s.BorderColor(theme.Border)).Children(func() {
+				ui.Text("Start with an asset").Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(600))
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(hint).Style(s.Margin(4, 0, 0, 0), s.FontSize(12), s.TextColor(theme.TextMuted))
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Ctrl/Cmd-drag image → image to create a relationship.").Style(s.Margin(16, 0, 0, 0), s.FontSize(12), s.TextColor(theme.TextMuted))
+			})
 		})
-	})
 }

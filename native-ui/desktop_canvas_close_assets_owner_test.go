@@ -17,7 +17,7 @@ func TestNativeCloseAssetsKeepsSelectionOwner(t *testing.T) {
 		d.fileClipboard = clipboard
 		d.clipboardStageDir = t.TempDir()
 	})
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 
 	a, b, c := fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]
@@ -52,7 +52,10 @@ func TestNativeCloseAssetsKeepsSelectionOwner(t *testing.T) {
 	tester.Frame()
 	closedDuringRead := false
 	clipboard.onRead = func() {
-		d.runOnUI(func() { closedDuringRead = d.setCanvasDrawerOpenOnUI(nil, false, false) })
+		d.runOnUI(func() {
+			// TODO(mygo 1.0): setCanvasDrawerOpenOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			closedDuringRead = d.setCanvasDrawerOpenOnUI(false, false)
+		})
 	}
 	generation := d.generation
 	tester.Key(ui.Cmd, ui.KeyV)
@@ -95,7 +98,7 @@ func TestNativeCloseAssetsKeepsSelectionOwner(t *testing.T) {
 
 func TestNativeCloseAssetsKeepsOpenInspectorSelection(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")

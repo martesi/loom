@@ -150,10 +150,10 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 		t.Fatalf("restored geometry = %+v, %v", before, err)
 	}
 	x, y := card.X+card.W/2, card.Y+card.H/2
-	tester.Press(x, y)
-	tester.Move(x+6, y+3)
-	tester.Move(x+54, y+27)
-	tester.Release(x+54, y+27)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 6, Y: y + 3})
+	tester.MoveTo(ui.Point{X: x + 54, Y: y + 27})
+	tester.Release(ui.Point{X: x + 54, Y: y + 27})
 	awaitCanvasEdit(t, d, dispatcher, tester, "Move images complete.")
 	moved, err := api.GetGeometry(fixture.path, []int64{target})
 	zoom := cameraBeforeRestore.Zoom

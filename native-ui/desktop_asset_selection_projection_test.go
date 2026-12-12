@@ -8,7 +8,7 @@ import (
 
 func TestNativeCanvasDoesNotShowRememberedSelectionWhileAssetsOwnIt(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(680, 480)
+	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
@@ -35,7 +35,7 @@ func TestNativeCanvasDoesNotShowRememberedSelectionWhileAssetsOwnIt(t *testing.T
 
 func TestNativeCanvasSelectionProjectionFollowsVisibleAssetsOwner(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
@@ -73,7 +73,7 @@ func TestNativeCanvasSelectionProjectionFollowsVisibleAssetsOwner(t *testing.T) 
 
 func TestNativeCanvasAssetsOwnerDisablesInvisibleResizeGrip(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	clickCanvasAsset(t, tester, d, fixture.ids["c.png"], "c.png")
 	card := canvasPointerCard(t, tester, fixture, "c.png", true)
@@ -85,7 +85,7 @@ func TestNativeCanvasAssetsOwnerDisablesInvisibleResizeGrip(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "c.png", false)
 	// The bottom-right grip projects outside the card at 100% zoom. This point
 	// is Canvas background while Assets owns selection, not a resize target.
-	tester.Press(card.X+card.W+2, card.Y+card.H+2)
+	tester.Press(ui.Point{X: card.X + card.W + 2, Y: card.Y + card.H + 2}, 0)
 	if d.canvasPointer.scope.workspace == nil || d.canvasSelectionUsesAssetsOnUI() {
 		t.Fatalf("pointer did not reach Canvas background: card=%+v", card)
 	}
@@ -97,7 +97,7 @@ func TestNativeCanvasAssetsOwnerDisablesInvisibleResizeGrip(t *testing.T) {
 
 	clickCanvasAsset(t, tester, d, fixture.ids["c.png"], "c.png")
 	canvasPointerCard(t, tester, fixture, "c.png", true)
-	tester.Press(card.X+card.W+2, card.Y+card.H+2)
+	tester.Press(ui.Point{X: card.X + card.W + 2, Y: card.Y + card.H + 2}, 0)
 	if d.canvasPointer.resize == nil {
 		t.Fatal("visible resize grip did not capture the pointer after Canvas reacquired selection")
 	}
@@ -106,15 +106,15 @@ func TestNativeCanvasAssetsOwnerDisablesInvisibleResizeGrip(t *testing.T) {
 
 func TestNativeCanvasAssetsOwnerDisablesHiddenMarqueeMotion(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
 	c := canvasPointerCard(t, tester, fixture, "c.png", false)
 	x0, y0 := b.X-8, b.Y+b.H/2
 	x1, y1 := c.X+c.W/2, c.Y+c.H/2+12
-	tester.Press(x0, y0)
-	tester.Move(x1, y1)
-	tester.Release(x1, y1)
+	tester.Press(ui.Point{X: x0, Y: y0}, 0)
+	tester.MoveTo(ui.Point{X: x1, Y: y1})
+	tester.Release(ui.Point{X: x1, Y: y1})
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 	canvasPointerCard(t, tester, fixture, "c.png", true)
 	if d.canvasMarquee == nil {
@@ -128,7 +128,7 @@ func TestNativeCanvasAssetsOwnerDisablesHiddenMarqueeMotion(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "b.png", false)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
 	x, y := (b.X+b.W+c.X)/2, b.Y+b.H/2
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	if d.canvasPointer.scope.workspace == nil || d.canvasSelectionUsesAssetsOnUI() {
 		t.Fatalf("pointer did not reach Canvas background: B=%+v C=%+v", b, c)
 	}
@@ -145,9 +145,9 @@ func TestNativeCanvasAssetsOwnerDisablesHiddenMarqueeMotion(t *testing.T) {
 		t.Fatal("fixture did not return to Assets ownership")
 	}
 	x, y = c.X+c.W/2, c.Y+c.H/2
-	tester.Press(x, y)
-	tester.Move(x+8, y+4)
-	tester.Move(x+24, y+12)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 8, Y: y + 4})
+	tester.MoveTo(ui.Point{X: x + 24, Y: y + 12})
 	defer tester.CancelPress()
 	if d.canvasPointer.move == nil {
 		t.Fatal("pointer did not start dragging Canvas C")

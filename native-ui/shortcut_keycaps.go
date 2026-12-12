@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -72,16 +73,16 @@ func displayShortcutText(shortcut string) string {
 	return strings.Join(labels, " / ")
 }
 
-func shortcutKeycaps(c *ui.Context, shortcut string) {
-	theme := c.Theme()
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+func shortcutKeycaps(shortcut string) {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for index, keys := range shortcutKeyLabels(shortcut, runtime.GOOS == "darwin") {
 			if index > 0 {
-				ui.Text(c, "/").FontSize(11).TextColor(theme.TextMuted)
+				ui.Text("/").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			}
 			for _, key := range keys {
-				ui.Text(c, key).FontSize(12).TextColor(theme.TextMuted).
-					MinWidth(20).Height(20).Padding(0, 4).TextAlign(ui.Center).Radius(4).Background(theme.SurfaceHover)
+				ui.Text(key).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(20), s.Height(20), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(4), s.Background(s.Palette.
+					SurfaceHover))
 			}
 		}
 	})

@@ -27,7 +27,7 @@ func TestNativePaletteSearchMatchesFilenameTagsAndNestedPaths(t *testing.T) {
 		palette: CommandPaletteState{Open: true},
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if desktop.paletteAssetSearch.total != 3 {
@@ -150,7 +150,7 @@ func TestNativePaletteSearchRetriesAProviderFailure(t *testing.T) {
 		}
 		return service.ListImagesContext(ctx, repository, query)
 	}
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@retry")
 	if message := awaitPaletteAssetSearch(t, desktop, tester, dispatcher); message != "injected search failure" {
 		t.Fatalf("first search error = %q", message)
@@ -194,7 +194,7 @@ func TestNativePaletteSearchRejectsLateResultsAfterRepositorySwitch(t *testing.T
 		}
 		return service.ListImagesContext(ctx, repository, query)
 	}
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Frame()
 	select {
 	case <-started:
@@ -253,7 +253,7 @@ func TestNativePaletteSearchReportsTheFullTotalBeforeTheFiftyResultCap(t *testin
 		palette: CommandPaletteState{Open: true},
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if desktop.paletteAssetSearch.total != 53 || len(desktop.paletteAssetSearch.assets) != paletteAssetDisplayLimit {

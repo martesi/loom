@@ -184,7 +184,7 @@ func chooseAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, desktop *Deskto
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	control, ok := tester.Access("Asset tags")
+	control, ok := tester.AccessNamed("Asset tags")
 	selectedKey := -1
 	if ok {
 		for _, option := range catalog.options {
@@ -207,7 +207,7 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 		t.Fatal(err)
 	}
 	label := catalog.labelForKey(key)
-	option, ok := tester.Access(label)
+	option, ok := tester.AccessNamed(label)
 	var listbox ui.AccessInfo
 	listboxCount := 0
 	for _, node := range tester.AccessAll() {
@@ -229,14 +229,14 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 			label, listbox.Bounds, viewport, option, ok)
 	}
 	centerX, centerY := option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2
-	if tester.WebViewAt(centerX, centerY) != nil {
+	if tester.WebViewAt(ui.Point{X: centerX, Y: centerY}) != nil {
 		t.Fatalf("option %q center (%g,%g) is covered by a web view", label, centerX, centerY)
 	}
 	if err := tester.Click(label); err != nil {
 		t.Fatalf("click visible tag option %q: %v", label, err)
 	}
 	tester.Frame()
-	control, found := tester.Access("Asset tags")
+	control, found := tester.AccessNamed("Asset tags")
 	selectedKey := -1
 	if found {
 		for _, candidate := range catalog.options {

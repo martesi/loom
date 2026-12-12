@@ -156,7 +156,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	desktop.openRepository(fixture.path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	const width, height = 1440, 960
-	tester := ui.NewTester(desktop.View, width, height)
+	tester := ui.NewTester(desktop.View, float32(width), float32(height))
 	tester.Frame()
 	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 		t.Fatalf("cache lookup IDs = %v, want only the two visible nonmissing IDs %v", got, want)
 	}
 
-	tester.SetSize(1720, height)
+	tester.Resize(float32(1720), float32(height))
 	if cachedPreviewFixtureSupported() {
 		awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 3)
 		card := canvasPointerCard(t, tester, fixture, "under-rail.png", false)
@@ -240,7 +240,7 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 	} else {
 		awaitCanvasPosters(t, desktop, dispatcher, tester, 0, 3)
 	}
-	tester.SetSize(width, height)
+	tester.Resize(float32(width), float32(height))
 	if desktop.canvasPosterOnUI(canvasPosterKey{id: fixture.ids["under-rail.png"]}) != nil {
 		t.Fatal("shrinking the host retained a now-hidden poster")
 	}

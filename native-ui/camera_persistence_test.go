@@ -97,7 +97,7 @@ func TestRejectedCameraSaveStaysVisibleAsNotSaved(t *testing.T) {
 
 	rejected := service.Viewport{X: 17, Y: -9, Zoom: 0}
 	desktop.changeCamera(rejected)
-	tester := ui.NewTester(desktop.View, 900, 640)
+	tester := ui.NewTester(desktop.View, float32(900), float32(640))
 	tester.Frame()
 	if desktop.workspace.Viewport != rejected || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
 		t.Fatalf("rejected save state = viewport:%#v status:%q texts:%q", desktop.workspace.Viewport, desktop.cameraStatus, tester.Texts())
@@ -137,7 +137,7 @@ func TestRejectedCameraQueueIsVisibleAndKeepsCurrentView(t *testing.T) {
 	desktop.page = canvasPage
 	want := service.Viewport{X: -12, Y: 33, Zoom: 1.5}
 	desktop.changeCamera(want)
-	tester := ui.NewTester(desktop.View, 900, 640)
+	tester := ui.NewTester(desktop.View, float32(900), float32(640))
 	tester.Frame()
 	if desktop.workspace.Viewport != want || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
 		t.Fatalf("rejected queue state = viewport:%#v status:%q texts:%q", desktop.workspace.Viewport, desktop.cameraStatus, tester.Texts())
@@ -174,7 +174,7 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 			desktop.openRepository(repositoryPath)
 			awaitDesktopLoad(t, desktop, dispatcher)
 			desktop.page = canvasPage
-			tester := ui.NewTester(desktop.View, 1000, 700)
+			tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 			tester.Frame()
 
 			started, release := make(chan struct{}), make(chan struct{})
@@ -264,7 +264,7 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	if mountedWorkspace == nil || mountedWorkspace.Viewport != previous || !mountedWorkspace.ViewportSaved {
 		t.Fatalf("Back fixture did not load its durable camera: %#v", mountedWorkspace)
 	}
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Frame()
 	started, release := make(chan struct{}), make(chan struct{})
 	var once, releaseOnce sync.Once

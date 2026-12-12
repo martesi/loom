@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/store"
@@ -25,7 +26,7 @@ type assetFolderCreate struct {
 	message    string
 	busy       bool
 	focusName  bool
-	nameField  ui.Handle
+	nameField  ui.Element
 }
 
 func (d *Desktop) assetFolderMutationReadyOnUI() bool {
@@ -110,7 +111,7 @@ func (d *Desktop) submitAssetFolderCreateOnUI(s *assetFolderCreate) {
 	}()
 }
 
-func (d *Desktop) renderAssetFolderCreate(c *ui.Context) {
+func (d *Desktop) renderAssetFolderCreate() {
 	s := d.folderCreate
 	if s == nil {
 		return
@@ -123,32 +124,40 @@ func (d *Desktop) renderAssetFolderCreate(c *ui.Context) {
 	if s.parent != "" {
 		parent = filepath.ToSlash(s.parent)
 	}
-	open := true
-	modal := ui.Modal(c, &open, func() {
-		ui.Column(c).Width(350).MaxWidth(350).Padding(16).Gap(12).Background(c.Theme().Surface).Children(func() {
-			ui.Text(c, "New folder").FontSize(16).FontWeight(650)
-			ui.Text(c, "Create in: "+parent).Wrap()
-			ui.TextInput(c, &s.name).FillWidth().Label("Folder name").Disabled(s.busy).Bind(&s.nameField)
+	open := ui.NewSignal(true)
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label("New folder")
+		ui.Column().Style(style.Width(350), style.MaxWidth(350), style.Padding(16), style.Gap(12), style.Background(style.Palette.Surface)).Children(func() {
+			ui.Text("New folder").Style(style.FontSize(16), style.FontWeight(650))
+			ui.Text("Create in: " + parent)
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.name in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			name := ui.NewSignal(s.name)
+			field := ui.TextInput(name).Label("Folder name").Style(style.Width(style.Fill)).
+				Disabled(s.busy).Ref(&s.nameField)
+			field.OnChange(func() { s.name = name.Get() })
 			if s.focusName {
-				s.nameField.Focus(c)
+				field.AutoFocus()
 				s.focusName = false
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.message != "" {
-				ui.Text(c, s.message).Wrap()
+				ui.Text(s.message)
 			}
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Cancel").Disabled(s.busy).Clicked() {
-					open = false
-				}
-				if ui.Button(c, "Create folder").Disabled(s.busy || strings.TrimSpace(s.name) == "").Clicked() {
-					d.submitAssetFolderCreateOnUI(s)
-				}
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Button("Cancel").Disabled(s.busy).OnClick(func() {
+					open.Set(false)
+				})
+				ui.Button("Create folder").Disabled(func() bool { return s.busy || strings.TrimSpace(name.Get()) == "" }).OnClick(func() {
+					d.runOnUI(func() { d.submitAssetFolderCreateOnUI(s) })
+				})
 			})
 		})
 	})
-	modal.Label("New folder")
-	if !s.busy && (!open || modal.Dismissed()) {
-		d.folderCreate = nil
-		d.pageFocus.Focus(c)
-	}
+	d.watchDialogClose(open, func() bool { return !s.busy }, func() {
+		if d.folderCreate == s {
+			d.folderCreate = nil
+			d.pageFocus.Focus()
+		}
+	})
 }

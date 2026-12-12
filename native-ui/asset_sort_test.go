@@ -107,7 +107,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open Recent repository: %v", err)
 	}
@@ -125,20 +125,20 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	// stable oldest/newest sorts retain that tie order in both directions.
 	assertCatalogRowsInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png", "undated.png")
 
-	trigger, ok := tester.Access("Asset sort")
+	trigger, ok := tester.AccessNamed("Asset sort")
 	if !ok || trigger.HasPopup != ui.PopupListBox || trigger.Expanded {
 		t.Fatalf("Asset sort accessible control = %#v, found=%v", trigger, ok)
 	}
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)
 	}
-	trigger, ok = tester.Access("Asset sort")
+	trigger, ok = tester.AccessNamed("Asset sort")
 	if !ok || !trigger.Expanded {
 		t.Fatalf("Asset sort popup did not open: %#v, found=%v", trigger, ok)
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	trigger, ok = tester.Access("Asset sort")
+	trigger, ok = tester.AccessNamed("Asset sort")
 	if !ok || trigger.Expanded || !tester.Focused("Asset sort") {
 		t.Fatalf("Escape did not dismiss sort popup and retain focus: %#v", trigger)
 	}
@@ -154,9 +154,9 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
 		t.Fatalf("outside click (%v, %v) falls inside popup %#v", outsideX, outsideY, popup.Bounds)
 	}
-	tester.ClickAt(outsideX, outsideY)
+	tester.ClickAt(ui.Point{X: outsideX, Y: outsideY})
 	tester.Frame()
-	trigger, ok = tester.Access("Asset sort")
+	trigger, ok = tester.AccessNamed("Asset sort")
 	if !ok || trigger.Expanded || desktop.assetSort != assetsNewestFirst {
 		t.Fatalf("outside click changed sort or left popup open: %#v sort=%v", trigger, desktop.assetSort)
 	}
@@ -265,7 +265,7 @@ func TestAssetSortRepositoryLifecycleKeepsFailedSwitchAndRejectsStaleAction(t *t
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	if err := tester.Click(filepath.Base(pathA)); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
@@ -73,9 +73,9 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 			t.Fatal("preview stage missing")
 		}
 		x, y := stage.Bounds.X+stage.Bounds.W/2, stage.Bounds.Y+stage.Bounds.H/2
-		tester.Press(x, y)
-		tester.Move(x+20, y+13)
-		tester.Release(x+20, y+13)
+		tester.Press(ui.Point{X: x, Y: y}, 0)
+		tester.MoveTo(ui.Point{X: x + 20, Y: y + 13})
+		tester.Release(ui.Point{X: x + 20, Y: y + 13})
 		if s.camera.offsetX == 0 && s.camera.offsetY == 0 {
 			t.Fatal("drag did not pan the zoomed preview")
 		}
@@ -88,13 +88,13 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		swipe := func(dx, dy float32, cancel bool) {
 			t.Helper()
 			tester.Advance(time.Second)
-			tester.Press(x, y)
-			tester.Move(x+dx/4, y+dy/4)
-			tester.Move(x+dx, y+dy)
+			tester.Press(ui.Point{X: x, Y: y}, 0)
+			tester.MoveTo(ui.Point{X: x + dx/4, Y: y + dy/4})
+			tester.MoveTo(ui.Point{X: x + dx, Y: y + dy})
 			if cancel {
 				tester.CancelPress()
 			} else {
-				tester.Release(x+dx, y+dy)
+				tester.Release(ui.Point{X: x + dx, Y: y + dy})
 			}
 		}
 		swipe(-16, 0, false)
@@ -113,38 +113,38 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 			t.Fatal("reverse drag did not return to the previous image")
 		}
 		waitLightboxBitmap(t, s, dispatcher, tester)
-		tester.Scroll(x, y, 40, 0)
-		tester.Scroll(x, y, stage.Bounds.W*0.12, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, 40, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, stage.Bounds.W*0.12, 0)
 		click("Zoom in")
 		click("Zoom out")
-		tester.Scroll(x, y, stage.Bounds.W*0.10, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, stage.Bounds.W*0.10, 0)
 		if s.position.id != first.ID {
 			t.Fatal("unfinished trackpad gesture survived manual zoom and changed the slide")
 		}
 		tester.Advance(2 * time.Second)
-		tester.Scroll(x, y, 40, 0)
-		tester.Scroll(x, y, stage.Bounds.W*0.12, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, 40, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, stage.Bounds.W*0.12, 0)
 		tester.Key(0, ui.KeyRight)
 		tester.Frame()
 		waitLightboxBitmap(t, s, dispatcher, tester)
-		tester.Scroll(x, y, stage.Bounds.W*0.10, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, stage.Bounds.W*0.10, 0)
 		if s.position.id != second.ID {
 			t.Fatal("unfinished trackpad gesture crossed the keyboard slide transition")
 		}
 		click("Previous image")
 		waitLightboxBitmap(t, s, dispatcher, tester)
 		tester.Advance(2 * time.Second)
-		tester.Scroll(x, y, 40, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, 40, 0)
 		if s.position.id != first.ID {
 			t.Fatal("trackpad navigated before reaching the swipe threshold")
 		}
-		tester.Scroll(x, y, stage.Bounds.W/3, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, stage.Bounds.W/3, 0)
 		if s.position.id != second.ID {
 			t.Fatal("horizontal trackpad swipe did not advance the carousel")
 		}
 		waitLightboxBitmap(t, s, dispatcher, tester)
-		tester.Scroll(x, y, stage.Bounds.W/3, 0)
-		tester.Scroll(x, y, stage.Bounds.W/3, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, stage.Bounds.W/3, 0)
+		tester.Scroll(ui.Point{X: x, Y: y}, stage.Bounds.W/3, 0)
 		if s.position.id != second.ID {
 			t.Fatal("the tail of one trackpad swipe advanced more than one slide")
 		}
@@ -393,7 +393,7 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 			t.Fatal("preview stage missing")
 		}
 		before := previewFixtureColorPixels(tester.Image(), stage.Bounds)
-		tester.Wheel(stage.Bounds.X+stage.Bounds.W/2, stage.Bounds.Y+stage.Bounds.H/2, 0, -600)
+		tester.Wheel(ui.Point{X: stage.Bounds.X + stage.Bounds.W/2, Y: stage.Bounds.Y + stage.Bounds.H/2}, 0, -600, false, 0)
 		tester.Frame()
 		after := previewFixtureColorPixels(tester.Image(), stage.Bounds)
 		if before == 0 || after <= before || desktop.lightbox.camera.zoom != 2 {

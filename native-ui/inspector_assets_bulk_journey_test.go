@@ -41,7 +41,7 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 		t.Fatal("second asset not visible in the Gallery")
 	}
 	second := secondRow.Bounds
-	view.ClickAtWith(ui.Ctrl, second.X+second.W/2, second.Y+second.H/2)
+	testerClickAtWith(view, ui.Ctrl, ui.Point{X: second.X + second.W/2, Y: second.Y + second.H/2})
 	view.Frame()
 	openPaletteCommand(t, view, "add tag")
 	awaitInspectorReady(t, d, dispatch, view)
@@ -49,7 +49,7 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 		t.Fatalf("Inspector did not load the selected Assets: %q", view.Texts())
 	}
 	for _, name := range []string{"Rename file", "Move file", "Compress copy", "Replace original", "Show in Folders", "Show in file manager", "Reuse prompt"} {
-		if _, found := view.Access(name); found {
+		if _, found := view.AccessNamed(name); found {
 			t.Fatalf("multi-asset Inspector exposes a single-file action: %s", name)
 		}
 	}

@@ -25,7 +25,7 @@ func TestNativeCanvasDrawerDisablesPaletteSelectionGeometry(t *testing.T) {
 	expectDrawerPaletteAvailability(t, tester, "Zoom in", true)
 	expectDrawerPaletteAvailability(t, tester, "Select all", true)
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	canvasPointerCard(t, tester, fixture, "c.png", true)
 	if d.drawerOwnsAssetSelectionOnUI() || d.selectedID != a {
@@ -33,7 +33,7 @@ func TestNativeCanvasDrawerDisablesPaletteSelectionGeometry(t *testing.T) {
 	}
 	expectDrawerPaletteAvailability(t, tester, "Auto-arrange selection", true)
 	expectDrawerPaletteAvailability(t, tester, "Fit selection", true)
-	if err := tester.ClickWith(ui.Shift, fmt.Sprintf("b.png · %d", fixture.ids["b.png"])); err != nil {
+	if err := testerClickWith(tester, ui.Shift, fmt.Sprintf("b.png · %d", fixture.ids["b.png"])); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -67,7 +67,7 @@ func TestNativePreviewCommandAndDockFollowActiveCanvasSelection(t *testing.T) {
 	expectDrawerPaletteAvailability(t, tester, "Preview", false)
 
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	canvasPointerCard(t, tester, fixture, "c.png", true)
 	clickDrawerPaletteControl(t, tester, "Preview")
@@ -75,7 +75,7 @@ func TestNativePreviewCommandAndDockFollowActiveCanvasSelection(t *testing.T) {
 		t.Fatal("the Canvas dock did not use the same Preview route")
 	}
 	clickDrawerPaletteControl(t, tester, "Close preview")
-	if err := tester.ClickWith(ui.Shift, canvasAssetLabel(fixture.ids["b.png"], "b.png")); err != nil {
+	if err := testerClickWith(tester, ui.Shift, canvasAssetLabel(fixture.ids["b.png"], "b.png")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -105,7 +105,7 @@ func TestNativeCanvasDrawerDisablesPaletteRelationshipEdits(t *testing.T) {
 		t.Fatalf("expected one visible relationship, got %d", len(curves))
 	}
 	outside := nativeBezierPoint(curves[0].Points, 0.83)
-	tester.ClickAt(float32(outside.X), float32(outside.Y))
+	tester.ClickAt(ui.Point{X: float32(outside.X), Y: float32(outside.Y)})
 	tester.Frame()
 	if d.drawerOwnsAssetSelectionOnUI() || d.singleCanvasEdgeIDOnUI() != id {
 		t.Fatal("uncovered end of the edge did not restore Canvas ownership")

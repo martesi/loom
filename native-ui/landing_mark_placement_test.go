@@ -26,7 +26,7 @@ func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			name := fmt.Sprintf("%s-%s", viewport.name, themeName(dark))
 			t.Run(name, func(t *testing.T) {
-				tester := ui.NewTester(Landing(nil, LandingActions{}), viewport.width, viewport.height)
+				tester := ui.NewTester(Landing(nil, LandingActions{}), float32(viewport.width), float32(viewport.height))
 				if dark {
 					tester.SetDark(true)
 					tester.Frame()
@@ -93,7 +93,7 @@ func TestLandingRecentMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				selected := ""
 				tester := ui.NewTester(Landing(repos, LandingActions{
 					SelectRepo: func(id string) { selected = id },
-				}), viewport.width, viewport.height)
+				}), float32(viewport.width), float32(viewport.height))
 				if dark {
 					tester.SetDark(true)
 					tester.Frame()
@@ -196,7 +196,7 @@ func TestLandingMarkPointerOpensSQLiteDesktopWorkspace(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 
 	rowLabel := fmt.Sprintf("%s, %s, %s, %s", repository.Name, repository.Path, imageCount(repository.ImageCount), repository.OpenedAt)
@@ -216,7 +216,7 @@ func TestLandingMarkPointerOpensSQLiteDesktopWorkspace(t *testing.T) {
 		float32(click.X) >= row.Bounds.X+row.Bounds.W || float32(click.Y) >= row.Bounds.Y+row.Bounds.H {
 		t.Fatalf("mark click point %v is not inside both rendered mark bounds %v and recent target %#v", click, markRect, row.Bounds)
 	}
-	tester.ClickAt(float32(click.X), float32(click.Y))
+	tester.ClickAt(ui.Point{X: float32(click.X), Y: float32(click.Y)})
 	tester.Frame()
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()

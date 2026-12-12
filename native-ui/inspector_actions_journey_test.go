@@ -73,7 +73,7 @@ func TestNativePaletteCompressionUsesActiveSelection(t *testing.T) {
 	clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(a, "a.png"))
-	if err := tester.ClickWith(ui.Cmd, assetListItemLabel(b, "b.png")); err != nil {
+	if err := testerClickWith(tester, ui.Cmd, assetListItemLabel(b, "b.png")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -82,7 +82,7 @@ func TestNativePaletteCompressionUsesActiveSelection(t *testing.T) {
 		t.Fatal("batch replace did not name its explicit action")
 	}
 	for _, name := range []string{"Maximum width", "Maximum height"} {
-		field, ok := tester.Access(name)
+		field, ok := tester.AccessNamed(name)
 		if !ok || field.Placeholder != "Original" || field.Value != "" {
 			t.Fatalf("unchanged size for %q was not blank with Original as its hint: %+v", name, field)
 		}

@@ -97,7 +97,7 @@ func TestDesktopCommandPaletteSearchesRepositoryAssets(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if !tester.Focused("Search repository assets") {
@@ -133,7 +133,7 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
@@ -199,14 +199,14 @@ func TestDesktopCommandPalettePointerAndKeyboardSelection(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
 	assertPaletteAssetsInsideViewport(t, tester, assets[:3])
 	assertActivePaletteAsset(t, desktop, tester, assets, 0)
 	reopen := func() {
-		tester.Move(0, 0)
+		tester.MoveTo(ui.Point{X: 0, Y: 0})
 		desktop.page, desktop.selectedID = canvasPage, 0
 		desktop.palette = CommandPaletteState{Open: true, Query: "@"}
 		tester.Frame()
@@ -301,7 +301,7 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 		t.Fatalf("combined pairing/availability/tag filter results = %#v", filteredAsset)
 	}
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	for _, name := range []string{"paired-first.png", "paired-target.png", "unpaired-missing.png", "unpaired-other.png", "archived.png"} {
 		assertPaletteAssetListItem(t, tester, paletteAssetFromRepositorySnapshot(t, workspace, name), true)

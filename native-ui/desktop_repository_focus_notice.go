@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,19 +37,22 @@ func (d *Desktop) showRepositoryFocusNoticeOnUI(name string, session uint64) {
 	})
 }
 
-func renderRepositoryFocusNotice(c *ui.Context, notice *repositoryFocusNotice, theme *ui.Theme) {
+func renderRepositoryFocusNotice(notice *repositoryFocusNotice, theme *ui.Theme) {
 	if notice == nil {
 		return
 	}
-	ui.Column(c.Key("repository-focus-notice")).Absolute().ZIndex(31).IgnoreInput(true).
-		Right(16).Bottom(16).Width(320).Gap(2).Padding(12, 14).Radius(6).
-		Background(theme.Text).Border(1, theme.TextMuted).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .16)).
+	// TODO(mygo 1.0): .Background(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("repository-focus-notice").Style(s.Position(s.Absolute), s.ZIndex(31), s.Right(16), s.Bottom(16), s.Width(320), s.Gap(2), s.Padding(12, 14), s.Radius(6), s.Background(theme.Text), s.BorderWidth(1), s.BorderColor(theme.TextMuted), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: s.RGBA(0, 0, 0, .16)})).IgnoreInput(true).
 		Children(func() {
-			title := ui.Text(c, repositoryFocusNoticeTitle).Role(ui.RoleStatus).FontSize(12.5).FontWeight(600).TextColor(theme.Background)
+			// TODO(mygo 1.0): .TextColor(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			title := ui.Text(repositoryFocusNoticeTitle).Role(ui.RoleStatus).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(theme.Background))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if notice.name != "" {
 				detail := fmt.Sprintf("Focused the window showing \"%s\".", notice.name)
 				title.Description(detail)
-				ui.Text(c, detail).FontSize(11.5).TextColor(theme.Background.Alpha(.7)).SingleLine().Ellipsis("…")
+				// TODO(mygo 1.0): .TextColor(theme.Background.Alpha(.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(detail).Style(s.FontSize(11.5), s.TextColor(theme.Background.Alpha(.7)), s.SingleLine(true), s.Ellipsis("…"))
 			}
 		})
 }

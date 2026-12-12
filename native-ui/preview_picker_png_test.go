@@ -37,7 +37,7 @@ func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(repoPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	desktop.runOnUI(func() { desktop.mediaPicker = func(string) ([]string, error) { return []string{source}, nil } })
 	tester.Frame()
 

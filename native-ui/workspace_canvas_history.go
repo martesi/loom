@@ -30,7 +30,8 @@ func (d *Desktop) runRepositoryHistoryOnUI(action string) {
 	d.queueCanvasEditOnUI(canvasEditRequest{history: action})
 }
 
-func (d *Desktop) installRepositoryHistoryShortcuts(c *ui.Context) {
+func (d *Desktop) installRepositoryHistoryShortcuts() {
+	c := ui.Current()
 	if d.palette.Open || c.FocusTakesText() || !d.repositoryHistoryReadyOnUI() {
 		return
 	}
@@ -44,9 +45,10 @@ func (d *Desktop) installRepositoryHistoryShortcuts(c *ui.Context) {
 			})
 		}
 	}
-	c.OnWindowShortcut(ui.Cmd, ui.KeyZ, run("Undo"))
-	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyZ, run("Redo"))
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyY, run("Redo"))
+	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+	ui.Shortcut(ui.Cmd, ui.KeyZ, run("Undo"))
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, run("Redo"))
+	ui.Shortcut(ui.Ctrl, ui.KeyY, run("Redo"))
 }
 
 // Refresh the existing folder from the registered snapshot, without starting

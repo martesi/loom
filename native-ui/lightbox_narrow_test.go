@@ -49,7 +49,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			dispatcher := newQueuedDispatcher()
 			desktop.attachDispatcher(dispatcher)
 			t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-			tester := ui.NewTester(desktop.View, width, 480)
+			tester := ui.NewTester(desktop.View, float32(width), float32(480))
 			if err := tester.Click(filepath.Base(path)); err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +94,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			click := func(label string) {
 				t.Helper()
 				b := buttonBounds(label)
-				tester.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tester.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				tester.Frame()
 			}
 			for _, label := range []string{
@@ -176,7 +176,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			if width == 680 {
 				click("Close preview")
 			} else {
-				tester.Move(close.X+close.W/2, close.Y+close.H/2)
+				tester.MoveTo(ui.Point{X: close.X + close.W/2, Y: close.Y + close.H/2})
 				tester.Advance(time.Second)
 				if _, shown := tester.AccessByRole(ui.RoleTooltip, "Close preview  Escape"); !shown {
 					t.Fatalf("hover hint is missing: %q", tester.Texts())

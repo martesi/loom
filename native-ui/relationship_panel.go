@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -59,24 +60,28 @@ func buildRelationshipIndex(canvas *service.CanvasData, assets []service.Library
 	return index
 }
 
-func renderRelationshipPanel(c *ui.Context, data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-		ui.Text(c, "Relationships · last loaded snapshot").FontWeight(600).TextColor(theme.Text)
-		ui.Text(c, "Read-only relationships. This preview cannot edit links or placement.").FontSize(11).TextColor(theme.TextMuted)
-		renderRelationshipDirection(c, data, data.relations.sources[selectedID], true, actions, theme)
-		renderRelationshipDirection(c, data, data.relations.derived[selectedID], false, actions, theme)
+func renderRelationshipPanel(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("Relationships · last loaded snapshot").Style(s.FontWeight(600), s.TextColor(theme.Text))
+		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("Read-only relationships. This preview cannot edit links or placement.").Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+		renderRelationshipDirection(data, data.relations.sources[selectedID], true, actions, theme)
+		renderRelationshipDirection(data, data.relations.derived[selectedID], false, actions, theme)
 	})
 }
 
-func renderRelationshipDirection(c *ui.Context, data *WorkspaceData, relations []service.RelationshipInfo, sources bool, actions workspaceActions, theme *ui.Theme) {
+func renderRelationshipDirection(data *WorkspaceData, relations []service.RelationshipInfo, sources bool, actions workspaceActions, theme *ui.Theme) {
 	title := "Derived"
 	if sources {
 		title = "Sources"
 	}
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Text(c, title).FontWeight(600).TextColor(theme.Text)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Style(s.FontWeight(600), s.TextColor(theme.Text))
 		if len(relations) == 0 {
-			ui.Text(c, "None").FontSize(12).TextColor(theme.TextMuted)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("None").Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			return
 		}
 		shown := min(len(relations), relationshipPanelLimit)
@@ -90,24 +95,28 @@ func renderRelationshipDirection(c *ui.Context, data *WorkspaceData, relations [
 			if state != "" {
 				label += " · " + state
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state == "archived" || state == "trashed" || state == "unavailable" || actions.NavigateAsset == nil {
 				if actions.NavigateAsset == nil && state == "" {
 					label += " · navigation unavailable"
 				}
-				ui.Text(c, label).FillWidth().SingleLine().Ellipsis("…").FontSize(12).TextColor(theme.TextMuted)
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(theme.TextMuted))
 				continue
 			}
-			button := ui.ButtonBase(c).FillWidth().Label(relationshipActionName(label))
+			button := ui.ButtonBase().Style(s.Width(s.Fill)).Label(relationshipActionName(label))
 			button.Children(func() {
-				ui.Text(c, label).FillWidth().SingleLine().Ellipsis("…").FontSize(12).TextColor(theme.Text)
+				// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(theme.Text))
 			})
-			if button.Clicked() {
+			button.OnClick(func() {
 				actions.NavigateAsset(endpointID)
-			}
+			})
 		}
 		if len(relations) > shown {
-			ui.Textf(c, "Showing %d of %d relationships; %d not shown.", shown, len(relations), len(relations)-shown).
-				FontSize(11).TextColor(theme.TextMuted)
+			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("Showing %d of %d relationships; %d not shown.", shown, len(relations), len(relations)-shown).
+				Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 		}
 	})
 }

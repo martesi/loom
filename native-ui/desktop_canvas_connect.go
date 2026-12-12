@@ -1,6 +1,9 @@
 package nativeui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type canvasConnectTool uint8
 
@@ -37,7 +40,7 @@ func (d *Desktop) canvasConnectAnchorOnUI(scope canvasPointerScope) int64 {
 	return 0
 }
 
-func (d *Desktop) startCanvasConnectOnUI(c *ui.Context, tool canvasConnectTool) {
+func (d *Desktop) startCanvasConnectOnUI(tool canvasConnectTool) {
 	scope := d.canvasPointerScopeOnUI()
 	if !d.canEditCanvasRelationshipsOnUI(scope) || d.canvasContextMenu != nil || d.canvasPointer.scope.workspace != nil {
 		return
@@ -47,7 +50,7 @@ func (d *Desktop) startCanvasConnectOnUI(c *ui.Context, tool canvasConnectTool) 
 		return
 	}
 	d.canvasConnect = canvasConnectState{tool: tool, workspace: scope.workspace, generation: scope.generation, anchor: anchor}
-	d.canvasHost.Focus(c)
+	d.canvasHost.Focus()
 }
 
 // The tool changes only input routing. Both pointer and keyboard commits
@@ -76,7 +79,8 @@ func (d *Desktop) completeCanvasConnectOnUI(scope canvasPointerScope, id int64, 
 	return true
 }
 
-func (d *Desktop) installCanvasConnectShortcuts(c *ui.Context) bool {
+func (d *Desktop) installCanvasConnectShortcuts() bool {
+	c := ui.Current()
 	active := d.currentCanvasConnectOnUI().tool != noCanvasConnect
 	canUse := func() bool {
 		return d.canvasPointerScopeOnUI().workspace != nil && d.canvasContextMenu == nil && !c.FocusTakesText()
@@ -85,7 +89,8 @@ func (d *Desktop) installCanvasConnectShortcuts(c *ui.Context) bool {
 		return active
 	}
 	if active {
-		c.OnWindowShortcut(0, ui.KeyEscape, func() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+		ui.Shortcut(0, ui.KeyEscape, func() {
 			d.runOnUI(func() {
 				if canUse() && !c.ShortcutRepeated() {
 					d.canvasConnect = canvasConnectState{}
@@ -93,17 +98,17 @@ func (d *Desktop) installCanvasConnectShortcuts(c *ui.Context) bool {
 			})
 		})
 	}
-	if !d.canvasHost.Focused(c) && !d.canvasCardFocus.Focused(c) && !d.canvasEdgeFocus.handle.Focused(c) {
+	if !d.canvasHost.Focused() && !d.canvasCardFocus.Focused() && !d.canvasEdgeFocus.handle.Focused() {
 		return active
 	}
 	for _, binding := range []struct {
 		key  ui.Key
 		tool canvasConnectTool
 	}{{ui.KeyD, connectCanvasDerivative}, {ui.KeyS, connectCanvasSource}, {ui.KeyR, connectCanvasReverse}} {
-		c.OnWindowShortcut(0, binding.key, func() {
+		ui.Shortcut(0, binding.key, func() {
 			d.runOnUI(func() {
 				if canUse() && !c.ShortcutRepeated() {
-					d.startCanvasConnectOnUI(c, binding.tool)
+					d.startCanvasConnectOnUI(binding.tool)
 				}
 			})
 		})
@@ -111,7 +116,7 @@ func (d *Desktop) installCanvasConnectShortcuts(c *ui.Context) bool {
 	return active
 }
 
-func (d *Desktop) renderCanvasConnectTools(c *ui.Context) {
+func (d *Desktop) renderCanvasConnectTools() {
 	var message string
 	switch d.currentCanvasConnectOnUI().tool {
 	case connectCanvasDerivative:
@@ -123,15 +128,16 @@ func (d *Desktop) renderCanvasConnectTools(c *ui.Context) {
 	default:
 		return
 	}
-	theme := c.Theme()
-	ui.Row(c.Key("canvas-connect-overlay")).Absolute().PassThrough().Left(12).Right(12).Top(56).Justify(ui.Center).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Padding(8).Radius(6).Background(theme.Surface).
-			Border(1, theme.Border).Role(ui.RoleStatus).Children(func() {
-			ui.Text(c, message).FontSize(12)
-			if ui.Button(c, "Exit · Esc").Clicked() {
+
+	ui.Row().Key("canvas-connect-overlay").Style(style.Position(style.Absolute), style.Left(12), style.Right(12), style.Top(56), style.Justify(style.Center)).PassThrough(true).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(12), style.Padding(8), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+			Border)).Role(ui.RoleStatus).Children(func() {
+			ui.Text(message).Style(style.FontSize(12))
+			// TODO(mygo 1.0): this handler changes d.canvasConnect, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Exit · Esc").OnClick(func() {
 				d.canvasConnect = canvasConnectState{}
-				d.canvasHost.Focus(c)
-			}
+				d.canvasHost.Focus()
+			})
 		})
 	})
 }

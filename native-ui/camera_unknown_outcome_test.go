@@ -36,7 +36,7 @@ func TestUnknownCameraOutcomeRequiresExplicitRetryBeforeNavigation(t *testing.T)
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	desktop.openRepository(firstPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.page = canvasPage

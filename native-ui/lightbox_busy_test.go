@@ -40,7 +40,7 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 		}
 		return result, err
 	}
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()

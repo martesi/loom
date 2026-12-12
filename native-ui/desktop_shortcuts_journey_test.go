@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoconfig"
@@ -12,21 +13,23 @@ import (
 func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 	isolateConfigDir(t)
 	workspace, _ := loadPaletteWorkspace(t, "Shortcuts", []paletteWorkspaceAsset{{name: "shortcut.png"}})
-	var text string
+	text := ui.NewSignal("")
 	newDesktop := func() (*Desktop, *queuedDispatcher, *ui.Tester) {
 		d := NewDesktop(nil)
 		d.workspace, d.page, d.generation = workspace, assetsPage, 1
 		dispatcher := attachPaletteTestDispatcher(t, d)
-		view := ui.NewTester(func(c *ui.Context) {
-			d.View(c)
+		view := ui.NewTester(func() {
+			d.View()
 			// Keep an editable field in the same window scope, without a
 			// modal that independently stops app shortcuts.
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !d.settingsOpen && !d.palette.Open {
-				ui.Box(c).Absolute().Top(3).Right(3).Width(160).Children(func() {
-					ui.TextInput(c, &text).Label("Editable test field")
+				ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Width(160)).Children(func() {
+					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
+					ui.TextInput(text).Label("Editable test field")
 				})
 			}
-		}, 1000, 740)
+		}, float32(1000), float32(740))
 		view.Frame()
 		return d, dispatcher, view
 	}
@@ -98,8 +101,8 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 	view.Key(ui.Shift, ui.KeyJ)
 	view.Type("J")
 	view.Frame()
-	if d.palette.Open || text != "J" {
-		t.Fatalf("app shortcut interrupted editing, text = %q", text)
+	if d.palette.Open || text.Peek() != "J" {
+		t.Fatalf("app shortcut interrupted editing, text = %q", text.Peek())
 	}
 
 	d, dispatcher, view = newDesktop()
@@ -134,7 +137,7 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 		windows.shareShortcuts(d)
 		d.workspace, d.page, d.generation = workspace, assetsPage, 1
 		dispatcher := attachPaletteTestDispatcher(t, d)
-		view := ui.NewTester(d.View, 1000, 740)
+		view := ui.NewTester(d.View, float32(1000), float32(740))
 		view.Frame()
 		return d, dispatcher, view
 	}
@@ -289,7 +292,7 @@ func TestNativeRebindFocusAndAssetsLayouts(t *testing.T) {
 			if ok && center >= top && center < bottom {
 				break
 			}
-			view.Scroll(scroll.Bounds.X+scroll.Bounds.W/2, (top+bottom)/2, 0, scroll.Bounds.H/3)
+			view.Scroll(ui.Point{X: scroll.Bounds.X + scroll.Bounds.W/2, Y: (top + bottom) / 2}, 0, scroll.Bounds.H/3)
 			view.Frame()
 		}
 		click(label)

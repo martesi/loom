@@ -243,7 +243,7 @@ func clickNativeCanvasReload(t *testing.T, desktop *Desktop, dispatcher *queuedD
 
 func startNativeCanvasMode(t *testing.T, desktop *Desktop, tester *ui.Tester, target string) uint64 {
 	t.Helper()
-	tester.Move(4, 4)
+	tester.MoveTo(ui.Point{X: 4, Y: 4})
 	var buttonBounds ui.Rect
 	var ok bool
 	buttonDisabled := true
@@ -295,7 +295,7 @@ func startNativeCanvasMode(t *testing.T, desktop *Desktop, tester *ui.Tester, ta
 		}
 		return previousExecutor(command)
 	})
-	tester.ClickAt(buttonBounds.X+buttonBounds.W/2, buttonBounds.Y+buttonBounds.H/2)
+	tester.ClickAt(ui.Point{X: buttonBounds.X + buttonBounds.W/2, Y: buttonBounds.Y + buttonBounds.H/2})
 	tester.Frame()
 	id := desktop.modeCommandID
 	afterID := uint64(0)

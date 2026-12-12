@@ -152,7 +152,7 @@ func TestNativeCompressionReplacesRepresentationAndKeepsAsset(t *testing.T) {
 	if !ok || button.Disabled {
 		t.Fatalf("explicit replacement action unavailable: %q", tester.Texts())
 	}
-	tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tester.Frame()
 	if state.commandID == 0 {
 		t.Fatalf("explicit replacement action did not start: %q", tester.Texts())

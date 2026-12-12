@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -151,7 +152,7 @@ func (d *Desktop) trashConfirmationValidOnUI(confirm *assetTrashConfirmation) bo
 		slices.Equal(confirm.request.purgeTargets, d.confirmedPurgeTargetsOnUI(confirm.request.ids))
 }
 
-func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
+func (d *Desktop) renderTrashConfirmation() {
 	confirm := d.trashConfirmation
 	if confirm == nil {
 		return
@@ -175,31 +176,33 @@ func (d *Desktop) renderTrashConfirmation(c *ui.Context) {
 		noun = "asset"
 	}
 	title := fmt.Sprintf("%s %d %s%s?", verb, count, noun, suffix)
-	open := true
-	modal := ui.Modal(c, &open, func() {
-		ui.Column(c).Width(330).MaxWidth(330).Padding(16).Gap(12).Background(c.Theme().Surface).Children(func() {
-			ui.Text(c, title).FontSize(16).FontWeight(650)
-			ui.Text(c, description).Wrap()
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Cancel").Clicked() {
-					open = false
-				}
-				if ui.Button(c, label).Clicked() {
-					open = false
+	open := ui.NewSignal(true)
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label(title)
+		ui.Column().Style(s.Width(330), s.MaxWidth(330), s.Padding(16), s.Gap(12), s.Background(s.Palette.Surface)).Children(func() {
+			ui.Text(title).Style(s.FontSize(16), s.FontWeight(650))
+			ui.Text(description)
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("Cancel").OnClick(func() {
+					open.Set(false)
+				})
+				ui.Button(label).OnClick(func() {
+					open.Set(false)
 					if d.trashConfirmationValidOnUI(confirm) {
 						d.submitAssetLifecycleOnUI(confirm.request)
 					}
-				}
+				})
 			})
 		})
 	})
-	modal.Label(title)
-	if !open || modal.Dismissed() {
-		d.trashConfirmation = nil
-		if confirm.request.assetMenuID == 0 {
-			d.pageFocus.Focus(c)
+	d.watchDialogClose(open, nil, func() {
+		if d.trashConfirmation == confirm {
+			d.trashConfirmation = nil
+			if confirm.request.assetMenuID == 0 {
+				d.pageFocus.Focus()
+			}
 		}
-	}
+	})
 }
 
 type canvasAssetChange struct {

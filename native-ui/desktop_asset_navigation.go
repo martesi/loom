@@ -3,22 +3,23 @@ package nativeui
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
 
-func (d *Desktop) installAssetLayoutShortcuts(c *ui.Context) {
-	d.installSelectAllShortcut(c)
+func (d *Desktop) installAssetLayoutShortcuts() {
+	d.installSelectAllShortcut()
 	run := func(id string) {
 		d.runOnUI(func() {
 			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil {
-				d.runPaletteActionOnUI(id, c)
+				d.runPaletteActionOnUI(id)
 			}
 		})
 	}
 	for _, id := range [...]string{"assets-gallery-view", "assets-list-view"} {
-		d.onCustomizableShortcut(c, id, func() { run(id) })
+		d.onCustomizableShortcut(id, func() { run(id) })
 	}
 	for _, shortcut := range [...]struct {
 		mods ui.Modifiers
@@ -28,17 +29,18 @@ func (d *Desktop) installAssetLayoutShortcuts(c *ui.Context) {
 		{ui.Cmd | ui.Alt, ui.KeyDown, "assets-gallery-smaller"},
 		{ui.Cmd | ui.Alt, ui.KeyUp, "assets-gallery-larger"},
 	} {
-		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() { run(shortcut.id) })
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+		ui.Shortcut(shortcut.mods, shortcut.key, func() { run(shortcut.id) })
 	}
 }
 
-func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
+func (d *Desktop) runAssetNavigatorCommandOnUI(id string) {
 	if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
 	drawer := d.canvasDrawersAvailableOnUI()
 	if drawer {
-		if !d.setCanvasDrawerOpenOnUI(c, false, true) {
+		if !d.setCanvasDrawerOpenOnUI(false, true) {
 			return
 		}
 	} else {
@@ -69,7 +71,7 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 		if drawer {
 			d.canvasDrawers.focus = assetsDrawerFocus
 		} else {
-			d.pageFocus.Focus(c)
+			d.pageFocus.Focus()
 		}
 	}
 	d.recordPaletteRecentOnUI(id)
@@ -98,14 +100,15 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 	}
 }
 
-func renderAssetSearch(c *ui.Context, actions workspaceActions) ui.Element {
-	query := actions.AssetSearch
-	input := ui.TextInput(c, &query).Grow(1).MinWidth(0).Label("Search Assets").Placeholder("Search Assets")
+func renderAssetSearch(actions workspaceActions) *ui.TextInputElement {
+	query := ui.NewSignal(actions.AssetSearch)
+	input := ui.TextInput(query).Placeholder("Search Assets")
+	input.Style(s.Grow(1), s.MinWidth(0)).Label("Search Assets")
 	if actions.AssetSearchFocus != nil {
-		input.Bind(actions.AssetSearchFocus)
+		input.Ref(actions.AssetSearchFocus)
 	}
-	if input.Changed() {
-		actions.SetAssetSearch(query)
+	if actions.SetAssetSearch != nil {
+		input.OnChange(func() { actions.SetAssetSearch(query.Get()) })
 	}
 	return input
 }

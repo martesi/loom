@@ -34,7 +34,7 @@ func TestNativeDrawerOrdinaryBrowseClickOwnsSelection(t *testing.T) {
 			d.canvasDrawers.assetsSelection, d.selectedID, d.selectedCanvasIDs)
 	}
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	canvasPointerCard(t, tester, fixture, "c.png", true)
 	if d.drawerOwnsAssetSelectionOnUI() || len(d.canvasDrawers.assetsSelection) != len(fixture.ids) {

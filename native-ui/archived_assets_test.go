@@ -130,10 +130,10 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	desktop.assetTagFilterCatalog = desktop.tagFilterCatalog
 	desktop.rebuildAssetOrder()
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	openCatalogFilters(t, tester)
-	status, found := tester.Access("Asset status")
+	status, found := tester.AccessNamed("Asset status")
 	if !found || status.Value != "Active" || !tester.HasText("3 assets") {
 		t.Fatalf("default Asset status control = %#v found=%t texts=%q; want Active mode", status, found, tester.Texts())
 	}
@@ -166,7 +166,7 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	if desktop.assetStatus != assetStatusArchived || desktop.selectedID != 0 || len(desktop.canvasDrawers.assetsSelection) != 0 {
 		t.Fatalf("mode switch or stale callbacks retained state: status=%v selection=%d drawer=%v", desktop.assetStatus, desktop.selectedID, desktop.canvasDrawers.assetsSelection)
 	}
-	status, found = tester.Access("Asset status")
+	status, found = tester.AccessNamed("Asset status")
 	if !found || status.Value != "Archived" || !tester.HasText("3 assets") {
 		t.Fatalf("archived status/count = %#v found=%t texts=%q", status, found, tester.Texts())
 	}
@@ -292,7 +292,7 @@ func TestNativeAssetsStatusRejectsLatePreviewAndResetsOnBackAndClose(t *testing.
 		return service.PreviewResult{}, ctx.Err()
 	}
 	desktop.runOnUI(func() { desktop.deferUIEffect(desktop.preview.setRepository(fixture.path)) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	activeRow := rowForName(workspace.Assets, "active-paired.png")
 	desktop.selectAsset(activeRow.ID)
@@ -408,7 +408,7 @@ func chooseArchivedAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, desktop
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	control, found := tester.Access("Asset tags")
+	control, found := tester.AccessNamed("Asset tags")
 	if !found || control.Value != desktop.assetTagFilterCatalog.labelForKey(key) || desktop.assetTagFilterKey != key {
 		t.Fatalf("archived tag filter selection = %#v found=%t key=%d want=%d", control, found, desktop.assetTagFilterKey, key)
 	}

@@ -28,7 +28,7 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 	d.lightboxPreview.openSession = openCachedOnlyPreviewSession
 	d.openRepository(fixture.path)
 	awaitDesktopLoad(t, d, dispatch)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	tester.Frame()
 	chosenDir := t.TempDir()
 	dest := filepath.Join(chosenDir, "saved.png")

@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoapp"
@@ -15,124 +16,110 @@ type LandingActions struct {
 }
 
 // Landing renders recent repositories supplied by the framework-neutral app.
-func Landing(repos []repoapp.Repository, actions LandingActions) func(*ui.Context) {
+func Landing(repos []repoapp.Repository, actions LandingActions) func() {
 	return landingState(repos, actions, "", false)
 }
 
-func landingState(repos []repoapp.Repository, actions LandingActions, errorText string, loading bool) func(*ui.Context) {
-	return func(c *ui.Context) {
-		theme := landingTheme(c.Theme())
-		ui.Themed(c, theme).Fill().Background(ui.Transparent).Children(func() {
-			ui.Box(c).Fill().Background(theme.Background).Children(func() {
-				ui.Column(c).Fill().Children(func() {
+func landingState(repos []repoapp.Repository, actions LandingActions, errorText string, loading bool) func() {
+	return func() {
+		c := ui.Current()
+		ui.Themed(func() *ui.Theme { return landingTheme(c.Theme()) }).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent)).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					if errorText != "" {
-						ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
+						ui.Text(errorText).Style(s.Padding(10, 16), s.TextColor(s.Palette.Danger))
 					}
 					if loading {
-						ui.Text(c, "Opening repository…").Padding(10, 16).TextColor(theme.TextMuted)
+						ui.Text("Opening repository…").Style(s.Padding(10, 16), s.TextColor(s.Palette.TextMuted))
 					}
 					if len(repos) == 0 {
-						emptyLanding(c, actions)
+						emptyLanding(actions)
 						return
 					}
-					recentLanding(c, repos, actions)
+					recentLanding(repos, actions)
 				})
 			})
 		})
 	}
 }
 
-func emptyLanding(c *ui.Context, actions LandingActions) {
-	theme := c.Theme()
-	width, _ := c.Size()
-	cardWidth := min(float32(420), max(float32(240), width-32))
-	horizontalPadding := float32(40)
-	if cardWidth < 420 {
-		horizontalPadding = 20
+func emptyLanding(actions LandingActions) {
+	c := ui.Current()
+	cardWidth := func() float32 { return min(420, max(240, c.Size().Get().Width-32)) }
+	cardPadding := func() s.Edges {
+		if cardWidth() < 420 {
+			return s.Pad(40, 20)
+		}
+		return s.Pad(40)
 	}
-	ui.Column(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Width(cardWidth).Padding(40, horizontalPadding).Gap(20).AlignItems(ui.Center).
-			Background(theme.Surface).Radius(8).
-			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).
-			Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
-			Border(1, ui.RGBA(0, 0, 0, 0.08)).
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(cardWidth), s.Padding(cardPadding), s.Gap(20), s.Align(s.Center), s.Background(s.Palette.Surface), s.Radius(8), s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 15, Spread: -3, Color: s.RGBA(0, 0, 0, 0.1)}, s.BoxShadow{X: 0, Y: 4, Blur: 6, Spread: -4, Color: s.RGBA(0, 0, 0, 0.1)}), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, 0.08))).
 			Children(func() {
-				ui.Image(c, landingMark).Size(landingWelcomeMarkSize, landingWelcomeMarkSize)
-				ui.Text(c, "Welcome to Loom").FontSize(20).FontWeight(600).TextColor(theme.Text)
-				ui.Text(c, "Open an image folder as a local Loom repository. Assets stay on disk, and only the images you place appear on the Canvas.").
-					FillWidth().MaxWidth(340).FontSize(13).LineHeight(1.625).TextColor(theme.TextMuted).TextAlign(ui.Center)
-				ui.Column(c).FillWidth().Gap(8).Padding(12).Radius(6).
-					Background(theme.Background).
-					Border(1, ui.RGBA(0, 0, 0, 0.06)).
+				ui.Image(landingMark).Style(s.Width(landingWelcomeMarkSize), s.Height(landingWelcomeMarkSize))
+				ui.Text("Welcome to Loom").Style(s.FontSize(20), s.FontWeight(600), s.TextColor(s.Palette.Text))
+				ui.Text("Open an image folder as a local Loom repository. Assets stay on disk, and only the images you place appear on the Canvas.").
+					Style(s.Width(s.Fill), s.MaxWidth(340), s.FontSize(13), s.LineHeight(1.625), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Radius(6), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, 0.06))).
 					Children(func() {
-						landingFeatureLine(c, theme, "Assets", "browse every file, including unplaced images.")
-						landingFeatureLine(c, theme, "Canvas", "organizes selected images and source → derived links.")
-						landingFeatureLine(c, theme, "Inspector", "edits metadata for the current selection.")
+						landingFeatureLine("Assets", "browse every file, including unplaced images.")
+						landingFeatureLine("Canvas", "organizes selected images and source → derived links.")
+						landingFeatureLine("Inspector", "edits metadata for the current selection.")
 					})
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
-					if landingButton(c, "Open Folder", true, false).Clicked() && actions.OpenFolder != nil {
-						actions.OpenFolder()
-					}
-					if landingButton(c, "Create New Repo", false, false).Clicked() && actions.CreateRepo != nil {
-						actions.CreateRepo()
-					}
+				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(8, 0, 0, 0)).Children(func() {
+					landingButton("Open Folder", true, false).OnClick(actions.OpenFolder)
+					landingButton("Create New Repo", false, false).OnClick(actions.CreateRepo)
 				})
 			})
 	})
 }
 
-func landingFeatureLine(c *ui.Context, theme *ui.Theme, label, description string) {
-	ui.RichText(c,
-		ui.Span{Text: label, Weight: 600, Color: theme.Text},
-		ui.Span{Text: " " + description},
-	).FillWidth().FontSize(11.5).LineHeight(1.625).TextColor(theme.TextMuted)
+func landingFeatureLine(label, description string) {
+	ui.RichText(func() {
+		ui.Text(label).Style(s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text(" " + description)
+	}).Style(s.Width(s.Fill), s.FontSize(11.5), s.LineHeight(1.625), s.TextColor(s.Palette.TextMuted))
 }
 
-func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingActions) {
-	theme := c.Theme()
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Padding(20, 28).Justify(ui.SpaceBetween).AlignItems(ui.Center).
-			Background(theme.Background).BorderWidth(0, 0, 1, 0).BorderColor(ui.RGBA(0, 0, 0, 0.06)).Children(func() {
-			ui.Row(c).Gap(landingHeaderBrandGap).AlignItems(ui.Center).Children(func() {
-				ui.Image(c, landingMark).Size(landingHeaderMarkSize, landingHeaderMarkSize)
-				ui.Text(c, "Loom").FontSize(15).FontWeight(600).TextColor(theme.Text).SingleLine()
+func recentLanding(repos []repoapp.Repository, actions LandingActions) {
+	c := ui.Current()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(20, 28), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Background(s.Palette.Background), s.BorderColor(s.RGBA(0, 0, 0, 0.06)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Row().Style(s.Gap(landingHeaderBrandGap), s.Align(s.Center)).Children(func() {
+				ui.Image(landingMark).Style(s.Width(landingHeaderMarkSize), s.Height(landingHeaderMarkSize))
+				ui.Text("Loom").Style(s.FontSize(15), s.FontWeight(600), s.TextColor(s.Palette.Text), s.SingleLine(true))
 			})
-			headerTheme := *theme
-			headerTheme.Surface = theme.Background
-			ui.Themed(c, &headerTheme).Background(ui.Transparent).Children(func() {
-				ui.Row(c).Gap(landingHeaderActionGap).AlignItems(ui.Center).Children(func() {
-					if landingButton(c, "Open Folder", false, true).Clicked() && actions.OpenFolder != nil {
-						actions.OpenFolder()
-					}
-					if landingButton(c, "New Repo", true, true).Clicked() && actions.CreateRepo != nil {
-						actions.CreateRepo()
-					}
+			ui.Themed(func() *ui.Theme {
+				theme := *c.Theme()
+				theme.Surface = theme.Background
+				return &theme
+			}).Style(s.Background(s.Transparent)).Children(func() {
+				ui.Row().Style(s.Gap(landingHeaderActionGap), s.Align(s.Center)).Children(func() {
+					landingButton("Open Folder", false, true).OnClick(actions.OpenFolder)
+					landingButton("New Repo", true, true).OnClick(actions.CreateRepo)
 				})
 			})
 		})
-		ui.Text(c, "RECENT").Padding(20, 28, 0, 28).FontSize(12).FontWeight(600).LetterSpacing(0.3).TextColor(landingSubtleText())
-		ui.Scroll(c).Fill().Padding(8, 20).Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
+		ui.Text("RECENT").Style(s.Padding(20, 28, 0, 28), s.FontSize(12), s.FontWeight(600), s.LetterSpacing(0.3), s.TextColor(landingSubtleText()))
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(8, 20)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				for _, repo := range repos {
 					repo := repo
 					label := fmt.Sprintf("%s, %s, %d images, %s", repo.Name, repo.Path, repo.ImageCount, repo.OpenedAt)
 					if repo.ImageCount == 1 {
 						label = fmt.Sprintf("%s, %s, 1 image, %s", repo.Name, repo.Path, repo.OpenedAt)
 					}
-					row := ui.ButtonBase(c).FillWidth().MinWidth(0).Padding(14, 12).Radius(6).Label(label)
-					if row.Hovered() {
-						row.Background(ui.RGBA(0, 0, 0, 0.03))
-					}
+					row := ui.ButtonBase().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(14, 12), s.Radius(6)).Label(label).
+						Style(s.Hover(s.Background(s.RGBA(0, 0, 0, 0.03))))
 					row.Children(func() {
-						ui.Row(c).FillWidth().MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
-							ui.Image(c, landingMark).Size(landingRepoMarkSize, landingRepoMarkSize).Radius(landingRecentMarkRadius)
-							repoText(c, repo, theme)
-							ui.Text(c, imageCount(repo.ImageCount)).Shrink(0).FontSize(11.5).TextColor(landingSubtleText())
-							ui.Text(c, repo.OpenedAt).Width(130).Shrink(0).SingleLine().FontSize(11.5).TextAlign(ui.End).TextColor(landingSubtleText())
+						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(14), s.Align(s.Center)).Children(func() {
+							ui.Image(landingMark).Style(s.Width(landingRepoMarkSize), s.Height(landingRepoMarkSize), s.Radius(landingRecentMarkRadius))
+							repoText(repo)
+							ui.Text(imageCount(repo.ImageCount)).Style(s.NoShrink(true), s.FontSize(11.5), s.TextColor(landingSubtleText()))
+							ui.Text(repo.OpenedAt).Style(s.Width(130), s.NoShrink(true), s.SingleLine(true), s.FontSize(11.5), s.TextAlign(s.End), s.TextColor(landingSubtleText()))
 						})
 					})
-					if row.Clicked() && actions.SelectRepo != nil {
-						actions.SelectRepo(repo.ID)
+					if actions.SelectRepo != nil {
+						row.OnClick(func() { actions.SelectRepo(repo.ID) })
 					}
 				}
 			})
@@ -140,25 +127,25 @@ func recentLanding(c *ui.Context, repos []repoapp.Repository, actions LandingAct
 	})
 }
 
-func repoText(c *ui.Context, repo repoapp.Repository, theme *ui.Theme) {
-	ui.Column(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, repo.Name).FillWidth().SingleLine().Ellipsis("…").FontSize(13.5).FontWeight(600).TextColor(theme.Text)
-		ui.Text(c, repo.Path).FillWidth().SingleLine().Ellipsis("…").FontSize(11.5).TextColor(landingSubtleText())
+func repoText(repo repoapp.Repository) {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4), s.Align(s.Start)).Children(func() {
+		ui.Text(repo.Name).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(13.5), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text(repo.Path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11.5), s.TextColor(landingSubtleText()))
 	})
 }
 
-func landingButton(c *ui.Context, label string, primary, compact bool) ui.Element {
+func landingButton(label string, primary, compact bool) ui.Element {
 	var button ui.Element
 	fontSize, height, horizontalPadding := float32(13), float32(34), float32(16)
 	if primary {
-		button = ui.PrimaryButton(c, label)
+		button = ui.PrimaryButton(label)
 	} else {
-		button = ui.Button(c, label)
+		button = ui.Button(label)
 	}
 	if compact {
 		fontSize, height, horizontalPadding = 12, 32, 12
 	}
-	return button.Height(height).Padding(0, horizontalPadding).Radius(4).FontSize(fontSize).FontWeight(600)
+	return button.Style(s.Height(height), s.Padding(0, horizontalPadding), s.Radius(4), s.FontSize(fontSize), s.FontWeight(600))
 }
 
 func imageCount(count int) string {
