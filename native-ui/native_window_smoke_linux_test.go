@@ -148,8 +148,10 @@ func runNativeSmokeJourney(t *testing.T, binaryPath, closeSenderPath string, pat
 	// directly below the header (~73px), RECENT label (~36px), and scroll padding
 	// (~8px), spanning roughly y=117..185. This sends a real X11 pointer click;
 	// the config write below, not a screenshot, proves handling.
+	// The pointer can already be on this row after relaunch. Do not wait
+	// for motion before clicking.
 	scale := nativeSmokeWindowScale(t, windowID)
-	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--sync", "--window", windowID, strconv.Itoa(500*scale), strconv.Itoa(148*scale), "click", "1"); err != nil {
+	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--window", windowID, strconv.Itoa(500*scale), strconv.Itoa(148*scale), "click", "1"); err != nil {
 		t.Fatalf("click synthetic recent row: %v", err)
 	}
 	openedAt := waitForNativeSmokeRecentTouch(t, process, repoPath, oldOpenedAt)
