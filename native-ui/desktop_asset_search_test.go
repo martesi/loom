@@ -69,9 +69,35 @@ func TestAssetSearchReusesMatchesUntilCatalogChanges(t *testing.T) {
 	if !d.assetSearchMatcherOnUI()(row) {
 		t.Fatal("new query reused a stale result")
 	}
-	d.workspace = &WorkspaceData{}
+	d.assetStatusVersion++
 	row.FileName = "fresh.png"
 	if d.assetSearchMatcherOnUI()(row) {
+		t.Fatal("status refresh reused a stale result before the palette revision changed")
+	}
+	d.workspace = &WorkspaceData{}
+	row.FileName = "older.png"
+	if !d.assetSearchMatcherOnUI()(row) {
 		t.Fatal("new workspace reused another workspace's result")
+	}
+}
+
+func TestAssetSearchLifecyclePrunesHiddenSelection(t *testing.T) {
+	d := NewDesktop(nil)
+	d.page = canvasPage
+	d.assetSearch = "png"
+	d.workspace = &WorkspaceData{Assets: []service.LibraryRow{{ID: 42, FileName: "test.png", FilePath: "/tmp/test.png"}}}
+	d.canvasDrawers.assetsVisible = true
+	d.canvasDrawers.assetsActive = true
+	d.canvasDrawers.assetsSelection = []int64{42}
+	d.canvasDrawers.assetsAnchor = 42
+	if got := d.currentVisibleAssetIDsOnUI(); !slices.Equal(got, []int64{42}) {
+		t.Fatalf("before catalog rows=%v", got)
+	}
+	d.installAssetLifecycleCatalogOnUI(&assetLifecycleCatalog{active: []service.LibraryRow{{ID: 42, FileName: "test.webp", FilePath: "/tmp/test.webp"}}})
+	if got := d.currentVisibleAssetIDsOnUI(); len(got) != 0 {
+		t.Fatalf("after catalog rows=%v", got)
+	}
+	if got := d.canvasDrawers.assetsSelection; len(got) != 0 {
+		t.Fatalf("after catalog stale selection=%v", got)
 	}
 }

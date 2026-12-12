@@ -113,12 +113,13 @@ func renderAssetSearch(c *ui.Context, actions workspaceActions) ui.Element {
 }
 
 type assetSearchResults struct {
-	workspace *WorkspaceData
-	revision  uint64
-	status    assetStatusMode
-	query     string
-	filter    assetSearchFilter
-	rows      map[int64]bool
+	workspace     *WorkspaceData
+	revision      uint64
+	statusVersion uint64
+	status        assetStatusMode
+	query         string
+	filter        assetSearchFilter
+	rows          map[int64]bool
 }
 
 func (d *Desktop) assetSearchMatcherOnUI() func(service.LibraryRow) bool {
@@ -127,11 +128,12 @@ func (d *Desktop) assetSearchMatcherOnUI() func(service.LibraryRow) bool {
 		return func(service.LibraryRow) bool { return true }
 	}
 	cached := d.assetSearchResults
-	// The palette context revision also tracks in-place catalog changes.
+	// Catalog refresh can advance the status version before the palette revision.
 	if cached == nil || cached.workspace != d.workspace || cached.revision != d.paletteContextRevision ||
-		cached.status != d.assetStatus || cached.query != d.assetSearch {
+		cached.status != d.assetStatus || cached.statusVersion != d.assetStatusVersion || cached.query != d.assetSearch {
 		cached = &assetSearchResults{
-			workspace: d.workspace, revision: d.paletteContextRevision, status: d.assetStatus, query: d.assetSearch,
+			workspace: d.workspace, revision: d.paletteContextRevision, statusVersion: d.assetStatusVersion,
+			status: d.assetStatus, query: d.assetSearch,
 			filter: newAssetSearchFilter(d.assetSearch, d.workspace.Repository.Path), rows: make(map[int64]bool),
 		}
 		d.assetSearchResults = cached
