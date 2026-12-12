@@ -35,7 +35,8 @@ func TestNativePaletteSearchMatchesFilenameTagsAndNestedPaths(t *testing.T) {
 	}
 
 	search := func(query string) {
-		desktop.palette.Query = query
+		tester.Key(ui.Cmd, ui.KeyA)
+		tester.Type(query)
 		tester.Frame()
 		awaitPaletteAssets(t, desktop, tester, dispatcher)
 	}
@@ -204,10 +205,12 @@ func TestNativePaletteSearchRejectsLateResultsAfterRepositorySwitch(t *testing.T
 	oldRequest, oldGeneration, oldRevision := desktop.paletteAssetSearch.requestID,
 		desktop.generation, desktop.paletteAssetSearch.contextRevision
 
-	desktop.workspace = second
-	desktop.generation++
-	desktop.bumpPaletteContextOnUI()
-	desktop.tagFilterCatalog = buildAssetTagFilterCatalog(second.Assets)
+	desktop.runOnUI(func() {
+		desktop.workspace = second
+		desktop.generation++
+		desktop.bumpPaletteContextOnUI()
+		desktop.tagFilterCatalog = buildAssetTagFilterCatalog(second.Assets)
+	})
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	currentAssets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)

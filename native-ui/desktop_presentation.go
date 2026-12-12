@@ -34,6 +34,22 @@ type desktopPosters struct {
 	bitmaps  map[canvasPosterKey]*ui.Bitmap
 }
 
+type desktopPaletteSnapshot struct {
+	open, loading      bool
+	owner, request     uint64
+	resultCount        int
+	assetError, notice string
+}
+
+func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
+	if !d.palette.Open {
+		return desktopPaletteSnapshot{}
+	}
+	search := &d.paletteAssetSearch
+	return desktopPaletteSnapshot{open: true, loading: search.loading, owner: d.paletteContextRevision,
+		request: search.requestID, resultCount: search.total, assetError: search.errorText, notice: d.paletteNotice()}
+}
+
 // Route changes unmount the old page. Landing updates keep the window and its
 // shortcuts mounted. Canvas gestures and viewport changes keep their own host.
 type desktopPresentation struct {
@@ -50,6 +66,8 @@ type desktopPresentation struct {
 	lastLightbox *lightboxState
 	drawers      *ui.Signal[canvasDrawerView]
 	lastDrawers  canvasDrawerView
+	palette      *ui.Signal[desktopPaletteSnapshot]
+	lastPalette  desktopPaletteSnapshot
 }
 
 func (d *Desktop) desktopLandingOnUI() desktopLanding {
@@ -64,6 +82,7 @@ func (d *Desktop) viewPresentation() {
 		landing := d.desktopLandingOnUI()
 		canvas := d.canvasFrameOnUI()
 		drawers := d.canvasDrawerViewOnUI()
+		palette := d.desktopPaletteSnapshotOnUI()
 		p = &desktopPresentation{
 			context: c, surface: ui.NewSignal(initial), lastSurface: initial,
 			landing: ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
@@ -73,6 +92,7 @@ func (d *Desktop) viewPresentation() {
 			canvas:      ui.NewSignalFunc(canvas, func(a, b canvasFrameState) bool { return reflect.DeepEqual(a, b) }), lastCanvas: canvas,
 			lightbox: ui.NewSignal(d.lightbox), lastLightbox: d.lightbox,
 			drawers: ui.NewSignal(drawers), lastDrawers: drawers,
+			palette: ui.NewSignal(palette), lastPalette: palette,
 		}
 		if d.presentations == nil {
 			d.presentations = make(map[*desktopPresentation]struct{})
@@ -91,6 +111,17 @@ func (d *Desktop) viewPresentation() {
 	ui.DynamicOn(p.lightbox.Get, func(lightbox *lightboxState) {
 		if lightbox != nil {
 			d.runOnUI(d.renderLightbox)
+		}
+	})
+	ui.DynamicOn(func() bool { return p.palette.Get().open }, func(open bool) {
+		if open {
+			commandPalette(&d.palette, func(query string) (CommandPaletteData, CommandPaletteActions) {
+				p.palette.Get()
+				var data CommandPaletteData
+				var actions CommandPaletteActions
+				d.runOnUI(func() { data, actions = d.commandPaletteSourceOnUI(query) })
+				return data, actions
+			}, d.runOnUI)
 		}
 	})
 }
@@ -113,18 +144,20 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	surface := d.desktopSurfaceOnUI()
 	canvas := d.canvasFrameOnUI()
 	drawers := d.canvasDrawerViewOnUI()
+	palette := d.desktopPaletteSnapshotOnUI()
 	for p := range d.presentations {
 		landing := p.lastLanding
 		if surface.workspace == nil {
 			landing = d.desktopLandingOnUI()
 		}
 		postersChanged := p.lastPosters != d.canvasPosterRevision
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers {
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
 		p.lastLightbox = d.lightbox
 		p.lastDrawers = drawers
+		p.lastPalette = palette
 		lightbox := p.lastLightbox
 		var posters desktopPosters
 		if postersChanged {
@@ -141,6 +174,7 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				p.surface.Set(surface)
 				p.lightbox.Set(lightbox)
 				p.drawers.Set(drawers)
+				p.palette.Set(palette)
 			})
 		})
 	}

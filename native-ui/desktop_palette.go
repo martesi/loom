@@ -62,6 +62,12 @@ func (d *Desktop) renderCommandPalette() {
 	if !d.palette.Open {
 		return
 	}
+	data, actions := d.commandPaletteSourceOnUI(d.palette.Query)
+	CommandPalette(&d.palette, data, actions)
+}
+
+func (d *Desktop) commandPaletteSourceOnUI(query string) (CommandPaletteData, CommandPaletteActions) {
+	d.palette.Query = query
 	if d.paletteContextRevision == 0 {
 		d.paletteContextRevision = 1
 	}
@@ -89,7 +95,7 @@ func (d *Desktop) renderCommandPalette() {
 	d.palette.AssetRequestID = assetRequestID
 	generation, contextRevision := d.generation, d.paletteContextRevision
 	requestID := d.paletteAssetSearch.requestID
-	CommandPalette(&d.palette, CommandPaletteData{
+	return CommandPaletteData{
 		OwnerGeneration:         contextRevision,
 		OwnerGenerationRequired: true,
 		Actions:                 actions,
@@ -129,7 +135,7 @@ func (d *Desktop) renderCommandPalette() {
 			d.navigateWorkspaceAssetOnUI(id)
 		},
 		RetryAssets: func() { d.retryPaletteAssetSearchOnUI() },
-	})
+	}
 }
 
 func (d *Desktop) paletteNotice() string {

@@ -10,10 +10,13 @@ import (
 )
 
 func CommandPalette(state *CommandPaletteState, data CommandPaletteData, actions CommandPaletteActions) {
-	commandPalette(state, func() (CommandPaletteData, CommandPaletteActions) { return data, actions })
+	commandPalette(state, func(query string) (CommandPaletteData, CommandPaletteActions) {
+		state.Query = query
+		return data, actions
+	}, func(run func()) { run() })
 }
 
-func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteData, CommandPaletteActions)) {
+func commandPalette(state *CommandPaletteState, supply func(string) (CommandPaletteData, CommandPaletteActions), run func(func())) {
 	if state == nil || !state.Open {
 		return
 	}
@@ -32,6 +35,11 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 
 	updateActive := func(index int) {
 		active.Set(index)
+		if snapshot.assetMode {
+			state.assetNavigation.activeIndex = index
+		} else {
+			state.commandNavigation.index = index
+		}
 		if index >= 0 && index < len(rows) {
 			input.ActiveDescendant(rows[index])
 			rows[index].ScrollIntoView(ui.ScrollIntoViewOptions{})
@@ -41,7 +49,7 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 		dismissCommandPalette(state, liveActions)
 		open.Set(false)
 	}
-	choose := func(index int, focused bool) {
+	chooseOnUI := func(index int, focused bool) {
 		if input.Composing() || !paletteOwnerCurrent(liveData, liveActions) ||
 			index < 0 || index >= len(current.Options) {
 			return
@@ -79,9 +87,10 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 			}
 		}
 	}
+	choose := func(index int, focused bool) { run(func() { chooseOnUI(index, focused) }) }
 	ui.Watch(open.Get, func(value, _ bool) {
 		if !value {
-			dismissCommandPalette(state, liveActions)
+			c.Post(func() { run(func() { dismissCommandPalette(state, liveActions) }) })
 		}
 	})
 	ui.DialogBase(open, func(backdrop, dialog ui.Element) {
@@ -97,7 +106,7 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 		dialog.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Gap(4)).Children(func() {
 				assetMode := func() bool { return strings.HasPrefix(strings.TrimSpace(query.Get()), "@") }
-				data, _ := supply()
+				data, _ := supply(query.Peek())
 				dialog.Label(func() string { return titleForPalette(assetMode(), data.ShortcutsOnly) })
 				ui.Row().Style(s.Width(s.Fill), s.Height(44), s.NoShrink(true), s.Gap(8), s.Align(s.Center),
 					s.Padding(0, 14), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -121,7 +130,7 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 						}
 					})
 					input = ui.TextInputBase(query)
-					input.OnChange(func() { state.Query = query.Peek() })
+
 					input.OnTextKey(func(event ui.TextKey) bool {
 						if event.Mods != 0 {
 							return false
@@ -142,7 +151,7 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 								choose(active.Peek(), input.Focused())
 							}
 						case ui.KeyEscape:
-							dismiss()
+							run(dismiss)
 						default:
 							return false
 						}
@@ -181,8 +190,7 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 				ui.Dynamic(func() {
 					_ = changed.Get()
 					queryAtRender := query.Get()
-					state.Query = queryAtRender
-					liveData, liveActions = supply()
+					liveData, liveActions = supply(queryAtRender)
 					data, actions := liveData, liveActions
 					snapshot = preparePaletteSnapshot(state, data)
 					syncPaletteAssetNavigation(state, data, snapshot)
@@ -214,8 +222,8 @@ func commandPalette(state *CommandPaletteState, supply func() (CommandPaletteDat
 									s.Checked(s.Background(paletteActiveBackground(theme)))).
 									Checked(func() bool { return active.Get() == index }).
 									FocusRing(true).FocusRingOffset(-1).
-									OnHover(func(in bool) {
-										if in && current.Options[index].Enabled && paletteOwnerCurrent(data, actions) {
+									OnPointerMove(func(_, _ float32) {
+										if current.Options[index].Enabled && paletteOwnerCurrent(data, actions) {
 											interacted = true
 											updateActive(index)
 										}

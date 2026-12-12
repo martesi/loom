@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"image/color"
+	"math"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -55,19 +56,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			}
 			awaitDesktopWorkspace(t, desktop, dispatcher)
 			tester.Frame()
-			tester.Key(ui.Cmd, ui.KeyB)
-			tester.Frame()
-			clickDrawerPaletteControl(t, tester, "Folders")
-			awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.assetFolder != nil && desktop.assetFolder.pending }, nil, "root folder")
-			tester.Frame()
-			row := assetListItemLabel(first.ID, filepath.Base(first.FilePath))
-			tester.Advance(time.Second)
-			bounds, found := tester.Find(row)
-			if !found {
-				t.Fatalf("missing root Folders row %q", row)
-			}
-			tester.ClickCount(bounds.Center(), 2)
-			tester.Frame()
+			openFolderPreviewForID(t, desktop, dispatcher, tester, first.ID)
 			if desktop.lightbox == nil || desktop.lightbox.position.id != first.ID || desktop.page != canvasPage {
 				t.Fatal("Folders did not open the selected file over Canvas")
 			}
@@ -159,7 +148,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			}
 			click("Previous image")
 			tile := buttonBounds(filepath.Base(outside.FilePath))
-			if tile.W != 64 || tile.H != 64 || !tester.HasText("Derived images") {
+			if math.Abs(float64(tile.W)-64) > 1e-3 || math.Abs(float64(tile.H)-64) > 1e-3 || !tester.HasText("Derived images") {
 				t.Fatalf("related asset is not a labeled 64px thumbnail tile: %+v", tile)
 			}
 			if cachedPreviewFixtureSupported() {

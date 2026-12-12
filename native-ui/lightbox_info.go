@@ -20,7 +20,7 @@ func (d *Desktop) toggleLightboxInfoOnUI(s *lightboxState) {
 	}
 }
 
-func (d *Desktop) renderLightboxInfo(asset service.LibraryRow) {
+func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision func() uint64) {
 	s := d.lightbox
 	scope := posterScope{lightbox: s, slide: s.position.id}
 	paint := &assetPosterPaint{}
@@ -49,8 +49,8 @@ func (d *Desktop) renderLightboxInfo(asset service.LibraryRow) {
 						lightboxInfoSection("Tags", func() {
 							ui.Text("—").Style(style.FontSize(12), style.LineHeight(1.5), style.TextColor(style.RGBA(255, 255, 255, .4)))
 						})
-						d.renderLightboxRelations("Derived from", s.repository.relations.sources[asset.ID], true, scope, paint)
-						d.renderLightboxRelations("Derived images", s.repository.relations.derived[asset.ID], false, scope, paint)
+						d.renderLightboxRelations("Derived from", s.repository.relations.sources[asset.ID], true, scope, paint, posterRevision)
+						d.renderLightboxRelations("Derived images", s.repository.relations.derived[asset.ID], false, scope, paint, posterRevision)
 						placed := asset.Placed
 						if d.page == canvasPage && s.repository.Canvas != nil {
 							placed = modeCanvasContains(s.repository.Canvas, s.repository.Mode, asset.ID)
@@ -76,7 +76,7 @@ func lightboxInfoValue(text string) {
 	ui.Text(text).Style(style.Width(style.Fill), style.FontSize(12), style.LineHeight(1.6), style.TextColor(style.RGBA(255, 255, 255, .85)))
 }
 
-func (d *Desktop) renderLightboxRelations(label string, relations []service.RelationshipInfo, source bool, scope posterScope, paint *assetPosterPaint) {
+func (d *Desktop) renderLightboxRelations(label string, relations []service.RelationshipInfo, source bool, scope posterScope, paint *assetPosterPaint, posterRevision func() uint64) {
 	var targets []service.LibraryRow
 	for _, relation := range relations {
 		id := relation.DerivedImageID
@@ -93,13 +93,13 @@ func (d *Desktop) renderLightboxRelations(label string, relations []service.Rela
 	lightboxInfoSection(label, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 			for _, target := range targets {
-				d.renderLightboxLink(target, scope, paint)
+				d.renderLightboxLink(target, scope, paint, posterRevision)
 			}
 		})
 	})
 }
 
-func (d *Desktop) renderLightboxLink(target service.LibraryRow, scope posterScope, paint *assetPosterPaint) {
+func (d *Desktop) renderLightboxLink(target service.LibraryRow, scope posterScope, paint *assetPosterPaint, posterRevision func() uint64) {
 	button := ui.ButtonBase().Key(target.ID).Style(style.Width(64), style.Height(64), style.NoShrink(true), style.Overflow(style.Clip), style.Radius(6), style.Background(lightboxSurface)).
 		Label(target.FileName).FocusRingColor(style.RGBA(255, 255, 255, .6)).
 		Children(func() {
@@ -107,12 +107,19 @@ func (d *Desktop) renderLightboxLink(target service.LibraryRow, scope posterScop
 			if !target.Missing {
 				key := assetPosterKey(target)
 				well.Draw(func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) })
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if d.posterSource == scope {
-					if poster := d.canvasPosterBitmaps[key]; poster != nil {
-						well.Children(func() { ui.Image(poster).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)) })
-					}
-				}
+				well.Children(func() {
+					ui.DynamicOn(func() *ui.Bitmap {
+						posterRevision()
+						if d.posterSource == scope {
+							return d.canvasPosterBitmaps[key]
+						}
+						return nil
+					}, func(bitmap *ui.Bitmap) {
+						if bitmap != nil {
+							ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill))
+						}
+					})
+				})
 			}
 		})
 	button.Style(style.Hover(style.BorderWidth(2), style.BorderColor(style.RGBA(255, 255, 255, .4))))

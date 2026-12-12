@@ -53,12 +53,14 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 	if desktop.palette.resultViewport.scroll.Y() <= 0 {
 		t.Fatal("keyboard navigation to the final asset did not scroll the result viewport")
 	}
-	desktop.palette.Query = "@active"
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("@active")
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
-	desktop.palette.Query = ">"
-	tester.Frame()
-	desktop.palette.Query = "@"
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type(">")
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("@")
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if len(desktop.paletteAssetSearch.assets) != len(assets) {
@@ -81,9 +83,8 @@ func TestDesktopActivePaletteResultViewportResets(t *testing.T) {
 	if scroll := desktop.palette.resultViewport.scroll; scroll.X() != 0 || scroll.Y() != 0 {
 		t.Fatalf("closed result viewport offset = (%v, %v); want (0, 0)", scroll.X(), scroll.Y())
 	}
-	desktop.page, desktop.selectedID = canvasPage, 0
-	desktop.palette.Open = true
-	desktop.palette.Query = "@"
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Type("@")
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if scroll := desktop.palette.resultViewport.scroll; scroll.X() != 0 || scroll.Y() != 0 {

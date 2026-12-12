@@ -111,7 +111,7 @@ func lightboxTooltipText(anchor ui.Element, label func() string, shortcut string
 		return label()
 	}
 	ui.TooltipBase(anchor, text, func(tip ui.Element) {
-		tip.Style(style.Padding(6, 9), style.Radius(6), style.Background(lightboxInfoSurface),
+		tip.Label(text).Style(style.Padding(6, 9), style.Radius(6), style.Background(lightboxInfoSurface),
 			style.TextColor(lightboxWhite), style.FontSize(12)).
 			Children(func() { ui.Text(text) })
 	})

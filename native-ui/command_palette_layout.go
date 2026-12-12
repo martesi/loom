@@ -80,7 +80,7 @@ func (state *paletteResultViewportState) sync(query string, assetMode bool) {
 
 func (state *paletteResultViewportState) reset() {
 	if state.scroll != nil {
-		state.scroll.ScrollTo(0, 0)
+		state.scroll = ui.NewScrollState()
 	}
 	state.query, state.assetMode, state.initialized = "", false, false
 }

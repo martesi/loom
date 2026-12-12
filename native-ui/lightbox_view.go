@@ -19,6 +19,7 @@ type lightboxViewSnapshot struct {
 	info, thumbnailOnly, previous, back, forward bool
 	copyReady, exportReady                       bool
 	bitmap                                       *ui.Bitmap
+	relatedPosterRevision                        uint64
 	neighbors                                    [2]lightboxNeighbor
 }
 
@@ -34,7 +35,7 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 		index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
 		copyReady: d.canCopyLightboxPreviewOnUI(s), exportReady: s.export == nil && !d.lightboxSavePending && d.lightboxExportReadyOnUI(s, asset),
-		bitmap: s.bitmap, neighbors: s.neighbors,
+		bitmap: s.bitmap, neighbors: s.neighbors, relatedPosterRevision: d.canvasPosterRevision,
 	}
 }
 
@@ -70,7 +71,13 @@ func (d *Desktop) renderLightbox() {
 	ui.DialogBase(open, func(_, panel ui.Element) {
 		panel.Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(lightboxSurface)).
 			Label("Image preview")
-		ui.Shortcut(0, ui.KeyEscape, func() { open.Set(false) })
+		panel.OnKey(func(event ui.KeyEvent) bool {
+			if event.Key != ui.KeyEscape || event.Mods != 0 {
+				return false
+			}
+			open.Set(false)
+			return true
+		})
 		d.lightboxShortcuts(s)
 		stageWidth := func() float32 {
 			width := c.Size().Get().Width
@@ -87,7 +94,7 @@ func (d *Desktop) renderLightbox() {
 			ui.Show(func() bool { return model().info }, func() {
 				ui.DynamicOn(func() int64 { return model().index }, func(id int64) {
 					if asset, ok := s.asset(id); ok {
-						d.renderLightboxInfo(asset)
+						d.renderLightboxInfo(asset, func() uint64 { return model().relatedPosterRevision })
 					}
 				})
 			})
@@ -183,7 +190,9 @@ func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxVie
 	}, func(_, _ struct {
 		bitmap    *ui.Bitmap
 		neighbors [2]lightboxNeighbor
-	}) { stage.Repaint() })
+	}) {
+		stage.Repaint()
+	})
 	stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
 		if s.bitmap == nil {
 			return

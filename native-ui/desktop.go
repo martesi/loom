@@ -385,7 +385,9 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 				landingState(d.recent, actions, errorText, d.loading)()
 			}
 		})
-		d.renderCommandPalette()
+		if len(presentation) == 0 {
+			d.renderCommandPalette()
+		}
 		d.renderSettingsModal()
 		return
 	}
@@ -645,7 +647,9 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		d.focusAssetSearch = false
 		d.assetSearchFocus.Focus()
 	}
-	d.renderCommandPalette()
+	if len(presentation) == 0 {
+		d.renderCommandPalette()
+	}
 	d.renderPromptLibrary()
 	d.renderSettingsModal()
 	if len(presentation) == 0 {
