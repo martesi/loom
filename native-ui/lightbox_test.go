@@ -453,6 +453,20 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 	for _, asset := range []store.Image{first, second, outside} {
 		button(canvasAssetLabel(asset.ID, filepath.Base(asset.FilePath)))
 	}
+	if !tester.Focused(label) {
+		t.Fatal("Close did not return focus to the Canvas card that opened Lightbox")
+	}
+	tester.Advance(time.Second)
+	firstLabel := canvasAssetLabel(first.ID, filepath.Base(first.FilePath))
+	card := button(firstLabel).Bounds
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	assertImage(first)
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if desktop.lightbox != nil || !tester.Focused(firstLabel) {
+		t.Fatal("Escape did not close Lightbox and return focus to the opening Canvas card")
+	}
 }
 
 func previewFixtureColorPixels(frame *image.RGBA, stage ui.Rect) int {

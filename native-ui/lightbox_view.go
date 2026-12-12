@@ -51,10 +51,6 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 	})
 	if dialog.Dismissed() || !open {
 		d.dismissLightboxOnUI()
-		// Folder previews use the dialog's focus return to the opening row.
-		if s.folder == nil {
-			d.pageFocus.Focus(c)
-		}
 	}
 }
 
