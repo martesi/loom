@@ -311,17 +311,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			}
 		})
 	})
-	connectActive := d.installCanvasConnectShortcuts()
-	if !connectActive && d.canCloseTemporaryCanvasDrawerOnUI() && !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			d.runOnUI(func() {
-				if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
-					d.closeTemporaryCanvasDrawerOnUI()
-				}
-			})
-		})
-	}
+	d.installCanvasConnectShortcuts()
 	d.onCustomizableShortcut("toggle-inspector", func() {
 		d.runOnUI(func() {
 			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
@@ -394,9 +384,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	d.installRepositoryHistoryShortcuts()
 	d.runPendingCanvasFitOnUI()
 	d.installCanvasViewShortcuts()
-	if !connectActive && !d.canCloseTemporaryCanvasDrawerOnUI() {
-		d.installCanvasClearSelectionShortcut()
-	}
 	d.installAssetLayoutShortcuts()
 	var selectionGeometry func(string)
 	if d.canvasSelectionGeometryReadyOnUI() {
@@ -552,7 +539,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CanvasCanReset:         d.canNavigateCanvasCameraOnUI(),
 			CanvasResetReady:       canvasResetReady,
 			CanvasCanConnect:       d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI()),
-			CanvasConnectAction:    func(tool canvasConnectTool) { d.startCanvasConnectOnUI(tool) },
+			CanvasConnectAction:    func(tool canvasConnectTool) { d.runOnUI(func() { d.startCanvasConnectOnUI(tool) }) },
 			CanvasAssetsOpen:       d.canvasDrawers.assetsVisible,
 			CanvasInspectorOpen:    d.canvasDrawers.inspectorVisible || d.inspectorModalOnUI(),
 			AssetsOwnSelection:     d.inspectorUsesAssetsSelectionOnUI(),
@@ -617,7 +604,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			ArrangeStatus:          d.arrangeStatus,
 			EditCanvasSelection:    selectionGeometry,
 			SelectedCanvasEdges:    d.selectedCanvasEdges,
-			ObserveCanvasCurves:    d.canvasCurveObserver,
+			CanvasCurveObserver:    func() func([]canvasDrawnCurve) { return d.canvasCurveObserver },
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
 			RepoSwitcherOpen:       &d.repoSwitcherOpen,

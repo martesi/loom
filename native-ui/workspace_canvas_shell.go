@@ -10,19 +10,54 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type canvasDockState struct {
+	count              int
+	tool               canvasConnectTool
+	connect, preview   bool
+	fit, edit, arrange bool
+}
+
+func (d *Desktop) canvasDockStateOnUI() canvasDockState {
+	connect := d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI())
+	arrange := d.canArrangeOnUI() && d.paletteCanvasHasItems()
+	state := canvasDockState{tool: d.currentCanvasConnectOnUI().tool, connect: connect, arrange: arrange}
+	if !d.inspectorUsesAssetsSelectionOnUI() {
+		state.count = len(d.selectedCanvasIDs)
+		if d.selectedID != 0 {
+			state.count++
+		}
+		state.preview = state.count == 1 && d.lightboxOpenActionOnUI() != nil
+		state.fit = d.canvasHasFitSelectionOnUI() && d.canFitCanvasOnUI()
+		state.edit = d.canvasSelectionGeometryReadyOnUI()
+	}
+	return state
+}
+
 func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
 	// TODO(mygo 1.0): .Background(canvasShellBackground(theme)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("canvas-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(canvasShellBackground(theme)), s.Font("Segoe UI,Segoe UI Variable,system-ui")).Children(func() {
 		drawers := canvasWorkspace(data, selectedID, actions, theme)
 		if actions.RenderCanvasConnect != nil {
-			actions.RenderCanvasConnect()
+			if actions.CanvasFrame == nil {
+				actions.RenderCanvasConnect()
+			} else {
+				ui.DynamicOn(func() canvasConnectTool { return actions.CanvasFrame().dock.tool }, func(canvasConnectTool) {
+					actions.RenderCanvasConnect()
+				})
+			}
 		}
 		chrome := func(actions workspaceActions) {
 			if actions.FocusCanvas {
 				canvasFocusExit(actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"), theme)
 			} else {
 				canvasTopPill(data, actions, theme)
-				canvasBottomDock(data.Mode, selectedID, actions, theme)
+				if actions.CanvasFrame == nil {
+					canvasBottomDock(data.Mode, staticCanvasDockState(selectedID, actions), actions, theme)
+				} else {
+					ui.DynamicOn(func() canvasDockState { return actions.CanvasFrame().dock }, func(state canvasDockState) {
+						canvasBottomDock(data.Mode, state, actions, theme)
+					})
+				}
 			}
 		}
 		if actions.CanvasDrawerState == nil || actions.CanvasDrawerActions == nil {
@@ -143,14 +178,20 @@ func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready 
 	})
 }
 
-func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, theme *ui.Theme) {
-	selection := len(actions.SelectedCanvasIDs)
+func staticCanvasDockState(selectedID int64, actions workspaceActions) canvasDockState {
+	count := len(actions.SelectedCanvasIDs)
 	if selectedID != 0 {
-		selection++
+		count++
 	}
 	if actions.AssetsOwnSelection {
-		selection = 0
+		count = 0
 	}
+	return canvasDockState{count: count, tool: actions.CanvasConnect, connect: actions.CanvasCanConnect,
+		preview: actions.OpenLightbox != nil, fit: actions.FitSelection != nil, edit: actions.EditCanvasSelection != nil,
+		arrange: actions.Arrange != nil}
+}
+
+func canvasBottomDock(mode string, state canvasDockState, actions workspaceActions, theme *ui.Theme) {
 	ui.Row().Key("canvas-dock-overlay").Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(16), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		canvasPill("Canvas Actions", theme, .90).Children(func() {
 			command := func(label, id string, icon *ui.SVG, enabled bool) ui.Element {
@@ -165,7 +206,7 @@ func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, t
 				return control
 			}
 			connect := func(label string, icon *ui.SVG, tool canvasConnectTool) {
-				control := canvasIconControl(label, icon, actions.CanvasConnect == tool, actions.CanvasConnectAction != nil, theme).Style(s.Width(32), s.Height(32))
+				control := canvasIconControl(label, icon, state.tool == tool, actions.CanvasConnectAction != nil, theme).Style(s.Width(32), s.Height(32))
 				var key ui.Key
 				switch tool {
 				case connectCanvasDerivative:
@@ -183,7 +224,7 @@ func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, t
 					}
 				})
 			}
-			switch selection {
+			switch state.count {
 			case 0:
 				fit := command("Fit all", "fit-all", fitIcon, actions.Fit != nil || actions.CanvasFitReady != nil)
 				if actions.CanvasFitReady != nil {
@@ -195,24 +236,24 @@ func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, t
 					reset.Disabled(func() bool { return actions.CanvasAction == nil || !actions.CanvasResetReady() })
 				}
 			case 1:
-				if actions.CanvasCanConnect {
+				if state.connect {
 					connect("Connect derivative", linkIcon, connectCanvasDerivative)
 					connect("Connect source", linkIcon, connectCanvasSource)
 				}
-				command("Preview", "preview-selection", eyeIcon, actions.OpenLightbox != nil)
-				command("Locate", "locate-selection", locateIcon, selectedID > 0)
-				command("Inspect", "open-inspector", panelRightIcon, selectedID > 0)
-				command("Fit selection", "fit-selection", focusIcon, actions.FitSelection != nil)
+				command("Preview", "preview-selection", eyeIcon, state.preview)
+				command("Locate", "locate-selection", locateIcon, state.count == 1)
+				command("Inspect", "open-inspector", panelRightIcon, state.count == 1)
+				command("Fit selection", "fit-selection", focusIcon, state.fit)
 			}
-			if actions.CanvasCanConnect {
+			if state.connect {
 				connect("Reverse relationship", reverseIcon, connectCanvasReverse)
 			}
-			if selection > 1 {
-				command("Align Horizontally", alignCanvasHorizontal, alignHorizontalIcon, actions.EditCanvasSelection != nil)
-				command("Align Vertically", alignCanvasVertical, alignVerticalIcon, actions.EditCanvasSelection != nil)
-				command("Arrange Subgraph", arrangeCanvasSelected, arrangeIcon, actions.EditCanvasSelection != nil)
+			if state.count > 1 {
+				command("Align Horizontally", alignCanvasHorizontal, alignHorizontalIcon, state.edit)
+				command("Align Vertically", alignCanvasVertical, alignVerticalIcon, state.edit)
+				command("Arrange Subgraph", arrangeCanvasSelected, arrangeIcon, state.edit)
 			}
-			command("Auto-arrange", "auto-arrange-active", arrangeIcon, mode != string(workspaceToolbarView) && actions.Arrange != nil)
+			command("Auto-arrange", "auto-arrange-active", arrangeIcon, mode != string(workspaceToolbarView) && state.arrange)
 		})
 	})
 }

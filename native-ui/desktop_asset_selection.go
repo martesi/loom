@@ -41,25 +41,6 @@ func (d *Desktop) clearActiveCanvasWorkspaceSelectionOnUI() {
 	d.selectCanvasAssetOnUI(0)
 }
 
-func (d *Desktop) installCanvasClearSelectionShortcut() {
-	c := ui.Current()
-	canClear := func() bool {
-		return d.hasActiveCanvasWorkspaceSelectionOnUI() && d.canSelectActiveSurfaceOnUI() &&
-			d.canvasPointerScopeOnUI().workspace != nil && !d.canCloseTemporaryCanvasDrawerOnUI() &&
-			!c.FocusTakesText()
-	}
-	if canClear() {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			d.runOnUI(func() {
-				if canClear() && !c.ShortcutRepeated() {
-					d.clearActiveCanvasWorkspaceSelectionOnUI()
-				}
-			})
-		})
-	}
-}
-
 func (d *Desktop) clickAssetListRowActionOnUI() func(int64, ui.Modifiers) {
 	if d.page != assetsPage || d.closed || d.loading || d.workspace == nil || d.modeReconciliationRequired || d.lightbox != nil {
 		return nil

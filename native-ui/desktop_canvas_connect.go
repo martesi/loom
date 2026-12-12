@@ -79,41 +79,38 @@ func (d *Desktop) completeCanvasConnectOnUI(scope canvasPointerScope, id int64, 
 	return true
 }
 
-func (d *Desktop) installCanvasConnectShortcuts() bool {
+func (d *Desktop) installCanvasConnectShortcuts() {
 	c := ui.Current()
-	active := d.currentCanvasConnectOnUI().tool != noCanvasConnect
 	canUse := func() bool {
-		return d.canvasPointerScopeOnUI().workspace != nil && d.canvasContextMenu == nil && !c.FocusTakesText()
+		return !c.ShortcutRepeated() && !c.FocusTakesText() && d.canSelectActiveSurfaceOnUI() &&
+			d.canvasPointerScopeOnUI().workspace != nil
 	}
-	if !canUse() {
-		return active
-	}
-	if active {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			d.runOnUI(func() {
-				if canUse() && !c.ShortcutRepeated() {
-					d.canvasConnect = canvasConnectState{}
-				}
-			})
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		d.runOnUI(func() {
+			if !canUse() {
+				return
+			}
+			if d.currentCanvasConnectOnUI().tool != noCanvasConnect {
+				d.canvasConnect = canvasConnectState{}
+				return
+			}
+			if !d.closeTemporaryCanvasDrawerOnUI() && d.hasActiveCanvasWorkspaceSelectionOnUI() {
+				d.clearActiveCanvasWorkspaceSelectionOnUI()
+			}
 		})
-	}
-	if !d.canvasHost.Focused() && !d.canvasCardFocus.Focused() && !d.canvasEdgeFocus.handle.Focused() {
-		return active
-	}
+	})
 	for _, binding := range []struct {
 		key  ui.Key
 		tool canvasConnectTool
 	}{{ui.KeyD, connectCanvasDerivative}, {ui.KeyS, connectCanvasSource}, {ui.KeyR, connectCanvasReverse}} {
 		ui.Shortcut(0, binding.key, func() {
 			d.runOnUI(func() {
-				if canUse() && !c.ShortcutRepeated() {
+				if canUse() && (d.canvasHost.Focused() || d.canvasCardFocus.Focused() || d.canvasEdgeFocus.handle.Focused()) {
 					d.startCanvasConnectOnUI(binding.tool)
 				}
 			})
 		})
 	}
-	return active
 }
 
 func (d *Desktop) renderCanvasConnectTools() {
@@ -135,8 +132,10 @@ func (d *Desktop) renderCanvasConnectTools() {
 			ui.Text(message).Style(style.FontSize(12))
 			// TODO(mygo 1.0): this handler changes d.canvasConnect, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button("Exit · Esc").OnClick(func() {
-				d.canvasConnect = canvasConnectState{}
-				d.canvasHost.Focus()
+				d.runOnUI(func() {
+					d.canvasConnect = canvasConnectState{}
+					d.canvasHost.Focus()
+				})
 			})
 		})
 	})

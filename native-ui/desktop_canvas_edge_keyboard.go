@@ -105,11 +105,6 @@ func (d *Desktop) handleCanvasEdgeKeyboard(generation uint64, id int64, point ui
 				d.selectCanvasEdgeOnUI(id, false)
 			}
 			handled = true
-		case ui.KeyEscape:
-			if d.currentCanvasConnectOnUI().tool == noCanvasConnect && len(d.selectedCanvasEdges) != 0 {
-				d.selectCanvasAssetOnUI(0)
-				handled = true
-			}
 		case ui.KeyDelete, ui.KeyBackspace:
 			if slices.Contains(d.selectedCanvasEdges, id) {
 				handled = d.unlinkSelectedCanvasEdgesOnUI()

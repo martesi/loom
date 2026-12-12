@@ -28,8 +28,13 @@ func (d *Desktop) renderPinnedCanvasInspector(inspector func() *desktopInspector
 	}
 	theme := c.Theme()
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	ui.Column().Key("pinned-inspector").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(8), s.Overflow(s.Clip)).
-		Role(ui.RoleRegion).Label(label).Focusable().Ref(&d.canvasDrawers.inspectorHandle).Children(func() {
+	panel := ui.Column().Key("pinned-inspector").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(8), s.Overflow(s.Clip)).
+		Role(ui.RoleRegion).Label(label).Focusable().Ref(&d.canvasDrawers.inspectorHandle)
+	if d.canvasDrawers.focus == inspectorDrawerFocus {
+		d.canvasDrawers.focus = noCanvasDrawerFocus
+		panel.AutoFocus(ui.FocusOptions{PreventScroll: true})
+	}
+	panel.Children(func() {
 		d.renderCanvasDrawerHeader(true)
 		d.renderCanvasInspectorBody(func() {
 			ui.DynamicOn(inspector, func(snapshot *desktopInspectorSnapshot) {

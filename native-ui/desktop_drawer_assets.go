@@ -90,6 +90,10 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 		Role(ui.RoleRegion).Label(label).Focusable()
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	panel.Ref(&drawers.assetsHandle)
+	if drawers.focus == assetsDrawerFocus {
+		drawers.focus = noCanvasDrawerFocus
+		panel.AutoFocus(ui.FocusOptions{PreventScroll: true})
+	}
 
 	current := func() workspaceActions {
 		if actions.ReadAssetBrowse == nil {

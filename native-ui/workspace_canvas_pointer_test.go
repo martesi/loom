@@ -16,7 +16,10 @@ import (
 
 func (d *Desktop) canvasPointerActionOnUI() func(surfaceInput, []displayedCanvasBox) bool {
 	handle, _ := d.canvasPointerInputOnUI()
-	return handle
+	scope := d.canvasPointerScopeOnUI()
+	return func(event surfaceInput, boxes []displayedCanvasBox) bool {
+		return handle(event, canvasFrame{source: scope.canvas, viewport: scope.viewport, boxes: boxes})
+	}
 }
 
 func openCanvasPointerFixture(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Tester, nativeArrangeFixture) {

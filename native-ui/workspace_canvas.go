@@ -27,6 +27,7 @@ type displayedCanvasBox struct {
 }
 
 type canvasFrameState struct {
+	dock                    canvasDockState
 	poseRevision            uint64
 	canvas                  *service.CanvasData
 	viewport                service.Viewport
@@ -40,7 +41,7 @@ func (d *Desktop) canvasFrameOnUI() canvasFrameState {
 	if d.workspace == nil || d.page != canvasPage {
 		return canvasFrameState{}
 	}
-	return canvasFrameState{poseRevision: d.canvasPoseRevision, canvas: d.workspace.Canvas,
+	return canvasFrameState{dock: d.canvasDockStateOnUI(), poseRevision: d.canvasPoseRevision, canvas: d.workspace.Canvas,
 		viewport: d.workspace.Viewport, gesture: d.canvasPointer,
 		primary: d.selectedID, selected: slices.Clone(d.selectedCanvasIDs), selectedEdges: slices.Clone(d.selectedCanvasEdges),
 		assetsOwnSelection: d.inspectorUsesAssetsSelectionOnUI(),
@@ -112,10 +113,13 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 			if actions.CanvasHost != nil {
 				host.Ref(actions.CanvasHost)
 			}
+			// Pointer input uses the last painted geometry, including between
+			// a wheel event and the next repaint.
+			var painted canvasFrame
 			if actions.CanvasPointer != nil {
 				host.Focusable().Style(s.Overflow(s.Clip))
 				bindSurfaceInput(host, host, func(event surfaceInput) bool {
-					return actions.CanvasPointer(event, frame.Peek().boxes)
+					return actions.CanvasPointer(event, painted)
 				})
 			}
 			drawerPlacement := func() *canvasAssetsShelfView {
@@ -156,6 +160,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 			})
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				f := frame.Peek()
+				painted = f
 				drawCanvasPaper(p, bounds, f.viewport, theme.Dark)
 				if actions.SetCanvasPosters != nil {
 					keys := visibleCanvasPosterKeys(f.boxes, bounds.W, bounds.H, f.primary, data.restoredCanvasPoseForMode(mode).edit)
@@ -166,12 +171,14 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					actions.SetCanvasPosters(p, f.source, keys, promotions)
 				}
 				drawCanvasEdges(p, bounds, f.curves, f.selectedEdges, float32(f.viewport.Zoom), theme)
-				if actions.ObserveCanvasCurves != nil {
-					recorded := make([]canvasDrawnCurve, len(f.curves))
-					for i, curve := range f.curves {
-						recorded[i] = offsetCanvasCurve(curve, bounds)
+				if actions.CanvasCurveObserver != nil {
+					if observe := actions.CanvasCurveObserver(); observe != nil {
+						recorded := make([]canvasDrawnCurve, len(f.curves))
+						for i, curve := range f.curves {
+							recorded[i] = offsetCanvasCurve(curve, bounds)
+						}
+						observe(recorded)
 					}
-					actions.ObserveCanvasCurves(recorded)
 				}
 			}).DrawOver(func(p *ui.Painter, bounds ui.Rect) {
 				drawCanvasLinkPreview(p, bounds, frame.Peek().gesture, theme)
@@ -193,7 +200,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					return boxes
 				}
 				ui.ForStore(visible, func(box displayedCanvasBox) int64 { return box.item.ID }, func(row *ui.Store[displayedCanvasBox]) {
-					renderRetainedCanvasCard(host, row, frame, actions, theme, func() []canvasPosterProjection { return promotions })
+					renderRetainedCanvasCard(host, row, frame, func() canvasFrame { return painted }, actions, theme, func() []canvasPosterProjection { return promotions })
 				})
 				ui.DynamicOn(func() ui.Rect {
 					f := frame.Get()
@@ -233,7 +240,7 @@ func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, theme *u
 	}
 }
 
-func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox], frame *ui.Memo[canvasFrame],
+func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox], frame *ui.Memo[canvasFrame], painted func() canvasFrame,
 	actions workspaceActions, theme *ui.Theme, promotions func() []canvasPosterProjection) {
 	id := row.Peek().item.ID
 	zoom := func() float32 { return float32(frame.Get().viewport.Zoom) }
@@ -318,16 +325,19 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 		}
 	}
 	bindSurfaceInput(host, node, func(event surfaceInput) bool {
-		boxes := frame.Peek().boxes
-		if actions.CanvasPointer != nil && actions.CanvasPointer(event, boxes) {
+		f := painted()
+		if actions.CanvasPointer != nil && actions.CanvasPointer(event, f) {
 			return true
 		}
 		if !actions.CanvasInteractive || event.Kind != ui.InputPointerUp || event.Canceled || event.Button != 0 ||
-			canvasAssetAt(boxes, ui.Point{X: event.X, Y: event.Y}) != id {
+			canvasAssetAt(f.boxes, ui.Point{X: event.X, Y: event.Y}) != id {
 			return false
 		}
-		if event.Clicks == 2 && actions.OpenLightbox != nil &&
-			(actions.CanvasConnect == noCanvasConnect || actions.CanvasConnect == connectCanvasReverse) {
+		tool := actions.CanvasConnect
+		if actions.CanvasFrame != nil {
+			tool = actions.CanvasFrame().dock.tool
+		}
+		if event.Clicks == 2 && actions.OpenLightbox != nil && (tool == noCanvasConnect || tool == connectCanvasReverse) {
 			actions.OpenLightbox(id)
 		} else {
 			selectItem()

@@ -255,7 +255,7 @@ type workspaceActions struct {
 	CanvasFitReady         func() bool
 	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) *ui.Bitmap
 	SelectedCanvasIDs      []int64
-	CanvasPointer          func(surfaceInput, []displayedCanvasBox) bool
+	CanvasPointer          func(surfaceInput, canvasFrame) bool
 	RenderCanvasMenu       func()
 	RenderCanvasEdgeKeys   func(ui.Element, func() canvasFrame)
 	RenderCanvasConnect    func()
@@ -301,7 +301,7 @@ type workspaceActions struct {
 	ArrangeStatus          string
 	EditCanvasSelection    func(string)
 	SelectedCanvasEdges    []int64
-	ObserveCanvasCurves    func([]canvasDrawnCurve)
+	CanvasCurveObserver    func() func([]canvasDrawnCurve)
 	Repositories           []repoapp.Repository
 	ReadRepositories       func() []repoapp.Repository
 	RepositoryMenuOpen     *ui.Signal[bool]

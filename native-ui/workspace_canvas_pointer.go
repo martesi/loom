@@ -56,7 +56,7 @@ func (d *Desktop) canvasWorkspaceScopeOnUI() canvasPointerScope {
 }
 
 func (d *Desktop) canvasPointerInputOnUI() (
-	handle func(surfaceInput, []displayedCanvasBox) bool, observe func(ui.InputEvent),
+	handle func(surfaceInput, canvasFrame) bool, observe func(ui.InputEvent),
 ) {
 	c := ui.Current()
 	scope := d.canvasPointerScopeOnUI()
@@ -87,7 +87,7 @@ func (d *Desktop) canvasPointerInputOnUI() (
 			}
 		})
 	}
-	handle = func(event surfaceInput, boxes []displayedCanvasBox) bool {
+	handle = func(event surfaceInput, frame canvasFrame) bool {
 		handled := false
 		d.runOnUI(func() {
 			current := d.canvasPointerScopeOnUI()
@@ -110,8 +110,10 @@ func (d *Desktop) canvasPointerInputOnUI() (
 				return
 			}
 			spaceDown := c.KeyDown(ui.KeySpace) && (d.canvasHost.Focused() || d.pageFocus.Focused())
-			frameViewport := d.canvasPointer.displayedViewport(current.viewport)
-			handled = d.handleCanvasPointerOnUI(current, event, boxes, frameViewport, d.canvasHost.Bounds(),
+			if current.canvas != frame.source && event.Kind == ui.InputPointerDown {
+				return
+			}
+			handled = d.handleCanvasPointerOnUI(current, event, frame.boxes, frame.viewport, d.canvasHost.Bounds(),
 				spaceDown, d.canvasSelectionUsesAssetsOnUI())
 		})
 		return handled
