@@ -23,7 +23,7 @@ type nativeSmokePixelSample struct {
 	want color.RGBA
 }
 
-func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSample {
+func seedNativeSmokeCanvasMedia(t *testing.T, path string, zoom float64) []nativeSmokePixelSample {
 	t.Helper()
 	if err := (&service.SettingsService{}).Set(path, canvasModeSetting, "edit"); err != nil {
 		t.Fatal(err)
@@ -39,6 +39,8 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 		{"plain-canvas.jpg", 182, false, color.RGBA{R: 30, G: 213, B: 70, A: 255}, color.RGBA{R: 30, G: 103, B: 230, A: 255}},
 		{"loose-canvas.png", 0, true, color.RGBA{R: 126, G: 49, B: 210, A: 255}, color.RGBA{R: 233, G: 134, B: 20, A: 255}},
 	}
+	// Keep the same expected window positions at both saved zoom levels.
+	worldScale := nativeSmokeWheelStartZoom / zoom
 	const y, width, height = 39.0, 110.0, 90.0
 	for _, fixture := range fixtures {
 		source := image.NewRGBA(image.Rect(0, 0, 220, 180))
@@ -80,11 +82,14 @@ func seedNativeSmokeCanvasMedia(t *testing.T, path string) []nativeSmokePixelSam
 	samples := make([]nativeSmokePixelSample, 0, 2*len(fixtures))
 	for _, fixture := range fixtures {
 		x, top, w, h := fixture.x, y, width, height
-		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &x, Y: &top, W: &w, H: &h}
+		worldX, worldY := x*worldScale, top*worldScale
+		worldW, worldH := w*worldScale, h*worldScale
+		geometry := service.GeometryUpdate{ImageID: ids[fixture.name], X: &worldX, Y: &worldY, W: &worldW, H: &worldH}
 		if fixture.loose {
 			// Saved Edit restores this unplaced card at the world origin.
 			// A small card keeps its samples clear of the other two images.
 			top, w, h = 0, 40, 35
+			worldW, worldH = w*worldScale, h*worldScale
 			geometry.X, geometry.Y = nil, nil
 		}
 		updates = append(updates, geometry)
@@ -135,7 +140,7 @@ func verifyNativeSmokeFirstCanvasPixels(t *testing.T, process *nativeSmokeProces
 			}
 		}
 		if len(missing) == 0 {
-			t.Log("first opened repository presents real cold PNG and JPEG pixels at the Canvas world positions, before workspace input")
+			t.Log("the initial Canvas presents real PNG and JPEG pixels at the saved positions before Canvas input")
 			return
 		}
 		select {
