@@ -20,11 +20,11 @@ func TestNativeRelationshipMenuRemoveIsDestructiveAndSingleLine(t *testing.T) {
 			}
 			alternate := *baseTheme
 			alternate.Danger = s.RGB(8, 220, 35)
-			menuTheme := baseTheme
+			menuTheme := ui.NewSignal(baseTheme)
 			window := ui.NewTester(func() {
 				c := ui.Current()
-				c.SetTheme(menuTheme)
 				d.View()
+				ui.Effect(func() { c.SetTheme(menuTheme.Get()) })
 			}, float32(1200), float32(800))
 			window.Frame()
 			original := canvasRelationshipFixtureSnapshot(t, fixture.path)
@@ -53,7 +53,7 @@ func TestNativeRelationshipMenuRemoveIsDestructiveAndSingleLine(t *testing.T) {
 
 				// ClearType can give neutral glyphs red fringes. Repaint with
 				// only the danger token changed, then compare the same pixels.
-				menuTheme = &alternate
+				menuTheme.Set(&alternate)
 				window.Frame()
 				alternateFrame := window.Image()
 				snapshotChanged := func(r ui.Rect) int {
@@ -67,7 +67,7 @@ func TestNativeRelationshipMenuRemoveIsDestructiveAndSingleLine(t *testing.T) {
 				if n := snapshotChanged(reverse.Bounds); n != 0 {
 					t.Errorf("reverse label inherited the danger token: %d changed pixels", n)
 				}
-				menuTheme = baseTheme
+				menuTheme.Set(baseTheme)
 				window.Frame()
 			}
 			checkColors()

@@ -39,6 +39,12 @@ type desktopLanding struct {
 	loading bool
 }
 
+func sameCanvasFrame(a, b canvasFrameState) bool {
+	// Equal metadata does not make a replacement snapshot equivalent: a
+	// geometry command can clear a temporary pose at the existing saved X/Y.
+	return a.canvas == b.canvas && reflect.DeepEqual(a, b)
+}
+
 func sameDesktopLanding(a, b desktopLanding) bool {
 	return a.error == b.error && a.loading == b.loading && slices.Equal(a.recent, b.recent)
 }
@@ -241,7 +247,7 @@ func (d *Desktop) viewPresentation() {
 			posters: ui.NewSignalFunc(desktopPosters{d.canvasPosterRevision, maps.Clone(d.canvasPosterBitmaps)},
 				func(a, b desktopPosters) bool { return a.revision == b.revision }),
 			lastPosters: d.canvasPosterRevision,
-			canvas:      ui.NewSignalFunc(canvas, func(a, b canvasFrameState) bool { return reflect.DeepEqual(a, b) }), lastCanvas: canvas,
+			canvas:      ui.NewSignalFunc(canvas, sameCanvasFrame), lastCanvas: canvas,
 			lightbox: ui.NewSignal(d.lightbox), lastLightbox: d.lightbox,
 			drawers: ui.NewSignal(drawers), lastDrawers: drawers,
 			palette: ui.NewSignal(palette), lastPalette: palette,
@@ -392,7 +398,7 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		promptsChanged := !reflect.DeepEqual(prompts, *p.lastPrompts)
 		browseChanged := !reflect.DeepEqual(browse, *p.lastBrowse)
 		detailsChanged := details != p.lastDetails
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && repositoryMenu == p.lastRepoMenu && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && repositoryMenu == p.lastRepoMenu && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas

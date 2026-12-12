@@ -66,8 +66,10 @@ func (d *Desktop) canvasPointerInputOnUI() (
 	if scope.workspace == nil {
 		return nil, nil
 	}
+	// A retained host outlives immutable Canvas snapshots. New input uses
+	// the current snapshot; an in-progress gesture still requires an exact match.
 	sameCanvas := func(current canvasPointerScope) bool {
-		return current.workspace == scope.workspace && current.canvas == scope.canvas &&
+		return current.workspace == scope.workspace &&
 			current.generation == scope.generation && current.mode == scope.mode
 	}
 	// A sibling can replace MyGo's capture without ending our press.
@@ -290,7 +292,7 @@ func (d *Desktop) handleCanvasPointerOnUI(scope canvasPointerScope, event surfac
 						return true
 					}
 					d.selectCanvasEdgeOnUI(id, !g.fromAssets && event.Mods&ui.Shift != 0)
-					d.canvasEdgeFocus.request(scope, id)
+					d.canvasEdgeFocus.request(d.canvasHost, id)
 					return true
 				}
 			}

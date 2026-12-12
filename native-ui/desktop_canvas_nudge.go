@@ -23,7 +23,7 @@ func canvasNudgeKeys(target ui.Element, nudge func(chronolayout.Point) bool, ena
 		return
 	}
 	target.OnKey(func(event ui.KeyEvent) bool {
-		if len(enabled) > 0 && !enabled[0]() {
+		if !target.Focused() || len(enabled) > 0 && !enabled[0]() {
 			return false
 		}
 		distance := 5.0

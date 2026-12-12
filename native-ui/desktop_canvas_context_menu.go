@@ -278,7 +278,7 @@ func (d *Desktop) renderCanvasContextMenu() {
 
 func (d *Desktop) restoreCanvasContextMenuFocusOnUI(menu *canvasContextMenu) {
 	if menu.keyboardEdge {
-		d.canvasEdgeFocus.request(menu.scope, menu.target.id)
+		d.canvasEdgeFocus.request(d.canvasHost, menu.target.id)
 		return
 	}
 	d.canvasHost.Focus()

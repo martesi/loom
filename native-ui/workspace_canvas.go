@@ -48,6 +48,7 @@ func (d *Desktop) canvasFrameOnUI() canvasFrameState {
 }
 
 type canvasFrame struct {
+	source        *service.CanvasData
 	viewport      service.Viewport
 	gesture       canvasPointerGesture
 	primary       int64
@@ -80,11 +81,11 @@ func projectCanvasFrame(data *WorkspaceData, model canvasFrameState, width float
 		boxes[i].selected = id == primary || slices.Contains(selected, id)
 	}
 	var edgesForGeometry []service.RelationshipInfo
-	if data.Canvas != nil {
-		edgesForGeometry = data.Canvas.Relationships
+	if model.canvas != nil {
+		edgesForGeometry = model.canvas.Relationships
 	}
 	curves := canvasDrawnCurves(ui.Rect{}, boxes, edgesForGeometry, viewport)
-	return canvasFrame{viewport: viewport, gesture: gesture, primary: model.primary,
+	return canvasFrame{source: model.canvas, viewport: viewport, gesture: gesture, primary: model.primary,
 		selectedEdges: edges, boxes: boxes, curves: curves, marquee: marquee}
 }
 
@@ -99,7 +100,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 		}
 		return projectCanvasFrame(data, model, c.Size().Get().Width)
 	}, func(_, _ canvasFrame) bool { return false })
-	source, mode := data.Canvas, data.Mode
+	mode := data.Mode
 	ui.Column().Key("canvas-workspace").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
 		ui.Row().Key("canvas-surface").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			host := ui.Box().Key(struct {
@@ -162,7 +163,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					if !f.gesture.pan && f.gesture.move == nil && f.gesture.resize == nil && !f.marquee {
 						promotions = projectedCanvasPosters(f.boxes, keys, f.primary, f.viewport, bounds, p.Scale(), mode)
 					}
-					actions.SetCanvasPosters(p, source, keys, promotions)
+					actions.SetCanvasPosters(p, f.source, keys, promotions)
 				}
 				drawCanvasEdges(p, bounds, f.curves, f.selectedEdges, float32(f.viewport.Zoom), theme)
 				if actions.ObserveCanvasCurves != nil {
@@ -192,7 +193,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					return boxes
 				}
 				ui.ForStore(visible, func(box displayedCanvasBox) int64 { return box.item.ID }, func(row *ui.Store[displayedCanvasBox]) {
-					renderRetainedCanvasCard(host, row, frame, source, actions, theme, func() []canvasPosterProjection { return promotions })
+					renderRetainedCanvasCard(host, row, frame, actions, theme, func() []canvasPosterProjection { return promotions })
 				})
 				ui.DynamicOn(func() ui.Rect {
 					f := frame.Get()
@@ -207,9 +208,8 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					}
 				})
 				if actions.RenderCanvasEdgeKeys != nil {
-					ui.Dynamic(func() { actions.RenderCanvasEdgeKeys(host, frame.Get().curves) })
+					actions.RenderCanvasEdgeKeys(host, frame.Get)
 				}
-				restoreMissingAssetFocus(actions.CanvasCardFocus, host)
 			})
 		})
 	})
@@ -234,7 +234,7 @@ func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, theme *u
 }
 
 func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox], frame *ui.Memo[canvasFrame],
-	source *service.CanvasData, actions workspaceActions, theme *ui.Theme, promotions func() []canvasPosterProjection) {
+	actions workspaceActions, theme *ui.Theme, promotions func() []canvasPosterProjection) {
 	id := row.Peek().item.ID
 	zoom := func() float32 { return float32(frame.Get().viewport.Zoom) }
 	node := ui.ButtonBase().Key(id).Disabled(!actions.CanvasInteractive).
@@ -284,7 +284,7 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 					key := posterKey(row.Peek().item)
 					for _, projection := range promotions() {
 						if projection.key == key {
-							return actions.CanvasPromotedPoster(p, source, projection)
+							return actions.CanvasPromotedPoster(p, frame.Peek().source, projection)
 						}
 					}
 					return nil
@@ -297,9 +297,18 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 		})
 	})
 	if actions.CanvasCardFocus != nil {
+		focus := actions.CanvasCardFocus
 		node.OnFocus(func(focused bool) {
 			if focused {
-				*actions.CanvasCardFocus = node
+				*focus = node
+			} else if *focus == node {
+				*focus = ui.Element{}
+			}
+		})
+		ui.OnCleanup(func() {
+			if *focus == node {
+				*focus = ui.Element{}
+				host.Focus(ui.FocusOptions{PreventScroll: true})
 			}
 		})
 	}

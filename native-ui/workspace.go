@@ -257,7 +257,7 @@ type workspaceActions struct {
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(surfaceInput, []displayedCanvasBox) bool
 	RenderCanvasMenu       func()
-	RenderCanvasEdgeKeys   func(ui.Element, []canvasDrawnCurve)
+	RenderCanvasEdgeKeys   func(ui.Element, func() canvasFrame)
 	RenderCanvasConnect    func()
 	CanvasConnect          canvasConnectTool
 	Drawers                canvasDrawerActions
