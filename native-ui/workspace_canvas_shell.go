@@ -388,27 +388,31 @@ func canvasShellNotice(actions workspaceActions, errorText string, loading bool,
 	if message == "" && !actions.ReconciliationRequired {
 		return
 	}
-	ui.Row().Key("canvas-notice").Style(s.Position(s.Absolute), s.ZIndex(31), s.Left(12), s.Right(12), s.Top(64), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		// TODO(mygo 1.0): .Background(canvasShellCard(theme)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.MaxWidth(620), s.Align(s.Center), s.Gap(12), s.Padding(8, 12), s.Radius(6), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(border)).Role(role).Children(func() {
-			ui.Text(message).Style(s.Shrink(1))
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if actions.ReconciliationRequired {
-				ui.Button("Reload canvas").Disabled(actions.ReloadCanvas == nil).OnClick(func() {
-					if actions.ReloadCanvas != nil {
-						actions.ReloadCanvas()
-					}
-				})
-			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if canDismiss {
-				ui.Button("Dismiss").OnClick(func() {
-					*dismissed = message
-				})
-			}
+	hidden := ui.NewSignal(false)
+	ui.Show(func() bool { return !hidden.Get() }, func() {
+		ui.Row().Key("canvas-notice").Style(s.Position(s.Absolute), s.ZIndex(31), s.Left(12), s.Right(12), s.Top(64), s.Justify(s.Center)).PassThrough(true).Children(func() {
+			// TODO(mygo 1.0): .Background(canvasShellCard(theme)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.MaxWidth(620), s.Align(s.Center), s.Gap(12), s.Padding(8, 12), s.Radius(6), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(border)).Role(role).Children(func() {
+				ui.Text(message).Style(s.Shrink(1))
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if actions.ReconciliationRequired {
+					ui.Button("Reload canvas").Disabled(actions.ReloadCanvas == nil).OnClick(func() {
+						if actions.ReloadCanvas != nil {
+							actions.ReloadCanvas()
+						}
+					})
+				}
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if canDismiss {
+					ui.Button("Dismiss").OnClick(func() {
+						*dismissed = message
+						hidden.Set(true)
+					})
+				}
+			})
 		})
 	})
 }

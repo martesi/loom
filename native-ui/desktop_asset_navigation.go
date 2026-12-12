@@ -66,6 +66,7 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(id string) {
 	case "focus-asset-search":
 		d.showAllAssetsOnUI()
 		d.focusAssetSearch = true
+		d.canvasDrawers.focus = noCanvasDrawerFocus
 		for presentation := range d.presentations {
 			context := presentation.context
 			d.deferUIEffect(func() {
@@ -120,6 +121,9 @@ func renderAssetSearch(actions workspaceActions) *ui.TextInputElement {
 	input.Style(s.Grow(1), s.MinWidth(0)).Label("Search Assets")
 	if actions.AssetSearchFocus != nil {
 		input.Ref(actions.AssetSearchFocus)
+	}
+	if actions.TakeAssetSearchFocus != nil && actions.TakeAssetSearchFocus() {
+		input.AutoFocus(ui.FocusOptions{PreventScroll: true})
 	}
 	if actions.SetAssetSearch != nil {
 		input.OnChange(func() { actions.SetAssetSearch(query.Get()) })

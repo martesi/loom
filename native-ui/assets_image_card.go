@@ -263,16 +263,18 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 		return selected
 	}
 	row := assetImageCard(asset, isSelected, currentPreview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible)
-	if actions.AssetFocused != nil {
+	if actions.AssetFocused != nil || actions.AssetRowFocus != nil {
 		row.OnFocus(func(focused bool) {
-			if focused {
+			if !focused {
+				return
+			}
+			if actions.AssetRowFocus != nil {
+				*actions.AssetRowFocus = row
+			}
+			if actions.AssetFocused != nil {
 				actions.AssetFocused(asset.ID, row)
 			}
 		})
-	}
-	if actions.AssetRowFocus != nil && row.Focused() {
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		row.Ref(actions.AssetRowFocus)
 	}
 	if actions.AssetRowDrag != nil {
 		actions.AssetRowDrag(row, asset)

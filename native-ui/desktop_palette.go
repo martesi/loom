@@ -27,6 +27,7 @@ func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
 		return
 	}
 	d.palette.Open = true
+	d.paletteOpenSequence++
 	d.palette.Query = query
 	d.palette.AssetRepositoryID = ""
 	d.palette.AssetRequestID = ""

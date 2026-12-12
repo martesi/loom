@@ -154,10 +154,10 @@ func (d *Desktop) desktopShellNoticeOnUI() desktopShellNotice {
 }
 
 type desktopPaletteSnapshot struct {
-	open, loading      bool
-	owner, request     uint64
-	resultCount        int
-	assetError, notice string
+	open, loading            bool
+	owner, request, sequence uint64
+	resultCount              int
+	assetError, notice       string
 }
 
 func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
@@ -165,7 +165,7 @@ func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
 		return desktopPaletteSnapshot{}
 	}
 	search := &d.paletteAssetSearch
-	return desktopPaletteSnapshot{open: true, loading: search.loading, owner: d.paletteContextRevision,
+	return desktopPaletteSnapshot{open: true, loading: search.loading, owner: d.paletteContextRevision, sequence: d.paletteOpenSequence,
 		request: search.requestID, resultCount: search.total, assetError: search.errorText, notice: d.paletteNotice()}
 }
 
@@ -302,8 +302,14 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 			d.runOnUI(d.renderLightbox)
 		}
 	})
-	ui.DynamicOn(func() bool { return p.palette.Get().open }, func(open bool) {
-		if open {
+	ui.DynamicOn(func() uint64 {
+		palette := p.palette.Get()
+		if !palette.open {
+			return 0
+		}
+		return palette.sequence + 1
+	}, func(sequence uint64) {
+		if sequence != 0 {
 			commandPalette(&d.palette, func(query string) (CommandPaletteData, CommandPaletteActions) {
 				p.palette.Get()
 				var data CommandPaletteData

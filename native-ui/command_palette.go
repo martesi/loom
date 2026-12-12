@@ -31,7 +31,7 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 	var liveData CommandPaletteData
 	var liveActions CommandPaletteActions
 	var snapshot paletteSnapshot
-	var interacted bool
+	var interacted, closedLocally bool
 
 	updateActive := func(index int) {
 		active.Set(index)
@@ -47,6 +47,7 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 	}
 	dismiss := func() {
 		dismissCommandPalette(state, liveActions)
+		closedLocally = true
 		open.Set(false)
 	}
 	chooseOnUI := func(index int, focused bool) {
@@ -89,7 +90,7 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 	}
 	choose := func(index int, focused bool) { run(func() { chooseOnUI(index, focused) }) }
 	ui.Watch(open.Get, func(value, _ bool) {
-		if !value {
+		if !value && !closedLocally {
 			c.Post(func() { run(func() { dismissCommandPalette(state, liveActions) }) })
 		}
 	})

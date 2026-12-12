@@ -111,6 +111,7 @@ type Desktop struct {
 	rescanSettingsSeq            map[SettingKey]uint64 // Settled setting sequences when the active rescan started.
 	palettePendingPromptRecent   bool
 	paletteDismissedFromHeader   bool
+	paletteOpenSequence          uint64
 	promptLibraryReturnToCommand bool
 	appearance                   desktopAppearance
 	sharedAppearance             *desktopAppearance
@@ -635,18 +636,25 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			SetAssetGallery:        d.setAssetGalleryOnUI,
 			AssetSearch:            d.assetSearch,
 			AssetSearchFocus:       &d.assetSearchFocus,
-			SetAssetSearch:         d.setAssetSearchOnUI,
-			AssetViews:             d.assetSavedViewActionsOnUI(),
-			GalleryOptions:         d.galleryOptions,
-			SetGalleryOptions:      func(options assetGalleryOptions) { d.galleryOptions = options },
-			AssetSort:              d.assetSort,
-			AssetOrder:             d.assetOrder,
-			AssetOrderStatus:       d.assetOrderStatus,
-			AssetDetailsScroll:     d.assetDetailsScroll,
-			UndatedAssetCount:      d.undatedAssetCount,
-			SetAssetSort:           d.assetSortActionOnUI(),
-			NavigateAsset:          d.relationshipNavigationActionOnUI(),
-			FilterNotice:           d.filterNotice,
+			TakeAssetSearchFocus: func() bool {
+				if !d.focusAssetSearch || d.assetFolder != nil {
+					return false
+				}
+				d.focusAssetSearch = false
+				return true
+			},
+			SetAssetSearch:     d.setAssetSearchOnUI,
+			AssetViews:         d.assetSavedViewActionsOnUI(),
+			GalleryOptions:     d.galleryOptions,
+			SetGalleryOptions:  func(options assetGalleryOptions) { d.galleryOptions = options },
+			AssetSort:          d.assetSort,
+			AssetOrder:         d.assetOrder,
+			AssetOrderStatus:   d.assetOrderStatus,
+			AssetDetailsScroll: d.assetDetailsScroll,
+			UndatedAssetCount:  d.undatedAssetCount,
+			SetAssetSort:       d.assetSortActionOnUI(),
+			NavigateAsset:      d.relationshipNavigationActionOnUI(),
+			FilterNotice:       d.filterNotice,
 		}
 		if len(presentation) != 0 {
 			p := presentation[0]

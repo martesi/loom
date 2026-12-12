@@ -224,7 +224,7 @@ func TestClearFiltersVisibilityForEachNativeFilterAndNoMatches(t *testing.T) {
 		{name: "tag", apply: func() { desktop.tagFilterKey = sharedKey }},
 	} {
 		t.Run(filter.name, func(t *testing.T) {
-			filter.apply()
+			desktop.runOnUI(filter.apply)
 			tester.Frame()
 			if _, ok := tester.AccessNamed("Clear filters"); !ok {
 				t.Fatalf("clear control was hidden for the single %s filter", filter.name)
@@ -241,9 +241,11 @@ func TestClearFiltersVisibilityForEachNativeFilterAndNoMatches(t *testing.T) {
 			}
 		})
 	}
-	desktop.pairingFilter = pairingUnpaired
-	desktop.availabilityFilter = availabilityMissingActive
-	desktop.tagFilterKey = sharedKey
+	desktop.runOnUI(func() {
+		desktop.pairingFilter = pairingUnpaired
+		desktop.availabilityFilter = availabilityMissingActive
+		desktop.tagFilterKey = sharedKey
+	})
 	tester.Frame()
 	if !tester.HasText("No active assets match these filters.") {
 		t.Fatalf("no-match state is not rendered safely: %q", tester.Texts())

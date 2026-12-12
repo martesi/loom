@@ -113,7 +113,7 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 		t.Fatalf("Go to source dispatched for the wrong context: open=%t selected=%d; want %d", desktop.palette.Open, desktop.selectedID, ids["source.png"])
 	}
 
-	desktop.palette = CommandPaletteState{Open: true}
+	desktop.openCommandPalette()
 	tester.Frame()
 	tester.Type("import media")
 	if option, ok := tester.AccessByRole(ui.RoleListItem, "Import media"); ok {

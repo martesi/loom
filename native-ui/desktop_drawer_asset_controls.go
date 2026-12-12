@@ -117,11 +117,17 @@ func (d *Desktop) renderCanvasAssetControls(actions workspaceActions, current fu
 				}
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				workspace, generation, version := d.workspace, d.generation, d.assetStatusVersion
 				ui.Button("Clear filters").OnClick(func() {
-					if actions.ClearAssetFilters != nil {
-						actions.ClearAssetFilters()
-						d.changeDrawerAssetState(actions, "Active")
-					}
+					d.runOnUI(func() {
+						if d.workspace != workspace || d.generation != generation || d.assetStatusVersion != version || !d.canvasDrawersAvailableOnUI() {
+							return
+						}
+						d.setAssetStatusOnUI(assetStatusActive)
+						if clear := d.clearAssetFiltersActionOnUI(); clear != nil {
+							clear()
+						}
+					})
 				})
 			})
 		})

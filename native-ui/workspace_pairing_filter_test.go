@@ -141,12 +141,12 @@ func TestPairingFilterRejectsStaleGeneration(t *testing.T) {
 	if _, visible := tester.AccessNamed("Asset pairing"); !visible {
 		t.Fatal("pairing filter is missing while repository is ready")
 	}
-	desktop.loading = true
+	desktop.runOnUI(func() { desktop.loading = true })
 	tester.Frame()
 	if _, visible := tester.AccessNamed("Asset pairing"); visible {
 		t.Fatal("pairing control remained visible while loading")
 	}
-	desktop.loading = false
+	desktop.runOnUI(func() { desktop.loading = false })
 	tester.Frame()
 	if _, visible := tester.AccessNamed("Asset pairing"); !visible {
 		t.Fatal("pairing filter did not return after loading")
@@ -204,7 +204,7 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	}
 	// Click outside the measured listbox in the detail pane, without
 	// unmounting Assets.
-	popup, ok := tester.AccessByRole(ui.RoleListBox, "")
+	popup, ok := mountedAssetFilterListBox(tester)
 	if !ok || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
 		t.Fatalf("open pairing popup accessibility bounds = %#v, found=%v", popup, ok)
 	}

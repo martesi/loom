@@ -211,7 +211,7 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 	var listbox ui.AccessInfo
 	listboxCount := 0
 	for _, node := range tester.AccessAll() {
-		if node.Role == ui.RoleListBox {
+		if node.Role == ui.RoleList && node.Selectable {
 			listbox = node
 			listboxCount++
 		}
@@ -220,7 +220,7 @@ func chooseAssetTagWithClick(t *testing.T, tester *ui.Tester, desktop *Desktop, 
 	if listboxCount != 1 || !validTagFilterTestRect(listbox.Bounds) {
 		t.Fatalf("found %d listboxes; want exactly one with positive bounds: %#v", listboxCount, listbox)
 	}
-	if !ok || option.Role != ui.RoleOption || !validTagFilterTestRect(option.Bounds) ||
+	if !ok || (option.Role != ui.RoleListItem || !option.Selectable) || !validTagFilterTestRect(option.Bounds) ||
 		!tagFilterTestRectContains(listbox.Bounds, option.Bounds) ||
 		option.Bounds.X < float32(viewport.Min.X) || option.Bounds.Y < float32(viewport.Min.Y) ||
 		option.Bounds.X+option.Bounds.W > float32(viewport.Max.X) ||
@@ -418,4 +418,15 @@ func equalAssetIDs(a, b []int64) bool {
 		}
 	}
 	return true
+}
+
+// MyGo 1.0 exposes a listbox as a selectable platform list and its options
+// as selectable list items. Use that exact platform accessibility contract.
+func mountedAssetFilterListBox(tester *ui.Tester) (ui.AccessInfo, bool) {
+	for _, node := range tester.AccessAll() {
+		if node.Role == ui.RoleList && node.Selectable {
+			return node, true
+		}
+	}
+	return ui.AccessInfo{}, false
 }

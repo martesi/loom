@@ -332,6 +332,7 @@ type workspaceActions struct {
 	SetAssetGallery        func(bool)
 	AssetSearch            string
 	AssetSearchFocus       *ui.Element
+	TakeAssetSearchFocus   func() bool
 	SetAssetSearch         func(string)
 	AssetViews             assetSavedViewActions
 	GalleryOptions         assetGalleryOptions

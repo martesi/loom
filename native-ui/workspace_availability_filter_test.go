@@ -86,7 +86,7 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
-	popup, found := tester.AccessByRole(ui.RoleListBox, "")
+	popup, found := mountedAssetFilterListBox(tester)
 	if !found || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
 		t.Fatalf("availability popup bounds = %#v, found=%v", popup, found)
 	}
