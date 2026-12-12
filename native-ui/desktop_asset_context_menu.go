@@ -74,6 +74,9 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			addLifecycle("unarchive-selection", "Unarchive", false)
 		}
 		AssetContextMenu(actions)(menu)
+	}, ui.PopoverMenuOptions{
+		Panel: func(panel ui.Element) { panel.MinWidth(226).Padding(6).Radius(8) },
+		Item:  func(item ui.Element) { item.FontSize(12.5).Padding(8, 12).Radius(6) },
 	})
 }
 
