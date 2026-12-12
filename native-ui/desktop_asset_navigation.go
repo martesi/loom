@@ -2,6 +2,8 @@ package nativeui
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -113,18 +115,21 @@ func renderAssetSearch(c *ui.Context, actions workspaceActions) ui.Element {
 type assetSearchFilter struct {
 	terms      []string
 	repository string
+	fuzzy      map[[2]string]bool
 }
 
 func newAssetSearchFilter(query, repository string) assetSearchFilter {
-	return assetSearchFilter{terms: nativeAssetSearchTokens(query), repository: repository}
+	return assetSearchFilter{
+		terms: nativeAssetSearchTokens(query), repository: repository,
+		fuzzy: make(map[[2]string]bool),
+	}
 }
 
 func (filter assetSearchFilter) matches(row service.LibraryRow) bool {
 	if len(filter.terms) == 0 {
 		return true
 	}
-	// Match the same fields as @ search without ranking visible Assets or
-	// running edit-distance calculations as the list renders.
+	// Use the same metadata as @ search without ranking visible Assets.
 	fields := [...]string{
 		normalizePaletteSearchText(row.FileName),
 		normalizePaletteSearchText(repositoryRelativeAssetPath(filter.repository, row.FilePath)),
@@ -139,9 +144,38 @@ func (filter assetSearchFilter) matches(row service.LibraryRow) bool {
 				break
 			}
 		}
+		if !matched && !containsASCIIDigit(term) && utf8.RuneCountInString(term) >= 5 {
+			for _, field := range fields {
+				for token := range strings.FieldsFuncSeq(field, func(r rune) bool {
+					return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+				}) {
+					if filter.fuzzyMatch(term, token) {
+						matched = true
+						break
+					}
+				}
+				if matched {
+					break
+				}
+			}
+		}
 		if !matched {
 			return false
 		}
 	}
 	return true
+}
+
+// Reuse results for recurring filename, path, tag and prompt words during a
+// filter pass without retaining the entire library's vocabulary.
+func (filter assetSearchFilter) fuzzyMatch(term, token string) bool {
+	key := [2]string{term, token}
+	if matched, ok := filter.fuzzy[key]; ok {
+		return matched
+	}
+	matched := fuzzyAssetTokenMatch(term, token)
+	if len(filter.fuzzy) < 256 {
+		filter.fuzzy[key] = matched
+	}
+	return matched
 }
