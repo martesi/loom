@@ -64,7 +64,7 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	if actionID == cacheInvalidateAction {
 		rescan = (&service.ImageService{}).InvalidateRegisteredRenditionsContext
 	} else if rescan == nil {
-		rescan = (&service.ImageService{}).RescanRepositoryContext
+		rescan = (&service.ImageService{}).RescanNativeRepositoryContext
 	}
 	id, accepted := d.owner.Accept(repositoryCommand{
 		kind: rescanCommand, generation: generation,
