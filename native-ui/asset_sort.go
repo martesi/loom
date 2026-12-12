@@ -125,8 +125,8 @@ func folderSortKey(row service.LibraryRow) folderAssetSortKey {
 	return folderAssetSortKey{row.ID, row.FileName, row.CreatedAt}
 }
 
-// Display and range selection share the same index. Stable ties use the
-// raw folder listing, while Lightbox continues to use that listing untouched.
+// Display and range selection share the same index. Date ties use the
+// Library order, while Lightbox keeps the raw folder listing.
 func (folder *assetFolderView) visibleOrder(sort assetSortOrder) []int {
 	cache := &folder.order
 	if cache.sort == sort && len(cache.keys) == len(folder.rows) {
@@ -170,11 +170,15 @@ func (folder *assetFolderView) visibleOrder(sort assetSortOrder) []int {
 			cache.indices[i] = rawIndices[index]
 		}
 	} else {
-		slices.SortStableFunc(rawIndices, func(a, b int) int {
-			if sort == assetsNewestFirst {
-				a, b = b, a
+		slices.SortFunc(rawIndices, func(a, b int) int {
+			order := cmp.Compare(folder.rows[a].CreatedAt, folder.rows[b].CreatedAt)
+			if order == 0 {
+				return cmp.Compare(folder.rows[b].ID, folder.rows[a].ID)
 			}
-			return cmp.Compare(folder.rows[a].CreatedAt, folder.rows[b].CreatedAt)
+			if sort == assetsNewestFirst {
+				return -order
+			}
+			return order
 		})
 		cache.indices = rawIndices
 	}
