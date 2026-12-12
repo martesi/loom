@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -94,8 +95,52 @@ func assetPosterKey(row service.LibraryRow) canvasPosterKey {
 }
 
 type assetPosterPaint struct {
-	keys [canvasPosterLimit]canvasPosterKey
-	len  int
+	keys  [canvasPosterLimit]canvasPosterKey
+	len   int
+	wells map[ui.Element]canvasPosterKey
+}
+
+func (paint *assetPosterPaint) mount(key canvasPosterKey, element ui.Element) {
+	if paint.wells == nil {
+		paint.wells = make(map[ui.Element]canvasPosterKey)
+	}
+	paint.wells[element] = key
+	ui.OnCleanup(func() { delete(paint.wells, element) })
+}
+
+func (paint *assetPosterPaint) collect(clip ui.Rect) {
+	type candidate struct {
+		key    canvasPosterKey
+		bounds ui.Rect
+	}
+	var visible []candidate
+	for element, key := range paint.wells {
+		bounds := element.Bounds()
+		if assetPosterOverlaps(bounds, clip) {
+			visible = append(visible, candidate{key, bounds})
+		}
+	}
+	slices.SortFunc(visible, func(a, b candidate) int {
+		if order := cmp.Compare(a.bounds.Y, b.bounds.Y); order != 0 {
+			return order
+		}
+		if order := cmp.Compare(a.bounds.X, b.bounds.X); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.key.id, b.key.id)
+	})
+	paint.len = 0
+	for _, entry := range visible {
+		paint.add(entry.key, entry.bounds, clip)
+		if paint.len == len(paint.keys) {
+			break
+		}
+	}
+}
+
+func assetPosterOverlaps(bounds, clip ui.Rect) bool {
+	return bounds.W > 0 && bounds.H > 0 && bounds.X < clip.X+clip.W && bounds.Y < clip.Y+clip.H &&
+		bounds.X+bounds.W > clip.X && bounds.Y+bounds.H > clip.Y
 }
 
 func (paint *assetPosterPaint) add(key canvasPosterKey, bounds, clip ui.Rect) {

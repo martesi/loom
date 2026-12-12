@@ -4,49 +4,62 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
 
-func (d *Desktop) renderCanvasInspectorFile(c *ui.Context, s *inspectorState) {
+func (d *Desktop) renderCanvasInspectorFile(s *inspectorState) {
 	if len(s.scope.ids) != 1 || len(s.records) != 1 {
 		return
 	}
 	image := s.records[0].image
 	relative := repositoryRelativeAssetPath(s.scope.path, image.FilePath)
-	panel := ui.Column(c.Key(image.FilePath)).FillWidth().MinWidth(0).Gap(5)
-	draft := ui.Local(panel, "inspector-file-path", func() string { return relative })
+	panel := ui.Column().Key(image.FilePath).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5))
+	draft := ui.NewSignal(relative)
 	panel.Children(func() {
-		ui.Text(c, "FILE").Role(ui.RoleHeading).FontSize(11).FontWeight(600).TextColor(c.Theme().TextMuted)
-		ui.Text(c, image.FilePath).FontSize(11).TextColor(c.Theme().TextMuted).Wrap()
+		ui.Text("FILE").Role(ui.RoleHeading).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+		ui.Text(image.FilePath).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		if s.move != nil {
-			d.renderInspectorMove(c, s)
+			d.renderInspectorMove(s)
 		} else {
 			disabled := relative == "" || image.Missing || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
-			ui.Row(c).FillWidth().Gap(5).Children(func() {
-				field := ui.TextInput(c, draft).Label("File path").MinWidth(0).Grow(1).Disabled(disabled).Bind(&s.moveField)
-				target := strings.TrimSpace(*draft)
-				sameDir := filepath.Dir(filepath.FromSlash(target)) == filepath.Dir(filepath.FromSlash(relative))
-				canMove := service.InspectorMoveSupported() && s.records[0].moveIdentity != ""
-				enabled := !disabled && target != "" && target != relative && (sameDir || canMove)
-				action := inspectorActionButton(c, s, "Move or rename", !enabled, false)
-				if enabled && (action.Clicked() || field.Submitted()) {
-					if sameDir {
-						d.submitInspectorRenameOnUI(s, image, filepath.Base(filepath.FromSlash(target)))
-					} else {
-						d.prepareInspectorMoveOnUI(s, target)
-					}
+			ui.Row().Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
+				field := ui.TextInput(draft)
+				validTarget := func() (target string, sameDir, enabled bool) {
+					target = strings.TrimSpace(draft.Get())
+					sameDir = filepath.Dir(filepath.FromSlash(target)) == filepath.Dir(filepath.FromSlash(relative))
+					canMove := service.InspectorMoveSupported() && s.records[0].moveIdentity != ""
+					return target, sameDir, !disabled && target != "" && target != relative && (sameDir || canMove)
 				}
+				submit := func() {
+					d.runOnUI(func() {
+						target, sameDir, enabled := validTarget()
+						if !enabled {
+							return
+						}
+						if sameDir {
+							d.submitInspectorRenameOnUI(s, image, filepath.Base(filepath.FromSlash(target)))
+						} else {
+							d.prepareInspectorMoveOnUI(s, target)
+						}
+					})
+				}
+				field.OnSubmit(submit).Label("File path").Style(style.MinWidth(0), style.Grow(1)).Disabled(disabled).Ref(&s.moveField)
+				inspectorActionButton(s, "Move or rename", false, false).Disabled(func() bool {
+					_, _, enabled := validTarget()
+					return !enabled
+				}).OnClick(submit)
 			})
 			if !disabled && (s.focusTarget == "rename" || s.focusTarget == "move") {
 				if s.docked {
-					c.Resolve(s.moveField).ScrollIntoView()
+					s.moveField.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				}
-				s.moveField.Focus(c)
+				s.moveField.Focus()
 				s.focusTarget = ""
 			}
 		}
-		d.renderInspectorShowInFolders(c, s)
+		d.renderInspectorShowInFolders(s)
 	})
 }

@@ -71,7 +71,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -116,7 +116,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 		t.Fatal("folder list did not use recency independently of carousel order")
 	}
 	row(root, false)
-	if _, found := tester.Access("Asset sort"); found {
+	if _, found := tester.AccessNamed("Asset sort"); found {
 		t.Fatal("the All assets sort control remained visible in folder view")
 	}
 
@@ -125,7 +125,12 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{ids[delta]}) || desktop.lightbox != nil {
 		t.Fatal("single click did not select without opening a preview")
 	}
-	click(label)
+	if bounds, found := tester.Find(label); found {
+		tester.ClickCount(bounds.Center(), 2)
+		tester.Frame()
+	} else {
+		t.Fatalf("missing double-click option %q", label)
+	}
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Image preview"); !found {
 		t.Fatal("folder row double click did not open the preview")
 	}
@@ -159,7 +164,7 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	click("All Assets")
 	row(root, true)
 	row(delta, true)
-	if _, found := tester.Access("Asset sort"); !found {
+	if _, found := tester.AccessNamed("Asset sort"); !found {
 		t.Fatal("leaving Folders did not restore All assets filters")
 	}
 }
@@ -184,7 +189,7 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 
 	click := func(label string) {

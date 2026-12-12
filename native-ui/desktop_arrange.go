@@ -38,15 +38,15 @@ type arrangeInputCalculator func(
 	*chronolayout.Point,
 ) (chronolayout.Input, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate, error)
 
-func (d *Desktop) canArrangeOnUI(c *ui.Context) bool {
+func (d *Desktop) canArrangeOnUI() bool {
 	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.page != canvasPage ||
 		d.owner == nil || d.dispatcher == nil || d.arrangeCommandID != 0 || d.modeCommandID != 0 {
 		return false
 	}
-	if d.workspace.Canvas == nil || d.canvasHost.Bounds(c) == (ui.Rect{}) {
+	if d.workspace.Canvas == nil || d.canvasHost.Bounds() == (ui.Rect{}) {
 		return false
 	}
-	return validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds(c))
+	return validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds())
 }
 
 func validArrangeBounds(viewport service.Viewport, bounds ui.Rect) bool {
@@ -54,14 +54,14 @@ func validArrangeBounds(viewport service.Viewport, bounds ui.Rect) bool {
 		finiteCanvasBound(bounds.W) && finiteCanvasBound(bounds.H) && bounds.W > 0 && bounds.H > 0
 }
 
-func (d *Desktop) arrangeCanvasOnUI(c *ui.Context) {
-	if !d.canArrangeOnUI(c) {
+func (d *Desktop) arrangeCanvasOnUI() {
+	if !d.canArrangeOnUI() {
 		return
 	}
 	workspace := d.workspace
 	path := workspace.Repository.Path
 	viewport := workspace.Viewport
-	bounds := d.canvasHost.Bounds(c)
+	bounds := d.canvasHost.Bounds()
 	fallbackWidth := float64(bounds.W) / viewport.Zoom
 	if !finiteCanvasValue(fallbackWidth) || fallbackWidth <= 0 {
 		d.arrangeStatus = "Arrange failed: canvas width is unavailable."

@@ -97,7 +97,7 @@ func TestDesktopCommandPaletteSearchesRepositoryAssets(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	if !tester.Focused("Search repository assets") {
@@ -133,7 +133,7 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
@@ -149,7 +149,7 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	tester.Frame()
 	assertPaletteRevealedDrawerAsset(t, desktop, tester, mustPaletteAssetID(t, workspace, assets[1].FileName), assets[1].FileName)
 
-	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	desktop.runOnUI(func() { desktop.openCommandPaletteWithQueryOnUI("@") })
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assertSelectedPaletteAsset(t, tester, assets[0])
@@ -160,7 +160,7 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	tester.Frame()
 	assertPaletteRevealedDrawerAsset(t, desktop, tester, mustPaletteAssetID(t, workspace, assets[0].FileName), assets[0].FileName)
 
-	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	desktop.runOnUI(func() { desktop.openCommandPaletteWithQueryOnUI("@") })
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	for range len(assets) + 2 {
@@ -173,7 +173,7 @@ func TestDesktopCommandPaletteAssetArrowNavigationAndComposition(t *testing.T) {
 	last := assets[len(assets)-1].FileName
 	assertPaletteRevealedDrawerAsset(t, desktop, tester, mustPaletteAssetID(t, workspace, last), last)
 	before := slices.Clone(desktop.canvasDrawers.assetsSelection)
-	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+	desktop.runOnUI(func() { desktop.openCommandPaletteWithQueryOnUI("@") })
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	tester.Compose("候補", 2)
@@ -199,16 +199,16 @@ func TestDesktopCommandPalettePointerAndKeyboardSelection(t *testing.T) {
 		tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets),
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("@")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assets := append([]PaletteAsset(nil), desktop.paletteAssetSearch.assets...)
 	assertPaletteAssetsInsideViewport(t, tester, assets[:3])
 	assertActivePaletteAsset(t, desktop, tester, assets, 0)
 	reopen := func() {
-		tester.Move(0, 0)
+		tester.MoveTo(ui.Point{X: 0, Y: 0})
 		desktop.page, desktop.selectedID = canvasPage, 0
-		desktop.palette = CommandPaletteState{Open: true, Query: "@"}
+		desktop.runOnUI(func() { desktop.openCommandPaletteWithQueryOnUI("@") })
 		tester.Frame()
 		awaitPaletteAssets(t, desktop, tester, dispatcher)
 		assertPaletteAssetsInsideViewport(t, tester, assets[:3])
@@ -301,14 +301,13 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 		t.Fatalf("combined pairing/availability/tag filter results = %#v", filteredAsset)
 	}
 	desktop.palette = CommandPaletteState{Open: true, Query: "@"}
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	for _, name := range []string{"paired-first.png", "paired-target.png", "unpaired-missing.png", "unpaired-other.png", "archived.png"} {
 		assertPaletteAssetListItem(t, tester, paletteAssetFromRepositorySnapshot(t, workspace, name), true)
 	}
 	assertPaletteAssetListItem(t, tester, PaletteAsset{FileName: "trashed.png", FilePath: filepath.Join(workspace.Repository.Path, "trashed.png")}, false)
-	desktop.palette.Query = "@unpaired-missing.png"
-	tester.Frame()
+	replacePaletteTestQuery(tester, "@unpaired-missing.png")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "unpaired-missing.png"), true)
 	tester.Key(0, ui.KeyEnter)
@@ -317,7 +316,7 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 
 	desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey = pairingUnpaired, availabilityMissingActive, targetTag
 	desktop.selectedID = 0
-	desktop.palette = CommandPaletteState{Open: true, Query: "@paired-target.png"}
+	desktop.runOnUI(func() { desktop.openCommandPaletteWithQueryOnUI("@paired-target.png") })
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-target.png"), true)
@@ -326,7 +325,7 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	if desktop.selectedID != ids["paired-target.png"] || desktop.page != canvasPage || desktop.canvasDrawers.assetsActive {
 		t.Fatalf("linked hit did not select the Canvas card: selection=%d drawer active=%t", desktop.selectedID, desktop.canvasDrawers.assetsActive)
 	}
-	desktop.palette = CommandPaletteState{Open: true, Query: "@unpaired-other.png"}
+	desktop.runOnUI(func() { desktop.openCommandPaletteWithQueryOnUI("@unpaired-other.png") })
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	tester.Key(0, ui.KeyEnter)
@@ -342,7 +341,7 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	desktop.page = canvasPage
 	desktop.selectedID = 0
 	desktop.pairingFilter, desktop.availabilityFilter, desktop.tagFilterKey = pairingAll, availabilityAllActive, 0
-	desktop.palette = CommandPaletteState{Open: true, Query: "@paired-first.png"}
+	desktop.runOnUI(func() { desktop.openCommandPaletteWithQueryOnUI("@paired-first.png") })
 	tester.Frame()
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-first.png"), true)
@@ -362,8 +361,7 @@ func TestDesktopActivePaletteAssetsRespectCombinedFiltersAndWorkspaceChanges(t *
 	}
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, otherWorkspace, "other-first.png"), false)
 	assertPaletteAssetListItem(t, tester, paletteAssetFromWorkspace(t, workspace, "paired-target.png"), false)
-	desktop.palette.Query = "@other-first.png"
-	tester.Frame()
+	replacePaletteTestQuery(tester, "@other-first.png")
 	awaitPaletteAssets(t, desktop, tester, dispatcher)
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()

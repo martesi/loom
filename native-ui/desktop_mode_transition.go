@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 	"loom/native-ui/chronolayout"
 )
@@ -49,22 +47,22 @@ func (state modeGeometryRetryState) appliesTo(path string, generation uint64) bo
 		(state.Target == string(workspaceToolbarView) || state.Target == string(workspaceToolbarEdit))
 }
 
-func (d *Desktop) canChangeCanvasModeOnUI(c *ui.Context) bool {
+func (d *Desktop) canChangeCanvasModeOnUI() bool {
 	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.page != canvasPage ||
 		d.owner == nil || d.dispatcher == nil || d.modeCommandID != 0 || d.arrangeCommandID != 0 || d.workspace.Canvas == nil {
 		return false
 	}
-	return validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds(c))
+	return validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds())
 }
 
-func (d *Desktop) changeCanvasModeOnUI(target string, c *ui.Context) {
+func (d *Desktop) changeCanvasModeOnUI(target string) {
 	if target != string(workspaceToolbarView) && target != string(workspaceToolbarEdit) {
 		return
 	}
-	if !d.canChangeCanvasModeOnUI(c) || normalizeCanvasMode(d.workspace.Mode) == target {
+	if !d.canChangeCanvasModeOnUI() || normalizeCanvasMode(d.workspace.Mode) == target {
 		return
 	}
-	bounds := d.canvasHost.Bounds(c)
+	bounds := d.canvasHost.Bounds()
 	viewport := d.workspace.Viewport
 	fallbackWidth := float64(bounds.W) / viewport.Zoom
 	if !finiteCanvasValue(fallbackWidth) || fallbackWidth <= 0 {

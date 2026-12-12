@@ -30,6 +30,8 @@ func (d *Desktop) canvasAssetPlacementViewOnUI(shelf *canvasAssetsShelfState) *c
 		observe: func(event ui.InputEvent, painted service.Viewport) {
 			d.captureCanvasShelfRelease(shelf, event, painted)
 		},
-		drop: func(source canvasShelfAssetSource) { d.dropCanvasShelfAssetsOnUI(shelf, source) },
+		drop: func(source canvasShelfAssetSource) {
+			d.runOnUI(func() { d.dropCanvasShelfAssetsOnUI(shelf, source) })
+		},
 	}
 }

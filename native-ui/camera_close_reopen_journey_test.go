@@ -201,7 +201,7 @@ func openCameraCloseReopenCanvas(t *testing.T, repositoryPath string) (*Desktop,
 	if desktop.workspace == nil {
 		t.Fatal("real repository navigation did not mount a workspace")
 	}
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("switch to Canvas through MyGo Tester: %v; texts=%q", err, tester.Texts())

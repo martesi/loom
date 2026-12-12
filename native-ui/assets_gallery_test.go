@@ -21,7 +21,7 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _, tester := openArchivedAssetBrowser(t, path)
-	tester.SetSize(680, 800)
+	tester.Resize(float32(680), float32(800))
 	tester.Frame()
 	openCatalogDrawer(t, tester)
 	click := func(label string) {
@@ -108,11 +108,11 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	doubleClick := func(name string) {
 		t.Helper()
 		tester.Advance(time.Second)
-		box := card(name).Bounds
-		for range 2 {
-			tester.ClickAt(box.X+box.W/2, box.Y+box.H/2)
-			tester.Frame()
-		}
+		point := card(name).Bounds.Center()
+		tester.ClickAt(point)
+		tester.Frame()
+		tester.ClickCount(point, 2)
+		tester.Frame()
 	}
 	doubleClick("oldest.png")
 	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || d.selectedID != 0 {
@@ -120,7 +120,7 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	}
 
 	tester.Advance(time.Second)
-	if err := tester.ClickWith(ui.Ctrl, assetListItemLabel(images["newest.png"].ID, "newest.png")); err != nil {
+	if err := testerClickWith(tester, ui.Ctrl, assetListItemLabel(images["newest.png"].ID, "newest.png")); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -162,9 +162,10 @@ func TestAssetsGalleryBoundsPreviewDemandDuringScroll(t *testing.T) {
 		},
 		AssetsPoster: func(canvasPosterKey) *ui.Bitmap { return nil },
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
-		renderAssetGallery(c, assets[:], slices.Values(indices[:]), 0, actions, c.Theme(), previewPane{})
-	}, 680, 530)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		renderAssetGallery(assets[:], slices.Values(indices[:]), 0, actions, c.Theme(), previewPane{})
+	}, float32(680), float32(530))
 	tester.Frame()
 	gallery, found := tester.AccessByRole(ui.RoleList, "Asset gallery")
 	if !found {
@@ -179,7 +180,7 @@ func TestAssetsGalleryBoundsPreviewDemandDuringScroll(t *testing.T) {
 	if len(demanded) < 2 || !slices.Contains(demanded, first) || slices.Contains(demanded, assetPosterKey(assets[assetCount-1])) {
 		t.Fatalf("gallery demand does not match initial viewport: %v", demanded)
 	}
-	tester.Scroll(gallery.Bounds.X+gallery.Bounds.W/2, gallery.Bounds.Y+gallery.Bounds.H/2, 0, 680)
+	tester.Scroll(ui.Point{X: gallery.Bounds.X + gallery.Bounds.W/2, Y: gallery.Bounds.Y + gallery.Bounds.H/2}, 0, 680)
 	tester.Frame()
 	if len(demanded) < 2 || slices.Contains(demanded, first) {
 		t.Fatalf("gallery retained the offscreen first thumbnail after scrolling: %v", demanded)
@@ -194,9 +195,10 @@ func TestAssetsGalleryShowsPrimaryPreviewOnlyForItsOwnCard(t *testing.T) {
 		pixels.SetRGBA(p%2, p/2, color.RGBA{R: 240, A: 255})
 	}
 	preview := previewPane{Bitmap: ui.NewBitmap(pixels), Status: previewViewState{Kind: previewViewReady}}
-	tester := ui.NewTester(func(c *ui.Context) {
-		renderAssetGallery(c, assets, slices.Values([]int{0, 1}), 1, selection, c.Theme(), preview)
-	}, 680, 530)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		renderAssetGallery(assets, slices.Values([]int{0, 1}), 1, selection, c.Theme(), preview)
+	}, float32(680), float32(530))
 	for i, asset := range assets {
 		node, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(asset.ID, asset.FileName))
 		if !found || !node.Checked {
@@ -214,7 +216,7 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 	fixture := seedNativeArchiveFixture(t)
 	target := fixture.ids["a.png"]
 	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
-	tester.SetSize(680, 480)
+	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	openCatalogDrawer(t, tester)
 	click := func(label string) { clickDrawerPaletteControl(t, tester, label) }
@@ -237,12 +239,12 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 		return card.X + card.W/2, top + min(16, (bottom-top)/2)
 	}
 	x, y := cardPoint()
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	tester.Frame()
 	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{target}) {
 		t.Fatal("the visible part of the Gallery row did not receive a pointer click")
 	}
-	hit := func(role ui.Role, label string) {
+	hit := func(role ui.AccessRole, label string) {
 		t.Helper()
 		tester.Advance(time.Second)
 		node, found := tester.AccessByRole(role, label)
@@ -257,14 +259,14 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 				}
 			}
 		}
-		tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 		tester.Frame()
 	}
 	menu := func() {
 		t.Helper()
 		tester.Advance(time.Second)
 		x, y := cardPoint()
-		tester.RightClickAt(x, y)
+		tester.RightClickAt(ui.Point{X: x, Y: y})
 		tester.Frame()
 	}
 	hit(ui.RoleToggleButton, "Inspector")
@@ -322,7 +324,7 @@ func TestNativeGalleryCaptionsAreIndependentAndStayWithinCard(t *testing.T) {
 	d := NewDesktop(nil)
 	d.workspace, d.page, d.generation = workspace, assetsPage, 1
 	attachPaletteTestDispatcher(t, d)
-	tester := ui.NewTester(d.View, 680, 480)
+	tester := ui.NewTester(d.View, float32(680), float32(480))
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -384,7 +386,7 @@ func TestNativeGalleryCaptionsAreIndependentAndStayWithinCard(t *testing.T) {
 	caption(prompt, true)
 	click("Asset list view")
 	// The filter menu sits above List rows, unlike the separate Gallery rail.
-	tester.SetSize(680, 800)
+	tester.Resize(float32(680), float32(800))
 	caption(filename, true)
 	caption(dimensions, true)
 	caption(tags, false)

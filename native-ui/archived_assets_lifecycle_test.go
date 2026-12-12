@@ -84,7 +84,7 @@ func TestNativeAssetsArchiveEmptyState(t *testing.T) {
 	desktop.assetTagFilterCatalog = desktop.tagFilterCatalog
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.assetStatusAction()(assetStatusArchived)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Frame()
 	openCatalogDrawer(t, tester)
 	if !tester.HasText("0 assets") || !tester.HasText("No archived assets in this repository.") {
@@ -98,7 +98,7 @@ func openArchivedAssetBrowser(t *testing.T, repositoryPath string) (*Desktop, *q
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	desktop.openRepository(repositoryPath)
 	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.loading }, nil, "repository startup")
 	tester.Frame()

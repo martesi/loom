@@ -75,7 +75,7 @@ func newDeepRelationshipJourney(t *testing.T, width, height int) (*Desktop, *que
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, width, height)
+	tester := ui.NewTester(desktop.View, float32(width), float32(height))
 	if err := tester.Click(filepath.Base(opened.Path)); err != nil {
 		t.Fatalf("open real SQLite workspace: %v; texts=%q", err, tester.Texts())
 	}

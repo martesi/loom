@@ -37,7 +37,7 @@ func TestNativeInspectorEditSplitsSharedPromptInMountedLibrary(t *testing.T) {
 	}
 	requireEditor := func(value string) {
 		t.Helper()
-		if field, found := tester.Access("Prompt text"); !found || field.Value != value {
+		if field, found := tester.AccessNamed("Prompt text"); !found || field.Value != value {
 			t.Fatalf("Inspector prompt = %q, want %q; %q", field.Value, value, tester.Texts())
 		}
 	}

@@ -3,60 +3,59 @@ package hostcontract
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestTesterInputUsesTargetLocalCoordinatesCaptureAndTopmostHit(t *testing.T) {
-	var host ui.Handle
+	var host ui.Element
 	var bounds Rect
-	var rootEvents, lowerEvents, upperEvents []ui.InputEvent
+	var rootEvents, lowerEvents, upperEvents []ui.PointerEvent
 	var selected string
 	upperMovedOutside := false
-	view := func(c *ui.Context) {
-		root := ui.Box(c).Fill().Clip().Bind(&host).HandleInput(func(event ui.InputEvent) bool {
+	view := func() {
+		root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Ref(&host).OnPointer(func(event ui.PointerEvent) {
 			rootEvents = append(rootEvents, event)
-			return true
 		})
-		bounds = fromUIRect(host.Bounds(c))
+
 		root.Children(func() {
-			ui.Box(c).Absolute().Left(40).Top(30).Size(100, 80).HandleInput(func(event ui.InputEvent) bool {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(40), s.Top(30), s.Width(100), s.Height(80)).OnPointer(func(event ui.PointerEvent) {
 				lowerEvents = append(lowerEvents, event)
-				return true
 			})
-			ui.Box(c).Absolute().Left(40).Top(30).Size(100, 80).Focusable().HandleInput(func(event ui.InputEvent) bool {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(40), s.Top(30), s.Width(100), s.Height(80)).Focusable().OnPointer(func(event ui.PointerEvent) {
 				upperEvents = append(upperEvents, event)
 				switch event.Kind {
-				case ui.InputPointerDown:
+				case ui.PointerPress:
 					upperMovedOutside = false
-				case ui.InputPointerMove:
+				case ui.PointerMove:
 					upperMovedOutside = event.X < 0 || event.X > 100 || event.Y < 0 || event.Y > 80
-				case ui.InputPointerUp:
-					if !event.Canceled && !upperMovedOutside && event.X >= 0 && event.X <= 100 && event.Y >= 0 && event.Y <= 80 {
+				case ui.PointerRelease:
+					if !(event.Kind == ui.PointerCancel) && !upperMovedOutside && event.X >= 0 && event.X <= 100 && event.Y >= 0 && event.Y <= 80 {
 						selected = "top"
 					}
 				}
-				return true
 			})
 		})
 	}
 	tester := ui.NewTester(view, 500, 400)
 	tester.SetInsets(14, 10, 20, 24)
 	tester.Frame()
+	bounds = fromUIRect(host.Bounds())
 
 	windowPoint := func(x, y float32) (float32, float32) {
 		return float32(bounds.X) + x, float32(bounds.Y) + y
 	}
 	x, y := windowPoint(50, 40)
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	if selected != "top" {
 		t.Fatalf("overlap selection = %q, want topmost element", selected)
 	}
 	if len(lowerEvents) != 0 || len(upperEvents) < 2 || len(rootEvents) != 0 {
-		t.Fatalf("overlap dispatch lower=%d upper=%d parent=%d; want topmost only with no HandleInput bubbling", len(lowerEvents), len(upperEvents), len(rootEvents))
+		t.Fatalf("overlap dispatch lower=%d upper=%d parent=%d; want topmost only with no pointer bubbling", len(lowerEvents), len(upperEvents), len(rootEvents))
 	}
 	var pointerEvents int
 	for _, event := range upperEvents {
-		if event.Kind != ui.InputPointerDown && event.Kind != ui.InputPointerUp {
+		if event.Kind != ui.PointerPress && event.Kind != ui.PointerRelease {
 			continue
 		}
 		pointerEvents++
@@ -71,11 +70,11 @@ func TestTesterInputUsesTargetLocalCoordinatesCaptureAndTopmostHit(t *testing.T)
 	selected = ""
 	upperEvents = nil
 	x, y = windowPoint(50, 40)
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	outsideX, outsideY := windowPoint(float32(bounds.W+30), float32(bounds.H+30))
-	tester.Move(outsideX, outsideY)
-	tester.Release(outsideX, outsideY)
-	if len(upperEvents) < 3 || upperEvents[len(upperEvents)-1].Kind != ui.InputPointerUp {
+	tester.MoveTo(ui.Point{X: outsideX, Y: outsideY})
+	tester.Release(ui.Point{X: outsideX, Y: outsideY})
+	if len(upperEvents) < 3 || upperEvents[len(upperEvents)-1].Kind != ui.PointerRelease {
 		t.Fatalf("captured drag events = %+v; want pointer release after leaving bounds", upperEvents)
 	}
 	last := upperEvents[len(upperEvents)-1]
@@ -85,9 +84,9 @@ func TestTesterInputUsesTargetLocalCoordinatesCaptureAndTopmostHit(t *testing.T)
 
 	upperEvents = nil
 	x, y = windowPoint(50, 40)
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	tester.CancelPress()
-	if len(upperEvents) < 2 || !upperEvents[len(upperEvents)-1].Canceled || selected != "" {
+	if len(upperEvents) < 2 || upperEvents[len(upperEvents)-1].Kind != ui.PointerCancel || selected != "" {
 		t.Fatalf("canceled press events=%+v selection=%q; want canceled release and no selection", upperEvents, selected)
 	}
 }
@@ -96,23 +95,23 @@ func TestTesterClipsFocusTargetsAtEveryViewportEdge(t *testing.T) {
 	// This contract covers pointer targeting and focus after a visible edge
 	// control is clicked. It does not claim to constrain MyGo's Tab traversal
 	// across the host's descendants.
-	var host ui.Handle
+	var host ui.Element
 	var bounds Rect
 	clicked := map[string]int{}
-	view := func(c *ui.Context) {
-		root := ui.Box(c).Fill().Clip().Bind(&host)
-		bounds = fromUIRect(host.Bounds(c))
+	view := func() {
+		root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Ref(&host)
+
 		root.Children(func() {
-			width, height := float32(bounds.W), float32(bounds.H)
-			ui.Button(c, "north").Absolute().Left(width/2-20).Top(-10).Size(40, 40).OnClick(func() { clicked["north"]++ })
-			ui.Button(c, "east").Absolute().Left(width-30).Top(height/2-20).Size(40, 40).OnClick(func() { clicked["east"]++ })
-			ui.Button(c, "south").Absolute().Left(width/2-20).Top(height-30).Size(40, 40).OnClick(func() { clicked["south"]++ })
-			ui.Button(c, "west").Absolute().Left(-10).Top(height/2-20).Size(40, 40).OnClick(func() { clicked["west"]++ })
+			ui.Button("north").Style(s.Position(s.Absolute), s.Left(func() float32 { return host.Size().Get().Width/2 - 20 }), s.Top(-10), s.Width(40), s.Height(40)).OnClick(func() { clicked["north"]++ })
+			ui.Button("east").Style(s.Position(s.Absolute), s.Left(func() float32 { return host.Size().Get().Width - 30 }), s.Top(func() float32 { return host.Size().Get().Height/2 - 20 }), s.Width(40), s.Height(40)).OnClick(func() { clicked["east"]++ })
+			ui.Button("south").Style(s.Position(s.Absolute), s.Left(func() float32 { return host.Size().Get().Width/2 - 20 }), s.Top(func() float32 { return host.Size().Get().Height - 30 }), s.Width(40), s.Height(40)).OnClick(func() { clicked["south"]++ })
+			ui.Button("west").Style(s.Position(s.Absolute), s.Left(-10), s.Top(func() float32 { return host.Size().Get().Height/2 - 20 }), s.Width(40), s.Height(40)).OnClick(func() { clicked["west"]++ })
 		})
 	}
 	tester := ui.NewTester(view, 500, 400)
 	tester.SetInsets(14, 10, 20, 24)
 	tester.Frame()
+	bounds = fromUIRect(host.Bounds())
 	width, height := float32(bounds.W), float32(bounds.H)
 
 	inside := []struct {
@@ -125,7 +124,7 @@ func TestTesterClipsFocusTargetsAtEveryViewportEdge(t *testing.T) {
 		{name: "west", x: 5, y: height / 2},
 	}
 	for _, point := range inside {
-		tester.ClickAt(float32(bounds.X)+point.x, float32(bounds.Y)+point.y)
+		tester.ClickAt(ui.Point{X: float32(bounds.X) + point.x, Y: float32(bounds.Y) + point.y})
 		if clicked[point.name] != 1 {
 			t.Fatalf("%s edge click count = %d, want 1", point.name, clicked[point.name])
 		}
@@ -140,7 +139,7 @@ func TestTesterClipsFocusTargetsAtEveryViewportEdge(t *testing.T) {
 		{X: bounds.X - 5, Y: bounds.Y + float64(height/2)},
 	}
 	for _, point := range outside {
-		tester.ClickAt(float32(point.X), float32(point.Y))
+		tester.ClickAt(ui.Point{X: float32(point.X), Y: float32(point.Y)})
 	}
 	for name, count := range clicked {
 		if count != 1 {
@@ -150,47 +149,52 @@ func TestTesterClipsFocusTargetsAtEveryViewportEdge(t *testing.T) {
 }
 
 func TestTesterPanAndPinchDoNotSelect(t *testing.T) {
-	var host ui.Handle
+	var host ui.Element
 	owner := gestureOwner{camera: Camera{Zoom: 1}}
-	var rootEvents, forwardedEvents []ui.InputEvent
-	view := func(c *ui.Context) {
-		root := ui.Box(c).Fill().Clip().Bind(&host).HandleInput(func(event ui.InputEvent) bool {
-			rootEvents = append(rootEvents, event)
-			return true
-		})
-		hostLayout := root.LayoutBounds()
+	var rootEvents, forwardedEvents []ui.PointerEvent
+	var zoomAt ui.Point
+	view := func() {
+		root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Ref(&host).
+			OnPointer(func(event ui.PointerEvent) { rootEvents = append(rootEvents, event) })
 		root.Children(func() {
-			child := ui.Box(c).Absolute().Left(40).Top(30).Size(100, 80)
-			childLayout := child.LayoutBounds()
-			child.HandleInput(func(event ui.InputEvent) bool {
-				forwarded, ok := ForwardInputToHost(event, hostLayout, childLayout)
+			child := ui.Box().Style(s.Position(s.Absolute), s.Left(40), s.Top(30), s.Width(100), s.Height(80))
+			forward := func(x, y float32) ui.Point {
+				at, ok := ForwardPointToHost(ui.Point{X: x, Y: y}, root.LayoutBounds(), child.LayoutBounds())
 				if !ok {
-					t.Errorf("could not forward child input %+v", event)
-					return true
+					t.Errorf("could not forward child input (%g,%g)", x, y)
 				}
-				forwardedEvents = append(forwardedEvents, forwarded)
-				owner.handle(forwarded)
-				return true
+				return at
+			}
+			child.OnPointer(func(event ui.PointerEvent) {
+				at := forward(event.X, event.Y)
+				event.X, event.Y = at.X, at.Y
+				forwardedEvents = append(forwardedEvents, event)
+				owner.handle(event)
+			})
+			child.OnPinch(func(pinch ui.Pinch) {
+				zoomAt = forward(pinch.X, pinch.Y)
+				owner.camera.Zoom *= float64(pinch.Scale)
 			})
 		})
 	}
+
 	tester := ui.NewTester(view, 500, 400)
 	tester.SetInsets(14, 10, 20, 24)
 	tester.Frame()
 	tester.Frame() // Child and host LayoutBounds are from the committed frame.
 	startX, startY := float32(24+50), float32(14+40)
-	tester.Press(startX, startY)
-	tester.Move(24+200, 14+150) // Outside the child, inside the host.
-	tester.Release(24+200, 14+150)
+	tester.Press(ui.Point{X: startX, Y: startY}, 0)
+	tester.MoveTo(ui.Point{X: 24 + 200, Y: 14 + 150}) // Outside the child, inside the host.
+	tester.Release(ui.Point{X: 24 + 200, Y: 14 + 150})
 	if owner.camera.Pan != (Point{X: 150, Y: 110}) || owner.selected != 0 {
 		t.Fatalf("child drag pan=%+v selected=%d; want forwarded host delta without selection", owner.camera.Pan, owner.selected)
 	}
-	tester.Pinch(startX, startY, 1.5)
+	tester.Pinch(ui.Point{X: startX, Y: startY}, 1.5)
 	if owner.camera.Zoom != 1.5 || owner.selected != 0 {
 		t.Fatalf("child pinch zoom=%g selected=%d; want zoom without selection", owner.camera.Zoom, owner.selected)
 	}
 
-	tester.Press(startX, startY)
+	tester.Press(ui.Point{X: startX, Y: startY}, 0)
 	bad := Rect{X: 24, Y: 14, W: 0, H: 0}
 	if _, err := flatViewport(bad, bad, bad); err == nil {
 		t.Fatal("zero viewport unexpectedly remained valid during a child gesture")
@@ -203,18 +207,18 @@ func TestTesterPanAndPinchDoNotSelect(t *testing.T) {
 	if len(rootEvents) != 0 {
 		t.Fatalf("child input bubbled to host: %+v", rootEvents)
 	}
-	var down, outsideMove, outsideUp, zoom, canceledUp bool
+	var down, outsideMove, outsideUp, canceledUp bool
+	zoom := zoomAt == (ui.Point{X: 50, Y: 40})
 	for _, event := range forwardedEvents {
 		switch event.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			down = down || event.X == 50 && event.Y == 40
-		case ui.InputPointerMove:
+		case ui.PointerMove:
 			outsideMove = outsideMove || event.X == 200 && event.Y == 150
-		case ui.InputPointerUp:
-			outsideUp = outsideUp || !event.Canceled && event.X == 200 && event.Y == 150
-			canceledUp = canceledUp || event.Canceled
-		case ui.InputZoom:
-			zoom = zoom || event.X == 50 && event.Y == 40
+		case ui.PointerRelease:
+			outsideUp = outsideUp || event.X == 200 && event.Y == 150
+		case ui.PointerCancel:
+			canceledUp = true
 		}
 	}
 	if !down || !outsideMove || !outsideUp || !zoom || !canceledUp {
@@ -230,25 +234,23 @@ type gestureOwner struct {
 	moved    bool
 }
 
-func (owner *gestureOwner) handle(event ui.InputEvent) {
+func (owner *gestureOwner) handle(event ui.PointerEvent) {
 	switch event.Kind {
-	case ui.InputPointerDown:
+	case ui.PointerPress:
 		owner.pointer = Point{X: float64(event.X), Y: float64(event.Y)}
 		owner.dragging, owner.moved = true, false
-	case ui.InputPointerMove:
+	case ui.PointerMove:
 		if owner.dragging {
 			owner.camera.Pan.X += float64(event.X) - owner.pointer.X
 			owner.camera.Pan.Y += float64(event.Y) - owner.pointer.Y
 			owner.pointer = Point{X: float64(event.X), Y: float64(event.Y)}
 			owner.moved = true
 		}
-	case ui.InputPointerUp:
-		if owner.dragging && !event.Canceled && !owner.moved {
+	case ui.PointerRelease, ui.PointerCancel:
+		if owner.dragging && event.Kind == ui.PointerRelease && !owner.moved {
 			owner.selected++
 		}
 		owner.dragging = false
-	case ui.InputZoom:
-		owner.camera.Zoom *= float64(event.Scale)
 	}
 }
 

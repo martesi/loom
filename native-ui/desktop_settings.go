@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -57,14 +58,14 @@ func (d *Desktop) repositorySettingsActionOnUI() func() {
 	if !d.canOpenWorkspaceSettingsOnUI() {
 		return nil
 	}
-	return func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) }
+	return func() { d.runOnUI(func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) }) }
 }
 
-func (d *Desktop) installWorkspaceSettingsShortcut(c *ui.Context) {
-	d.onCustomizableShortcut(c, "open-settings", func() {
+func (d *Desktop) installWorkspaceSettingsShortcut() {
+	d.onCustomizableShortcut("open-settings", func() {
 		d.runOnUI(func() {
 			focus := &d.pageFocus
-			if d.canvasHost.FocusWithin(c) {
+			if d.canvasHost.FocusWithin() {
 				focus = &d.canvasHost
 			}
 			d.openWorkspaceSettingsOnUI(focus)
@@ -72,7 +73,7 @@ func (d *Desktop) installWorkspaceSettingsShortcut(c *ui.Context) {
 	})
 }
 
-func (d *Desktop) openWorkspaceSettingsOnUI(focus *ui.Handle) {
+func (d *Desktop) openWorkspaceSettingsOnUI(focus *ui.Element) {
 	if !d.canOpenWorkspaceSettingsOnUI() {
 		return
 	}
@@ -101,7 +102,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 	}
 	d.settingsSession++
 	d.settingsOpen = true
-	d.bumpPaletteContextOnUI()
+	d.settingsPaletteContextChangedOnUI()
 	d.settingsShortcutRevision = d.shortcutState().revision
 	d.settingsSnapshot = SettingsSnapshot{
 		ImportMode:      "copy",
@@ -218,14 +219,23 @@ func settingValue(value, fallback string) string {
 
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
-		OnThemeChange:           func(value string) { d.changeAppearanceOnUI(SettingTheme, value) },
-		OnDensityChange:         func(value string) { d.changeAppearanceOnUI(SettingDensity, value) },
-		OnImportModeChange:      func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) },
-		OnViewLayoutWidthChange: func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) },
-		OnGroupSpacingChange:    func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) },
-		OnRescan:                func() { d.startPaletteRescanOnUI("rescan-repository") },
-		OnInvalidateCache:       d.invalidateCacheActionOnUI(),
-		OnShortcutSave:          d.saveShortcutOnUI,
+		OnThemeChange:           desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
+		OnDensityChange:         desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingDensity, value) }),
+		OnImportModeChange:      desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
+		OnViewLayoutWidthChange: desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) }),
+		OnGroupSpacingChange:    desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) }),
+		OnRescan:                func() { d.runOnUI(func() { d.startPaletteRescanOnUI("rescan-repository") }) },
+		OnInvalidateCache: func() {
+			d.runOnUI(func() {
+				if run := d.invalidateCacheActionOnUI(); run != nil {
+					run()
+				}
+			})
+		},
+		ShortcutSaving: func() bool { return d.shortcutState().saving },
+		OnShortcutSave: func(id string, chord shortcutChord) {
+			d.runOnUI(func() { d.saveShortcutOnUI(id, chord) })
+		},
 	}
 }
 
@@ -409,7 +419,7 @@ func (d *Desktop) reconcileSettingsWorkspaceOnUI(sequence uint64, key SettingKey
 	d.bumpPaletteContextOnUI()
 }
 
-func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
+func (d *Desktop) closeSettingsOnUI() {
 	if !d.settingsOpen {
 		return
 	}
@@ -419,71 +429,58 @@ func (d *Desktop) closeSettingsOnUI(c *ui.Context) {
 	d.settingsState.cancelShortcutRecording()
 	d.settingsSession++
 	d.settingsPaletteRecentID = ""
-	d.bumpPaletteContextOnUI()
+	d.settingsPaletteContextChangedOnUI()
 	focus := d.settingsReturnFocus
 	d.settingsReturnFocus = nil
 	if focus == nil || focus == &d.canvasHost && d.page != canvasPage {
 		focus = &d.pageFocus
 	}
-	focus.Focus(c)
+	focus.Focus()
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
+	}
+}
+
+func (d *Desktop) settingsPaletteContextChangedOnUI() {
+	scope := d.currentAssetPosterScopeOnUI()
+	d.bumpPaletteContextOnUI()
+	if d.canvasPosterDemand.drawer == scope {
+		// Settings only covers the drawer. Keep demand for its same painted rows.
+		d.canvasPosterDemand.drawer = d.currentAssetPosterScopeOnUI()
 	}
 }
 
 // The Wails Settings header uses Lucide's X icon.
 var settingsCloseIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
 
-func (d *Desktop) renderSettingsModal(c *ui.Context) {
-	open := d.settingsOpen
-	if open {
-		d.syncAppearanceSettingsOnUI()
-	}
-	if open {
-		state := d.shortcutState()
-		if d.settingsShortcutRevision != state.revision {
-			d.settingsShortcutRevision = state.revision
-			d.settingsSnapshot.Shortcuts = d.settingsShortcutsFromCatalog()
-		}
-		d.settingsSnapshot.ShortcutFeedback = state.feedback
-		d.settingsSnapshot.RebindingUnavailable = state.loadErr || state.saving
-	}
-	if d.cacheInvalidating {
-		d.settingsSnapshot.BusyOperation = "invalidate"
-	} else if d.paletteRescanPending {
-		d.settingsSnapshot.BusyOperation = "rescan"
-	} else {
-		d.settingsSnapshot.BusyOperation = ""
-	}
-	if d.paletteRescanError != "" {
-		d.settingsSnapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
-	}
-	modal := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		width, height := c.Size()
-		contentWidth := min(float32(704), max(float32(0), width-32))
-		contentHeight := max(float32(0), height-32)
-		theme := c.Theme()
-		backdrop.Background(ui.RGBA(0, 0, 0, .30))
-		panel.Label("Settings").Width(contentWidth).Height(contentHeight).
-			Radius(8).Background(theme.Surface).Border(1, theme.Border).Shadow(0, 10, 24, 0, ui.RGBA(0, 0, 0, .25)).
+func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
+	c := ui.Current()
+	open := ui.NewSignal(true)
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		contentWidth := func() float32 { return min(704, max(0, c.Size().Get().Width-32)) }
+		contentHeight := func() float32 { return max(0, c.Size().Get().Height-32) }
+
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
+		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
+			Style(s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
 			Children(func() {
-				ui.Row(c).FillWidth().Shrink(0).Padding(12, 16).AlignItems(ui.Center).
-					BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-					ui.Text(c, "Settings").FontSize(16).FontWeight(600).Role(ui.RoleHeading).Level(2)
-					ui.Spacer(c).Grow(1)
-					close := ui.ButtonBase(c).Label("Close settings").Tooltip("Close").Size(32, 32).Center().Radius(4)
-					if close.Hovered() {
-						close.Background(theme.SurfaceHover)
-					}
-					close.Children(func() { ui.Icon(c, settingsCloseIcon).Size(16, 16).AccessHidden(true) })
-					if close.Clicked() {
-						open = false
-					}
+				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(12, 16), s.Align(s.Center), s.BorderColor(s.Palette.
+					Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+					ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600)).Role(ui.RoleHeading).Level(2)
+					ui.Spacer().Style(s.Grow(1))
+					close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(4))
+					close.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
+					close.Children(func() { ui.Icon(settingsCloseIcon).Style(s.Width(16), s.Height(16)).AccessHidden(true) })
+					close.OnClick(func() {
+						open.Set(false)
+					})
 				})
-				settingsViewWithState(&d.settingsSnapshot, d.settingsActionsOnUI(), &d.settingsState, false)(c)
+				settingsViewWithSnapshot(data, d.settingsActionsOnUI(), &d.settingsState, false)()
 			})
 	})
-	if modal.Dismissed() || d.settingsOpen && !open {
-		d.closeSettingsOnUI(c)
-	}
+	d.watchDialogClose(open, nil, func() {
+		if d.settingsOpen {
+			d.closeSettingsOnUI()
+		}
+	})
 }

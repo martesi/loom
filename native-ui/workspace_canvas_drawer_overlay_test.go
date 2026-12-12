@@ -9,7 +9,7 @@ import (
 
 func TestNativeCanvasDrawersOverlayAndResizeWithoutReflow(t *testing.T) {
 	d, _, tester, _ := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	viewport := d.workspace.Viewport
 	panel := func(label string) ui.Rect {
@@ -48,9 +48,9 @@ func TestNativeCanvasDrawersOverlayAndResizeWithoutReflow(t *testing.T) {
 		t.Fatal("Assets drawer has no resize edge")
 	}
 	x, y := grip.Bounds.X+grip.Bounds.W/2, grip.Bounds.Y+grip.Bounds.H/2
-	tester.Press(x, y)
-	tester.Move(x+48, y)
-	tester.Release(x+48, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
+	tester.MoveTo(ui.Point{X: x + 48, Y: y})
+	tester.Release(ui.Point{X: x + 48, Y: y})
 	tester.Frame()
 	if resized := panel("Assets drawer"); resized.W <= left.W || panel("Canvas viewport") != canvas || d.workspace.Viewport != viewport {
 		t.Fatalf("pointer did not resize only the drawer: %+v -> %+v", left, resized)
@@ -65,7 +65,7 @@ func TestNativeCanvasDrawersOverlayAndResizeWithoutReflow(t *testing.T) {
 	if home := panel("Assets drawer"); home.W < 238 || home.W > 240 {
 		t.Fatalf("Home did not set 240 px drawer minimum: %+v", home)
 	}
-	tester.SetSize(680, 480)
+	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	canvas = panel("Canvas viewport")
 	// The responsive breakpoint affects open actions, not existing drawers.
@@ -92,7 +92,7 @@ func TestNativeCanvasDrawersOverlayAndResizeWithoutReflow(t *testing.T) {
 
 func TestNativeCanvasDrawerHeadersPinAndCollapse(t *testing.T) {
 	d, _, tester, _ := openCanvasPointerFixture(t)
-	tester.SetSize(1200, 800)
+	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()

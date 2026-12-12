@@ -248,6 +248,9 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 				transition == "Rescan" && (!desktop.paletteRescanPending || desktop.paletteRescanCommandID == 0) {
 				t.Fatalf("picker interrupted the %s transition", transition)
 			}
+			if transition == "Inspector" {
+				awaitInspectorReady(t, desktop, dispatcher, tester)
+			}
 			if transition == "cancel" && (desktop.selectedID != 0 || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected}) || desktop.errorText != "") {
 				t.Fatal("cancel changed selection or reported an error")
 			}

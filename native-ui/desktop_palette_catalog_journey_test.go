@@ -102,7 +102,7 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 		palette: CommandPaletteState{Open: true}, selectedID: ids["derived.png"],
 	}
 	attachPaletteTestDispatcher(t, desktop)
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Type("go to source")
 	if option, ok := tester.AccessByRole(ui.RoleListItem, "Go to source"); !ok || option.Disabled {
 		t.Fatalf("contextual source action is not enabled for the selected derived asset: %#v found=%t texts=%q", option, ok, tester.Texts())
@@ -113,7 +113,7 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 		t.Fatalf("Go to source dispatched for the wrong context: open=%t selected=%d; want %d", desktop.palette.Open, desktop.selectedID, ids["source.png"])
 	}
 
-	desktop.palette = CommandPaletteState{Open: true}
+	desktop.openCommandPalette()
 	tester.Frame()
 	tester.Type("import media")
 	if option, ok := tester.AccessByRole(ui.RoleListItem, "Import media"); ok {

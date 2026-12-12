@@ -21,7 +21,7 @@ func TestWorkspaceSwitchBackAndCloseRejectLateRepositoryCompletion(t *testing.T)
 			t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 			desktop.openRepository(first.Path)
 			awaitDesktopLoad(t, desktop, dispatcher)
-			tester := ui.NewTester(desktop.View, 1000, 700)
+			tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 			tester.Frame()
 
 			started := make(chan struct{})

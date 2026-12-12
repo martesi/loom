@@ -3,6 +3,7 @@ package nativeui
 import (
 	"log"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -229,72 +230,92 @@ func (d *Desktop) dismissPromptLibraryOnUI() {
 	}
 }
 
-func (d *Desktop) renderPromptLibrary(c *ui.Context) {
+func (d *Desktop) renderPromptLibrary(source func() *desktopPromptSnapshot) {
+	c := ui.Current()
 	attachment := d.promptLibrary.attachment
 	if attachment != nil && !d.inspectorPromptReuseReadyOnUI(attachment) {
 		d.dismissPromptLibraryOnUI()
+		return
 	}
-	open := d.promptLibrary.open
-	saving := open && attachment != nil && attachment.busy
-	modal := ui.Modal(c, &open, func() {
-		width, height := c.Size()
-		contentWidth := min(float32(700), max(float32(0), width-32))
-		contentHeight := min(float32(640), max(float32(0), height-32))
-		ui.Column(c).Width(contentWidth).MaxWidth(contentWidth).MaxHeight(contentHeight).
-			Background(c.Theme().Surface).Children(func() {
-			if draft := d.promptLibrary.createDraft; draft != nil {
-				d.renderPromptCreate(c, attachment, draft, saving, contentHeight)
-				return
+	open := ui.NewSignal(true)
+	owner, session := attachment, d.promptLibrary.session
+	current := func() bool { return d.promptLibrary.open && d.promptLibrary.session == session }
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label("Prompt library")
+		contentWidth := func() float32 { return min(700, max(0, c.Size().Get().Width-32)) }
+		contentHeight := func() float32 { return min(640, max(0, c.Size().Get().Height-32)) }
+		ui.Column().Style(s.Width(contentWidth), s.MaxWidth(contentWidth), s.MaxHeight(contentHeight),
+			s.Background(s.Palette.Surface)).Children(func() {
+			type contents struct {
+				draft  *promptCreateDraft
+				saving bool
+				error  string
 			}
-			actions := PromptLibraryActions{
-				Search: func(query string) { d.promptLibrary.query = query },
-				Select: func(id int64) { d.promptLibrary.selectedID = id },
-				Retry:  d.retryPromptLibraryOnUI,
-			}
-			if saving {
-				ui.Text(c, "Attaching prompt…").Padding(8, 20)
-			} else {
-				actions.Use = d.inspectorPromptUseActionOnUI(c.Locale())
-				owner, session := attachment, d.promptLibrary.session
-				if d.inspectorPromptPickerReadyOnUI(owner, session) {
-					actions.Create = func() {
-						if d.inspectorPromptPickerReadyOnUI(owner, session) && d.promptLibrary.createDraft == nil {
-							d.promptLibrary.createDraft = &promptCreateDraft{}
+			ui.DynamicOn(func() contents {
+				snapshot := source()
+				return contents{snapshot.draft, snapshot.saving, snapshot.draftError}
+			}, func(view contents) {
+				if view.draft != nil {
+					d.renderPromptCreate(owner, view.draft, view.saving, contentHeight())
+					return
+				}
+				actions := PromptLibraryActions{
+					Search: func(query string) {
+						d.runOnUI(func() {
+							if current() {
+								d.promptLibrary.query = query
+							}
+						})
+					},
+					Select: func(id int64) {
+						d.runOnUI(func() {
+							if current() {
+								d.promptLibrary.selectedID = id
+							}
+						})
+					},
+					Retry: func() { d.runOnUI(d.retryPromptLibraryOnUI) },
+				}
+				if view.saving {
+					ui.Text("Attaching prompt…").Role(ui.RoleStatus).Style(s.Padding(8, 20))
+				} else {
+					if owner != nil {
+						actions.Use = func(id int64) {
+							d.runOnUI(func() {
+								if use := d.inspectorPromptUseActionOnUI(c.Locale()); use != nil && current() {
+									use(id)
+								}
+							})
+						}
+						actions.Create = func() {
+							d.runOnUI(func() {
+								if d.inspectorPromptPickerReadyOnUI(owner, session) && d.promptLibrary.createDraft == nil {
+									d.promptLibrary.createDraft = &promptCreateDraft{}
+								}
+							})
 						}
 					}
+					actions.Close = func() { open.Set(false) }
 				}
-				actions.Close = func() {
-					open = false
-					d.dismissPromptLibraryOnUI()
-					if attachment == nil {
-						d.restorePromptLibraryFocusOnUI(c)
-					}
-				}
-			}
-			PromptLibrary(PromptLibraryData{
-				Items:           d.promptLibrary.items,
-				Query:           d.promptLibrary.query,
-				SelectedID:      d.promptLibrary.selectedID,
-				Loading:         d.promptLibrary.loading,
-				Error:           d.promptLibrary.errorText,
-				AutoFocusSearch: true,
-			}, actions)(c)
+				promptLibraryView(func() *PromptLibraryData { return &source().data }, actions)()
+			})
 		})
 	})
-	modal.Label("Prompt library")
-	if modal.Dismissed() && !saving {
-		d.dismissPromptLibraryOnUI()
-		if attachment == nil {
-			d.restorePromptLibraryFocusOnUI(c)
+	d.watchDialogClose(open, func() bool { return attachment == nil || !attachment.busy }, func() {
+		if current() {
+			d.dismissPromptLibraryOnUI()
+			if attachment == nil {
+				d.restorePromptLibraryFocusOnUI()
+			}
 		}
-	}
+	})
 }
 
-func (d *Desktop) restorePromptLibraryFocusOnUI(c *ui.Context) {
+func (d *Desktop) restorePromptLibraryFocusOnUI() {
 	if d.promptLibraryReturnToCommand {
-		d.commandButtonFocus.Focus(c)
+		d.commandButtonFocus.Focus()
 	} else {
-		d.pageFocus.Focus(c)
+		d.pageFocus.Focus()
 	}
 	d.promptLibraryReturnToCommand = false
 }

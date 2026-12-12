@@ -77,7 +77,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	desktop.openRepository(repositoryPath)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	desktop.page = canvasPage
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	tester.Frame()
 
 	// Wrap only owner notifications, then pass those wrapped callbacks through

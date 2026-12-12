@@ -38,8 +38,8 @@ func TestNativeArchiveCommandsPreserveMixedCanvasGeometry(t *testing.T) {
 			camera := d.workspace.Viewport
 			a := canvasPointerCard(t, window, fixture, "a.png", false)
 			b := canvasPointerCard(t, window, fixture, "b.png", false)
-			window.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-			window.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+			window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
+			testerClickAtWith(window, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			assertNativeCardSelection(t, window, fixture)
 			launchArchivePaletteAction(t, d, dispatch, window, test.action, test.label)
 
@@ -137,7 +137,7 @@ func TestNativeArchiveRefreshDoesNotPurgeOrDiscover(t *testing.T) {
 	writePNG(t, filepath.Join(fixture.path, "not-discovered.png"), color.RGBA{R: 92, G: 30, B: 150, A: 255})
 
 	card := canvasPointerCard(t, window, fixture, "a.png", false)
-	window.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	window.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	launchArchivePaletteAction(t, d, dispatch, window, "archive-selection", "Archive")
 
 	saved, err := repo.GetImageByID(trashedID)
@@ -244,5 +244,5 @@ func queueArchivePaletteAction(t *testing.T, window *ui.Tester, label string) {
 	if !found || option.Disabled {
 		t.Fatalf("archive command %q unavailable: %+v found=%t texts=%q", label, option, found, window.Texts())
 	}
-	window.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	window.ClickAt(ui.Point{X: option.Bounds.X + option.Bounds.W/2, Y: option.Bounds.Y + option.Bounds.H/2})
 }

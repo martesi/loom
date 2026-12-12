@@ -190,7 +190,7 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 	if _, err := os.Stat(blocked); err != nil || len(d.workspace.PendingTrashCleanup) != 1 {
 		t.Fatalf("reopen ran cleanup without authorization: pending=%v error=%v", d.workspace.PendingTrashCleanup, err)
 	}
-	if _, found := tester.Access("Retry previous cleanup"); found {
+	if _, found := tester.AccessNamed("Retry previous cleanup"); found {
 		t.Fatal("the drawer exposed an extra cleanup control absent from Wails")
 	}
 	// Exercise the retained explicit recovery controller, not a fabricated drawer control.

@@ -15,7 +15,7 @@ import (
 func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	tester.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -36,7 +36,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 		want := []int64{b}
 		if key == ui.KeyBackspace {
 			row := requirePageButton(t, tester, d, canvasPage, target).Bounds
-			tester.ClickAtWith(ui.Ctrl, row.X+row.W/2, row.Y+row.H/2)
+			testerClickAtWith(tester, ui.Ctrl, ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 			tester.Frame()
 			want = append(want, cID)
 		}
@@ -59,7 +59,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 		}
 	}
 	a = canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	tester.Frame()
 	canvasPointerCard(t, tester, fixture, "c.png", true)
 	tester.Key(0, ui.KeyDelete)
@@ -153,7 +153,7 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 	}
 	selected := fixture.ids["c.png"]
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
-	tester.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
@@ -182,7 +182,7 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 		t.Fatal("drawer Rename was not admitted")
 	}
 	// Cross the drawer breakpoint before publishing the admitted write.
-	tester.SetSize(680, 800)
+	tester.Resize(float32(680), float32(800))
 	tester.Frame()
 	if !d.drawerAssetsVisibleOnUI() {
 		t.Fatal("the reference narrow drawer disappeared when it was the only open drawer")
@@ -198,7 +198,7 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 	if err != nil || row == nil || row.FileName != "renamed.png" {
 		t.Fatalf("admitted Rename did not update the file: %+v, %v", row, err)
 	}
-	tester.SetSize(1440, 960)
+	tester.Resize(float32(1440), float32(960))
 	tester.Frame()
 	source, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, "renamed.png"))
 	if !ok || d.assetFolderRename != nil || d.selectedID != selected {
@@ -209,9 +209,9 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 		t.Fatal("root folder target missing")
 	}
 	x, y := root.Bounds.X+root.Bounds.W/2, root.Bounds.Y+root.Bounds.H/2
-	tester.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
-	tester.Move(x, y)
-	tester.Release(x, y)
+	tester.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
+	tester.MoveTo(ui.Point{X: x, Y: y})
+	tester.Release(ui.Point{X: x, Y: y})
 	tester.Frame()
 	if !d.assetFolderMovePendingOnUI() {
 		t.Fatal("drawer drop did not reach the existing folder worker")

@@ -96,7 +96,7 @@ func TestNativeImportModeDefaultsAndPersistsAcrossRepositorySwitches(t *testing.
 		}
 	}
 	control := openImportSetting("Copy")
-	tester.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 	tester.Frame()
 	if err := tester.Click("Link"); err != nil {
 		t.Fatalf("select Link import mode: %v; %q", err, tester.Texts())

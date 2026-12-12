@@ -14,14 +14,14 @@ func TestNativeCanvasAssetSortStaysCompactAndAligned(t *testing.T) {
 
 	bounds := func(label string) ui.Rect {
 		t.Helper()
-		node, ok := tester.Access(label)
+		node, ok := tester.AccessNamed(label)
 		if !ok {
 			t.Fatalf("no visible control named %q", label)
 		}
 		return node.Bounds
 	}
 	for _, viewport := range [][2]int{{680, 480}, {1200, 800}} {
-		tester.SetSize(viewport[0], viewport[1])
+		tester.Resize(float32(viewport[0]), float32(viewport[1]))
 		tester.Frame()
 		trigger := bounds("Asset sort")
 		savedView := bounds("Saved asset view")
@@ -39,7 +39,7 @@ func TestNativeCanvasAssetSortStaysCompactAndAligned(t *testing.T) {
 			t.Fatalf("search and list spacing at %v: sort=%+v search=%+v filters=%+v list=%+v", viewport, trigger, search, filters, list)
 		}
 	}
-	tester.SetSize(680, 480)
+	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	if err := tester.Click("Asset sort"); err != nil {
 		t.Fatal(err)

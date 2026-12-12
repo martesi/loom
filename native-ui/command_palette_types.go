@@ -48,7 +48,7 @@ type CommandPaletteState struct {
 	assetNavigation       paletteAssetNavigation
 	commandNavigation     paletteCommandNavigation
 	resultViewport        paletteResultViewportState
-	resultList            ui.Handle
+	resultList            ui.Element
 }
 
 // CommandPaletteData is the command and asset data to show. RecentIDs are

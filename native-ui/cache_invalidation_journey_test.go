@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/store"
@@ -32,7 +33,7 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 			dispatcher := attachPaletteTestDispatcher(t, d)
 			d.openRepository(workspace.Repository.Path)
 			awaitDesktopLoad(t, d, dispatcher)
-			tester := ui.NewTester(d.View, layout.w, layout.h)
+			tester := ui.NewTester(d.View, float32(layout.w), float32(layout.h))
 			openPaletteCommand(t, tester, "open settings")
 			awaitSettingsLoad(t, d, tester, dispatcher)
 			click := func(label string) {
@@ -46,7 +47,7 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 			click("Repository")
 			if layout.name == "narrow" {
 				for range 4 {
-					tester.Scroll(float32(layout.w)/2, float32(layout.h)-75, 0, 640)
+					tester.Scroll(ui.Point{X: float32(layout.w) / 2, Y: float32(layout.h) - 75}, 0, 640)
 					tester.Frame()
 				}
 			}
@@ -78,37 +79,40 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
 	for _, unavailable := range []string{"unmounted", "disabled"} {
 		t.Run(unavailable, func(t *testing.T) {
-			data := &SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+			initial := SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+			data := ui.NewSignal(&initial)
 			state := &SettingsViewState{}
 			invalidations := 0
-			view := SettingsViewWithState(data, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state)
-			settingsOpen := true
-			tester := ui.NewTester(func(c *ui.Context) {
-				ui.DialogBase(c, &settingsOpen, func(_, panel ui.Element) {
-					panel.Width(700).Height(760).Children(func() {
-						ui.Button(c, "Settings home")
-						view(c)
+			view := settingsViewWithSnapshot(data.Get, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state, true)
+			settingsOpen := ui.NewSignal(true)
+			tester := ui.NewTester(func() {
+				ui.DialogBase(settingsOpen, func(_, panel ui.Element) {
+					panel.Style(s.Width(700), s.Height(760)).Children(func() {
+						ui.Button("Settings home")
+						view()
 					})
 				})
-			}, 1200, 800)
+			}, float32(1200), float32(800))
 			for _, label := range []string{"Repository", "Invalidate cache"} {
 				if err := tester.Click(label); err != nil {
 					t.Fatal(err)
 				}
 				tester.Frame()
 			}
+			updated := initial
 			if unavailable == "unmounted" {
-				data.RepositoryOpen = false
+				updated.RepositoryOpen = false
 			} else {
-				data.BusyOperation = "rescan"
+				updated.BusyOperation = "rescan"
 			}
+			data.Set(&updated)
 			tester.Frame()
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
-			if !settingsOpen || state.ConfirmCacheInvalidation || tester.Focused("Invalidate cache") {
+			if !settingsOpen.Peek() || state.ConfirmCacheInvalidation || tester.Focused("Invalidate cache") {
 				t.Fatalf("cancel focused an unavailable opener (%s)", unavailable)
 			}
-			data.RepositoryOpen, data.BusyOperation = true, ""
+			data.Set(&initial)
 			tester.Frame()
 			if tester.Focused("Invalidate cache") || invalidations != 0 {
 				t.Fatalf("cancel left a pending request after %s: focus=%t invalidations=%d", unavailable, tester.Focused("Invalidate cache"), invalidations)
@@ -154,7 +158,7 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, d) })
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, dispatch)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()

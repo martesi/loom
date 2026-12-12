@@ -106,7 +106,7 @@ func openPreviewWindowMedia(t *testing.T, path string) (*Desktop, *queuedDispatc
 	t.Helper()
 	d := NewDesktop(nil)
 	queue := attachPaletteTestDispatcher(t, d)
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, queue)
 	tester.Frame()

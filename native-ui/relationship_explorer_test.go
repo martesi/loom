@@ -131,7 +131,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1400, 900)
+	tester := ui.NewTester(desktop.View, float32(1400), float32(900))
 	windowBounds := ui.Rect{W: 1400, H: 900}
 	if err := tester.Click(filepath.Base(repoPath)); err != nil {
 		t.Fatalf("open synthetic repository from Recent: %v; texts=%q", err, tester.Texts())
@@ -179,7 +179,7 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	goTo("Go to derived asset derived.png", derivedID, "derived.png")
 	// The endpoint is unplaced in the database but projected in View; Wails
 	// uses the current displayed node before falling back to Assets.
-	if prompt, ok := tester.Access("Prompt text"); !ok || prompt.Value != longPrompt {
+	if prompt, ok := tester.AccessNamed("Prompt text"); !ok || prompt.Value != longPrompt {
 		t.Fatal("Inspector lost the related asset's persisted prompt")
 	}
 	goTo("Go to source asset source-15.png", deepSourceID, "source-15.png")
@@ -275,9 +275,10 @@ func TestRelationshipIndexBoundsRowsAndHandlesMissingDuplicateEndpoints(t *testi
 		Assets:     largeAssets, Canvas: largeCanvas, Viewport: service.Viewport{Zoom: 1},
 	}
 	largeWorkspace.relations = buildRelationshipIndex(largeCanvas, largeAssets)
-	tester := ui.NewTester(func(c *ui.Context) {
-		renderRelationshipPanel(c, largeWorkspace, 1, workspaceActions{}, c.Theme())
-	}, 1400, 900)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		renderRelationshipPanel(largeWorkspace, 1, workspaceActions{}, c.Theme())
+	}, float32(1400), float32(900))
 	tester.Frame()
 	if !tester.HasText(fmt.Sprintf("Showing %d of %d relationships; 1 not shown.", relationshipPanelLimit, relationshipPanelLimit+1)) ||
 		tester.HasText("asset-22.png · 22 · navigation unavailable") {

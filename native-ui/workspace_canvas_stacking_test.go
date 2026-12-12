@@ -26,10 +26,10 @@ func TestCanvasSelectedCardKeepsOverlapClickUntilDeselected(t *testing.T) {
 		targetLeft = b.X + b.W - a.W/2
 	}
 	dx := targetLeft - a.X
-	window.Press(x, y)
-	window.Move(x+3, y)
-	window.Move(x+3+dx, y)
-	window.Release(x+3+dx, y)
+	window.Press(ui.Point{X: x, Y: y}, 0)
+	window.MoveTo(ui.Point{X: x + 3, Y: y})
+	window.MoveTo(ui.Point{X: x + 3 + dx, Y: y})
+	window.Release(ui.Point{X: x + 3 + dx, Y: y})
 	awaitCanvasEdit(t, d, dispatcher, window, "Move images complete.")
 	first := canvasPointerCard(t, window, fixture, firstName, true)
 	overlap := (max(first.X, b.X) + min(first.X+first.W, b.X+b.W)) / 2
@@ -48,7 +48,7 @@ func TestCanvasSelectedCardKeepsOverlapClickUntilDeselected(t *testing.T) {
 	click := func(mods ui.Modifiers, x float32) {
 		t.Helper()
 		window.Advance(time.Second)
-		window.ClickAtWith(mods, x, y)
+		testerClickAtWith(window, mods, ui.Point{X: x, Y: y})
 	}
 	click(0, overlap)
 	canvasPointerCard(t, window, fixture, firstName, true)

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -26,7 +27,8 @@ func (d *Desktop) canvasSelectionGeometryReadyOnUI() bool {
 		modeCanvasContains(canvas, d.workspace.Mode, d.selectedID)
 }
 
-func (d *Desktop) canvasSelectionGeometryOnUI(c *ui.Context, action string) {
+func (d *Desktop) canvasSelectionGeometryOnUI(action string) {
+	c := ui.Current()
 	if c == nil || !d.canvasSelectionGeometryReadyOnUI() || d.palette.Open || !validViewport(d.workspace.Viewport) {
 		return
 	}
@@ -36,7 +38,7 @@ func (d *Desktop) canvasSelectionGeometryOnUI(c *ui.Context, action string) {
 		return
 	}
 	w := d.workspace
-	width := workspaceCanvasLayoutWidth(w, float64(d.canvasHost.Bounds(c).W)/w.Viewport.Zoom)
+	width := workspaceCanvasLayoutWidth(w, float64(d.canvasHost.Bounds().W)/w.Viewport.Zoom)
 	boxes := displayCanvasWorld(w.canvasWorldBoxes(w.Mode, width, workspaceCanvasGroupSpacing(w)), w.Viewport)
 	selected := append([]int64{d.selectedID}, d.selectedCanvasIDs...)
 	request, valid := canvasSelectedGeometry(w.Canvas.Layout, boxes, selected)
@@ -118,18 +120,18 @@ func (request *canvasEditRequest) alignSelection(action string) bool {
 	return changed
 }
 
-func assetWorkspaceFeedback(c *ui.Context, errorText string, actions workspaceActions, theme *ui.Theme) {
+func assetWorkspaceFeedback(errorText string, actions workspaceActions, theme *ui.Theme) {
 	if actions.AssetFolderMoveNotice != "" {
-		ui.Text(c, actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Padding(4, 16).FontSize(12).Wrap()
+		ui.Text(actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Style(s.Padding(4, 16), s.FontSize(12))
 	}
 	if strings.HasPrefix(actions.ArrangeStatus, "Undo ") ||
 		strings.HasPrefix(actions.ArrangeStatus, "Redo ") || strings.HasPrefix(actions.ArrangeStatus, "Nothing to ") {
-		arrangeStatus(c, actions, theme)
+		arrangeStatus(actions, theme)
 	}
 	if errorText != "" {
-		ui.Text(c, errorText).Padding(10, 16).TextColor(theme.Danger)
+		ui.Text(errorText).Style(s.Padding(10, 16), s.TextColor(theme.Danger))
 	}
 	if strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
-		ui.Text(c, actions.CameraStatus).Padding(10, 16).TextColor(theme.Danger)
+		ui.Text(actions.CameraStatus).Style(s.Padding(10, 16), s.TextColor(theme.Danger))
 	}
 }

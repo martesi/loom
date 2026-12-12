@@ -22,7 +22,7 @@ func TestAssetsCardsShowSelectionAndBoundCachedPreview(t *testing.T) {
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
 	desktop.openRepository(fixture.path)
 	awaitDesktopLoad(t, desktop, dispatcher)
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	desktop.runOnUI(func() { desktop.assetSortActionOnUI()(assetsNameAscending) })
 	openCatalogDrawer(t, tester)

@@ -40,7 +40,7 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 		}
 		return result, err
 	}
-	tester := ui.NewTester(d.View, 1200, 800)
+	tester := ui.NewTester(d.View, float32(1200), float32(800))
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()
@@ -60,10 +60,11 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	label := assetListItemLabel(first.ID, filepath.Base(first.FilePath))
 	clickDrawerPaletteControl(t, tester, label)
 	holdBriefly()
-	if err := tester.Click(label); err != nil {
-		t.Fatal(err)
+	row, ok := tester.Find(label)
+	if !ok {
+		t.Fatalf("missing folder row %q", label)
 	}
-	tester.Frame()
+	tester.ClickCount(row.Center(), 2)
 	s := d.lightbox
 	if s == nil {
 		t.Fatal("folder did not open in Lightbox")

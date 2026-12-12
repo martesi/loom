@@ -162,7 +162,7 @@ func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 900, 640)
+	tester := ui.NewTester(desktop.View, float32(900), float32(640))
 	desktop.openRepository(badPath)
 	desktop.stateMu.Lock()
 	commandID := desktop.activeID
@@ -212,7 +212,7 @@ func TestDesktopShowsAccessibleRecentsAlongsideUnreadableRecentWarning(t *testin
 	if len(desktop.recent) != 1 || desktop.recent[0].Path != validRepository.Path || !strings.Contains(desktop.recentWarning, "repository metadata") {
 		t.Fatalf("partial recent state = %#v, warning=%q", desktop.recent, desktop.recentWarning)
 	}
-	tester := ui.NewTester(desktop.View, 900, 640)
+	tester := ui.NewTester(desktop.View, float32(900), float32(640))
 	if !tester.HasText("accessible recent") || !tester.HasText("Recent repositories warning:") {
 		t.Fatalf("partial recent warning or accessible row missing: %q", tester.Texts())
 	}

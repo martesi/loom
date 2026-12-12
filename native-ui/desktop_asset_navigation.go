@@ -5,22 +5,23 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
 
-func (d *Desktop) installAssetLayoutShortcuts(c *ui.Context) {
-	d.installSelectAllShortcut(c)
+func (d *Desktop) installAssetLayoutShortcuts() {
+	d.installSelectAllShortcut()
 	run := func(id string) {
 		d.runOnUI(func() {
 			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil {
-				d.runPaletteActionOnUI(id, c)
+				d.runPaletteActionOnUI(id)
 			}
 		})
 	}
 	for _, id := range [...]string{"assets-gallery-view", "assets-list-view"} {
-		d.onCustomizableShortcut(c, id, func() { run(id) })
+		d.onCustomizableShortcut(id, func() { run(id) })
 	}
 	for _, shortcut := range [...]struct {
 		mods ui.Modifiers
@@ -30,17 +31,17 @@ func (d *Desktop) installAssetLayoutShortcuts(c *ui.Context) {
 		{ui.Cmd | ui.Alt, ui.KeyDown, "assets-gallery-smaller"},
 		{ui.Cmd | ui.Alt, ui.KeyUp, "assets-gallery-larger"},
 	} {
-		c.OnWindowShortcut(shortcut.mods, shortcut.key, func() { run(shortcut.id) })
+		ui.Shortcut(shortcut.mods, shortcut.key, func() { run(shortcut.id) })
 	}
 }
 
-func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
+func (d *Desktop) runAssetNavigatorCommandOnUI(id string) {
 	if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 		return
 	}
 	drawer := d.canvasDrawersAvailableOnUI()
 	if drawer {
-		if !d.setCanvasDrawerOpenOnUI(c, false, true) {
+		if !d.setCanvasDrawerOpenOnUI(false, true) {
 			return
 		}
 	} else {
@@ -66,12 +67,22 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(c *ui.Context, id string) {
 	case "focus-asset-search":
 		d.showAllAssetsOnUI()
 		d.focusAssetSearch = true
+		d.canvasDrawers.focus = noCanvasDrawerFocus
+		for presentation := range d.presentations {
+			context := presentation.context
+			d.deferUIEffect(func() {
+				context.Post(func() {
+					// Let the old palette close and the drawer mount first.
+					context.Post(func() { d.runOnUI(d.restoreAssetSearchFocusOnUI) })
+				})
+			})
+		}
 	}
 	if !d.focusAssetSearch {
 		if drawer {
 			d.canvasDrawers.focus = assetsDrawerFocus
 		} else {
-			d.pageFocus.Focus(c)
+			d.pageFocus.Focus()
 		}
 	}
 	d.recordPaletteRecentOnUI(id)
@@ -100,14 +111,23 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 	}
 }
 
-func renderAssetSearch(c *ui.Context, actions workspaceActions) ui.Element {
-	query := actions.AssetSearch
-	input := ui.TextInput(c, &query).Grow(1).MinWidth(0).Label("Search Assets").Placeholder("Search Assets")
-	if actions.AssetSearchFocus != nil {
-		input.Bind(actions.AssetSearchFocus)
+func renderAssetSearch(actions workspaceActions) *ui.TextInputElement {
+	query := ui.NewSignal(actions.AssetSearch)
+	if actions.ReadAssetBrowse != nil {
+		ui.Watch(func() string { return actions.ReadAssetBrowse().search }, func(next, _ string) {
+			query.Set(next)
+		})
 	}
-	if input.Changed() {
-		actions.SetAssetSearch(query)
+	input := ui.TextInput(query).Placeholder("Search Assets")
+	input.Style(s.Grow(1), s.MinWidth(0)).Label("Search Assets")
+	if actions.AssetSearchFocus != nil {
+		input.Ref(actions.AssetSearchFocus)
+	}
+	if actions.TakeAssetSearchFocus != nil && actions.TakeAssetSearchFocus() {
+		input.AutoFocus(ui.FocusOptions{PreventScroll: true})
+	}
+	if actions.SetAssetSearch != nil {
+		input.OnChange(func() { actions.SetAssetSearch(query.Get()) })
 	}
 	return input
 }
@@ -202,6 +222,14 @@ func (filter assetSearchFilter) matches(row service.LibraryRow) bool {
 		}
 	}
 	return true
+}
+
+func (d *Desktop) restoreAssetSearchFocusOnUI() {
+	if d.focusAssetSearch && (d.page == assetsPage || d.drawerAssetsVisibleOnUI()) &&
+		d.assetFolder == nil && d.assetSearchFocus.Valid() {
+		d.focusAssetSearch = false
+		d.assetSearchFocus.Focus()
+	}
 }
 
 // Reuse results for recurring filename, path, tag and prompt words during a

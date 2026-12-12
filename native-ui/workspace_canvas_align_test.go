@@ -58,11 +58,11 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 	history := countNativeArrangeHistory(t, fixture.path)
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	if _, ok := tester.AccessByRole(ui.RoleButton, "Align Horizontally"); ok {
 		t.Fatal("align control should not appear for one selected card")
 	}
-	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	testerClickAtWith(tester, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 
@@ -147,8 +147,8 @@ func TestCanvasEditAlignmentRejectsStaleLayout(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
-	tester.ClickAtWith(ui.Shift, b.X+b.W/2, b.Y+b.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
+	testerClickAtWith(tester, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 
 	api := &service.ImageService{}
 	ids := []int64{fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]}

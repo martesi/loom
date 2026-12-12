@@ -1,59 +1,61 @@
 package nativeui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
 
-func renderPendingTrashCleanup(c *ui.Context, pending int, actions workspaceActions, theme *ui.Theme) {
+func renderPendingTrashCleanup(pending int, actions workspaceActions, theme *ui.Theme) {
 	if pending == 0 || actions.AssetFolder != nil || actions.AssetStatus != assetStatusTrashed {
 		return
 	}
-	ui.Textf(c, "File cleanup pending for %d previously deleted assets.", pending).
-		FontSize(12).TextColor(theme.Danger).Wrap()
-	if ui.Button(c, "Retry previous cleanup").Disabled(actions.RetryTrashCleanup == nil).Clicked() &&
-		actions.RetryTrashCleanup != nil {
-		actions.RetryTrashCleanup()
-	}
+	ui.Textf("File cleanup pending for %d previously deleted assets.", pending).
+		Style(s.FontSize(12), s.TextColor(theme.Danger))
+	ui.Button("Retry previous cleanup").Disabled(actions.RetryTrashCleanup == nil).OnClick(func() {
+		if actions.RetryTrashCleanup != nil {
+			actions.RetryTrashCleanup()
+		}
+	})
 }
 
-func renderAssetPreviewActions(c *ui.Context, selected *service.LibraryRow, actions workspaceActions) {
-	button := func(label string, run func(), vertical, horizontal ui.Align) {
+func renderAssetPreviewActions(selected *service.LibraryRow, actions workspaceActions) {
+	button := func(label string, run func(), vertical, horizontal s.Alignment) {
 		if run == nil {
 			return
 		}
-		control := ui.Button(c, label)
+		control := ui.Button(label)
 		if actions.AssetGallery {
-			control.FillWidth().MinWidth(0)
+			control.Style(s.Width(s.Fill)).Style(s.MinWidth(0))
 		} else {
-			control.Absolute()
-			if vertical == ui.Start {
-				control.Top(8)
+			control.Style(s.Position(s.Absolute))
+			if vertical == s.Start {
+				control.Style(s.Top(8))
 			} else {
-				control.Bottom(8)
+				control.Style(s.Bottom(8))
 			}
-			if horizontal == ui.Start {
-				control.Left(8)
+			if horizontal == s.Start {
+				control.Style(s.Left(8))
 			} else {
-				control.Right(8)
+				control.Style(s.Right(8))
 			}
 		}
-		if control.Clicked() {
+		control.OnClick(func() {
 			run()
-		}
+		})
 	}
-	button("Edit metadata", actions.OpenInspector, ui.Start, ui.Start)
+	button("Edit metadata", actions.OpenInspector, s.Start, s.Start)
 	if selected.Trashed {
-		button("Permanently delete…", actions.PurgeTrash, ui.End, ui.Start)
-		button("Restore from trash", actions.UpdateTrash, ui.End, ui.End)
+		button("Permanently delete…", actions.PurgeTrash, s.End, s.Start)
+		button("Restore from trash", actions.UpdateTrash, s.End, s.End)
 		return
 	}
-	button("Move to trash", actions.UpdateTrash, ui.End, ui.End)
+	button("Move to trash", actions.UpdateTrash, s.End, s.End)
 }
 
-func renderAssetTrashNotice(c *ui.Context, selected *service.LibraryRow, theme *ui.Theme) {
+func renderAssetTrashNotice(selected *service.LibraryRow, theme *ui.Theme) {
 	if selected.Trashed && selected.PurgeTarget == nil {
-		ui.Text(c, "Loom cannot verify this Trash file. Review it manually before permanent deletion.").Wrap().TextColor(theme.TextMuted)
+		ui.Text("Loom cannot verify this Trash file. Review it manually before permanent deletion.").Style(s.TextColor(theme.TextMuted))
 	}
 }

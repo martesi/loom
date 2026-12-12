@@ -60,22 +60,23 @@ func selectedCanvasRelationships(canvas *service.CanvasData, ids []int64) []serv
 	return selected
 }
 
-func (d *Desktop) navigateCanvasEndpointOnUI(c *ui.Context, scope canvasPointerScope, endpoint int64) bool {
-	viewport, ok := d.centeredCanvasAssetViewport(c, scope, endpoint)
+func (d *Desktop) navigateCanvasEndpointOnUI(scope canvasPointerScope, endpoint int64) bool {
+	viewport, ok := d.centeredCanvasAssetViewport(scope, endpoint)
 	if !ok {
 		return false
 	}
 	d.selectCanvasAssetOnUI(endpoint)
 	d.changeCameraOnUI(viewport)
-	d.canvasHost.Focus(c)
+	d.canvasHost.Focus()
 	return true
 }
 
-func (d *Desktop) centeredCanvasAssetViewport(c *ui.Context, scope canvasPointerScope, id int64) (service.Viewport, bool) {
+func (d *Desktop) centeredCanvasAssetViewport(scope canvasPointerScope, id int64) (service.Viewport, bool) {
+	c := ui.Current()
 	if c == nil || scope.canvas == nil {
 		return service.Viewport{}, false
 	}
-	bounds, viewport := d.canvasHost.Bounds(c), scope.viewport
+	bounds, viewport := d.canvasHost.Bounds(), scope.viewport
 	if !validArrangeBounds(viewport, bounds) {
 		return service.Viewport{}, false
 	}

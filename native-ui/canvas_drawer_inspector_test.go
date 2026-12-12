@@ -62,7 +62,7 @@ func TestNativeCanvasInspectorFollowsActiveSelectionWithoutChangingOtherSurface(
 
 func TestNativeCanvasInspectorTrashRetainsExactSurface(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	tester.SetSize(1360, 1080)
+	tester.Resize(float32(1360), float32(1080))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
@@ -76,7 +76,7 @@ func TestNativeCanvasInspectorTrashRetainsExactSurface(t *testing.T) {
 		if !ok {
 			t.Fatal("missing Inspector details")
 		}
-		tester.Scroll(bounds.Bounds.X+bounds.Bounds.W/2, bounds.Bounds.Y+bounds.Bounds.H/2, 0, 540)
+		tester.Scroll(ui.Point{X: bounds.Bounds.X + bounds.Bounds.W/2, Y: bounds.Bounds.Y + bounds.Bounds.H/2}, 0, 540)
 		tester.Frame()
 	}
 	reachState()
@@ -160,7 +160,7 @@ func TestNativeCanvasInspectorRevealsExactEndpointInFolders(t *testing.T) {
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.inspector == nil || d.inspector.busy }, func() { tester.Frame() }, "Inspector endpoint controls")
 	tester.Frame()
 	if bounds, ok := tester.AccessByRole(ui.RoleRegion, "Inspector details"); ok {
-		tester.Scroll(bounds.Bounds.X+bounds.Bounds.W/2, bounds.Bounds.Y+bounds.Bounds.H/2, 0, 840)
+		tester.Scroll(ui.Point{X: bounds.Bounds.X + bounds.Bounds.W/2, Y: bounds.Bounds.Y + bounds.Bounds.H/2}, 0, 840)
 		tester.Frame()
 	}
 	clickDrawerPaletteControl(t, tester, "Reveal derived asset b.png in Folders")

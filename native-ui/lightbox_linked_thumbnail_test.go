@@ -70,7 +70,7 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	var copies, downloads int
 	desktop.lightboxClipboard.writePNG = func([]byte) error { copies++; return nil }
 	desktop.lightboxSavePicker = func(string) (string, error) { downloads++; return "", nil }
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
@@ -89,7 +89,7 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 		if !ok || !button.Disabled {
 			t.Fatalf("%q is available for the thumbnail-only result: %+v", action, button)
 		}
-		tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 		tester.Frame()
 	}
 	tester.Key(ui.Cmd, ui.KeyC)

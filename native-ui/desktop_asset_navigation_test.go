@@ -9,7 +9,7 @@ import (
 func TestNativeAssetsNavigatorCommands(t *testing.T) {
 	repo, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, repo)
-	tester.SetSize(680, 800)
+	tester.Resize(float32(680), float32(800))
 	tester.Frame()
 	host := committedCanvasBounds(t, tester)
 	assertRow := func(id int64, name string) {

@@ -47,13 +47,14 @@ type desktopWindow struct {
 
 // The app thread owns the live windows. Only shutdown reporting runs off it.
 type desktopWindows struct {
-	open       map[*mygo.Window]desktopWindow
-	shortcuts  *desktopShortcuts
-	appearance *desktopAppearance
-	draining   sync.WaitGroup
-	shutdownMu sync.Mutex
-	closing    map[*mygo.Window]desktopWindow
-	err        error
+	open              map[*mygo.Window]desktopWindow
+	shortcuts         *desktopShortcuts
+	appearance        *desktopAppearance
+	preferenceWindows map[*Desktop]struct{}
+	draining          sync.WaitGroup
+	shutdownMu        sync.Mutex
+	closing           map[*mygo.Window]desktopWindow
+	err               error
 }
 
 // RunDesktop launches the MyGo workspace and waits for accepted work from
@@ -187,27 +188,39 @@ func (windows *desktopWindows) claimRepository(ctx context.Context, window *mygo
 	return proceed, err
 }
 
-func (windows *desktopWindows) invalidateAll() {
+func (windows *desktopWindows) invalidatePreferences() {
+	for desktop := range windows.preferenceWindows {
+		desktop.runOnUI(func() {})
+	}
 	for window := range windows.open {
 		window.Invalidate()
 	}
 }
 
+func (windows *desktopWindows) registerPreferences(desktop *Desktop) {
+	if windows.preferenceWindows == nil {
+		windows.preferenceWindows = make(map[*Desktop]struct{})
+	}
+	windows.preferenceWindows[desktop] = struct{}{}
+}
+
 // The native main thread owns preference edits for all windows in this app.
 func (windows *desktopWindows) shareAppearance(desktop *Desktop) {
+	windows.registerPreferences(desktop)
 	if windows.appearance == nil {
 		appearance := desktop.appearance
-		appearance.invalidateWindows = windows.invalidateAll
+		appearance.invalidateWindows = windows.invalidatePreferences
 		windows.appearance = &appearance
 	}
 	desktop.sharedAppearance = windows.appearance
 }
 
 func (windows *desktopWindows) shareShortcuts(desktop *Desktop) {
+	windows.registerPreferences(desktop)
 	if windows.shortcuts == nil {
 		state := desktop.shortcuts
 		windows.shortcuts = &state
-		windows.shortcuts.invalidateWindows = windows.invalidateAll
+		windows.shortcuts.invalidateWindows = windows.invalidatePreferences
 	}
 	desktop.sharedShortcuts = windows.shortcuts
 }
@@ -297,6 +310,7 @@ func (windows *desktopWindows) remove(window *mygo.Window) {
 		return
 	}
 	delete(windows.open, window)
+	delete(windows.preferenceWindows, entry.desktop)
 	windows.shutdownMu.Lock()
 	windows.closing[window] = entry
 	windows.shutdownMu.Unlock()

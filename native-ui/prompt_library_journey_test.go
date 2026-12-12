@@ -168,7 +168,7 @@ func TestDesktopPromptLibraryBrowseJourneyFromRecentAndReopen(t *testing.T) {
 	if desktop.promptLibrary.query != "" || desktop.promptLibrary.selectedID != 0 || !tester.HasText("Café landscape, 2 uses") {
 		t.Fatalf("reopened prompt library did not reset its session and reload: state=%#v texts=%q", desktop.promptLibrary, tester.Texts())
 	}
-	tester.ClickAt(5, 5)
+	tester.ClickAt(ui.Point{X: 5, Y: 5})
 	tester.Frame()
 	if desktop.promptLibrary.open {
 		t.Fatal("outside click did not dismiss the prompt library")

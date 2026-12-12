@@ -76,7 +76,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		dispatch := newQueuedDispatcher()
 		d.attachDispatcher(dispatch)
 		t.Cleanup(func() { closeDesktopAndWait(t, d) })
-		uiTester := ui.NewTester(d.View, 1200, 800)
+		uiTester := ui.NewTester(d.View, float32(1200), float32(800))
 		rowLabel := "Synthetic Native Workspace, " + repoPath + ", 2 images, Opened just now"
 		if err := uiTester.Click(rowLabel); err != nil {
 			t.Fatalf("open recent workspace: %v", err)
@@ -112,7 +112,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	}
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, desktop, dispatcher, tester)
-	if field, ok := tester.Access("Prompt text"); !ok || field.Value != "synthetic prompt" || !tester.HasText("Name: Fixture prompt") {
+	if field, ok := tester.AccessNamed("Prompt text"); !ok || field.Value != "synthetic prompt" || !tester.HasText("Name: Fixture prompt") {
 		t.Fatalf("SQLite prompt missing from Inspector: %q", tester.Texts())
 	}
 	clickNativeBatchTrashControl(t, tester, "Collapse Inspector shelf")
@@ -149,9 +149,9 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	}
 	canvas := committedCanvasBounds(t, tester)
 	x, y := canvas.X+canvas.W/2, canvas.Y+canvas.H/2
-	tester.PressButton(2, x, y)
-	tester.Move(x+120, y)
-	tester.ReleaseButton(2, x+120, y)
+	tester.PressButton(ui.Point{X: x, Y: y}, 2, 1)
+	tester.MoveTo(ui.Point{X: x + 120, Y: y})
+	tester.ReleaseButton(ui.Point{X: x + 120, Y: y}, 2)
 	tester.Frame()
 	if desktop.workspace.Viewport.Zoom <= 1 {
 		t.Fatalf("in-memory camera did not zoom: %#v", desktop.workspace.Viewport)
@@ -237,7 +237,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := tester.Click("Show commands"); err != nil {
 		t.Fatalf("reopen palette after page transition: %v", err)
 	}
-	tester.ClickAt(4, 4)
+	tester.ClickAt(ui.Point{X: 4, Y: 4})
 	tester.Frame()
 	if desktop.palette.Open || !tester.Focused("Show commands") {
 		t.Fatalf("outside click did not dismiss and restore header focus: open=%t", desktop.palette.Open)

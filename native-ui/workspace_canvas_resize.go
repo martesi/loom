@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
@@ -15,7 +16,7 @@ const canvasResizeMinWidth, canvasResizeMinHeight = 100, 80
 type canvasResizeControl struct {
 	rect   ui.Rect
 	x, y   int // -1 moves the leading edge; 1 moves the trailing edge.
-	cursor ui.Cursor
+	cursor s.CursorShape
 }
 
 type canvasResize struct {
@@ -32,27 +33,26 @@ func canvasResizeControls(bounds ui.Rect, zoom float32) [8]canvasResizeControl {
 		return ui.Rect{X: x - grip/2, Y: y - grip/2, W: grip, H: grip}
 	}
 	return [8]canvasResizeControl{
-		{ui.Rect{X: x0, Y: y0 - line/2, W: bounds.W, H: line}, 0, -1, ui.CursorResizeNS},
-		{ui.Rect{X: x1 - line/2, Y: y0, W: line, H: bounds.H}, 1, 0, ui.CursorResizeEW},
-		{ui.Rect{X: x0, Y: y1 - line/2, W: bounds.W, H: line}, 0, 1, ui.CursorResizeNS},
-		{ui.Rect{X: x0 - line/2, Y: y0, W: line, H: bounds.H}, -1, 0, ui.CursorResizeEW},
-		{corner(x0, y0), -1, -1, ui.CursorResizeNWSE},
-		{corner(x1, y0), 1, -1, ui.CursorResizeNESW},
-		{corner(x0, y1), -1, 1, ui.CursorResizeNESW},
-		{corner(x1, y1), 1, 1, ui.CursorResizeNWSE},
+		{ui.Rect{X: x0, Y: y0 - line/2, W: bounds.W, H: line}, 0, -1, s.CursorResizeNS},
+		{ui.Rect{X: x1 - line/2, Y: y0, W: line, H: bounds.H}, 1, 0, s.CursorResizeEW},
+		{ui.Rect{X: x0, Y: y1 - line/2, W: bounds.W, H: line}, 0, 1, s.CursorResizeNS},
+		{ui.Rect{X: x0 - line/2, Y: y0, W: line, H: bounds.H}, -1, 0, s.CursorResizeEW},
+		{corner(x0, y0), -1, -1, s.CursorResizeNWSE},
+		{corner(x1, y0), 1, -1, s.CursorResizeNESW},
+		{corner(x0, y1), -1, 1, s.CursorResizeNESW},
+		{corner(x1, y1), 1, 1, s.CursorResizeNWSE},
 	}
 }
 
-func drawCanvasResizeControls(c *ui.Context, bounds ui.Rect, zoom float32, _ *ui.Theme) {
-	accent := ui.RGB(0, 103, 198)
+func drawCanvasResizeControls(bounds ui.Rect, zoom float32, _ *ui.Theme) {
+	accent := s.RGB(0, 103, 198)
 	for _, control := range canvasResizeControls(bounds, zoom) {
 		r := control.rect
-		grip := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
-			Role(ui.RoleNone).ZIndex(canvasSelectedCardZ).Cursor(control.cursor)
+		grip := ui.Box().Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H), s.ZIndex(canvasSelectedCardZ), s.Cursor(control.cursor)).Role(ui.RoleNone)
 		if control.x != 0 && control.y != 0 {
-			grip.Background(ui.RGB(255, 255, 255)).Border(1, accent).Radius(4 * max(1, zoom))
+			grip.Style(s.Background(s.RGB(255, 255, 255))).Style(s.BorderWidth(1), s.BorderColor(accent)).Style(s.Radius(4 * max(1, zoom)))
 		} else {
-			grip.Background(accent)
+			grip.Style(s.Background(accent))
 		}
 	}
 }

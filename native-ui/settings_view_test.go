@@ -3,6 +3,7 @@ package nativeui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +30,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 		},
 		OnRescan:          func() { rescans++ },
 		OnInvalidateCache: func() { invalidations++ },
-	}), 900, 700)
+	}), float32(900), float32(700))
 
 	assertFound(t, tester, "Settings")
 	assertFound(t, tester, "Appearance")
@@ -42,9 +43,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	assertContained(t, tester, "Density", 900, 700)
 	writeScreenshot(t, "settings-appearance", tester.Image())
 
-	if err := tester.Click("Theme"); err != nil {
-		t.Fatalf("open theme select: %v", err)
-	}
+	clickSettingsSelector(t, tester, "Theme")
 	if err := tester.Click("Dark"); err != nil {
 		t.Fatalf("choose dark theme: %v; text=%q", err, tester.Texts())
 	}
@@ -85,7 +84,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
 	}
-	tester.SetSize(520, 720)
+	tester.Resize(float32(520), float32(720))
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
 	}
@@ -124,18 +123,14 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	if rescans != 1 || invalidations != 1 {
 		t.Fatalf("repository callbacks: rescan=%d invalidate=%d", rescans, invalidations)
 	}
-	if err := tester.Click("Group spacing"); err != nil {
-		t.Fatal(err)
-	}
+	clickSettingsSelector(t, tester, "Group spacing")
 	if err := tester.Click("180"); err != nil {
 		t.Fatal(err)
 	}
 	if groupSpacingChange != "180" {
 		t.Fatalf("non-default group spacing override = %q, want 180", groupSpacingChange)
 	}
-	if err := tester.Click("Group spacing"); err != nil {
-		t.Fatal(err)
-	}
+	clickSettingsSelector(t, tester, "Group spacing")
 	if err := tester.Click("120 (default)"); err != nil {
 		t.Fatal(err)
 	}
@@ -147,20 +142,23 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 func TestSettingsViewRepositoryUnavailableAndBusyStates(t *testing.T) {
 	data := &SettingsSnapshot{Theme: "system", Density: "comfortable", BusyOperation: "rescan", Feedback: "No changes found."}
 	rescanCalls, invalidateCalls := 0, 0
-	tester := ui.NewTester(SettingsView(data, SettingsActions{
+	snapshot := ui.NewSignal(data)
+	tester := ui.NewTester(settingsViewWithSnapshot(snapshot.Get, SettingsActions{
 		OnRescan: func() { rescanCalls++ }, OnInvalidateCache: func() { invalidateCalls++ },
-	}), 520, 420)
+	}, &SettingsViewState{}, true), float32(520), float32(420))
 	assertContained(t, tester, "Settings", 520, 420)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
 	}
-	tester.SetSize(520, 720)
+	tester.Resize(float32(520), float32(720))
 	assertFound(t, tester, "Open a repository to use repository settings and actions.")
 	if tester.HasText("Import files as") || tester.HasText("Rescan repository") {
 		t.Fatalf("repository-only controls shown without an open repository: %q", tester.Texts())
 	}
 
-	data.RepositoryOpen = true
+	open := *data
+	open.RepositoryOpen = true
+	snapshot.Set(&open)
 	tester.Frame()
 	assertFound(t, tester, "Rescanning…")
 	assertFound(t, tester, "No changes found.")
@@ -196,13 +194,13 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 		OnDensityChange:         func(string) { densityChanges++ },
 		OnViewLayoutWidthChange: func(string) { widthChanges++ },
 		OnImportModeChange:      func(string) { importChanges++ },
-	}), 640, 520)
+	}), float32(640), float32(520))
 
 	assertFound(t, tester, "Could not load the Theme setting.")
 	assertFound(t, tester, "Loading Density…")
 	assertFound(t, tester, "Changes will not be saved on this device.")
 	for _, item := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{{ui.RolePopUpButton, "Theme"}, {ui.RolePopUpButton, "Density"}} {
 		access, ok := tester.AccessByRole(item.role, item.name)
@@ -243,7 +241,7 @@ func TestSettingsViewConfirmationCanBeDismissedWithEscapeAndFitsNarrowWindow(t *
 	invalidations := 0
 	tester := ui.NewTester(SettingsView(data, SettingsActions{
 		OnInvalidateCache: func() { invalidations++ },
-	}), 360, 720)
+	}), float32(360), float32(720))
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +276,7 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 		key  SettingKey
 		page string
 		name string
-		role ui.Role
+		role ui.AccessRole
 	}{
 		{SettingTheme, "Appearance", "Theme", ui.RolePopUpButton},
 		{SettingDensity, "Appearance", "Density", ui.RolePopUpButton},
@@ -304,7 +302,7 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 					OnImportModeChange: func(string) { callbacks++ }, OnViewLayoutWidthChange: func(string) { callbacks++ },
 					OnGroupSpacingChange: func(string) { callbacks++ },
 				}
-				tester := ui.NewTester(SettingsView(data, actions), 720, 700)
+				tester := ui.NewTester(SettingsView(data, actions), float32(720), float32(700))
 				if control.page == "Repository" {
 					if err := tester.Click("Repository"); err != nil {
 						t.Fatal(err)
@@ -314,7 +312,7 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 				if !ok || !access.Disabled || access.Focusable {
 					t.Fatalf("%s state for %q: %#v, found=%v", state.name, control.name, access, ok)
 				}
-				tester.ClickAt(access.Bounds.X+access.Bounds.W/2, access.Bounds.Y+access.Bounds.H/2)
+				tester.ClickAt(ui.Point{X: access.Bounds.X + access.Bounds.W/2, Y: access.Bounds.Y + access.Bounds.H/2})
 				tester.Key(0, ui.KeyTab)
 				tester.Key(0, ui.KeyEnter)
 				if callbacks != 0 {
@@ -331,14 +329,14 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 	}
 	invalidations := 0
 	view := SettingsView(data, SettingsActions{OnInvalidateCache: func() { invalidations++ }})
-	nested := func(c *ui.Context) {
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c).Width(360).FillHeight().Border(1, c.Theme().Border).Children(func() {
-				view(c)
+	nested := func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(360), s.Height(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
+				view()
 			})
 		})
 	}
-	tester := ui.NewTester(nested, 900, 700)
+	tester := ui.NewTester(nested, float32(900), float32(700))
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +358,7 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 		t.Fatalf("confirmation did not move focus inside: %q", tester.Texts())
 	}
 	for _, name := range []string{"Invalidate generated renditions?", "Cancel", "Invalidate cache"} {
-		access, ok := tester.Access(name)
+		access, ok := tester.AccessNamed(name)
 		if !ok || access.Bounds.W <= 0 || access.Bounds.H <= 0 || access.Bounds.X < 0 || access.Bounds.X+access.Bounds.W > 900 || access.Bounds.Y < 0 || access.Bounds.Y+access.Bounds.H > 700 {
 			t.Fatalf("confirmation element %q bounds = %#v found=%v", name, access, ok)
 		}
@@ -402,8 +400,18 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 	if err := tester.Click("Invalidate cache"); err != nil {
 		t.Fatal(err)
 	}
-	tester.ClickAt(880, 680)
+	tester.ClickAt(ui.Point{X: 880, Y: 680})
 	if invalidations != 1 || tester.HasText("Invalidate generated renditions?") || !tester.Focused("Invalidate cache") {
 		t.Fatalf("outside click did not dismiss and restore focus: calls=%d text=%q focused=%v", invalidations, tester.Texts(), tester.Focused("Invalidate cache"))
 	}
+}
+
+func clickSettingsSelector(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	node, ok := tester.AccessByRole(ui.RolePopUpButton, label)
+	if !ok || node.Disabled {
+		t.Fatalf("unavailable selector %q: %+v", label, node)
+	}
+	tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
+	tester.Frame()
 }

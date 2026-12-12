@@ -4,71 +4,88 @@ import (
 	"slices"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type canvasKeyboardEdgeFocus struct {
-	handle ui.Handle
-	scope  canvasPointerScope
-	target int64
+	handle  ui.Element
+	mounted map[int64]ui.Element
 }
 
-func (f *canvasKeyboardEdgeFocus) request(scope canvasPointerScope, id int64) {
-	f.scope, f.target = scope, id
-}
-
-func (d *Desktop) renderCanvasEdgeKeyboardOnUI(c *ui.Context, host ui.Element, curves []canvasDrawnCurve) {
-	focus := &d.canvasEdgeFocus
-	scope := d.canvasPointerScopeOnUI()
-	target := int64(0)
-	if focus.scope == scope {
-		target = focus.target
-	}
-	focus.request(canvasPointerScope{}, 0)
-	if scope.workspace == nil {
-		return
-	}
-	width, height := c.Size()
-	found := false
-	for _, curve := range curves {
-		point, visible := canvasKeyboardEdgeAnchor(curve.Points, width, height)
-		if !visible {
-			continue
-		}
-		id, err := strconv.ParseInt(curve.EdgeID, 10, 64)
-		if err != nil || id <= 0 {
-			continue
-		}
-		label := "Relationship: " + curve.sourceName + " to " + curve.targetName
-		edge := ui.Box(c.Key(struct{ edgeID int64 }{id})).
-			Absolute().Left(point.X-canvasKeyboardEdgeRadius).Top(point.Y-canvasKeyboardEdgeRadius).
-			Size(canvasKeyboardEdgeRadius*2, canvasKeyboardEdgeRadius*2).Radius(canvasKeyboardEdgeRadius).
-			Role(ui.RoleButton).Label(label).Checked(slices.Contains(d.selectedCanvasEdges, id)).
-			Focusable().PassThrough().ZIndex(canvasSelectedCardZ + 1).HandleInput(func(event ui.InputEvent) bool {
-			return d.handleCanvasEdgeKeyboard(scope, id, point, event)
-		})
-		switch {
-		case target == id:
-			edge.Bind(&focus.handle).Focus(ui.FocusOptions{PreventScroll: true})
-			found = true
-		case target == 0 && edge.Focused():
-			edge.Bind(&focus.handle)
-		}
-	}
-	if target != 0 && !found {
-		host.Focus()
+func (f *canvasKeyboardEdgeFocus) request(host ui.Element, id int64) {
+	if edge := f.mounted[id]; edge.Valid() {
+		edge.Focus(ui.FocusOptions{PreventScroll: true})
 	} else {
-		restoreMissingAssetFocus(c, &focus.handle, host)
+		host.Focus(ui.FocusOptions{PreventScroll: true})
 	}
 }
 
-func (d *Desktop) handleCanvasEdgeKeyboard(scope canvasPointerScope, id int64, point ui.Point, event ui.InputEvent) bool {
-	if event.Kind != ui.InputKeyDown || event.Repeat {
+type canvasKeyboardEdgeRow struct {
+	id       int64
+	point    ui.Point
+	label    string
+	selected bool
+}
+
+func (d *Desktop) renderCanvasEdgeKeyboardOnUI(host ui.Element, frame func() canvasFrame) {
+	c := ui.Current()
+	focus := &d.canvasEdgeFocus
+	mounted := make(map[int64]ui.Element)
+	focus.mounted = mounted
+	generation := d.generation
+	ui.ForStore(func() []canvasKeyboardEdgeRow {
+		f, size := frame(), c.Size().Get()
+		rows := make([]canvasKeyboardEdgeRow, 0, len(f.curves))
+		for _, curve := range f.curves {
+			point, visible := canvasKeyboardEdgeAnchor(curve.Points, size.Width, size.Height)
+			id, err := strconv.ParseInt(curve.EdgeID, 10, 64)
+			if visible && err == nil && id > 0 {
+				rows = append(rows, canvasKeyboardEdgeRow{id, point, "Relationship: " + curve.sourceName + " to " + curve.targetName,
+					slices.Contains(f.selectedEdges, id)})
+			}
+		}
+		return rows
+	}, func(row canvasKeyboardEdgeRow) int64 { return row.id }, func(row *ui.Store[canvasKeyboardEdgeRow]) {
+		id := row.Peek().id
+		edge := ui.Box().
+			Style(s.Position(s.Absolute), s.Left(func() float32 { return row.Get().point.X - canvasKeyboardEdgeRadius }),
+				s.Top(func() float32 { return row.Get().point.Y - canvasKeyboardEdgeRadius }),
+				s.Width(canvasKeyboardEdgeRadius*2), s.Height(canvasKeyboardEdgeRadius*2),
+				s.Radius(canvasKeyboardEdgeRadius), s.ZIndex(canvasSelectedCardZ+1)).
+			Role(ui.RoleButton).Label(func() string { return row.Get().label }).Checked(func() bool { return row.Get().selected }).
+			Focusable().FocusRing(true).PassThrough(true).OnKey(func(event ui.KeyEvent) bool {
+			return d.handleCanvasEdgeKeyboard(generation, id, row.Peek().point, event)
+		})
+		mounted[id] = edge
+		edge.OnFocus(func(focused bool) {
+			if focused {
+				focus.handle = edge
+			} else if focus.handle == edge {
+				focus.handle = ui.Element{}
+			}
+		})
+		ui.OnCleanup(func() {
+			delete(mounted, id)
+			if focus.handle == edge {
+				focus.handle = ui.Element{}
+				host.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+		})
+	})
+}
+
+func (d *Desktop) handleCanvasEdgeKeyboard(generation uint64, id int64, point ui.Point, event ui.KeyEvent) bool {
+	if event.Repeat {
 		return false
 	}
 	handled := false
 	d.runOnUI(func() {
-		if scope != d.canvasPointerScopeOnUI() || d.canvasContextMenu != nil || d.canvasPointer.scope.workspace != nil {
+		scope := d.canvasPointerScopeOnUI()
+		if scope.workspace == nil || scope.generation != generation || d.canvasContextMenu != nil || d.canvasPointer.scope.workspace != nil {
+			return
+		}
+		if _, exists := canvasRelationship(scope.canvas, id); !exists {
 			return
 		}
 		if event.Key == ui.KeyContextMenu && event.Mods == 0 || event.Key == ui.KeyF10 && event.Mods == ui.Shift {
@@ -88,11 +105,6 @@ func (d *Desktop) handleCanvasEdgeKeyboard(scope canvasPointerScope, id int64, p
 				d.selectCanvasEdgeOnUI(id, false)
 			}
 			handled = true
-		case ui.KeyEscape:
-			if d.currentCanvasConnectOnUI().tool == noCanvasConnect && len(d.selectedCanvasEdges) != 0 {
-				d.selectCanvasAssetOnUI(0)
-				handled = true
-			}
 		case ui.KeyDelete, ui.KeyBackspace:
 			if slices.Contains(d.selectedCanvasEdges, id) {
 				handled = d.unlinkSelectedCanvasEdgesOnUI()

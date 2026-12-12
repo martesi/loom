@@ -35,7 +35,7 @@ func TestNativeCanvasDrawerStatusChoicesPreserveCanvasOwnership(t *testing.T) {
 		tester.Frame()
 	}
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()

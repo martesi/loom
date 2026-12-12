@@ -1,20 +1,71 @@
 package nativeui
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"loom/internal/service"
 )
 
 const lightboxInfoWidth = 300
 
 var (
-	lightboxSurface     = ui.RGBA(21, 20, 20, 1)
-	lightboxInfoSurface = ui.RGBA(32, 32, 32, 1)
-	lightboxWhite       = ui.RGBA(255, 255, 255, .9)
+	lightboxSurface     = style.RGBA(21, 20, 20, 1)
+	lightboxInfoSurface = style.RGBA(32, 32, 32, 1)
+	lightboxWhite       = style.RGBA(255, 255, 255, .9)
 )
 
-func (d *Desktop) renderLightbox(c *ui.Context) {
+type lightboxViewSnapshot struct {
+	index                                        int64
+	filename, status, copyStatus, exportStatus   string
+	info, thumbnailOnly, previous, back, forward bool
+	copyReady, exportReady                       bool
+	bitmap                                       *ui.Bitmap
+	relatedPosterRevision                        uint64
+	neighbors                                    [2]lightboxNeighbor
+}
+
+type lightboxProjection struct {
+	context *ui.Context
+	signal  *ui.Signal[lightboxViewSnapshot]
+	last    lightboxViewSnapshot
+}
+
+func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
+	asset, _ := s.asset(s.position.id)
+	return lightboxViewSnapshot{
+		index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
+		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
+		copyReady: d.canCopyLightboxPreviewOnUI(s), exportReady: s.export == nil && !d.lightboxSavePending && d.lightboxExportReadyOnUI(s, asset),
+		bitmap: s.bitmap, neighbors: s.neighbors, relatedPosterRevision: d.canvasPosterRevision,
+	}
+}
+
+func (d *Desktop) publishLightboxOnUI() {
+	s := d.lightbox
+	if s == nil || s.projection == nil {
+		return
+	}
+	p := s.projection
+	next := d.lightboxSnapshotOnUI(s)
+	if next == p.last {
+		return
+	}
+	p.last = next
+	d.deferUIEffect(func() {
+		p.context.Post(func() {
+			// Native dialogs can pump input before earlier effects post. Read
+			// the latest snapshot so a canceled picker cannot leave Save disabled.
+			d.uiMu.Lock()
+			current, mounted := p.last, d.lightbox == s && s.projection == p
+			d.uiMu.Unlock()
+			if mounted {
+				p.signal.Set(current)
+			}
+		})
+	})
+}
+
+func (d *Desktop) renderLightbox() {
+	c := ui.Current()
 	s := d.lightbox
 	if s == nil {
 		return
@@ -23,84 +74,139 @@ func (d *Desktop) renderLightbox(c *ui.Context) {
 		d.dismissLightboxOnUI()
 		return
 	}
-	width, height := c.Size()
-	open := true
-	dialog := ui.DialogBase(c, &open, func(_, panel ui.Element) {
-		panel.Size(width, height).Clip().Background(lightboxSurface).Label("Image preview")
-		// Escape closes the viewer, even while a toolbar tooltip is open.
-		if c.KeyDown(ui.KeyEscape) {
-			open = false
-			return
-		}
-		d.lightboxShortcuts(c, s)
-
-		asset, _ := s.asset(s.position.id)
-		stageWidth := width
-		if s.info {
-			stageWidth -= lightboxInfoWidth
-		}
-		ui.Row(c).Fill().Children(func() {
-			ui.Box(c).Width(max(0, stageWidth)).MinWidth(0).FillHeight().Children(func() {
-				d.renderLightboxStage(c, s, asset)
-				d.renderLightboxChrome(c, s, asset, stageWidth, &open)
-			})
-			if s.info {
-				d.renderLightboxInfo(c, asset)
+	initial := d.lightboxSnapshotOnUI(s)
+	p := &lightboxProjection{c, ui.NewSignal(initial), initial}
+	s.projection = p
+	model := p.signal.Get
+	open := ui.NewSignal(true)
+	ui.DialogBase(open, func(_, panel ui.Element) {
+		panel.Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(lightboxSurface)).
+			Label("Image preview")
+		panel.OnKey(func(event ui.KeyEvent) bool {
+			if event.Key != ui.KeyEscape || event.Mods != 0 {
+				return false
 			}
+			open.Set(false)
+			return true
+		})
+		d.lightboxShortcuts(s)
+		stageWidth := func() float32 {
+			width := c.Size().Get().Width
+			if model().info {
+				width -= lightboxInfoWidth
+			}
+			return max(0, width)
+		}
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Box().Style(style.Width(stageWidth), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+				d.renderLightboxStage(s, model)
+				d.renderLightboxChrome(s, model, stageWidth, open)
+			})
+			ui.Show(func() bool { return model().info }, func() {
+				ui.DynamicOn(func() int64 { return model().index }, func(id int64) {
+					if asset, ok := s.asset(id); ok {
+						d.renderLightboxInfo(asset, func() uint64 { return model().relatedPosterRevision })
+					}
+				})
+			})
 		})
 	})
-	if dialog.Dismissed() || !open {
-		d.dismissLightboxOnUI()
-	}
+	d.watchDialogClose(open, nil, func() {
+		if d.lightbox == s {
+			d.dismissLightboxOnUI()
+		}
+	})
 }
 
-func (d *Desktop) lightboxShortcuts(c *ui.Context, s *lightboxState) {
-	if c.Shortcut(0, ui.KeyLeft) {
+func (d *Desktop) lightboxShortcuts(s *lightboxState) {
+	c := ui.Current()
+	key := func(mods ui.Modifiers, key ui.Key, action func()) {
+		ui.Shortcut(mods, key, func() {
+			d.runOnUI(func() {
+				if d.lightbox != s {
+					return
+				}
+				action()
+				s.stage.Repaint()
+			})
+		})
+	}
+	key(0, ui.KeyLeft, func() {
 		if s.camera.zoom > 1 {
 			s.camera.pan(lightboxKeyboardPan, 0)
 		} else {
 			d.stepLightboxOnUI(-1)
 		}
-	}
-	if c.Shortcut(0, ui.KeyRight) {
+	})
+	key(0, ui.KeyRight, func() {
 		if s.camera.zoom > 1 {
 			s.camera.pan(-lightboxKeyboardPan, 0)
 		} else {
 			d.stepLightboxOnUI(1)
 		}
-	}
-	if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyUp) {
-		s.camera.pan(0, lightboxKeyboardPan)
-	}
-	if s.camera.zoom > 1 && c.Shortcut(0, ui.KeyDown) {
-		s.camera.pan(0, -lightboxKeyboardPan)
-	}
-	if s.bitmap != nil {
-		if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Shift, ui.KeyEqual) {
-			s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
+	})
+	key(0, ui.KeyUp, func() {
+		if s.camera.zoom > 1 {
+			s.camera.pan(0, lightboxKeyboardPan)
 		}
-		if c.Shortcut(0, ui.KeyMinus) {
-			s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
+	})
+	key(0, ui.KeyDown, func() {
+		if s.camera.zoom > 1 {
+			s.camera.pan(0, -lightboxKeyboardPan)
 		}
-		if c.Shortcut(ui.Cmd, ui.Key0) {
+	})
+	zoom := func(factor float64) func() {
+		return func() {
+			if s.bitmap != nil {
+				s.zoomAtCenter(s.camera.zoom * factor)
+			}
+		}
+	}
+	key(ui.Cmd, ui.KeyEqual, zoom(lightboxZoomMultiplier))
+	key(ui.Shift, ui.KeyEqual, zoom(lightboxZoomMultiplier))
+	key(0, ui.KeyMinus, zoom(1/lightboxZoomMultiplier))
+	key(ui.Cmd, ui.Key0, func() {
+		if s.bitmap != nil {
 			s.zoomAtCenter(1)
 		}
-	}
+	})
 	for _, mods := range []ui.Modifiers{0, ui.Shift} {
-		if c.Shortcut(mods, ui.KeyI) && !c.ShortcutRepeated() {
-			d.toggleLightboxInfoOnUI(s)
-		}
+		key(mods, ui.KeyI, func() {
+			if !c.ShortcutRepeated() {
+				d.toggleLightboxInfoOnUI(s)
+			}
+		})
 	}
 }
 
-func (d *Desktop) renderLightboxStage(c *ui.Context, s *lightboxState, asset service.LibraryRow) {
-	stage := ui.Box(c).Fill().MinWidth(0).MinHeight(0).Clip().
-		Role(ui.RoleRegion).Label("Preview image").Description(asset.FileName)
-	if s.bitmap == nil {
-		stage.Center().Children(func() { ui.Text(c, s.status).TextColor(lightboxWhite).Role(ui.RoleStatus) })
-		return
-	}
+func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxViewSnapshot) {
+	stage := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0),
+		style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center)).
+		Role(ui.RoleRegion).Label("Preview image").Description(func() string { return model().filename }).Ref(&s.stage)
+	stage.Children(func() {
+		ui.Show(func() bool { return model().bitmap == nil }, func() {
+			ui.Text(func() string { return model().status }).Style(style.TextColor(lightboxWhite)).Role(ui.RoleStatus)
+		})
+	})
+	ui.Watch(func() struct {
+		bitmap    *ui.Bitmap
+		neighbors [2]lightboxNeighbor
+	} {
+		current := model()
+		return struct {
+			bitmap    *ui.Bitmap
+			neighbors [2]lightboxNeighbor
+		}{current.bitmap, current.neighbors}
+	}, func(_, _ struct {
+		bitmap    *ui.Bitmap
+		neighbors [2]lightboxNeighbor
+	}) {
+		stage.Repaint()
+	})
 	stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		if s.bitmap == nil {
+			return
+		}
 		s.advanceAnimation(p)
 		placement := s.camera.imageBounds(bounds)
 		offset := float32(0)
@@ -126,7 +232,12 @@ func (d *Desktop) renderLightboxStage(c *ui.Context, s *lightboxState, asset ser
 			camera := lightboxCamera{zoom: 1, sourceW: neighbor.width, sourceH: neighbor.height}
 			p.Image(neighbor.bitmap, camera.imageBounds(stage), ui.Contain)
 		})
-	}).HandleInput(func(event ui.InputEvent) bool {
-		return d.lightboxStageInput(s, event)
+	})
+	bindSurfaceInput(stage, stage, func(event surfaceInput) bool {
+		handled := d.lightboxStageInput(s, event)
+		if handled {
+			stage.Repaint()
+		}
+		return handled
 	})
 }

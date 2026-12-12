@@ -29,7 +29,7 @@ func TestHeldCameraSameRepositoryReloadAndDelayedAtoBBackToACallbacks(t *testing
 			closeDesktopAndWait(t, desktop)
 		}
 	})
-	tester := ui.NewTester(desktop.View, 1000, 700)
+	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	open := func(path string) uint64 {
 		desktop.openRepository(path)
 		desktop.stateMu.Lock()

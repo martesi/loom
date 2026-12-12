@@ -174,8 +174,12 @@ func TestNativeModeStartupRestoresSavedEditWithoutArranging(t *testing.T) {
 	}
 	host := committedCanvasBounds(t, tester)
 	card := nativeCanvasCardBounds(t, tester, loose)
-	if wantX, wantY := host.X+float32(viewport.X), host.Y+float32(viewport.Y); card.X != wantX || card.Y != wantY {
-		t.Fatalf("loose card starts at (%g, %g), want the restored origin (%g, %g)", card.X, card.Y, wantX, wantY)
+	// MyGo 1.0 exposes the visible intersection as the accessible rect.
+	width, height := displayedCanvasSize(loose)
+	want := ui.Rect{X: host.X + float32(viewport.X), Y: host.Y, W: float32(width * viewport.Zoom),
+		H: float32(height*viewport.Zoom + viewport.Y)}
+	if !nativeRectsMatch(card, want) {
+		t.Fatalf("loose card bounds = %+v, want visible part of restored origin %+v", card, want)
 	}
 	assertNativeGeometryEqual(t, before, nativeGeometrySnapshot(t, fixture.path))
 	if countNativeArrangeHistory(t, fixture.path) != history {
@@ -243,7 +247,7 @@ func clickNativeCanvasReload(t *testing.T, desktop *Desktop, dispatcher *queuedD
 
 func startNativeCanvasMode(t *testing.T, desktop *Desktop, tester *ui.Tester, target string) uint64 {
 	t.Helper()
-	tester.Move(4, 4)
+	tester.MoveTo(ui.Point{X: 4, Y: 4})
 	var buttonBounds ui.Rect
 	var ok bool
 	buttonDisabled := true
@@ -295,7 +299,7 @@ func startNativeCanvasMode(t *testing.T, desktop *Desktop, tester *ui.Tester, ta
 		}
 		return previousExecutor(command)
 	})
-	tester.ClickAt(buttonBounds.X+buttonBounds.W/2, buttonBounds.Y+buttonBounds.H/2)
+	tester.ClickAt(ui.Point{X: buttonBounds.X + buttonBounds.W/2, Y: buttonBounds.Y + buttonBounds.H/2})
 	tester.Frame()
 	id := desktop.modeCommandID
 	afterID := uint64(0)

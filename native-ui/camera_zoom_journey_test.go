@@ -65,7 +65,7 @@ func TestNativeZoomShortcutsPersistWailsViewportAndDrain(t *testing.T) {
 	if expectedRepository.Name != fixtureRepositoryName {
 		t.Fatalf("opened repository name = %q, want fixture name %q", expectedRepository.Name, fixtureRepositoryName)
 	}
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	if err := openCanvasInJourney(tester); err != nil {
 		t.Fatalf("open Canvas page: %v; texts=%q", err, tester.Texts())
@@ -262,7 +262,7 @@ func TestNativeZoomShortcutsPersistWailsViewportAndDrain(t *testing.T) {
 	reopenDispatch := newQueuedDispatcher()
 	reopened.attachDispatcher(reopenDispatch)
 	t.Cleanup(func() { closeDesktopAndWait(t, reopened) })
-	reopenTester := ui.NewTester(reopened.View, 1200, 800)
+	reopenTester := ui.NewTester(reopened.View, float32(1200), float32(800))
 	reopenTester.Frame()
 	if len(reopened.recent) != 1 {
 		t.Fatalf("fresh window Recent list did not retain the zoom repository: %#v", reopened.recent)

@@ -41,7 +41,7 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open Recent repository: %v", err)
 	}
@@ -68,25 +68,25 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 	if !tester.HasText("4 assets") {
 		t.Fatalf("availability snapshot explanation/count missing: %q", tester.Texts())
 	}
-	control, ok := tester.Access("Asset status")
+	control, ok := tester.AccessNamed("Asset status")
 	if !ok || control.Value != "Active" || control.Role != ui.RolePopUpButton || !control.Focusable {
 		t.Fatalf("source availability control = %#v, found=%v", control, ok)
 	}
 	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
-	if expanded, found := tester.Access("Asset status"); !found || !expanded.Expanded {
+	if expanded, found := tester.AccessNamed("Asset status"); !found || !expanded.Expanded {
 		t.Fatalf("availability popup did not open: %#v, found=%v", expanded, found)
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if closed, found := tester.Access("Asset status"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
+	if closed, found := tester.AccessNamed("Asset status"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
 		t.Fatalf("Escape did not dismiss availability popup: %#v, found=%v filter=%v", closed, found, desktop.availabilityFilter)
 	}
 	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
-	popup, found := tester.AccessByRole(ui.RoleListBox, "")
+	popup, found := mountedAssetFilterListBox(tester)
 	if !found || popup.Bounds.W <= 0 || popup.Bounds.H <= 0 {
 		t.Fatalf("availability popup bounds = %#v, found=%v", popup, found)
 	}
@@ -95,9 +95,9 @@ func TestAssetsAvailabilityFilterUsesLoadedSQLiteSnapshotAndComposes(t *testing.
 		outsideY >= popup.Bounds.Y && outsideY < popup.Bounds.Y+popup.Bounds.H {
 		t.Fatalf("outside click (%v, %v) falls inside availability popup %#v", outsideX, outsideY, popup.Bounds)
 	}
-	tester.ClickAt(outsideX, outsideY)
+	tester.ClickAt(ui.Point{X: outsideX, Y: outsideY})
 	tester.Frame()
-	if closed, found := tester.Access("Asset status"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
+	if closed, found := tester.AccessNamed("Asset status"); !found || closed.Expanded || desktop.availabilityFilter != availabilityAllActive {
 		t.Fatalf("outside click changed availability or left popup open: %#v, found=%v filter=%v", closed, found, desktop.availabilityFilter)
 	}
 
@@ -212,7 +212,7 @@ func TestAvailabilityFilterLifecycleRetainsFailedSwitchAndRejectsStaleAction(t *
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, 1200, 800)
+	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	if err := tester.Click(filepath.Base(pathA)); err != nil {
 		t.Fatal(err)
 	}

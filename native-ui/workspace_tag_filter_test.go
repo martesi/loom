@@ -64,7 +64,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-	tester := ui.NewTester(desktop.View, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	tester := ui.NewTester(desktop.View, float32(workspaceTagFilterTestWidth), float32(workspaceTagFilterTestHeight))
 	if err := tester.Click(filepath.Base(path)); err != nil {
 		t.Fatalf("open tagged SQLite repository from Recent: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if desktop.tagFilterCatalog.omittedUnique != 0 || !tester.HasText("4 assets") {
 		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
 	}
-	control, ok := tester.Access("Asset tags")
+	control, ok := tester.AccessNamed("Asset tags")
 	if !ok || control.Role != ui.RolePopUpButton || !validTagFilterTestRect(control.Bounds) ||
 		control.Value != allAssetTagsLabel || !control.Focusable {
 		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
@@ -140,7 +140,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if control, ok := tester.Access("Asset tags"); !ok || control.Expanded || !tester.Focused("Asset tags") {
+	if control, ok := tester.AccessNamed("Asset tags"); !ok || control.Expanded || !tester.Focused("Asset tags") {
 		t.Fatalf("Escape did not dismiss tag options: %#v, found=%v", control, ok)
 	}
 
