@@ -8,49 +8,65 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (d *Desktop) renderCanvasAssetControls(actions workspaceActions, theme *ui.Theme) {
+func (d *Desktop) renderCanvasAssetControls(actions workspaceActions, current func() workspaceActions, theme *ui.Theme) {
 	panel := ui.Column().Key("canvas-asset-controls").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4))
 	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	filtersOpen := ui.NewSignal(false)
 	panel.Children(func() {
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Style(s.Padding(17, 8, 4)).Children(func() {
-			renderAssetSavedViewFields(actions.AssetViews, theme, true)
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Center)).Children(func() {
-				renderCanvasAssetLayoutChoice(actions)
-				renderCanvasGallerySize(actions, theme)
-				if actions.SetAssetSort == nil {
-					return
-				}
-				order := actions.AssetSort.label()
-				// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep order in a *ui.Signal and pass it
-				// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				chosen := ui.NewSignal(order)
-				ui.Select(chosen, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
-					Label("Asset sort").HasPopup(ui.PopupListBox).Style(s.MarginStart(s.AutoMargin), s.Width(98), s.MinWidth(0), s.Height(28), s.Padding(0, 8), s.Gap(4), s.Radius(4), s.FontSize(11), s.Background(theme.Background)).OnChange(func() {
-					if sort, ok := parseAssetSortOrder(chosen.Get()); ok {
-						actions.SetAssetSort(sort)
+		ui.Dynamic(func() {
+			if actions.ReadAssetBrowse != nil {
+				actions.ReadAssetBrowse()
+			}
+			actions := current()
+
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Style(s.Padding(17, 8, 4)).Children(func() {
+				renderAssetSavedViewFields(actions.AssetViews, theme, true)
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Center)).Children(func() {
+					renderCanvasAssetLayoutChoice(actions)
+					renderCanvasGallerySize(actions, theme)
+					if actions.SetAssetSort == nil {
+						return
 					}
+					order := actions.AssetSort.label()
+					// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep order in a *ui.Signal and pass it
+					// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					chosen := ui.NewSignal(order)
+					ui.Select(chosen, []string{"Newest first", "Oldest first", "Name A to Z", "Name Z to A"}).
+						Label("Asset sort").HasPopup(ui.PopupListBox).Style(s.MarginStart(s.AutoMargin), s.Width(98), s.MinWidth(0), s.Height(28), s.Padding(0, 8), s.Gap(4), s.Radius(4), s.FontSize(11), s.Background(theme.Background)).OnChange(func() {
+						if sort, ok := parseAssetSortOrder(chosen.Get()); ok {
+							actions.SetAssetSort(sort)
+						}
+					})
 				})
+				renderCanvasGalleryCaptions(actions, theme)
 			})
-			renderCanvasGalleryCaptions(actions, theme)
 		})
 		// TODO(mygo 1.0): .Background(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(theme.Border)).Style(s.Margin(0, 0, 4))
-		chipCount := 0
-		for _, active := range []bool{actions.AssetSearch != "", actions.AssetStatus != assetStatusActive ||
-			actions.AvailabilityFilter != availabilityAllActive, actions.PairingFilter != pairingAll, actions.TagFilterKey != 0} {
-			if active {
-				chipCount++
+		chips := func() int {
+			if actions.ReadAssetBrowse != nil {
+				actions.ReadAssetBrowse()
 			}
+			actions := current()
+			count := 0
+			for _, active := range []bool{actions.AssetSearch != "", actions.AssetStatus != assetStatusActive ||
+				actions.AvailabilityFilter != availabilityAllActive, actions.PairingFilter != pairingAll, actions.TagFilterKey != 0} {
+				if active {
+					count++
+				}
+			}
+			return count
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 			// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			renderAssetSearch(actions).Placeholder("Search assets").Style(s.Height(32), s.Padding(0, 8), s.Radius(4), s.FontSize(12), s.Background(theme.Background))
-			label := "Filters"
-			if chipCount > 0 {
-				label = fmt.Sprintf("Filters %d", chipCount)
+			label := func() string {
+				if count := chips(); count > 0 {
+					return fmt.Sprintf("Filters %d", count)
+				}
+				return "Filters"
 			}
 			// TODO(mygo 1.0): this handler changes *filtersOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -64,9 +80,20 @@ func (d *Desktop) renderCanvasAssetControls(actions workspaceActions, theme *ui.
 		ui.Show(filtersOpen, func() {
 			// TODO(mygo 1.0): .Border(theme.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			panel := ui.Column().Key("drawer-filters").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(4), s.Padding(6), s.BorderWidth(1), s.BorderColor(theme.Border), s.Radius(4))
-			panel.Children(func() { d.renderCanvasAssetFilters(actions) })
+			panel.Children(func() {
+				ui.Dynamic(func() {
+					if actions.ReadAssetBrowse != nil {
+						actions.ReadAssetBrowse()
+					}
+					d.renderCanvasAssetFilters(current())
+				})
+			})
 		})
-		if chipCount > 0 {
+		ui.Dynamic(func() {
+			if chips() == 0 {
+				return
+			}
+			actions := current()
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Role(ui.RoleGroup).Label("Active asset filters").Children(func() {
 				chip := func(text, label string, remove func()) {
 					ui.Button(text+" ×").Key(label).Label(label).Style(s.FontSize(11), s.MaxWidth(175), s.MinWidth(0)).OnClick(func() {
@@ -93,12 +120,11 @@ func (d *Desktop) renderCanvasAssetControls(actions workspaceActions, theme *ui.
 				ui.Button("Clear filters").OnClick(func() {
 					if actions.ClearAssetFilters != nil {
 						actions.ClearAssetFilters()
-						d.tagFilterKey = 0
 						d.changeDrawerAssetState(actions, "Active")
 					}
 				})
 			})
-		}
+		})
 	})
 }
 
@@ -110,43 +136,47 @@ func drawerAssetStatusLabel(actions workspaceActions) string {
 }
 
 func (d *Desktop) changeDrawerAssetState(actions workspaceActions, label string) {
-	if actions.SetAssetStatus == nil || actions.SetAvailabilityFilter == nil {
-		return
-	}
-	status, availability := assetStatusActive, availabilityAllActive
-	if label == "Missing" {
-		status, availability = assetStatusAll, availabilityMissingActive
-	} else {
-		var ok bool
-		status, ok = parseAssetStatusMode(label)
-		if !ok {
+	d.runOnUI(func() {
+		if actions.SetAssetStatus == nil || actions.SetAvailabilityFilter == nil {
 			return
 		}
-	}
-	if status != actions.AssetStatus {
-		var previousTag string
-		var keepTag bool
-		if key := d.currentAssetTagKey(); (label == "Missing" || actions.AvailabilityFilter == availabilityMissingActive) && key > 0 && key <= len(actions.TagFilterCatalog.options) {
-			previousTag, keepTag = actions.TagFilterCatalog.options[key-1].name, true
-		}
-		actions.SetAssetStatus(status)
-		// The status change invalidates the previous guarded callbacks.
-		if action := d.availabilityFilterActionOnUI(); action != nil {
-			action(availability)
-		}
-		if keepTag {
-			for _, option := range d.currentAssetTagCatalog().options {
-				if option.name == previousTag {
-					if setTag := d.tagFilterActionOnUI(); setTag != nil {
-						setTag(option.key)
-					}
-					break
-				}
+		status, availability := assetStatusActive, availabilityAllActive
+		if label == "Missing" {
+			status, availability = assetStatusAll, availabilityMissingActive
+		} else {
+			var ok bool
+			status, ok = parseAssetStatusMode(label)
+			if !ok {
+				return
 			}
 		}
-	} else if d.availabilityFilter != availability {
-		actions.SetAvailabilityFilter(availability)
-	}
+		if status != actions.AssetStatus {
+			var previousTag string
+			var keepTag bool
+			if key := d.currentAssetTagKey(); (label == "Missing" || actions.AvailabilityFilter == availabilityMissingActive) && key > 0 && key <= len(actions.TagFilterCatalog.options) {
+				previousTag, keepTag = actions.TagFilterCatalog.options[key-1].name, true
+			}
+			d.setAssetStatusOnUI(status)
+			// The status change invalidates the previous guarded callbacks.
+			if action := d.availabilityFilterActionOnUI(); action != nil {
+				action(availability)
+			}
+			if keepTag {
+				for _, option := range d.currentAssetTagCatalog().options {
+					if option.name == previousTag {
+						if setTag := d.tagFilterActionOnUI(); setTag != nil {
+							setTag(option.key)
+						}
+						break
+					}
+				}
+			}
+		} else if d.availabilityFilter != availability {
+			if action := d.availabilityFilterActionOnUI(); action != nil {
+				action(availability)
+			}
+		}
+	})
 }
 
 func (d *Desktop) renderCanvasAssetFilters(actions workspaceActions) {

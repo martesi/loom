@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"fmt"
 	"slices"
 
 	s "github.com/egoist/mygo/style"
@@ -90,6 +91,69 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	panel.Ref(&drawers.assetsHandle)
 
+	current := func() workspaceActions {
+		if actions.ReadAssetBrowse == nil {
+			return actions
+		}
+		current := actions.RefreshAssetActions()
+		current.Drawers = actions.Drawers
+		current.ReadAssetBrowse, current.ReadDrawerSelection = actions.ReadAssetBrowse, actions.ReadDrawerSelection
+		return current
+	}
+	folder := d.assetFolder
+
+	panel.Children(func() {
+		d.renderCanvasDrawerHeader(false)
+		workspace, generation := d.workspace, d.generation
+		ui.Column().Key("assets-library").Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(6)).
+			ObserveInput(func(event ui.InputEvent) {
+				if event.Kind == ui.InputPointerDown && event.Button == 0 {
+					d.runOnUI(func() {
+						if d.workspace == workspace && d.generation == generation && d.drawerAssetsVisibleOnUI() &&
+							d.canSelectActiveSurfaceOnUI() {
+							// The body owns selection after a normal click, even on
+							// browse controls. Toolkit overlays are outside this node.
+							drawers.assetsActive = true
+						}
+					})
+				}
+			}).Children(func() {
+			ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
+					if folder != nil {
+						d.runOnUI(d.showAllAssetsOnUI)
+					}
+				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
+					if folder == nil {
+						d.runOnUI(func() { d.changeAssetFolderOnUI("") })
+					}
+				})
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if folder == nil {
+				d.renderCanvasAssetControls(actions, current, theme)
+			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
+				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(actions.AssetFolderMoveNotice).Style(s.TextColor(theme.TextMuted))
+			}
+			if actions.ReadAssetBrowse == nil {
+				d.renderCanvasAssetBrowseRows(data, actions, theme)
+			} else {
+				ui.Dynamic(func() {
+					actions.ReadAssetBrowse()
+					d.renderCanvasAssetBrowseRows(data, current(), theme)
+				})
+			}
+		})
+	})
+}
+
+func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+	drawers := &d.canvasDrawers
+
 	actions.ClickAssetListRow = func(id int64, mods ui.Modifiers) {
 		d.runOnUI(func() { d.clickDrawerAssetOnUI(id, mods) })
 	}
@@ -112,7 +176,6 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	actions.OpenLightbox = func(id int64) { d.runOnUI(func() { d.openLightboxFromAssetsOnUI(id, true) }) }
 	assets, visible, actions := assetNavigatorRows(data, actions)
 	folder := actions.AssetFolder
-	actions.AssetGallery = actions.AssetGallery && folder == nil
 	visibleCount := 0
 	for range visible {
 		visibleCount++
@@ -122,89 +185,55 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 		primary = drawers.assetsSelection[0]
 	}
 
-	panel.Children(func() {
-		d.renderCanvasDrawerHeader(false)
-		workspace, generation := d.workspace, d.generation
-		ui.Column().Key("assets-library").Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(6)).
-			ObserveInput(func(event ui.InputEvent) {
-				if event.Kind == ui.InputPointerDown && event.Button == 0 {
-					d.runOnUI(func() {
-						if d.workspace == workspace && d.generation == generation && d.drawerAssetsVisibleOnUI() &&
-							d.canSelectActiveSurfaceOnUI() {
-							// The body owns selection after a normal click, even on
-							// browse controls. Toolkit overlays are outside this node.
-							drawers.assetsActive = true
-						}
-					})
-				}
-			}).Children(func() {
-			ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
-					if folder != nil {
-						actions.ShowAllAssets()
-					}
-				})
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
-					if folder == nil {
-						actions.ChangeAssetFolder("")
-					}
-				})
-			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if folder == nil {
-				d.renderCanvasAssetControls(actions, theme)
-			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
-				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(actions.AssetFolderMoveNotice).Style(s.TextColor(theme.TextMuted))
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+		label := "%d assets"
+		if visibleCount == 1 {
+			label = "%d asset"
+		}
+		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+		// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(func() string {
+			if actions.ReadDrawerSelection != nil {
+				return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-				label := "%d assets"
-				if visibleCount == 1 {
-					label = "%d asset"
-				}
-				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-				// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Textf("%d selected", len(drawers.assetsSelection)).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-				if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
-					label := "Select all results"
-					if folder != nil {
-						label = "Select all files in folder"
-					}
-					button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
-					button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
-					button.OnClick(actions.SelectAllAssets)
-				}
-			})
-			if actions.AssetGallery && visibleCount > 0 {
-				renderAssetGallery(assets, visible, primary, actions, theme, previewPane{})
-			} else {
-				list := ui.ScrollView().Key("drawer-assets").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Focusable().
-					Role(ui.RoleRegion).Label("Asset list")
-				var paint *assetPosterPaint
-				if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
-					paint = &assetPosterPaint{}
-					observeAssetPosters(list, actions, paint)
-				}
-				list.Children(func() {
-					rows := ui.Column().Style(s.Width(s.Fill))
-					if folder != nil {
-						// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-						rows.Style(s.Gap(4))
-					}
-					rows.Children(func() {
-						if folder != nil {
-							renderAssetFolderEntries(folder, actions, theme)
-						}
-						renderAssetEmptyStatus(actions, theme, len(assets), visibleCount)
-						renderAssetListRows(assets, visible, primary, actions, theme, previewPane{}, paint)
-					})
-				})
+			return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
+		}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+		if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
+			label := "Select all results"
+			if folder != nil {
+				label = "Select all files in folder"
 			}
-		})
+			button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
+			button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
+			button.OnClick(actions.SelectAllAssets)
+		}
 	})
+	if actions.AssetGallery && visibleCount > 0 {
+		renderAssetGallery(assets, visible, primary, actions, theme, previewPane{})
+	} else {
+		list := ui.ScrollView().Key("drawer-assets").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Focusable().
+			Role(ui.RoleRegion).Label("Asset list")
+		var paint *assetPosterPaint
+		if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
+			paint = &assetPosterPaint{}
+			observeAssetPosters(list, actions, paint)
+		}
+		list.Children(func() {
+			rows := ui.Column().Style(s.Width(s.Fill))
+			if folder != nil {
+				// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+				rows.Style(s.Gap(4))
+			}
+			rows.Children(func() {
+				if folder != nil {
+					renderAssetFolderEntries(folder, actions, theme)
+				}
+				renderAssetEmptyStatus(actions, theme, len(assets), visibleCount)
+				renderAssetListRows(assets, visible, primary, actions, theme, previewPane{}, paint)
+			})
+		})
+	}
 }
 
 func renderCanvasAssetTab(label string, selected bool) ui.Element {

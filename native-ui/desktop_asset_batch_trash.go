@@ -90,56 +90,32 @@ func (d *Desktop) drawerAssetTrashShortcutRequestOnUI() *assetLifecycleRequest {
 	return request
 }
 
-func (d *Desktop) installAssetTrashShortcut() {
-	c := ui.Current()
-	if c.FocusTakesText() || d.competingTrashModalOnUI() || d.trashConfirmation != nil {
-		return
+func (d *Desktop) handleAssetTrashKey(event ui.KeyEvent) bool {
+	if event.Repeat || event.Key != ui.KeyDelete && event.Key != ui.KeyBackspace ||
+		event.Mods != 0 && event.Mods != ui.Shift || ui.Current().FocusTakesText() {
+		return false
 	}
-	if d.drawerOwnsAssetSelectionOnUI() && d.canvasDrawers.assetsHandle.FocusWithin() {
-		if purge := d.drawerAssetLifecycleRequestOnUI(purgeAssetsAction); purge != nil {
-			for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
-				// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-				ui.Shortcut(ui.Shift, key, func() {
-					if c.FocusTakesText() || c.ShortcutRepeated() {
-						return
-					}
-					d.runOnUI(func() {
-						current := d.drawerAssetLifecycleRequestOnUI(purgeAssetsAction)
-						if current != nil && current.source == purge.source && current.batchRevision == purge.batchRevision &&
-							slices.Equal(current.purgeTargets, purge.purgeTargets) && d.canvasDrawers.assetsHandle.FocusWithin() &&
-							d.trashConfirmation == nil && !d.competingTrashModalOnUI() {
-							d.startTrashRequestOnUI(current)
-						}
-					})
-				})
-			}
+	handled := false
+	d.runOnUI(func() {
+		if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
+			return
 		}
-	}
-	drawer := d.drawerAssetTrashShortcutRequestOnUI()
-	batch := d.assetListTrashActionOnUI(trashAssetsAction)
-	if drawer == nil && batch.run == nil && len(d.trashTargetsOnUI(trashAssetsAction)) == 0 {
-		return
-	}
-	for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
-		ui.Shortcut(0, key, func() {
-			if c.FocusTakesText() || c.ShortcutRepeated() {
-				return
+		if event.Mods == ui.Shift {
+			if d.drawerOwnsAssetSelectionOnUI() && d.canvasDrawers.assetsHandle.FocusWithin() {
+				if request := d.drawerAssetLifecycleRequestOnUI(purgeAssetsAction); request != nil {
+					d.startTrashRequestOnUI(request)
+				}
+			} else {
+				d.requestTrashActionOnUI(purgeAssetsAction)
 			}
-			d.runOnUI(func() {
-				if drawer != nil {
-					current := d.drawerAssetTrashShortcutRequestOnUI()
-					if current != nil && current.source == drawer.source && current.batchRevision == drawer.batchRevision &&
-						slices.Equal(current.batchTargets, drawer.batchTargets) {
-						d.startTrashRequestOnUI(current)
-					}
-					return
-				}
-				if batch.run != nil {
-					batch.run()
-					return
-				}
-				d.requestTrashActionOnUI(trashAssetsAction)
-			})
-		})
-	}
+		} else if drawer := d.drawerAssetTrashShortcutRequestOnUI(); drawer != nil {
+			d.startTrashRequestOnUI(drawer)
+		} else if batch := d.assetListTrashActionOnUI(trashAssetsAction); batch.run != nil {
+			batch.run()
+		} else {
+			d.requestTrashActionOnUI(trashAssetsAction)
+		}
+		handled = d.trashConfirmation != nil
+	})
+	return handled
 }

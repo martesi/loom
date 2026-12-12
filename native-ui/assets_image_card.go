@@ -13,7 +13,7 @@ import (
 )
 
 // assetImageCard reuses the inspector's selected bitmap; other rows use cached posters.
-func assetImageCard(asset service.LibraryRow, selected func() bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool, options assetGalleryOptions, drawer bool) ui.Element {
+func assetImageCard(asset service.LibraryRow, selected func() bool, preview func() previewPane, poster func() *ui.Bitmap, observe func(ui.Element), theme *ui.Theme, gallery bool, options assetGalleryOptions, drawer bool) ui.Element {
 	kind := "Image"
 	if store.IsVideoFile(asset.FilePath) {
 		kind = "Video"
@@ -93,31 +93,37 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview prev
 				well.Style(s.Width(50), s.Height(36))
 			}
 			if observe != nil {
-				well.Draw(observe)
+				observe(well)
+			}
+			type assetCardSource struct {
+				bitmap *ui.Bitmap
+				fit    ui.Fit
+			}
+			bitmap := func() assetCardSource {
+				if selected() && !asset.Missing {
+					preview := preview()
+					if preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
+						fit := ui.Contain
+						if gallery && !options.contain {
+							fit = ui.Cover
+						}
+						return assetCardSource{preview.Bitmap, fit}
+					}
+				}
+				fit := ui.Cover
+				if gallery && options.contain {
+					fit = ui.Contain
+				}
+				return assetCardSource{poster(), fit}
 			}
 			well.Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if !asset.Missing && selected() && preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
-					fit := ui.Contain
-					if gallery && !options.contain {
-						fit = ui.Cover
-					}
-					ui.Image(preview.Bitmap).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill))
-					return
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if poster != nil {
-					fit := ui.Cover
-					if gallery && options.contain {
-						fit = ui.Contain
-					}
-					ui.Image(poster).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill))
-					return
-				}
-				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-					if !drawer {
-						// TODO(mygo 1.0): .TextColor(theme.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(kind).Style(s.FontSize(10), s.TextColor(theme.TextMuted))
+				ui.DynamicOn(bitmap, func(src assetCardSource) {
+					if src.bitmap != nil {
+						ui.Image(src.bitmap).Fit(src.fit).Style(s.Width(s.Fill), s.Height(s.Fill))
+					} else if !drawer {
+						ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+							ui.Text(kind).Style(s.FontSize(10), s.TextColor(theme.TextMuted))
+						})
 					}
 				})
 			})
@@ -228,16 +234,26 @@ func renderAssetListRows(assets []service.LibraryRow, visible iter.Seq[int], sel
 func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions workspaceActions,
 	theme *ui.Theme, preview previewPane, paint *assetPosterPaint, gallery bool,
 ) ui.Element {
-	if !primary {
-		preview = previewPane{}
+	currentPreview := func() previewPane {
+		if actions.ReadAssetDetails != nil && !actions.Drawers.assetsVisible {
+			details := actions.ReadAssetDetails()
+			if details.primary == asset.ID {
+				return details.preview
+			}
+			return previewPane{}
+		}
+		if primary {
+			return preview
+		}
+		return previewPane{}
 	}
-	var poster *ui.Bitmap
-	var observe func(*ui.Painter, ui.Rect)
-	if (paint != nil && (!primary || actions.Drawers.assetsVisible) || paint == nil && preview.Bitmap == nil) && actions.AssetsPoster != nil && asset.ID > 0 && !asset.Missing && !asset.Trashed {
+	poster := func() *ui.Bitmap { return nil }
+	var observe func(ui.Element)
+	if actions.AssetsPoster != nil && asset.ID > 0 && !asset.Missing && !asset.Trashed {
 		key := assetPosterKey(asset)
-		poster = actions.AssetsPoster(key)
+		poster = func() *ui.Bitmap { return actions.AssetsPoster(key) }
 		if paint != nil {
-			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
+			observe = func(well ui.Element) { paint.mount(key, well) }
 		}
 	}
 	isSelected := func() bool {
@@ -246,7 +262,7 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 		}
 		return selected
 	}
-	row := assetImageCard(asset, isSelected, preview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible)
+	row := assetImageCard(asset, isSelected, currentPreview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible)
 	if actions.AssetRowFocus != nil && row.Focused() {
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		row.Ref(actions.AssetRowFocus)
@@ -282,8 +298,19 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 }
 
 func observeAssetPosters(surface ui.Element, actions workspaceActions, paint *assetPosterPaint) {
-	surface.Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).
-		DrawOver(func(_ *ui.Painter, _ ui.Rect) { actions.SetAssetsPosters(paint.keys[:paint.len]) })
+	scroll := ui.NewScrollState()
+	surface.TrackScroll(scroll).DrawOver(func(p *ui.Painter, _ ui.Rect) {
+		clip, viewport := p.Visible(), surface.Bounds()
+		left, top := max(clip.X, viewport.X), max(clip.Y, viewport.Y)
+		right, bottom := min(clip.X+clip.W, viewport.X+viewport.W), min(clip.Y+clip.H, viewport.Y+viewport.H)
+		paint.collect(ui.Rect{X: left, Y: top, W: max(0, right-left), H: max(0, bottom-top)})
+		actions.SetAssetsPosters(paint.keys[:paint.len])
+	})
+	ui.Effect(func() {
+		scroll.X()
+		scroll.Y()
+		surface.Repaint()
+	})
 }
 
 // Focus the containing surface if the previously focused asset was omitted

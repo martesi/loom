@@ -14,10 +14,16 @@ func renderAssetLayoutChoice(actions workspaceActions) {
 	c := ui.Current()
 	// TODO(mygo 1.0): .Gap(c.Theme().Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Role(ui.RoleGroup).Label("Asset view").Style(s.Gap(c.Theme().Space(1))).Children(func() {
-		ui.Button("List").Label("Asset list view").Checked(!actions.AssetGallery).OnClick(func() {
+		gallery := func() bool {
+			if actions.ReadAssetBrowse != nil {
+				return actions.ReadAssetBrowse().gallery
+			}
+			return actions.AssetGallery
+		}
+		ui.Button("List").Label("Asset list view").Checked(func() bool { return !gallery() }).OnClick(func() {
 			actions.SetAssetGallery(false)
 		})
-		ui.Button("Gallery").Label("Asset gallery view").Checked(actions.AssetGallery).OnClick(func() {
+		ui.Button("Gallery").Label("Asset gallery view").Checked(gallery).OnClick(func() {
 			actions.SetAssetGallery(true)
 		})
 	})

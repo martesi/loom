@@ -428,6 +428,16 @@ func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasDat
 	})
 }
 
+func (d *Desktop) clearDrawerPostersOnUI() {
+	demand := &d.canvasPosterDemand
+	if len(demand.drawerKeys) != 0 {
+		demand.drawer, demand.drawerKeys = assetPosterScope{}, nil
+		if scope := (posterScope{canvas: demand.canvas}); d.posterSource == scope && d.posterScopeCurrentOnUI(scope) {
+			d.setPosterScopeOnUI(scope, d.canvasPosterKeysWithDrawerOnUI(demand.canvasKeys, demand.inspector))
+		}
+	}
+}
+
 func (d *Desktop) clearPostersOnUI() {
 	d.canvasPosterDemand = canvasAndDrawerPosterDemand{}
 	d.setPosterScopeOnUI(posterScope{}, nil)

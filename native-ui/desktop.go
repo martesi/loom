@@ -353,14 +353,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			}
 		})
 	})
-	d.installAssetTrashShortcut()
-	if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && len(d.trashTargetsOnUI(purgeAssetsAction)) != 0 {
-		for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
-			ui.Shortcut(ui.Shift, key, func() {
-				d.runOnUI(func() { d.requestTrashActionOnUI(purgeAssetsAction) })
-			})
-		}
-	}
 	errorText := d.displayErrorText()
 	if !d.posterScopeCurrentOnUI(d.posterSource) {
 		d.clearPostersOnUI()
@@ -476,7 +468,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	}
 	// TODO(mygo 1.0): .Fill is an attribute now: put s.Width(s.Fill), s.Height(s.Fill) in the element's Style, given a signal or a function of the state
 	page.Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Workspace page").Ref(&d.pageFocus)
-	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI() {
+	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
 		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
 		page.AutoFocus()
 	}
@@ -486,7 +478,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	var drawers func() canvasDrawerView
 	var drawerActions func() canvasDrawerActions
 	var selectAssets func(bool, int64) bool
-	var canvasModeReady, canvasFitReady func() bool
+	var canvasModeReady, canvasFitReady, canvasResetReady func() bool
 	renderCanvasMenu := d.renderCanvasContextMenu
 	if len(presentation) != 0 {
 		p := presentation[0]
@@ -526,13 +518,14 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		}
 		canvasModeReady = afterCanvasLayout(d.canChangeCanvasModeOnUI)
 		canvasFitReady = afterCanvasLayout(d.canFitCanvasOnUI)
+		canvasResetReady = afterCanvasLayout(d.canNavigateCanvasCameraOnUI)
 	}
-	page.ObserveInput(func(event ui.InputEvent) {
+	page.OnKey(d.handleAssetTrashKey).ObserveInput(func(event ui.InputEvent) {
 		if observeCanvasPointer != nil {
 			observeCanvasPointer(event)
 		}
 		d.observeKeyboardHelp(event, questionMark)
-		d.observeCanvasFitKeys(event)
+		d.observeCanvasFitKeys(c, event)
 	}).Children(func() {
 		trashAction := trashAssetsAction
 		if d.trashViewOnUI() {
@@ -550,13 +543,14 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		if d.assetLifecycleReadyOnUI() && len(d.workspace.PendingTrashCleanup) > 0 {
 			retryTrashCleanup = d.requestTrashCleanupOnUI
 		}
-		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, workspaceActions{
+		actions := workspaceActions{
 			Back:                   d.backToRecent,
 			OpenCommandPalette:     openCommandPalette,
 			CanvasAction:           func(id string) { d.runOnUI(func() { d.runPaletteActionOnUI(id) }) },
 			CanvasShortcut:         d.canvasControlShortcut,
 			CanvasDismissedNotice:  &d.canvasDismissedNotice,
 			CanvasCanReset:         d.canNavigateCanvasCameraOnUI(),
+			CanvasResetReady:       canvasResetReady,
 			CanvasCanConnect:       d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI()),
 			CanvasConnectAction:    func(tool canvasConnectTool) { d.startCanvasConnectOnUI(tool) },
 			CanvasAssetsOpen:       d.canvasDrawers.assetsVisible,
@@ -664,7 +658,29 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			SetAssetSort:           d.assetSortActionOnUI(),
 			NavigateAsset:          d.relationshipNavigationActionOnUI(),
 			FilterNotice:           d.filterNotice,
-		}, previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
+		}
+		if len(presentation) != 0 {
+			p := presentation[0]
+			actions.ReadShellNotice = p.notice.Get
+			actions.ReadAssetBrowse = p.browse.Get
+			actions.ReadAssetDetails = p.details.Get
+			actions.ReadDrawerSelection = func() []int64 { return p.assetSelection.Get().drawer }
+			actions.AssetsPoster = func(key canvasPosterKey) *ui.Bitmap {
+				posters := p.posters.Get()
+				if d.posterSource.assets.workspace == nil || !d.posterScopeCurrentOnUI(d.posterSource) {
+					return nil
+				}
+				return posters.bitmaps[key]
+			}
+			actions.SetAssetGallery = desktopOnUI(d, d.setAssetGalleryOnUI)
+			actions.SetAssetSearch = desktopOnUI(d, d.setAssetSearchOnUI)
+			base := actions
+			actions.RefreshAssetActions = func() workspaceActions {
+				return d.currentAssetViewActions(base, c.Theme())
+			}
+		}
+		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, actions,
+			previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 	})
 	d.focusCanvasDrawerOnUI()
 	if d.restoreCanvasFocus && focusCanvas == d.focusCanvas {
@@ -673,10 +689,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			d.canvasHost.Focus()
 		}
 	}
-	if d.focusAssetSearch && (d.page == assetsPage || d.drawerAssetsVisibleOnUI()) && d.assetFolder == nil {
-		d.focusAssetSearch = false
-		d.assetSearchFocus.Focus()
-	}
+	d.restoreAssetSearchFocusOnUI()
 	if len(presentation) == 0 {
 		d.renderCommandPalette()
 	}

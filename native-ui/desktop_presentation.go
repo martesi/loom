@@ -137,6 +137,14 @@ func (d *Desktop) desktopPromptSnapshotOnUI() desktopPromptSnapshot {
 	return snapshot
 }
 
+type desktopShellNotice struct {
+	errorText, camera, arrange, mode string
+}
+
+func (d *Desktop) desktopShellNoticeOnUI() desktopShellNotice {
+	return desktopShellNotice{d.displayErrorText(), d.cameraStatus, d.arrangeStatus, d.modeStatus}
+}
+
 type desktopPaletteSnapshot struct {
 	open, loading      bool
 	owner, request     uint64
@@ -185,6 +193,12 @@ type desktopPresentation struct {
 	lastAppearance  repoconfig.Appearance
 	prompts         *ui.Signal[*desktopPromptSnapshot]
 	lastPrompts     *desktopPromptSnapshot
+	browse          *ui.Signal[*assetBrowsePresentation]
+	lastBrowse      *assetBrowsePresentation
+	details         *ui.Signal[assetDetailsPresentation]
+	lastDetails     assetDetailsPresentation
+	notice          *ui.Signal[desktopShellNotice]
+	lastNotice      desktopShellNotice
 }
 
 func (d *Desktop) desktopLandingOnUI() desktopLanding {
@@ -205,6 +219,8 @@ func (d *Desktop) viewPresentation() {
 		settings := d.desktopSettingsSnapshotOnUI()
 		appearance := d.appearanceState().values
 		prompts := d.desktopPromptSnapshotOnUI()
+		browse, details := d.assetBrowsePresentationOnUI(), d.assetDetailsPresentationOnUI()
+		notice := d.desktopShellNoticeOnUI()
 		p = &desktopPresentation{
 			context: c, surface: ui.NewSignal(initial), lastSurface: initial,
 			landing: ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
@@ -223,6 +239,9 @@ func (d *Desktop) viewPresentation() {
 			settings:       ui.NewSignal(&settings), lastSettings: &settings,
 			appearance: ui.NewSignal(appearance), lastAppearance: appearance,
 			prompts: ui.NewSignal(&prompts), lastPrompts: &prompts,
+			browse: ui.NewSignal(&browse), lastBrowse: &browse,
+			details: ui.NewSignal(details), lastDetails: details,
+			notice: ui.NewSignal(notice), lastNotice: notice,
 		}
 		if d.presentations == nil {
 			d.presentations = make(map[*desktopPresentation]struct{})
@@ -311,6 +330,8 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	settings := d.desktopSettingsSnapshotOnUI()
 	appearance := d.appearanceState().values
 	prompts := d.desktopPromptSnapshotOnUI()
+	browse, details := d.assetBrowsePresentationOnUI(), d.assetDetailsPresentationOnUI()
+	notice := d.desktopShellNoticeOnUI()
 	for p := range d.presentations {
 		landing := p.lastLanding
 		if surface.workspace == nil {
@@ -322,13 +343,20 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		settingsChanged := !reflect.DeepEqual(settings, *p.lastSettings)
 		appearanceChanged := appearance != p.lastAppearance
 		promptsChanged := !reflect.DeepEqual(prompts, *p.lastPrompts)
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged {
+		browseChanged := !reflect.DeepEqual(browse, *p.lastBrowse)
+		detailsChanged := details != p.lastDetails
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
 		p.lastLightbox = d.lightbox
 		p.lastAssets = assets
 		p.lastAppearance = appearance
+		p.lastDetails = details
+		p.lastNotice = notice
+		if browseChanged {
+			p.lastBrowse = &browse
+		}
 		if promptsChanged {
 			p.lastPrompts = &prompts
 		}
@@ -363,6 +391,13 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				p.palette.Set(palette)
 				p.contextMenu.Set(contextMenu)
 				p.trash.Set(trash)
+				p.notice.Set(notice)
+				if browseChanged {
+					p.browse.Set(&browse)
+				}
+				if detailsChanged {
+					p.details.Set(details)
+				}
 				if promptsChanged {
 					p.prompts.Set(&prompts)
 				}

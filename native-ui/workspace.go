@@ -171,7 +171,14 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
 				ImportMedia: actions.ImportMedia, RepositoryActionsFocus: actions.RepositoryActionsFocus,
 			}, theme)
-			if page == assetsPage && actions.AssetFolder == nil && actions.SetAssetSearch != nil {
+			if actions.ReadAssetBrowse != nil {
+				ui.Show(func() bool { return actions.ReadAssetBrowse().folder == nil && actions.SetAssetSearch != nil }, func() {
+					renderAssetSearch(actions)
+				})
+				ui.Show(func() bool { return actions.ReadAssetBrowse().folder != nil || actions.SetAssetSearch == nil }, func() {
+					ui.Spacer().Style(s.Grow(1))
+				})
+			} else if page == assetsPage && actions.AssetFolder == nil && actions.SetAssetSearch != nil {
 				renderAssetSearch(actions)
 			} else {
 				ui.Spacer().Style(s.Grow(1))
@@ -180,13 +187,31 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				renderAssetLayoutChoice(actions)
 			}
 		})
-		assetWorkspaceFeedback(errorText, actions, theme)
+		if actions.ReadShellNotice == nil {
+			assetWorkspaceFeedback(errorText, actions, theme)
+		} else {
+			ui.DynamicOn(actions.ReadShellNotice, func(notice desktopShellNotice) {
+				current := actions
+				current.CameraStatus, current.ArrangeStatus, current.ModeStatus = notice.camera, notice.arrange, notice.mode
+				assetWorkspaceFeedback(notice.errorText, current, theme)
+			})
+		}
 		ui.Text("Opening may register images, repair dimensions, or permanently purge trash older than 30 days.").
 			Style(s.Padding(10, 16), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		if loading {
 			ui.Text("Loading repository data…").Style(s.Padding(10, 16), s.TextColor(s.Palette.TextMuted))
 		}
-		assetsWorkspace(data, selectedID, actions, theme, preview)
+		if actions.ReadAssetBrowse == nil {
+			assetsWorkspace(data, selectedID, actions, theme, preview)
+		} else {
+			ui.Dynamic(func() {
+				actions.ReadAssetBrowse()
+				current := actions.RefreshAssetActions()
+				current.ReadAssetBrowse, current.ReadAssetDetails = actions.ReadAssetBrowse, actions.ReadAssetDetails
+				current.RefreshAssetActions, current.AssetsPoster = actions.RefreshAssetActions, actions.AssetsPoster
+				assetsWorkspace(data, selectedID, current, theme, preview)
+			})
+		}
 		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
 	})
 }
@@ -200,6 +225,7 @@ type workspaceActions struct {
 	CanvasShortcut         func(string) shortcutChord
 	CanvasDismissedNotice  *string
 	CanvasCanReset         bool
+	CanvasResetReady       func() bool
 	CanvasCanConnect       bool
 	CanvasConnectAction    func(canvasConnectTool)
 	CanvasAssetsOpen       bool
@@ -254,6 +280,11 @@ type workspaceActions struct {
 	ChangeMode             func(string)
 	ModeStatus             string
 	ReconciliationRequired bool
+	ReadShellNotice        func() desktopShellNotice
+	ReadAssetBrowse        func() *assetBrowsePresentation
+	ReadAssetDetails       func() assetDetailsPresentation
+	ReadDrawerSelection    func() []int64
+	RefreshAssetActions    func() workspaceActions
 	ReloadCanvas           func()
 	Fit                    func()
 	FitSelection           func()
@@ -348,7 +379,22 @@ func assetsWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 			selected = renderAssetList(assets, visible, selectedID, actions, theme, preview,
 				visibleCount, len(data.PendingTrashCleanup))
 		}
-		renderAssetDetails(selected, data, actions, theme, preview, len(assets), visibleCount)
+		if actions.ReadAssetDetails == nil {
+			renderAssetDetails(selected, data, actions, theme, preview, len(assets), visibleCount)
+		} else {
+			ui.Dynamic(func() {
+				details := actions.ReadAssetDetails()
+				current := actions.RefreshAssetActions()
+				var picked *service.LibraryRow
+				for i := range visible {
+					if assets[i].ID == details.primary {
+						picked = &assets[i]
+						break
+					}
+				}
+				renderAssetDetails(picked, data, current, theme, details.preview, len(assets), visibleCount)
+			})
+		}
 	})
 }
 

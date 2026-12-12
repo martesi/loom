@@ -39,25 +39,23 @@ func (d *Desktop) canvasControlShortcut(id string) shortcutChord {
 	return shortcutChord{}
 }
 
-func (d *Desktop) canUseCanvasViewShortcutsOnUI() bool {
-	c := ui.Current()
+func (d *Desktop) canUseCanvasViewShortcutsOnUI(c *ui.Context) bool {
 	return d.page == canvasPage && !d.competingTrashModalOnUI() && d.trashConfirmation == nil &&
 		d.canvasContextMenu == nil && (c == nil || !c.FocusTakesText())
 }
 
 func (d *Desktop) installCanvasViewShortcuts() {
 	c := ui.Current()
-	if !d.canUseCanvasViewShortcutsOnUI() {
+	if !d.canUseCanvasViewShortcutsOnUI(c) {
 		return
 	}
 	for _, shortcut := range canvasViewShortcuts {
 		if canvasFitsByPosition && shortcut.physical != ui.CodeUnknown {
 			continue
 		}
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 		ui.Shortcut(shortcut.mods, shortcut.key, func() {
 			d.runOnUI(func() {
-				if d.canUseCanvasViewShortcutsOnUI() && !c.ShortcutRepeated() {
+				if d.canUseCanvasViewShortcutsOnUI(c) && !c.ShortcutRepeated() {
 					d.runPaletteActionOnUI(shortcut.id)
 				}
 			})
@@ -65,7 +63,7 @@ func (d *Desktop) installCanvasViewShortcuts() {
 	}
 	d.onCustomizableShortcut("toggle-focus-canvas", func() {
 		d.runOnUI(func() {
-			if d.canUseCanvasViewShortcutsOnUI() && !c.ShortcutRepeated() {
+			if d.canUseCanvasViewShortcutsOnUI(c) && !c.ShortcutRepeated() {
 				d.toggleFocusCanvasOnUI()
 			}
 		})
@@ -74,7 +72,7 @@ func (d *Desktop) installCanvasViewShortcuts() {
 
 // GTK can report a shifted digit without a logical key. Use the top-row
 // position for these default shortcuts, as Wails does.
-func (d *Desktop) observeCanvasFitKeys(event ui.InputEvent) {
+func (d *Desktop) observeCanvasFitKeys(c *ui.Context, event ui.InputEvent) {
 	if !canvasFitsByPosition {
 		return
 	}
@@ -96,8 +94,12 @@ func (d *Desktop) observeCanvasFitKeys(event ui.InputEvent) {
 			continue
 		}
 		d.runOnUI(func() {
-			// TODO(mygo 1.0): canUseCanvasViewShortcutsOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			if !d.canvasFitFocusReady || d.workspace == nil || d.closed || d.loading || d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI() {
+			focusReady := d.canvasFitFocusReady
+			if c != nil {
+				focusReady = c.WindowActive().Get() && !c.FocusTakesText()
+			}
+			if !focusReady || d.workspace == nil || d.closed || d.loading || d.repoSwitcherOpen ||
+				d.palette.Open || d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {
 				return
 			}
 			pending := canvasFitKey{
@@ -112,6 +114,10 @@ func (d *Desktop) observeCanvasFitKeys(event ui.InputEvent) {
 				pending.additional = slices.Clone(d.selectedCanvasIDs)
 			}
 			d.pendingCanvasFit = pending
+			if c != nil {
+				// Run after input, without rebuilding the retained workspace.
+				c.Post(func() { d.runOnUI(d.runPendingCanvasFitOnUI) })
+			}
 		})
 		return
 	}
@@ -135,12 +141,10 @@ func (d *Desktop) runPendingCanvasFitOnUI() {
 	d.pendingCanvasFit = canvasFitKey{}
 	// MyGo exposes text focus only during a build. Confirm it here and let
 	// the raw observer use it until another input can move focus.
-	// TODO(mygo 1.0): c.WindowActive() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	d.canvasFitFocusReady = c.WindowActive().Get() && !c.FocusTakesText()
-	// TODO(mygo 1.0): canUseCanvasViewShortcutsOnUI reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	if !d.canvasFitFocusReady || pending.id == "" || pending.workspace != d.workspace ||
 		pending.contextRevision != d.paletteContextRevision || pending.cameraIntent != d.cameraIntentSequence ||
-		d.repoSwitcherOpen || !d.canUseCanvasViewShortcutsOnUI() {
+		d.repoSwitcherOpen || d.palette.Open || d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {
 		return
 	}
 	// A secondary-card change can keep the same primary and palette revision.

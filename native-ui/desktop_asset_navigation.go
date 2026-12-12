@@ -66,6 +66,15 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(id string) {
 	case "focus-asset-search":
 		d.showAllAssetsOnUI()
 		d.focusAssetSearch = true
+		for presentation := range d.presentations {
+			context := presentation.context
+			d.deferUIEffect(func() {
+				context.Post(func() {
+					// Let the old palette close and the drawer mount first.
+					context.Post(func() { d.runOnUI(d.restoreAssetSearchFocusOnUI) })
+				})
+			})
+		}
 	}
 	if !d.focusAssetSearch {
 		if drawer {
@@ -102,6 +111,11 @@ func (d *Desktop) setAssetSearchOnUI(query string) {
 
 func renderAssetSearch(actions workspaceActions) *ui.TextInputElement {
 	query := ui.NewSignal(actions.AssetSearch)
+	if actions.ReadAssetBrowse != nil {
+		ui.Watch(func() string { return actions.ReadAssetBrowse().search }, func(next, _ string) {
+			query.Set(next)
+		})
+	}
 	input := ui.TextInput(query).Placeholder("Search Assets")
 	input.Style(s.Grow(1), s.MinWidth(0)).Label("Search Assets")
 	if actions.AssetSearchFocus != nil {
@@ -147,4 +161,12 @@ func (filter assetSearchFilter) matches(row service.LibraryRow) bool {
 		}
 	}
 	return true
+}
+
+func (d *Desktop) restoreAssetSearchFocusOnUI() {
+	if d.focusAssetSearch && (d.page == assetsPage || d.drawerAssetsVisibleOnUI()) &&
+		d.assetFolder == nil && d.assetSearchFocus.Valid() {
+		d.focusAssetSearch = false
+		d.assetSearchFocus.Focus()
+	}
 }

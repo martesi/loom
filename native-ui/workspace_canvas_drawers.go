@@ -75,18 +75,18 @@ func (d *Desktop) canvasDrawersAvailableOnUI() bool {
 
 func (d *Desktop) syncCanvasDrawersOnUI() {
 	drawers := &d.canvasDrawers
+	reload := false
 	if drawers.assetsWorkspace != d.workspace {
-		sameRepository := drawers.assetsWorkspace != nil && d.workspace != nil &&
+		reload = drawers.assetsWorkspace != nil && d.workspace != nil &&
 			drawers.assetsWorkspace.Repository.Path == d.workspace.Repository.Path
 		drawers.assetsWorkspace = d.workspace
-		if sameRepository {
-			d.pruneDrawerSelectionAfterReloadOnUI()
-		} else {
+		if !reload {
 			drawers.assetsSelection, drawers.assetsAnchor, drawers.assetsRevealID, drawers.assetsActive = nil, 0, 0, false
 		}
 	}
 	// Focus hides the drawers without closing the Inspector or changing pins.
 	if d.focusCanvas {
+		d.clearDrawerPostersOnUI()
 		return
 	}
 	available := d.canvasDrawersAvailableOnUI()
@@ -98,6 +98,11 @@ func (d *Desktop) syncCanvasDrawersOnUI() {
 		}
 	}
 	drawers.assetsVisible, drawers.inspectorVisible = assetsVisible, inspectorVisible
+	if !assetsVisible {
+		d.clearDrawerPostersOnUI()
+	} else if reload {
+		d.pruneDrawerSelectionAfterReloadOnUI()
+	}
 	if !assetsVisible || d.currentCanvasMode() != string(workspaceToolbarEdit) {
 		drawers.assetsPlacement = nil
 	} else if placement := drawers.assetsPlacement; placement == nil || placement.workspace != d.workspace || placement.generation != d.generation {
@@ -193,6 +198,9 @@ func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
 	}
 	d.bumpPaletteContextOnUI()
 	d.syncCanvasDrawersOnUI()
+	if !open && d.canvasHost.Valid() {
+		d.focusCanvasDrawerOnUI()
+	}
 	return true
 }
 

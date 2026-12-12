@@ -43,7 +43,15 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 				chrome(current)
 			})
 		}
-		canvasShellNotice(actions, errorText, loading, theme)
+		if actions.ReadShellNotice == nil {
+			canvasShellNotice(actions, errorText, loading, theme)
+		} else {
+			ui.DynamicOn(actions.ReadShellNotice, func(notice desktopShellNotice) {
+				current := actions
+				current.CameraStatus, current.ArrangeStatus, current.ModeStatus = notice.camera, notice.arrange, notice.mode
+				canvasShellNotice(current, notice.errorText, loading, theme)
+			})
+		}
 		renderRepositoryFocusNotice(actions.WindowFocusNotice, theme)
 	})
 }
@@ -179,7 +187,10 @@ func canvasBottomDock(mode string, selectedID int64, actions workspaceActions, t
 					fit.Disabled(func() bool { return actions.CanvasAction == nil || !actions.CanvasFitReady() })
 				}
 				command("Fit selection", "fit-selection", focusIcon, false)
-				command("Reset 100%", "reset-zoom", resetIcon, actions.CanvasCanReset)
+				reset := command("Reset 100%", "reset-zoom", resetIcon, actions.CanvasCanReset || actions.CanvasResetReady != nil)
+				if actions.CanvasResetReady != nil {
+					reset.Disabled(func() bool { return actions.CanvasAction == nil || !actions.CanvasResetReady() })
+				}
 			case 1:
 				if actions.CanvasCanConnect {
 					connect("Connect derivative", linkIcon, connectCanvasDerivative)

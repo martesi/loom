@@ -215,12 +215,16 @@ func TestNativeCanvasDrawerLightboxOnlyFromFolders(t *testing.T) {
 	doubleClick := func() {
 		t.Helper()
 		tester.Advance(time.Second)
-		for range 2 {
-			if err := tester.Click(label); err != nil {
-				t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
-			}
-			tester.Frame()
+		bounds, found := tester.Find(label)
+		if !found {
+			t.Fatalf("missing %q: %q", label, tester.Texts())
 		}
+		tester.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
+		if d.lightbox != nil {
+			t.Fatal("single click opened Lightbox")
+		}
+		tester.ClickCount(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 2)
+		tester.Frame()
 	}
 	doubleClick()
 	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {

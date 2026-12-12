@@ -28,7 +28,7 @@ func renderAssetSavedViewFields(actions assetSavedViewActions, theme *ui.Theme, 
 		return
 	}
 	if compact && !s.loaded && !s.busy && s.feedback == "" {
-		actions.Load()
+		ui.Current().Post(actions.Load)
 	}
 	gap := theme.Space(1)
 	if compact {

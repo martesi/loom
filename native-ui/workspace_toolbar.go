@@ -174,8 +174,10 @@ func toggleControl(label, description, shortcut string, pressed bool, action fun
 func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	button := toolbarButton("Repository actions", "Open repository actions", "", theme,
-		actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil).
-		Ref(actions.RepositoryActionsFocus)
+		actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil)
+	if actions.RepositoryActionsFocus != nil {
+		button.Ref(actions.RepositoryActionsFocus)
+	}
 	button.PopoverMenuButton(func(menu *ui.Menu) {
 		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
 		menu.Item("Prompt library…").Disabled(actions.OpenPromptLibrary == nil).OnClick(actions.OpenPromptLibrary)
