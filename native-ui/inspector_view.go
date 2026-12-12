@@ -10,7 +10,7 @@ import (
 	"loom/internal/service"
 )
 
-func (d *Desktop) renderInspector() {
+func (d *Desktop) renderInspector(inspector func() *desktopInspectorSnapshot) {
 	c := ui.Current()
 	s := d.inspector
 	if s == nil || s.docked {
@@ -36,11 +36,24 @@ func (d *Desktop) renderInspector() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 				ui.Text("Inspector").Style(style.FontWeight(650))
 				ui.Spacer().Style(style.Grow(1))
-				ui.Button("Close Inspector").Disabled(s.busy).OnClick(func() {
+				ui.Button("Close Inspector").Disabled(func() bool {
+					if inspector != nil {
+						return inspector().busy
+					}
+					return s.busy
+				}).OnClick(func() {
 					open.Set(false)
 				})
 			})
-			d.renderInspectorFields(s)
+			if inspector == nil {
+				d.renderInspectorFields(s)
+			} else {
+				ui.DynamicOn(inspector, func(snapshot *desktopInspectorSnapshot) {
+					if snapshot.owner == s {
+						d.renderInspectorFields(s)
+					}
+				})
+			}
 		})
 	})
 	d.watchDialogClose(open, func() bool { return !s.busy || len(s.records) == 0 }, func() {

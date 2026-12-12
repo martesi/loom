@@ -74,7 +74,6 @@ func (d *Desktop) canvasDrawersAvailableOnUI() bool {
 }
 
 func (d *Desktop) syncCanvasDrawersOnUI() {
-	c := ui.Current()
 	drawers := &d.canvasDrawers
 	if drawers.assetsWorkspace != d.workspace {
 		sameRepository := drawers.assetsWorkspace != nil && d.workspace != nil &&
@@ -90,9 +89,6 @@ func (d *Desktop) syncCanvasDrawersOnUI() {
 	if d.focusCanvas {
 		return
 	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	width := c.Size().Get().Width
-	drawers.compact = width <= canvasDrawerCompactViewport
 	available := d.canvasDrawersAvailableOnUI()
 	assetsVisible, inspectorVisible := available && drawers.assetsOpen, available && drawers.inspectorOpen
 	if drawers.assetsVisible && !assetsVisible || drawers.inspectorVisible && !inspectorVisible {
@@ -155,15 +151,12 @@ func (d *Desktop) setCanvasDrawerPinnedOnUI(inspector, pinned bool) {
 }
 
 func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
-	c := ui.Current()
 	if !d.canvasDrawersAvailableOnUI() {
 		return false
 	}
 	drawers := &d.canvasDrawers
 	if open {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		width := c.Size().Get().Width
-		if width <= canvasDrawerCompactViewport {
+		if drawers.compact {
 			if inspector {
 				// At this width the drawers cannot coexist, but Inspector still
 				// reads the selection from the drawer that just closed.
@@ -273,7 +266,13 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 		actions.placement = d.canvasAssetPlacementViewOnUI(drawers.assetsPlacement)
 	}
 	if drawers.inspectorVisible {
-		actions.renderInspector = d.renderPinnedCanvasInspector
+		actions.renderInspector = func(edges []int64) {
+			d.renderPinnedCanvasInspector(func() *desktopInspectorSnapshot {
+				snapshot := d.desktopInspectorSnapshotOnUI()
+				snapshot.edges = edges
+				return &snapshot
+			})
+		}
 	}
 	return actions
 }

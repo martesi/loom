@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
 
@@ -69,7 +67,6 @@ type paletteEligibility struct {
 }
 
 func (d *Desktop) paletteEligibilityOnUI() paletteEligibility {
-	c := ui.Current()
 	if d.closed || d.loading || d.workspace == nil {
 		return paletteEligibility{}
 	}
@@ -77,7 +74,7 @@ func (d *Desktop) paletteEligibilityOnUI() paletteEligibility {
 	return paletteEligibility{
 		ready:           true,
 		canvasOpen:      canvasOpen,
-		canvasHostReady: canvasOpen && c != nil && d.canFitCanvasOnUI(),
+		canvasHostReady: canvasOpen && d.canFitCanvasOnUI(),
 		canvasHasItems:  d.paletteCanvasHasItems(),
 		selectedCanvas: canvasOpen && d.workspace.Canvas != nil && d.selectedID > 0 &&
 			modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID),
@@ -85,7 +82,6 @@ func (d *Desktop) paletteEligibilityOnUI() paletteEligibility {
 }
 
 func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) (bool, string) {
-	c := ui.Current()
 	if !state.ready {
 		return false, "Open a repository first."
 	}
@@ -166,7 +162,7 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 	case "close-assets":
 		return d.canvasDrawersAvailableOnUI() && d.canvasDrawers.assetsOpen, "Assets is already closed."
 	case "open-inspector", "toggle-inspector":
-		if d.canvasDrawersAvailableOnUI() && c != nil {
+		if d.canvasDrawersAvailableOnUI() && d.canvasHost.Valid() {
 			return true, ""
 		}
 		if d.inspectorScopeOnUI().path == "" {
@@ -197,7 +193,7 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 	case "select-all-canvas":
 		return state.canvasOpen && state.canvasHasItems, canvasUnavailableReason(state.canvasOpen, state.canvasHasItems)
 	case "select-all":
-		drawer := d.canvasSelectionUsesAssetsOnUI() || c != nil && d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin()
+		drawer := d.canvasSelectionUsesAssetsOnUI() || d.drawerAssetsVisibleOnUI() && d.canvasDrawers.assetsHandle.FocusWithin()
 		if state.canvasOpen && !drawer {
 			return state.canvasHasItems, canvasUnavailableReason(true, state.canvasHasItems)
 		}

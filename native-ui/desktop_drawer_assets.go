@@ -96,7 +96,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	actions.AssetFolder = d.assetFolder
 	actions.ChangeAssetFolder = desktopOnUI(d, d.changeAssetFolderOnUI)
 	actions.ShowAllAssets = func() { d.runOnUI(d.showAllAssetsOnUI) }
-	actions.SelectAllAssets = func() { d.selectAllDrawerAssetsOnUI() }
+	actions.SelectAllAssets = func() { d.runOnUI(func() { d.selectAllDrawerAssetsOnUI() }) }
 	actions.SelectedAssetIDs, actions.SelectedCanvasIDs = drawers.assetsSelection, nil
 	actions.AssetRowFocus = nil
 	if drawers.assetsRevealID > 0 {
@@ -175,9 +175,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 					}
 					button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
 					button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
-					button.OnClick(func() {
-						d.selectAllDrawerAssetsOnUI()
-					})
+					button.OnClick(actions.SelectAllAssets)
 				}
 			})
 			if actions.AssetGallery && visibleCount > 0 {

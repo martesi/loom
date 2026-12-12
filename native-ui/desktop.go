@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"image"
+	"slices"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -285,6 +286,7 @@ func (d *Desktop) View() {
 func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPresentation) {
 	c := ui.Current()
 	d.applyAppearanceOnUI()
+	d.canvasDrawers.compact = c.Size().Peek().Width <= canvasDrawerCompactViewport
 	d.syncCanvasDrawersOnUI()
 	d.dismissStaleCanvasContextMenuOnUI()
 	d.installWorkspaceSettingsShortcut()
@@ -455,7 +457,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	}
 	var toggleFocusCanvas func()
 	if d.canToggleFocusCanvasOnUI() {
-		toggleFocusCanvas = func() { d.toggleFocusCanvasOnUI() }
+		toggleFocusCanvas = func() { d.runOnUI(func() { d.toggleFocusCanvasOnUI() }) }
 	}
 	var reloadCanvas func()
 	if d.canReloadCanvasModeOnUI() {
@@ -478,13 +480,35 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	var frame func() canvasFrameState
 	var drawers func() canvasDrawerView
 	var drawerActions func() canvasDrawerActions
+	var selectAssets func(bool, int64) bool
 	var canvasModeReady, canvasFitReady func() bool
+	renderCanvasMenu := d.renderCanvasContextMenu
 	if len(presentation) != 0 {
 		p := presentation[0]
+		selectAssets = func(drawer bool, id int64) bool {
+			snapshot := p.assetSelection.Get()
+			if drawer {
+				return slices.Contains(snapshot.drawer, id)
+			}
+			return snapshot.primary == id || slices.Contains(snapshot.main, id) || slices.Contains(snapshot.canvas, id)
+		}
 		poster = func(key canvasPosterKey) *ui.Bitmap { return p.posters.Get().bitmaps[key] }
 		posterRevision = func() uint64 { return p.posters.Get().revision }
 		frame = p.canvas.Get
-		drawers, drawerActions = p.drawers.Get, d.canvasDrawerActionsOnUI
+		drawers, drawerActions = p.drawers.Get, func() canvasDrawerActions {
+			actions := d.canvasDrawerActionsOnUI()
+			if actions.renderInspector != nil {
+				actions.renderInspector = func(_ []int64) { d.renderPinnedCanvasInspector(p.inspector.Get) }
+			}
+			return actions
+		}
+		renderCanvasMenu = func() {
+			ui.DynamicOn(p.contextMenu.Get, func(menu *canvasContextMenu) {
+				if menu != nil {
+					d.renderCanvasContextMenu()
+				}
+			})
+		}
 		afterCanvasLayout := func(check func() bool) func() bool {
 			return func() bool {
 				p.surface.Get()
@@ -540,6 +564,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			AssetRowDrag:           d.bindAssetFolderDragOnUI,
 			AssetRowMenu:           d.assetRowMenuOnUI,
 			SelectedAssetIDs:       d.selectedAssetIDs,
+			AssetSelected:          selectAssets,
 			OpenLightbox:           desktopOnUI(d, d.lightboxOpenActionOnUI()),
 			OpenInspector:          d.inspectorActionOnUI(),
 			SetCanvasPosters:       d.setDrawnCanvasPosters,
@@ -555,7 +580,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CanvasPromotedPoster:   d.canvasPosterForDraw,
 			SelectedCanvasIDs:      d.selectedCanvasIDs,
 			CanvasPointer:          canvasPointer,
-			RenderCanvasMenu:       d.renderCanvasContextMenu,
+			RenderCanvasMenu:       renderCanvasMenu,
 			RenderCanvasEdgeKeys:   d.renderCanvasEdgeKeyboardOnUI,
 			RenderCanvasConnect:    d.renderCanvasConnectTools,
 			CanvasConnect:          d.canvasConnect.tool,
@@ -655,8 +680,10 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	if len(presentation) == 0 {
 		d.renderLightbox()
 	}
-	d.renderInspector()
-	d.renderTrashConfirmation()
+	if len(presentation) == 0 {
+		d.renderInspector(nil)
+		d.renderTrashConfirmation()
+	}
 	d.renderAssetMenuCompression()
 	d.renderAssetFolderCreate()
 	d.restoreAssetFolderFocusOnUI()

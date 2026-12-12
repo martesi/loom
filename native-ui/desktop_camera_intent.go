@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
 
@@ -87,8 +85,7 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 }
 
 func (d *Desktop) canNavigateCanvasCameraOnUI() bool {
-	c := ui.Current()
-	return c != nil && !d.closed && !d.loading && !d.modeReconciliationRequired && d.workspace != nil &&
+	return !d.closed && !d.loading && !d.modeReconciliationRequired && d.workspace != nil &&
 		d.page == canvasPage && d.owner != nil && d.dispatcher != nil && d.workspace.Canvas != nil &&
 		validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds())
 }

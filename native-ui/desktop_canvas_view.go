@@ -160,7 +160,10 @@ func (d *Desktop) toggleFocusCanvasOnUI() bool {
 		return false
 	}
 	d.focusCanvas = !d.focusCanvas
-	d.restoreCanvasFocus = true
+	d.restoreCanvasFocus = !d.canvasHost.Valid()
+	if !d.restoreCanvasFocus {
+		d.canvasHost.Focus()
+	}
 	d.canvasPointer = canvasPointerGesture{}
 	d.bumpPaletteContextOnUI()
 	return true

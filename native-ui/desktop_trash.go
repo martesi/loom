@@ -188,9 +188,11 @@ func (d *Desktop) renderTrashConfirmation() {
 				})
 				ui.Button(label).OnClick(func() {
 					open.Set(false)
-					if d.trashConfirmationValidOnUI(confirm) {
-						d.submitAssetLifecycleOnUI(confirm.request)
-					}
+					d.runOnUI(func() {
+						if d.trashConfirmationValidOnUI(confirm) {
+							d.submitAssetLifecycleOnUI(confirm.request)
+						}
+					})
 				})
 			})
 		})

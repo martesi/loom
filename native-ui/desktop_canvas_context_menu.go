@@ -178,9 +178,9 @@ func (d *Desktop) renderCanvasContextMenu() {
 		return
 	}
 	anchor := ui.Box().Key(menu.point).Style(style.Position(style.Absolute),
-		style.Left(menu.point.X), style.Top(menu.point.Y), style.Width(1), style.Height(1))
+		style.Left(menu.point.X), style.Top(menu.point.Y), style.Width(1), style.Height(1)).IgnoreInput(true).AccessHidden(true)
 	open := ui.NewSignal(true)
-	popup := ui.ContextMenuBase(anchor, open)
+	popup := anchor.MenuBase(open)
 	catalog := nativePaletteCatalog(d)
 	const (
 		removeRelationshipsID = "remove-selected-relationships"
@@ -261,7 +261,7 @@ func (d *Desktop) renderCanvasContextMenu() {
 				})
 			})
 		}
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.Start})
 	ui.Watch(open.Get, func(show, _ bool) {
 		if !show {
 			c.Post(func() {

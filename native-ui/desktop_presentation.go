@@ -10,6 +10,18 @@ import (
 	"loom/internal/repoapp"
 )
 
+type desktopAssetSelection struct {
+	main, drawer, canvas []int64
+	primary              int64
+}
+
+func (d *Desktop) desktopAssetSelectionOnUI() desktopAssetSelection {
+	return desktopAssetSelection{
+		main: slices.Clone(d.selectedAssetIDs), drawer: slices.Clone(d.canvasDrawers.assetsSelection),
+		canvas: slices.Clone(d.selectedCanvasIDs), primary: d.selectedID,
+	}
+}
+
 type desktopSurface struct {
 	workspace   *WorkspaceData
 	page        workspacePage
@@ -34,6 +46,39 @@ type desktopPosters struct {
 	bitmaps  map[canvasPosterKey]*ui.Bitmap
 }
 
+type desktopInspectorSnapshot struct {
+	owner      *inspectorState
+	records    []inspectorRecord
+	edges      []int64
+	assetCount int
+	docked     bool
+	busy       bool
+	confirm    bool
+	mixed      bool
+	message    string
+	focus      string
+	move       *inspectorMoveRequest
+	arranging  bool
+	attachment bool
+}
+
+func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
+	snapshot := desktopInspectorSnapshot{owner: d.inspector, arranging: d.arrangeCommandID != 0}
+	if d.inspectorUsesAssetsSelectionOnUI() {
+		snapshot.assetCount = len(d.canvasDrawers.assetsSelection)
+	} else {
+		snapshot.edges = slices.Clone(d.selectedCanvasEdges)
+	}
+	if owner := snapshot.owner; owner != nil {
+		snapshot.docked = owner.docked
+		snapshot.records = slices.Clone(owner.records)
+		snapshot.busy, snapshot.confirm, snapshot.mixed = owner.busy, owner.confirm, owner.mixed
+		snapshot.message, snapshot.focus, snapshot.move = owner.message, owner.focusTarget, owner.move
+		snapshot.attachment = d.promptLibrary.open && d.promptLibrary.attachment == owner
+	}
+	return snapshot
+}
+
 type desktopPaletteSnapshot struct {
 	open, loading      bool
 	owner, request     uint64
@@ -53,21 +98,29 @@ func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
 // Route changes unmount the old page. Landing updates keep the window and its
 // shortcuts mounted. Canvas gestures and viewport changes keep their own host.
 type desktopPresentation struct {
-	context      *ui.Context
-	surface      *ui.Signal[desktopSurface]
-	landing      *ui.Signal[desktopLanding]
-	lastSurface  desktopSurface
-	lastLanding  desktopLanding
-	posters      *ui.Signal[desktopPosters]
-	lastPosters  uint64
-	canvas       *ui.Signal[canvasFrameState]
-	lastCanvas   canvasFrameState
-	lightbox     *ui.Signal[*lightboxState]
-	lastLightbox *lightboxState
-	drawers      *ui.Signal[canvasDrawerView]
-	lastDrawers  canvasDrawerView
-	palette      *ui.Signal[desktopPaletteSnapshot]
-	lastPalette  desktopPaletteSnapshot
+	context         *ui.Context
+	surface         *ui.Signal[desktopSurface]
+	landing         *ui.Signal[desktopLanding]
+	lastSurface     desktopSurface
+	lastLanding     desktopLanding
+	posters         *ui.Signal[desktopPosters]
+	lastPosters     uint64
+	canvas          *ui.Signal[canvasFrameState]
+	lastCanvas      canvasFrameState
+	lightbox        *ui.Signal[*lightboxState]
+	lastLightbox    *lightboxState
+	drawers         *ui.Signal[canvasDrawerView]
+	lastDrawers     canvasDrawerView
+	palette         *ui.Signal[desktopPaletteSnapshot]
+	lastPalette     desktopPaletteSnapshot
+	contextMenu     *ui.Signal[*canvasContextMenu]
+	lastContextMenu *canvasContextMenu
+	trash           *ui.Signal[*assetTrashConfirmation]
+	lastTrash       *assetTrashConfirmation
+	inspector       *ui.Signal[*desktopInspectorSnapshot]
+	lastInspector   *desktopInspectorSnapshot
+	assetSelection  *ui.Signal[desktopAssetSelection]
+	lastAssets      desktopAssetSelection
 }
 
 func (d *Desktop) desktopLandingOnUI() desktopLanding {
@@ -83,6 +136,8 @@ func (d *Desktop) viewPresentation() {
 		canvas := d.canvasFrameOnUI()
 		drawers := d.canvasDrawerViewOnUI()
 		palette := d.desktopPaletteSnapshotOnUI()
+		inspector := d.desktopInspectorSnapshotOnUI()
+		assets := d.desktopAssetSelectionOnUI()
 		p = &desktopPresentation{
 			context: c, surface: ui.NewSignal(initial), lastSurface: initial,
 			landing: ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
@@ -93,6 +148,11 @@ func (d *Desktop) viewPresentation() {
 			lightbox: ui.NewSignal(d.lightbox), lastLightbox: d.lightbox,
 			drawers: ui.NewSignal(drawers), lastDrawers: drawers,
 			palette: ui.NewSignal(palette), lastPalette: palette,
+			contextMenu: ui.NewSignal(d.canvasContextMenu), lastContextMenu: d.canvasContextMenu,
+			trash: ui.NewSignal(d.trashConfirmation), lastTrash: d.trashConfirmation,
+			inspector: ui.NewSignal(&inspector), lastInspector: &inspector,
+			assetSelection: ui.NewSignalFunc(assets, func(a, b desktopAssetSelection) bool { return reflect.DeepEqual(a, b) }),
+			lastAssets:     assets,
 		}
 		if d.presentations == nil {
 			d.presentations = make(map[*desktopPresentation]struct{})
@@ -104,6 +164,9 @@ func (d *Desktop) viewPresentation() {
 	})
 	ui.OnCleanup(func() {
 		d.runOnUI(func() { delete(d.presentations, p) })
+	})
+	ui.Watch(func() bool { return c.Size().Get().Width <= canvasDrawerCompactViewport }, func(compact, _ bool) {
+		d.runOnUI(func() { d.canvasDrawers.compact = compact })
 	})
 	ui.DynamicOn(p.surface.Get, func(surface desktopSurface) {
 		d.runOnUI(func() { d.viewOnUI(nativeQuestionMark, p) })
@@ -122,6 +185,22 @@ func (d *Desktop) viewPresentation() {
 				d.runOnUI(func() { data, actions = d.commandPaletteSourceOnUI(query) })
 				return data, actions
 			}, d.runOnUI)
+		}
+	})
+	ui.DynamicOn(func() *inspectorState {
+		snapshot := p.inspector.Get()
+		if snapshot.attachment || snapshot.owner == nil || snapshot.docked {
+			return nil
+		}
+		return snapshot.owner
+	}, func(owner *inspectorState) {
+		if owner != nil {
+			d.runOnUI(func() { d.renderInspector(p.inspector.Get) })
+		}
+	})
+	ui.DynamicOn(p.trash.Get, func(dialog *assetTrashConfirmation) {
+		if dialog != nil {
+			d.runOnUI(d.renderTrashConfirmation)
 		}
 	})
 }
@@ -145,20 +224,32 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	canvas := d.canvasFrameOnUI()
 	drawers := d.canvasDrawerViewOnUI()
 	palette := d.desktopPaletteSnapshotOnUI()
+	inspector := d.desktopInspectorSnapshotOnUI()
+	assets := d.desktopAssetSelectionOnUI()
 	for p := range d.presentations {
 		landing := p.lastLanding
 		if surface.workspace == nil {
 			landing = d.desktopLandingOnUI()
 		}
 		postersChanged := p.lastPosters != d.canvasPosterRevision
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette {
+		inspectorChanged := p.lastInspector.owner != inspector.owner || !reflect.DeepEqual(*p.lastInspector, inspector)
+		assetsChanged := !reflect.DeepEqual(assets, p.lastAssets)
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && reflect.DeepEqual(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
 		p.lastLightbox = d.lightbox
+		p.lastAssets = assets
 		p.lastDrawers = drawers
 		p.lastPalette = palette
+		p.lastContextMenu = d.canvasContextMenu
+		contextMenu := p.lastContextMenu
+		p.lastTrash = d.trashConfirmation
+		trash := p.lastTrash
 		lightbox := p.lastLightbox
+		if inspectorChanged {
+			p.lastInspector = &inspector
+		}
 		var posters desktopPosters
 		if postersChanged {
 			p.lastPosters = d.canvasPosterRevision
@@ -175,6 +266,14 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				p.lightbox.Set(lightbox)
 				p.drawers.Set(drawers)
 				p.palette.Set(palette)
+				p.contextMenu.Set(contextMenu)
+				p.trash.Set(trash)
+				if assetsChanged {
+					p.assetSelection.Set(assets)
+				}
+				if inspectorChanged {
+					p.inspector.Set(&inspector)
+				}
 			})
 		})
 	}

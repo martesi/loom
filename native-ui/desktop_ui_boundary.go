@@ -8,6 +8,10 @@ import "github.com/egoist/mygo/ui"
 func (d *Desktop) runOnUI(update func()) {
 	d.uiMu.Lock()
 	defer func() {
+		if len(d.presentations) != 0 {
+			d.syncCanvasDrawersOnUI()
+		}
+		d.dismissStaleCanvasContextMenuOnUI()
 		d.publishDesktopPresentationOnUI()
 		d.publishLightboxOnUI()
 		effects := d.takeUIEffectsOnUI()

@@ -13,7 +13,7 @@ import (
 )
 
 // assetImageCard reuses the inspector's selected bitmap; other rows use cached posters.
-func assetImageCard(asset service.LibraryRow, selected bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool, options assetGalleryOptions, drawer bool) ui.Element {
+func assetImageCard(asset service.LibraryRow, selected func() bool, preview previewPane, poster *ui.Bitmap, observe func(*ui.Painter, ui.Rect), theme *ui.Theme, gallery bool, options assetGalleryOptions, drawer bool) ui.Element {
 	kind := "Image"
 	if store.IsVideoFile(asset.FilePath) {
 		kind = "Video"
@@ -29,21 +29,23 @@ func assetImageCard(asset service.LibraryRow, selected bool, preview previewPane
 	if asset.Missing {
 		description += ", missing source"
 	}
-	border := theme.Border
-	if selected {
-		border = theme.Accent
-		description = "Selected. " + description
+	border := func() s.Color {
+		if selected() {
+			return theme.Accent
+		}
+		return theme.Border
 	}
 	row := ui.ButtonBase().Key(asset.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.Clip)).Label(assetListItemLabel(asset.ID, asset.FileName)).
-		Description(description)
+		Description(func() string {
+			if selected() {
+				return "Selected. " + description
+			}
+			return description
+		}).Checked(selected)
 	if drawer && !gallery {
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		row.Style(s.Padding(6, 0))
-		if selected {
-			row.Style(s.Background(theme.Selection))
-		} else {
-			row.Style(s.Hover(s.Background(theme.Selection)))
-		}
+		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(theme.Selection)))
 	} else if drawer {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
@@ -95,7 +97,7 @@ func assetImageCard(asset service.LibraryRow, selected bool, preview previewPane
 			}
 			well.Children(func() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if !asset.Missing && selected && preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
+				if !asset.Missing && selected() && preview.Status.Kind == previewViewReady && preview.Bitmap != nil {
 					fit := ui.Contain
 					if gallery && !options.contain {
 						fit = ui.Cover
@@ -238,7 +240,13 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 			observe = func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) }
 		}
 	}
-	row := assetImageCard(asset, selected, preview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible).Checked(selected)
+	isSelected := func() bool {
+		if actions.AssetSelected != nil {
+			return actions.AssetSelected(actions.Drawers.assetsVisible, asset.ID)
+		}
+		return selected
+	}
+	row := assetImageCard(asset, isSelected, preview, poster, observe, theme, gallery, actions.GalleryOptions, actions.Drawers.assetsVisible)
 	if actions.AssetRowFocus != nil && row.Focused() {
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		row.Ref(actions.AssetRowFocus)

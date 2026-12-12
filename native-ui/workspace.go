@@ -212,6 +212,7 @@ type workspaceActions struct {
 	AssetRowDrag           func(ui.Element, service.LibraryRow)
 	AssetRowMenu           func(ui.Element, int64)
 	SelectedAssetIDs       []int64
+	AssetSelected          func(drawer bool, id int64) bool
 	OpenLightbox           func(int64)
 	OpenInspector          func()
 	SetCanvasPosters       func(*ui.Painter, *service.CanvasData, []canvasPosterKey, []canvasPosterProjection)
