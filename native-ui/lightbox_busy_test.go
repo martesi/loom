@@ -25,17 +25,13 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
 	relatedBusy := make(chan struct{}, 1)
-	d.preview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+	d.lightboxPreview = newDesktopPreviewWithPresentation(d, d.applyLightboxPreviewOnUI, false)
+	d.lightboxPreview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
 		result, err := session.(*service.PreviewSession).LookupPosterRendition(ctx, request)
 		if request.ImageID == related.ID && result.Outcome == service.PreviewBusy {
-			d.preview.mu.Lock()
-			lightbox := d.preview.canvasPosters.scope.lightbox != nil
-			d.preview.mu.Unlock()
-			if lightbox {
-				select {
-				case relatedBusy <- struct{}{}:
-				default:
-				}
+			select {
+			case relatedBusy <- struct{}{}:
+			default:
 			}
 		}
 		return result, err
@@ -75,13 +71,21 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	release := sync.OnceFunc(store.LockRepoOperations(path))
 	t.Cleanup(release)
 	clickDrawerPaletteControl(t, tester, "Show info panel")
-	select {
-	case <-relatedBusy:
-		release()
-	case <-time.After(5 * time.Second):
-		t.Fatal("related Lightbox rendition did not encounter the held repository lock")
+	deadline := time.After(5 * time.Second)
+waitForBusy:
+	for {
+		select {
+		case <-relatedBusy:
+			break waitForBusy
+		case update := <-dispatcher.updates:
+			update()
+			tester.Frame()
+		case <-deadline:
+			t.Fatal("related Lightbox rendition did not encounter the held repository lock")
+		}
 	}
-	awaitCanvasPosters(t, d, dispatcher, tester, 1, 1)
+	release()
+	awaitLightboxRelatedPoster(t, d, dispatcher, tester, canvasPosterKey{id: related.ID})
 	tile, ok := tester.AccessByRole(ui.RoleButton, filepath.Base(related.FilePath))
 	if !ok {
 		t.Fatal("related Lightbox tile is missing")

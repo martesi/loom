@@ -66,7 +66,7 @@ func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, 
 	return keys
 }
 
-// A zero scope has no demand. At most one surface owns the worker and bitmaps.
+// A zero scope has no demand. Each preview worker owns one scope at a time.
 type posterScope struct {
 	canvas   *service.CanvasData
 	assets   assetPosterScope
@@ -150,11 +150,28 @@ func (p *desktopPreview) clearCanvasPostersLocked() context.CancelFunc {
 	return cancel
 }
 
+// Lightbox takes priority over background work without dropping loaded posters.
+func (p *desktopPreview) pauseCanvasPosters(paused bool) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.canvasPostersPaused == paused {
+		return nil
+	}
+	p.canvasPostersPaused = paused
+	cancel := p.canvasPosters.cancel
+	return func() {
+		if paused && cancel != nil {
+			cancel()
+		}
+		p.signal()
+	}
+}
+
 func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSession, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	batch := &p.canvasPosters
-	if p.closed || p.repository == "" || batch.scope == (posterScope{}) ||
+	if p.closed || p.canvasPostersPaused || p.repository == "" || batch.scope == (posterScope{}) ||
 		(p.visible && p.selectedID > 0 && p.requestID != p.completedID) {
 		return canvasPosterWork{}, nil, false
 	}
@@ -278,7 +295,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	p.mu.Lock()
-	if !p.matchesCanvasPosterLocked(work) || p.session != session ||
+	if p.canvasPostersPaused || !p.matchesCanvasPosterLocked(work) || p.session != session ||
 		(p.visible && p.selectedID > 0 && p.requestID != p.completedID) {
 		p.mu.Unlock()
 		return true
@@ -483,13 +500,26 @@ func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
 }
 
 func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels *image.RGBA) bool {
-	if !d.posterScopeCurrentOnUI(d.posterSource) || d.workspace.Repository.Path != work.repository {
+	p.mu.Lock()
+	scope := p.canvasPosters.scope
+	current := p.matchesCanvasPosterLocked(work)
+	p.mu.Unlock()
+	if !current || !d.posterScopeCurrentOnUI(scope) || d.workspace.Repository.Path != work.repository {
 		return false
 	}
-	p.mu.Lock()
-	current := p.matchesCanvasPosterLocked(work) && p.canvasPosters.scope == d.posterSource
-	p.mu.Unlock()
-	if !current {
+	// The modal shares the repository, but not the underlying surface's bitmaps.
+	if s := scope.lightbox; s != nil {
+		if p != d.lightboxPreview {
+			return false
+		}
+		if s.relatedPosterBitmaps == nil {
+			s.relatedPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
+		}
+		s.relatedPosterBitmaps[work.key] = ui.NewBitmap(pixels)
+		s.relatedPosterRevision++
+		return true
+	}
+	if p != d.preview || scope != d.posterSource {
 		return false
 	}
 	if work.promotion != 0 {

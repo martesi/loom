@@ -43,25 +43,27 @@ func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
 }
 
 type lightboxState struct {
-	stage         ui.Element
-	projection    *lightboxProjection
-	repository    *WorkspaceData
-	folder        *assetFolderView
-	position      lightboxPosition
-	back          []int64
-	forward       []int64
-	bitmap        *ui.Bitmap
-	animation     lightboxAnimation
-	neighbors     [2]lightboxNeighbor // Display only. Never a selected preview or export source.
-	thumbnailOnly bool
-	copySource    image.Image // Immutable pixels of the accepted slide.
-	copyStatus    string
-	status        string
-	info          bool
-	camera        lightboxCamera
-	swipe         lightboxSwipe
-	export        *lightboxExport
-	exportStatus  string
+	stage                 ui.Element
+	projection            *lightboxProjection
+	repository            *WorkspaceData
+	folder                *assetFolderView
+	position              lightboxPosition
+	back                  []int64
+	forward               []int64
+	bitmap                *ui.Bitmap
+	animation             lightboxAnimation
+	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview or export source.
+	thumbnailOnly         bool
+	copySource            image.Image // Immutable pixels of the accepted slide.
+	copyStatus            string
+	status                string
+	relatedPosterRevision uint64
+	relatedPosterBitmaps  map[canvasPosterKey]*ui.Bitmap
+	info                  bool
+	camera                lightboxCamera
+	swipe                 lightboxSwipe
+	export                *lightboxExport
+	exportStatus          string
 }
 
 func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
@@ -112,8 +114,9 @@ func (d *Desktop) openLightboxFromAssetsOnUI(id int64, fromAssets bool) bool {
 	}
 	d.canvasPointer = canvasPointerGesture{}
 	d.lightbox = s
-	d.clearPostersOnUI()
+	d.requestCanvasPosterPromotionOnUI(canvasPosterProjection{})
 	if d.preview != nil {
+		d.deferUIEffect(d.preview.pauseCanvasPosters(true))
 		d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), false, d.assetStatusVersion))
 	}
 	d.deferUIEffect(d.lightboxPreview.setRepository(d.workspace.Repository.Path))
@@ -256,9 +259,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	}
 	if pos.id != s.position.id {
 		d.cancelLightboxExportOnUI(s)
-		if d.posterSource.lightbox == s {
-			d.clearPostersOnUI()
-		}
+		d.clearLightboxPostersOnUI(s)
 	}
 	s.position = pos
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
@@ -327,13 +328,14 @@ func (d *Desktop) dismissLightboxOnUI() {
 		return
 	}
 	d.cancelLightboxExportOnUI(d.lightbox)
+	d.clearLightboxPostersOnUI(d.lightbox)
 	d.lightbox = nil
-	if d.posterSource.lightbox != nil {
-		d.clearPostersOnUI()
-	}
 	d.deferUIEffect(d.lightboxPreview.setRepository(""))
-	if d.preview != nil && d.page == assetsPage && !d.closed && !d.loading {
-		d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
+	if d.preview != nil {
+		if d.page == assetsPage && !d.closed && !d.loading {
+			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
+		}
+		d.deferUIEffect(d.preview.pauseCanvasPosters(false))
 	}
 }
 

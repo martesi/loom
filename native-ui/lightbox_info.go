@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -15,9 +16,31 @@ func (d *Desktop) toggleLightboxInfoOnUI(s *lightboxState) {
 	}
 	s.info = !s.info
 	d.lightboxInfoOpen = s.info
-	if !s.info && d.posterSource.lightbox == s {
-		d.clearPostersOnUI()
+	if !s.info {
+		d.clearLightboxPostersOnUI(s)
 	}
+}
+
+func (d *Desktop) clearLightboxPostersOnUI(s *lightboxState) {
+	if len(s.relatedPosterBitmaps) != 0 {
+		s.relatedPosterBitmaps = nil
+		s.relatedPosterRevision++
+	}
+	d.deferUIEffect(d.lightboxPreview.setPosterDemand(posterScope{}, nil))
+}
+
+func (d *Desktop) setLightboxPosterDemandOnUI(scope posterScope, keys []canvasPosterKey) {
+	if !d.posterScopeCurrentOnUI(scope) {
+		return
+	}
+	s := scope.lightbox
+	for key := range s.relatedPosterBitmaps {
+		if !slices.Contains(keys, key) {
+			delete(s.relatedPosterBitmaps, key)
+			s.relatedPosterRevision++
+		}
+	}
+	d.deferUIEffect(d.lightboxPreview.setPosterDemand(scope, keys))
 }
 
 func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision func() uint64) {
@@ -32,9 +55,7 @@ func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision fu
 				Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).
 				DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 					d.runOnUI(func() {
-						if d.posterScopeCurrentOnUI(scope) {
-							d.setPosterScopeOnUI(scope, paint.keys[:paint.len])
-						}
+						d.setLightboxPosterDemandOnUI(scope, paint.keys[:paint.len])
 					})
 				}).
 				Children(func() {
@@ -110,8 +131,8 @@ func (d *Desktop) renderLightboxLink(target service.LibraryRow, scope posterScop
 				well.Children(func() {
 					ui.DynamicOn(func() *ui.Bitmap {
 						posterRevision()
-						if d.posterSource == scope {
-							return d.canvasPosterBitmaps[key]
+						if d.posterScopeCurrentOnUI(scope) {
+							return scope.lightbox.relatedPosterBitmaps[key]
 						}
 						return nil
 					}, func(bitmap *ui.Bitmap) {

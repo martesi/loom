@@ -188,14 +188,14 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		t.Fatalf("info panel or connected Canvas placement missing: %q", tester.Texts())
 	}
 	related := canvasPosterKey{id: outside.ID}
-	desktop.preview.mu.Lock()
-	demand := slices.Clone(desktop.preview.canvasPosters.keys)
-	desktop.preview.mu.Unlock()
+	desktop.lightboxPreview.mu.Lock()
+	demand := slices.Clone(desktop.lightboxPreview.canvasPosters.keys)
+	desktop.lightboxPreview.mu.Unlock()
 	if !slices.Equal(demand, []canvasPosterKey{related}) {
 		t.Fatalf("related preview demand = %v, want only %v", demand, related)
 	}
 	if cachedPreviewFixtureSupported() {
-		awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 1)
+		awaitLightboxRelatedPoster(t, desktop, dispatcher, tester, related)
 		node, found := tester.AccessByRole(ui.RoleButton, "outside.png")
 		if !found || !canvasPosterHasFixturePixels(tester.Image(), node.Bounds) {
 			t.Fatal("related button did not paint its thumbnail")
@@ -229,9 +229,17 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if desktop.lightbox != nil || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{first.ID}) || desktop.posterSource.lightbox != nil {
+	if desktop.lightbox != nil || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{first.ID}) || len(s.relatedPosterBitmaps) != 0 {
 		t.Fatal("Escape did not close the lightbox, release related poster demand, and retain selection")
 	}
+}
+
+func awaitLightboxRelatedPoster(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, key canvasPosterKey) {
+	t.Helper()
+	s := desktop.lightbox
+	awaitRepositoryPhase(t, dispatcher, func() bool {
+		return s.relatedPosterBitmaps[key] == nil
+	}, tester.Frame, "Lightbox related poster")
 }
 
 func seedLightboxFixture(t *testing.T) (string, store.Image, store.Image, store.Image) {

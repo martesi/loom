@@ -152,7 +152,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 				t.Fatalf("related asset is not a labeled 64px thumbnail tile: %+v", tile)
 			}
 			if cachedPreviewFixtureSupported() {
-				awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 1)
+				awaitLightboxRelatedPoster(t, desktop, dispatcher, tester, canvasPosterKey{id: outside.ID})
 				pixel := tester.Image().RGBAAt(int(tile.X+tile.W/2), int(tile.Y+tile.H/2))
 				if pixel.B < 150 || pixel.R > 50 || pixel.G > 50 {
 					t.Fatalf("related tile did not paint blue original pixels: %v", pixel)
