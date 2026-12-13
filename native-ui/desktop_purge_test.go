@@ -93,7 +93,9 @@ func TestNativeAssetsPurgeConfirmsExactTrashAndRejectsRestoredSelection(t *testi
 	if err := os.WriteFile(unrelatedNew, []byte("unregistered"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	observer, err := sql.Open("sqlite", readOnlySQLiteFileURI(filepath.Join(path, ".loom", "db.sqlite")))
+	// Match the bounded wait used by read-only catalog connections during WAL recovery.
+	dsn := readOnlySQLiteFileURI(filepath.Join(path, ".loom", "db.sqlite")) + "&_pragma=busy_timeout(5000)"
+	observer, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
