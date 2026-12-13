@@ -74,14 +74,17 @@ func displayShortcutText(shortcut string) string {
 }
 
 func shortcutKeycaps(shortcut string) {
+	shortcutKeycapsWithBackground(shortcut, s.Palette.SurfaceHover)
+}
+
+func shortcutKeycapsWithBackground(shortcut string, background s.Color) {
 	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 		for index, keys := range shortcutKeyLabels(shortcut, runtime.GOOS == "darwin") {
 			if index > 0 {
 				ui.Text("/").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			}
 			for _, key := range keys {
-				ui.Text(key).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(20), s.Height(20), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(4), s.Background(s.Palette.
-					SurfaceHover))
+				ui.Text(key).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(20), s.Height(20), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(4), s.Background(background))
 			}
 		}
 	})

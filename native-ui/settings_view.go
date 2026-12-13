@@ -104,7 +104,7 @@ func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsAct
 	return func() {
 		c := ui.Current()
 		theme := c.Theme()
-		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(s.Palette.Surface), s.Padding(16), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(canvasShellCard(theme)), s.Padding(0, 16, 16), s.Gap(12)).Children(func() {
 			if showHeading {
 				ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
 			}
@@ -153,6 +153,8 @@ func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsAct
 	}
 }
 
+const settingsSectionInset = 7
+
 func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
 	c := ui.Current()
 	width := c.Size().Get().Width
@@ -170,13 +172,13 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 	nav := func() {
 		var items ui.Element
 		if wide {
-			items = ui.Column().Style(s.Width(160), s.NoShrink(true), s.Gap(6))
+			items = ui.Column().Style(s.Width(160), s.NoShrink(true), s.Gap(8))
 		} else {
 			items = ui.Row().Style(s.Width(s.Fill), s.Gap(8))
 		}
-		items.Role(ui.RoleNavigation).Label("Settings sections").Children(func() {
+		items.Style(s.Margin(settingsSectionInset, 0, 0, 0)).Role(ui.RoleNavigation).Label("Settings sections").Children(func() {
 			for index, label := range []string{"Appearance", "Keyboard", "Repository"} {
-				item := ui.ButtonBase().Label(label).Style(s.MinHeight(32), s.Padding(4, 10), s.Radius(4))
+				item := ui.ButtonBase().Label(label).Style(s.MinHeight(32), s.Padding(4, 12), s.Radius(4), s.Justify(s.Start))
 				if wide {
 					item.Style(s.Width(s.Fill))
 				}
@@ -187,12 +189,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 						item.Current(ui.CurrentNone)
 					}
 				})
-				item.Style(s.Hover(s.Background(s.Palette.SurfaceHover)), s.Background(func() s.Color {
-					if index == activeTab.Get() {
-						return c.Theme().SurfaceHover
-					}
-					return s.Transparent
-				}))
+				item.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 				item.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true)) })
 				item.OnClick(func() { navigate(index) })
 			}
@@ -206,7 +203,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 			scroll.Style(s.Width(s.Fill))
 		}
 		scroll.Label("Settings content").Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(20)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(24-settingsSectionInset)).Children(func() {
 				settingsSection(state, settingsTabAppearance, &targets[settingsTabAppearance], func() {
 					appearanceSettings(data, actions)
 					ui.Show(func() bool { return data().StorageFailed }, func() {
@@ -216,7 +213,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 				settingsSection(state, settingsTabKeyboard, &targets[settingsTabKeyboard], func() {
 					ui.DynamicOn(func() string {
 						if recording.Get() != "" {
-							return "Press a shortcut. Press Escape to cancel."
+							return ""
 						}
 						return data().ShortcutFeedback
 					}, func(message string) {
@@ -254,20 +251,20 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 }
 
 func settingsSection(state *SettingsViewState, index int, target *ui.Element, content func()) {
-	section := ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Ref(target).Children(content)
+	section := ui.Column().Style(s.Width(s.Fill), s.Gap(10), s.Padding(settingsSectionInset, 0, 0, 0)).Ref(target).Children(content)
 	if state.jumpToSection && state.ActiveTab == index {
 		section.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 	}
 }
 
 func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-		ui.Text("Appearance").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Text("Appearance").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		ui.Field("Theme", func() {
 			value := func() string { return titleCaseSetting(data().Theme, "System") }
 			chosen := ui.NewSignal(value())
 			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
-			ui.Select(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
+			settingsSelect(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Style(settingsSelectStyle(40, 4)).Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
 				if actions.OnThemeChange != nil {
 					actions.OnThemeChange(strings.ToLower(chosen.Get()))
 				}
@@ -280,7 +277,7 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 			value := func() string { return titleCaseSetting(data().Density, "Comfortable") }
 			chosen := ui.NewSignal(value())
 			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
-			ui.Select(chosen, []string{"Comfortable", "Compact"}).Label("Density").Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
+			settingsSelect(chosen, []string{"Comfortable", "Compact"}).Label("Density").Style(settingsSelectStyle(40, 4)).Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
 				if actions.OnDensityChange != nil {
 					actions.OnDensityChange(strings.ToLower(chosen.Get()))
 				}
@@ -298,8 +295,8 @@ func (state *SettingsViewState) cancelShortcutRecording() {
 }
 
 func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-		ui.Text("Keyboard").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Text("Keyboard").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.Margin(0, 0, 8, 0), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		if len(shortcuts) == 0 {
 			ui.Text("No keyboard shortcuts are available.").Style(s.TextColor(s.Palette.TextMuted))
 			return
@@ -307,14 +304,18 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 		category := ""
 		for _, shortcut := range shortcuts {
 			if shortcut.Category != category {
+				gap := float32(0)
+				if category != "" {
+					gap = 12
+				}
 				category = shortcut.Category
-				ui.Text(category).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(s.Palette.TextMuted))
+				ui.Text(category).Style(s.Margin(gap, 0, 0, 0), s.FontSize(12), s.FontWeight(650), s.TextColor(s.Palette.TextMuted))
 			}
-			ui.Row().Key(shortcut.ID).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ui.Text(shortcut.Label).Style(s.TextColor(s.Palette.Text))
+			ui.Row().Key(shortcut.ID).Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(16), s.Align(s.Start)).Children(func() {
+				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(shortcut.Label).Style(s.FontSize(14), s.TextColor(s.Palette.Text))
 					if shortcut.Context != "" {
-						ui.Text(shortcut.Context).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+						ui.Text(shortcut.Context).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 				if shortcut.Customizable {
@@ -323,13 +324,17 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 						return !shortcut.Rebindable || actions.OnShortcutSave == nil || data().RebindingUnavailable && !active()
 					}
 					button := ui.ButtonBase().Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
-						Tooltip("Change shortcut").Description(displayShortcutText(shortcut.Shortcut)).
-						Style(s.MinWidth(96), s.Height(32), s.Padding(0, 8), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(s.Palette.
-							Border)).Disabled(disabled)
+						Tooltip("Change shortcut").Description(func() string {
+						if active() {
+							return "Press a shortcut. Press Escape to cancel."
+						}
+						return displayShortcutText(shortcut.Shortcut)
+					}).
+						Style(s.MinWidth(96), s.Height(32), s.Padding(0, 8), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .15))).Disabled(disabled)
 					button.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 					button.Children(func() {
 						ui.Show(active, func() { ui.Text("Press keys…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
-						ui.Show(func() bool { return !active() }, func() { shortcutKeycaps(shortcut.Shortcut) })
+						ui.Show(func() bool { return !active() }, func() { shortcutKeycapsWithBackground(shortcut.Shortcut, s.RGBA(0, 0, 0, .06)) })
 					})
 					stop := func() {
 						state.cancelShortcutRecording()
@@ -369,7 +374,7 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 						})
 					}
 				} else {
-					shortcutKeycaps(shortcut.Shortcut)
+					shortcutKeycapsWithBackground(shortcut.Shortcut, s.RGBA(0, 0, 0, .06))
 				}
 			})
 		}
@@ -379,68 +384,72 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 
 func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-		ui.Text("Repository").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text("Repository").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		ui.Text("Scan for source changes or remove generated renditions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		if !data.RepositoryOpen {
 			ui.Text("Open a repository to use repository settings and actions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			return
 		}
-		ui.Field("Import files as", func() {
-			value := titleCaseSetting(data.ImportMode, "Copy")
-			if data.ImportMode != "move" && data.ImportMode != "link" {
-				value = "Copy"
-			}
-			chosen := ui.NewSignal(value)
-			ui.Select(chosen, []string{"Copy", "Move", "Link"}).Label("Import files as").Disabled(settingDisabled(data, SettingImportMode)).OnChange(func() {
-				if actions.OnImportModeChange != nil {
-					actions.OnImportModeChange(strings.ToLower(chosen.Get()))
+		settingsRepositoryField("Import files as", 3,
+			"Applies when importing from the desktop file picker. Clipboard import copies unless it is explicitly marked as cut.", func() {
+				value := titleCaseSetting(data.ImportMode, "Copy")
+				if data.ImportMode != "move" && data.ImportMode != "link" {
+					value = "Copy"
 				}
+				chosen := ui.NewSignal(value)
+				settingsSelect(chosen, []string{"Copy", "Move", "Link"}).
+					Label("Import files as").
+					Style(settingsSelectStyle(32, 4), s.Padding(0, 8), s.FontSize(14), s.Width(s.Fit), s.MinWidth(0), s.BorderColor(s.Palette.Border)).
+					Disabled(settingDisabled(data, SettingImportMode)).
+					OnChange(func() {
+						if actions.OnImportModeChange != nil {
+							actions.OnImportModeChange(strings.ToLower(chosen.Get()))
+						}
+					})
+				settingStatus(data, SettingImportMode, "Import files as")
 			})
-			settingStatus(data, SettingImportMode, "Import files as")
-		})
-		ui.Text("Applies when importing from the desktop file picker. Clipboard import copies unless marked as cut.").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		ui.Field("View layout width", func() {
-			value := data.ViewLayoutWidth
-			if value == "" {
-				value = "Use canvas width"
-			}
-			options := []string{"Use canvas width", "1200", "1800", "2400"}
-			if data.ViewLayoutWidth != "" && !containsString(options, data.ViewLayoutWidth) {
-				options = append(options, data.ViewLayoutWidth)
-			}
-			chosen := ui.NewSignal(value)
-			ui.Select(chosen, options).Label("View layout width").Disabled(settingDisabled(data, SettingViewLayoutWidth)).OnChange(func() {
-				if actions.OnViewLayoutWidthChange != nil {
-					if chosen.Get() == "Use canvas width" {
-						actions.OnViewLayoutWidthChange("")
-					} else {
-						actions.OnViewLayoutWidthChange(chosen.Get())
+		settingsRepositoryField("View layout width", 7,
+			"Controls how View arranges components. The canvas width is sampled when arranging; resizing does not rearrange the board.", func() {
+				value := data.ViewLayoutWidth
+				if value == "" {
+					value = "Use canvas width"
+				}
+				options := []string{"Use canvas width", "1200", "1800", "2400"}
+				if data.ViewLayoutWidth != "" && !containsString(options, data.ViewLayoutWidth) {
+					options = append(options, data.ViewLayoutWidth)
+				}
+				chosen := ui.NewSignal(value)
+				settingsSelect(chosen, options).Label("View layout width").Style(settingsSelectStyle(32, 16)).Disabled(settingDisabled(data, SettingViewLayoutWidth)).OnChange(func() {
+					if actions.OnViewLayoutWidthChange != nil {
+						if chosen.Get() == "Use canvas width" {
+							actions.OnViewLayoutWidthChange("")
+						} else {
+							actions.OnViewLayoutWidthChange(chosen.Get())
+						}
 					}
-				}
+				})
+				settingStatus(data, SettingViewLayoutWidth, "View layout width")
 			})
-			settingStatus(data, SettingViewLayoutWidth, "View layout width")
-		})
-		ui.Text("Controls how View arranges components. The canvas width is sampled when arranging.").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		ui.Field("Group spacing", func() {
-			value := normalizeGroupSpacing(data.GroupSpacing)
-			if value == "120" {
-				value = "120 (default)"
-			}
-			chosen := ui.NewSignal(value)
-			ui.Select(chosen, []string{"60", "120 (default)", "180", "240"}).Label("Group spacing").Disabled(settingDisabled(data, SettingGroupSpacing)).OnChange(func() {
-				raw := chosen.Get()
-				if actions.OnGroupSpacingChange != nil {
-					if raw == "120 (default)" {
-						raw = ""
+		settingsRepositoryField("Group spacing", 0,
+			"Space between groups in canvas units. Applies the next time you auto-arrange View or the whole canvas in Edit.", func() {
+				value := normalizeGroupSpacing(data.GroupSpacing)
+				if value == "120" {
+					value = "120 (default)"
+				}
+				chosen := ui.NewSignal(value)
+				settingsSelect(chosen, []string{"60", "120 (default)", "180", "240"}).Label("Group spacing").Style(settingsSelectStyle(32, 16)).Disabled(settingDisabled(data, SettingGroupSpacing)).OnChange(func() {
+					raw := chosen.Get()
+					if actions.OnGroupSpacingChange != nil {
+						if raw == "120 (default)" {
+							raw = ""
+						}
+						actions.OnGroupSpacingChange(raw)
 					}
-					actions.OnGroupSpacingChange(raw)
-				}
+				})
+				settingStatus(data, SettingGroupSpacing, "Group spacing")
 			})
-			settingStatus(data, SettingGroupSpacing, "Group spacing")
-		})
-		ui.Text("Space between groups in canvas units. Applies the next time you arrange View or the whole canvas in Edit.").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
-			rescan := ui.Button("Rescan repository").Style(s.Height(32), s.Padding(0, 10), s.FontSize(12)).
+			rescan := ui.Button("Rescan repository").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.RGBA(0, 0, 0, .16))).
 				Disabled(data.BusyOperation != "" || actions.OnRescan == nil)
 			if data.BusyOperation == "rescan" {
 				rescan.Label("Rescanning…")
@@ -450,7 +459,8 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 					actions.OnRescan()
 				}
 			})
-			invalidate := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 10), s.FontSize(12), s.TextColor(s.Palette.Danger)).
+			invalidate := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.Radius(4), s.Background(s.Transparent), s.TextColor(s.Palette.Danger),
+				s.BorderColor(s.Palette.Danger.Alpha(.30)), s.Hover(s.Background(s.Palette.Danger.Alpha(.08)))).
 				Ref(&state.cacheOpener).Disabled(data.BusyOperation != "" || actions.OnInvalidateCache == nil)
 			invalidate.OnClick(func() {
 				if actions.OnInvalidateCache != nil {
@@ -458,15 +468,67 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 				}
 			})
 		})
-		if data.BusyOperation == "rescan" {
-			ui.Text("Rescanning repository…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		} else if data.BusyOperation == "invalidate" {
-			ui.Text("Removing generated renditions…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		}
-		if data.Feedback != "" {
-			ui.Text(data.Feedback).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		}
+		ui.Column().Style(s.Width(s.Fill), s.MinHeight(16)).Children(func() {
+			if data.BusyOperation == "rescan" {
+				settingsRepositoryStatus("Rescanning repository…")
+			} else if data.BusyOperation == "invalidate" {
+				settingsRepositoryStatus("Removing generated renditions…")
+			}
+			if data.Feedback != "" {
+				settingsRepositoryStatus(data.Feedback)
+			}
+		})
 	})
+}
+
+func settingsRepositoryField(label string, after float32, help string, control func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Margin(0, 0, after, 0)).Children(func() {
+		ui.Field(label, control).Style(s.Gap(4))
+		ui.Text(help).Style(s.FontSize(12), s.LineHeight(1.33), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
+	theme := ui.Current().Theme()
+	selectParts := ui.SelectBase(selected)
+	trigger := selectParts.Trigger.Value(selected).Style(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6),
+		s.BorderWidth(1), s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
+	trigger.Children(func() {
+		ui.Text(selected).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Draw(func(p *ui.Painter, bounds ui.Rect) {
+			p.Icon(chevronDownIcon, bounds, theme.TextMuted)
+		})
+	})
+	selectParts.Popup(func(panel ui.Element) {
+		panel.Style(s.Width(s.Fit), s.MinWidth(0), s.MaxHeight(384), s.Padding(4, 0), s.Radius(6),
+			s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)),
+			s.Overflow(s.Scroll), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, .16)}))
+		for _, option := range options {
+			selectParts.Item(option).Label(option).Style(
+				s.Width(s.Fill), s.Height(30.75), s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10),
+				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Focused(s.Background(paletteActiveBackground(theme))),
+			).Children(func() {
+				ui.Box().Style(s.Width(14), s.NoShrink(true)).AccessHidden(true).Children(func() {
+					ui.Show(func() bool { return selected.Get() == option }, func() {
+						ui.Text("✓").Style(s.FontSize(12), s.TextColor(s.Palette.Accent))
+					})
+				})
+				ui.Text(option).Style(s.SingleLine(true))
+			})
+		}
+	}, ui.Placement{Align: s.Start, Offset: 4, EdgeMargin: 16})
+	return trigger
+}
+
+func settingsSelectStyle(height, radius float32) s.Attr {
+	return s.Of(s.Height(height), s.Padding(0, 8), s.Radius(radius), s.FontSize(12),
+		s.FontWeight(500), s.Background(canvasShellCard(ui.Current().Theme())), s.BorderColor(s.RGBA(0, 0, 0, .15)))
+}
+
+func settingsRepositoryStatus(message string) {
+	ui.Text(message).Role(ui.RoleStatus).Style(s.FontSize(12), s.LineHeight(1.33), s.TextColor(s.Palette.TextMuted))
 }
 
 func settingDisabled(data *SettingsSnapshot, key SettingKey) bool {
