@@ -33,6 +33,10 @@ func TestNativeRepositorySwitcherShowsCurrentPathAndImportScope(t *testing.T) {
 	if !tester.HasText(hint) || footer.Bounds.Y <= open.Bounds.Y {
 		t.Fatalf("path and import context must follow the choices: %+v / %+v", footer, open)
 	}
+	hintBounds, hintOK := tester.Find(hint)
+	if !hintOK || hintBounds.X > footer.Bounds.X+12 || hintBounds.W < 340 || hintBounds.Y <= footer.Bounds.Y+15 {
+		t.Fatalf("import hint must span the full row below the path: footer=%+v hint=%+v", footer.Bounds, hintBounds)
+	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
 	if desktop.workspace.Repository.Path != alpha.Path || desktop.loading || !tester.Focused("Switch repository") {
