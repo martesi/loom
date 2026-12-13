@@ -106,7 +106,7 @@ type canvasPosterWork struct {
 	compact    bool
 }
 
-func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey) func() {
+func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey, retained map[canvasPosterKey]bool) func() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	batch := &p.canvasPosters
@@ -134,6 +134,20 @@ func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterK
 		}
 	}
 	batch.keys = slices.Clone(keys)
+	if len(retained) > 0 {
+		if batch.done == nil {
+			batch.done = make(map[canvasPosterKey]bool, len(retained))
+		}
+		for key, detailed := range retained {
+			batch.done[key] = true
+			if detailed && scope.canvas != nil {
+				if batch.detailed == nil {
+					batch.detailed = make(map[canvasPosterKey]bool, canvasPosterLimit)
+				}
+				batch.detailed[key] = true
+			}
+		}
+	}
 	return func() {
 		if cancel != nil {
 			cancel()
@@ -209,8 +223,9 @@ func (p *desktopPreview) finishCanvasPosterLocked(work canvasPosterWork) {
 }
 
 type canvasPosterUpload struct {
-	work   canvasPosterWork
-	pixels *image.RGBA
+	work    canvasPosterWork
+	pixels  *image.RGBA
+	compact *image.RGBA
 }
 
 // Dense overview posters share one frame-rate-limited publication. Keep the
@@ -246,7 +261,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 		p.dispatchPreviewOnUI(func() {
 			changed := false
 			for _, upload := range uploads {
-				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels) {
+				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels, upload.compact) {
 					changed = true
 				}
 			}
@@ -361,7 +376,12 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	}
 	p.mu.Unlock()
 	if current && (pixels != nil || work.promotion != 0) {
-		*uploads = append(*uploads, canvasPosterUpload{work, pixels})
+		var compact *image.RGBA
+		if pixels != nil && !lightbox && !work.compact && work.promotion == 0 &&
+			max(pixels.Bounds().Dx(), pixels.Bounds().Dy()) > canvasPosterOverviewSide {
+			compact = scaleCanvasPoster(pixels, canvasPosterOverviewSide)
+		}
+		*uploads = append(*uploads, canvasPosterUpload{work, pixels, compact})
 	}
 	return true
 }
@@ -460,6 +480,61 @@ func (d *Desktop) clearDrawerPostersOnUI() {
 	}
 }
 
+type retainedPoster struct {
+	compact *ui.Bitmap
+	detail  *ui.Bitmap
+}
+
+func (d *Desktop) retainedPosterOnUI(key canvasPosterKey) *ui.Bitmap {
+	if d.closed || d.loading || d.cacheInvalidating || d.workspace == nil {
+		return nil
+	}
+	return d.retainedPosters[key].compact
+}
+
+func (d *Desktop) resetRetainedPostersOnUI() {
+	if len(d.retainedPosters) > 0 {
+		d.canvasPosterRevision++
+	}
+	d.retainedPosters = nil
+	d.clearPostersOnUI()
+}
+
+// Catalog updates may replace a file without changing its database ID.
+func (d *Desktop) reconcileRetainedPostersOnUI(active, archived, trashed []service.LibraryRow) {
+	if len(d.retainedPosters) == 0 || d.workspace == nil {
+		return
+	}
+	type source struct {
+		path, fingerprint string
+		revision          int64
+		unavailable       bool
+	}
+	sources := make(map[canvasPosterKey]source, len(d.retainedPosters))
+	for _, rows := range [][]service.LibraryRow{active, archived, trashed} {
+		for _, row := range rows {
+			key := assetPosterKey(row)
+			if _, visited := d.retainedPosters[key]; visited {
+				sources[key] = source{row.FilePath, row.SourceFingerprint, row.SourceRevision, row.Missing || row.Trashed}
+			}
+		}
+	}
+	before := len(d.retainedPosters)
+	for _, rows := range [][]service.LibraryRow{d.workspace.Assets, d.workspace.ArchivedAssets, d.workspace.TrashedAssets} {
+		for _, row := range rows {
+			key := assetPosterKey(row)
+			current, found := sources[key]
+			if !found || current != (source{row.FilePath, row.SourceFingerprint, row.SourceRevision, row.Missing || row.Trashed}) {
+				delete(d.retainedPosters, key)
+			}
+		}
+	}
+	if len(d.retainedPosters) != before {
+		d.canvasPosterRevision++
+		d.clearPostersOnUI()
+	}
+}
+
 func (d *Desktop) clearPostersOnUI() {
 	d.canvasPosterDemand = canvasAndDrawerPosterDemand{}
 	d.setPosterScopeOnUI(posterScope{}, nil)
@@ -487,8 +562,31 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 			}
 		}
 	}
+	var retained map[canvasPosterKey]bool
+	for _, key := range keys {
+		if d.canvasPosterBitmaps[key] != nil {
+			continue
+		}
+		entry := d.retainedPosters[key]
+		bitmap := entry.compact
+		useDetail := entry.detail != nil && len(keys) <= canvasPosterLimit
+		if useDetail {
+			bitmap = entry.detail
+		}
+		if bitmap != nil {
+			if d.canvasPosterBitmaps == nil {
+				d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, len(keys))
+			}
+			if retained == nil {
+				retained = make(map[canvasPosterKey]bool)
+			}
+			retained[key] = useDetail
+			d.canvasPosterBitmaps[key] = bitmap
+			d.canvasPosterRevision++
+		}
+	}
 	if d.preview != nil {
-		d.deferUIEffect(d.preview.setPosterDemand(scope, keys))
+		d.deferUIEffect(d.preview.setPosterDemand(scope, keys, retained))
 	}
 }
 
@@ -499,7 +597,7 @@ func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
 	return d.canvasPosterBitmaps[key]
 }
 
-func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels *image.RGBA) bool {
+func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels, compact *image.RGBA) bool {
 	p.mu.Lock()
 	scope := p.canvasPosters.scope
 	current := p.matchesCanvasPosterLocked(work)
@@ -536,7 +634,23 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		if d.canvasPosterBitmaps == nil {
 			d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
 		}
-		d.canvasPosterBitmaps[work.key] = ui.NewBitmap(pixels)
+		bitmap := ui.NewBitmap(pixels)
+		d.canvasPosterBitmaps[work.key] = bitmap
+		if d.retainedPosters == nil {
+			d.retainedPosters = make(map[canvasPosterKey]retainedPoster)
+		}
+		entry := d.retainedPosters[work.key]
+		if work.compact {
+			entry.compact = bitmap
+		} else {
+			entry.detail = bitmap
+			if compact == nil {
+				entry.compact = bitmap
+			} else {
+				entry.compact = ui.NewBitmap(compact)
+			}
+		}
+		d.retainedPosters[work.key] = entry
 	}
 	d.canvasPosterRevision++
 	return true

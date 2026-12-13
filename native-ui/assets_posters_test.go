@@ -122,6 +122,25 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 	}
 	awaitCanvasPosters(t, desktop, dispatcher, tester, bitmaps, len(keys))
 	assertPixels(last, lastName, bitmaps != 0)
+	if cachedPreviewFixtureSupported() {
+		for i := 0; i < 18 && !slices.Contains(demand(), first); i++ {
+			tester.Scroll(ui.Point{X: list.Bounds.X + 90, Y: list.Bounds.Y + list.Bounds.H/2}, 0, -440)
+			tester.Frame()
+		}
+		awaitCanvasPosters(t, desktop, dispatcher, tester, 1, len(demand()))
+		assertPixels(first, firstName, true)
+		mu.Lock()
+		lookups := 0
+		for _, req := range attempted {
+			if req.ImageID == first.id {
+				lookups++
+			}
+		}
+		mu.Unlock()
+		if lookups != 1 {
+			t.Fatalf("top thumbnail looked up %d times, want 1", lookups)
+		}
+	}
 	clickShelfControl(t, tester, "Collapse Assets shelf")
 	if len(desktop.canvasPosterDemand.drawerKeys) != 0 || desktop.canvasPosterOnUI(last) != nil {
 		t.Fatal("closing the Assets drawer retained its poster slots")

@@ -71,7 +71,7 @@ func TestCanvasPosterScopeChangeCancelsAndRejectsLateResult(t *testing.T) {
 	worker := &desktopPreview{repository: t.TempDir(), repoGen: 1, wake: make(chan struct{}, 1)}
 	canvas := &service.CanvasData{}
 	first := canvasPosterKey{id: 42}
-	worker.setPosterDemand(posterScope{canvas: canvas}, []canvasPosterKey{first})()
+	worker.setPosterDemand(posterScope{canvas: canvas}, []canvasPosterKey{first}, nil)()
 	work, _, ok := worker.nextCanvasPoster()
 	if !ok {
 		t.Fatal("the initial visible card did not get a cache lookup")
@@ -79,14 +79,14 @@ func TestCanvasPosterScopeChangeCancelsAndRejectsLateResult(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	worker.canvasPosters.active, worker.canvasPosters.cancel = first, cancel
-	worker.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, []canvasPosterKey{first})()
+	worker.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, []canvasPosterKey{first}, nil)()
 	if ctx.Err() != context.Canceled {
 		t.Fatal("replacing the Canvas snapshot did not cancel the old lookup")
 	}
 	if worker.matchesCanvasPosterLocked(work) {
 		t.Fatal("a late result matched a replacement Canvas snapshot with the same ID")
 	}
-	worker.setPosterDemand(posterScope{}, nil)()
+	worker.setPosterDemand(posterScope{}, nil, nil)()
 	if _, _, ok := worker.nextCanvasPoster(); ok {
 		t.Fatal("a hidden Canvas kept admitting cache reads")
 	}
@@ -248,6 +248,27 @@ func TestNativeCanvasPaintsVisibleCachedPostersOnly(t *testing.T) {
 		t.Fatalf("first paint after shrinking demanded %d posters, want 2", got)
 	}
 
+	if cachedPreviewFixtureSupported() {
+		tester.Resize(1720, float32(height))
+		card := canvasPointerCard(t, tester, fixture, "under-rail.png", false)
+		if !canvasPosterHasFixturePixels(tester.Image(), card) {
+			t.Fatal("returning to a visited card showed a placeholder")
+		}
+		awaitCanvasPosters(t, desktop, dispatcher, tester, 2, 3)
+		mu.Lock()
+		count := 0
+		for _, id := range attempted {
+			if id == fixture.ids["under-rail.png"] {
+				count++
+			}
+		}
+		mu.Unlock()
+		if count != 1 {
+			t.Fatalf("visited thumbnail looked up %d times, want 1", count)
+		}
+		tester.Resize(width, height)
+	}
+
 	clickNativeCanvasMode(t, desktop, dispatcher, tester, "View")
 	if desktop.canvasPosterOnUI(canvasPosterKey{id: fixture.ids["hit.png"]}) != nil || demandSize() != 0 {
 		t.Fatal("switching to View retained the Edit-only poster slots")
@@ -284,4 +305,61 @@ func canvasPosterHasFixturePixels(shot *image.RGBA, bounds ui.Rect) bool {
 		}
 	}
 	return false
+}
+
+func TestRetainedPosterCrossSurfaceAndSourceChange(t *testing.T) {
+	path := t.TempDir()
+	key := canvasPosterKey{id: 42}
+	row := service.LibraryRow{ID: key.id, FilePath: filepath.Join(path, "photo.png"), SourceRevision: 1}
+	workspace := &WorkspaceData{Assets: []service.LibraryRow{row}, Canvas: &service.CanvasData{}}
+	workspace.Repository.Path = path
+	d := &Desktop{workspace: workspace, page: canvasPage}
+	p := &desktopPreview{repository: path, repoGen: 1, wake: make(chan struct{}, 1)}
+	d.preview = p
+	canvas := posterScope{canvas: workspace.Canvas}
+	d.runOnUI(func() { d.setPosterScopeOnUI(canvas, []canvasPosterKey{key}) })
+	work, _, ok := p.nextCanvasPoster()
+	if !ok {
+		t.Fatal("no first lookup")
+	}
+	pixels := image.NewRGBA(image.Rect(0, 0, 80, 40))
+	d.runOnUI(func() {
+		if !d.commitCanvasPosterOnUI(p, work, pixels, scaleCanvasPoster(pixels, canvasPosterOverviewSide)) {
+			t.Fatal("Canvas rejected current lookup")
+		}
+	})
+	bitmap := d.canvasPosterOnUI(key)
+
+	d.page = assetsPage
+	assets := posterScope{assets: d.currentAssetPosterScopeOnUI()}
+	unseen := canvasPosterKey{id: 43}
+	d.runOnUI(func() { d.setPosterScopeOnUI(assets, []canvasPosterKey{key, unseen}) })
+	if bitmap == nil || d.assetPosterOnUI(key) != bitmap {
+		t.Fatal("Assets did not reuse the Canvas thumbnail")
+	}
+	work, _, ok = p.nextCanvasPoster()
+	if !ok || work.key != unseen || d.assetPosterOnUI(unseen) != nil {
+		t.Fatal("only the newly visible asset must request a thumbnail")
+	}
+
+	row.SourceRevision++
+	d.runOnUI(func() {
+		d.reconcileRetainedPostersOnUI([]service.LibraryRow{row}, nil, nil)
+		d.workspace.Assets = []service.LibraryRow{row}
+		d.setPosterScopeOnUI(assets, []canvasPosterKey{key})
+	})
+	work, _, ok = p.nextCanvasPoster()
+	if !ok || work.key != key || d.assetPosterOnUI(key) != nil {
+		t.Fatal("source change did not invalidate the thumbnail")
+	}
+
+	d.runOnUI(func() {
+		if !d.commitCanvasPosterOnUI(p, work, pixels, nil) {
+			t.Fatal("replacement lookup was not accepted")
+		}
+		d.clearWorkspaceForRecent()
+	})
+	if len(d.retainedPosters) != 0 {
+		t.Fatal("repository close retained thumbnails")
+	}
 }

@@ -200,6 +200,7 @@ type Desktop struct {
 	previewStatus                previewViewState
 	posterSource                 posterScope
 	canvasPosterDemand           canvasAndDrawerPosterDemand
+	retainedPosters              map[canvasPosterKey]retainedPoster
 	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
 	canvasPosterRevision         uint64
 	canvasPosterPromotions       map[canvasPosterKey]*canvasPosterPromotion
@@ -473,7 +474,13 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			}
 			return snapshot.primary == id || slices.Contains(snapshot.main, id) || slices.Contains(snapshot.canvas, id)
 		}
-		poster = func(key canvasPosterKey) *ui.Bitmap { return p.posters.Get().bitmaps[key] }
+		poster = func(key canvasPosterKey) *ui.Bitmap {
+			if bitmap := p.posters.Get().bitmaps[key]; bitmap != nil {
+				return bitmap
+			}
+			// Cards mount before the first paint publishes viewport demand.
+			return d.retainedPosterOnUI(key)
+		}
 		posterRevision = func() uint64 { return p.posters.Get().revision }
 		frame = p.canvas.Get
 		drawers, drawerActions = p.drawers.Get, func() canvasDrawerActions {
@@ -666,10 +673,12 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			actions.ReadDrawerSelection = func() []int64 { return p.assetSelection.Get().drawer }
 			actions.AssetsPoster = func(key canvasPosterKey) *ui.Bitmap {
 				posters := p.posters.Get()
-				if d.posterSource.assets.workspace == nil || !d.posterScopeCurrentOnUI(d.posterSource) {
-					return nil
+				if d.posterSource.assets.workspace != nil && d.posterScopeCurrentOnUI(d.posterSource) {
+					if bitmap := posters.bitmaps[key]; bitmap != nil {
+						return bitmap
+					}
 				}
-				return posters.bitmaps[key]
+				return d.retainedPosterOnUI(key)
 			}
 			actions.SetAssetGallery = desktopOnUI(d, d.setAssetGalleryOnUI)
 			actions.SetAssetSearch = desktopOnUI(d, d.setAssetSearchOnUI)
