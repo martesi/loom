@@ -18,6 +18,11 @@ type canvasDockState struct {
 }
 
 func (d *Desktop) canvasDockStateOnUI() canvasDockState {
+	// Modal input guards must not replace the dock that opened Lightbox.
+	// Keep its controls mounted so DialogBase can restore the opener.
+	if d.lightbox != nil && d.lightbox.repository == d.workspace {
+		return d.lightbox.canvasDock
+	}
 	connect := d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI())
 	arrange := d.canArrangeOnUI() && d.paletteCanvasHasItems()
 	state := canvasDockState{tool: d.currentCanvasConnectOnUI().tool, connect: connect, arrange: arrange}

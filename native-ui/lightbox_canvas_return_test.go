@@ -61,7 +61,11 @@ func TestNativeLightboxReturnKeepsCanvasPosters(t *testing.T) {
 		points = append(points, point)
 	}
 	initialLookups := lookupCount.Load()
-	tester.ClickCount(points[0], 2)
+	tester.ClickAt(points[0])
+	if err := tester.Focus("Preview"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeySpace)
 	tester.Frame()
 	awaitRepositoryPhase(t, dispatch, func() bool { return d.lightbox == nil || d.lightbox.bitmap == nil }, tester.Frame, "Lightbox image")
 	if err := tester.Click("Show info panel"); err != nil {
@@ -86,12 +90,19 @@ func TestNativeLightboxReturnKeepsCanvasPosters(t *testing.T) {
 	if d.lightbox != nil {
 		t.Fatal("Escape did not close the Lightbox")
 	}
+	if !tester.Focused("Preview") {
+		t.Fatal("Escape did not restore focus to the dock Preview button")
+	}
 	after := tester.Image()
 	for i, point := range points {
 		x, y := int(point.X), int(point.Y)
 		if want, got := before.RGBAAt(x, y), after.RGBAAt(x, y); got != want {
 			t.Errorf("%s changed first return pixel: got %v, want %v", names[i], got, want)
 		}
+	}
+	tester.Key(0, ui.KeyTab)
+	if !tester.Focused("Locate") {
+		t.Fatal("Tab did not advance from Preview to Locate")
 	}
 	awaitCanvasPosters(t, d, dispatch, tester, 3, 3)
 	if got := lookupCount.Load(); got != initialLookups {
