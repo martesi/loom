@@ -226,7 +226,8 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 	// MenuBase skips the non-actionable Current and path rows on all platforms.
 	menu := button.MenuBase(open)
 	menu.Popup(func(panel ui.Element) {
-		panel.Style(s.Width(280), s.MaxHeight(func() float32 { return max(80, min(288, c.Size().Get().Height-44)) }),
+		panel.Style(s.Width(func() float32 { return min(400, c.Size().Get().Width-16) }),
+			s.MaxHeight(func() float32 { return max(80, min(288, c.Size().Get().Height-44)) }),
 			s.Padding(4), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, .16)}))
 		row := func(label, trailing string, disabled bool) ui.Element {
@@ -279,8 +280,10 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 				const hint = "Imports land at the repository root without placing them on the Canvas."
 				ui.Divider()
 				menu.Item().Label(path).Disabled(true).Tooltip(path).Description(hint).Style(s.Width(s.Fill), s.Padding(4, 8)).Children(func() {
-					ui.Text(path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.FontWeight(600), s.TextColor(theme.Text))
-					ui.Text(hint).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(theme.TextMuted))
+					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+						ui.Text(path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.FontWeight(600), s.TextColor(theme.Text))
+						ui.Text(hint).Style(s.Width(s.Fill), s.FontSize(11), s.TextColor(theme.TextMuted))
+					})
 				})
 			}
 		})
