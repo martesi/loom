@@ -280,7 +280,7 @@ func (d *Desktop) attachDispatcher(dispatcher uiDispatcher) {
 }
 
 func (d *Desktop) View() {
-	d.viewPresentation(nativeQuestionMark)
+	d.viewPresentation(nativeQuestionMark(d))
 }
 
 // viewOnUI and every inline Clicked callback it invokes share the outer UI
