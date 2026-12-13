@@ -62,33 +62,34 @@ type desktopPreview struct {
 	present    func(previewIdentity, service.PreviewResult, error, previewViewKind)
 	pickerCopy bool
 
-	mu                 sync.Mutex
-	repository         string
-	repoGen            uint64
-	assetStatusVersion uint64
-	selectedID         int64
-	lightboxSource     lightboxPreviewSource
-	scannedPNG         bool
-	isVideo            bool
-	visible            bool
-	requestID          uint64
-	version            uint64
-	completedID        uint64
-	session            desktopPreviewSession
-	activeCancel       context.CancelFunc
-	nearby             [2]previewPrefetch
-	lastUpload         time.Time // worker-owned
-	canvasPosters      canvasPosterBatch
-	closed             bool
-	retired            []desktopPreviewSession
-	diagnostics        previewDiagnostics
-	wake               chan struct{}
-	stop               chan struct{}
-	done               chan struct{}
-	platformState      func() (previewViewKind, bool)
-	openSession        func(string) (desktopPreviewSession, error)
-	closeSession       func(desktopPreviewSession) error
-	lookup             func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
+	mu                  sync.Mutex
+	repository          string
+	repoGen             uint64
+	assetStatusVersion  uint64
+	selectedID          int64
+	lightboxSource      lightboxPreviewSource
+	scannedPNG          bool
+	isVideo             bool
+	visible             bool
+	requestID           uint64
+	version             uint64
+	completedID         uint64
+	session             desktopPreviewSession
+	activeCancel        context.CancelFunc
+	nearby              [2]previewPrefetch
+	lastUpload          time.Time // worker-owned
+	canvasPosters       canvasPosterBatch
+	canvasPostersPaused bool
+	closed              bool
+	retired             []desktopPreviewSession
+	diagnostics         previewDiagnostics
+	wake                chan struct{}
+	stop                chan struct{}
+	done                chan struct{}
+	platformState       func() (previewViewKind, bool)
+	openSession         func(string) (desktopPreviewSession, error)
+	closeSession        func(desktopPreviewSession) error
+	lookup              func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error)
 	// afterLookup observes the identity decision; nil in the application.
 	afterLookup func(previewIdentity, bool)
 	// canvasPosterLookup overrides only Canvas demand in lifecycle tests.

@@ -30,9 +30,6 @@ func (d *Desktop) posterScopeCurrentOnUI(scope posterScope) bool {
 		return d.lightbox == scope.lightbox && d.lightbox.repository == d.workspace &&
 			d.lightbox.info && d.lightbox.position.id == scope.slide
 	}
-	if d.lightbox != nil {
-		return false
-	}
 	if scope.canvas != nil {
 		return d.page == canvasPage && d.workspace.Canvas == scope.canvas
 	}

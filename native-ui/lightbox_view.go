@@ -35,7 +35,7 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 		index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
 		copyReady: d.canCopyLightboxPreviewOnUI(s), exportReady: s.export == nil && !d.lightboxSavePending && d.lightboxExportReadyOnUI(s, asset),
-		bitmap: s.bitmap, neighbors: s.neighbors, relatedPosterRevision: d.canvasPosterRevision,
+		bitmap: s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
 }
 
