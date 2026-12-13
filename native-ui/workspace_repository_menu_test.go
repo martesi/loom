@@ -80,3 +80,42 @@ func TestRepositoryMenuChoiceScanKeepsLateUniquePaths(t *testing.T) {
 		t.Fatalf("menu choices did not preserve order and distinct late paths: %#v", choices)
 	}
 }
+
+func TestNativeCanvasRepositorySwitcherFollowsWindowResize(t *testing.T) {
+	_, _, tester, _ := openCanvasPointerFixture(t)
+	for _, tc := range []struct {
+		width    float32
+		min, max float32
+	}{
+		{width: 1200, min: 207, max: 209},
+		{width: 360, min: 80, max: 125},
+		{width: 1200, min: 207, max: 209},
+	} {
+		tester.Resize(tc.width, 640)
+		tester.Frame()
+		switcher, ok := tester.AccessNamed("Switch repository")
+		if !ok || switcher.Bounds.W < tc.min || switcher.Bounds.W > tc.max {
+			t.Fatalf("repository switcher at %.0f px: %+v; expected %.0f–%.0f px width", tc.width, switcher.Bounds, tc.min, tc.max)
+		}
+		lastRight := switcher.Bounds.X + switcher.Bounds.W
+		for _, label := range []string{"View", "Edit", "Show commands", "Assets", "Inspector", "Repository actions"} {
+			control, ok := tester.AccessNamed(label)
+			if !ok || control.Bounds.W <= 0 || control.Bounds.X < lastRight-1 || control.Bounds.X+control.Bounds.W > tc.width-12 {
+				t.Fatalf("%s is clipped or overlaps its neighbor at %.0f px: %+v (previous right %.1f)", label, tc.width, control.Bounds, lastRight)
+			}
+			lastRight = control.Bounds.X + control.Bounds.W
+		}
+		if tc.width == 360 {
+			if err := tester.Click("Repository actions"); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Settings…"); !ok {
+				t.Fatal("Repository actions did not open in the narrow Canvas toolbar")
+			}
+			tester.Key(0, ui.KeyEscape)
+			if !tester.Focused("Repository actions") {
+				t.Fatal("Escape did not return focus to Repository actions")
+			}
+		}
+	}
+}

@@ -194,9 +194,9 @@ func switchRepository(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 	}
 	var button ui.Element
 	if data.Compact {
-		width := c.Size().Get().Width
 		button = ui.ButtonBase().Key("canvas-repository-switcher").Label("Switch repository").
-			Tooltip(data.Repository.Path).Style(s.Width(min(208, width*.34)), s.Height(32), s.Padding(0, 12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border))
+			Tooltip(data.Repository.Path).Style(s.Width(func() float32 { return min(208, c.Size().Get().Width*.34) }),
+			s.Shrink(1), s.MinWidth(72), s.Height(32), s.Padding(0, 12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border))
 		button.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(repositoryDisplayName(data.Repository)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12))

@@ -91,8 +91,10 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 }
 
 func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+	c := ui.Current()
+	compactIcon := s.Of(s.Shrink(1), s.MinWidth(24))
 	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(12), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		canvasPill("Canvas workspace controls", theme, .95).Children(func() {
+		canvasPill("Canvas workspace controls", theme, .95).Style(s.MaxWidth(func() float32 { return max(0, c.Size().Get().Width-24) })).Children(func() {
 			toolbar := WorkspaceToolbarActions{
 				ChangeMode: actions.ChangeMode, SelectRepository: actions.SelectRepository,
 				RepoSwitcherOpen: actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
@@ -101,7 +103,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 			}
 			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
-			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
+			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme).Style(compactIcon)
 			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
 			if actions.CommandPaletteFocus != nil {
 				button.Ref(actions.CommandPaletteFocus)
@@ -117,20 +119,20 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				}
 			}
 			assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
-				Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen)
+				Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen).Style(compactIcon)
 			canvasControlHint(assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
 			assets.OnClick(func() {
 				run("toggle-assets")
 			})
 			inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
-				Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
+				Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen).Style(compactIcon)
 			canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
 			inspector.OnClick(func() {
 				run("toggle-inspector")
 			})
 			canvasIconControl("Repository actions", moreIcon, false,
 				actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil, theme).
-				Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
+				Style(compactIcon).Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
 				for _, item := range []struct {
 					label string
 					run   func()
@@ -151,7 +153,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 }
 
 func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready ...func() bool) {
-	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4)).Children(func() {
+	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4), s.NoShrink(true)).Children(func() {
 		for _, state := range []struct{ id, label string }{{"view", "View"}, {"edit", "Edit"}} {
 			button := ui.ButtonBase().Key(state.id).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
 				Disabled(func() bool {
@@ -273,7 +275,7 @@ func canvasIconControl(label string, icon *ui.SVG, pressed, enabled bool, theme 
 		} else if !pressed && !hover.Peek() && !button.Focused() {
 			ink = ink.Alpha(.75)
 		}
-		side := min(16, bounds.W-18)
+		side := min(16, bounds.H-18, bounds.W-4)
 		p.Icon(icon, ui.Rect{X: bounds.X + (bounds.W-side)/2, Y: bounds.Y + (bounds.H-side)/2, W: side, H: side}, ink)
 	})
 }
