@@ -58,11 +58,14 @@ func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurv
 	}
 	painter.Clip(host, 0, func() {
 		for _, curve := range curves {
-			points := offsetCanvasCurve(curve, host).Points
 			width, color := 2*zoom, s.RGB(0, 103, 198)
 			if selected[curve.EdgeID] {
 				width, color = 3*zoom, theme.Text
 			}
+			if !canvasEdgeMayPaint(curve.Points, host, width, painter.Scale()) {
+				continue
+			}
+			points := offsetCanvasCurve(curve, host).Points
 			var path ui.Path
 			path.MoveTo(points[0].X, points[0].Y).
 				CubeTo(points[1].X, points[1].Y, points[2].X, points[2].Y, points[3].X, points[3].Y)
@@ -70,6 +73,19 @@ func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurv
 			drawCanvasEdgeArrow(painter, points, width, color)
 		}
 	})
+}
+
+// A cubic stays inside its control hull, even when both ends are offscreen.
+// Keep the shared curves for hit testing and keyboard access; only skip paint.
+// Points are host-local. The arrow's farthest corner plus its round stroke is
+// (hypot(5,4)+0.5)*12.5/20 < 5 stroke widths. Allow two device pixels for AA.
+func canvasEdgeMayPaint(points [4]canvasDrawnPoint, host ui.Rect, stroke, scale float32) bool {
+	if scale <= 0 {
+		return true
+	}
+	minX, minY, maxX, maxY := canvasEdgeControlBounds(points)
+	pad := 5*stroke + 2/scale
+	return maxX >= -pad && minX <= host.W+pad && maxY >= -pad && minY <= host.H+pad
 }
 
 // The shared frame curves use Canvas-local coordinates for keyboard anchors.
