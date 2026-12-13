@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.12
+	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/google/uuid v1.6.0
 	golang.org/x/image v0.46.0
 	golang.org/x/text v0.43.0
