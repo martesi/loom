@@ -105,3 +105,34 @@ func TestNativeSettingsShortcutYieldsToMountedPromptLibraryAndCanvasCapture(t *t
 		t.Fatal("Escape did not close only the Prompt Library")
 	}
 }
+
+func TestNativeCanvasRepositoryMenuAlignsToTrigger(t *testing.T) {
+	_, _, tester, _ := openCanvasPointerFixture(t)
+	for _, width := range []float32{680, 1200} {
+		tester.Resize(width, 480)
+		tester.Frame()
+		trigger, ok := tester.AccessNamed("Repository actions")
+		if !ok {
+			t.Fatal("Repository actions is missing")
+		}
+		if err := tester.Click("Repository actions"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		for _, label := range []string{"Settings…", "Prompt library…", "Import media"} {
+			row, ok := tester.AccessByRole(ui.RoleMenuItem, label)
+			if !ok || row.Bounds.W < 160 || row.Bounds.H != 32 {
+				t.Fatalf("%s at width %v: expected a 32 px row in the wide menu, got %+v", label, width, row.Bounds)
+			}
+			inset := trigger.Bounds.X + trigger.Bounds.W - row.Bounds.X - row.Bounds.W
+			if inset < 5 || inset > 8 {
+				t.Fatalf("%s at width %v: row ends %v px from the button edge", label, width, inset)
+			}
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		if _, visible := tester.AccessByRole(ui.RoleMenuItem, "Settings…"); visible || !tester.Focused("Repository actions") {
+			t.Fatal("Escape did not dismiss the menu and return focus")
+		}
+	}
+}
