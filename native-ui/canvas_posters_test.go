@@ -398,3 +398,65 @@ func TestRetainedOverviewRestoresNormalCanvasThumbnail(t *testing.T) {
 		t.Fatal("later revisit requested an already loaded thumbnail")
 	}
 }
+
+func TestRetainedPosterUsesOrderedDetailSlotsAcrossSurfaces(t *testing.T) {
+	path := t.TempDir()
+	workspace := &WorkspaceData{Canvas: &service.CanvasData{}}
+	workspace.Repository.Path = path
+	compact := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, canvasPosterOverviewSide, 24)))
+	normal := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, canvasPosterMaxSide, 80)))
+	d := &Desktop{workspace: workspace, page: canvasPage, retainedPosters: make(map[canvasPosterKey]retainedPoster)}
+	p := &desktopPreview{repository: path, repoGen: 1, wake: make(chan struct{}, 1)}
+	d.preview = p
+	keys := make([]canvasPosterKey, canvasPosterLimit+2)
+	for i := range keys {
+		keys[i] = canvasPosterKey{id: int64(i + 1)}
+		d.retainedPosters[keys[i]] = retainedPoster{compact: compact, detail: normal}
+	}
+	galleryKey := keys[len(keys)-1]
+	d.retainedPosters[galleryKey] = retainedPoster{compact: compact}
+
+	scope := posterScope{canvas: workspace.Canvas}
+	d.runOnUI(func() { d.setPosterScopeOnUI(scope, keys) })
+	if len(p.canvasPosters.detailed) != canvasPosterLimit {
+		t.Fatalf("dense Canvas reserved %d detail slots", len(p.canvasPosters.detailed))
+	}
+	for i, key := range keys {
+		want := compact
+		if i < canvasPosterLimit {
+			want = normal
+		}
+		if d.canvasPosterOnUI(key) != want {
+			t.Fatalf("Canvas slot %d did not reuse its expected thumbnail", i)
+		}
+	}
+	if _, _, ok := p.nextCanvasPoster(); ok {
+		t.Fatal("dense Canvas requested thumbnails already cached at the needed size")
+	}
+
+	d.page = assetsPage
+	assets := posterScope{assets: d.currentAssetPosterScopeOnUI()}
+	d.runOnUI(func() { d.setPosterScopeOnUI(assets, []canvasPosterKey{galleryKey}) })
+	if d.assetPosterOnUI(galleryKey) != compact {
+		t.Fatal("Gallery blanked its available overview while loading")
+	}
+	work, _, ok := p.nextCanvasPoster()
+	if !ok || work.key != galleryKey || work.compact {
+		t.Fatal("Gallery did not request a normal thumbnail for a compact-only poster")
+	}
+}
+
+func TestRetainedPosterLeavesFirstDetailSlotForCompactOnlyCard(t *testing.T) {
+	keys := make([]canvasPosterKey, canvasPosterLimit+2)
+	hasDetail := make(map[canvasPosterKey]bool, len(keys))
+	for i := range keys {
+		keys[i] = canvasPosterKey{id: int64(i + 1)}
+		hasDetail[keys[i]] = i != 0
+	}
+	p := &desktopPreview{repository: t.TempDir(), repoGen: 1, wake: make(chan struct{}, 1)}
+	p.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, keys, hasDetail)()
+	work, _, ok := p.nextCanvasPoster()
+	if !ok || work.key != keys[0] || work.compact || len(p.canvasPosters.detailed) != canvasPosterLimit-1 {
+		t.Fatal("retained details occupied the first card's pending detail slot")
+	}
+}
