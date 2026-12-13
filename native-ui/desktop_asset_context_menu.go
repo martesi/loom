@@ -98,6 +98,7 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 				}
 			})
 		}
+		firstEnabled := true
 		for i, action := range actions {
 			if i > 0 && actions[i-1].Group != action.Group {
 				popup.Separator()
@@ -110,6 +111,15 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			}
 			item.Children(func() { ui.Text(action.Label).Style(style.FontSize(12.5), style.TextColor(ink)) })
 			item.OnClick(action.Run)
+			if firstEnabled && action.Enabled {
+				firstEnabled = false
+				// MyGo focuses the panel after building a pointer-opened menu.
+				c.Post(func() {
+					if open.Peek() && ui.Untrack(panel.Focused) {
+						item.Focus(ui.FocusOptions{PreventScroll: true})
+					}
+				})
+			}
 		}
 	})
 }
