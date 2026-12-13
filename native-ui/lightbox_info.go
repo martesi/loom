@@ -26,7 +26,7 @@ func (d *Desktop) clearLightboxPostersOnUI(s *lightboxState) {
 		s.relatedPosterBitmaps = nil
 		s.relatedPosterRevision++
 	}
-	d.deferUIEffect(d.lightboxPreview.setPosterDemand(posterScope{}, nil))
+	d.deferUIEffect(d.lightboxPreview.setPosterDemand(posterScope{}, nil, nil))
 }
 
 func (d *Desktop) setLightboxPosterDemandOnUI(scope posterScope, keys []canvasPosterKey) {
@@ -40,7 +40,7 @@ func (d *Desktop) setLightboxPosterDemandOnUI(scope posterScope, keys []canvasPo
 			s.relatedPosterRevision++
 		}
 	}
-	d.deferUIEffect(d.lightboxPreview.setPosterDemand(scope, keys))
+	d.deferUIEffect(d.lightboxPreview.setPosterDemand(scope, keys, nil))
 }
 
 func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision func() uint64) {

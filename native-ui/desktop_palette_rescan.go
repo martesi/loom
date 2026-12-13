@@ -99,7 +99,7 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	d.settingsSnapshot.BusyOperation = "rescan"
 	if d.cacheInvalidating {
 		d.settingsSnapshot.BusyOperation = "invalidate"
-		d.clearPostersOnUI()
+		d.resetRetainedPostersOnUI()
 		d.clearPreviewBitmap()
 		if d.selectedID > 0 && d.page == assetsPage {
 			d.previewStatus = previewViewState{Kind: previewViewLoading}

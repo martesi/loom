@@ -298,6 +298,7 @@ func syncAssetFolderArchiveStates(folder []service.LibraryRow, ids []int64, cata
 }
 
 func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalog) {
+	d.reconcileRetainedPostersOnUI(catalog.active, catalog.archived, catalog.trashed)
 	d.workspace.Assets, d.workspace.ArchivedAssets, d.workspace.TrashedAssets = catalog.active, catalog.archived, catalog.trashed
 	d.workspace.allAssets = nil
 	if d.assetStatus == assetStatusAll {

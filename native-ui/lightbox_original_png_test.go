@@ -4,6 +4,7 @@ package nativeui
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -56,6 +57,11 @@ func TestLightboxShowsProvenPickerPNGAtNaturalSize(t *testing.T) {
 	dispatcher := newQueuedDispatcher()
 	desktop.attachDispatcher(dispatcher)
 	t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
+	// Canvas and the Folders drawer may fill the same disk cache on a miss.
+	// Keep their reads active without letting them write during this Lightbox test.
+	desktop.preview.canvasPosterLookup = func(ctx context.Context, session desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		return session.Lookup(ctx, request)
+	}
 	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	desktop.openRepository(repoPath)
 	awaitDesktopLoad(t, desktop, dispatcher)

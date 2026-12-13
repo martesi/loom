@@ -106,7 +106,7 @@ type canvasPosterWork struct {
 	compact    bool
 }
 
-func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey) func() {
+func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey, retained map[canvasPosterKey]bool) func() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	batch := &p.canvasPosters
@@ -134,6 +134,36 @@ func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterK
 		}
 	}
 	batch.keys = slices.Clone(keys)
+	if len(retained) > 0 {
+		if batch.done == nil {
+			batch.done = make(map[canvasPosterKey]bool, len(retained))
+		}
+		remaining := canvasPosterLimit - len(batch.detailed)
+		for i, key := range keys {
+			detailSlot := scope.canvas == nil || batch.detailed[key]
+			if scope.canvas != nil && !detailSlot && i < canvasPosterLimit && remaining > 0 {
+				detailSlot = true
+				remaining--
+			}
+			detailed, cached := retained[key]
+			if !cached {
+				continue
+			}
+			// Preserve the compact bitmap while the normal poster is missing.
+			retained[key] = detailSlot && detailed
+			if detailSlot && !detailed && !batch.detailed[key] {
+				delete(batch.done, key)
+				continue
+			}
+			batch.done[key] = true
+			if detailSlot && detailed && scope.canvas != nil {
+				if batch.detailed == nil {
+					batch.detailed = make(map[canvasPosterKey]bool, canvasPosterLimit)
+				}
+				batch.detailed[key] = true
+			}
+		}
+	}
 	return func() {
 		if cancel != nil {
 			cancel()
@@ -209,8 +239,9 @@ func (p *desktopPreview) finishCanvasPosterLocked(work canvasPosterWork) {
 }
 
 type canvasPosterUpload struct {
-	work   canvasPosterWork
-	pixels *image.RGBA
+	work    canvasPosterWork
+	pixels  *image.RGBA
+	compact *image.RGBA
 }
 
 // Dense overview posters share one frame-rate-limited publication. Keep the
@@ -246,7 +277,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 		p.dispatchPreviewOnUI(func() {
 			changed := false
 			for _, upload := range uploads {
-				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels) {
+				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels, upload.compact) {
 					changed = true
 				}
 			}
@@ -348,20 +379,40 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 		p.canvasPosters.active, p.canvasPosters.cancel = canvasPosterKey{}, nil
 		p.canvasPosters.activePromotion = false
 	}
+	downgrade := false
 	if current {
-		if pixels != nil && work.promotion == 0 && !work.compact && p.canvasPosters.scope.canvas != nil {
-			// A detailed card may remain visible after panning. Reserve
-			// its slot until eviction so scrolling cannot grow the pool.
-			if p.canvasPosters.detailed == nil {
-				p.canvasPosters.detailed = make(map[canvasPosterKey]bool, canvasPosterLimit)
+		batch := &p.canvasPosters
+		if pixels != nil && work.promotion == 0 && batch.scope.canvas != nil && !work.compact {
+			// A request can be in flight while the UI restores retained detail.
+			// If all detail slots are now filled, publish a compact copy instead.
+			downgrade = !batch.detailed[work.key] && len(batch.detailed) >= canvasPosterLimit
+			if !downgrade {
+				if batch.detailed == nil {
+					batch.detailed = make(map[canvasPosterKey]bool, canvasPosterLimit)
+				}
+				batch.detailed[work.key] = true
 			}
-			p.canvasPosters.detailed[work.key] = true
 		}
-		p.finishCanvasPosterLocked(work)
+		// A compact request can finish just after this key gains a detail slot.
+		// Let the worker request normal detail next without blanking the card.
+		needsDetail := pixels != nil && work.promotion == 0 && work.compact && batch.scope.canvas != nil &&
+			slices.Index(batch.keys, work.key) < canvasPosterLimit && len(batch.detailed) < canvasPosterLimit
+		if !needsDetail {
+			p.finishCanvasPosterLocked(work)
+		}
 	}
 	p.mu.Unlock()
 	if current && (pixels != nil || work.promotion != 0) {
-		*uploads = append(*uploads, canvasPosterUpload{work, pixels})
+		if downgrade {
+			pixels = scaleCanvasPoster(pixels, canvasPosterOverviewSide)
+			work.compact = true
+		}
+		var compact *image.RGBA
+		if pixels != nil && !lightbox && !work.compact && work.promotion == 0 &&
+			max(pixels.Bounds().Dx(), pixels.Bounds().Dy()) > canvasPosterOverviewSide {
+			compact = scaleCanvasPoster(pixels, canvasPosterOverviewSide)
+		}
+		*uploads = append(*uploads, canvasPosterUpload{work, pixels, compact})
 	}
 	return true
 }
@@ -460,6 +511,61 @@ func (d *Desktop) clearDrawerPostersOnUI() {
 	}
 }
 
+type retainedPoster struct {
+	compact *ui.Bitmap
+	detail  *ui.Bitmap
+}
+
+func (d *Desktop) retainedPosterOnUI(key canvasPosterKey) *ui.Bitmap {
+	if d.closed || d.loading || d.cacheInvalidating || d.workspace == nil {
+		return nil
+	}
+	return d.retainedPosters[key].compact
+}
+
+func (d *Desktop) resetRetainedPostersOnUI() {
+	if len(d.retainedPosters) > 0 {
+		d.canvasPosterRevision++
+	}
+	d.retainedPosters = nil
+	d.clearPostersOnUI()
+}
+
+// Catalog updates may replace a file without changing its database ID.
+func (d *Desktop) reconcileRetainedPostersOnUI(active, archived, trashed []service.LibraryRow) {
+	if len(d.retainedPosters) == 0 || d.workspace == nil {
+		return
+	}
+	type source struct {
+		path, fingerprint string
+		revision          int64
+		unavailable       bool
+	}
+	sources := make(map[canvasPosterKey]source, len(d.retainedPosters))
+	for _, rows := range [][]service.LibraryRow{active, archived, trashed} {
+		for _, row := range rows {
+			key := assetPosterKey(row)
+			if _, visited := d.retainedPosters[key]; visited {
+				sources[key] = source{row.FilePath, row.SourceFingerprint, row.SourceRevision, row.Missing || row.Trashed}
+			}
+		}
+	}
+	before := len(d.retainedPosters)
+	for _, rows := range [][]service.LibraryRow{d.workspace.Assets, d.workspace.ArchivedAssets, d.workspace.TrashedAssets} {
+		for _, row := range rows {
+			key := assetPosterKey(row)
+			current, found := sources[key]
+			if !found || current != (source{row.FilePath, row.SourceFingerprint, row.SourceRevision, row.Missing || row.Trashed}) {
+				delete(d.retainedPosters, key)
+			}
+		}
+	}
+	if len(d.retainedPosters) != before {
+		d.canvasPosterRevision++
+		d.clearPostersOnUI()
+	}
+}
+
 func (d *Desktop) clearPostersOnUI() {
 	d.canvasPosterDemand = canvasAndDrawerPosterDemand{}
 	d.setPosterScopeOnUI(posterScope{}, nil)
@@ -487,9 +593,40 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 			}
 		}
 	}
-	if d.preview != nil {
-		d.deferUIEffect(d.preview.setPosterDemand(scope, keys))
+	var retained map[canvasPosterKey]bool
+	for _, key := range keys {
+		entry := d.retainedPosters[key]
+		if entry.compact != nil {
+			if retained == nil {
+				retained = make(map[canvasPosterKey]bool)
+			}
+			retained[key] = entry.detail != nil
+		}
 	}
+	if d.preview == nil {
+		return
+	}
+	// The worker assigns the retained bitmaps against its active detail budget.
+	// Don't change the presentation if the demand itself did not change.
+	effect := d.preview.setPosterDemand(scope, keys, retained)
+	if effect == nil {
+		return
+	}
+	for key, useDetail := range retained {
+		entry := d.retainedPosters[key]
+		bitmap := entry.compact
+		if useDetail {
+			bitmap = entry.detail
+		}
+		if d.canvasPosterBitmaps == nil {
+			d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, len(keys))
+		}
+		if d.canvasPosterBitmaps[key] != bitmap {
+			d.canvasPosterBitmaps[key] = bitmap
+			d.canvasPosterRevision++
+		}
+	}
+	d.deferUIEffect(effect)
 }
 
 func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
@@ -499,7 +636,7 @@ func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
 	return d.canvasPosterBitmaps[key]
 }
 
-func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels *image.RGBA) bool {
+func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels, compact *image.RGBA) bool {
 	p.mu.Lock()
 	scope := p.canvasPosters.scope
 	current := p.matchesCanvasPosterLocked(work)
@@ -533,10 +670,30 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		// Stage the result; only the host Draw can admit it for display.
 		upgrade.pending, upgrade.completed = pixels, true
 	} else {
+		entry := d.retainedPosters[work.key]
+		// An older overview lookup can finish after this slot reused normal detail.
+		if work.compact && entry.detail != nil && d.canvasPosterBitmaps[work.key] == entry.detail {
+			return false
+		}
 		if d.canvasPosterBitmaps == nil {
 			d.canvasPosterBitmaps = make(map[canvasPosterKey]*ui.Bitmap, canvasPosterLimit)
 		}
-		d.canvasPosterBitmaps[work.key] = ui.NewBitmap(pixels)
+		bitmap := ui.NewBitmap(pixels)
+		d.canvasPosterBitmaps[work.key] = bitmap
+		if d.retainedPosters == nil {
+			d.retainedPosters = make(map[canvasPosterKey]retainedPoster)
+		}
+		if work.compact {
+			entry.compact = bitmap
+		} else {
+			entry.detail = bitmap
+			if compact == nil {
+				entry.compact = bitmap
+			} else {
+				entry.compact = ui.NewBitmap(compact)
+			}
+		}
+		d.retainedPosters[work.key] = entry
 	}
 	d.canvasPosterRevision++
 	return true

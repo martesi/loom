@@ -236,6 +236,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.modeStatus = ""
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
 		if repositoryChanged {
+			d.resetRetainedPostersOnUI()
 			d.canvasDismissedNotice = ""
 			d.canvasDrawers = canvasDrawerState{}
 			d.repositorySessionID++
@@ -297,6 +298,7 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			}
 		}
 		d.assetStatusVersion++
+		d.reconcileRetainedPostersOnUI(workspace.Assets, workspace.ArchivedAssets, workspace.TrashedAssets)
 		d.workspace = workspace
 		if d.assetStatus == assetStatusAll {
 			workspace.prepareAllAssetsOnUI()
@@ -433,6 +435,7 @@ func (d *Desktop) clearWorkspaceForRecent() {
 	}
 	d.previewStatus = previewViewState{Kind: previewViewIdle}
 	d.clearPreviewBitmap()
+	d.resetRetainedPostersOnUI()
 	d.workspace = nil
 	d.cameraCommandID = 0
 	d.cameraCommandPath = ""

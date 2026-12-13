@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 func (d *Desktop) renderInspectorRename(s *inspectorState) {
@@ -115,6 +116,14 @@ func (d *Desktop) finishInspectorRenameOnUI(s *inspectorState, oldPath string, u
 
 func (d *Desktop) updateRenamedAssetOnUI(oldPath string, renamed service.ImageInfo) {
 	id := renamed.ID
+	if oldPath != renamed.FilePath {
+		key := canvasPosterKey{id: id, isVideo: store.IsVideoFile(oldPath)}
+		if _, visited := d.retainedPosters[key]; visited {
+			delete(d.retainedPosters, key)
+			d.canvasPosterRevision++
+			d.clearPostersOnUI()
+		}
+	}
 	update := func(rows []service.LibraryRow) {
 		for i := range rows {
 			if rows[i].ID == id && rows[i].FilePath == oldPath {

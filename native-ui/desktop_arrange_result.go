@@ -93,6 +93,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		if d.workspace.Mode != replayed.Mode {
 			d.canvasMarquee = nil
 		}
+		d.reconcileRetainedPostersOnUI(replayed.Assets, replayed.ArchivedAssets, replayed.TrashedAssets)
 		*d.workspace = replayed
 		d.refreshHistoryFolderOnUI()
 		d.refreshAssetCatalogOnUI()
