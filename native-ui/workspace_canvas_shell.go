@@ -141,6 +141,10 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 						actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()
 					menu.Item(item.label).Disabled(disabled).OnClick(item.run)
 				}
+			}, ui.PopoverMenuButtonOptions{
+				Placement: ui.Placement{Align: s.End, Offset: 8},
+				Panel:     s.Of(s.MinWidth(176), s.Padding(6), s.Gap(4)),
+				Item:      s.Of(s.Height(32), s.Padding(0, 12), s.Radius(4), s.FontSize(12)),
 			})
 		})
 	})
