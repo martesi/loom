@@ -43,7 +43,7 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 			return description
 		}).Checked(selected)
 	if drawer && !gallery {
-		row.Style(s.Padding(6, 0))
+		row.Style(s.Padding(6, theme.Space(2)))
 		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
 		row.Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
