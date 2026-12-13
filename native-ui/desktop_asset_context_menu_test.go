@@ -76,6 +76,52 @@ func TestNativeAssetsDrawerMenuRestoresInvokingRowFocus(t *testing.T) {
 	}
 }
 
+func TestNativeAssetRowMenuEnterChoosesFirstAction(t *testing.T) {
+	for _, surface := range []struct {
+		name   string
+		drawer bool
+	}{
+		{name: "Assets page"},
+		{name: "Canvas drawer", drawer: true},
+	} {
+		t.Run(surface.name, func(t *testing.T) {
+			path, images := seedAssetSortAssets(t)
+			d, _, tester := openArchivedAssetBrowser(t, path)
+			if surface.drawer {
+				openCatalogDrawer(t, tester)
+			} else {
+				d.changePage(assetsPage)
+			}
+			tester.Resize(1240, 900)
+			tester.Frame()
+			if !surface.drawer {
+				if err := tester.Click("Asset list view"); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+			}
+			const name = "tie-a.png"
+			id := images[name].ID
+			if err := tester.RightClick(assetListItemLabel(id, name)); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if !tester.Focused("Compress…") {
+				t.Fatal("the first action did not get focus")
+			}
+
+			tester.Key(0, ui.KeyEnter)
+			tester.Frame()
+			if dialog := d.assetCompression; dialog == nil || dialog.targetID != id || dialog.drawer != surface.drawer {
+				t.Fatal("Enter did not open Compress for the clicked row")
+			}
+			if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Compress…"); ok {
+				t.Fatal("choosing Compress did not close the menu")
+			}
+		})
+	}
+}
+
 func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
