@@ -20,6 +20,7 @@ const (
 	canvasPosterLimit         = 12
 	canvasPosterMaxSide       = 160
 	canvasPosterOverviewLimit = 1024
+	canvasPosterDrawerLimit   = canvasPosterLimit + 1 // visible drawer rows and the Inspector
 	canvasPosterOverviewSide  = 48
 	canvasPosterUploadBatch   = 24
 )
@@ -75,7 +76,7 @@ type posterScope struct {
 
 func (scope posterScope) keyLimit() int {
 	if scope.canvas != nil {
-		return canvasPosterOverviewLimit + canvasPosterLimit
+		return canvasPosterOverviewLimit + canvasPosterDrawerLimit
 	}
 	return canvasPosterLimit
 }
@@ -372,26 +373,30 @@ type canvasAndDrawerPosterDemand struct {
 	inspector  canvasPosterKey
 }
 
-func spareDrawerPosterKeys(canvas []canvasPosterKey, inspector canvasPosterKey, drawer []canvasPosterKey) []canvasPosterKey {
-	limit := canvasPosterLimit
-	if len(canvas) > canvasPosterLimit {
-		limit = min(len(canvas), canvasPosterOverviewLimit) + canvasPosterLimit
-	}
-	keys := canvas
-	appendSpare := func(key canvasPosterKey) {
-		if key.id <= 0 || len(keys) >= limit || slices.Contains(keys, key) {
-			return
+func canvasDrawerPosterKeys(canvas []canvasPosterKey, inspector canvasPosterKey, drawer []canvasPosterKey) []canvasPosterKey {
+	detail := min(len(canvas), canvasPosterLimit)
+	var pending [canvasPosterDrawerLimit]canvasPosterKey
+	extras := pending[:0]
+	appendExtra := func(key canvasPosterKey) {
+		if key.id > 0 && !slices.Contains(canvas[:detail], key) && !slices.Contains(extras, key) {
+			extras = append(extras, key)
 		}
-		if len(keys) == len(canvas) {
-			keys = slices.Clone(canvas)
-		}
-		keys = append(keys, key)
 	}
-	appendSpare(inspector)
-	for _, key := range drawer {
-		appendSpare(key)
-		if len(keys) == limit {
-			break
+	appendExtra(inspector)
+	for _, key := range drawer[:min(len(drawer), canvasPosterLimit)] {
+		appendExtra(key)
+	}
+	if len(extras) == 0 {
+		return canvas
+	}
+	// Keep the Canvas detail slots first, but do not make the mounted
+	// drawer wait for every small Canvas poster in a dense overview.
+	keys := make([]canvasPosterKey, 0, len(canvas)+len(extras))
+	keys = append(keys, canvas[:detail]...)
+	keys = append(keys, extras...)
+	for _, key := range canvas[detail:] {
+		if !slices.Contains(extras, key) {
+			keys = append(keys, key)
 		}
 	}
 	return keys
@@ -403,7 +408,7 @@ func (d *Desktop) canvasPosterKeysWithDrawerOnUI(keys []canvasPosterKey, inspect
 	if d.drawerAssetsVisibleOnUI() && demand.drawer == d.currentAssetPosterScopeOnUI() {
 		drawer = demand.drawerKeys
 	}
-	return spareDrawerPosterKeys(keys, inspector, drawer)
+	return canvasDrawerPosterKeys(keys, inspector, drawer)
 }
 
 // Draw runs after View, when the host's current layout is known.

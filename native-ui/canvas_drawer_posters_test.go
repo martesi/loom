@@ -13,43 +13,47 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-func TestCanvasDrawerPosterBudgetKeepsCanvasFirst(t *testing.T) {
+func TestCanvasDrawerPosterBudgetKeepsCanvasDetailFirst(t *testing.T) {
 	canvas := make([]canvasPosterKey, canvasPosterLimit)
 	for i := range canvas {
 		canvas[i] = canvasPosterKey{id: int64(i + 1)}
 	}
-	drawer := []canvasPosterKey{{id: 1}, {id: 90}, {id: 91}}
-	if !slices.Equal(spareDrawerPosterKeys(canvas, canvasPosterKey{}, drawer), canvas) {
-		t.Fatal("drawer evicted a Canvas poster at the full shared cap")
-	}
-	want := append(slices.Clone(canvas[:canvasPosterLimit-1]), drawer[1])
-	if got := spareDrawerPosterKeys(canvas[:canvasPosterLimit-1], canvasPosterKey{}, drawer); !slices.Equal(got, want) ||
-		canvas[canvasPosterLimit-1].id != canvasPosterLimit {
-		t.Fatalf("spare-slot demand = %v; want %v without overwriting Canvas input", got, want)
+	drawer := []canvasPosterKey{{id: 1}, {id: 90}, {id: 91}, {id: 90}}
+	want := append(slices.Clone(canvas), drawer[1:3]...)
+	if !slices.Equal(canvasDrawerPosterKeys(canvas, canvasPosterKey{}, drawer), want) {
+		t.Fatal("full Canvas detail demand blocked or duplicated drawer posters")
 	}
 }
 
-func TestCanvasInspectorAndAssetsShareOnlySpareOverviewSlots(t *testing.T) {
-	canvas := make([]canvasPosterKey, 650)
+func TestCanvasInspectorAndAssetsPrecedeDenseOverviewPosters(t *testing.T) {
+	canvas := make([]canvasPosterKey, canvasPosterOverviewLimit)
 	drawer := make([]canvasPosterKey, canvasPosterLimit)
 	for i := range canvas {
 		canvas[i] = canvasPosterKey{id: int64(i + 1)}
 	}
 	for i := range drawer {
-		drawer[i] = canvasPosterKey{id: int64(701 + i)}
+		drawer[i] = canvasPosterKey{id: int64(len(canvas) + i + 2)}
 	}
-	inspector := canvasPosterKey{id: 700}
-	demand := spareDrawerPosterKeys(canvas, inspector, drawer)
-	if len(demand) != len(canvas)+canvasPosterLimit || !slices.Equal(demand[:len(canvas)], canvas) ||
-		demand[len(canvas)] != inspector || !slices.Equal(demand[len(canvas)+1:], drawer[:len(drawer)-1]) {
-		t.Fatal("Inspector or Assets demand replaced visible Canvas images or exceeded the spare budget")
+	inspector := canvasPosterKey{id: int64(len(canvas) + 1)}
+	demand := canvasDrawerPosterKeys(canvas, inspector, drawer)
+	if len(demand) != (posterScope{canvas: &service.CanvasData{}}).keyLimit() ||
+		!slices.Equal(demand[:canvasPosterLimit], canvas[:canvasPosterLimit]) ||
+		demand[canvasPosterLimit] != inspector ||
+		!slices.Equal(demand[canvasPosterLimit+1:2*canvasPosterLimit+1], drawer) ||
+		!slices.Equal(demand[2*canvasPosterLimit+1:], canvas[canvasPosterLimit:]) {
+		t.Fatal("Inspector or Assets demand replaced a Canvas camera card or waited for the entire overview")
 	}
-	if demand = spareDrawerPosterKeys(canvas[:canvasPosterLimit], inspector, drawer); !slices.Equal(demand, canvas[:canvasPosterLimit]) {
-		t.Fatal("Inspector or Assets demand replaced a Canvas image at a full small budget")
+	last := len(canvas) - 1
+	drawer[0] = canvas[last]
+	demand = canvasDrawerPosterKeys(canvas, inspector, drawer)
+	if len(demand) != len(canvas)+len(drawer) ||
+		!slices.Equal(demand[canvasPosterLimit+1:2*canvasPosterLimit+1], drawer) ||
+		!slices.Equal(demand[2*canvasPosterLimit+1:], canvas[canvasPosterLimit:last]) {
+		t.Fatal("an Assets row also on the Canvas overview was delayed or duplicated")
 	}
 }
 
-func TestNativeCanvasDrawerOnlyAdmitsVisiblePostersInSpareSlots(t *testing.T) {
+func TestNativeCanvasDrawerOnlyAdmitsVisiblePosters(t *testing.T) {
 	orphans := make([]string, 30)
 	for i := range orphans {
 		orphans[i] = fmt.Sprintf("drawer-%02d", i)
@@ -103,7 +107,7 @@ func TestNativeCanvasDrawerOnlyAdmitsVisiblePostersInSpareSlots(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyB)
 	tester.Frame()
 	keys := demand()
-	if len(keys) < 2 || len(keys) > canvasPosterLimit || keys[0] != canvas ||
+	if len(keys) < 2 || len(keys) > 1+canvasPosterLimit || keys[0] != canvas ||
 		!slices.Contains(keys, visible) || slices.Contains(keys, offscreen) {
 		t.Fatalf("drawer did not preserve Canvas priority or visible-only demand: %v", keys)
 	}
