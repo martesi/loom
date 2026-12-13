@@ -43,6 +43,7 @@ func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
 }
 
 type lightboxState struct {
+	canvasDock            canvasDockState
 	stage                 ui.Element
 	projection            *lightboxProjection
 	repository            *WorkspaceData
@@ -90,7 +91,7 @@ func (d *Desktop) openLightboxFromAssetsOnUI(id int64, fromAssets bool) bool {
 		d.assetLifecycleCommandID != 0 || d.trashConfirmation != nil {
 		return false
 	}
-	s := &lightboxState{repository: d.workspace, info: d.lightboxInfoOpen}
+	s := &lightboxState{repository: d.workspace, info: d.lightboxInfoOpen, canvasDock: d.canvasDockStateOnUI()}
 	if fromAssets {
 		s.folder = d.assetFolder
 	}
