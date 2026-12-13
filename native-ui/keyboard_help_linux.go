@@ -6,39 +6,67 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// MyGo drops the keyval of unnamed GTK keys from its input event. Read it
-// during the observer callback through GTK's public current-event API.
-var gtkQuestionMark = sync.OnceValue(func() func() bool {
-	current, err := purego.Dlsym(purego.RTLD_DEFAULT, "gtk_get_current_event")
-	if err != nil {
-		return nil
-	}
-	keyval, err := purego.Dlsym(purego.RTLD_DEFAULT, "gdk_event_get_keyval")
-	if err != nil {
-		return nil
-	}
-	free, err := purego.Dlsym(purego.RTLD_DEFAULT, "gdk_event_free")
-	if err != nil {
-		return nil
-	}
-	var currentEvent func() uintptr
-	var eventKeyval func(uintptr, *uint32) int32
-	var freeEvent func(uintptr)
-	purego.RegisterFunc(&currentEvent, current)
-	purego.RegisterFunc(&eventKeyval, keyval)
-	purego.RegisterFunc(&freeEvent, free)
+// beta.12 reports '?' as KeyUnknown and only delivers committed text to
+// text clients. During ObserveInput, GTK4's controller on the focused MyGo
+// widget still owns the GdkEvent. Read its layout symbol, never a key position.
+func nativeQuestionMark(d *Desktop) func() bool {
 	return func() bool {
-		event := currentEvent()
-		if event == 0 {
+		host, ok := d.dispatcher.(windowDispatcher)
+		if !ok || host.window == nil {
 			return false
 		}
-		defer freeEvent(event)
-		var key uint32
-		return eventKeyval(event, &key) != 0 && key == '?'
+		read := gtkQuestionMark()
+		return read != nil && read(host.window.NativeHandle())
+	}
+}
+
+var gtkQuestionMark = sync.OnceValue(func() func(uintptr) bool {
+	var focus, controllers, current func(uintptr) uintptr
+	var item func(uintptr, uint32) uintptr
+	var eventType, keyval func(uintptr) uint32
+	var unref func(uintptr)
+	for name, fn := range map[string]any{
+		"gtk_window_get_focus":                   &focus,
+		"gtk_widget_observe_controllers":         &controllers,
+		"g_list_model_get_item":                  &item,
+		"gtk_event_controller_get_current_event": &current,
+		"gdk_event_get_event_type":               &eventType,
+		"gdk_key_event_get_keyval":               &keyval,
+		"g_object_unref":                         &unref,
+	} {
+		symbol, err := purego.Dlsym(purego.RTLD_DEFAULT, name)
+		if err != nil {
+			return nil
+		}
+		purego.RegisterFunc(fn, symbol)
+	}
+	return func(window uintptr) bool {
+		if window == 0 {
+			return false
+		}
+		widget := focus(window)
+		if widget == 0 {
+			return false
+		}
+		model := controllers(widget)
+		if model == 0 {
+			return false
+		}
+		defer unref(model)
+		const gdkKeyPress = 4
+		for i := uint32(0); ; i++ {
+			controller := item(model, i)
+			if controller == 0 {
+				return false
+			}
+			// Current event is borrowed; only the model and its items
+			// are owned by this lookup.
+			event := current(controller)
+			question := event != 0 && eventType(event) == gdkKeyPress && keyval(event) == '?'
+			unref(controller)
+			if question {
+				return true
+			}
+		}
 	}
 })
-
-func nativeQuestionMark() bool {
-	read := gtkQuestionMark()
-	return read != nil && read()
-}

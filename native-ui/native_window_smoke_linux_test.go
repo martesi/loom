@@ -164,6 +164,7 @@ func runNativeSmokeJourney(t *testing.T, binaryPath, closeSenderPath string, pat
 
 	verifyNativeSmokeFirstCanvasPixels(t, process, binaryPath, windowID, scale, canvasSamples, checkWheel)
 	if checkWheel {
+		verifyNativeKeyboardHelp(t, windowID, scale)
 		verifyNativeSmokeWheel(t, process, repoPath, windowID, scale)
 	}
 	title, err := runNativeSmokeCommand(3*time.Second, "xdotool", "getwindowname", windowID)
@@ -477,4 +478,44 @@ func (p *nativeSmokeProcess) stopAndReap(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Error("failed native smoke process was not reaped after bounded cleanup")
 	}
+}
+
+// Exercise the GTK key path, which Tester's injected layout symbol skips.
+// Compare the Settings title with Ctrl+, in the same window so this works
+// across fonts and themes, independent of which section is scrolled into view.
+func verifyNativeKeyboardHelp(t *testing.T, windowID string, scale int) {
+	t.Helper()
+	key := func(chord string) {
+		t.Helper()
+		if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "windowfocus", "--sync", windowID, "key", chord); err != nil {
+			t.Fatalf("send %s: %v", chord, err)
+		}
+	}
+	crop := fmt.Sprintf("%dx%d+%d+%d", 110*scale, 32*scale, 256*scale, 28*scale)
+	title := func() []byte {
+		t.Helper()
+		pixels, err := runNativeSmokeCommand(3*time.Second, "import", "-silent", "-window", windowID, "-crop", crop, "-depth", "8", "rgb:-")
+		if err != nil || len(pixels) != 110*32*scale*scale*3 {
+			t.Fatalf("read Settings title pixels: %d bytes, %v", len(pixels), err)
+		}
+		return pixels
+	}
+	await := func(chord string, reference []byte, equal bool) []byte {
+		t.Helper()
+		key(chord)
+		for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if pixels := title(); bytes.Equal(pixels, reference) == equal {
+				return pixels
+			}
+		}
+		t.Fatalf("unexpected Settings title after %s", chord)
+		return nil
+	}
+	canvas := title()
+	settings := await("ctrl+comma", canvas, false)
+	await("Escape", settings, false)
+	// The smoke task uses an isolated Xvfb with its default US keymap.
+	await("shift+slash", settings, true)
+	await("Escape", settings, false)
+	t.Log("native Shift+/ and Ctrl+, showed the same Settings title; Escape dismissed it")
 }

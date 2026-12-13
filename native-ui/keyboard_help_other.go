@@ -2,4 +2,4 @@
 
 package nativeui
 
-var nativeQuestionMark func() bool
+func nativeQuestionMark(*Desktop) func() bool { return nil }
