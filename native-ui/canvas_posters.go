@@ -139,6 +139,12 @@ func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterK
 			batch.done = make(map[canvasPosterKey]bool, len(retained))
 		}
 		for key, detailed := range retained {
+			// A retained overview keeps the card painted while sparse Canvas
+			// demand restores its normal thumbnail.
+			if scope.canvas != nil && len(keys) <= canvasPosterLimit && !detailed {
+				delete(batch.done, key)
+				continue
+			}
 			batch.done[key] = true
 			if detailed && scope.canvas != nil {
 				if batch.detailed == nil {
@@ -563,8 +569,10 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 		}
 	}
 	var retained map[canvasPosterKey]bool
+	sparseCanvas := scope.canvas != nil && len(keys) <= canvasPosterLimit
 	for _, key := range keys {
-		if d.canvasPosterBitmaps[key] != nil {
+		current := d.canvasPosterBitmaps[key]
+		if current != nil && !sparseCanvas {
 			continue
 		}
 		entry := d.retainedPosters[key]
@@ -581,8 +589,10 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 				retained = make(map[canvasPosterKey]bool)
 			}
 			retained[key] = useDetail
-			d.canvasPosterBitmaps[key] = bitmap
-			d.canvasPosterRevision++
+			if current != bitmap {
+				d.canvasPosterBitmaps[key] = bitmap
+				d.canvasPosterRevision++
+			}
 		}
 	}
 	if d.preview != nil {

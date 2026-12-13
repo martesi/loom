@@ -363,3 +363,38 @@ func TestRetainedPosterCrossSurfaceAndSourceChange(t *testing.T) {
 		t.Fatal("repository close retained thumbnails")
 	}
 }
+
+func TestRetainedOverviewRestoresNormalCanvasThumbnail(t *testing.T) {
+	path := t.TempDir()
+	key := canvasPosterKey{id: 1}
+	workspace := &WorkspaceData{Canvas: &service.CanvasData{}}
+	workspace.Repository.Path = path
+	overview := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, canvasPosterOverviewSide, 24)))
+	d := &Desktop{workspace: workspace, page: canvasPage,
+		retainedPosters: map[canvasPosterKey]retainedPoster{key: {compact: overview}}}
+	p := &desktopPreview{repository: path, repoGen: 1, wake: make(chan struct{}, 1)}
+	d.preview = p
+	scope := posterScope{canvas: workspace.Canvas}
+	d.runOnUI(func() { d.setPosterScopeOnUI(scope, []canvasPosterKey{key}) })
+	if d.canvasPosterOnUI(key) != overview {
+		t.Fatal("revisit must show the overview before normal thumbnail lookup")
+	}
+	work, _, ok := p.nextCanvasPoster()
+	if !ok || work.key != key || work.compact {
+		t.Fatal("sparse Canvas demand did not request a normal thumbnail")
+	}
+	pixels := image.NewRGBA(image.Rect(0, 0, canvasPosterMaxSide, 80))
+	d.runOnUI(func() {
+		if !d.commitCanvasPosterOnUI(p, work, pixels, nil) {
+			t.Fatal("normal thumbnail was not applied")
+		}
+		d.setPosterScopeOnUI(scope, nil)
+		d.setPosterScopeOnUI(scope, []canvasPosterKey{key})
+	})
+	if got := d.canvasPosterOnUI(key); got == overview || got == nil {
+		t.Fatal("later revisit did not reuse the normal thumbnail")
+	}
+	if _, _, ok := p.nextCanvasPoster(); ok {
+		t.Fatal("later revisit requested an already loaded thumbnail")
+	}
+}
