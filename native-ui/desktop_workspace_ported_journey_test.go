@@ -117,7 +117,7 @@ func TestNativeImportModeDefaultsAndPersistsAcrossRepositorySwitches(t *testing.
 
 func switchWorkspaceJourneyRepository(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, name, path string) {
 	t.Helper()
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open repository switcher: %v; %q", err, tester.Texts())
 	}
 	option, ok := tester.AccessByRole(ui.RoleMenuItem, name)

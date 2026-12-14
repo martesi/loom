@@ -156,7 +156,7 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 		}
 		return realExecute(command)
 	})
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open workspace repository selector: %v; texts=%q", err, tester.Texts())
 	}
 	var targetChoice string
@@ -286,7 +286,7 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	cameraID := desktop.cameraCommandID
 	desktop.stateMu.Unlock()
 	awaitSignal(t, saveStarted, "camera save before repository switch")
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open workspace repository selector: %v; texts=%q", err, tester.Texts())
 	}
 	var targetChoice string

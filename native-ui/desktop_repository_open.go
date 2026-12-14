@@ -162,3 +162,31 @@ func (d *Desktop) refreshRepoSwitcherOnUI() {
 		})
 	}()
 }
+
+// Open and Create use the same directory selection as the launcher, but leave
+// the source window mounted and let the host route the selected directory.
+func (d *Desktop) pickWorkspaceRepository(title string) {
+	d.runOnUI(func() {
+		if d.repositoryPickerPending || d.workspacePicker == nil || d.workspace == nil || d.loading || d.closed || d.dispatcher == nil {
+			return
+		}
+		picker, session := d.workspacePicker, d.repositorySessionID
+		d.repositoryPickerPending = true
+		d.deferUIEffect(func() {
+			path, err := picker.PickDirectory(context.Background(), title)
+			d.runOnUI(func() {
+				d.repositoryPickerPending = false
+				if d.closed || d.loading || d.workspace == nil || d.repositorySessionID != session {
+					return
+				}
+				d.repositoryActionsFocus.Focus()
+				if err != nil {
+					d.setError(err)
+					d.deferUIEffect(d.dispatcher.Invalidate)
+					return
+				}
+				d.switchRecentRepositoryOnUI(path)
+			})
+		})
+	})
+}

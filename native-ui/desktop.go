@@ -170,6 +170,8 @@ type Desktop struct {
 	modeLayoutCalculate          modeLayoutCalculator
 	commandButtonFocus           ui.Element
 	paletteFromHeader            bool
+	workspacePicker              repoapp.DirectoryPicker
+	repositoryPickerPending      bool
 	openRepositoryWindow         func(string, func()) error
 	windowFocusRequest           uint64
 	windowFocusNotice            *repositoryFocusNotice
@@ -250,6 +252,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 func newDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	return &Desktop{
 		repositories:           repoapp.New(picker),
+		workspacePicker:        picker,
 		appearance:             loadDesktopAppearance(),
 		shortcuts:              loadDesktopShortcuts(),
 		tagFilterCatalog:       buildAssetTagFilterCatalog(nil),
@@ -611,6 +614,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CanvasCurveObserver:    func() func([]canvasDrawnCurve) { return d.canvasCurveObserver },
 			Repositories:           d.recent,
 			SelectRepository:       selectRepository,
+			PickRepository:         d.pickWorkspaceRepository,
 			RepoSwitcherOpen:       &d.repoSwitcherOpen,
 			RepoSwitcherFocus:      &d.repoSwitcherFocus,
 			RefreshRepoSwitcher:    refreshRepositorySwitcher,

@@ -144,14 +144,13 @@ func runNativeSmokeJourney(t *testing.T, binaryPath, closeSenderPath string, pat
 		t.Fatal("native app exited before real input")
 	}
 
-	// The fixed native landing layout places the first full-width recent row
-	// directly below the header (~73px), RECENT label (~36px), and scroll padding
-	// (~8px), spanning roughly y=117..185. This sends a real X11 pointer click;
-	// the config write below, not a screenshot, proves handling.
+	// Startup A centers its one-recent card in the 1200×800 content area.
+	// The real click lands on the row below the actions; the config write
+	// below, not a screenshot, proves handling.
 	// The pointer can already be on this row after relaunch. Do not wait
 	// for motion before clicking.
 	scale := nativeSmokeWindowScale(t, windowID)
-	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--window", windowID, strconv.Itoa(500*scale), strconv.Itoa(148*scale), "click", "1"); err != nil {
+	if _, err := runNativeSmokeCommand(3*time.Second, "xdotool", "mousemove", "--window", windowID, strconv.Itoa(500*scale), strconv.Itoa(498*scale), "click", "1"); err != nil {
 		t.Fatalf("click synthetic recent row: %v", err)
 	}
 	openedAt := waitForNativeSmokeRecentTouch(t, process, repoPath, oldOpenedAt)

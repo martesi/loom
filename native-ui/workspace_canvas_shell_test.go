@@ -84,7 +84,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 					t.Errorf("non-Wails button %q exists in the Canvas shell", label)
 				}
 			}
-			for _, label := range []string{"Switch repository", "View", "Edit", "Show commands", "Assets", "Inspector", "Repository actions", "Fit all", "Fit selection", "Reset 100%", "Auto-arrange"} {
+			for _, label := range []string{"View", "Edit", "Show commands", "Assets", "Inspector", "Repository actions", "Fit all", "Fit selection", "Reset 100%", "Auto-arrange"} {
 				if state, found := tester.AccessNamed(label); !found || state.Bounds.X < 0 || state.Bounds.X+state.Bounds.W > wantBounds.W {
 					t.Errorf("reference button %q absent or clipped: %+v found=%v", label, state, found)
 				}

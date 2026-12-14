@@ -30,16 +30,18 @@ func TestLandingEmptyStateActionsAndText(t *testing.T) {
 	if tester.HasText("Non-editable preview") {
 		t.Fatal("Landing shows the workspace preview banner")
 	}
-	assertFound(t, tester, "Assets browse every file, including unplaced images.")
-	assertFound(t, tester, "Canvas organizes selected images and source → derived links.")
-	assertFound(t, tester, "Inspector edits metadata for the current selection.")
+	for _, intro := range []string{"Open an image folder", "Assets", "Canvas", "Inspector"} {
+		if tester.HasText(intro) {
+			t.Fatalf("unexpected welcome introduction: %s", intro)
+		}
+	}
 	assertFound(t, tester, "Open Folder")
 	assertFound(t, tester, "Create New Repo")
 	assertRenderedText(t, tester.Image(), mustFind(t, tester, "Welcome to Loom"))
 	assertLandingButtonAccent(t, tester, "Open Folder", landingTheme(ui.LightTheme()).Accent, true)
 	assertLandingButtonAccent(t, tester, "Create New Repo", landingTheme(ui.LightTheme()).Accent, false)
-	assertLandingButtonHeight(t, tester, "Open Folder", 34)
-	assertLandingButtonHeight(t, tester, "Create New Repo", 34)
+	assertLandingButtonHeight(t, tester, "Open Folder", 36)
+	assertLandingButtonHeight(t, tester, "Create New Repo", 36)
 	writeScreenshot(t, "empty", tester.Image())
 	openBounds := mustFind(t, tester, "Open Folder")
 	assertContained(t, tester, "Open Folder", 1200, 800)
@@ -117,7 +119,7 @@ func TestLandingRecentStateUsesRepositoryServiceRecords(t *testing.T) {
 			}
 		},
 	}), float32(1200), float32(800))
-	assertFound(t, tester, "RECENT")
+	assertFound(t, tester, "RECENT REPOSITORIES")
 	if !tester.HasText("Synthetic Loom Repo") || !tester.HasText(repoPath) {
 		t.Fatalf("recent repository text missing: %q", tester.Texts())
 	}
@@ -200,13 +202,13 @@ func TestLandingLongRepositoryDetailsFitNarrowWindow(t *testing.T) {
 		ImageCount: 2, OpenedAt: "Opened yesterday",
 	})
 	tester := ui.NewTester(Landing(rows, LandingActions{}), float32(360), float32(640))
-	assertLandingRecentWailsGeometry(t, tester, repos[0], 360, 640)
+	assertRecentLauncherGeometry(t, tester, repos[0], 360, 640)
 	secondLabel := "Secondary, /synthetic/secondary, 2 images, Opened yesterday"
 	firstRow, firstFound := tester.AccessByRole(ui.RoleButton,
 		fmt.Sprintf("%s, %s, %s, %s", repos[0].Name, repos[0].Path, imageCount(repos[0].ImageCount), repos[0].OpenedAt))
 	secondRow, secondFound := tester.AccessByRole(ui.RoleButton, secondLabel)
-	if !firstFound || !secondFound || absInt(pixelRound(secondRow.Bounds.Y-firstRow.Bounds.Y-firstRow.Bounds.H)-2) > 1 {
-		t.Fatalf("Wails recent list gap: first=%#v second=%#v found=%t/%t; want 2px", firstRow.Bounds, secondRow.Bounds, firstFound, secondFound)
+	if !firstFound || !secondFound || absInt(pixelRound(secondRow.Bounds.Y-firstRow.Bounds.Y-firstRow.Bounds.H)-4) > 1 {
+		t.Fatalf("Startup A recent list gap: first=%#v second=%#v found=%t/%t; want 4px", firstRow.Bounds, secondRow.Bounds, firstFound, secondFound)
 	}
 	assertContained(t, tester, repoPath, 360, 640)
 	assertContained(t, tester, repos[0].Name, 360, 640)
@@ -255,28 +257,7 @@ func assertLandingButtonHeight(t *testing.T, tester *ui.Tester, label string, wa
 	}
 }
 
-func assertCenteredLandingSubtitle(t *testing.T, tester *ui.Tester, centerX int, theme *ui.Theme) {
-	t.Helper()
-	text := "Open an image folder as a local Loom repository. Assets stay on disk, and only the images you place appear on the Canvas."
-	box := mustFind(t, tester, text)
-	img := tester.Image()
-	minX, maxX := img.Bounds().Dx(), -1
-	expected := color.RGBA{R: theme.TextMuted.R, G: theme.TextMuted.G, B: theme.TextMuted.B, A: 255}
-	for y := max(0, int(box.Y)); y < min(img.Bounds().Dy(), int(box.Y+box.H)); y++ {
-		for x := max(0, int(box.X)); x < min(img.Bounds().Dx(), int(box.X+box.W)); x++ {
-			if colorDifference(img.RGBAAt(x, y), expected) <= 80 {
-				minX = min(minX, x)
-				maxX = max(maxX, x)
-			}
-		}
-	}
-	if maxX < minX || absInt((minX+maxX)/2-centerX) > 2 {
-		t.Fatalf("landing subtitle ink bounds center at %d, want %d; bounds=%d..%d box=%#v",
-			(minX+maxX)/2, centerX, minX, maxX, box)
-	}
-}
-
-func TestLandingUsesWailsPaletteInLightAndDarkThemes(t *testing.T) {
+func TestLandingUsesStartupPaletteInLightAndDarkThemes(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		dark bool
@@ -296,11 +277,8 @@ func TestLandingUsesWailsPaletteInLightAndDarkThemes(t *testing.T) {
 			assertLandingPixelColor(t, screenshot, image.Pt(2, 200), theme.Background)
 
 			welcome := mustFind(t, tester, "Welcome to Loom")
-			cardOrigin := image.Pt(screenshot.Bounds().Dx()/2-420/2, int(welcome.Y)-120)
+			cardOrigin := image.Pt(screenshot.Bounds().Dx()/2-380/2, int(welcome.Y)-120)
 			assertLandingPixelColor(t, screenshot, cardOrigin.Add(image.Pt(16, 85)), theme.Surface)
-
-			assetLabel := mustFind(t, tester, "Assets browse every file, including unplaced images.")
-			assertLandingPixelColor(t, screenshot, image.Pt(int(assetLabel.X)-5, int(assetLabel.Y+assetLabel.H/2)), theme.Background)
 		})
 	}
 }
@@ -313,41 +291,13 @@ func assertLandingPixelColor(t *testing.T, image *image.RGBA, point image.Point,
 	}
 }
 
-func landingTextInkBounds(t *testing.T, tester *ui.Tester, text string, foreground s.Color) image.Rectangle {
-	t.Helper()
-	box := mustFind(t, tester, text)
-	screen := tester.Image()
-	want := color.RGBA{R: foreground.R, G: foreground.G, B: foreground.B, A: 255}
-	ink := image.Rectangle{Min: image.Pt(screen.Bounds().Dx(), screen.Bounds().Dy()), Max: image.Pt(-1, -1)}
-	for y := max(0, int(box.Y)); y < min(screen.Bounds().Dy(), int(box.Y+box.H)); y++ {
-		for x := max(0, int(box.X)); x < min(screen.Bounds().Dx(), int(box.X+box.W)); x++ {
-			if colorDifference(screen.RGBAAt(x, y), want) > 80 {
-				continue
-			}
-			ink.Min.X, ink.Min.Y = min(ink.Min.X, x), min(ink.Min.Y, y)
-			ink.Max.X, ink.Max.Y = max(ink.Max.X, x), max(ink.Max.Y, y)
-		}
-	}
-	if ink.Max.X < ink.Min.X || ink.Max.Y < ink.Min.Y {
-		t.Fatalf("text %q has no visible ink in bounds %#v", text, box)
-	}
-	ink.Max.X++
-	ink.Max.Y++
-	return ink
-}
-
-// Wails uses p-10/gap-5; the native width clamp keeps that spacing without overflow.
 func assertEmptyLandingCardGeometry(t *testing.T, tester *ui.Tester, width, height int, theme *ui.Theme) {
 	t.Helper()
-	cardWidth := min(420, max(240, width-32))
-	horizontalPadding := 40
-	if cardWidth < 420 {
-		horizontalPadding = 20
-	}
+	cardWidth := min(380, width-32)
 	cardLeft := (width - cardWidth) / 2
 	image := tester.Image()
 	welcome := mustFind(t, tester, "Welcome to Loom")
-	surfaceY := int(welcome.Y) - 10 // The Wails 20px mark-to-heading gap is empty card surface.
+	surfaceY := int(welcome.Y) - 10 // The Startup A 16px mark-to-heading gap is empty card surface.
 	wantSurface := color.RGBA{R: theme.Surface.R, G: theme.Surface.G, B: theme.Surface.B, A: 255}
 	left, right := -1, -1
 	for x := 0; x < width; x++ {
@@ -365,7 +315,7 @@ func assertEmptyLandingCardGeometry(t *testing.T, tester *ui.Tester, width, heig
 		t.Fatalf("welcome card surface bounds at %dx%d = %d..%d, want card x=%d width=%d",
 			width, height, left, right, cardLeft, cardWidth)
 	}
-	cardEdgeX := cardLeft + 10 // Ten pixels clears the rounded corner and the one-pixel border.
+	cardEdgeX := cardLeft + 18 // Eighteen pixels clears the rounded corner and the one-pixel border.
 	top, bottom := -1, -1
 	for y := 0; y < height; y++ {
 		if image.RGBAAt(cardEdgeX, y) == wantSurface {
@@ -375,21 +325,14 @@ func assertEmptyLandingCardGeometry(t *testing.T, tester *ui.Tester, width, heig
 			bottom = y
 		}
 	}
-	markTop := int(welcome.Y) - landingWelcomeMarkSize - 20
-	if top == -1 || absInt(markTop-top-40) > 1 {
-		t.Fatalf("welcome card top padding at %dx%d: surface top=%d mark top=%d; want 40px", width, height, top, markTop)
+	markTop := int(welcome.Y) - landingWelcomeMarkSize - 16
+	if top == -1 || absInt(markTop-top-36) > 1 {
+		t.Fatalf("welcome card top padding at %dx%d: surface top=%d mark top=%d; want 36px", width, height, top, markTop)
 	}
 	if absInt(top+bottom-(height-1)) > 1 {
 		t.Fatalf("welcome card surface is not vertically centered at %dx%d: surface top=%d bottom=%d; want viewport center",
 			width, height, top, bottom)
 	}
-	featureLine := mustFind(t, tester, "Assets browse every file, including unplaced images.")
-	featureInset := horizontalPadding + 14 // Card padding, then the panel's 12px padding and border.
-	if absInt(pixelRound(featureLine.X)-(cardLeft+featureInset)) > 1 ||
-		absInt(pixelRound(featureLine.X+featureLine.W)-(cardLeft+cardWidth-featureInset)) > 1 {
-		t.Fatalf("welcome feature panel content at %dx%d = %#v, want %dpx card and 12px panel insets", width, height, featureLine, horizontalPadding)
-	}
-
 	var buttonBottom float32
 	for _, label := range []string{"Open Folder", "Create New Repo"} {
 		button, found := tester.AccessByRole(ui.RoleButton, label)
@@ -399,8 +342,8 @@ func assertEmptyLandingCardGeometry(t *testing.T, tester *ui.Tester, width, heig
 		buttonBottom = max(buttonBottom, button.Bounds.Y+button.Bounds.H)
 		assertLandingRectInside(t, "welcome card button "+label, button.Bounds, width, height)
 	}
-	if bottom == -1 || bottom-pixelRound(buttonBottom) < 38 || bottom-pixelRound(buttonBottom) > 41 {
-		t.Fatalf("welcome card bottom padding at %dx%d: surface bottom=%d button bottom=%v; want 40px", width, height, bottom, buttonBottom)
+	if bottom == -1 || bottom-pixelRound(buttonBottom) < 33 || bottom-pixelRound(buttonBottom) > 38 {
+		t.Fatalf("welcome card bottom padding at %dx%d: surface bottom=%d button bottom=%v; want 36px", width, height, bottom, buttonBottom)
 	}
 }
 
