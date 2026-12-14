@@ -1,0 +1,66 @@
+name: Linux release binary
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release-linux.yml
+  push:
+    tags: ['v*']
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native-ui/go.mod
+          cache-dependency-path: |
+            native-ui/go.sum
+            go.sum
+      - name: Build MyGo desktop
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          go -C native-ui build -tags production,purego -trimpath -buildvcs=false \
+            -ldflags="-w -s -I /lib64/ld-linux-x86-64.so.2" -o ../bin/loom-linux-amd64 ./cmd/loom-native-dev
+          cd bin
+          test -x loom-linux-amd64
+          file loom-linux-amd64 | grep -F 'ELF 64-bit LSB executable, x86-64'
+          sha256sum loom-linux-amd64 > loom-linux-amd64.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loom-linux-amd64
+          if-no-files-found: error
+          path: |
+            bin/loom-linux-amd64
+            bin/loom-linux-amd64.sha256
+
+  attach:
+    if: github.event_name == 'release' && !github.event.release.immutable
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: loom-linux-amd64
+      - name: Attach to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sha256sum --check loom-linux-amd64.sha256
+          gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" loom-linux-amd64 loom-linux-amd64.sha256
