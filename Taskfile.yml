@@ -33,12 +33,8 @@ tasks:
       - task: "{{.GOOS}}:run"
 
   dev:
-    summary: Runs the application in development mode (purego backend by default; CGO=true selects cgo)
-    cmds:
-      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}{{if eq .CGO "true"}}{{else}} -tags purego{{end}}
-
-  dev:native:
-    summary: Runs the opt-in MyGo workspace development entry (separate from production builds)
+    aliases: [dev:native]
+    summary: Runs the MyGo desktop
     dir: native-ui
     cmds:
       - go run -tags purego ./cmd/loom-native-dev

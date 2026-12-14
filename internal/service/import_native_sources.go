@@ -101,10 +101,6 @@ func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 			return nil, errors.New("picked media must have an absolute path")
 		}
 	}
-	return importPickedMedia(repoPath, paths, true)
-}
-
-func importPickedMedia(repoPath string, paths []string, mygoPicker bool) ([]int64, error) {
 	value, err := (&SettingsService{}).Get(repoPath, importModeSetting)
 	if err != nil {
 		return nil, err
@@ -113,11 +109,11 @@ func importPickedMedia(repoPath string, paths []string, mygoPicker bool) ([]int6
 	if err != nil {
 		return nil, err
 	}
-	if mode == importMove && mygoPicker {
+	if mode == importMove {
 		return nil, errors.New("Move import is not available here. Choose Copy or Link in Settings")
 	}
 	provenance := importCopyUnproven
-	if mygoPicker && mode == importCopy {
+	if mode == importCopy {
 		provenance = importCopyPicker
 	}
 	return importNativePathBatch(repoPath, paths, mode, false, 0, 0, false, provenance)

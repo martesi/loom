@@ -2,13 +2,10 @@ package service
 
 import (
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"loom/internal/repoconfig"
 	"loom/internal/store"
@@ -23,20 +20,8 @@ type RepoInfo struct {
 	ImageCount int    `json:"imageCount"`
 	OpenedAt   string `json:"openedAt"`
 
-	// IsOpen reports whether this repo currently has a live native window.
-	// Server mode has no native windows, so this is always false there; browser
-	// tabs are not tracked.
-	IsOpen bool `json:"isOpen"`
-
-	// OpenedElsewhere is set on the return value of open/SwitchTo when the
-	// caller must not navigate into the repo. SwitchTo also sets this for a
-	// newly created window; it does not mean an existing window was focused. If the
-	// requested repo turned out to already be open in another window, that
-	// window was focused instead of reusing/creating one for the caller, so
-	// the calling window's frontend must NOT navigate itself into this
-	// repo. Only ID/Path are populated alongside it — the calling window
-	// isn't navigating, so there's no need to bootstrap the repo again just
-	// to fill in Name/ImageCount/OpenedAt.
+	// Legacy browser response fields. Server mode tracks no native windows.
+	IsOpen          bool `json:"isOpen"`
 	OpenedElsewhere bool `json:"openedElsewhere"`
 }
 
@@ -62,128 +47,22 @@ func (s *RepoService) ListRecentRepos() ([]RepoInfo, error) {
 		count, _ := repo.ImageCount()
 		repo.Close()
 
-		_, isOpen := focusedWindowForRepo(r.Path)
-
 		infos = append(infos, RepoInfo{
 			ID:         r.Path,
 			Name:       repo.Name(),
 			Path:       r.Path,
 			ImageCount: count,
 			OpenedAt:   relativeTime(r.OpenedAt),
-			IsOpen:     isOpen,
 		})
 	}
 	return infos, nil
 }
 
-// OpenFolder prompts the user to pick an existing folder and opens it as a
-// repo (bootstrapping .loom/ if this is the first time).
-func (s *RepoService) OpenFolder() (*RepoInfo, error) {
-	return s.pickAndOpen("Open Folder")
-}
-
-// CreateRepo prompts the user to pick or create a folder and opens it as a
-// repo. Functionally identical to OpenFolder — a repo is just a folder with
-// a .loom/ — the separate entry point exists for the native dialog's
-// wording and for the native "new folder" affordance most OS pickers offer.
-func (s *RepoService) CreateRepo() (*RepoInfo, error) {
-	return s.pickAndOpen("Create New Repo")
-}
-
-func (s *RepoService) pickAndOpen(title string) (*RepoInfo, error) {
-	app := application.Get()
-
-	dialog := app.Dialog.OpenFile().
-		SetTitle(title).
-		CanChooseFiles(false).
-		CanChooseDirectories(true).
-		CanCreateDirectories(true)
-
-	// Parent the picker to the window it was triggered from, so it is modal to
-	// that window rather than a stray top-level. Current() is nil-able.
-	if window := app.Window.Current(); window != nil {
-		dialog = dialog.AttachToWindow(window)
-	}
-
-	path, err := dialog.PromptForSingleSelection()
-	if err != nil {
-		return nil, err
-	}
-	if path == "" {
-		return nil, nil
-	}
-	return s.open(path)
-}
-
-// OpenRecent re-opens an already-known repo by path (e.g. clicking a row in
-// the recent-repos list).
+// OpenRecent opens a repository for a browser tab. MyGo owns desktop windows.
 func (s *RepoService) OpenRecent(path string) (*RepoInfo, error) {
-	return s.open(path)
+	return bootstrapAndTouch(path)
 }
 
-func (s *RepoService) open(path string) (*RepoInfo, error) {
-	if window, ok := focusedWindowForRepo(path); ok {
-		window.Focus()
-		return &RepoInfo{ID: path, Path: path, OpenedElsewhere: true}, nil
-	}
-
-	info, err := bootstrapAndTouch(path)
-	if err != nil {
-		return nil, err
-	}
-
-	registerCurrentRepoWindow(path)
-	return info, nil
-}
-
-// SwitchTo opens path in a brand-new top-level window rather than the
-// calling window. It exists for the repo-switcher (Stage 10): when a
-// window already showing repo A wants to switch to repo B, it must never
-// navigate itself away from A, so — unlike open/OpenRecent — this method
-// never reuses "the current window" as the destination.
-//
-// If path is already open somewhere, that window is focused instead of
-// creating a duplicate.
-func (s *RepoService) SwitchTo(path string) (*RepoInfo, error) {
-	if window, ok := focusedWindowForRepo(path); ok {
-		window.Focus()
-		return &RepoInfo{ID: path, Path: path, OpenedElsewhere: true}, nil
-	}
-
-	if _, err := bootstrapAndTouch(path); err != nil {
-		return nil, err
-	}
-	// Deliberately NOT calling registerRepoWindow here. WindowManager.NewWithOptions
-	// inserts the new window into the app's window map synchronously — before its
-	// webview has loaded or run any frontend code — so registering path against it
-	// right away would make it briefly "already open" in the registry before its
-	// own bootstrap even runs. That new window boots to "/?openRepo="+path, which
-	// calls OpenRecent(path) -> open(path) as its very first move; open() would
-	// then find this same window already registered via focusedWindowForRepo,
-	// treat the repo as open "elsewhere" (i.e. in itself), focus itself as a
-	// no-op, and return OpenedElsewhere without Name/ImageCount — so the frontend
-	// would never navigate past a blank page. Leaving registration to that window's
-	// own open() call (same as every other repo-opening entry point) avoids the
-	// self-registration race entirely.
-	newRepoWindow(application.WebviewWindowOptions{
-		Title:            "Loom",
-		Width:            1200,
-		Height:           800,
-		BackgroundColour: application.NewRGB(243, 242, 241),
-		URL:              "/?openRepo=" + url.QueryEscape(path),
-	})
-
-	return &RepoInfo{ID: path, Path: path, OpenedElsewhere: true}, nil
-}
-
-var newRepoWindow = func(options application.WebviewWindowOptions) {
-	application.Get().Window.NewWithOptions(options)
-}
-
-// bootstrapAndTouch bootstraps (or opens the existing) .loom/ at path,
-// records it as the most-recently-opened repo, and builds the RepoInfo
-// describing it. Shared by open and SwitchTo so the two entry points don't
-// duplicate the bootstrap/touch-recent sequence.
 func bootstrapAndTouch(path string) (*RepoInfo, error) {
 	repo, err := store.Bootstrap(path)
 	if err != nil {
@@ -231,8 +110,7 @@ type FSDirListing struct {
 
 // BrowseDirectory lists the subdirectories of path, for the folder-tree
 // repo picker that server mode uses in place of the native folder dialog
-// (OpenFolder/CreateRepo's Dialog.OpenFile is unavailable when built
-// headless). path == "" resolves to the user's home directory. Dot-directories
+// in the browser. path == "" resolves to the user's home directory. Dot-directories
 // are included in the response; the picker hides them by default behind its
 // "Show hidden" toggle. Each entry
 // reports whether it's already a Loom repo so the picker can distinguish

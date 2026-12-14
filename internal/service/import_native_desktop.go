@@ -6,22 +6,7 @@ import (
 	"loom/internal/nativeclipboard"
 	"loom/internal/store"
 	"path/filepath"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
-
-func (s *ImageService) ImportNativePicker(repoPath string) ([]int64, error) {
-	app := application.Get()
-	dialog := app.Dialog.OpenFile().SetTitle("Import media").CanChooseFiles(true)
-	if window := app.Window.Current(); window != nil {
-		dialog = dialog.AttachToWindow(window)
-	}
-	paths, err := dialog.PromptForMultipleSelection()
-	if err != nil || len(paths) == 0 {
-		return nil, err
-	}
-	return importPickedMedia(repoPath, paths, false)
-}
 
 func (s *ImageService) PasteNativeFiles(repoPath string, place bool, x, y float64) ([]int64, error) {
 	paths, move, err := nativeclipboard.ReadIntent()

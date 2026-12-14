@@ -15,7 +15,7 @@ frontend/dist/*
 frontend/node_modules
 node_modules/
 build/linux/appimage/build
-build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+native-ui/cmd/loom-native-dev/loom_windows_*.syso
 # App-icon artifacts are derived from frontend/public/loom-mark.svg via
 # build/Taskfile.yml generate:appicon -> generate:icons. Assets.car is macOS-only.
 build/appicon.png
