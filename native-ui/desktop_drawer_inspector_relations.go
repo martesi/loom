@@ -60,7 +60,11 @@ func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdg
 					ui.Text(name).Style(style.SingleLine(true)).TruncateMiddle()
 					goTo(endpoint, direction, true)
 					path, ready := d.inspectorRelatedFolderTargetOnUI(scope, endpoint)
-					ui.Button("Reveal in Folders").Label("Reveal " + direction + " asset " + name + " in Folders").
+					title, suffix := "Reveal in Folders", " in Folders"
+					if !extendedWorkspace {
+						title, suffix = revealFileLabel(), " in File Manager"
+					}
+					ui.Button(title).Label("Reveal " + direction + " asset " + name + suffix).
 						Disabled(!ready || d.assetFolderReveal != nil).OnClick(func() {
 						if ready && d.assetFolderReveal == nil {
 							d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{

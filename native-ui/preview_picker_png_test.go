@@ -15,6 +15,9 @@ import (
 
 func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 	report := requireColdPNGEncoder(t)
+	prev := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prev })
 	isolateConfigDir(t)
 	repo, err := store.Bootstrap(t.TempDir())
 	if err != nil {
@@ -41,7 +44,7 @@ func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 	desktop.runOnUI(func() { desktop.mediaPicker = func(string) ([]string, error) { return []string{source}, nil } })
 	tester.Frame()
 
-	runPickerPaletteAction(tester)
+	runPickerMenuAction(t, tester)
 	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.loading }, nil, "Picker Copy import")
 	tester.Frame()
 	row := rowForName(desktop.workspace.Assets, name)
@@ -55,7 +58,14 @@ func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 	}
 	awaitCanvasPosters(t, desktop, dispatcher, tester, 1, 1)
 	assertColdPNGVisible(t, tester, row.ID, name, repoPath, report, false)
-	openFolderPreviewForID(t, desktop, dispatcher, tester, row.ID)
+	if err := tester.RightClick(assetListItemLabel(row.ID, name)); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Preview"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 	assertWindowPreviewColor(t, desktop, dispatcher, tester, color.RGBA{G: 245, A: 255})
 	published, err := os.ReadFile(filepath.Join(repoPath, name))
 	original, sourceErr := os.ReadFile(source)

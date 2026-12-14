@@ -186,6 +186,9 @@ func (d *Desktop) requestPaletteInspectorOnUI(target string) bool {
 }
 
 func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
+	if !extendedWorkspace {
+		return
+	}
 	if !d.inspectorScopeCurrentOnUI(scope) {
 		return
 	}

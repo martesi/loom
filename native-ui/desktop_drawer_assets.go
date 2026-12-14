@@ -105,7 +105,9 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	folder := d.assetFolder
 
 	panel.Children(func() {
-		d.renderCanvasDrawerHeader(false)
+		if extendedWorkspace {
+			d.renderCanvasDrawerHeader(false)
+		}
 		workspace, generation := d.workspace, d.generation
 		ui.Column().Key("assets-library").Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(6)).
 			ObserveInput(func(event ui.InputEvent) {
@@ -120,20 +122,26 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 					})
 				}
 			}).Children(func() {
-			ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
-				renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
-					if folder != nil {
-						d.runOnUI(d.showAllAssetsOnUI)
-					}
+			if extendedWorkspace {
+				ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
+					renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
+						if folder != nil {
+							d.runOnUI(d.showAllAssetsOnUI)
+						}
+					})
+					renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
+						if folder == nil {
+							d.runOnUI(func() { d.changeAssetFolderOnUI("") })
+						}
+					})
 				})
-				renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
-					if folder == nil {
-						d.runOnUI(func() { d.changeAssetFolderOnUI("") })
-					}
-				})
-			})
+			}
 			if folder == nil {
-				d.renderCanvasAssetControls(actions, current, theme)
+				if extendedWorkspace {
+					d.renderCanvasAssetControls(actions, current, theme)
+				} else {
+					d.renderFloatingAssetControls(actions, current, theme)
+				}
 			} else if actions.ReadAssetBrowse != nil {
 				ui.DynamicOn(func() string { return actions.ReadAssetBrowse().folderNotice }, func(notice string) {
 					if notice != "" {
@@ -189,28 +197,35 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 		primary = drawers.assetsSelection[0]
 	}
 
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-		label := "%d assets"
-		if visibleCount == 1 {
-			label = "%d asset"
-		}
-		ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-		ui.Text(func() string {
-			if actions.ReadDrawerSelection != nil {
-				return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
+	footer := func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center)).Children(func() {
+			label := "%d assets"
+			if visibleCount == 1 {
+				label = "%d asset"
 			}
-			return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
-		}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-		if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
-			label := "Select all results"
-			if folder != nil {
-				label = "Select all files in folder"
+			ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+			ui.Text(func() string {
+				if actions.ReadDrawerSelection != nil {
+					return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
+				}
+				return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
+			}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+			if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
+				label := "Select all results"
+				if folder != nil {
+					label = "Select all files in folder"
+				}
+				button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
+				button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
+				button.OnClick(actions.SelectAllAssets)
 			}
-			button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
-			button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
-			button.OnClick(actions.SelectAllAssets)
-		}
-	})
+		})
+	}
+	if extendedWorkspace {
+		footer()
+	} else {
+		defer footer()
+	}
 	if actions.AssetGallery && visibleCount > 0 {
 		renderAssetGallery(assets, visible, primary, actions, theme, previewPane{})
 	} else {

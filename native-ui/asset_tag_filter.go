@@ -39,6 +39,7 @@ type assetSavedTag struct {
 }
 
 type assetTagFilterCatalog struct {
+	selected      map[string]bool
 	saved         *assetSavedTag
 	options       []assetTagFilterOption
 	labels        []string
@@ -286,6 +287,14 @@ func (catalog assetTagFilterCatalog) keyForLabel(label string) (int, bool) {
 }
 
 func (catalog assetTagFilterCatalog) matches(asset service.LibraryRow, key int) bool {
+	if len(catalog.selected) > 0 {
+		for _, tag := range asset.Tags {
+			if catalog.selected[tag] {
+				return true
+			}
+		}
+		return false
+	}
 	if key == 0 {
 		return true
 	}

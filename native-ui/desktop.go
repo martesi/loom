@@ -250,6 +250,7 @@ func NewDesktop(picker repoapp.DirectoryPicker) *Desktop {
 func newDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	return &Desktop{
 		repositories:           repoapp.New(picker),
+		assetGallery:           !extendedWorkspace,
 		appearance:             loadDesktopAppearance(),
 		shortcuts:              loadDesktopShortcuts(),
 		tagFilterCatalog:       buildAssetTagFilterCatalog(nil),
@@ -294,42 +295,51 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	d.syncCanvasDrawersOnUI()
 	d.dismissStaleCanvasContextMenuOnUI()
 	d.installWorkspaceSettingsShortcut()
-	d.onCustomizableShortcut("show-commands", func() {
-		d.runOnUI(func() {
-			if d.folderCreate != nil {
-				return
-			}
-			if !d.palette.Open {
-				d.paletteFromHeader = false
-			}
-			d.openCommandPaletteOnUI()
+	if extendedWorkspace {
+		d.onCustomizableShortcut("show-commands", func() {
+			d.runOnUI(func() {
+				if d.folderCreate != nil {
+					return
+				}
+				if !d.palette.Open {
+					d.paletteFromHeader = false
+				}
+				d.openCommandPaletteOnUI()
+			})
 		})
-	})
+	}
 	d.onCustomizableShortcut("toggle-assets", func() {
 		d.runOnUI(func() {
 			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
-				d.setCanvasDrawerOpenOnUI(false, !d.canvasDrawers.assetsOpen)
+				// The live shortcut latches the panel even if it is already peeking.
+				if !extendedWorkspace && d.canvasDrawers.assetsOpen && !d.focusCanvas {
+					d.canvasDrawers.floating.peek = false
+					return
+				}
+				d.setCanvasDrawerOpenOnUI(false, !extendedWorkspace || !d.canvasDrawers.assetsOpen)
 			}
 		})
 	})
 	d.installCanvasConnectShortcuts()
-	d.onCustomizableShortcut("toggle-inspector", func() {
-		d.runOnUI(func() {
-			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
-				return
-			}
+	if extendedWorkspace {
+		d.onCustomizableShortcut("toggle-inspector", func() {
+			d.runOnUI(func() {
+				if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
+					return
+				}
 
-			if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
-				d.closeInspectorOnUI()
-				return
-			}
-			if d.canvasDrawersAvailableOnUI() {
-				d.setCanvasDrawerOpenOnUI(true, !d.canvasDrawers.inspectorOpen)
-			} else {
-				d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
-			}
+				if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
+					d.closeInspectorOnUI()
+					return
+				}
+				if d.canvasDrawersAvailableOnUI() {
+					d.setCanvasDrawerOpenOnUI(true, !d.canvasDrawers.inspectorOpen)
+				} else {
+					d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+				}
+			})
 		})
-	})
+	}
 	// GTK can report Shift+Slash for a layout's literal slash. The default
 	// help shortcut uses the layout's actual symbol when it is available.
 	helpShortcut, _ := d.effectiveShortcut("show-shortcuts")

@@ -42,6 +42,7 @@ type assetAvailabilityFilter uint8
 const (
 	availabilityAllActive assetAvailabilityFilter = iota
 	availabilityMissingActive
+	availabilityPresent
 )
 
 func (filter assetAvailabilityFilter) label() string {
@@ -55,9 +56,12 @@ func (filter assetAvailabilityFilter) labelFor(status assetStatusMode) string {
 	return "All " + status.noun()
 }
 
-func (filter assetAvailabilityFilter) valid() bool { return filter <= availabilityMissingActive }
+func (filter assetAvailabilityFilter) valid() bool { return filter <= availabilityPresent }
 
 func (filter assetAvailabilityFilter) matches(asset service.LibraryRow) bool {
+	if filter == availabilityPresent {
+		return !asset.Missing
+	}
 	return filter != availabilityMissingActive || asset.Missing
 }
 
@@ -118,15 +122,17 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 					actions.Back()
 				}
 			})
-			commandButton := ui.Button("Show commands")
-			if actions.CommandPaletteFocus != nil {
-				commandButton.Ref(actions.CommandPaletteFocus)
-			}
-			commandButton.OnClick(func() {
-				if actions.OpenCommandPalette != nil {
-					actions.OpenCommandPalette()
+			if extendedWorkspace {
+				commandButton := ui.Button("Show commands")
+				if actions.CommandPaletteFocus != nil {
+					commandButton.Ref(actions.CommandPaletteFocus)
 				}
-			})
+				commandButton.OnClick(func() {
+					if actions.OpenCommandPalette != nil {
+						actions.OpenCommandPalette()
+					}
+				})
+			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
 				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
@@ -497,9 +503,11 @@ func renderAssetDetails(selected *service.LibraryRow, data *WorkspaceData,
 			if actions.AssetGallery {
 				tags.Style(s.Width(s.Fill)).Style(s.Wrap(true))
 			}
-			if selected.PromptText != "" {
-				ui.Text("Prompt").Style(s.FontWeight(600), s.TextColor(theme.Text))
-				ui.Text(selected.PromptText).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
+			if extendedWorkspace {
+				if selected.PromptText != "" {
+					ui.Text("Prompt").Style(s.FontWeight(600), s.TextColor(theme.Text))
+					ui.Text(selected.PromptText).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
+				}
 			}
 			if selected.Missing {
 				ui.Text("The source file is missing from disk.").Style(s.TextColor(theme.Danger))

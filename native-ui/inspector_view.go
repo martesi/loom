@@ -84,10 +84,14 @@ func (d *Desktop) renderInspectorFields(s *inspectorState) {
 
 func (d *Desktop) renderInspectorEdits(s *inspectorState) {
 	d.renderInspectorRename(s)
-	d.renderInspectorMove(s)
+	if extendedWorkspace {
+		d.renderInspectorMove(s)
+	}
 	d.renderInspectorShowInFolders(s)
 	d.renderInspectorTags(s)
-	d.renderInspectorPrompt(s)
+	if extendedWorkspace {
+		d.renderInspectorPrompt(s)
+	}
 }
 
 func (d *Desktop) renderInspectorTags(s *inspectorState) {

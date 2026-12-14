@@ -106,33 +106,39 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 			}
 			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
-			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
-			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
-			if actions.CommandPaletteFocus != nil {
-				button.Ref(actions.CommandPaletteFocus)
-			}
-			button.OnClick(func() {
-				if actions.OpenCommandPalette != nil {
-					actions.OpenCommandPalette()
+			if extendedWorkspace {
+				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
+				canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
+				if actions.CommandPaletteFocus != nil {
+					button.Ref(actions.CommandPaletteFocus)
 				}
-			})
+				button.OnClick(func() {
+					if actions.OpenCommandPalette != nil {
+						actions.OpenCommandPalette()
+					}
+				})
+			}
 			run := func(id string) {
 				if actions.CanvasAction != nil {
 					actions.CanvasAction(id)
 				}
 			}
-			assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
-				Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen)
-			canvasControlHint(assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
-			assets.OnClick(func() {
-				run("toggle-assets")
-			})
-			inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
-				Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
-			canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
-			inspector.OnClick(func() {
-				run("toggle-inspector")
-			})
+			if actions.Drawers.renderFloating == nil {
+				assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
+					Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen)
+				canvasControlHint(assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
+				assets.OnClick(func() {
+					run("toggle-assets")
+				})
+			}
+			if extendedWorkspace {
+				inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
+					Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
+				canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
+				inspector.OnClick(func() {
+					run("toggle-inspector")
+				})
+			}
 			canvasIconControl("Repository actions", moreIcon, false,
 				actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil, theme).
 				Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
@@ -142,6 +148,9 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				}{
 					{"Settings…", actions.OpenSettings}, {"Prompt library…", actions.OpenPromptLibrary}, {"Import media", actions.ImportMedia},
 				} {
+					if !extendedWorkspace && item.label == "Prompt library…" {
+						continue
+					}
 					disabled := item.run == nil || item.label == "Import media" &&
 						actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()
 					menu.Item(item.label).Disabled(disabled).OnClick(item.run)
@@ -243,7 +252,9 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 				}
 				command("Preview", "preview-selection", eyeIcon, state.preview)
 				command("Locate", "locate-selection", locateIcon, state.count == 1)
-				command("Inspect", "open-inspector", panelRightIcon, state.count == 1)
+				if extendedWorkspace {
+					command("Inspect", "open-inspector", panelRightIcon, state.count == 1)
+				}
 				command("Fit selection", "fit-selection", focusIcon, state.fit)
 			}
 			if state.connect {

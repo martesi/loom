@@ -90,7 +90,9 @@ func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorS
 	if len(state.records) > 0 {
 		d.renderCanvasInspectorFile(state)
 		d.renderInspectorTags(state)
-		d.renderInspectorPrompt(state)
+		if extendedWorkspace {
+			d.renderInspectorPrompt(state)
+		}
 		d.renderCanvasInspectorAssetState(state)
 	}
 	if selected > 0 {

@@ -1,0 +1,218 @@
+package nativeui
+
+import (
+	"bytes"
+	"fmt"
+	"github.com/egoist/mygo/ui"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestFloatingAssets(t *testing.T) {
+	isolateConfigDir(t)
+	prev := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prev })
+	for _, size := range [][2]float32{{680, 480}, {1200, 800}} {
+		t.Run(fmt.Sprint(size[0]), func(t *testing.T) {
+			f := seedArchivedAssetsFixture(t, "Atlas")
+			d, _, v := openPreviewWindowMedia(t, f.path)
+			v.Resize(size[0], size[1])
+			v.Frame()
+			bounds := func(label string) ui.Rect {
+				t.Helper()
+				b, ok := v.AccessNamed(label)
+				if !ok {
+					t.Fatalf("%s not found: %q", label, v.Texts())
+				}
+				return b.Bounds
+			}
+			click := func(name string) {
+				t.Helper()
+				if err := v.Click(name); err != nil {
+					t.Fatalf("%s: %v %q", name, err, v.Texts())
+				}
+				v.Frame()
+			}
+			key := func(m ui.Modifiers, k ui.Key) { v.Key(m, k); v.Frame() }
+			viewport := bounds("Canvas viewport")
+			v.MoveTo(ui.Point{X: 38, Y: 26})
+			v.Frame()
+			if !d.canvasDrawers.floating.peek {
+				t.Fatal("no peek")
+			}
+			v.MoveTo(ui.Point{X: 500, Y: 200})
+			v.Advance(240 * time.Millisecond)
+			v.Frame()
+			if d.canvasDrawers.assetsVisible {
+				t.Fatal("peek latched")
+			}
+			v.MoveTo(ui.Point{X: 38, Y: 26})
+			v.Frame()
+			v.ClickAt(ui.Point{X: 38, Y: 26})
+			v.Frame()
+			v.MoveTo(ui.Point{X: 500, Y: 200})
+			v.Advance(240 * time.Millisecond)
+			v.Frame()
+			if !d.canvasDrawers.assetsVisible || d.canvasDrawers.floating.peek {
+				t.Fatal("click did not latch")
+			}
+			click("Filter assets")
+			key(0, ui.KeyEscape)
+			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {
+				t.Fatal("immediate Filter Escape closed Assets")
+			}
+			click("Pin Assets drawer")
+			if !d.canvasDrawers.assetsPinned || bounds("Canvas viewport") != viewport {
+				t.Fatal("pin or viewport")
+			}
+			writeScreenshot(t, fmt.Sprintf("after%.0f", size[0]), v.Image())
+			id := f.images["active-plain.png"].ID
+			click(assetListItemLabel(id, "active-plain.png"))
+			if err := v.Focus("Asset list view"); err != nil {
+				t.Fatal(err)
+			}
+			key(0, ui.KeyEnter)
+			if !v.Focused("Asset list view") {
+				t.Fatal("List toggle lost focus")
+			}
+			if d.assetGallery || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
+				t.Fatalf("list: %v", d.canvasDrawers.assetsSelection)
+			}
+			click("Asset gallery view")
+			if !d.assetGallery || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
+				t.Fatal("grid")
+			}
+			click("Filter assets")
+			writeScreenshot(t, fmt.Sprintf("afterFilter%.0f", size[0]), v.Image())
+			if b, ok := v.AccessNamed("Filter assets"); !ok || b.Description != "Active assets" {
+				t.Fatal("unexpected badge")
+			}
+			click("Archived")
+			if d.assetStatus != assetStatusArchived {
+				t.Fatal("status")
+			}
+			writeScreenshot(t, fmt.Sprintf("archiveFilter%.0f", size[0]), v.Image())
+			if b, ok := v.AccessNamed("Filter assets"); !ok || b.Description != "Extra filters: 1" {
+				t.Fatal("non-default status missing filter count")
+			}
+			click("Has source")
+			click("Shared")
+			if got := d.currentVisibleAssetIDsOnUI(); !slices.Equal(got, []int64{f.images["archived-paired.png"].ID}) {
+				t.Fatalf("filter result %v", got)
+			}
+			click("Archived only")
+			if got := d.currentVisibleAssetIDsOnUI(); len(got) != 2 {
+				t.Fatalf("tag union: %v", got)
+			}
+			click("Clear filters")
+			if d.assetStatus != assetStatusActive || len(d.currentVisibleAssetIDsOnUI()) != 3 {
+				t.Fatal("clear")
+			}
+			key(0, ui.KeyEscape)
+			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {
+				t.Fatal("filter Escape")
+			}
+			h := bounds("Move Assets")
+			v.Drag(ui.Point{X: h.X + 30, Y: h.Y + 16}, ui.Point{X: size[0] - 4, Y: size[1] - 4})
+			v.Frame()
+			moved := bounds("Move Assets")
+			if moved.X <= h.X || moved.Y <= h.Y || moved.X+250 > size[0] || moved.Y+224 > size[1] || bounds("Canvas viewport") != viewport {
+				t.Fatalf("drag: %v -> %v", h, moved)
+			}
+			key(0, ui.KeyEscape)
+			if d.canvasDrawers.assetsVisible || !v.Focused("Assets") {
+				t.Fatalf("escape open=%v focus=%v", d.canvasDrawers.assetsVisible, v.Focused("Assets"))
+			}
+			key(ui.Cmd, ui.KeyB)
+			if !d.canvasDrawers.assetsVisible || !v.Focused("Pinned Assets") {
+				t.Fatal("keyboard open")
+			}
+			key(ui.Cmd, ui.KeyB)
+			if !d.canvasDrawers.assetsVisible {
+				t.Fatal("repeated Ctrl+B closed the panel")
+			}
+			click("Search Assets")
+			v.Type("plain")
+			v.Frame()
+			if len(d.currentVisibleAssetIDsOnUI()) != 1 {
+				t.Fatal("search")
+			}
+			click("Filter assets")
+			click("Paired")
+			click("Clear filters")
+			if d.assetSearch != "plain" || d.pairingFilter != pairingAll {
+				t.Fatal("Clear changed the search or left pairing active")
+			}
+			key(0, ui.KeyEscape)
+			click("Search Assets")
+			key(0, ui.KeyEscape)
+			if d.canvasDrawers.assetsVisible || !v.Focused("Assets") {
+				t.Fatal("search Escape")
+			}
+		})
+	}
+}
+
+// #270: Archive changes catalog membership, not the file or Trash.
+func TestFloatingAssetsArchive(t *testing.T) {
+	isolateConfigDir(t)
+	prev := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prev })
+	f := seedArchivedAssetsFixture(t, "Atlas")
+	d, q, v := openPreviewWindowMedia(t, f.path)
+	v.Resize(680, 480)
+	v.Key(ui.Cmd, ui.KeyB)
+	v.Frame()
+	asset := f.images["active-plain.png"]
+	file := filepath.Join(f.path, "active-plain.png")
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.RightClick(assetListItemLabel(asset.ID, "active-plain.png")); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	click := func(name string) {
+		t.Helper()
+		if err := v.Click(name); err != nil {
+			t.Fatalf("%s: %v %q", name, err, v.Texts())
+		}
+		v.Frame()
+	}
+	click("Archive")
+	id := d.assetLifecycleCommandID
+	if id == 0 {
+		t.Fatal("Archive not admitted")
+	}
+	awaitCommand(t, d.owner, id)
+	for n := 0; n < 20 && d.assetLifecycleCommandID != 0; n++ {
+		awaitUpdate(t, q)()
+		v.Frame()
+	}
+	if got := d.currentVisibleAssetIDsOnUI(); len(got) != 2 || slices.Contains(got, asset.ID) {
+		t.Fatalf("active rows: %v", got)
+	}
+	click("Filter assets")
+	click("Archived")
+	if !slices.Contains(d.currentVisibleAssetIDsOnUI(), asset.ID) {
+		t.Fatal("archived asset missing")
+	}
+	click("Trash")
+	if slices.Contains(d.currentVisibleAssetIDsOnUI(), asset.ID) {
+		t.Fatal("unexpected Trash membership")
+	}
+	click("Clear filters")
+	if d.assetStatus != assetStatusActive || len(d.currentVisibleAssetIDsOnUI()) != 2 {
+		t.Fatal("Clear included archived row")
+	}
+	after, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("archive changed source")
+	}
+}

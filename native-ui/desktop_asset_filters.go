@@ -65,6 +65,7 @@ func (d *Desktop) currentAssetTagCatalog() assetTagFilterCatalog {
 		catalog = d.tagFilterCatalog
 	}
 	catalog.saved = d.savedAssetTag
+	catalog.selected = d.canvasDrawers.floating.tags
 	return catalog
 }
 

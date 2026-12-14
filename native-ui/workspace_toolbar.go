@@ -136,6 +136,9 @@ func modeButton(label string, mode workspaceToolbarMode, data WorkspaceToolbarDa
 }
 
 func commandPaletteControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
+	if !extendedWorkspace {
+		return
+	}
 	button := toolbarButton("Show commands", "Open the command palette", data.ShortcutHints["show-commands"], theme, actions.OpenCommandPalette != nil)
 	button.OnClick(func() {
 		if actions.OpenCommandPalette != nil {
@@ -149,6 +152,9 @@ func assetsControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, t
 }
 
 func inspectorControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
+	if !extendedWorkspace {
+		return
+	}
 	toggleControl("Inspector", "Toggle Inspector", data.ShortcutHints["toggle-inspector"], data.InspectorOpen, actions.ToggleInspector, theme)
 }
 
@@ -173,7 +179,9 @@ func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
 	}
 	button.PopoverMenuButton(func(menu *ui.Menu) {
 		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
-		menu.Item("Prompt library…").Disabled(actions.OpenPromptLibrary == nil).OnClick(actions.OpenPromptLibrary)
+		if extendedWorkspace {
+			menu.Item("Prompt library…").Disabled(actions.OpenPromptLibrary == nil).OnClick(actions.OpenPromptLibrary)
+		}
 		menu.Item("Import media").Disabled(actions.ImportMedia == nil ||
 			actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()).OnClick(actions.ImportMedia)
 	})
