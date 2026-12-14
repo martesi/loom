@@ -110,7 +110,7 @@ type FSDirListing struct {
 
 // BrowseDirectory lists the subdirectories of path, for the folder-tree
 // repo picker that server mode uses in place of the native folder dialog
-// in the browser. path == "" resolves to the user's home directory. Dot-directories
+// in the browser. An empty path resolves to the user's home directory. Dot-directories
 // are included in the response; the picker hides them by default behind its
 // "Show hidden" toggle. Each entry
 // reports whether it's already a Loom repo so the picker can distinguish

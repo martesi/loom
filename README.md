@@ -17,10 +17,8 @@ Trash, restore, rename, move, import, clipboard operations, placement, relations
 ### Importing files
 
 **Settings → Repository → Import files as** controls the desktop file picker
-for that repository. **Copy** is the default. **Move** uses a no-overwrite
-rename on the same volume; it fails without removing the source when a safe
-move is not available. Undo puts the file back at its original path without
-overwriting anything there. **Link** tries a symbolic link first, then a hard
+for that repository. **Copy** is the default. A saved **Move** setting is rejected by the MyGo picker;
+choose Copy or Link instead. **Link** tries a symbolic link first, then a hard
 link when symbolic links are unavailable. A link does not copy the bytes:
 changes to the linked file can affect the asset.
 
