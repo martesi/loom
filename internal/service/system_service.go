@@ -12,20 +12,6 @@ import (
 	"loom/internal/store"
 )
 
-// SystemService wraps small OS-native affordances that don't belong to any
-// one repo/image concept — currently just "reveal in file explorer".
-// Wails v3's application package has no built-in helper for this (checked
-// pkg/application — only dialogs/clipboard/browser-open), so this shells
-// out per-OS the way the spec anticipated.
-type SystemService struct{}
-
-// RevealInFileExplorer opens the OS file browser with path selected (where
-// the platform tool supports selection) or, failing that, its containing
-// folder open.
-func (s *SystemService) RevealInFileExplorer(path string) error {
-	return startFileManager(path, 0)
-}
-
 // RevealInFileManager waits briefly for xdg-open to report launch failures.
 // Some Linux handlers remain attached for the life of the file-manager window;
 // do not block indefinitely or kill that window when the wait ends.

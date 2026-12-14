@@ -5,7 +5,7 @@
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-  IgnorableNamespaces="uap3">
+  IgnorableNamespaces="uap3 rescap desktop">
   
   <Identity 
     Name="dev.loom.app"
@@ -29,7 +29,7 @@
   </Resources>
   
   <Applications>
-    <Application Id="dev.loom.app" Executable="loom" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="dev.loom.app" Executable="loom.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Loom"
         Description="Local-first image derivation manager"
@@ -40,11 +40,6 @@
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
       
-      <Extensions>
-        <desktop:Extension Category="windows.fullTrustProcess" Executable="loom" />
-        
-        
-      </Extensions>
     </Application>
   </Applications>
   

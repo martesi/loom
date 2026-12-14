@@ -70,7 +70,7 @@ type landingMarkProbePlan struct {
 
 func loadLandingMarkGeometry(t *testing.T) landingMarkGeometry {
 	t.Helper()
-	source, err := os.ReadFile(filepath.Join("..", "frontend", "public", "loom-mark.svg"))
+	source, err := os.ReadFile(filepath.Join("..", "build", "appicon.icon", "Assets", "loom-mark.svg"))
 	if err != nil {
 		t.Fatalf("read tracked Wails Loom mark geometry: %v", err)
 	}
