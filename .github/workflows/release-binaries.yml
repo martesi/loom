@@ -1,9 +1,9 @@
-name: Linux release binary
+name: Desktop release binaries
 
 on:
   pull_request:
     paths:
-      - .github/workflows/release-linux.yml
+      - .github/workflows/release-binaries.yml
   push:
     tags: ['v*']
   release:
@@ -26,7 +26,7 @@ jobs:
           cache-dependency-path: |
             native-ui/go.sum
             go.sum
-      - name: Build MyGo desktop
+      - name: Build Linux MyGo desktop
         env:
           GOOS: linux
           GOARCH: amd64
@@ -38,13 +38,35 @@ jobs:
           test -x loom-linux-amd64
           file loom-linux-amd64 | grep -F 'ELF 64-bit LSB executable, x86-64'
           sha256sum loom-linux-amd64 > loom-linux-amd64.sha256
+      - name: Embed Windows icon, version and manifest
+        working-directory: build
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 make --in windows/winres.json --arch amd64 \
+            --out ../native-ui/cmd/loom-native-dev/loom
+          test -s ../native-ui/cmd/loom-native-dev/loom_windows_amd64.syso
+      - name: Build Windows MyGo desktop
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          go -C native-ui build -tags production -trimpath -buildvcs=false \
+            -ldflags="-w -s -H windowsgui" -o ../bin/loom-windows-amd64.exe ./cmd/loom-native-dev
+          cd bin
+          pe=$(objdump -x loom-windows-amd64.exe)
+          grep -Fq 'file format pei-x86-64' <<< "$pe"
+          grep -Fq '(Windows GUI)' <<< "$pe"
+          grep -Fq 'Entry: ID: 0x00000e' <<< "$pe"
+          sha256sum loom-windows-amd64.exe > loom-windows-amd64.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: loom-linux-amd64
+          name: loom-desktop-amd64
           if-no-files-found: error
           path: |
             bin/loom-linux-amd64
             bin/loom-linux-amd64.sha256
+            bin/loom-windows-amd64.exe
+            bin/loom-windows-amd64.exe.sha256
 
   attach:
     if: github.event_name == 'release' && !github.event.release.immutable
@@ -56,11 +78,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: loom-linux-amd64
+          name: loom-desktop-amd64
       - name: Attach to the published release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          sha256sum --check loom-linux-amd64.sha256
-          gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" loom-linux-amd64 loom-linux-amd64.sha256
+          sha256sum --check loom-linux-amd64.sha256 loom-windows-amd64.exe.sha256
+          gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" \
+            loom-linux-amd64 loom-linux-amd64.sha256 loom-windows-amd64.exe loom-windows-amd64.exe.sha256
