@@ -152,6 +152,9 @@ func assetsControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, t
 }
 
 func inspectorControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
+	if !extendedWorkspace {
+		return
+	}
 	toggleControl("Inspector", "Toggle Inspector", data.ShortcutHints["toggle-inspector"], data.InspectorOpen, actions.ToggleInspector, theme)
 }
 

@@ -129,12 +129,14 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 			assets.OnClick(func() {
 				run("toggle-assets")
 			})
-			inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
-				Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
-			canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
-			inspector.OnClick(func() {
-				run("toggle-inspector")
-			})
+			if extendedWorkspace {
+				inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
+					Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
+				canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
+				inspector.OnClick(func() {
+					run("toggle-inspector")
+				})
+			}
 			canvasIconControl("Repository actions", moreIcon, false,
 				actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil, theme).
 				Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
@@ -248,7 +250,9 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 				}
 				command("Preview", "preview-selection", eyeIcon, state.preview)
 				command("Locate", "locate-selection", locateIcon, state.count == 1)
-				command("Inspect", "open-inspector", panelRightIcon, state.count == 1)
+				if extendedWorkspace {
+					command("Inspect", "open-inspector", panelRightIcon, state.count == 1)
+				}
 				command("Fit selection", "fit-selection", focusIcon, state.fit)
 			}
 			if state.connect {

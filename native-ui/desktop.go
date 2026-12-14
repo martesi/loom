@@ -315,23 +315,25 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		})
 	})
 	d.installCanvasConnectShortcuts()
-	d.onCustomizableShortcut("toggle-inspector", func() {
-		d.runOnUI(func() {
-			if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
-				return
-			}
+	if extendedWorkspace {
+		d.onCustomizableShortcut("toggle-inspector", func() {
+			d.runOnUI(func() {
+				if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
+					return
+				}
 
-			if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
-				d.closeInspectorOnUI()
-				return
-			}
-			if d.canvasDrawersAvailableOnUI() {
-				d.setCanvasDrawerOpenOnUI(true, !d.canvasDrawers.inspectorOpen)
-			} else {
-				d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
-			}
+				if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
+					d.closeInspectorOnUI()
+					return
+				}
+				if d.canvasDrawersAvailableOnUI() {
+					d.setCanvasDrawerOpenOnUI(true, !d.canvasDrawers.inspectorOpen)
+				} else {
+					d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
+				}
+			})
 		})
-	})
+	}
 	// GTK can report Shift+Slash for a layout's literal slash. The default
 	// help shortcut uses the layout's actual symbol when it is available.
 	helpShortcut, _ := d.effectiveShortcut("show-shortcuts")

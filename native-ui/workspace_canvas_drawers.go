@@ -75,6 +75,9 @@ func (d *Desktop) canvasDrawersAvailableOnUI() bool {
 
 func (d *Desktop) syncCanvasDrawersOnUI() {
 	drawers := &d.canvasDrawers
+	if !extendedWorkspace {
+		drawers.inspectorOpen = false
+	}
 	reload := false
 	if drawers.assetsWorkspace != d.workspace {
 		reload = drawers.assetsWorkspace != nil && d.workspace != nil &&
@@ -156,6 +159,9 @@ func (d *Desktop) setCanvasDrawerPinnedOnUI(inspector, pinned bool) {
 }
 
 func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
+	if inspector && open && !extendedWorkspace {
+		return false
+	}
 	if !d.canvasDrawersAvailableOnUI() {
 		return false
 	}

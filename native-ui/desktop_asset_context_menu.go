@@ -44,6 +44,9 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 				},
 			})
 		}
+		if !extendedWorkspace && len(rows) == 1 && !rows[0].Missing && !rows[0].Trashed {
+			add("preview", "Preview", "file", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
+		}
 		if d.assetFolder != nil && len(rows) == 1 && assetFolderRenameAllowed(rows[0]) && d.assetLifecycleReadyOnUI() {
 			add("rename-folder-asset", "Rename…", "file", false, func() { d.openAssetFolderRenameOnUI(id, drawer) })
 		}
