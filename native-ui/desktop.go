@@ -294,17 +294,19 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	d.syncCanvasDrawersOnUI()
 	d.dismissStaleCanvasContextMenuOnUI()
 	d.installWorkspaceSettingsShortcut()
-	d.onCustomizableShortcut("show-commands", func() {
-		d.runOnUI(func() {
-			if d.folderCreate != nil {
-				return
-			}
-			if !d.palette.Open {
-				d.paletteFromHeader = false
-			}
-			d.openCommandPaletteOnUI()
+	if extendedWorkspace {
+		d.onCustomizableShortcut("show-commands", func() {
+			d.runOnUI(func() {
+				if d.folderCreate != nil {
+					return
+				}
+				if !d.palette.Open {
+					d.paletteFromHeader = false
+				}
+				d.openCommandPaletteOnUI()
+			})
 		})
-	})
+	}
 	d.onCustomizableShortcut("toggle-assets", func() {
 		d.runOnUI(func() {
 			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {

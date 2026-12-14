@@ -61,11 +61,13 @@ func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision fu
 				Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(20)).Children(func() {
 						ui.Text(asset.FileName).Style(style.FontSize(13), style.LineHeight(1.5), style.FontWeight(600), style.TextColor(lightboxWhite))
-						prompt := asset.PromptText
-						if prompt == "" {
-							prompt = "No prompt attached"
+						if extendedWorkspace {
+							prompt := asset.PromptText
+							if prompt == "" {
+								prompt = "No prompt attached"
+							}
+							lightboxInfoSection("Prompt", func() { lightboxInfoValue(prompt) })
 						}
-						lightboxInfoSection("Prompt", func() { lightboxInfoValue(prompt) })
 						// The original workspace does not populate the Lightbox tag list.
 						lightboxInfoSection("Tags", func() {
 							ui.Text("—").Style(style.FontSize(12), style.LineHeight(1.5), style.TextColor(style.RGBA(255, 255, 255, .4)))

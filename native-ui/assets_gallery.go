@@ -82,7 +82,7 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 			contentWidth, gap := max(1, pane-22), theme.Space(2)
 			columns := max(1, int((contentWidth+gap)/(width+gap)))
 			height = (contentWidth-gap*float32(columns-1))/float32(columns) + 2
-			if !options.hideFilename || !options.hideDimensions || options.showTags || options.showPrompt {
+			if !options.hideFilename || !options.hideDimensions || options.showTags || extendedWorkspace && options.showPrompt {
 				height += 12
 			}
 			if !options.hideFilename {
@@ -95,7 +95,7 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 		if options.showTags {
 			height += 16 + theme.Space(1)
 		}
-		if options.showPrompt {
+		if extendedWorkspace && options.showPrompt {
 			height += 32 + theme.Space(1)
 		}
 		grid := ui.GridView(items, func(asset service.LibraryRow) int64 { return asset.ID },

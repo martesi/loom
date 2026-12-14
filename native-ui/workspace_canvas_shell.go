@@ -106,16 +106,18 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 			}
 			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
-			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
-			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
-			if actions.CommandPaletteFocus != nil {
-				button.Ref(actions.CommandPaletteFocus)
-			}
-			button.OnClick(func() {
-				if actions.OpenCommandPalette != nil {
-					actions.OpenCommandPalette()
+			if extendedWorkspace {
+				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
+				canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
+				if actions.CommandPaletteFocus != nil {
+					button.Ref(actions.CommandPaletteFocus)
 				}
-			})
+				button.OnClick(func() {
+					if actions.OpenCommandPalette != nil {
+						actions.OpenCommandPalette()
+					}
+				})
+			}
 			run := func(id string) {
 				if actions.CanvasAction != nil {
 					actions.CanvasAction(id)
@@ -142,6 +144,9 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				}{
 					{"Settings…", actions.OpenSettings}, {"Prompt library…", actions.OpenPromptLibrary}, {"Import media", actions.ImportMedia},
 				} {
+					if !extendedWorkspace && item.label == "Prompt library…" {
+						continue
+					}
 					disabled := item.run == nil || item.label == "Import media" &&
 						actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()
 					menu.Item(item.label).Disabled(disabled).OnClick(item.run)

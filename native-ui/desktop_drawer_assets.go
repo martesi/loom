@@ -120,18 +120,20 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 					})
 				}
 			}).Children(func() {
-			ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
-				renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
-					if folder != nil {
-						d.runOnUI(d.showAllAssetsOnUI)
-					}
+			if extendedWorkspace {
+				ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
+					renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
+						if folder != nil {
+							d.runOnUI(d.showAllAssetsOnUI)
+						}
+					})
+					renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
+						if folder == nil {
+							d.runOnUI(func() { d.changeAssetFolderOnUI("") })
+						}
+					})
 				})
-				renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
-					if folder == nil {
-						d.runOnUI(func() { d.changeAssetFolderOnUI("") })
-					}
-				})
-			})
+			}
 			if folder == nil {
 				d.renderCanvasAssetControls(actions, current, theme)
 			} else if actions.ReadAssetBrowse != nil {

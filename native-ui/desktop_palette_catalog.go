@@ -39,6 +39,15 @@ func paletteCatalogSpecs() []CommandAction {
 	} {
 		catalog = append(catalog, part()...)
 	}
+	if !extendedWorkspace {
+		catalog = slices.DeleteFunc(catalog, func(action CommandAction) bool {
+			switch action.ID {
+			case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file", "save-prompt", "open-prompt-library":
+				return true
+			}
+			return false
+		})
+	}
 	return catalog
 }
 

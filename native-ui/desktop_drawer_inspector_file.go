@@ -21,7 +21,9 @@ func (d *Desktop) renderCanvasInspectorFile(s *inspectorState) {
 	panel.Children(func() {
 		ui.Text("FILE").Role(ui.RoleHeading).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 		ui.Text(image.FilePath).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-		if s.move != nil {
+		if !extendedWorkspace {
+			d.renderInspectorRename(s)
+		} else if s.move != nil {
 			d.renderInspectorMove(s)
 		} else {
 			disabled := relative == "" || image.Missing || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()

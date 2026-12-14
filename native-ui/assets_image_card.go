@@ -138,7 +138,7 @@ func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery
 		status += " · on canvas"
 	}
 	tags := gallery && options.showTags && len(asset.Tags) > 0
-	prompt := gallery && options.showPrompt && asset.PromptText != ""
+	prompt := gallery && extendedWorkspace && options.showPrompt && asset.PromptText != ""
 	if !filename && status == "" && !tags && !prompt {
 		return
 	}

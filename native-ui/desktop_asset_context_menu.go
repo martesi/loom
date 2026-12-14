@@ -53,7 +53,7 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			}
 		}
 		if scope, path := d.assetMenuRevealTargetForRowsOnUI(id, rows, drawer); path != "" && d.assetFolderReveal == nil {
-			add("show-in-folders", "Show in Folders", "file", false, func() {
+			add("show-in-folders", revealFileLabel(), "file", false, func() {
 				if d.assetFolderReveal == nil {
 					d.startAssetFolderRevealOnUI(nil, scope, path, id)
 				}

@@ -255,8 +255,11 @@ func renderCanvasGalleryCaptions(actions workspaceActions, theme *ui.Theme) {
 		ui.Checkbox(dimensions, "Dimensions").OnChange(func() { options.hideDimensions = !dimensions.Get(); save() })
 		tags := ui.NewSignal(options.showTags)
 		ui.Checkbox(tags, "Tags").OnChange(func() { options.showTags = tags.Get(); save() })
-		prompt := ui.NewSignal(options.showPrompt)
-		ui.Checkbox(prompt, "Prompt").OnChange(func() { options.showPrompt = prompt.Get(); save() })
+		if extendedWorkspace {
+			prompt := ui.NewSignal(options.showPrompt)
+			ui.Checkbox(prompt, "Prompt").OnChange(func() { options.showPrompt = prompt.Get(); save() })
+		}
+
 	})
 }
 
