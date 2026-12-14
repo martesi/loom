@@ -63,6 +63,23 @@ task dev:server
 task build:server
 ```
 
+## Linux release binary
+
+Push a `v*` tag containing the MyGo workflow to build a Linux x86-64 artifact.
+For immutable releases, extract the Actions artifact and attach both files
+to the draft before publication. For mutable releases, publishing the release
+triggers automatic upload of `loom-linux-amd64` and `loom-linux-amd64.sha256`.
+The workflow never creates tags or releases or overwrites existing assets.
+
+Download both files to the same folder. Install GTK 4, the Vulkan loader
+and FFmpeg, then run:
+
+```sh
+sha256sum --check loom-linux-amd64.sha256
+chmod +x loom-linux-amd64
+./loom-linux-amd64
+```
+
 ## Checks
 
 ```sh
