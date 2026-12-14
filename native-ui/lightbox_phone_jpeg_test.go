@@ -117,7 +117,8 @@ func TestLightboxPhoneJPEGKeepsOrientedZoomAndClipboard(t *testing.T) {
 			if transitions < 15 {
 				t.Fatalf("zoom blurred or misoriented phone rulings: %d", transitions)
 			}
-			click("Copy image")
+			desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(desktop.lightbox) })
+			tester.Frame()
 			awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.lightboxClipboard.pending }, tester.Frame, "phone clipboard")
 			copied, err := png.Decode(bytes.NewReader(clipboard))
 			if err != nil {

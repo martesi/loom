@@ -1,0 +1,183 @@
+package nativeui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
+	"loom/internal/store"
+	"loom/native-ui/chronolayout"
+)
+
+func TestCanvasPreviewOnCard(t *testing.T) {
+	for _, size := range [][2]int{{680, 480}, {1200, 800}} {
+		for _, mode := range []string{"edit", "view"} {
+			t.Run(fmt.Sprintf("%s-%d", mode, size[0]), func(t *testing.T) {
+				fixture := seedNativeArrangeFixture(t, "Preview", chronolayout.Input{Nodes: []chronolayout.Node{{ID: "a", Width: 112, Height: 100}, {ID: "b", Width: 112, Height: 100}}, Edges: []chronolayout.Edge{{Source: "a", Target: "b", PairingOrder: 1}}}, nativeArrangeFixtureOptions{})
+				if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, mode); err != nil {
+					t.Fatal(err)
+				}
+				if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: .9, X: 26, Y: 84}); err != nil {
+					t.Fatal(err)
+				}
+				d, q, tt := openNativeArrangeJourney(t, fixture.path, size[0], size[1])
+				a, b := fixture.ids["a.png"], fixture.ids["b.png"]
+				card := canvasPointerCard(t, tt, fixture, "a.png", false)
+				other := canvasPointerCard(t, tt, fixture, "b.png", false)
+				tt.ClickAt(other.Center())
+				tt.Frame()
+				if d.selectedID != b {
+					t.Fatalf("selection %d, want %d: %v", d.selectedID, b, other)
+				}
+				camera := d.workspace.Viewport
+				label := fmt.Sprintf("Open image preview · %d", a)
+				button := func(want bool) ui.Rect {
+					t.Helper()
+					tt.Frame()
+					n, ok := tt.AccessByRole(ui.RoleButton, label)
+					if ok != want {
+						t.Fatalf("preview present=%t want=%t card=%v", ok, want, card)
+					}
+					return n.Bounds
+				}
+				tt.MoveTo(card.Center())
+				target := button(true)
+				if target.W < 27.99 || target.H < 27.99 {
+					t.Fatalf("preview size %v", target)
+				}
+				tt.MoveTo(target.Center())
+				tt.Frame()
+				tt.ClickAt(target.Center())
+				tt.Frame()
+				verify := func() {
+					t.Helper()
+					if d.lightbox == nil || d.lightbox.position.id != a || d.selectedID != b || d.workspace.Viewport != camera {
+						t.Fatalf("preview=%v selected=%v camera=%v", d.lightbox != nil, d.selectedID, d.workspace.Viewport)
+					}
+				}
+				verify()
+				if err := tt.Click("Copy file path"); err != nil {
+					t.Fatal(err)
+				}
+				awaitRepositoryPhase(t, q, func() bool { return d.lightbox.fileCheck != nil }, tt.Frame, "copy path")
+				asset, _ := d.lightbox.asset(a)
+				if tt.Clipboard() != asset.FilePath || asset.FilePath == "" {
+					t.Fatalf("clipboard %q want %q: %v", tt.Clipboard(), asset.FilePath, tt.Texts())
+				}
+				closePreview := func() {
+					t.Helper()
+					tt.Key(0, ui.KeyEscape)
+					tt.Advance(100 * time.Millisecond)
+					tt.Frame()
+					if d.lightbox != nil || d.selectedID != b || d.workspace.Viewport != camera || !tt.Focused(label) {
+						t.Fatalf("return focus=%v selected=%v camera=%v", tt.Focused(label), d.selectedID, d.workspace.Viewport)
+					}
+				}
+				closePreview()
+				tt.MoveTo(ui.Point{X: 10, Y: 300})
+				tt.Frame()
+				if err := tt.Focus(canvasAssetLabel(a, "a.png")); err != nil {
+					t.Fatal(err)
+				}
+				button(true)
+				tt.Key(0, ui.KeyTab)
+				tt.Frame()
+				if !tt.Focused(label) {
+					t.Fatal("Tab did not reach the card Preview button")
+				}
+				tt.Key(0, ui.KeyEnter)
+				tt.Frame()
+				verify()
+				tt.Key(0, ui.KeyI)
+				tt.Frame()
+				if err := tt.Focus("Details"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(0, ui.KeyRight)
+				tt.Frame()
+				if !tt.Checked("Related · 1") || d.lightbox.position.id != a {
+					t.Fatal("tab navigation advanced the photo")
+				}
+				closePreview()
+				if mode == "edit" {
+					d.runOnUI(func() { d.startCanvasConnectOnUI(connectCanvasDerivative) })
+					tt.MoveTo(card.Center())
+					button(false)
+					if d.canvasConnect.tool != connectCanvasDerivative {
+						t.Fatal("link tool not armed")
+					}
+					tt.Key(0, ui.KeyEscape)
+					tt.Frame()
+					tt.Press(card.Center(), 0)
+					tt.MoveTo(ui.Point{X: card.Center().X + 20, Y: card.Center().Y + 10})
+					button(false)
+					tt.CancelPress()
+				}
+			})
+		}
+	}
+}
+
+func TestCanvasPreviewRejectsStalePathAndCancelsOnStep(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Preview path", chronolayout.Input{Nodes: []chronolayout.Node{{ID: "a", Width: 112, Height: 100}, {ID: "b", Width: 112, Height: 100}}, Edges: []chronolayout.Edge{{Source: "a", Target: "b", PairingOrder: 1}}}, nativeArrangeFixtureOptions{})
+	d, q, tt := openNativeArrangeJourney(t, fixture.path, 680, 480)
+	tt.ClickCount(canvasPointerCard(t, tt, fixture, "a.png", false).Center(), 2)
+	tt.Frame()
+	if d.lightbox == nil {
+		t.Fatal("missing Preview")
+	}
+	s := d.lightbox
+	asset, _ := s.asset(s.position.id)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if runtime.GOOS == "linux" {
+		// Capture the desktop handoff without launching a real file manager.
+		dir := t.TempDir()
+		log := filepath.Join(dir, "handoff")
+		t.Setenv("LOOM_REVEAL_TEST", log)
+		t.Setenv("PATH", dir)
+		if err := os.WriteFile(filepath.Join(dir, "xdg-open"), []byte("#!/bin/sh\nprintf '%s' \"$1\" > \"$LOOM_REVEAL_TEST\"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		click("Reveal in File Manager")
+		awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, "reveal")
+		if got, err := os.ReadFile(log); err != nil || string(got) != filepath.Dir(asset.FilePath) {
+			t.Fatalf("folder handoff %q: %v", got, err)
+		}
+	}
+	tt.SetClipboard("original")
+	unlock := sync.OnceFunc(store.LockRepoOperations(fixture.path))
+	t.Cleanup(unlock)
+	click("Copy file path")
+	if s.fileCheck == nil {
+		t.Fatal("file check not started")
+	}
+	click("Next image")
+	if s.position.id == asset.ID || s.fileCheck != nil {
+		t.Fatal("navigation kept a stale file action")
+	}
+	unlock()
+	click("Previous image")
+	if err := os.Remove(asset.FilePath); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"Copy file path", "Reveal in File Manager"} {
+		click(action)
+		awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, action)
+		if tt.Clipboard() != "original" || !tt.HasText("Could not access the file. Check its location and try again.") {
+			t.Fatalf("%s accepted stale media: %q / %q", action, tt.Clipboard(), tt.Texts())
+		}
+	}
+}

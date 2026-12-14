@@ -3,20 +3,24 @@ package nativeui
 import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"loom/internal/service"
 )
 
 func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxViewSnapshot, stageWidth func() float32, open *ui.Signal[bool]) {
 	// Shrink only when needed so Close and the toolbar stay reachable.
-	buttonSize := func() float32 { return min(36, max(24, (stageWidth()-122)/9)) }
+	c := ui.Current()
+	buttonSize := func() float32 {
+		if stageWidth() < 600 {
+			return 24
+		}
+		return 28
+	}
 	enabled := func() bool { return false }
 	ui.Box().Style(style.Position(style.Absolute), style.Top(16), style.Left(16)).Children(func() {
 		lightboxIconButton(func() string { return "Close preview" }, "Escape", lightboxCloseIcon, func() float32 { return 36 }, 16, enabled).
 			OnClick(func() { open.Set(false) })
 	})
-	ui.Row().Style(style.Position(style.Absolute), style.Top(16), style.Right(16), style.Height(44), style.Padding(4), style.Gap(2),
-		style.Align(style.Center), style.Radius(32), style.Background(style.RGBA(0, 0, 0, .6))).
+	ui.Row().Style(style.Position(style.Absolute), style.Top(16), style.Right(16), style.Padding(4, 9), style.Gap(3),
+		style.Align(style.Center), style.Radius(32), style.BorderWidth(1), style.BorderColor(style.RGBA(39, 39, 42, 1)), style.Background(style.RGBA(28, 28, 30, .95))).
 		Role(ui.RoleToolbar).Label("Preview actions").Children(func() {
 		button := func(label, hint string, icon *ui.SVG, iconSize float32, disabled func() bool, fn func()) {
 			lightboxIconButton(func() string { return label }, hint, icon, buttonSize, iconSize, disabled).
@@ -27,21 +31,19 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 		}
 		button("Back", "", lightboxBackIcon, 16, func() bool { return !model().back }, func() { d.lightboxHistoryOnUI(true) })
 		button("Forward", "", lightboxForwardIcon, 16, func() bool { return !model().forward }, func() { d.lightboxHistoryOnUI(false) })
-		button("Previous image", "←", lightboxPreviousIcon, 20, func() bool { return !model().previous }, func() { d.stepLightboxOnUI(-1) })
-		button("Next image", "→", lightboxNextIcon, 20, func() bool { return !model().previous }, func() { d.stepLightboxOnUI(1) })
 		divider()
 		noPreview := func() bool { return model().bitmap == nil }
-		button("Zoom in", "+", lightboxZoomInIcon, 16, noPreview, func() {
-			s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
-			s.stage.Repaint()
-		})
 		button("Zoom out", "−", lightboxZoomOutIcon, 16, noPreview, func() {
 			s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
 			s.stage.Repaint()
 		})
-		button("Copy image", "", lightboxCopyIcon, 16, func() bool { return !model().copyReady }, func() { d.copyLightboxPreviewOnUI(s) })
-		button("Download", "", lightboxDownloadIcon, 16, func() bool { return !model().exportReady }, func() { d.saveLightboxOriginalOnUI(s) })
-		divider()
+		button("Zoom in", "+", lightboxZoomInIcon, 16, noPreview, func() {
+			s.zoomAtCenter(s.camera.zoom * lightboxZoomMultiplier)
+			s.stage.Repaint()
+		})
+		noFile := func() bool { return !model().fileReady }
+		button("Copy file path", "", lightboxCopyIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, false) })
+		button("Reveal in File Manager", "", lightboxRevealIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, true) })
 		infoLabel := func() string {
 			if model().info {
 				return "Hide info panel"
@@ -53,6 +55,23 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 			Style(style.Checked(style.Background(style.RGBA(255, 255, 255, .2)))).
 			OnClick(func() { d.runOnUI(func() { d.toggleLightboxInfoOnUI(s) }) })
 	})
+	for _, step := range []int{-1, 1} {
+		label, hint, icon, edge := "Previous image", "←", lightboxPreviousIcon, style.Left(12)
+		if step == 1 {
+			label, hint, icon, edge = "Next image", "→", lightboxNextIcon, style.Right(12)
+		}
+		ui.Box().Style(style.Position(style.Absolute), edge, style.Top(func() float32 { return c.Size().Get().Height/2 - 28 })).Children(func() {
+			lightboxIconButton(func() string { return label }, hint, icon, func() float32 { return 56 }, 28, func() bool { return !model().previous }).
+				Style(style.Background(style.RGBA(0, 0, 0, .55)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, .15))).
+				OnClick(func() {
+					d.runOnUI(func() {
+						if d.lightbox == s {
+							d.stepLightboxOnUI(step)
+						}
+					})
+				})
+		})
+	}
 	ui.Column().Style(style.Position(style.Absolute), style.Bottom(24), style.Left(12), style.Right(12), style.Gap(6), style.Align(style.Center)).
 		IgnoreInput(true).Children(func() {
 		statuses := []func() string{
@@ -63,9 +82,6 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 				return ""
 			},
 			func() string {
-				if !service.LightboxExportSupported() {
-					return "Saving originals is unavailable on this platform."
-				}
 				return model().exportStatus
 			},
 			func() string { return model().copyStatus },

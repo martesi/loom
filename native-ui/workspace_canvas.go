@@ -244,15 +244,9 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 	actions workspaceActions, theme *ui.Theme, promotions func() []canvasPosterProjection) {
 	id := row.Peek().item.ID
 	zoom := func() float32 { return float32(frame.Get().viewport.Zoom) }
-	node := ui.ButtonBase().Key(id).Disabled(!actions.CanvasInteractive).
-		Label(func() string { return fmt.Sprintf("%s · %d", row.Get().item.FileName, id) }).
-		Checked(func() bool { return row.Get().selected }).
-		Description(func() string {
-			if row.Get().item.Missing {
-				return "File not found on disk"
-			}
-			return ""
-		}).Style(s.Position(s.Absolute), s.Background(theme.Surface), s.BorderWidth(1), s.Overflow(s.Clip),
+	// MyGo exposes button children as presentational. Keep the two
+	// independent buttons under one hover and focus boundary instead.
+	card := ui.Box().Key(id).Style(s.Position(s.Absolute),
 		s.Left(func() float32 { return row.Get().bounds.X }), s.Top(func() float32 { return row.Get().bounds.Y }),
 		s.Width(func() float32 { return row.Get().bounds.W }), s.Height(func() float32 { return row.Get().bounds.H }),
 		s.ZIndex(func() int {
@@ -260,7 +254,18 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 				return canvasSelectedCardZ
 			}
 			return 0
-		}), s.Dynamic(func() s.Attr {
+		}))
+	var node ui.Element
+	card.Children(func() {
+		node = ui.ButtonBase().Key(id).Disabled(!actions.CanvasInteractive).
+			Label(func() string { return fmt.Sprintf("%s · %d", row.Get().item.FileName, id) }).
+			Checked(func() bool { return row.Get().selected }).
+			Description(func() string {
+				if row.Get().item.Missing {
+					return "File not found on disk"
+				}
+				return ""
+			}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Surface), s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 			box, z := row.Get(), zoom()
 			corner := min(8*z, box.bounds.W/2, box.bounds.H/2)
 			if box.item.Missing {
@@ -268,40 +273,44 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 			}
 			return s.Of(s.Radius(corner, corner, 0, 0), s.BorderColor(theme.Border), s.Padding(12*z))
 		}))
-	node.Children(func() {
-		type posterView struct {
-			bitmap  *ui.Bitmap
-			missing bool
-		}
-		ui.DynamicOn(func() posterView {
-			box := row.Get()
-			if box.item.Missing || actions.CanvasPoster == nil {
-				return posterView{missing: box.item.Missing}
+		node.Children(func() {
+			type posterView struct {
+				bitmap  *ui.Bitmap
+				missing bool
 			}
-			return posterView{bitmap: actions.CanvasPoster(posterKey(box.item))}
-		}, func(poster posterView) {
-			if poster.bitmap == nil {
-				placeholder := drawCanvasCardFallback(zoom, poster.missing, theme)
-				ui.Effect(func() { zoom(); placeholder.Repaint() })
-				return
-			}
-			var promoted func(*ui.Painter) *ui.Bitmap
-			if actions.CanvasPromotedPoster != nil {
-				promoted = func(p *ui.Painter) *ui.Bitmap {
-					key := posterKey(row.Peek().item)
-					for _, projection := range promotions() {
-						if projection.key == key {
-							return actions.CanvasPromotedPoster(p, frame.Peek().source, projection)
-						}
-					}
-					return nil
+			ui.DynamicOn(func() posterView {
+				box := row.Get()
+				if box.item.Missing || actions.CanvasPoster == nil {
+					return posterView{missing: box.item.Missing}
 				}
-			}
-			surface := canvasPosterCard(func() ui.Rect { return row.Get().bounds }, poster.bitmap, promoted)
-			if actions.CanvasPosterRevision != nil {
-				ui.Effect(func() { actions.CanvasPosterRevision(); surface.Repaint() })
-			}
+				return posterView{bitmap: actions.CanvasPoster(posterKey(box.item))}
+			}, func(poster posterView) {
+				if poster.bitmap == nil {
+					placeholder := drawCanvasCardFallback(zoom, poster.missing, theme)
+					ui.Effect(func() { zoom(); placeholder.Repaint() })
+					return
+				}
+				var promoted func(*ui.Painter) *ui.Bitmap
+				if actions.CanvasPromotedPoster != nil {
+					promoted = func(p *ui.Painter) *ui.Bitmap {
+						key := posterKey(row.Peek().item)
+						for _, projection := range promotions() {
+							if projection.key == key {
+								return actions.CanvasPromotedPoster(p, frame.Peek().source, projection)
+							}
+						}
+						return nil
+					}
+				}
+				surface := canvasPosterCard(func() ui.Rect { return row.Get().bounds }, poster.bitmap, promoted)
+				if actions.CanvasPosterRevision != nil {
+					ui.Effect(func() { actions.CanvasPosterRevision(); surface.Repaint() })
+				}
+			})
 		})
+		if actions.OpenLightbox != nil && actions.CanvasInteractive {
+			renderCanvasPreviewButton(card, row, frame, actions)
+		}
 	})
 	if actions.CanvasCardFocus != nil {
 		focus := actions.CanvasCardFocus

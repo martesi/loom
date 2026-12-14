@@ -118,7 +118,8 @@ func TestLightboxZoomAndCopyRetainFullStillDetailWithWarmPreview(t *testing.T) {
 		t.Fatalf("zoom erased the thin vertical rulings: %d visible transitions, want at least 15", rulings)
 	}
 
-	click("Copy image")
+	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(desktop.lightbox) })
+	tester.Frame()
 	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.lightboxClipboard.pending }, tester.Frame, "full-detail clipboard PNG")
 	got, err := png.Decode(bytes.NewReader(copied))
 	if err != nil {

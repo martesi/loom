@@ -123,6 +123,7 @@ func openGatedRelatedPreview(t *testing.T, d *Desktop, queue *queuedDispatcher, 
 	}
 	waitLightboxBitmap(t, d.lightbox, queue, tester)
 	click("Show info panel")
+	showRelatedForTest(t, tester)
 	click("derived.png")
 	if d.lightbox.position.id != derived || d.lightbox.bitmap != nil || d.selectedID != source {
 		t.Fatal("related tile did not open its own still while preserving Canvas selection")

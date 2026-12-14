@@ -41,13 +41,7 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		}
 		return next(), nil
 	}
-	click := func(label string) {
-		t.Helper()
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("click %q: %v; texts=%q", label, err, tester.Texts())
-		}
-		tester.Frame()
-	}
+	save := func() { d.runOnUI(func() { d.saveLightboxOriginalOnUI(d.lightbox) }); tester.Frame() }
 	openFolderPreviewForID(t, d, dispatch, tester, fixture.ids["a.png"])
 	state := d.lightbox
 	if state == nil || state.bitmap != nil {
@@ -55,7 +49,7 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 	}
 	before := countNativeArrangeHistory(t, fixture.path)
 	next = func() string { return dest }
-	click("Download")
+	save()
 	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "Lightbox export")
 	if !tester.HasText("Original saved.") || call != 1 {
 		t.Fatalf("Save did not finish: picker=%d, texts=%q", call, tester.Texts())
@@ -72,14 +66,14 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		t.Fatalf("saved file has the wrong format: %v", err)
 	}
 	// Give the save dialog an existing filename. Existing bytes must survive.
-	click("Download")
+	save()
 	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "existing output refusal")
 	if current, err := os.ReadFile(dest); err != nil || !bytes.Equal(current, want) ||
 		!tester.HasText("A file with that name already exists. Choose another name.") {
 		t.Fatalf("Save clobbered existing output or omitted collision feedback: %v, texts=%q", err, tester.Texts())
 	}
 	next = func() string { return "" }
-	click("Download")
+	save()
 	if state.export != nil || d.lightboxSavePending || call != 3 {
 		t.Fatal("cancel kept an export active")
 	}
@@ -105,7 +99,7 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		}
 		return filepath.Join(chosenDir, "changed-original.png")
 	}
-	click("Download")
+	save()
 	awaitRepositoryPhase(t, dispatch, func() bool { return state.export != nil }, tester.Frame, "same-path revision refusal")
 	if call != 4 || d.lightbox != state || state.position.id != visible.ID ||
 		!tester.HasText("The original changed or is unavailable.") {
@@ -116,7 +110,7 @@ func TestNativeLightboxSavesOriginalAndRejectsStaleDialog(t *testing.T) {
 		d.runOnUI(func() { d.stepLightboxOnUI(1) })
 		return filepath.Join(chosenDir, "stale.png")
 	}
-	click("Download")
+	save()
 	if state.position.id != fixture.ids["b.png"] || state.export != nil || d.lightboxSavePending || call != 5 {
 		t.Fatal("the stale save did not yield to the new slide")
 	}
@@ -144,9 +138,9 @@ func TestNativeLightboxSaveUnavailableOnUnsupportedHost(t *testing.T) {
 	}
 	openFolderPreviewForID(t, d, dispatch, tester, fixture.ids["a.png"])
 	tester.Frame()
-	button, found := tester.AccessByRole(ui.RoleButton, "Download")
-	if !found || !button.Disabled || !tester.HasText("Saving originals is unavailable on this platform.") {
-		t.Fatalf("unsupported Lightbox did not explain the disabled action: %q", tester.Texts())
+	_, found := tester.AccessByRole(ui.RoleButton, "Download")
+	if found {
+		t.Fatalf("Lightbox exposed a removed download action: %q", tester.Texts())
 	}
 	d.runOnUI(func() { d.saveLightboxOriginalOnUI(d.lightbox) })
 	if d.lightbox.export != nil || d.lightboxSavePending {

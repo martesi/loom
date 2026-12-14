@@ -50,7 +50,8 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 		t.Fatal("Lightbox did not open")
 	}
 	waitLightboxBitmap(t, s, dispatcher, tester)
-	click("Copy image")
+	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(desktop.lightbox) })
+	tester.Frame()
 	waitCopy()
 	img, err := png.Decode(bytes.NewReader(copied))
 	if err != nil || writes != 1 || s.copyStatus != "Preview copied." {
@@ -71,7 +72,8 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 	}
 
 	// Change the visible slide before delivery of the queued encode result.
-	click("Copy image")
+	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(desktop.lightbox) })
+	tester.Frame()
 	click("Next image")
 	if s.position.id != second.ID {
 		t.Fatal("test did not move to the second slide while copying")
@@ -83,7 +85,8 @@ func TestLightboxCopyPreviewPublishesCurrentPixels(t *testing.T) {
 
 	waitLightboxBitmap(t, s, dispatcher, tester)
 	writeErr = errors.New("fixture clipboard is unavailable")
-	click("Copy image")
+	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(desktop.lightbox) })
+	tester.Frame()
 	waitCopy()
 	if writes != 2 || s.copyStatus != "Could not copy the preview. Try saving the original." {
 		t.Fatalf("copy failure is not actionable: writes=%d status=%q", writes, s.copyStatus)

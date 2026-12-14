@@ -75,6 +75,7 @@ func TestNativeLightboxReturnKeepsCanvasPosters(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleRegion, "Image info"); !ok {
 		t.Fatal("Lightbox image info is not visible")
 	}
+	showRelatedForTest(t, tester)
 	related, ok := tester.AccessByRole(ui.RoleButton, "b.png")
 	if !ok {
 		t.Fatal("Lightbox related image control is not visible")

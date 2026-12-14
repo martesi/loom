@@ -29,6 +29,7 @@ type LibraryRow struct {
 	GroupID     int64             `json:"groupId"`
 	PurgeTarget *TrashPurgeTarget `json:"-"`
 
+	FileSize          int64  `json:"-"`
 	SourceFingerprint string `json:"-"`
 	SourceRevision    int64  `json:"-"`
 	TrashedAt         string `json:"-"`
@@ -180,6 +181,7 @@ func libraryRowsForImages(ctx context.Context, repoPath string, repo *store.Repo
 			Missing:    statErr != nil,
 			GroupID:    img.GroupID,
 
+			FileSize:          img.FileSize,
 			SourceFingerprint: img.SourceFingerprint,
 			SourceRevision:    img.SourceRevision,
 			TrashedAt:         img.TrashedAt,
