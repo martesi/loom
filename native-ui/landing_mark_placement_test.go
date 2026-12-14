@@ -36,7 +36,6 @@ func TestLandingEmptyMarkPlacementAcrossViewportsAndThemes(t *testing.T) {
 				if dark {
 					theme = landingTheme(ui.DarkTheme())
 				}
-				assertCenteredLandingSubtitle(t, tester, viewport.width/2, theme)
 				welcome := mustFind(t, tester, "Welcome to Loom")
 				x := viewport.width/2 - 56/2
 				y := pixelRound(welcome.Y) - 56 - 20

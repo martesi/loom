@@ -57,27 +57,12 @@ func emptyLanding(actions LandingActions) {
 			Children(func() {
 				ui.Image(landingMark).Style(s.Width(landingWelcomeMarkSize), s.Height(landingWelcomeMarkSize))
 				ui.Text("Welcome to Loom").Style(s.FontSize(20), s.FontWeight(600), s.TextColor(s.Palette.Text))
-				ui.Text("Open an image folder as a local Loom repository. Assets stay on disk, and only the images you place appear on the Canvas.").
-					Style(s.Width(s.Fill), s.MaxWidth(340), s.FontSize(13), s.LineHeight(1.625), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center))
-				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Radius(6), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, 0.06))).
-					Children(func() {
-						landingFeatureLine("Assets", "browse every file, including unplaced images.")
-						landingFeatureLine("Canvas", "organizes selected images and source → derived links.")
-						landingFeatureLine("Inspector", "edits metadata for the current selection.")
-					})
 				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(8, 0, 0, 0)).Children(func() {
 					landingButton("Open Folder", true, false).OnClick(actions.OpenFolder)
 					landingButton("Create New Repo", false, false).OnClick(actions.CreateRepo)
 				})
 			})
 	})
-}
-
-func landingFeatureLine(label, description string) {
-	ui.RichText(func() {
-		ui.Text(label).Style(s.FontWeight(600), s.TextColor(s.Palette.Text))
-		ui.Text(" " + description)
-	}).Style(s.Width(s.Fill), s.FontSize(11.5), s.LineHeight(1.625), s.TextColor(s.Palette.TextMuted))
 }
 
 func recentLanding(repos []repoapp.Repository, actions LandingActions) {
