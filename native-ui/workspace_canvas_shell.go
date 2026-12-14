@@ -65,9 +65,15 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 			}
 		}
 		if actions.CanvasDrawerState == nil || actions.CanvasDrawerActions == nil {
+			if !actions.FocusCanvas && actions.Drawers.renderTrigger != nil {
+				actions.Drawers.renderTrigger(func() bool { return actions.CanvasAssetsOpen }, theme)
+			}
 			drawers()
 			chrome(actions)
 		} else {
+			if trigger := actions.Drawers.renderTrigger; trigger != nil {
+				ui.Show(func() bool { return !actions.CanvasDrawerState().focus }, func() { trigger(func() bool { return actions.CanvasDrawerState().assets }, theme) })
+			}
 			ui.DynamicOn(actions.CanvasDrawerState, func(state canvasDrawerView) {
 				current := actions
 				current.FocusCanvas = state.focus

@@ -58,6 +58,7 @@ func (d *Desktop) canvasDrawerViewOnUI() canvasDrawerView {
 }
 
 type canvasDrawerActions struct {
+	renderTrigger               func(func() bool, *ui.Theme)
 	renderFloating              func(func(), *ui.Theme)
 	assetsVisible               bool
 	assetsOwnSelection          bool
@@ -285,6 +286,7 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 	}
 	if !extendedWorkspace {
 		actions.renderFloating = d.renderFloatingAssets
+		actions.renderTrigger = d.renderFloatingTrigger
 	}
 	if drawers.assetsPlacement != nil {
 		actions.placement = d.canvasAssetPlacementViewOnUI(drawers.assetsPlacement)

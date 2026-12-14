@@ -60,6 +60,20 @@ func TestFloatingAssets(t *testing.T) {
 			if !d.canvasDrawers.assetsVisible || d.canvasDrawers.floating.peek {
 				t.Fatal("click did not latch")
 			}
+			v.MoveTo(ui.Point{X: 38, Y: 26})
+			v.Frame()
+			v.ClickAt(ui.Point{X: 38, Y: 26})
+			v.Frame()
+			v.Advance(350 * time.Millisecond)
+			v.Frame()
+			if d.canvasDrawers.assetsVisible || !v.Focused("Assets") {
+				t.Fatal("click-close re-peeked or lost focus under stationary pointer")
+			}
+			v.ClickAt(ui.Point{X: 38, Y: 26})
+			v.Frame()
+			if !d.canvasDrawers.assetsVisible {
+				t.Fatal("click reopen failed")
+			}
 			click("Filter assets")
 			key(0, ui.KeyEscape)
 			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {

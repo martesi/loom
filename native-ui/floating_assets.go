@@ -25,11 +25,11 @@ func (d *Desktop) closeFloatingAssets() {
 
 // Keep a peek independent of explicit opening: moving across the gap or
 // entering on the way to a click must not take focus or toggle it shut.
-func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
+func (d *Desktop) floatingAssetsHover() func(bool) {
 	c := ui.Current()
 	drawers := &d.canvasDrawers
 	f := &drawers.floating
-	hover := func(in bool) {
+	return func(in bool) {
 		if f.cancelLeave != nil {
 			f.cancelLeave()
 			f.cancelLeave = nil
@@ -57,20 +57,31 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 			})
 		}
 	}
-	trigger := ui.ButtonBase().Label("Assets").Children(func() {
+}
+
+// Keep the trigger mounted when the panel changes. Remounting under a
+// stationary pointer would synthesize a fresh enter and undo click-close.
+func (d *Desktop) renderFloatingTrigger(visible func() bool, theme *ui.Theme) {
+	drawers := &d.canvasDrawers
+	f := &drawers.floating
+	ui.ButtonBase().Label("Assets").Children(func() {
 		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(panelLeftIcon, b, theme.Text) })
 			ui.Text("Assets").Style(s.FontSize(12), s.FontWeight(600))
 		})
-	}).Key("floating-trigger").Role(ui.RoleToggleButton).Checked(drawers.assetsVisible).Ref(&f.trigger).
-		Style(s.Position(s.Absolute), s.Left(16), s.Top(14), s.ZIndex(35), s.Height(32), s.Justify(s.Center), s.Padding(0, 12), s.FontSize(12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border), s.Background(theme.Background)).
-		OnHover(hover).OnClick(func() {
+	}).Key("floating-trigger").Role(ui.RoleToggleButton).Checked(visible).Ref(&f.trigger).
+		Style(s.Position(s.Absolute), s.Left(16), s.Top(14), s.ZIndex(35), s.Height(32), s.Justify(s.Center), s.Padding(0, 12), s.FontSize(12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border), s.Background(theme.Background), s.Checked(s.Background(canvasPrimarySoft(theme)), s.TextColor(theme.Accent))).
+		OnHover(d.floatingAssetsHover()).OnClick(func() {
 		d.runOnUI(func() { d.setCanvasDrawerOpenOnUI(false, !drawers.assetsOpen || f.peek) })
 	})
+}
+func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
+	c := ui.Current()
+	drawers := &d.canvasDrawers
+	f := &drawers.floating
 	if !drawers.assetsVisible {
 		return
 	}
-	trigger.Style(s.Background(canvasPrimarySoft(theme)), s.TextColor(theme.Accent))
 	if f.position.X == 0 {
 		f.position = ui.Point{X: 16, Y: 54}
 	}
@@ -87,7 +98,7 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 		}
 		return h
 	}
-	panel := ui.Column().Key("floating-assets").Style(s.Position(s.Absolute), s.ZIndex(34), s.Left(func() float32 { return origin().X }), s.Top(func() float32 { return origin().Y }), s.Width(floatingAssetsWidth), s.Height(height), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border), s.Radius(16), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, .16)})).OnHover(hover)
+	panel := ui.Column().Key("floating-assets").Style(s.Position(s.Absolute), s.ZIndex(34), s.Left(func() float32 { return origin().X }), s.Top(func() float32 { return origin().Y }), s.Width(floatingAssetsWidth), s.Height(height), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border), s.Radius(16), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, .16)})).OnHover(d.floatingAssetsHover())
 	panel.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 8), s.Gap(4), s.Align(s.Center)).Children(func() {
 			handle := ui.Row().Role(ui.RoleGroup).Label("Move Assets").Style(s.Height(s.Fill), s.Grow(1), s.Align(s.Center)).Children(func() {
