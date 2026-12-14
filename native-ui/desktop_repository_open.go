@@ -144,10 +144,11 @@ func (d *Desktop) refreshRepoSwitcherOnUI() {
 		return
 	}
 	d.repoSwitcherRefresh++
+	current := d.workspace.Repository
 	request, generation, dispatcher := d.repoSwitcherRefresh, d.generation, d.dispatcher
 	go func() {
 		defer done()
-		recent, err := d.repositories.ListRecent()
+		recent, err := d.repositories.ListRecentForMenu(current)
 		dispatcher.Dispatch(func() {
 			d.runOnUI(func() {
 				if d.closed || d.generation != generation || d.repoSwitcherRefresh != request {

@@ -2,9 +2,11 @@ package nativeui
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -155,5 +157,47 @@ func TestNativeFileMenuPickerKeepsSource(t *testing.T) {
 		if path != target.Path {
 			t.Fatal(path)
 		}
+	}
+}
+
+func TestNativeFileMenuRefreshDoesNotReopenCurrentDatabase(t *testing.T) {
+	isolateConfigDir(t)
+	source := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Current"))
+	d := NewDesktop(nil)
+	dispatcher := attachPaletteTestDispatcher(t, d)
+	d.openRepository(source.Path)
+	awaitDesktopLoad(t, d, dispatcher)
+	view := ui.NewTester(d.View, float32(680), float32(480))
+	view.Frame()
+	target := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), "Added"))
+	// A transient lock on the active catalog must not obstruct menu refresh
+	// or produce a bogus unreadable-repository warning.
+	db, err := sql.Open("sqlite", sqliteFileURI(filepath.Join(source.Path, ".loom", "db.sqlite"), "rw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec("ROLLBACK")
+	if err := view.Click("Repository actions"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	for !slices.ContainsFunc(d.recent, func(r repoapp.Repository) bool { return r.Path == target.Path }) {
+		awaitUpdate(t, dispatcher)()
+		view.Frame()
+	}
+	if d.recentWarning != "" {
+		t.Fatal(d.recentWarning)
+	}
+	if err := view.Click("Open Recent"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if row, ok := view.AccessNamed(source.Name); !ok || !row.Checked || !row.Disabled || !view.HasText(target.Name) {
+		t.Fatalf("recent menu lost checked source or new target: %v", view.Texts())
 	}
 }
