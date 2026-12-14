@@ -22,9 +22,8 @@ choose Copy or Link instead. **Link** tries a symbolic link first, then a hard
 link when symbolic links are unavailable. A link does not copy the bytes:
 changes to the linked file can affect the asset.
 
-Native file paste copies unless Windows reports an explicit Cut. Browser
-imports and browser file drops copy the bytes they receive. Undo/Redo and
-Trash actions do not follow an imported symbolic link to remove its target.
+Native file paste copies unless Windows reports an explicit Cut. Undo/Redo
+and Trash actions do not follow an imported symbolic link to remove its target.
 
 ### Undo and concurrent writers
 
@@ -54,14 +53,18 @@ task build        # bin/loom or bin/loom.exe
 task run
 ```
 
-Browser: React + Vite and the server-tagged Go entry point. Wails v3 supplies
-the HTTP bridge and generated bindings, not the desktop runtime. Packaging
-still uses its CLI for icons, OS resources, and installers.
+Local packaging uses a separate shell. These targets do not publish assets.
 
 ```sh
-task dev:server
-task build:server
+nix develop .#packaging -c task package
+nix develop .#packaging -c task package GOOS=windows INSTALL_SCOPE=user
 ```
+
+Windows builds use pinned go-winres resources from `build/windows/`.
+NSIS defaults to machine scope. MSIX requires the Windows SDK.
+Linux AppImage builds fetch the pinned type-2 runtime and verify its digest.
+On NixOS, use `task build` inside the development shell for local use;
+the distribution executable targets the standard Linux loader.
 
 ## Linux release binary
 
@@ -83,36 +86,17 @@ chmod +x loom-linux-amd64
 ## Checks
 
 ```sh
-nix develop --command go test ./...
-nix develop --command go test -tags server .
-nix develop --command go -C native-ui test ./...
-nix develop --command bash -lc 'cd frontend && bun run build'
-nix develop --command bash -lc 'cd frontend && bun run test'
-nix develop --command bash -lc 'cd frontend && bun run test:harness'
-nix develop .#e2e --command bash -lc 'cd frontend && bun run test:e2e'
-bun run test:agent -- snapshot
-bun run benchmark:1k
+nix develop -c go test ./...
+nix develop -c go -C native-ui test ./...
+nix develop .#native-smoke -c task test:native-window-smoke
 ```
-
-`bun run test` runs the frontend unit tests (`bun test src`) only. To run the
-E2E harness tests (lock, process trees, build cache, fixture isolation) on
-demand locally, run `cd frontend && bun run test:harness`.
-Playwright specs are black-box checks of the app in a browser; benchmarks are
-separate measurement runs under `frontend/e2e/benchmarks/`. Focused Playwright
-specs live under `frontend/e2e/`. `benchmark:1k` records 1,000-photo Canvas
-latency and browser resource metrics to `.cache/e2e/benchmark-1k.json`. Arca
-owns the agent-driven Chromium/dev-server lifecycle from `.config/arca.toml`;
-test runtime artifacts stay under `.cache/`.
 
 ## Repository layout
 
 ```text
-native-ui/       MyGo desktop
-frontend/        React browser UI and Playwright tests
+native-ui/       MyGo desktop and layout parity fixtures
 internal/        Go store, services, media, and domain logic
-build/           Wails/task build and E2E helpers
-r/               current product/design decisions
-docs/            older design context and migration notes
+build/           Platform resources and packaging tasks
+docs/            Design history, migration notes and legacy fixture
+evidence/        Reference captures
 ```
-
-`r/ui.md` describes the current Assets / Canvas / Inspector interaction model. Older documents under `docs/` may describe superseded board-era decisions.

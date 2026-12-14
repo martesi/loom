@@ -5,6 +5,6 @@ Exec=loom
 Icon=loom
 Categories=Development;
 Terminal=false
-Keywords=wails
+Keywords=images;canvas;
 Version=1.0
 StartupNotify=false

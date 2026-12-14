@@ -12,12 +12,12 @@ priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
 description: "Local-first image derivation manager"
 vendor: "Loom"
-homepage: "https://wails.io"
+homepage: "https://github.com/martesi/loom"
 license: "MIT"
 release: "1"
 
 contents:
-  - src: "./bin/loom"
+  - src: "./bin/loom-distribution"
     dst: "/usr/local/bin/loom"
   - src: "./build/appicon.png"
     dst: "/usr/share/icons/hicolor/128x128/apps/loom.png"

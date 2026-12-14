@@ -6,8 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// landingMarkSVG is a byte-for-byte mirror of frontend/public/loom-mark.svg.
-// TestLandingMarkEmbeddingTracksWailsSVG guards against source drift.
+// landingMarkSVG is a byte-for-byte mirror of build/appicon.icon/Assets/loom-mark.svg.
+// TestLandingMarkEmbeddingTracksPackageSVG guards against source drift.
 //
 //go:embed assets/loom-mark.svg
 var landingMarkSVG []byte

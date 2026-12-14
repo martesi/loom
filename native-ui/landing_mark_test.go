@@ -9,13 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestLandingMarkEmbeddingTracksWailsSVG(t *testing.T) {
-	wailsMark, err := os.ReadFile(filepath.Join("..", "frontend", "public", "loom-mark.svg"))
+func TestLandingMarkEmbeddingTracksPackageSVG(t *testing.T) {
+	packageMark, err := os.ReadFile(filepath.Join("..", "build", "appicon.icon", "Assets", "loom-mark.svg"))
 	if err != nil {
 		t.Fatalf("read Wails Loom mark: %v", err)
 	}
-	if !bytes.Equal(landingMarkSVG, wailsMark) {
-		t.Fatal("embedded native Loom mark drifted from frontend/public/loom-mark.svg")
+	if !bytes.Equal(landingMarkSVG, packageMark) {
+		t.Fatal("embedded native Loom mark drifted from build/appicon.icon/Assets/loom-mark.svg")
 	}
 	if unsupported := landingMark.Unsupported(); len(unsupported) != 0 {
 		t.Fatalf("MyGo cannot parse Wails Loom SVG features: %v", unsupported)

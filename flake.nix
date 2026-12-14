@@ -11,10 +11,6 @@
       let
         pkgs = import nixpkgs { inherit system; };
 
-        # Wails v3 CLI. nixpkgs carries it as pkgs.wails3, pinned here via
-        # flake.lock — keep that in lockstep with github.com/wailsapp/wails/v3
-        # in go.mod: the CLI generates and consumes code that the library
-        # must agree with.
         baseHook = ''
           export GOBIN="$PWD/.bin"
           export PATH="$GOBIN:$PATH"
@@ -61,38 +57,9 @@
           fi
         '';
 
-        e2ePackages = [
-          pkgs.chromium
-          pkgs.xvfb
-          pkgs.xdpyinfo
-          pkgs.xdotool
-          # `import` for screenshots (see .agents/skills/e2e/references/).
-          pkgs.imagemagick
-        ];
-
-        nativeSmokePackages = [
-          pkgs.go
-          pkgs.go-task
-          pkgs.gtk4
-          pkgs.vulkan-loader
-          pkgs.mesa
-          pkgs.glib
-          pkgs.gdk-pixbuf
-          pkgs.cairo
-          pkgs.pango
-          pkgs.stdenv.cc
-          pkgs.pkg-config
-          pkgs.libx11.dev
-          pkgs.xvfb
-          pkgs.xvfb-run
-          pkgs.xdotool
-          pkgs.xprop
-          pkgs.imagemagick
-          pkgs.ffmpeg
-          pkgs.gsettings-desktop-schemas
-          pkgs.dejavu_fonts
-          pkgs.liberation_ttf
-        ];
+        nativeSmokePackages = desktopPackages ++ (with pkgs; [
+          stdenv.cc xvfb xvfb-run xdotool xprop imagemagick dejavu_fonts liberation_ttf
+        ]);
 
         nativeSmokeHook = ''
           export GOBIN="$PWD/.bin"
@@ -109,80 +76,24 @@
           export XDG_DATA_DIRS="${pkgs.mesa}/share''${GSETTINGS_SCHEMAS_PATH:+:$GSETTINGS_SCHEMAS_PATH}:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
         '';
 
-        wslGpuChromium = pkgs.writeShellScript "chromium-wsl-gpu" ''
-          exec ${pkgs.chromium}/bin/chromium --ozone-platform=x11 --use-gl=angle --use-angle=gl "$@"
-        '';
-
-        gpuHook = ''
-          unset LIBGL_ALWAYS_SOFTWARE LIBGL_DRIVERS_PATH __EGL_VENDOR_LIBRARY_FILENAMES
-          unset VK_ICD_FILENAMES VK_DRIVER_FILES GSK_RENDERER
-          unset WAYLAND_DISPLAY
-          export GALLIUM_DRIVER=d3d12
-          export LD_LIBRARY_PATH="/run/opengl-driver/lib:/usr/lib/wsl/lib:$LD_LIBRARY_PATH"
-          export __EGL_VENDOR_LIBRARY_DIRS=/run/opengl-driver/share/glvnd/egl_vendor.d
-          export DISPLAY="''${DISPLAY:-:99}"
-          export CHROMIUM_BIN="${wslGpuChromium}"
-        '';
-
-        commonBuildInputs = [
-          # wails3 CLI (server bindings, packaging). Library itself comes
-          # from go.mod via `go build`.
-          pkgs.wails3
-          pkgs.go
-          pkgs.go-task
-          pkgs.gtk4
-          pkgs.gsettings-desktop-schemas
-          pkgs.pkg-config
-          pkgs.libx11.dev
-          # Both: bun builds/tests the frontend, node runs the agent harness
-          # (`node .agents/skills/e2e/scripts/harness.ts`) and Playwright.
-          pkgs.nodejs
-          pkgs.bun
-          # Runtime dep: internal/media/processor.go shells out to ffmpeg for
-          # transcoding/thumbnails (docs/init.md). Tests skip if absent.
-          pkgs.ffmpeg
-
-          # Graphics stack. Nothing here pulls in a GPU: mesa carries the
-          # llvmpipe/swrast DRI drivers and the lavapipe Vulkan ICD, which are
-          # what GTK4 and Chromium fall back to when there is no render node.
-          pkgs.mesa
-          pkgs.libglvnd
-          pkgs.libgbm
-          pkgs.vulkan-loader
-
-          # Virtual X server, for running the app with no display attached.
-          pkgs.xvfb-run
+        desktopPackages = with pkgs; [
+          go go-task gtk4 vulkan-loader mesa glib gdk-pixbuf cairo pango
+          pkg-config libx11.dev gsettings-desktop-schemas ffmpeg
         ];
-      in
-      {
-        devShells.default = pkgs.mkShell {
-          buildInputs = commonBuildInputs;
+        desktop = pkgs.mkShell {
+          packages = desktopPackages;
           shellHook = baseHook + softwareHook;
         };
-
-        # GUI/test closure (Xvfb, xdotool, screenshots) split out from `default`
-        # so everyday development doesn't pay for it — see
-        # docs/panel-unification-plan.md's e2e verification steps, which are
-        # the only thing that needs this shell.
-        devShells.e2e = pkgs.mkShell {
-          buildInputs = commonBuildInputs ++ e2ePackages;
-          shellHook = baseHook + softwareHook + ''
-            export DISPLAY="''${DISPLAY:-:99}"
-            export CHROMIUM_BIN="${pkgs.chromium}/bin/chromium"
-          '';
+      in {
+        devShells.default = desktop;
+        devShells.packaging = pkgs.mkShell {
+          packages = desktopPackages ++ [ pkgs.nsis pkgs.nfpm ]
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.squashfsTools pkgs.curl pkgs.patchelf ];
+          shellHook = baseHook + softwareHook;
         };
-
-        # MyGo uses GTK 4 and Vulkan or CPU rendering. Keep the X11
-        # smoke shell independent from Chromium and WebKitGTK.
         devShells.native-smoke = pkgs.mkShell {
           packages = nativeSmokePackages;
           shellHook = nativeSmokeHook;
         };
-
-        devShells.e2e-wsl-gpu = pkgs.mkShell {
-          buildInputs = commonBuildInputs ++ e2ePackages;
-          shellHook = baseHook + gpuHook;
-        };
-
       });
 }

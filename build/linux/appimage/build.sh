@@ -1,35 +1,25 @@
 #!/usr/bin/env bash
-# Copyright (c) 2018-Present Lea Anthony
-# SPDX-License-Identifier: MIT
+set -euo pipefail
 
-# Fail script on any error
-set -euxo pipefail
+# AppImage type 2: pinned runtime followed by a SquashFS filesystem.
+case "$1" in
+  amd64) arch=x86_64; sha=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+  arm64) arch=aarch64; sha=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+  *) echo "Unsupported AppImage architecture: $1" >&2; exit 1 ;;
+esac
 
-# Define variables
-APP_DIR="${APP_NAME}.AppDir"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+curl -fsSL "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch" -o "$work/runtime"
+echo "$sha  $work/runtime" | sha256sum -c -
 
-# Create AppDir structure
-mkdir -p "${APP_DIR}/usr/bin"
-cp -r "${APP_BINARY}" "${APP_DIR}/usr/bin/"
-cp "${ICON_PATH}" "${APP_DIR}/"
-cp "${DESKTOP_FILE}" "${APP_DIR}/"
-
-if [[ $(uname -m) == *x86_64* ]]; then
-    # Download linuxdeploy and make it executable
-    wget -q -4 -N https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-    chmod +x linuxdeploy-x86_64.AppImage
-
-    # Run linuxdeploy to bundle the application
-    ./linuxdeploy-x86_64.AppImage --appdir "${APP_DIR}" --output appimage
-else
-    # Download linuxdeploy and make it executable (arm64)
-    wget -q -4 -N https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage
-    chmod +x linuxdeploy-aarch64.AppImage
-
-    # Run linuxdeploy to bundle the application (arm64)
-    ./linuxdeploy-aarch64.AppImage --appdir "${APP_DIR}" --output appimage
-fi
-
-# Rename the generated AppImage
-mv "${APP_NAME}*.AppImage" "${APP_NAME}.AppImage"
-
+app="$work/Loom.AppDir"
+mkdir -p "$app/usr/bin"
+cp bin/loom-distribution "$app/usr/bin/loom"
+cp build/appicon.png "$app/loom.png"
+cp build/linux/loom.desktop "$app/"
+ln -s usr/bin/loom "$app/AppRun"
+ln -s loom.png "$app/.DirIcon"
+mksquashfs "$app" "$work/loom.squashfs" -root-owned -noappend -comp zstd
+cat "$work/runtime" "$work/loom.squashfs" > bin/loom.AppImage
+chmod +x bin/loom.AppImage
