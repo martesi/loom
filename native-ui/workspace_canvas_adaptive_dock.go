@@ -98,13 +98,13 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 				OnClick(func() { run("auto-arrange-active") })
 			canvasControlHint(arrange, "Auto Layout", canvasShortcut(actions, "auto-arrange-active"), false)
 			switch {
-			case state.count == 1 && (state.connect || pendingCanvasLink(state.tool)):
+			case state.count == 1:
 				armed := pendingCanvasLink(state.tool)
 				label, glyph := "Start link", linkIcon
 				if armed {
 					label, glyph = "Cancel link", cancelLinkIcon
 				}
-				link := iconButton(label, "start-link", glyph, 26, 26, true).Disabled(actions.CanvasLinkControl == nil).
+				link := iconButton(label, "start-link", glyph, 26, 26, true).Disabled(actions.CanvasLinkControl == nil || !armed && !state.connect).
 					OnClick(func() {
 						if actions.CanvasLinkControl != nil {
 							actions.CanvasLinkControl()

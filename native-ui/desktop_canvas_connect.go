@@ -20,11 +20,15 @@ type canvasConnectState struct {
 	generation uint64
 	anchor     int64
 	anchorName string
-	command    uint64
 }
 
 func pendingCanvasLink(tool canvasConnectTool) bool {
 	return tool == connectCanvasDerivative || tool == connectCanvasSource
+}
+
+type canvasLinkPreference struct {
+	generation uint64
+	direction  canvasConnectTool
 }
 
 type canvasLinkFocusTarget uint8
@@ -49,17 +53,22 @@ func (d *Desktop) toggleCanvasLinkControlOnUI() {
 		d.cancelCanvasLinkOnUI()
 		return
 	}
-	d.startCanvasConnectOnUI(connectCanvasDerivative)
+	direction := connectCanvasDerivative
+	if p := d.canvasLinkPreference; p.generation == d.generation && pendingCanvasLink(p.direction) {
+		direction = p.direction
+	}
+	d.startCanvasConnectOnUI(direction)
 	if pendingCanvasLink(d.canvasConnect.tool) {
 		d.canvasLinkFocusRequest = canvasLinkTriggerFocus
 	}
 }
 
 func (d *Desktop) setCanvasLinkDirectionOnUI(tool canvasConnectTool) {
-	if !pendingCanvasLink(tool) || !pendingCanvasLink(d.currentCanvasConnectOnUI().tool) || d.canvasConnect.command != 0 || d.canvasConnect.tool == tool {
+	if !pendingCanvasLink(tool) || !pendingCanvasLink(d.currentCanvasConnectOnUI().tool) || d.canvasConnect.tool == tool {
 		return
 	}
 	d.canvasConnect.tool = tool
+	d.canvasLinkPreference.direction = tool
 	d.canvasLinkFocusRequest = canvasLinkDestinationFocus
 	if tool == connectCanvasSource {
 		d.canvasLinkFocusRequest = canvasLinkSourceFocus
@@ -73,19 +82,6 @@ func (d *Desktop) cancelCanvasLinkOnUI() {
 		d.canvasLinkFocusRequest = canvasLinkTriggerFocus
 	} else {
 		d.canvasHost.Focus()
-	}
-}
-
-func (d *Desktop) settlePendingCanvasLinkOnUI(id uint64, succeeded bool) {
-	if id == 0 || d.canvasConnect.command != id {
-		return
-	}
-	d.canvasConnect.command = 0
-	if succeeded {
-		d.canvasConnect = canvasConnectState{}
-		if !d.focusCanvas && d.canvasPointerScopeOnUI().workspace != nil {
-			d.canvasLinkFocusRequest = canvasLinkTriggerFocus
-		}
 	}
 }
 
@@ -128,6 +124,9 @@ func (d *Desktop) startCanvasConnectOnUI(tool canvasConnectTool) {
 		}
 	}
 	d.canvasLinkFocusRequest = noCanvasLinkFocus
+	if pendingCanvasLink(tool) {
+		d.canvasLinkPreference = canvasLinkPreference{generation: scope.generation, direction: tool}
+	}
 	d.canvasConnect = canvasConnectState{tool: tool, workspace: scope.workspace, generation: scope.generation, anchor: anchor, anchorName: anchorName}
 	d.canvasHost.Focus()
 }
@@ -152,10 +151,17 @@ func (d *Desktop) completeCanvasConnectOnUI(scope canvasPointerScope, id int64, 
 		}
 	case connectCanvasDerivative:
 		d.queueCanvasLinkOnUI(scope, state.anchor, id)
-		d.canvasConnect.command = d.arrangeCommandID
 	case connectCanvasSource:
 		d.queueCanvasLinkOnUI(scope, id, state.anchor)
-		d.canvasConnect.command = d.arrangeCommandID
+	}
+	// Once a real target has been admitted, the transaction owns the edit.
+	// Don't advertise Cancel for a write that can no longer be withdrawn.
+	// Invalid target clicks never queue a command and leave the popover armed.
+	if pendingCanvasLink(state.tool) && d.arrangeCommandID != 0 {
+		d.canvasConnect = canvasConnectState{}
+		if !d.focusCanvas {
+			d.canvasLinkFocusRequest = canvasLinkTriggerFocus
+		}
 	}
 	return true
 }

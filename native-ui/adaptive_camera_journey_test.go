@@ -166,6 +166,8 @@ func TestNativeAdaptiveCameraAndPopoverC(t *testing.T) {
 			assertUnmoved()
 
 			click("Start link")
+			assertRole("Source") // same workspace remembers the last direction, as in Popover C
+			click("Destination")
 			card("b.png", 0, false) // existing A→B: cannot duplicate
 			assertRole("Destination")
 			if !tt.HasText("Link relationship failed: This relationship already exists.") {
@@ -179,6 +181,9 @@ func TestNativeAdaptiveCameraAndPopoverC(t *testing.T) {
 			}
 			click("Destination")
 			card("c.png", 0, false)
+			if d.arrangeCommandID == 0 || d.currentCanvasConnectOnUI().tool != noCanvasConnect {
+				t.Fatal("admitted relationship still advertises a cancellable target")
+			}
 			awaitCanvasEdit(t, d, q, tt, "Link relationship complete.")
 			assertClosed(fixture.ids["a.png"])
 			assertEdge("a.png", "c.png")

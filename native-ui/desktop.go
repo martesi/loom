@@ -139,6 +139,7 @@ type Desktop struct {
 	canvasCardFocus              ui.Element
 	canvasEdgeFocus              canvasKeyboardEdgeFocus
 	canvasConnect                canvasConnectState
+	canvasLinkPreference         canvasLinkPreference
 	canvasLinkFocusRequest       canvasLinkFocusTarget
 	assetRowFocus                ui.Element
 	canvasContextMenu            *canvasContextMenu
