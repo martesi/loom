@@ -3,10 +3,13 @@ package nativeui
 import (
 	"context"
 	"errors"
-	"github.com/egoist/mygo/ui"
-	"loom/internal/repoapp"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"loom/internal/repoapp"
 )
 
 func openRecentMenu(view *ui.Tester) error {
@@ -19,6 +22,19 @@ func openRecentMenu(view *ui.Tester) error {
 	view.Key(0, ui.KeyRight)
 	view.Frame()
 	return nil
+}
+
+// MyGo follows platform conventions: Windows menu navigation reaches
+// disabled rows, while Linux and macOS skip them.
+func focusFirstRecentChoice(t *testing.T, view *ui.Tester, current string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if !view.Focused(current) {
+			t.Fatalf("expected Windows focus on disabled current row %q", current)
+		}
+		view.Key(0, ui.KeyDown)
+		view.Frame()
+	}
 }
 
 func TestNativeFileMenuAndRecentFocus(t *testing.T) {
@@ -49,9 +65,10 @@ func TestNativeFileMenuAndRecentFocus(t *testing.T) {
 		tester.Key(0, ui.KeyDown)
 		tester.Key(0, ui.KeyRight)
 		tester.Frame()
+		focusFirstRecentChoice(t, tester, "Alpha")
 		current, a := tester.AccessNamed("Alpha")
 		other, b := tester.AccessNamed("Beta")
-		if !a || !b || !current.Disabled || other.Disabled || !other.Focused {
+		if !a || !b || !current.Checked || !current.Disabled || other.Disabled || !other.Focused {
 			t.Fatalf("submenu current=%+v other=%+v visible=%q", current, other, tester.Texts())
 		}
 		tester.Key(0, ui.KeyLeft)

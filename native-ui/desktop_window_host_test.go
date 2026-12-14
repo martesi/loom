@@ -265,6 +265,7 @@ func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	view.Key(0, ui.KeyHome)
+	focusFirstRecentChoice(t, view, source.Name)
 	if !view.Focused(existing.Name) {
 		t.Fatal("Home did not focus the existing repository")
 	}
