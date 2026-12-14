@@ -21,9 +21,8 @@ func TestNativeFitSelectionFramesCardsWithoutMovingThem(t *testing.T) {
 				t.Fatal(err)
 			}
 			desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 900)
-			button, ok := tester.AccessByRole(ui.RoleButton, "Fit selection")
-			if !ok || !button.Disabled {
-				t.Fatalf("Fit selection enabled without a selection: %+v found=%v", button, ok)
+			if _, ok := tester.AccessByRole(ui.RoleButton, "Center Selection"); ok {
+				t.Fatal("Center Selection visible without a selection")
 			}
 			before := nativeGeometrySnapshot(t, fixture.path)
 			host := committedCanvasBounds(t, tester)
@@ -99,7 +98,7 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	for _, width := range []float32{1000, 680} {
 		tester.Resize(float32(int(width)), float32(480))
 		tester.Frame()
-		for _, label := range []string{"Fit all", "Fit selection", "Reset 100%", "Auto-arrange", "View", "Edit", "Show commands"} {
+		for _, label := range []string{"Fit View", "Camera options", "View", "Edit", "Show commands"} {
 			control, ok := tester.AccessNamed(label)
 			if !ok || control.Bounds.X < 0 || control.Bounds.X+control.Bounds.W > width {
 				t.Fatalf("%q is clipped at %.0f px: %+v found=%v", label, width, control.Bounds, ok)

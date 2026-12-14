@@ -44,7 +44,7 @@ func TestNativeFitAfterViewTransitionUsesCommittedModeLayout(t *testing.T) {
 	started, release := holdNativeModeCommit(t, desktop)
 	modeID := startNativeCanvasMode(t, desktop, tester, string(workspaceToolbarView))
 	awaitSignal(t, started, "held Edit-to-View geometry commit")
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatalf("queue Fit behind pending View transition: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -118,7 +118,7 @@ func TestNativeFitIsBlockedWhenPendingViewTransitionFails(t *testing.T) {
 	}
 	modeID := startNativeCanvasMode(t, desktop, tester, string(workspaceToolbarView))
 	awaitSignal(t, started, "held failing Edit-to-View commit")
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatalf("queue Fit behind failing View transition: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -167,7 +167,7 @@ func TestNativeFitAfterArrangeUsesCommittedLayout(t *testing.T) {
 	started, release := holdNativeArrangeCommit(t, desktop)
 	arrangeID := clickNativeArrangeUntilRunning(t, desktop, tester)
 	awaitSignal(t, started, "held Arrange before queued Fit")
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatalf("queue Fit behind Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -237,7 +237,7 @@ func TestNativeFitQueuedBehindWholeEditArrange(t *testing.T) {
 	started, release := holdNativeArrangeCommit(t, d)
 	arrangeID := clickNativeArrangeUntilRunning(t, d, tester)
 	awaitSignal(t, started, "held Edit Arrange before Fit")
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -339,7 +339,7 @@ func TestNativeArrangeWidthFailureRollsBackGeometryAndFitUsesCommittedProjection
 		t.Fatal(err)
 	}
 
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatalf("Fit after rolled-back Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -398,7 +398,7 @@ func TestNativeFitIsBlockedWhenPendingArrangeFails(t *testing.T) {
 	}
 	arrangeID := clickNativeArrangeUntilRunning(t, desktop, tester)
 	awaitSignal(t, started, "held failing Arrange before queued Fit")
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatalf("queue Fit behind failing Arrange: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
@@ -452,7 +452,7 @@ func TestNavigationWaitsForFailedFitBehindModeTransition(t *testing.T) {
 	}
 	modeID := startNativeCanvasMode(t, desktop, tester, string(workspaceToolbarView))
 	awaitSignal(t, started, "held mode before Fit and navigation")
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatalf("queue Fit behind pending mode: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()

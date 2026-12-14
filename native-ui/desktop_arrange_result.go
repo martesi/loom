@@ -81,6 +81,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			d.restoreCanvasFocus = true
 		}
 	}
+	d.settlePendingCanvasLinkOnUI(slot.ID, slot.Outcome.Status == commandSucceeded)
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)
 	if result := slot.Outcome.Arrange; result != nil && result.ReplayedWorkspace != nil {
 		replayed := *result.ReplayedWorkspace

@@ -200,12 +200,9 @@ func TestDesktopPreviewViewToEditRejectsOldCanvasViewerPixels(t *testing.T) {
 		t.Helper()
 		clickCanvasAsset(t, tester, d, id, name)
 		tester.Frame()
-		if err := tester.Click("Preview"); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
+		previewCanvasCardForJourney(t, tester, canvasAssetLabel(id, name))
 		if d.lightbox == nil || d.lightbox.position.id != id {
-			t.Fatal("selected Canvas dock did not open the actual preview")
+			t.Fatal("selected Canvas command did not open the actual preview")
 		}
 	}
 	open()

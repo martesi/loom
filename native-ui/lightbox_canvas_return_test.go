@@ -61,12 +61,8 @@ func TestNativeLightboxReturnKeepsCanvasPosters(t *testing.T) {
 		points = append(points, point)
 	}
 	initialLookups := lookupCount.Load()
-	tester.ClickAt(points[0])
-	if err := tester.Focus("Preview"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeySpace)
-	tester.Frame()
+	firstCard := canvasAssetLabel(fixture.ids[names[0]], names[0])
+	previewCanvasCardForJourney(t, tester, firstCard)
 	awaitRepositoryPhase(t, dispatch, func() bool { return d.lightbox == nil || d.lightbox.bitmap == nil }, tester.Frame, "Lightbox image")
 	if err := tester.Click("Show info panel"); err != nil {
 		t.Fatal(err)
@@ -90,8 +86,8 @@ func TestNativeLightboxReturnKeepsCanvasPosters(t *testing.T) {
 	if d.lightbox != nil {
 		t.Fatal("Escape did not close the Lightbox")
 	}
-	if !tester.Focused("Preview") {
-		t.Fatal("Escape did not restore focus to the dock Preview button")
+	if !tester.Focused(firstCard) {
+		t.Fatalf("Escape did not restore focus to %q: %q", firstCard, tester.Texts())
 	}
 	after := tester.Image()
 	for i, point := range points {
@@ -99,10 +95,6 @@ func TestNativeLightboxReturnKeepsCanvasPosters(t *testing.T) {
 		if want, got := before.RGBAAt(x, y), after.RGBAAt(x, y); got != want {
 			t.Errorf("%s changed first return pixel: got %v, want %v", names[i], got, want)
 		}
-	}
-	tester.Key(0, ui.KeyTab)
-	if !tester.Focused("Locate") {
-		t.Fatal("Tab did not advance from Preview to Locate")
 	}
 	awaitCanvasPosters(t, d, dispatch, tester, 3, 3)
 	if got := lookupCount.Load(); got != initialLookups {

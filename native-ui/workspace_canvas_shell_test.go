@@ -67,7 +67,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 				inset  float32
 				bottom bool
 			}{
-				{"Canvas workspace controls", 12, false}, {"Canvas Actions", 16, true},
+				{"Canvas workspace controls", 12, false}, {"Canvas Actions", 12, true},
 			} {
 				node, found := tester.AccessByRole(ui.RoleToolbar, area.name)
 				b := node.Bounds
@@ -75,7 +75,11 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 				if area.bottom {
 					inset = float32(size.h) - (b.Y + b.H)
 				}
-				if !found || math.Abs(float64(b.X+b.W/2-wantBounds.W/2)) > 1 || inset != area.inset {
+				wantX := b.X + b.W/2
+				if area.bottom {
+					wantX = b.X + 34
+				}
+				if !found || math.Abs(float64(wantX-wantBounds.W/2)) > 1 || inset != area.inset {
 					t.Fatalf("%s does not float at reference position: %+v found=%v", area.name, b, found)
 				}
 			}
@@ -84,13 +88,13 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 					t.Errorf("non-Wails button %q exists in the Canvas shell", label)
 				}
 			}
-			for _, label := range []string{"Switch repository", "View", "Edit", "Show commands", "Assets", "Inspector", "Repository actions", "Fit all", "Fit selection", "Reset 100%", "Auto-arrange"} {
+			for _, label := range []string{"Switch repository", "View", "Edit", "Show commands", "Assets", "Inspector", "Repository actions", "Fit View", "Camera options"} {
 				if state, found := tester.AccessNamed(label); !found || state.Bounds.X < 0 || state.Bounds.X+state.Bounds.W > wantBounds.W {
 					t.Errorf("reference button %q absent or clipped: %+v found=%v", label, state, found)
 				}
 			}
-			if arrange, _ := tester.AccessNamed("Auto-arrange"); !arrange.Disabled {
-				t.Fatal("View's idle dock enables Auto-arrange")
+			if _, shown := tester.AccessNamed("Auto Layout"); shown {
+				t.Fatal("View's dock exposes Auto Layout")
 			}
 			click("Assets")
 			if _, found := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); !found {
@@ -147,7 +151,8 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 					t.Fatalf("wheel at %+v should pan Canvas beside the floating controls: %+v -> %+v", point, before, after)
 				}
 			}
-			click("Reset 100%")
+			click("Camera options")
+			click("Reset Zoom")
 			assertBounds()
 			click("Edit")
 			if desktop.modeCommandID == 0 {
@@ -158,25 +163,26 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 			if state, found := tester.AccessByRole(ui.RoleToggleButton, "Edit"); !found || !state.Checked {
 				t.Fatalf("Edit segment did not update: %+v found=%v", state, found)
 			}
-			if state, found := tester.AccessNamed("Auto-arrange"); !found || state.Disabled {
+			if state, found := tester.AccessNamed("Auto Layout"); !found || state.Disabled {
 				t.Fatalf("Edit should enable Auto-arrange: %+v found=%v", state, found)
 			}
-			click("Fit all")
+			click("Fit View")
 			if desktop.cameraCommandID == 0 {
 				t.Fatal("Fit all did not submit a camera change")
 			}
 			awaitCommand(t, desktop.owner, desktop.cameraCommandID)
 			finishNativeCameraUI(t, desktop, dispatcher, tester, desktop.cameraCommandID)
 			click(fmt.Sprintf("a.png · %d", fixture.ids["a.png"]))
-			for _, action := range []string{"Connect derivative", "Connect source", "Preview", "Locate", "Inspect", "Fit selection"} {
+			for _, action := range []string{"Center Selection", "Camera options", "Start link", "Auto Layout"} {
 				if _, found := tester.AccessNamed(action); !found {
 					t.Errorf("single selection has no %q action", action)
 				}
 			}
-			if _, found := tester.AccessNamed("Fit all"); found {
+			if _, found := tester.AccessNamed("Fit View"); found {
 				t.Error("idle Fit all action remained after selecting a card")
 			}
-			click("Locate")
+			openPaletteCommand(t, tester, "locate in assets")
+			tester.Frame()
 			id := fixture.ids["a.png"]
 			if desktop.page != canvasPage || desktop.selectedID != id ||
 				len(desktop.canvasDrawers.assetsSelection) != 1 || desktop.canvasDrawers.assetsSelection[0] != id {
@@ -186,7 +192,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
 			click(fmt.Sprintf("a.png · %d", id))
-			click("Preview")
+			previewCanvasCardForJourney(t, tester, canvasAssetLabel(id, "a.png"))
 			if desktop.lightbox == nil {
 				t.Fatal("Preview did not open the real Lightbox")
 			}
@@ -196,7 +202,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 				t.Fatal(err)
 			}
 			tester.Frame()
-			for _, action := range []string{"Align Horizontally", "Align Vertically", "Arrange Subgraph"} {
+			for _, action := range []string{"Center Selection", "Camera options", "Auto Layout"} {
 				if _, found := tester.AccessNamed(action); !found {
 					t.Errorf("multiple selection has no %q action", action)
 				}

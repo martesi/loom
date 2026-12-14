@@ -40,6 +40,17 @@ func openCanvasPointerFixture(t *testing.T) (*Desktop, *queuedDispatcher, *ui.Te
 	return desktop, dispatcher, tester, fixture
 }
 
+func previewCanvasCardForJourney(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	tester.Advance(time.Second)
+	card, ok := tester.AccessByRole(ui.RoleButton, label)
+	if !ok {
+		t.Fatalf("missing visible Canvas card %q", label)
+	}
+	tester.ClickCount(ui.Point{X: card.Bounds.X + card.Bounds.W/2, Y: card.Bounds.Y + card.Bounds.H/2}, 2)
+	tester.Frame()
+}
+
 func canvasPointerCard(t *testing.T, tester *ui.Tester, fixture nativeArrangeFixture, fileName string, wantChecked bool) ui.Rect {
 	t.Helper()
 	name := fmt.Sprintf("%s · %d", fileName, fixture.ids[fileName])

@@ -54,20 +54,19 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 		t.Helper()
 		tester.Key(0, ui.KeyEscape)
 		tester.Frame()
-		if _, open := tester.AccessByRole(ui.RoleButton, "Exit · Esc"); open ||
-			d.selectedID != fixture.ids[anchor] {
+		if d.currentCanvasConnectOnUI().tool != noCanvasConnect || d.selectedID != fixture.ids[anchor] {
 			t.Fatal("Escape should cancel only the connection tool and keep its anchor")
 		}
 	}
 
 	card("a.png")
 	before := committedCanvasBounds(t, tester)
-	click("Connect derivative")
+	click("Start link")
 	if committedCanvasBounds(t, tester) != before {
 		t.Fatal("entering the connect tool moved the Canvas")
 	}
-	if !tester.HasText("Connect source → derivative") {
-		t.Fatal("derivative tool did not start from the Canvas control")
+	if choice, ok := tester.AccessByRole(ui.RoleRadio, "Destination"); !ok || !choice.Checked {
+		t.Fatal("Start link did not open Popover C in Destination mode")
 	}
 	card("a.png")
 	if d.arrangeCommandID != 0 || !tester.HasText("Link relationship failed: An image cannot be related to itself.") {
@@ -76,18 +75,22 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 	card("b.png")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Link relationship complete.")
 	first := assertEdge("a.png", "b.png")
-	cancel("a.png")
+	if d.currentCanvasConnectOnUI().tool != noCanvasConnect || d.selectedID != fixture.ids["a.png"] {
+		t.Fatal("commit must close Popover C and keep its anchor")
+	}
 
 	card("c.png")
 	tester.Key(0, ui.KeyS)
-	if !tester.HasText("Connect source ← selected image") {
+	if source, ok := tester.AccessByRole(ui.RoleRadio, "Source"); !ok || !source.Checked {
 		t.Fatal("S did not start the source tool while the Canvas card owns focus")
 	}
 	focusCard("b.png")
 	tester.Key(0, ui.KeyEnter)
 	awaitCanvasEdit(t, d, dispatcher, tester, "Link relationship complete.")
 	assertEdge("b.png", "c.png")
-	cancel("c.png")
+	if d.currentCanvasConnectOnUI().tool != noCanvasConnect || d.selectedID != fixture.ids["c.png"] {
+		t.Fatal("source commit did not close Popover C and keep the anchor")
+	}
 
 	focusCard("c.png")
 	tester.Key(0, ui.KeyR)

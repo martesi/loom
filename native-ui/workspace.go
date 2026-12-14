@@ -222,6 +222,8 @@ type workspaceActions struct {
 	CanvasResetReady       func() bool
 	CanvasCanConnect       bool
 	CanvasConnectAction    func(canvasConnectTool)
+	CanvasLinkControl      func()
+	CanvasLinkFocus        func(canvasLinkFocusTarget) bool
 	CanvasAssetsOpen       bool
 	CanvasInspectorOpen    bool
 	AssetsOwnSelection     bool

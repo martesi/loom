@@ -336,11 +336,11 @@ func fitProjectedCanvas(t *testing.T, desktop *Desktop, dispatcher *queuedDispat
 	for range 2 {
 		tester.Frame()
 	}
-	button, found := tester.AccessNamed("Fit all")
+	button, found := tester.AccessNamed("Fit View")
 	if !found || button.Disabled {
 		t.Fatalf("Fit is unavailable for the projected canvas: %#v found=%t", button, found)
 	}
-	if err := tester.Click("Fit all"); err != nil {
+	if err := tester.Click("Fit View"); err != nil {
 		t.Fatalf("fit projected canvas before selecting an offscreen node: %v", err)
 	}
 	tester.Frame()
