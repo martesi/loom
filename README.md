@@ -17,10 +17,8 @@ Trash, restore, rename, move, import, clipboard operations, placement, relations
 ### Importing files
 
 **Settings → Repository → Import files as** controls the desktop file picker
-for that repository. **Copy** is the default. **Move** uses a no-overwrite
-rename on the same volume; it fails without removing the source when a safe
-move is not available. Undo puts the file back at its original path without
-overwriting anything there. **Link** tries a symbolic link first, then a hard
+for that repository. **Copy** is the default. A saved **Move** setting is rejected by the MyGo picker;
+choose Copy or Link instead. **Link** tries a symbolic link first, then a hard
 link when symbolic links are unavailable. A link does not copy the bytes:
 changes to the linked file can affect the asset.
 
@@ -47,71 +45,30 @@ history separately. Avoid concurrent app processes editing one repository.
 
 ## Development
 
-The project uses Go + Wails v3 for the desktop/backend layer and React + TypeScript + Vite for the frontend. Nix provides the development toolchain.
+MyGo desktop: Go module in `native-ui/`. Launch from the repository root:
 
 ```sh
 nix develop
-task dev
+task dev          # alias: task dev:native
+task build        # bin/loom or bin/loom.exe
+task run
 ```
 
-Server mode is useful for browser-driven development and E2E work:
+Browser: React + Vite and the server-tagged Go entry point. Wails v3 supplies
+the HTTP bridge and generated bindings, not the desktop runtime. Packaging
+still uses its CLI for icons, OS resources, and installers.
 
 ```sh
 task dev:server
+task build:server
 ```
-
-Build the desktop app with:
-
-```sh
-task build
-```
-
-### NixOS on WSLg: desktop startup abort
-
-WebKitGTK 2.54.1 could abort in `bubblewrapSpawn` when `PULSE_SERVER`
-contained a `unix:` socket address. Use the WebKitGTK version from the flake
-(2.54.2 or later). The development shells leave `PULSE_SERVER` unchanged
-and keep the sandbox enabled.
-
-If Loom still exits with `SIGABRT` before a window opens, enter a new Nix
-shell, check the WebKitGTK version, and rebuild. Compare the two WSLg display
-backends, closing any window that opens before the next command:
-
-```sh
-pkg-config --modversion webkitgtk-6.0
-task build
-GDK_BACKEND=wayland ./bin/loom
-GDK_BACKEND=x11 ./bin/loom
-```
-
-This tests window startup without Vite. If X11 opens the window and Wayland
-aborts, use WSLg's XWayland for desktop development:
-
-```sh
-GDK_BACKEND=x11 task dev
-```
-
-This sets the backend for this command only. The `Overriding existing
-handler for signal 10` message also appears on successful launches; it does
-not identify the cause of the abort.
-
-If both backends abort, capture a native backtrace in the Nix shell. Use the
-backend that failed in place of `x11` if needed:
-
-```sh
-GDK_BACKEND=x11 nix shell --inputs-from . nixpkgs#gdb -c \
-  gdb --batch \
-  -ex 'handle SIGUSR1 SIGURG SIGPIPE nostop noprint pass' \
-  -ex run -ex 'bt 25' --args ./bin/loom
-```
-
-Report the backtrace and the result for each backend. Use `task dev:server`
-for browser development in the meantime.
 
 ## Checks
 
 ```sh
 nix develop --command go test ./...
+nix develop --command go test -tags server .
+nix develop --command go -C native-ui test ./...
 nix develop --command bash -lc 'cd frontend && bun run build'
 nix develop --command bash -lc 'cd frontend && bun run test'
 nix develop --command bash -lc 'cd frontend && bun run test:harness'
@@ -133,7 +90,8 @@ test runtime artifacts stay under `.cache/`.
 ## Repository layout
 
 ```text
-frontend/        React UI and Playwright tests
+native-ui/       MyGo desktop
+frontend/        React browser UI and Playwright tests
 internal/        Go store, services, media, and domain logic
 build/           Wails/task build and E2E helpers
 r/               current product/design decisions

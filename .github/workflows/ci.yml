@@ -28,6 +28,12 @@ jobs:
           key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
           restore-keys: go-${{ runner.os }}-
       - run: nix develop --command go test ./...
+      - run: nix develop --command go test -tags server .
+      - name: Keep Wails out of the native dependency graph
+        working-directory: native-ui
+        run: |
+          deps=$(nix develop .. --command go list -tags purego -deps ./cmd/loom-native-dev)
+          if grep -q '^github.com/wailsapp/' <<< "$deps"; then exit 1; fi
       - run: nix develop --command bash -lc 'cd native-ui && go test ./...'
       - name: Require real FFmpeg native previews and Inspector compression
         env:
@@ -61,7 +67,7 @@ jobs:
       - name: Test Windows confirmed Trash purge safety
         run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
       - name: Test Windows confined previews and export paths
-        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|WailsPickerCopy|SaveLightboxOriginal|LightboxPickerPNG|LightboxRendition|RenditionCold|RenditionClose)' -count=1 -v
+        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|NonPickerCopy|SaveLightboxOriginal|LightboxPickerPNG|LightboxRendition|RenditionCold|RenditionClose)' -count=1 -v
       - run: go test ./...
         working-directory: native-ui
       - name: Require real FFmpeg native previews and Inspector compression
@@ -145,7 +151,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       # The frontend imports Wails bindings that are generated in a clean checkout.
-      - run: nix develop --command wails3 generate bindings -clean=true -ts -i
+      - run: nix develop --command wails3 generate bindings -f "-tags server" -clean=true -ts -i
       - run: nix develop --command bash -lc 'cd frontend && bun install --frozen-lockfile'
       - run: nix develop --command bash -lc 'cd frontend && bun run build'
       - run: nix develop --command bash -lc 'cd frontend && bun run test'
@@ -172,7 +178,7 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
-      - run: nix develop --command wails3 generate bindings -clean=true -ts -i
+      - run: nix develop --command wails3 generate bindings -f "-tags server" -clean=true -ts -i
       - run: nix develop --command bash -lc 'cd frontend && bun install --frozen-lockfile'
       - run: nix develop .#e2e --command bash -lc 'cd frontend && E2E_WORKERS=2 bun run test:e2e'
       - uses: actions/upload-artifact@v4

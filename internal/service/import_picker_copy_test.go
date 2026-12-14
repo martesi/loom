@@ -93,15 +93,15 @@ func TestPickerCopyProvenanceSurvivesReplayAndReopen(t *testing.T) {
 	}
 }
 
-func TestWailsPickerCopyDoesNotAcquireMyGoProvenance(t *testing.T) {
+func TestNonPickerCopyDoesNotAcquireMyGoProvenance(t *testing.T) {
 	repoPath := t.TempDir()
-	source := filepath.Join(t.TempDir(), "Wails.png")
-	if err := os.WriteFile(source, []byte("ordinary Wails Copy fixture"), 0o600); err != nil {
+	source := filepath.Join(t.TempDir(), "Non-picker.png")
+	if err := os.WriteFile(source, []byte("ordinary Non-picker Copy fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := importPickedMedia(repoPath, []string{source}, false)
+	ids, err := importNativePaths(repoPath, []string{source}, importCopy, false, 0, 0)
 	if err != nil || len(ids) != 1 {
-		t.Fatalf("Wails picker Copy: %v / %v", ids, err)
+		t.Fatalf("Non-picker Copy: %v / %v", ids, err)
 	}
 	repo, err := store.Bootstrap(repoPath)
 	if err != nil {
@@ -115,6 +115,6 @@ func TestWailsPickerCopyDoesNotAcquireMyGoProvenance(t *testing.T) {
 		FROM images i JOIN import_file_ownership o ON i.id = o.image_id WHERE i.id = ?`, ids[0]).
 		Scan(&pickerCopy, &fingerprint, &revision)
 	if err != nil || pickerCopy || fingerprint != "" || revision != 0 {
-		t.Fatalf("Wails Copy acquired MyGo provenance or changed its initial fingerprint: %t, %q, %d, %v", pickerCopy, fingerprint, revision, err)
+		t.Fatalf("Non-picker Copy acquired MyGo provenance or changed its initial fingerprint: %t, %q, %d, %v", pickerCopy, fingerprint, revision, err)
 	}
 }

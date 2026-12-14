@@ -24,10 +24,10 @@ contents:
   - src: "./build/linux/loom.desktop"
     dst: "/usr/share/applications/loom.desktop"
 
-# Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
+# Default dependencies for the GTK4 + Vulkan stack (Ubuntu 24.04+ / Debian 13+)
 depends:
   - libgtk-4-1
-  - libwebkitgtk-6.0-4
+  - libvulkan1
 
 # Distribution-specific overrides for different package formats
 overrides:
@@ -35,13 +35,13 @@ overrides:
   rpm:
     depends:
       - gtk4
-      - webkitgtk6.0
+      - vulkan-loader
 
   # Arch Linux packages
   archlinux:
     depends:
       - gtk4
-      - webkitgtk-6.0
+      - vulkan-icd-loader
 
 # scripts section to ensure desktop database is updated after install
 scripts:
@@ -49,32 +49,3 @@ scripts:
   # You can also add preremove, postremove if needed
   # preremove: "./build/linux/nfpm/scripts/preremove.sh"
   # postremove: "./build/linux/nfpm/scripts/postremove.sh"
-
-# If you build your app with -tags gtk3 (legacy WebKit2GTK 4.1 stack — supported through v3.0.x, removed in v3.1),
-# replace the depends/overrides above with these:
-#
-# depends:
-#   - libgtk-3-0
-#   - libwebkit2gtk-4.1-0
-# overrides:
-#   rpm:
-#     depends:
-#       - gtk3
-#       - webkit2gtk4.1
-#   archlinux:
-#     depends:
-#       - gtk3
-#       - webkit2gtk-4.1
-#
-# replaces:
-#   - foobar
-# provides:
-#   - bar
-# recommends:
-#   - whatever
-# suggests:
-#   - something-else
-# conflicts:
-#   - not-foo
-#   - not-bar
-# changelog: "changelog.yaml"

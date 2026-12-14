@@ -1,5 +1,4 @@
-// Command loom-native-dev runs the opt-in MyGo repository workspace. It is
-// intentionally separate from Loom's production Wails and server binaries.
+// Command loom-native-dev runs the MyGo desktop for development and packaging.
 package main
 
 import (
