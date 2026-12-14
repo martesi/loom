@@ -45,12 +45,7 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 			}
 
 			click("Repository")
-			if layout.name == "narrow" {
-				for range 4 {
-					tester.Scroll(ui.Point{X: float32(layout.w) / 2, Y: float32(layout.h) - 75}, 0, 640)
-					tester.Frame()
-				}
-			}
+			scrollRepositoryActions(t, tester)
 			click("Invalidate cache")
 			request := d.paletteRescanRequest
 			for _, dismiss := range []string{"Escape", "Cancel"} {
@@ -83,7 +78,7 @@ func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
 			data := ui.NewSignal(&initial)
 			state := &SettingsViewState{}
 			invalidations := 0
-			view := settingsViewWithSnapshot(data.Get, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state, true)
+			view := settingsViewWithSnapshot(data.Get, SettingsActions{OnInvalidateCache: func() { invalidations++ }}, state)
 			settingsOpen := ui.NewSignal(true)
 			tester := ui.NewTester(func() {
 				ui.DialogBase(settingsOpen, func(_, panel ui.Element) {
@@ -184,6 +179,7 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	}
 
 	click("Repository")
+	scrollRepositoryActions(t, tester)
 	click("Invalidate cache")
 	click("Cancel")
 	for file, want := range map[string][]byte{cache: corrupt, source: original} {

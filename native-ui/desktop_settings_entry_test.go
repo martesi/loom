@@ -20,7 +20,7 @@ func TestNativeWorkspaceOpensSettingsFromRepositoryMenuPaletteAndShortcut(t *tes
 		t.Helper()
 		awaitSettingsLoad(t, d, tester, dispatcher)
 		if _, found := tester.AccessByRole(ui.RoleDialog, "Settings"); !found ||
-			!tester.HasText("Appearance") || (!tester.Focused("Close settings") && !tester.Focused("Appearance")) {
+			!tester.HasText("Appearance") || (!tester.Focused("Close settings") && !tester.Focused("Keyboard Shortcuts")) {
 			t.Fatalf("Settings did not mount with focus: %q", tester.Texts())
 		}
 	}

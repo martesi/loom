@@ -29,11 +29,14 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
-	if !desktop.settingsOpen || desktop.settingsState.ActiveTab != settingsTabAppearance {
-		t.Fatalf("Settings did not open on Appearance: open=%t tab=%d", desktop.settingsOpen, desktop.settingsState.ActiveTab)
+	if !desktop.settingsOpen || desktop.settingsState.ActiveTab != settingsTabRepository {
+		t.Fatalf("Settings did not open on Repository: open=%t tab=%d", desktop.settingsOpen, desktop.settingsState.ActiveTab)
 	}
 	if len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "open-settings" {
 		t.Fatalf("successful Settings load was not promoted to recents: %v", desktop.paletteRecentIDs)
+	}
+	if err := tester.Click("Appearance"); err != nil {
+		t.Fatal(err)
 	}
 	if theme, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || theme.Disabled || theme.Value != "System" {
 		t.Fatalf("default Theme is not visible and enabled: %#v found=%t", theme, ok)
@@ -106,7 +109,7 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if desktop.settingsState.ActiveTab != settingsTabKeyboard {
 		t.Fatalf("shortcut reference opened on tab %d, want Keyboard", desktop.settingsState.ActiveTab)
 	}
-	keyboard, ok := tester.AccessByRole(ui.RoleButton, "Keyboard")
+	keyboard, ok := tester.AccessByRole(ui.RoleButton, "Keyboard Shortcuts")
 	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText("Show commands") {
 		t.Fatalf("persistent keyboard shortcut reference is missing: tab=%#v texts=%q", keyboard, tester.Texts())
 	}

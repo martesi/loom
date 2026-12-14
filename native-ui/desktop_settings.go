@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	settingsTabAppearance = iota
+	settingsTabRepository = iota
+	settingsTabAppearance
 	settingsTabKeyboard
-	settingsTabRepository
 )
 
 const (
@@ -78,7 +78,7 @@ func (d *Desktop) openWorkspaceSettingsOnUI(focus *ui.Element) {
 	if !d.canOpenWorkspaceSettingsOnUI() {
 		return
 	}
-	d.openSettingsOnUI(settingsTabAppearance, "")
+	d.openSettingsOnUI(settingsTabRepository, "")
 	d.settingsReturnFocus = focus
 }
 
@@ -94,8 +94,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 		d.settingsReturnFocus = &d.commandButtonFocus
 	}
 	d.paletteDismissedFromHeader = false
-	d.settingsState.ActiveTab = max(settingsTabAppearance, min(tab, settingsTabRepository))
-	d.settingsState.jumpToSection = true
+	d.settingsState.ActiveTab = max(settingsTabRepository, min(tab, settingsTabKeyboard))
 	d.settingsState.cancelShortcutRecording()
 	d.settingsPaletteRecentID = recentID
 	if d.settingsOpen {
@@ -465,24 +464,14 @@ func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 	c := ui.Current()
 	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		contentWidth := func() float32 { return min(704, max(0, c.Size().Get().Width-32)) }
-		contentHeight := func() float32 { return max(0, c.Size().Get().Height-32) }
+		contentWidth := func() float32 { return min(680, c.Size().Get().Width) }
+		contentHeight := func() float32 { return min(480, c.Size().Get().Height) }
 
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
 		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
-			Style(s.Radius(8), s.Background(canvasShellCard(c.Theme())), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
+			Style(s.Radius(12), s.Background(canvasShellCard(c.Theme())), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
 			Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(12, 16), s.Align(s.Center), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-					ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600)).Role(ui.RoleHeading).Level(2)
-					ui.Spacer().Style(s.Grow(1))
-					close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(4))
-					close.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
-					close.Children(func() { ui.Icon(settingsCloseIcon).Style(s.Width(16), s.Height(16)).AccessHidden(true) })
-					close.OnClick(func() {
-						open.Set(false)
-					})
-				})
-				settingsViewWithSnapshot(data, d.settingsActionsOnUI(), &d.settingsState, false)()
+				settingsContent(data, d.settingsActionsOnUI(), &d.settingsState, func() { open.Set(false) })
 			})
 	})
 	d.watchDialogClose(open, nil, func() {

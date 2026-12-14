@@ -49,7 +49,6 @@ type SettingAvailability struct {
 
 type SettingsViewState struct {
 	ActiveTab                int
-	jumpToSection            bool
 	ConfirmCacheInvalidation bool
 	cacheOpener              ui.Element
 	cacheConfirm             *ui.Signal[bool]
@@ -81,7 +80,7 @@ type SettingsActions struct {
 	OnInvalidateCache       func()
 }
 
-// SettingsView renders the settings dialog's three Wails sections using only
+// SettingsView renders the repository, appearance and shortcut pages using only
 // injected data and actions. The returned view owns only transient tab state.
 func SettingsView(data *SettingsSnapshot, actions SettingsActions) func() {
 	return SettingsViewWithState(data, actions, &SettingsViewState{})
@@ -90,181 +89,210 @@ func SettingsView(data *SettingsSnapshot, actions SettingsActions) func() {
 // SettingsViewWithState keeps tab and nested-confirmation state with its host.
 // The host can select an initial tab before opening the persistent view.
 func SettingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) func() {
-	return settingsViewWithState(data, actions, state, true)
+	return settingsViewWithSnapshot(func() *SettingsSnapshot { return data }, actions, state)
 }
 
-func settingsViewWithState(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, showHeading bool) func() {
-	return settingsViewWithSnapshot(func() *SettingsSnapshot { return data }, actions, state, showHeading)
-}
-
-func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, showHeading bool) func() {
+func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) func() {
 	if state == nil {
 		state = &SettingsViewState{}
 	}
-	return func() {
-		c := ui.Current()
-		theme := c.Theme()
-		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(canvasShellCard(theme)), s.Padding(0, 16, 16), s.Gap(12)).Children(func() {
-			if showHeading {
-				ui.Text("Settings").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(s.Palette.Text))
+	return func() { settingsContent(data, actions, state, nil) }
+}
+
+func settingsContent(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, closeDialog func()) {
+	c := ui.Current()
+	theme := c.Theme()
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(canvasShellCard(theme))).Children(func() {
+		state.cacheConfirm = ui.NewSignal(state.ConfirmCacheInvalidation)
+		settingsSections(data, actions, state, closeDialog)
+		ui.Effect(func() {
+			open := state.cacheConfirm.Get()
+			if state.ConfirmCacheInvalidation && !open && state.cacheOpener.Valid() {
+				state.cacheOpener.Focus(ui.FocusOptions{PreventScroll: true})
 			}
-			state.cacheConfirm = ui.NewSignal(state.ConfirmCacheInvalidation)
-			settingsSections(data, actions, state)
-			ui.Effect(func() {
-				open := state.cacheConfirm.Get()
-				if state.ConfirmCacheInvalidation && !open && state.cacheOpener.Valid() {
-					state.cacheOpener.Focus(ui.FocusOptions{PreventScroll: true})
-				}
-				state.ConfirmCacheInvalidation = open
-			})
-			ui.DialogBase(state.cacheConfirm, func(_, panel ui.Element) {
-				width := c.Size().Get().Width
-				const title = "Invalidate generated renditions?"
-				panel.Label(title).Style(s.Width(min(448, max(0, width-32))), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
-					ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(s.Palette.Text))
-					ui.Text("This deletes generated renditions only. It never deletes source files.").
-						Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
-					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Justify(s.End), s.Margin(12, 0, 0, 0)).Children(func() {
-						cancel := ui.Button("Cancel").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600))
-						cancel.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
-						cancel.OnClick(func() {
+			state.ConfirmCacheInvalidation = open
+		})
+		ui.DialogBase(state.cacheConfirm, func(_, panel ui.Element) {
+			width := c.Size().Get().Width
+			const title = "Invalidate generated renditions?"
+			panel.Label(title).Style(s.Width(min(448, max(0, width-32))), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
+				ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(s.Palette.Text))
+				ui.Text("This deletes generated renditions only. It never deletes source files.").
+					Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Justify(s.End), s.Margin(12, 0, 0, 0)).Children(func() {
+					cancel := ui.Button("Cancel").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600))
+					cancel.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
+					cancel.OnClick(func() {
+						state.cacheConfirm.Set(false)
+					})
+					busy := func() bool {
+						snapshot := data()
+						return snapshot.BusyOperation != "" || !snapshot.RepositoryOpen
+					}
+					confirm := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.
+						Danger), s.BorderWidth(1), s.BorderColor(s.Palette.
+						Danger.Alpha(.30))).Disabled(busy)
+					confirm.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.Danger.Alpha(.08))))
+					confirm.OnClick(func() {
+						if !busy() && state.cacheConfirm.Peek() {
 							state.cacheConfirm.Set(false)
-						})
-						busy := func() bool {
-							snapshot := data()
-							return snapshot.BusyOperation != "" || !snapshot.RepositoryOpen
-						}
-						confirm := ui.Button("Invalidate cache").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.
-							Danger), s.BorderWidth(1), s.BorderColor(s.Palette.
-							Danger.Alpha(.30))).Disabled(busy)
-						confirm.Style(s.Background(s.Transparent), s.Hover(s.Background(s.Palette.Danger.Alpha(.08))))
-						confirm.OnClick(func() {
-							if !busy() && state.cacheConfirm.Peek() {
-								state.cacheConfirm.Set(false)
-								if actions.OnInvalidateCache != nil {
-									actions.OnInvalidateCache()
-								}
+							if actions.OnInvalidateCache != nil {
+								actions.OnInvalidateCache()
 							}
-						})
+						}
 					})
 				})
 			})
 		})
-	}
+	})
 }
 
-const settingsSectionInset = 7
+var settingsFolderIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
+var settingsSunIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" stroke-linecap="round"/></svg>`))
 
-func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
+func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, closeDialog func()) {
 	c := ui.Current()
-	width := c.Size().Get().Width
-	wide := width >= 640
-	activeTab := ui.NewSignal(state.ActiveTab)
-	var targets [3]ui.Element
+	theme := c.Theme()
+	active := ui.NewSignal(state.ActiveTab)
 	recording := ui.NewSignal(state.recordingShortcut)
-	navigate := func(index int) {
-		state.ActiveTab = index
-		activeTab.Set(index)
-		targets[index].ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
-		state.cancelShortcutRecording()
-		recording.Set("")
+	bind := func(item ui.Element, index int) {
+		ui.Effect(func() {
+			if active.Get() == index {
+				item.Current(ui.CurrentPage)
+			} else {
+				item.Current(ui.CurrentNone)
+			}
+		})
+		item.OnClick(func() {
+			state.cancelShortcutRecording()
+			recording.Set("")
+			state.ActiveTab = index
+			active.Set(index)
+		})
 	}
-	nav := func() {
-		var items ui.Element
-		if wide {
-			items = ui.Column().Style(s.Width(160), s.NoShrink(true), s.Gap(8))
-		} else {
-			items = ui.Row().Style(s.Width(s.Fill), s.Gap(8))
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(53), s.Padding(0, 20), s.Gap(12), s.Align(s.Center), s.BorderColor(s.Palette.Border.Alpha(.5)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text("Settings").Role(ui.RoleHeading).Level(2).Style(s.FontSize(14), s.FontWeight(600))
+		ui.Spacer().Style(s.Grow(1))
+		shortcuts := ui.ButtonBase().Label("Keyboard Shortcuts").Style(s.Padding(4, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover)))
+		shortcuts.Children(func() { ui.Text("Keyboard Shortcuts").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
+		bind(shortcuts, settingsTabKeyboard)
+		if closeDialog != nil {
+			close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover)))
+			close.Children(func() {
+				ui.Icon(settingsCloseIcon).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted)).AccessHidden(true)
+			})
+			close.OnClick(closeDialog)
 		}
-		items.Style(s.Margin(settingsSectionInset, 0, 0, 0)).Role(ui.RoleNavigation).Label("Settings sections").Children(func() {
-			for index, label := range []string{"Appearance", "Keyboard", "Repository"} {
-				item := ui.ButtonBase().Label(label).Style(s.MinHeight(32), s.Padding(4, 12), s.Radius(4), s.Justify(s.Start))
+	})
+	wide := closeDialog != nil || c.Size().Get().Width >= 640
+	row := ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+	if !wide {
+		row.Style(s.Direction(s.Vertical))
+	}
+	row.Children(func() {
+		rail := ui.Column().Role(ui.RoleNavigation).Label("Settings sections").Style(s.Padding(12), s.Gap(4), s.NoShrink(true), s.Background(s.Palette.TextMuted.Alpha(.035)), s.BorderColor(s.Palette.Border.Alpha(.5)))
+		if wide {
+			rail.Style(s.Width(176), s.Height(s.Fill), s.BorderWidth(0, 1, 0, 0))
+		} else {
+			rail.Style(s.Width(s.Fill), s.Direction(s.Horizontal))
+		}
+		rail.Children(func() {
+			for index, label := range []string{"Repository", "Appearance"} {
+				chosen := func() bool { return active.Get() == index }
+				item := ui.ButtonBase().Label(label).Style(s.Height(37), s.Padding(0, 10), s.Radius(8), s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start), s.Gap(8), s.BorderWidth(1),
+					s.Background(func() s.Color {
+						if chosen() {
+							return canvasShellCard(theme)
+						}
+						return s.Transparent
+					}),
+					s.BorderColor(func() s.Color {
+						if chosen() {
+							return s.Palette.Border
+						}
+						return s.Transparent
+					}),
+					s.Hover(s.Background(s.Palette.SurfaceHover)))
 				if wide {
 					item.Style(s.Width(s.Fill))
 				}
-				ui.Effect(func() {
-					if index == activeTab.Get() {
-						item.Current(ui.CurrentPage)
-					} else {
-						item.Current(ui.CurrentNone)
+				item.Children(func() {
+					icon := settingsFolderIcon
+					if index == settingsTabAppearance {
+						icon = settingsSunIcon
 					}
+					ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color {
+						if chosen() {
+							return s.Palette.Accent
+						}
+						return s.Palette.TextMuted
+					})).AccessHidden(true)
+					ui.Text(label).Style(s.FontSize(13), s.FontWeight(func() s.Weight {
+						if chosen() {
+							return 600
+						}
+						return 500
+					}), s.SingleLine(true))
 				})
-				item.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
-				item.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true)) })
-				item.OnClick(func() { navigate(index) })
+				bind(item, index)
 			}
 		})
-	}
-	sections := func() {
-		scroll := ui.ScrollView().Key("settings-scroll").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(0))
-		if wide {
-			scroll.Style(s.Height(s.Fill))
-		} else {
-			scroll.Style(s.Width(s.Fill))
-		}
-		scroll.Label("Settings content").Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(24-settingsSectionInset)).Children(func() {
-				settingsSection(state, settingsTabAppearance, &targets[settingsTabAppearance], func() {
-					appearanceSettings(data, actions)
+		// Mount only the selected page. Each gets a fresh scroll origin and
+		// keyboard traversal never reaches controls on another page.
+		ui.DynamicOn(active.Get, func(tab int) {
+			scroll := ui.ScrollView().Label("Settings content").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(0))
+			if wide {
+				scroll.Style(s.Height(s.Fill))
+			} else {
+				scroll.Style(s.Width(s.Fill))
+			}
+			scroll.Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24), s.Gap(10)).Children(func() {
 					ui.Show(func() bool { return data().StorageFailed }, func() {
 						ui.Text("Changes will not be saved on this device.").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.Danger))
 					})
-				})
-				settingsSection(state, settingsTabKeyboard, &targets[settingsTabKeyboard], func() {
-					ui.DynamicOn(func() string {
-						if recording.Get() != "" {
-							return ""
-						}
-						return data().ShortcutFeedback
-					}, func(message string) {
-						if message != "" {
-							ui.Text(message).Key("shortcut-status").Role(ui.RoleStatus)
-						}
-					})
-					ui.Watch(func() bool { return !data().RebindingUnavailable }, func(ready, _ bool) {
-						if ready && state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
-							id, chord := state.recordingShortcut, state.pendingShortcut
-							state.cancelShortcutRecording()
-							recording.Set("")
-							c.Post(func() { actions.OnShortcutSave(id, chord) })
-						}
-					})
-					shortcuts := ui.NewMemoFunc(func() []SettingsShortcut { return data().Shortcuts }, slices.Equal)
-					ui.Dynamic(func() { keyboardSettings(shortcuts.Get(), data, actions, state, recording) })
-				})
-				settingsSection(state, settingsTabRepository, &targets[settingsTabRepository], func() {
-					ui.DynamicOn(data, func(snapshot *SettingsSnapshot) { repositorySettings(snapshot, actions, state) })
+					switch tab {
+					case settingsTabRepository:
+						ui.DynamicOn(data, func(snapshot *SettingsSnapshot) { repositorySettings(snapshot, actions, state) })
+					case settingsTabAppearance:
+						appearanceSettings(data, actions)
+					case settingsTabKeyboard:
+						ui.DynamicOn(func() string {
+							if recording.Get() != "" {
+								return ""
+							}
+							return data().ShortcutFeedback
+						}, func(message string) {
+							if message != "" {
+								ui.Text(message).Key("shortcut-status").Role(ui.RoleStatus)
+							}
+						})
+						ui.Watch(func() bool { return !data().RebindingUnavailable }, func(ready, _ bool) {
+							if ready && state.pendingShortcut.key != ui.KeyUnknown && actions.OnShortcutSave != nil {
+								id, chord := state.recordingShortcut, state.pendingShortcut
+								state.cancelShortcutRecording()
+								recording.Set("")
+								c.Post(func() { actions.OnShortcutSave(id, chord) })
+							}
+						})
+						shortcuts := ui.NewMemoFunc(func() []SettingsShortcut { return data().Shortcuts }, slices.Equal)
+						ui.Dynamic(func() { keyboardSettings(shortcuts.Get(), data, actions, state, recording) })
+					}
 				})
 			})
 		})
-	}
-	if wide {
-		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(16), s.Align(s.Start)).Children(func() {
-			nav()
-			sections()
-		})
-	} else {
-		nav()
-		sections()
-	}
-	state.jumpToSection = false
-}
-
-func settingsSection(state *SettingsViewState, index int, target *ui.Element, content func()) {
-	section := ui.Column().Style(s.Width(s.Fill), s.Gap(10), s.Padding(settingsSectionInset, 0, 0, 0)).Ref(target).Children(content)
-	if state.jumpToSection && state.ActiveTab == index {
-		section.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
-	}
+	})
 }
 
 func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Text("Appearance").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text("Saved for your user account on this device. Applies across repositories.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		ui.Field("Theme", func() {
 			value := func() string { return titleCaseSetting(data().Theme, "System") }
 			chosen := ui.NewSignal(value())
 			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
-			settingsSelect(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Style(settingsSelectStyle(40, 4)).Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
+			settingsSelect(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Style(settingsSelectStyle(32, 6)).Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
 				if actions.OnThemeChange != nil {
 					actions.OnThemeChange(strings.ToLower(chosen.Get()))
 				}
@@ -277,7 +305,7 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 			value := func() string { return titleCaseSetting(data().Density, "Comfortable") }
 			chosen := ui.NewSignal(value())
 			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
-			settingsSelect(chosen, []string{"Comfortable", "Compact"}).Label("Density").Style(settingsSelectStyle(40, 4)).Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
+			settingsSelect(chosen, []string{"Comfortable", "Compact"}).Label("Density").Style(settingsSelectStyle(32, 6)).Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
 				if actions.OnDensityChange != nil {
 					actions.OnDensityChange(strings.ToLower(chosen.Get()))
 				}
@@ -296,7 +324,7 @@ func (state *SettingsViewState) cancelShortcutRecording() {
 
 func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-		ui.Text("Keyboard").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.Margin(0, 0, 8, 0), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text("Keyboard Shortcuts").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.Margin(0, 0, 8, 0), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		if len(shortcuts) == 0 {
 			ui.Text("No keyboard shortcuts are available.").Style(s.TextColor(s.Palette.TextMuted))
 			return
@@ -385,7 +413,7 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *SettingsViewState) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Text("Repository").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.FontWeight(600), s.TextColor(s.Palette.Text))
-		ui.Text("Scan for source changes or remove generated renditions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Text("Applies only to the open repository.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		if !data.RepositoryOpen {
 			ui.Text("Open a repository to use repository settings and actions.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			return
@@ -399,7 +427,7 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 				chosen := ui.NewSignal(value)
 				settingsSelect(chosen, []string{"Copy", "Move", "Link"}).
 					Label("Import files as").
-					Style(settingsSelectStyle(32, 4), s.Padding(0, 8), s.FontSize(14), s.Width(s.Fit), s.MinWidth(0), s.BorderColor(s.Palette.Border)).
+					Style(settingsSelectStyle(38, 8), s.Padding(0, 12), s.FontSize(13), s.Width(s.Fit), s.MinWidth(0), s.BorderColor(s.Palette.Border)).
 					Disabled(settingDisabled(data, SettingImportMode)).
 					OnChange(func() {
 						if actions.OnImportModeChange != nil {
@@ -419,7 +447,7 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 					options = append(options, data.ViewLayoutWidth)
 				}
 				chosen := ui.NewSignal(value)
-				settingsSelect(chosen, options).Label("View layout width").Style(settingsSelectStyle(32, 16)).Disabled(settingDisabled(data, SettingViewLayoutWidth)).OnChange(func() {
+				settingsSelect(chosen, options).Label("View layout width").Style(settingsSelectStyle(38, 19)).Disabled(settingDisabled(data, SettingViewLayoutWidth)).OnChange(func() {
 					if actions.OnViewLayoutWidthChange != nil {
 						if chosen.Get() == "Use canvas width" {
 							actions.OnViewLayoutWidthChange("")
@@ -437,7 +465,7 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 					value = "120 (default)"
 				}
 				chosen := ui.NewSignal(value)
-				settingsSelect(chosen, []string{"60", "120 (default)", "180", "240"}).Label("Group spacing").Style(settingsSelectStyle(32, 16)).Disabled(settingDisabled(data, SettingGroupSpacing)).OnChange(func() {
+				settingsSelect(chosen, []string{"60", "120 (default)", "180", "240"}).Label("Group spacing").Style(settingsSelectStyle(38, 19)).Disabled(settingDisabled(data, SettingGroupSpacing)).OnChange(func() {
 					raw := chosen.Get()
 					if actions.OnGroupSpacingChange != nil {
 						if raw == "120 (default)" {
@@ -483,8 +511,8 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 
 func settingsRepositoryField(label string, after float32, help string, control func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Margin(0, 0, after, 0)).Children(func() {
-		ui.Field(label, control).Style(s.Gap(4))
-		ui.Text(help).Style(s.FontSize(12), s.LineHeight(1.33), s.TextColor(s.Palette.TextMuted))
+		ui.Field(label, control).Style(s.Gap(6))
+		ui.Text(help).Style(s.FontSize(12), s.LineHeight(1.62), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -523,7 +551,7 @@ func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
 }
 
 func settingsSelectStyle(height, radius float32) s.Attr {
-	return s.Of(s.Height(height), s.Padding(0, 8), s.Radius(radius), s.FontSize(12),
+	return s.Of(s.Height(height), s.Padding(0, 14), s.Radius(radius), s.FontSize(13),
 		s.FontWeight(500), s.Background(canvasShellCard(ui.Current().Theme())), s.BorderColor(s.RGBA(0, 0, 0, .15)))
 }
 

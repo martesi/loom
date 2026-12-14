@@ -482,7 +482,7 @@ func (p *nativeSmokeProcess) stopAndReap(t *testing.T) {
 
 // Exercise the GTK key path, which Tester's injected layout symbol skips.
 // Compare the Settings title with Ctrl+, in the same window so this works
-// across fonts and themes, independent of which section is scrolled into view.
+// across fonts and themes, independent of which page is active in the centered 680×480 dialog.
 func verifyNativeKeyboardHelp(t *testing.T, windowID string, scale int) {
 	t.Helper()
 	key := func(chord string) {
@@ -491,7 +491,7 @@ func verifyNativeKeyboardHelp(t *testing.T, windowID string, scale int) {
 			t.Fatalf("send %s: %v", chord, err)
 		}
 	}
-	crop := fmt.Sprintf("%dx%d+%d+%d", 110*scale, 32*scale, 256*scale, 28*scale)
+	crop := fmt.Sprintf("%dx%d+%d+%d", 110*scale, 32*scale, 274*scale, 171*scale)
 	title := func() []byte {
 		t.Helper()
 		pixels, err := runNativeSmokeCommand(3*time.Second, "import", "-silent", "-window", windowID, "-crop", crop, "-depth", "8", "rgb:-")

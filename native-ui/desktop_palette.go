@@ -298,7 +298,7 @@ func (d *Desktop) runPaletteActionOnUI(id string) {
 		d.paletteDismissedFromHeader = false
 		d.openPromptLibraryOnUI()
 	case "open-settings":
-		d.openSettingsOnUI(settingsTabAppearance, id)
+		d.openSettingsOnUI(settingsTabRepository, id)
 	case "open-appearance-settings":
 		d.openSettingsOnUI(settingsTabAppearance, id)
 	case "show-shortcuts":

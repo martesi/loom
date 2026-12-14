@@ -23,8 +23,11 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 		desktop.View()
 		ui.Effect(func() { dark, spacing = c.Theme().Dark, c.Theme().Space(1) })
 	}, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if err := tester.Click("Appearance"); err != nil {
+		t.Fatal(err)
+	}
 
 	click := func(label string) {
 		t.Helper()
@@ -95,8 +98,11 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 			d.View()
 			ui.Effect(func() { v.dark, v.spacing = c.Theme().Dark, c.Theme().Space(1) })
 		}, float32(1000), float32(700))
-		openPaletteCommand(t, v.tester, "open settings")
+		v.tester.Key(ui.Cmd, ui.KeyComma)
 		awaitSettingsLoad(t, d, v.tester, v.dispatcher)
+		if err := v.tester.Click("Appearance"); err != nil {
+			t.Fatal(err)
+		}
 		return v
 	}
 	choose := func(v *viewport, label, option string) {

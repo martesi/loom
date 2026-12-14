@@ -23,7 +23,7 @@ func TestNativeSettingsShortcutKeycapsKeepRecordingAndFriendlyLabels(t *testing.
 	click("Repository actions")
 	click("Settings…")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
-	click("Keyboard")
+	click("Keyboard Shortcuts")
 	const change = "Change shortcut for Show commands"
 	binding, found := tester.AccessByRole(ui.RoleButton, change)
 	if !found || !strings.HasSuffix(binding.Description, displayShortcutText("Mod+K")) ||

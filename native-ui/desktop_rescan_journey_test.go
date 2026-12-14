@@ -29,6 +29,7 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 	desktop.paletteRescan = func(context.Context, string) (int, error) {
 		return 0, errors.New("injected rescan failure")
 	}
+	scrollRepositoryActions(t, tester)
 	if err := tester.Click("Rescan repository"); err != nil {
 		t.Fatalf("start failed repository rescan: %v", err)
 	}
@@ -46,6 +47,7 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 	}
 
 	desktop.paletteRescan = nil
+	scrollRepositoryActions(t, tester)
 	if err := tester.Click("Rescan repository"); err != nil {
 		t.Fatalf("retry repository rescan: %v", err)
 	}
@@ -352,6 +354,7 @@ func TestNativeRescanInstallsWorkspaceBeforeLaterRepositoryCommands(t *testing.T
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository settings: %v", err)
 	}
+	scrollRepositoryActions(t, tester)
 	if err := tester.Click("Rescan repository"); err != nil {
 		t.Fatalf("start serialized rescan: %v", err)
 	}
@@ -418,6 +421,7 @@ func TestNativeRescanPreservesCameraCommandQueuedBehindIt(t *testing.T) {
 			if err := tester.Click("Repository"); err != nil {
 				t.Fatalf("open Repository settings: %v", err)
 			}
+			scrollRepositoryActions(t, tester)
 			if err := tester.Click("Rescan repository"); err != nil {
 				t.Fatalf("start blocked rescan: %v", err)
 			}

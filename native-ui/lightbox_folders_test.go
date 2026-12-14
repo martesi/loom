@@ -239,6 +239,7 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 	openPaletteCommand(t, tester, "open settings")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	click("Repository")
+	scrollRepositoryActions(t, tester)
 	click("Rescan repository")
 	awaitPaletteRescan(t, desktop, tester, dispatcher)
 	if !tester.HasText("Repository rescanned.") {

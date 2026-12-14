@@ -33,6 +33,9 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	}), float32(900), float32(700))
 
 	assertFound(t, tester, "Settings")
+	if err := tester.Click("Appearance"); err != nil {
+		t.Fatal(err)
+	}
 	assertFound(t, tester, "Appearance")
 	assertFound(t, tester, "Theme")
 	assertFound(t, tester, "Density")
@@ -51,22 +54,23 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 		t.Fatalf("theme callback = %q, want dark", changedTheme)
 	}
 
-	// Tab and Enter follow the Settings section links without a mouse.
+	// Move backward through the two rail entries to activate the header action.
 	if err := tester.Click("Appearance"); err != nil {
 		t.Fatal(err)
 	}
 	if !tester.Focused("Appearance") {
 		t.Fatal("clicking Appearance did not focus the tab")
 	}
-	tester.Key(0, ui.KeyTab)
-	if !tester.Focused("Keyboard") {
-		t.Fatal("Tab did not focus the next section link")
+	tester.Key(ui.Shift, ui.KeyTab)
+	tester.Key(ui.Shift, ui.KeyTab)
+	if !tester.Focused("Keyboard Shortcuts") {
+		t.Fatal("Shift+Tab did not reach Keyboard Shortcuts")
 	}
 	tester.Key(0, ui.KeyEnter)
-	if !tester.HasText("Keyboard") || !tester.HasText("Open settings") {
+	if !tester.HasText("Keyboard Shortcuts") || !tester.HasText("Open settings") {
 		t.Fatalf("keyboard section did not appear after keyboard navigation: %q", tester.Texts())
 	}
-	keyboardTab, ok := tester.AccessByRole(ui.RoleButton, "Keyboard")
+	keyboardTab, ok := tester.AccessByRole(ui.RoleButton, "Keyboard Shortcuts")
 	if !ok || keyboardTab.Current != ui.CurrentPage {
 		t.Fatalf("keyboard navigation did not mark the Keyboard section current: %#v found=%v", keyboardTab, ok)
 	}
@@ -145,7 +149,7 @@ func TestSettingsViewRepositoryUnavailableAndBusyStates(t *testing.T) {
 	snapshot := ui.NewSignal(data)
 	tester := ui.NewTester(settingsViewWithSnapshot(snapshot.Get, SettingsActions{
 		OnRescan: func() { rescanCalls++ }, OnInvalidateCache: func() { invalidateCalls++ },
-	}, &SettingsViewState{}, true), float32(520), float32(420))
+	}, &SettingsViewState{}), float32(520), float32(420))
 	assertContained(t, tester, "Settings", 520, 420)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
@@ -196,6 +200,9 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 		OnImportModeChange:      func(string) { importChanges++ },
 	}), float32(640), float32(520))
 
+	if err := tester.Click("Appearance"); err != nil {
+		t.Fatal(err)
+	}
 	assertFound(t, tester, "Could not load the Theme setting.")
 	assertFound(t, tester, "Loading Density…")
 	assertFound(t, tester, "Changes will not be saved on this device.")
@@ -227,7 +234,7 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "Import files as"); !ok || access.Disabled {
 		t.Fatalf("save-failed import selector should allow a retry: %#v found=%v", access, ok)
 	}
-	if err := tester.Click("Keyboard"); err != nil {
+	if err := tester.Click("Keyboard Shortcuts"); err != nil {
 		t.Fatal(err)
 	}
 	assertFound(t, tester, "Changes will not be saved on this device.")
@@ -303,10 +310,8 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 					OnGroupSpacingChange: func(string) { callbacks++ },
 				}
 				tester := ui.NewTester(SettingsView(data, actions), float32(720), float32(700))
-				if control.page == "Repository" {
-					if err := tester.Click("Repository"); err != nil {
-						t.Fatal(err)
-					}
+				if err := tester.Click(control.page); err != nil {
+					t.Fatal(err)
 				}
 				access, ok := tester.AccessByRole(control.role, control.name)
 				if !ok || !access.Disabled || access.Focusable {
@@ -341,6 +346,7 @@ func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T
 		t.Fatal(err)
 	}
 	assertFound(t, tester, "120 (default)")
+	scrollRepositoryActions(t, tester)
 	spacing, ok := tester.AccessByRole(ui.RolePopUpButton, "Group spacing")
 	if !ok || spacing.Value != "120 (default)" {
 		t.Fatalf("unsupported group spacing did not normalize to default: %#v found=%v", spacing, ok)

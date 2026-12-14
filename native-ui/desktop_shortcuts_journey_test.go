@@ -45,7 +45,7 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 		t.Helper()
 		view.Key(ui.Cmd, ui.KeyComma)
 		awaitSettingsLoad(t, d, view, dispatcher)
-		click(view, "Keyboard")
+		click(view, "Keyboard Shortcuts")
 	}
 	save := func(d *Desktop, dispatcher *queuedDispatcher, view *ui.Tester) {
 		t.Helper()
@@ -152,7 +152,7 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 		t.Helper()
 		view.Key(ui.Cmd, ui.KeyComma)
 		awaitSettingsLoad(t, d, view, dispatcher)
-		click(view, "Keyboard")
+		click(view, "Keyboard Shortcuts")
 	}
 	save := func(d *Desktop, dispatcher *queuedDispatcher, view *ui.Tester) {
 		t.Helper()
@@ -267,7 +267,7 @@ func TestNativeRebindFocusAndAssetsLayouts(t *testing.T) {
 	}
 	view.Key(ui.Cmd, ui.KeyComma)
 	awaitSettingsLoad(t, d, view, dispatcher)
-	click("Keyboard")
+	click("Keyboard Shortcuts")
 	dialog, dialogOK := view.AccessByRole(ui.RoleDialog, "Settings")
 	scroll, scrollOK := view.AccessByRole(ui.RoleScroll, "")
 	if !dialogOK || !scrollOK {
