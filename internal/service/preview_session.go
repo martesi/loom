@@ -32,6 +32,7 @@ type previewSession struct {
 	closing               bool
 	work                  sync.WaitGroup
 	renditions            decodedRenditions
+	lightboxOriginals     lightboxOriginalCache
 	writtenPreviews       uint64 // guarded by previewCacheFiles
 	done                  chan struct{}
 	closeErr              error
@@ -79,6 +80,7 @@ func (s *previewSession) Close() <-chan struct{} {
 	if !s.closing {
 		s.closing = true
 		s.cancel()
+		s.lightboxOriginals.clear()
 		go func() {
 			s.work.Wait()
 			s.renditions = decodedRenditions{}
