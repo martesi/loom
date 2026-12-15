@@ -113,8 +113,11 @@ func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 		return nil, errors.New("Move import is not available here. Choose Copy or Link in Settings")
 	}
 	provenance := importCopyUnproven
-	if mode == importCopy {
+	switch mode {
+	case importCopy:
 		provenance = importCopyPicker
+	case importLink:
+		provenance = importLinkPicker
 	}
 	return importNativePathBatch(repoPath, paths, mode, false, 0, 0, false, provenance)
 }

@@ -107,7 +107,7 @@ func (p *previewSession) readLinkedPoster(ctx context.Context, r PreviewRequest,
 	return pixels, token, previewReady, false, nil
 }
 
-func (p *previewSession) recordedLinkedPosterSource(ctx context.Context, r PreviewRequest) (row previewSnapshotRow, token string, link os.FileInfo, err error) {
+func (p *previewSession) recordedLinkedSource(ctx context.Context, r PreviewRequest) (row previewSnapshotRow, token string, err error) {
 	var marker string
 	var size int64
 	var trashed, undone bool
@@ -115,16 +115,27 @@ func (p *previewSession) recordedLinkedPosterSource(ctx context.Context, r Previ
 		COALESCE(content_hash, ''), COALESCE(file_size, 0), trashed, import_undone FROM images WHERE id = ?`, r.ImageID).
 		Scan(&row.path, &row.fingerprint, &row.revision, &marker, &size, &trashed, &undone)
 	if err != nil {
-		return row, "", nil, err
+		return row, "", err
 	}
 	if trashed || undone || row.fingerprint == "" || row.revision <= 0 || size <= 0 ||
 		!store.IsMediaFile(row.path) || store.IsVideoFile(row.path) != r.IsVideo || r.IsVideo && r.Tier != 320 {
-		return row, "", nil, errPreviewSnapshotStale
+		return row, "", errPreviewSnapshotStale
 	}
 	nanos, ok := strings.CutPrefix(marker, "stat:"+strconv.FormatInt(size, 10)+":")
 	modTime, parseErr := strconv.ParseInt(nanos, 10, 64)
+	if !ok || parseErr != nil {
+		return row, "", errPreviewSnapshotStale
+	}
+	return row, previewRevision(row.path, size, time.Unix(0, modTime), row.revision), nil
+}
+
+func (p *previewSession) recordedLinkedPosterSource(ctx context.Context, r PreviewRequest) (row previewSnapshotRow, token string, link os.FileInfo, err error) {
+	row, token, err = p.recordedLinkedSource(ctx, r)
+	if err != nil {
+		return row, "", nil, err
+	}
 	relative, relErr := filepath.Rel(p.root.path, row.path)
-	if !ok || parseErr != nil || relErr != nil || !filepath.IsLocal(relative) || relative == "." {
+	if relErr != nil || !filepath.IsLocal(relative) || relative == "." {
 		return row, "", nil, errPreviewSnapshotStale
 	}
 	first, _, _ := strings.Cut(relative, string(filepath.Separator))
@@ -140,7 +151,7 @@ func (p *previewSession) recordedLinkedPosterSource(ctx context.Context, r Previ
 	if link.Mode()&os.ModeSymlink == 0 {
 		return row, "", nil, errPreviewSnapshotStale
 	}
-	return row, previewRevision(row.path, size, time.Unix(0, modTime), row.revision), link, nil
+	return row, token, link, nil
 }
 
 func sameLinkedEntryVersion(a, b os.FileInfo) bool {

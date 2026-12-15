@@ -12,6 +12,7 @@ import (
 var (
 	errLightboxLinkScope  = errors.New("linked original is outside preview scope")
 	errLightboxLinkDecode = errors.New("linked original decode is unsupported")
+	errLightboxLinkSize   = errors.New("linked original exceeds preview size limit")
 )
 
 // A selected still can display a verified final link to an original inside
@@ -28,7 +29,10 @@ func (s *PreviewSession) lookupContainedLinkedOriginal(ctx context.Context, r Pr
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer cancel()
 	defer stop()
-	pixels, animation, token, err := p.containedLinkedOriginal(work, r, selected)
+	pixels, animation, token, handled, err := p.pickedLinkedOriginal(work, r, selected)
+	if !handled {
+		pixels, animation, token, err = p.containedLinkedOriginal(work, r, selected)
+	}
 	if canceled := errors.Join(ctx.Err(), p.ctx.Err()); canceled != nil {
 		return scannedPNGError(result, canceled)
 	}
@@ -40,6 +44,10 @@ func (s *PreviewSession) lookupContainedLinkedOriginal(ctx context.Context, r Pr
 			result.OriginalReason = LightboxOriginalLink
 		case errors.Is(err, errLightboxLinkDecode):
 			result.OriginalReason = LightboxOriginalCodec
+		case errors.Is(err, errLightboxLinkSize):
+			result.OriginalReason = LightboxOriginalSize
+		case handled:
+			result.OriginalReason = originalSourceReason(err)
 		}
 		return scannedPNGError(result, err)
 	}

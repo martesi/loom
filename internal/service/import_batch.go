@@ -36,6 +36,7 @@ const (
 	importCopyUnproven importCopyProvenance = iota
 	importCopyPicker
 	importCopyClipboard
+	importLinkPicker
 )
 
 type clipboardPNGMetadata struct {
@@ -151,14 +152,21 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 			return nil, errors.Join(err, recoverImportIntents(repo))
 		}
 	}
-	ids, err := commitImportBatch(repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, provenance == importCopyPicker && mode == importCopy, metadata)
+	var rememberLink func(int, int64) error
+	if mode == importLink && provenance == importLinkPicker {
+		rememberLink = func(i int, id int64) error {
+			return rememberPickedLink(repo.Path, id, targets[i], anchors[i], sources[i],
+				strings.HasPrefix(checksums[i], store.ImportHardlinkProofPrefix))
+		}
+	}
+	ids, err := commitImportBatch(repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, provenance == importCopyPicker && mode == importCopy, metadata, rememberLink)
 	if err != nil {
 		return nil, errors.Join(err, recoverImportIntents(repo))
 	}
 	return ids, nil
 }
 
-func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, identities, checksums []string, transfers []importTransfer, place bool, x, y float64, pickerCopy bool, metadata []clipboardPNGMetadata) ([]int64, error) {
+func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, identities, checksums []string, transfers []importTransfer, place bool, x, y float64, pickerCopy bool, metadata []clipboardPNGMetadata, rememberLink func(int, int64) error) ([]int64, error) {
 	for i := range targets {
 		if !sameOwnedImportFile(targets[i], identities[i], checksums[i]) || (transfers[i].Kind == "" && !sameOwnedImportFile(anchors[i], identities[i], checksums[i])) {
 			return nil, fmt.Errorf("published import %q changed before commit", filepath.Base(targets[i]))
@@ -194,6 +202,11 @@ func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, ident
 		id, err := result.LastInsertId()
 		if err != nil {
 			return nil, err
+		}
+		if rememberLink != nil {
+			if err := rememberLink(i, id); err != nil {
+				return nil, fmt.Errorf("save native Link preview approval: %w", err)
+			}
 		}
 		ids = append(ids, id)
 		entries = append(entries, importBatchEntry{importTransfer: transfers[i], ImageID: id, ActivePath: targets[i], AnchorPath: anchors[i], Identity: identities[i], SHA256: checksums[i]})

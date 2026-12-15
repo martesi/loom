@@ -148,7 +148,7 @@ func openWindowsPinnedComponent(parent *os.File, name string, directory bool, ac
 	kind, err := windows.GetFileType(handle)
 	isDirectory := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
 	if err != nil || kind != windows.FILE_TYPE_DISK || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
-		isDirectory != directory || (!directory && info.NumberOfLinks != links) {
+		isDirectory != directory || (!directory && links != 0 && info.NumberOfLinks != links) {
 		closeErr := windows.CloseHandle(handle)
 		if err == nil && closeErr == nil {
 			return nil, errInvalidPreviewFile

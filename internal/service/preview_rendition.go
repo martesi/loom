@@ -91,7 +91,7 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 	if poster.Outcome == PreviewReady || poster.Outcome == PreviewBusy || poster.Outcome == PreviewCanceled || poster.CleanupFailed {
 		if poster.ThumbnailOnly {
 			poster.OriginalReason = result.OriginalReason
-			if poster.OriginalReason != LightboxOriginalCodec {
+			if poster.OriginalReason == "" || poster.OriginalReason == LightboxOriginalUnverified {
 				poster.OriginalReason = LightboxOriginalLink
 			}
 		}

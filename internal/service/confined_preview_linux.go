@@ -120,7 +120,7 @@ func openLinuxPreviewPinned(p *confinedPreview, path string, links uint64, read 
 	if err := unix.Fstat(fd, &info); err != nil {
 		return nil, err
 	}
-	if uint64(info.Nlink) != links || info.Mode&unix.S_IFMT != unix.S_IFREG {
+	if (links != 0 && uint64(info.Nlink) != links) || info.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, errInvalidPreviewFile
 	}
 	if !read {
