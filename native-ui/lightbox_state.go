@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"cmp"
-	"image"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -55,9 +54,8 @@ type lightboxState struct {
 	forward               []int64
 	bitmap                *ui.Bitmap
 	animation             lightboxAnimation
-	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview or export source.
+	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview source.
 	thumbnailOnly         bool
-	copySource            image.Image // Immutable pixels of the accepted slide.
 	revealNotice          revealErrorNotice
 	revealTrigger         ui.Element
 	copyStatus            string
@@ -67,8 +65,6 @@ type lightboxState struct {
 	info                  bool
 	camera                lightboxCamera
 	swipe                 lightboxSwipe
-	export                *lightboxExport
-	exportStatus          string
 }
 
 func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
@@ -264,7 +260,6 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	}
 	if pos.id != s.position.id {
 		s.stopFileCheck()
-		d.cancelLightboxExportOnUI(s)
 		d.clearLightboxPostersOnUI(s)
 	}
 	s.position = pos
@@ -275,7 +270,6 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.showAnimation(nil)
 	s.neighbors = [2]lightboxNeighbor{}
 	s.thumbnailOnly = false
-	s.copySource = nil
 	s.copyStatus = ""
 	s.status = "Loading preview…"
 	d.deferUIEffect(d.lightboxPreview.setSelectionForSource(pos.id, store.IsVideoFile(asset.FilePath), true, d.assetStatusVersion, previewSourceForSlide(asset)))
@@ -335,7 +329,6 @@ func (d *Desktop) dismissLightboxOnUI() {
 		return
 	}
 	d.lightbox.stopFileCheck()
-	d.cancelLightboxExportOnUI(d.lightbox)
 	d.clearLightboxPostersOnUI(d.lightbox)
 	d.lightbox = nil
 	d.deferUIEffect(d.lightboxPreview.setRepository(""))
@@ -363,11 +356,7 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		s.showAnimation(result.Animation)
 		s.thumbnailOnly = result.ThumbnailOnly
 		if s.thumbnailOnly {
-			s.copySource = nil
 			s.stopFileCheck()
-			d.cancelLightboxExportOnUI(s)
-		} else {
-			s.copySource = result.Image
 		}
 		d.lightboxPreview.queueLightboxNeighbors(s, identity)
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {

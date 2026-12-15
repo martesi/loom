@@ -164,7 +164,7 @@ func TestCanvasLinkDragRejectsFileLostAfterPreview(t *testing.T) {
 	}
 }
 
-func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T) {
+func TestCanvasLinkReleaseCannotWriteBehindSettings(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	a := canvasLinkFixturePoint(t, tester, fixture, "a.png", false)
 	b := canvasLinkFixturePoint(t, tester, fixture, "b.png", false)
@@ -188,17 +188,17 @@ func TestCanvasLinkReleaseCannotWriteBehindStandalonePromptLibrary(t *testing.T)
 	// test retains the previously captured Canvas action.
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
-	openPaletteCommand(t, tester, "open prompt library")
-	awaitPromptLibraryLoaded(t, d, dispatcher, tester)
-	if _, open := tester.AccessByRole(ui.RoleDialog, "Prompt library"); !open || d.inspector != nil {
-		t.Fatal("standalone Prompt Library did not mount")
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, d, tester, dispatcher)
+	if _, open := tester.AccessByRole(ui.RoleDialog, "Settings"); !open || d.inspector != nil {
+		t.Fatal("Settings did not mount")
 	}
 	if action(surfaceInput{Kind: ui.InputPointerUp, X: b.X, Y: b.Y, Mods: ui.Ctrl}) {
-		t.Fatal("old Canvas callback accepted a release behind Prompt Library")
+		t.Fatal("old Canvas callback accepted a release behind Settings")
 	}
-	if d.arrangeCommandID != 0 || d.selectedID != 0 || len(d.selectedCanvasEdges) != 0 || !d.promptLibrary.open {
+	if d.arrangeCommandID != 0 || d.selectedID != 0 || len(d.selectedCanvasEdges) != 0 || !d.settingsOpen {
 		t.Fatalf("captured release changed modal or selection: pending=%d asset=%d edges=%v modal=%v",
-			d.arrangeCommandID, d.selectedID, d.selectedCanvasEdges, d.promptLibrary.open)
+			d.arrangeCommandID, d.selectedID, d.selectedCanvasEdges, d.settingsOpen)
 	}
 	if got := canvasRelationshipFixtureSnapshot(t, fixture.path); !reflect.DeepEqual(got, before) {
 		t.Fatal("captured release changed persisted Canvas behind modal")

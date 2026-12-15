@@ -40,7 +40,6 @@ func (d *Desktop) closeOnUI() {
 	d.stateMu.Unlock()
 	d.cancelPaletteRescanOnUI()
 	d.closeInspectorOnUI()
-	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
 	d.resetAssetFolderOnUI()
 	d.trashConfirmation = nil

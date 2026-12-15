@@ -159,7 +159,7 @@ func (d *Desktop) navigateInspectorRelatedAssetOnUI(relation inspectorRelationSc
 func (d *Desktop) inspectorRelatedFolderTargetOnUI(relation inspectorRelationScope, endpoint int64) (string, bool) {
 	if !d.currentInspectorRelationshipOnUI(relation) || relation.imageID == 0 || endpoint == relation.imageID ||
 		endpoint != relation.edge.SourceImageID && endpoint != relation.edge.DerivedImageID ||
-		!d.assetLifecycleReadyOnUI() || d.inspector == nil || d.inspector.busy || d.inspector.confirm {
+		!d.assetLifecycleReadyOnUI() || d.inspector == nil || d.inspector.busy {
 		return "", false
 	}
 	row, found := lightboxAsset(d.workspace, endpoint)

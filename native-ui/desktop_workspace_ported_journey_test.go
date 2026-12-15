@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -8,73 +9,15 @@ import (
 	"loom/internal/service"
 )
 
-// Port the repository switch scenario from prompt-library.spec.ts. Prompt
-// creation through the native Inspector is not part of this browse-only port.
-func TestNativePromptLibraryStaysIsolatedAcrossRepositorySwitches(t *testing.T) {
-	isolateConfigDir(t)
-	const populatedName = "Prompt Source"
-	const emptyName = "Prompt Destination"
-	const promptName = "Repository one prompt"
-	const promptText = "A private fixture prompt"
-	const row = promptName + ", 0 uses"
-	populated, imageCount := seedPromptLibraryRepository(t, populatedName, []promptLibraryFixtureSeed{
-		{name: promptName, text: promptText},
-	})
-	empty, _ := seedPromptLibraryRepository(t, emptyName, nil)
-
-	desktop, dispatcher, tester := newPromptLibraryDesktop(t)
-	openPromptLibraryRepositoryFromRecent(t, desktop, dispatcher, tester, populated, populatedName, imageCount)
-	openLibrary := func() {
-		t.Helper()
-		openPromptLibraryFromToolbar(t, tester)
-		awaitPromptLibraryLoaded(t, desktop, dispatcher, tester)
-		if _, ok := tester.AccessByRole(ui.RoleDialog, "Prompt library"); !ok {
-			t.Fatalf("Prompt library dialog did not open: %q", tester.Texts())
-		}
-	}
-	closeLibrary := func() {
-		t.Helper()
-		tester.Key(0, ui.KeyEscape)
-		tester.Frame()
-		if _, open := tester.AccessByRole(ui.RoleDialog, "Prompt library"); open {
-			t.Fatal("Escape did not close Prompt library")
-		}
-	}
-	openLibrary()
-	if err := tester.Click(row); err != nil {
-		t.Fatalf("select populated repository prompt: %v; %q", err, tester.Texts())
-	}
-	tester.Frame()
-	if !tester.HasText(promptText) {
-		t.Fatalf("populated repository prompt detail is missing: %q", tester.Texts())
-	}
-	closeLibrary()
-
-	switchWorkspaceJourneyRepository(t, desktop, dispatcher, tester, emptyName, empty)
-	openLibrary()
-	if !tester.HasText("No saved prompts yet.") || tester.HasText(row) || tester.HasText(promptText) {
-		t.Fatalf("the empty repository exposed prompts from the prior repository: %q", tester.Texts())
-	}
-	closeLibrary()
-
-	switchWorkspaceJourneyRepository(t, desktop, dispatcher, tester, populatedName, populated)
-	openLibrary()
-	replacePromptLibrarySearch(t, tester, promptName)
-	if !tester.HasText(row) || tester.HasText("No saved prompts yet.") {
-		t.Fatalf("switching back did not restore the saved prompt: %q", tester.Texts())
-	}
-}
-
 // Port the default-and-persist scenario from settings.spec.ts using native
 // Settings and its repository store rather than browser storage.
 func TestNativeImportModeDefaultsAndPersistsAcrossRepositorySwitches(t *testing.T) {
 	isolateConfigDir(t)
 	const firstName = "Import Source"
 	const secondName = "Import Destination"
-	first, imageCount := seedPromptLibraryRepository(t, firstName, nil)
-	second, _ := seedPromptLibraryRepository(t, secondName, nil)
-	desktop, dispatcher, tester := newPromptLibraryDesktop(t)
-	openPromptLibraryRepositoryFromRecent(t, desktop, dispatcher, tester, first, firstName, imageCount)
+	first := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), firstName)).Path
+	second := seedRepositoryWithOneImage(t, filepath.Join(t.TempDir(), secondName)).Path
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, first, 1200, 800)
 
 	openImportSetting := func(want string) ui.AccessInfo {
 		t.Helper()

@@ -30,9 +30,6 @@ type Desktop struct {
 	presentations        map[*desktopPresentation]struct{}
 	mediaPicker          mediaPicker
 	mediaPickerPending   bool
-	lightboxSavePicker   lightboxSavePicker
-	lightboxSavePending  bool
-	lightboxClipboard    lightboxClipboard
 	repositories         *repoapp.Application
 	dispatcher           uiDispatcher
 	owner                *repositoryCommandOwner
@@ -41,183 +38,179 @@ type Desktop struct {
 	clipboardCopyPending bool
 	clipboardStaged      service.ClipboardCopy // Protected by stateMu until the UI or Close takes it.
 	// workspaceLoader overrides the normal context-aware loader in focused tests.
-	workspaceLoader              func(context.Context, repoapp.Repository) (*WorkspaceData, error)
-	inspector                    *inspectorState
-	promptLibraryList            func(string) ([]service.PromptInfo, error)
-	promptLibrary                promptLibraryState
-	recent                       []repoapp.Repository
-	recentWarning                string
-	workspace                    *WorkspaceData
-	page                         workspacePage
-	assetStatus                  assetStatusMode
-	assetStatusVersion           uint64
-	pairingFilter                assetPairingFilter
-	availabilityFilter           assetAvailabilityFilter
-	tagFilterKey                 int
-	tagFilterCatalog             assetTagFilterCatalog
-	assetTagFilterKey            int
-	assetTagFilterCatalog        assetTagFilterCatalog
-	savedAssetTag                *assetSavedTag
-	selectedID                   int64
-	selectedCanvasEdges          []int64
-	selectedCanvasIDs            []int64
-	selectedAssetIDs             []int64
-	assetSelectionAnchor         int64
-	canvasPointer                canvasPointerGesture
-	pendingCanvasMove            *canvasPointerGesture
-	canvasMarquee                *canvasMarqueeSelection
-	canvasDrawers                canvasDrawerState
-	focusCanvas                  bool
-	restoreCanvasFocus           bool
-	assetFolder                  *assetFolderView
-	assetFolderMove              *assetFolderMoveState
-	folderCreate                 *assetFolderCreate
-	assetFolderFocus             *assetFolderView
-	assetCompression             *assetCompressionDialog
-	assetFolderRename            *assetFolderRenameDialog
-	assetFolderReveal            *assetFolderReveal
-	assetSort                    assetSortOrder
-	assetOrder                   []int
-	assetOrderStatus             assetStatusMode
-	assetDetailsScroll           *ui.ScrollState
-	assetGallery                 bool
-	assetSearch                  string
-	assetSearchFocus             ui.Element
-	assetSearchResults           *assetSearchResults
-	focusAssetSearch             bool
-	galleryOptions               assetGalleryOptions
-	assetViews                   assetSavedViewsState
-	canvasRelScroll              *ui.ScrollState
-	canvasDismissedNotice        string
-	undatedAssetCount            bool
-	revealNotice                 *ui.Signal[revealErrorNotice]
-	errorText                    string
-	filterNotice                 string
-	loading                      bool
-	closed                       bool
-	palette                      CommandPaletteState
-	paletteContextRevision       uint64
-	paletteRecentIDs             []string
-	palettePendingCamera         map[uint64]string
-	palettePendingArrange        map[uint64]string
-	paletteAssetSearch           paletteAssetSearchState
-	paletteAssetSearchLoad       paletteAssetSearchLoader
-	paletteRescanPending         bool
-	cacheInvalidating            bool
-	paletteRescanError           string
-	paletteRescanRequest         uint64
-	paletteRescanCommandID       uint64
-	paletteRescanCancel          context.CancelFunc
-	paletteRescan                paletteRescanOperation
-	rescanSettingsSeq            map[SettingKey]uint64 // Settled setting sequences when the active rescan started.
-	palettePendingPromptRecent   bool
-	paletteDismissedFromHeader   bool
-	paletteOpenSequence          uint64
-	promptLibraryReturnToCommand bool
-	appearance                   desktopAppearance
-	sharedAppearance             *desktopAppearance
-	shortcuts                    desktopShortcuts
-	sharedShortcuts              *desktopShortcuts
-	settingsShortcutRevision     uint64
-	settingsOpen                 bool
-	settingsSession              uint64
-	settingsState                SettingsViewState
-	settingsSnapshot             SettingsSnapshot
-	settingsLoadID               uint64
-	settingsSaving               map[SettingKey]uint64
-	settingsSet                  func(string, string, string) error
-	settingsGet                  func(string, string) (string, error)
-	settingsQueueMu              sync.Mutex
-	settingsQueue                []settingsQueueOperation
-	settingsQueueRunning         bool
-	settingsQueueSequence        uint64
-	settingsShutdownErrors       map[uint64]error
-	settingsWorkspaceSequence    map[SettingKey]uint64
-	settingsReturnFocus          *ui.Element
-	settingsPaletteRecentID      string
-	repositoryActionsFocus       ui.Element
-	pageFocus                    ui.Element
-	canvasHost                   ui.Element
-	canvasCardFocus              ui.Element
-	canvasEdgeFocus              canvasKeyboardEdgeFocus
-	canvasConnect                canvasConnectState
-	canvasLinkPreference         canvasLinkPreference
-	canvasLinkFocusRequest       canvasLinkFocusTarget
-	assetRowFocus                ui.Element
-	canvasContextMenu            *canvasContextMenu
-	canvasCurveObserver          func([]canvasDrawnCurve)
-	arrangeCommandID             uint64
-	assetLifecycleCommandID      uint64
-	trashConfirmation            *assetTrashConfirmation
-	arrangeCommandPath           string
-	arrangeCommandGen            uint64
-	arrangeStatus                string
-	arrangeCommit                arrangeGeometryCommit // Optional pre-commit test hook; it does not replace the atomic write.
-	arrangeCalculate             arrangeInputCalculator
-	arrangeReload                func(string) (*service.CanvasData, error)
-	viewLayoutWidthSet           func(string, float64) error // Optional pre-commit test hook; the atomic write remains authoritative.
-	modeCommandID                uint64
-	modeCommandPath              string
-	modeCommandGen               uint64
-	modeTarget                   string
-	modeCommandRetry             bool
-	modeRetry                    modeGeometryRetryState
-	modeStatus                   string
-	modeReconciliationRequired   bool
-	modeCommit                   arrangeGeometryCommit              // Optional pre-commit test hook; it does not replace the atomic write.
-	modeSettingsSet              func(string, string, string) error // Optional pre-commit test hook; the atomic write remains authoritative.
-	modeReload                   func(string) (*service.CanvasData, string, service.Viewport, bool, error)
-	cameraIntentSequence         uint64
-	pendingCanvasFit             canvasFitKey
-	canvasPoseRevision           uint64
-	canvasFitFocusReady          bool
-	modeLayoutCalculate          modeLayoutCalculator
-	commandButtonFocus           ui.Element
-	paletteFromHeader            bool
-	workspacePicker              repoapp.DirectoryPicker
-	repositoryPickerPending      bool
-	openRepositoryWindow         func(string, func()) error
-	windowFocusRequest           uint64
-	windowFocusNotice            *repositoryFocusNotice
-	repoWindowIsOpen             func(string) bool
-	repoSwitcherOpen             bool
-	repoSwitcherFocus            ui.Element
-	repoSwitcherRefresh          uint64
-	claimRepositoryWindow        func(context.Context, string) (bool, error)
-	repositoryWindowChanged      func(repoapp.Repository)
-	generation                   uint64
-	repositorySessionID          uint64 // Advances when the mounted repository changes, not on failed navigation.
-	cancel                       context.CancelFunc
-	activeID                     uint64
-	cameraCommandID              uint64
-	cameraCommandPath            string
-	cameraStatus                 string
-	shutdownDone                 <-chan struct{}
-	shutdownReady                chan struct{}
-	noOwnerWork                  sync.WaitGroup
-	noOwnerWorkPending           int
-	noOwnerWorkDone              <-chan struct{}
-	lightbox                     *lightboxState
-	lightboxInfoOpen             bool
-	lightboxPreview              *desktopPreview
-	preview                      *desktopPreview
-	previewBitmap                *ui.Bitmap
-	previewPixels                *image.RGBA
-	previewStatus                previewViewState
-	posterSource                 posterScope
-	canvasPosterDemand           canvasAndDrawerPosterDemand
-	retainedPosters              map[canvasPosterKey]retainedPoster
-	canvasPosterBitmaps          map[canvasPosterKey]*ui.Bitmap
-	canvasPosterRevision         uint64
-	canvasPosterPromotions       map[canvasPosterKey]*canvasPosterPromotion
-	canvasPosterRequest          canvasPosterProjection
-	stateMu                      sync.Mutex
-	uiMu                         sync.Mutex
-	uiEffects                    []func()
-	operationMu                  sync.Mutex
-	noticeMu                     sync.Mutex
-	noticeQueued                 bool
-	pendingNotice                func()
+	workspaceLoader            func(context.Context, repoapp.Repository) (*WorkspaceData, error)
+	inspector                  *inspectorState
+	recent                     []repoapp.Repository
+	recentWarning              string
+	workspace                  *WorkspaceData
+	page                       workspacePage
+	assetStatus                assetStatusMode
+	assetStatusVersion         uint64
+	pairingFilter              assetPairingFilter
+	availabilityFilter         assetAvailabilityFilter
+	tagFilterKey               int
+	tagFilterCatalog           assetTagFilterCatalog
+	assetTagFilterKey          int
+	assetTagFilterCatalog      assetTagFilterCatalog
+	savedAssetTag              *assetSavedTag
+	selectedID                 int64
+	selectedCanvasEdges        []int64
+	selectedCanvasIDs          []int64
+	selectedAssetIDs           []int64
+	assetSelectionAnchor       int64
+	canvasPointer              canvasPointerGesture
+	pendingCanvasMove          *canvasPointerGesture
+	canvasMarquee              *canvasMarqueeSelection
+	canvasDrawers              canvasDrawerState
+	focusCanvas                bool
+	restoreCanvasFocus         bool
+	assetFolder                *assetFolderView
+	assetFolderMove            *assetFolderMoveState
+	folderCreate               *assetFolderCreate
+	assetFolderFocus           *assetFolderView
+	assetCompression           *assetCompressionDialog
+	assetFolderRename          *assetFolderRenameDialog
+	assetFolderReveal          *assetFolderReveal
+	assetSort                  assetSortOrder
+	assetOrder                 []int
+	assetOrderStatus           assetStatusMode
+	assetDetailsScroll         *ui.ScrollState
+	assetGallery               bool
+	assetSearch                string
+	assetSearchFocus           ui.Element
+	assetSearchResults         *assetSearchResults
+	focusAssetSearch           bool
+	galleryOptions             assetGalleryOptions
+	assetViews                 assetSavedViewsState
+	canvasRelScroll            *ui.ScrollState
+	canvasDismissedNotice      string
+	undatedAssetCount          bool
+	revealNotice               *ui.Signal[revealErrorNotice]
+	errorText                  string
+	filterNotice               string
+	loading                    bool
+	closed                     bool
+	palette                    CommandPaletteState
+	paletteContextRevision     uint64
+	paletteRecentIDs           []string
+	palettePendingCamera       map[uint64]string
+	palettePendingArrange      map[uint64]string
+	paletteAssetSearch         paletteAssetSearchState
+	paletteAssetSearchLoad     paletteAssetSearchLoader
+	paletteRescanPending       bool
+	cacheInvalidating          bool
+	paletteRescanError         string
+	paletteRescanRequest       uint64
+	paletteRescanCommandID     uint64
+	paletteRescanCancel        context.CancelFunc
+	paletteRescan              paletteRescanOperation
+	rescanSettingsSeq          map[SettingKey]uint64 // Settled setting sequences when the active rescan started.
+	paletteDismissedFromHeader bool
+	paletteOpenSequence        uint64
+	appearance                 desktopAppearance
+	sharedAppearance           *desktopAppearance
+	shortcuts                  desktopShortcuts
+	sharedShortcuts            *desktopShortcuts
+	settingsShortcutRevision   uint64
+	settingsOpen               bool
+	settingsSession            uint64
+	settingsState              SettingsViewState
+	settingsSnapshot           SettingsSnapshot
+	settingsLoadID             uint64
+	settingsSaving             map[SettingKey]uint64
+	settingsSet                func(string, string, string) error
+	settingsGet                func(string, string) (string, error)
+	settingsQueueMu            sync.Mutex
+	settingsQueue              []settingsQueueOperation
+	settingsQueueRunning       bool
+	settingsQueueSequence      uint64
+	settingsShutdownErrors     map[uint64]error
+	settingsWorkspaceSequence  map[SettingKey]uint64
+	settingsReturnFocus        *ui.Element
+	settingsPaletteRecentID    string
+	repositoryActionsFocus     ui.Element
+	pageFocus                  ui.Element
+	canvasHost                 ui.Element
+	canvasCardFocus            ui.Element
+	canvasEdgeFocus            canvasKeyboardEdgeFocus
+	canvasConnect              canvasConnectState
+	canvasLinkPreference       canvasLinkPreference
+	canvasLinkFocusRequest     canvasLinkFocusTarget
+	assetRowFocus              ui.Element
+	canvasContextMenu          *canvasContextMenu
+	canvasCurveObserver        func([]canvasDrawnCurve)
+	arrangeCommandID           uint64
+	assetLifecycleCommandID    uint64
+	trashConfirmation          *assetTrashConfirmation
+	arrangeCommandPath         string
+	arrangeCommandGen          uint64
+	arrangeStatus              string
+	arrangeCommit              arrangeGeometryCommit // Optional pre-commit test hook; it does not replace the atomic write.
+	arrangeCalculate           arrangeInputCalculator
+	arrangeReload              func(string) (*service.CanvasData, error)
+	viewLayoutWidthSet         func(string, float64) error // Optional pre-commit test hook; the atomic write remains authoritative.
+	modeCommandID              uint64
+	modeCommandPath            string
+	modeCommandGen             uint64
+	modeTarget                 string
+	modeCommandRetry           bool
+	modeRetry                  modeGeometryRetryState
+	modeStatus                 string
+	modeReconciliationRequired bool
+	modeCommit                 arrangeGeometryCommit              // Optional pre-commit test hook; it does not replace the atomic write.
+	modeSettingsSet            func(string, string, string) error // Optional pre-commit test hook; the atomic write remains authoritative.
+	modeReload                 func(string) (*service.CanvasData, string, service.Viewport, bool, error)
+	cameraIntentSequence       uint64
+	pendingCanvasFit           canvasFitKey
+	canvasPoseRevision         uint64
+	canvasFitFocusReady        bool
+	modeLayoutCalculate        modeLayoutCalculator
+	commandButtonFocus         ui.Element
+	paletteFromHeader          bool
+	workspacePicker            repoapp.DirectoryPicker
+	repositoryPickerPending    bool
+	openRepositoryWindow       func(string, func()) error
+	windowFocusRequest         uint64
+	windowFocusNotice          *repositoryFocusNotice
+	repoWindowIsOpen           func(string) bool
+	repoSwitcherOpen           bool
+	repoSwitcherFocus          ui.Element
+	repoSwitcherRefresh        uint64
+	claimRepositoryWindow      func(context.Context, string) (bool, error)
+	repositoryWindowChanged    func(repoapp.Repository)
+	generation                 uint64
+	repositorySessionID        uint64 // Advances when the mounted repository changes, not on failed navigation.
+	cancel                     context.CancelFunc
+	activeID                   uint64
+	cameraCommandID            uint64
+	cameraCommandPath          string
+	cameraStatus               string
+	shutdownDone               <-chan struct{}
+	shutdownReady              chan struct{}
+	noOwnerWork                sync.WaitGroup
+	noOwnerWorkPending         int
+	noOwnerWorkDone            <-chan struct{}
+	lightbox                   *lightboxState
+	lightboxInfoOpen           bool
+	lightboxPreview            *desktopPreview
+	preview                    *desktopPreview
+	previewBitmap              *ui.Bitmap
+	previewPixels              *image.RGBA
+	previewStatus              previewViewState
+	posterSource               posterScope
+	canvasPosterDemand         canvasAndDrawerPosterDemand
+	retainedPosters            map[canvasPosterKey]retainedPoster
+	canvasPosterBitmaps        map[canvasPosterKey]*ui.Bitmap
+	canvasPosterRevision       uint64
+	canvasPosterPromotions     map[canvasPosterKey]*canvasPosterPromotion
+	canvasPosterRequest        canvasPosterProjection
+	stateMu                    sync.Mutex
+	uiMu                       sync.Mutex
+	uiEffects                  []func()
+	operationMu                sync.Mutex
+	noticeMu                   sync.Mutex
+	noticeQueued               bool
+	pendingNotice              func()
 }
 
 type navigationKind uint8
@@ -270,8 +263,6 @@ func newDesktop(picker repoapp.DirectoryPicker) *Desktop {
 // state on MyGo's UI thread. Preview work requires a dispatcher.
 func (d *Desktop) AttachWindow(window *mygo.Window) {
 	d.mediaPicker = windowMediaPicker(window)
-	d.lightboxSavePicker = windowLightboxSavePicker(window)
-	d.lightboxClipboard.writePNG = writeLightboxPNG
 	d.fileClipboard = mygoFileClipboard{}
 	d.clipboardStageDir = clipboardStageDirectory()
 	d.attachDispatcher(windowDispatcher{window: window})
@@ -331,7 +322,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	if extendedWorkspace {
 		d.onCustomizableShortcut("toggle-inspector", func() {
 			d.runOnUI(func() {
-				if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.promptLibrary.open || d.trashConfirmation != nil {
+				if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.trashConfirmation != nil {
 					return
 				}
 
@@ -423,10 +414,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 				d.openCommandPaletteOnUI()
 			})
 		}
-	}
-	var openPromptLibrary func()
-	if !d.closed && !d.loading && d.dispatcher != nil {
-		openPromptLibrary = d.openPromptLibrary
 	}
 	setPairingFilter := d.pairingFilterActionOnUI()
 	setAvailabilityFilter := d.availabilityFilterActionOnUI()
@@ -642,7 +629,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 				return d.repoWindowIsOpen != nil && d.repoWindowIsOpen(path)
 			},
 			WindowFocusNotice:      d.repositoryFocusNoticeOnUI(),
-			OpenPromptLibrary:      openPromptLibrary,
 			OpenSettings:           d.repositorySettingsActionOnUI(),
 			RepositoryActionsFocus: &d.repositoryActionsFocus,
 			ImportMedia:            importMedia,
@@ -740,10 +726,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	d.restoreAssetSearchFocusOnUI()
 	if len(presentation) == 0 {
 		d.renderCommandPalette()
-	}
-	if len(presentation) == 0 && d.promptLibrary.open {
-		snapshot := d.desktopPromptSnapshotOnUI()
-		d.renderPromptLibrary(func() *desktopPromptSnapshot { return &snapshot })
 	}
 	if len(presentation) == 0 && d.settingsOpen {
 		snapshot := d.desktopSettingsSnapshotOnUI()

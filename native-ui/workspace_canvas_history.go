@@ -13,11 +13,11 @@ import (
 func (d *Desktop) repositoryHistoryReadyOnUI() bool {
 	// A docked Inspector can stay open during replay, but cannot edit concurrently.
 	if inspector := d.inspector; inspector != nil &&
-		(!inspector.docked || inspector.busy || inspector.confirm) {
+		(!inspector.docked || inspector.busy) {
 		return false
 	}
 	// A running folder load can publish a snapshot captured before replay.
-	return d.assetLifecycleReadyOnUI() && !d.cacheInvalidating && !d.promptLibrary.open &&
+	return d.assetLifecycleReadyOnUI() && !d.cacheInvalidating &&
 		d.folderCreate == nil && d.assetCompression == nil && d.trashConfirmation == nil && d.canvasContextMenu == nil &&
 		(d.assetFolder == nil || !d.assetFolder.pending)
 }
