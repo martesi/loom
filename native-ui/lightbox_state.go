@@ -58,6 +58,8 @@ type lightboxState struct {
 	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview or export source.
 	thumbnailOnly         bool
 	copySource            image.Image // Immutable pixels of the accepted slide.
+	revealNotice          revealErrorNotice
+	revealTrigger         ui.Element
 	copyStatus            string
 	status                string
 	relatedPosterRevision uint64
@@ -266,6 +268,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 		d.clearLightboxPostersOnUI(s)
 	}
 	s.position = pos
+	s.revealNotice = revealErrorNotice{}
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
 	s.bitmap = nil
