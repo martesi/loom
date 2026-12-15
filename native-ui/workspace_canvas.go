@@ -108,7 +108,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 				generation uint64
 				mode       string
 			}{actions.WorkspaceGeneration, mode}).
-				Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Background(canvasShellBackground(theme))).
+				Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Background(func() s.Color { return canvasShellBackground(c.Theme()) })).
 				Role(ui.RoleRegion).Label("Canvas viewport")
 			if actions.CanvasHost != nil {
 				host.Ref(actions.CanvasHost)
@@ -161,7 +161,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				f := frame.Peek()
 				painted = f
-				drawCanvasPaper(p, bounds, f.viewport, theme.Dark)
+				drawCanvasPaper(p, bounds, f.viewport, p.Theme().Dark)
 				if actions.SetCanvasPosters != nil {
 					keys := visibleCanvasPosterKeys(f.boxes, bounds.W, bounds.H, f.primary, data.restoredCanvasPoseForMode(mode).edit)
 					promotions = nil

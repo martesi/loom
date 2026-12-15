@@ -157,7 +157,9 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
 				ui.Text(actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
 			}
-			if actions.ReadAssetBrowse == nil {
+			if !extendedWorkspace && folder == nil && actions.ReadAssetBrowse != nil {
+				d.renderRetainedFloatingAssetResults(data, actions, current, theme)
+			} else if actions.ReadAssetBrowse == nil {
 				d.renderCanvasAssetBrowseRows(data, actions, theme)
 			} else {
 				ui.Dynamic(func() {
@@ -169,7 +171,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	})
 }
 
-func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+func (d *Desktop) drawerAssetBrowseActions(actions workspaceActions, theme *ui.Theme) workspaceActions {
 	drawers := &d.canvasDrawers
 
 	actions.ClickAssetListRow = func(id int64, mods ui.Modifiers) {
@@ -197,6 +199,12 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 	}
 	actions.AssetsPoster, actions.SetAssetsPosters = actions.CanvasPoster, d.drawerPosterDemandActionOnUI()
 	actions.OpenLightbox = func(id int64) { d.runOnUI(func() { d.openLightboxFromAssetsOnUI(id, true) }) }
+	return actions
+}
+
+func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+	drawers := &d.canvasDrawers
+	actions = d.drawerAssetBrowseActions(actions, theme)
 	assets, visible, actions := assetNavigatorRows(data, actions)
 	folder := actions.AssetFolder
 	visibleCount := 0

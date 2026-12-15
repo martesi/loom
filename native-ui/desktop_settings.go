@@ -469,7 +469,7 @@ func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
 		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
-			Style(s.Radius(12), s.Background(canvasShellCard(c.Theme())), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
+			Style(s.Radius(12), s.Background(func() s.Color { return canvasShellCard(c.Theme()) }), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
 			Children(func() {
 				settingsContent(data, d.settingsActionsOnUI(), &d.settingsState, func() { open.Set(false) })
 			})
