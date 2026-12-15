@@ -47,12 +47,13 @@ func TestLightboxPlatformDecoderRejectsStaleSource(t *testing.T) {
 	}
 	defer func() { <-s.Close() }()
 	request := PreviewRequest{ImageID: row.ID, Tier: 640}
+	// Use the catalog path, not a temporary-directory alias on Windows.
 	calls := 0
-	got, err := s.LookupLightboxRenditionWithDecoder(t.Context(), request, file, row.SourceRevision+1, row.SourceFingerprint, func(context.Context, []byte, int, int, int) image.Image { calls++; return nil })
+	got, err := s.LookupLightboxRenditionWithDecoder(t.Context(), request, row.FilePath, row.SourceRevision+1, row.SourceFingerprint, func(context.Context, []byte, int, int, int) image.Image { calls++; return nil })
 	if calls != 0 || err == nil || got.Image != nil {
 		t.Fatal("stale selection reached platform decoder")
 	}
-	got, err = s.LookupLightboxRenditionWithDecoder(t.Context(), request, file, row.SourceRevision, row.SourceFingerprint, func(ctx context.Context, data []byte, w, h, o int) image.Image {
+	got, err = s.LookupLightboxRenditionWithDecoder(t.Context(), request, row.FilePath, row.SourceRevision, row.SourceFingerprint, func(ctx context.Context, data []byte, w, h, o int) image.Image {
 		calls++
 		if ctx.Err() != nil || w != 4200 || h != 500 || o != 1 {
 			t.Errorf("unchecked config: %dx%d orientation=%d", w, h, o)
