@@ -28,7 +28,7 @@ func TestFloatingAssetsPinnedPanelFollowsLiveTheme(t *testing.T) {
 				d.renderFloatingAssets(func() {
 					mounts++
 					ui.Box().Role(ui.RoleRegion).Label("Assets body").Style(s.Width(s.Fill), s.Grow(1))
-				}, ui.LightTheme())
+				})
 			}, size[0], size[1])
 			body, ok := v.AccessByRole(ui.RoleRegion, "Assets body")
 			if !ok {

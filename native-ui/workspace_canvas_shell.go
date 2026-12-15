@@ -38,10 +38,10 @@ func (d *Desktop) canvasDockStateOnUI() canvasDockState {
 	return state
 }
 
-func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
+func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool) {
 	c := ui.Current()
 	ui.Column().Key("canvas-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return canvasShellBackground(c.Theme()) }), s.Font("Segoe UI,Segoe UI Variable,system-ui")).Children(func() {
-		drawers := canvasWorkspace(data, selectedID, actions, theme)
+		drawers := canvasWorkspace(data, selectedID, actions)
 		chrome := func(actions workspaceActions) {
 			if actions.RenderCanvasConnect != nil {
 				if actions.CanvasFrame == nil {
@@ -82,20 +82,20 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 				current.CanvasInspectorOpen = state.inspector
 				current.Drawers = actions.CanvasDrawerActions()
 				// The retained inspector owns its live relationship selection.
-				renderCanvasDrawers(data, current, theme, nil)
+				renderCanvasDrawers(data, current, nil)
 				chrome(current)
 			})
 		}
 		if actions.ReadShellNotice == nil {
-			canvasShellNotice(actions, errorText, loading, theme)
+			canvasShellNotice(actions, errorText, loading)
 		} else {
 			ui.DynamicOn(actions.ReadShellNotice, func(notice desktopShellNotice) {
 				current := actions
 				current.CameraStatus, current.ArrangeStatus, current.ModeStatus = notice.camera, notice.arrange, notice.mode
-				canvasShellNotice(current, notice.errorText, loading, theme)
+				canvasShellNotice(current, notice.errorText, loading)
 			})
 		}
-		renderWorkspaceFocusNotice(actions, theme)
+		renderWorkspaceFocusNotice(actions)
 	})
 }
 
@@ -284,7 +284,7 @@ func canvasFocusExit(toggle func(), shortcut shortcutChord) {
 	})
 }
 
-func canvasShellNotice(actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
+func canvasShellNotice(actions workspaceActions, errorText string, loading bool) {
 	var messages []string
 	if errorText != "" {
 		messages = append(messages, errorText)
@@ -299,7 +299,7 @@ func canvasShellNotice(actions workspaceActions, errorText string, loading bool,
 		messages = append(messages, actions.ArrangeStatus)
 	}
 	message := strings.Join(messages, "\n")
-	role, border := ui.RoleAlert, theme.Danger
+	role, border := ui.RoleAlert, s.Palette.Danger
 	dismissed := actions.CanvasDismissedNotice
 	if dismissed != nil && *dismissed != message {
 		*dismissed = ""
@@ -310,7 +310,7 @@ func canvasShellNotice(actions workspaceActions, errorText string, loading bool,
 	}
 	if message == "" && loading {
 		message = "Loading repository data…"
-		role, border = ui.RoleStatus, theme.Border
+		role, border = ui.RoleStatus, s.Palette.Border
 	}
 	if message == "" && !actions.ReconciliationRequired {
 		return
@@ -318,7 +318,7 @@ func canvasShellNotice(actions workspaceActions, errorText string, loading bool,
 	hidden := ui.NewSignal(false)
 	ui.Show(func() bool { return !hidden.Get() }, func() {
 		ui.Row().Key("canvas-notice").Style(s.Position(s.Absolute), s.ZIndex(31), s.Left(12), s.Right(12), s.Top(64), s.Justify(s.Center)).PassThrough(true).Children(func() {
-			ui.Row().Style(s.MaxWidth(620), s.Align(s.Center), s.Gap(12), s.Padding(8, 12), s.Radius(6), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(border)).Role(role).Children(func() {
+			ui.Row().Style(s.MaxWidth(620), s.Align(s.Center), s.Gap(12), s.Padding(8, 12), s.Radius(6), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(border)).Role(role).Children(func() {
 				ui.Text(message).Style(s.Shrink(1))
 				if actions.ReconciliationRequired {
 					ui.Button("Reload canvas").Disabled(actions.ReloadCanvas == nil).OnClick(func() {
@@ -374,17 +374,17 @@ func drawCanvasPaper(p *ui.Painter, bounds ui.Rect, viewport service.Viewport, d
 	}
 }
 
-func canvasEmptyCard(hasAssets bool, theme *ui.Theme) {
+func canvasEmptyCard(hasAssets bool) {
 	hint := "Import media or drop files onto the canvas."
 	if hasAssets {
 		hint = "Drag an asset from Assets onto the canvas."
 	}
 	ui.Column().Key("canvas-empty-overlay").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(32), s.Right(32), s.Justify(s.Center), s.Align(s.Center)).PassThrough(true).
 		Children(func() {
-			ui.Column().Key("canvas-empty-card").PassThrough(true).Style(s.Width(s.Fill), s.MaxWidth(384), s.Padding(20), s.Radius(12), s.Background(theme.Surface), s.BorderWidth(1), s.BorderColor(theme.Border)).Children(func() {
+			ui.Column().Key("canvas-empty-card").PassThrough(true).Style(s.Width(s.Fill), s.MaxWidth(384), s.Padding(20), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 				ui.Text("Start with an asset").Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(600))
-				ui.Text(hint).Style(s.Margin(4, 0, 0, 0), s.FontSize(12), s.TextColor(theme.TextMuted))
-				ui.Text("Ctrl/Cmd-drag image → image to create a relationship.").Style(s.Margin(16, 0, 0, 0), s.FontSize(12), s.TextColor(theme.TextMuted))
+				ui.Text(hint).Style(s.Margin(4, 0, 0, 0), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Text("Ctrl/Cmd-drag image → image to create a relationship.").Style(s.Margin(16, 0, 0, 0), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 }

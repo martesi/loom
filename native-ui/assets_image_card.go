@@ -29,7 +29,14 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 	if asset.Missing {
 		description += ", missing source"
 	}
+	c := ui.Current()
 	border := func() s.Color {
+		if drawer && !extendedWorkspace {
+			if selected() {
+				return c.Theme().Accent
+			}
+			return c.Theme().Border
+		}
 		if selected() {
 			return theme.Accent
 		}
@@ -54,7 +61,7 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 		row.Style(s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
 		if !extendedWorkspace {
-			row.Style(s.Padding(4), s.Radius(10), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(border))
+			row.Style(s.Padding(4), s.Radius(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(border))
 		} else {
 			row.Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
 		}
@@ -74,6 +81,9 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 		}
 		body.Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.Gap(gap)).Children(func() {
 			well := ui.Box().Style(s.NoShrink(true), s.Radius(4), s.Background(theme.Background), s.Overflow(s.Clip))
+			if drawer && !extendedWorkspace {
+				well.Style(s.Background(s.Palette.Background))
+			}
 			switch {
 			case drawer && gallery:
 				if !extendedWorkspace {
@@ -133,7 +143,7 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 
 func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme, drawer bool) {
 	if drawer && gallery && !extendedWorkspace {
-		ui.Text(asset.FileName).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.Margin(4, 0, 0), s.TextColor(theme.Text))
+		ui.Text(asset.FileName).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.Margin(4, 0, 0), s.TextColor(s.Palette.Text))
 		return
 	}
 	if drawer && !gallery {
@@ -250,8 +260,15 @@ func renderAssetListRow(asset service.LibraryRow, primary, isSelected bool, acti
 				Style(s.Position(s.Absolute), s.Right(6), s.Top(10), s.Width(22), s.Height(22), s.Radius(4),
 					s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Accent.Alpha(.25)), s.Hover(s.Background(theme.SurfaceHover))).
 				Draw(func(p *ui.Painter, b ui.Rect) {
-					drawFloatingAssetIcon(p, b, floatingRowActionsIcon, 12, theme.TextMuted)
+					ink := theme.TextMuted
+					if !extendedWorkspace {
+						ink = p.Theme().TextMuted
+					}
+					drawFloatingAssetIcon(p, b, floatingRowActionsIcon, 12, ink)
 				})
+			if !extendedWorkspace {
+				trigger.Style(s.Background(s.Palette.Background), s.BorderColor(s.Palette.Accent.Alpha(.25)), s.Hover(s.Background(s.Palette.SurfaceHover)))
+			}
 			actions.AssetRowMenuButton(row, trigger, asset.ID)
 		})
 	})

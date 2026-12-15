@@ -85,12 +85,11 @@ func TestUnloadedRepositoryWindowNeverConfirmsFocus(t *testing.T) {
 func TestRepositoryWindowFocusNoticeDoesNotBlockPointer(t *testing.T) {
 	clicks := 0
 	tester := ui.NewTester(func() {
-		c := ui.Current()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Button("Behind notice").Style(s.Position(s.Absolute), s.Right(16), s.Bottom(16), s.Width(320), s.Height(64)).OnClick(func() {
 				clicks++
 			})
-			renderRepositoryFocusNotice(&repositoryFocusNotice{name: "Beta"}, c.Theme())
+			renderRepositoryFocusNotice(&repositoryFocusNotice{name: "Beta"})
 		})
 	}, float32(680), float32(480))
 	status, ok := tester.AccessByRole(ui.RoleStatus, repositoryFocusNoticeTitle)

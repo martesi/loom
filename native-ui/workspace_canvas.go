@@ -115,7 +115,7 @@ func projectCanvasFrame(data *WorkspaceData, model canvasFrameState, width float
 		moveReady: model.moveReady, groupGrab: groupGrab, linkTool: model.dock.tool}
 }
 
-func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) func() {
+func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions) func() {
 	c := ui.Current()
 	frame := ui.NewMemoFunc(func() canvasFrame {
 		model := canvasFrameState{dock: canvasDockState{tool: actions.CanvasConnect}, canvas: data.Canvas, viewport: data.Viewport, gesture: actions.CanvasGesture,
@@ -212,7 +212,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 				if actions.RenderCanvasMenu != nil {
 					actions.RenderCanvasMenu()
 				}
-				ui.Show(func() bool { return len(frame.Get().boxes) == 0 }, func() { canvasEmptyCard(len(data.Assets) != 0, theme) })
+				ui.Show(func() bool { return len(frame.Get().boxes) == 0 }, func() { canvasEmptyCard(len(data.Assets) != 0) })
 				visible := func() []displayedCanvasBox {
 					f, size := frame.Get(), c.Size().Get()
 					var boxes []displayedCanvasBox
@@ -226,7 +226,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					return boxes
 				}
 				ui.ForStore(visible, func(box displayedCanvasBox) int64 { return box.item.ID }, func(row *ui.Store[displayedCanvasBox]) {
-					renderRetainedCanvasCard(host, row, frame, func() canvasFrame { return painted }, actions, theme, func() []canvasPosterProjection { return promotions })
+					renderRetainedCanvasCard(host, row, frame, func() canvasFrame { return painted }, actions, func() []canvasPosterProjection { return promotions })
 				})
 				ui.DynamicOn(func() ui.Rect {
 					f := frame.Get()
@@ -237,7 +237,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 				}, func(box ui.Rect) {
 					if box.W > 0 && box.H > 0 {
 						ui.Box().Style(s.Position(s.Absolute), s.Left(box.X), s.Top(box.Y), s.Width(box.W), s.Height(box.H),
-							s.ZIndex(canvasSelectedCardZ+1), s.BorderWidth(1), s.BorderColor(theme.Accent))
+							s.ZIndex(canvasSelectedCardZ+1), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
 					}
 				})
 				if actions.RenderCanvasEdgeKeys != nil {
@@ -247,25 +247,33 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 		})
 	})
 	return func() {
-		renderCanvasDrawers(data, actions, theme, frame.Peek().selectedEdges)
+		renderCanvasDrawers(data, actions, frame.Peek().selectedEdges)
 	}
 }
 
-func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, theme *ui.Theme, selectedEdges []int64) {
+func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, selectedEdges []int64) {
 	if actions.FocusCanvas {
 		return
 	}
+	drawAssets := func() {
+		if !actions.Drawers.assetsVisible || actions.Drawers.renderAssets == nil {
+			return
+		}
+		c := ui.Current()
+		if extendedWorkspace {
+			actions.Drawers.renderAssets(data, actions, c.Theme())
+			return
+		}
+		// Floating Assets bind paint colors in place. Its gallery geometry
+		// needs only the stable spacing of the theme at construction.
+		actions.Drawers.renderAssets(data, actions, ui.Untrack(c.Theme))
+	}
 	if actions.Drawers.renderFloating != nil {
-		actions.Drawers.renderFloating(func() {
-			if actions.Drawers.assetsVisible {
-				actions.Drawers.renderAssets(data, actions, theme)
-			}
-		}, theme)
+		actions.Drawers.renderFloating(drawAssets)
 		return
 	}
 	if actions.Drawers.assetsVisible && actions.Drawers.renderAssets != nil {
-		renderCanvasDrawerOverlay(false, actions.Drawers.assetsWidth,
-			func() { actions.Drawers.renderAssets(data, actions, theme) })
+		renderCanvasDrawerOverlay(false, actions.Drawers.assetsWidth, drawAssets)
 	}
 	if actions.Drawers.renderInspector != nil {
 		renderCanvasDrawerOverlay(true, actions.Drawers.inspectorWidth, func() {
@@ -275,7 +283,7 @@ func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, theme *u
 }
 
 func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox], frame *ui.Memo[canvasFrame], painted func() canvasFrame,
-	actions workspaceActions, theme *ui.Theme, promotions func() []canvasPosterProjection) {
+	actions workspaceActions, promotions func() []canvasPosterProjection) {
 	id := row.Peek().item.ID
 	zoom := func() float32 { return float32(frame.Get().viewport.Zoom) }
 	// MyGo exposes button children as presentational. Keep the two
@@ -299,13 +307,13 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 					return "File not found on disk"
 				}
 				return ""
-			}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Surface), s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+			}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface), s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 			box, z := row.Get(), zoom()
 			corner := min(8*z, box.bounds.W/2, box.bounds.H/2)
 			if box.item.Missing {
 				return s.Of(s.Radius(corner), s.BorderColor(s.Transparent), s.Padding(12*z))
 			}
-			return s.Of(s.Radius(corner, corner, 0, 0), s.BorderColor(theme.Border), s.Padding(12*z))
+			return s.Of(s.Radius(corner, corner, 0, 0), s.BorderColor(s.Palette.Border), s.Padding(12*z))
 		}))
 		node.Children(func() {
 			type posterView struct {
@@ -320,7 +328,7 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 				return posterView{bitmap: actions.CanvasPoster(posterKey(box.item))}
 			}, func(poster posterView) {
 				if poster.bitmap == nil {
-					placeholder := drawCanvasCardFallback(zoom, poster.missing, theme)
+					placeholder := drawCanvasCardFallback(zoom, poster.missing)
 					ui.Effect(func() { zoom(); placeholder.Repaint() })
 					return
 				}
@@ -405,7 +413,7 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 		z := float32(f.viewport.Zoom)
 		canvasSelectionRing(id, box.bounds, z)
 		if !f.marquee && actions.CanvasResize && f.gesture.move == nil && !f.gesture.pan {
-			drawCanvasResizeControls(box.bounds, z, theme)
+			drawCanvasResizeControls(box.bounds, z)
 		}
 	})
 }
@@ -438,7 +446,7 @@ func canvasSelectionRing(id int64, bounds ui.Rect, zoom float32) {
 		})
 }
 
-func drawCanvasCardFallback(scale func() float32, missing bool, theme *ui.Theme) ui.Element {
+func drawCanvasCardFallback(scale func() float32, missing bool) ui.Element {
 	placeholder := ui.Box().Key("canvas-placeholder").Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).IgnoreInput(true).Draw(func(p *ui.Painter, bounds ui.Rect) {
 		zoom := ui.Untrack(scale)
 		light, shade := s.RGB(237, 235, 233), s.RGB(225, 223, 221)
@@ -461,7 +469,7 @@ func drawCanvasCardFallback(scale func() float32, missing bool, theme *ui.Theme)
 			})
 		}
 		if missing {
-			p.StrokeDashed(bounds, theme.Danger, min(8*zoom, bounds.W/2, bounds.H/2), max(1, 1.5*zoom))
+			p.StrokeDashed(bounds, s.Palette.Danger, min(8*zoom, bounds.W/2, bounds.H/2), max(1, 1.5*zoom))
 		}
 	})
 	if missing {
