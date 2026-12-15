@@ -11,8 +11,10 @@ import (
 )
 
 func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
-	isolateConfigDir(t)
 	workspace, _ := loadPaletteWorkspace(t, "Appearance", []paletteWorkspaceAsset{{name: "settings.png"}})
+	if err := (repoconfig.Appearance{Theme: "system", Density: "compact"}).Save(); err != nil {
+		t.Fatal(err)
+	}
 	desktop := NewDesktop(nil)
 	desktop.workspace, desktop.page, desktop.generation = workspace, assetsPage, 1
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
@@ -45,18 +47,18 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 		tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 		tester.Frame()
 	}
+	if spacing != 3 {
+		t.Fatalf("saved compact spacing = %g, want 3", spacing)
+	}
 	openSelect("Theme")
 	click("Dark")
 	if !dark {
 		t.Fatal("selecting Dark did not update the mounted theme")
 	}
 	awaitSettingsSave(t, desktop, tester, dispatcher, SettingTheme)
-	openSelect("Density")
-	click("Compact")
 	if spacing != 3 {
 		t.Fatalf("compact spacing = %g, want 3", spacing)
 	}
-	awaitSettingsSave(t, desktop, tester, dispatcher, SettingDensity)
 
 	if got, err := repoconfig.LoadAppearance(); err != nil || got != (repoconfig.Appearance{Theme: "dark", Density: "compact"}) {
 		t.Fatalf("saved appearance = %+v, %v", got, err)
@@ -78,7 +80,11 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 }
 
 func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
-	isolateConfigDir(t)
+	leftWorkspace, _ := loadPaletteWorkspace(t, "Left repository", []paletteWorkspaceAsset{{name: "settings.png"}})
+	rightWorkspace, _ := loadPaletteWorkspace(t, "Right repository", []paletteWorkspaceAsset{{name: "settings.png"}})
+	if err := (repoconfig.Appearance{Theme: "system", Density: "compact"}).Save(); err != nil {
+		t.Fatal(err)
+	}
 	type viewport struct {
 		desktop    *Desktop
 		dispatcher *queuedDispatcher
@@ -87,8 +93,7 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 		spacing    float32
 	}
 	var windows desktopWindows
-	newViewport := func(name string) *viewport {
-		workspace, _ := loadPaletteWorkspace(t, name, []paletteWorkspaceAsset{{name: "settings.png"}})
+	newViewport := func(workspace *WorkspaceData) *viewport {
 		d := NewDesktop(nil)
 		windows.shareAppearance(d)
 		d.workspace, d.page, d.generation = workspace, assetsPage, 1
@@ -122,18 +127,17 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 		t.Helper()
 		v.tester.Frame()
 		theme, themeOK := v.tester.AccessByRole(ui.RolePopUpButton, "Theme")
-		density, densityOK := v.tester.AccessByRole(ui.RolePopUpButton, "Density")
-		if !themeOK || theme.Value != wantTheme || !densityOK || density.Value != "Compact" || v.dark != dark || v.spacing != 3 {
-			t.Fatalf("open window appearance: theme %q density %q dark %t spacing %g", theme.Value, density.Value, v.dark, v.spacing)
+		if !themeOK || theme.Value != wantTheme || v.dark != dark || v.spacing != 3 {
+			t.Fatalf("open window appearance: theme %q dark %t spacing %g", theme.Value, v.dark, v.spacing)
 		}
 	}
-	left, right := newViewport("Left repository"), newViewport("Right repository")
-	choose(left, "Theme", "Dark")
+	left, right := newViewport(leftWorkspace), newViewport(rightWorkspace)
+	choose(left, "Theme", "Light")
 	awaitSettingsSave(t, left.desktop, left.tester, left.dispatcher, SettingTheme)
-	choose(right, "Density", "Compact")
-	awaitSettingsSave(t, right.desktop, right.tester, right.dispatcher, SettingDensity)
+	choose(right, "Theme", "Dark")
+	awaitSettingsSave(t, right.desktop, right.tester, right.dispatcher, SettingTheme)
 	if got, err := repoconfig.LoadAppearance(); err != nil || got != (repoconfig.Appearance{Theme: "dark", Density: "compact"}) {
-		t.Fatalf("second window must preserve the first window's setting: %+v, %v", got, err)
+		t.Fatalf("second window must save theme without rewriting legacy density: %+v, %v", got, err)
 	}
 	assertAppearance(left, "Dark", true)
 	assertAppearance(right, "Dark", true)
@@ -151,11 +155,11 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 	if err := os.Mkdir(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	choose(right, "Density", "Comfortable")
-	awaitSettingsSave(t, right.desktop, right.tester, right.dispatcher, SettingDensity)
+	choose(right, "Theme", "Light")
+	awaitSettingsSave(t, right.desktop, right.tester, right.dispatcher, SettingTheme)
 	for _, v := range []*viewport{left, right} {
 		assertAppearance(v, "Dark", true)
-		if !v.tester.HasText("Could not save the Density setting.") {
+		if !v.tester.HasText("Could not save the Theme setting.") {
 			t.Fatal("appearance save failure was not shown")
 		}
 	}

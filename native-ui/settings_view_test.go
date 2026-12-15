@@ -9,7 +9,7 @@ import (
 
 func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	data := &SettingsSnapshot{
-		Theme: "system", Density: "comfortable",
+		Theme:          "system",
 		RepositoryOpen: true, ImportMode: "copy", ViewLayoutWidth: "", GroupSpacing: "120",
 		Shortcuts: []SettingsShortcut{{
 			ID: "open", Label: "Open settings", Context: "Global", Category: "Application",
@@ -38,12 +38,13 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	}
 	assertFound(t, tester, "Appearance")
 	assertFound(t, tester, "Theme")
-	assertFound(t, tester, "Density")
+	if _, found := tester.AccessByRole(ui.RolePopUpButton, "Density"); found || tester.HasText("Density") {
+		t.Fatal("Appearance contains the retired Density field")
+	}
 	appearanceTab, ok := tester.AccessByRole(ui.RoleButton, "Appearance")
 	if !ok || appearanceTab.Current != ui.CurrentPage || !appearanceTab.Focusable {
 		t.Fatalf("Appearance tab accessibility = %#v found=%v", appearanceTab, ok)
 	}
-	assertContained(t, tester, "Density", 900, 700)
 	writeScreenshot(t, "settings-appearance", tester.Image())
 
 	clickSettingsSelector(t, tester, "Theme")
@@ -144,7 +145,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 }
 
 func TestSettingsViewRepositoryUnavailableAndBusyStates(t *testing.T) {
-	data := &SettingsSnapshot{Theme: "system", Density: "comfortable", BusyOperation: "rescan", Feedback: "No changes found."}
+	data := &SettingsSnapshot{Theme: "system", BusyOperation: "rescan", Feedback: "No changes found."}
 	rescanCalls, invalidateCalls := 0, 0
 	snapshot := ui.NewSignal(data)
 	tester := ui.NewTester(settingsViewWithSnapshot(snapshot.Get, SettingsActions{
@@ -182,20 +183,18 @@ func TestSettingsViewRepositoryUnavailableAndBusyStates(t *testing.T) {
 
 func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	data := &SettingsSnapshot{
-		Theme: "system", Density: "comfortable",
+		Theme:          "system",
 		RepositoryOpen: true, ImportMode: "copy", ViewLayoutWidth: "", GroupSpacing: "120",
 		StorageFailed: true,
 		Availability: map[SettingKey]SettingAvailability{
 			SettingTheme:           {LoadFailed: true},
-			SettingDensity:         {Loading: true},
 			SettingViewLayoutWidth: {Saving: true},
 			SettingImportMode:      {SaveFailed: true},
 		},
 	}
-	var themeChanges, densityChanges, widthChanges, importChanges int
+	var themeChanges, widthChanges, importChanges int
 	tester := ui.NewTester(SettingsView(data, SettingsActions{
 		OnThemeChange:           func(string) { themeChanges++ },
-		OnDensityChange:         func(string) { densityChanges++ },
 		OnViewLayoutWidthChange: func(string) { widthChanges++ },
 		OnImportModeChange:      func(string) { importChanges++ },
 	}), float32(640), float32(520))
@@ -204,22 +203,15 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertFound(t, tester, "Could not load the Theme setting.")
-	assertFound(t, tester, "Loading Density…")
 	assertFound(t, tester, "Changes will not be saved on this device.")
-	for _, item := range []struct {
-		role ui.AccessRole
-		name string
-	}{{ui.RolePopUpButton, "Theme"}, {ui.RolePopUpButton, "Density"}} {
-		access, ok := tester.AccessByRole(item.role, item.name)
-		if !ok || !access.Disabled {
-			t.Errorf("%q should be exposed as disabled, got %#v found=%v", item.name, access, ok)
-		}
+	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || !access.Disabled {
+		t.Fatalf("Theme should be disabled: %#v found=%v", access, ok)
 	}
 	if err := tester.Click("Theme"); err != nil {
 		t.Logf("disabled Theme input rejected: %v", err)
 	}
-	if themeChanges != 0 || densityChanges != 0 {
-		t.Fatalf("unavailable controls fired callbacks: theme=%d density=%d", themeChanges, densityChanges)
+	if themeChanges != 0 {
+		t.Fatalf("unavailable Theme control fired %d callbacks", themeChanges)
 	}
 
 	if err := tester.Click("Repository"); err != nil {
@@ -244,7 +236,7 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 }
 
 func TestSettingsViewConfirmationCanBeDismissedWithEscapeAndFitsNarrowWindow(t *testing.T) {
-	data := &SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+	data := &SettingsSnapshot{Theme: "system", RepositoryOpen: true}
 	invalidations := 0
 	tester := ui.NewTester(SettingsView(data, SettingsActions{
 		OnInvalidateCache: func() { invalidations++ },
@@ -268,7 +260,7 @@ func TestSettingsViewConfirmationCanBeDismissedWithEscapeAndFitsNarrowWindow(t *
 
 func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *testing.T) {
 	keys := []SettingKey{
-		SettingTheme, SettingDensity,
+		SettingTheme,
 		SettingImportMode, SettingViewLayoutWidth, SettingGroupSpacing,
 	}
 	states := []struct {
@@ -286,7 +278,6 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 		role ui.AccessRole
 	}{
 		{SettingTheme, "Appearance", "Theme", ui.RolePopUpButton},
-		{SettingDensity, "Appearance", "Density", ui.RolePopUpButton},
 		{SettingImportMode, "Repository", "Import files as", ui.RolePopUpButton},
 		{SettingViewLayoutWidth, "Repository", "View layout width", ui.RolePopUpButton},
 		{SettingGroupSpacing, "Repository", "Group spacing", ui.RolePopUpButton},
@@ -299,13 +290,13 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 					availability[key] = state.state
 				}
 				data := &SettingsSnapshot{
-					Theme: "system", Density: "comfortable",
+					Theme:          "system",
 					RepositoryOpen: true, ImportMode: "copy", ViewLayoutWidth: "", GroupSpacing: "120",
 					BusyOperation: "busy", Availability: availability,
 				}
 				callbacks := 0
 				actions := SettingsActions{
-					OnThemeChange: func(string) { callbacks++ }, OnDensityChange: func(string) { callbacks++ },
+					OnThemeChange:      func(string) { callbacks++ },
 					OnImportModeChange: func(string) { callbacks++ }, OnViewLayoutWidthChange: func(string) { callbacks++ },
 					OnGroupSpacingChange: func(string) { callbacks++ },
 				}
@@ -330,7 +321,7 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 
 func TestSettingsViewNestedPanelConfirmationBoundsDismissalAndFocus(t *testing.T) {
 	data := &SettingsSnapshot{
-		Theme: "system", Density: "comfortable", RepositoryOpen: true, GroupSpacing: "unknown",
+		Theme: "system", RepositoryOpen: true, GroupSpacing: "unknown",
 	}
 	invalidations := 0
 	view := SettingsView(data, SettingsActions{OnInvalidateCache: func() { invalidations++ }})

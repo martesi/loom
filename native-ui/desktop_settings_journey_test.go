@@ -41,8 +41,8 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if theme, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || theme.Disabled || theme.Value != "System" {
 		t.Fatalf("default Theme is not visible and enabled: %#v found=%t", theme, ok)
 	}
-	if density, ok := tester.AccessByRole(ui.RolePopUpButton, "Density"); !ok || density.Disabled || density.Value != "Comfortable" {
-		t.Fatalf("default Density is not visible and enabled: %#v found=%t", density, ok)
+	if density, ok := tester.AccessByRole(ui.RolePopUpButton, "Density"); ok || tester.HasText("Density") {
+		t.Fatalf("retired Density is still visible: %#v found=%t", density, ok)
 	}
 	for _, label := range []string{"Show titles", "Show resolution"} {
 		if _, found := tester.AccessByRole(ui.RoleCheckBox, label); found || tester.HasText(label) {

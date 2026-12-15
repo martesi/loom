@@ -13,7 +13,6 @@ import (
 // never reads or writes storage; every change is returned through Actions.
 type SettingsSnapshot struct {
 	Theme                string
-	Density              string
 	ImportMode           string
 	ViewLayoutWidth      string
 	GroupSpacing         string
@@ -31,7 +30,6 @@ type SettingKey string
 
 const (
 	SettingTheme           SettingKey = "theme"
-	SettingDensity         SettingKey = "density"
 	SettingImportMode      SettingKey = "import_mode"
 	SettingViewLayoutWidth SettingKey = "view_layout_width"
 	SettingGroupSpacing    SettingKey = "group_spacing"
@@ -70,7 +68,6 @@ type SettingsShortcut struct {
 
 type SettingsActions struct {
 	OnThemeChange           func(string)
-	OnDensityChange         func(string)
 	OnImportModeChange      func(string)
 	OnViewLayoutWidthChange func(string)
 	OnGroupSpacingChange    func(string)
@@ -299,19 +296,6 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 			})
 			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingTheme] }, func(_ SettingAvailability) {
 				settingStatus(data(), SettingTheme, "Theme")
-			})
-		})
-		ui.Field("Density", func() {
-			value := func() string { return titleCaseSetting(data().Density, "Comfortable") }
-			chosen := ui.NewSignal(value())
-			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
-			settingsSelect(chosen, []string{"Comfortable", "Compact"}).Label("Density").Style(settingsSelectStyle(32, 6)).Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
-				if actions.OnDensityChange != nil {
-					actions.OnDensityChange(strings.ToLower(chosen.Get()))
-				}
-			})
-			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingDensity] }, func(_ SettingAvailability) {
-				settingStatus(data(), SettingDensity, "Density")
 			})
 		})
 	})
