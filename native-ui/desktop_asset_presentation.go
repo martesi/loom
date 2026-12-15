@@ -90,7 +90,7 @@ func (d *Desktop) assetDetailsPresentationOnUI() assetDetailsPresentation {
 		lifecycle: d.assetLifecycleReadyOnUI(), dialog: d.trashConfirmation != nil}
 }
 
-func (d *Desktop) currentAssetViewActions(base workspaceActions, theme *ui.Theme) workspaceActions {
+func (d *Desktop) currentAssetViewActions(base workspaceActions) workspaceActions {
 	base.AssetStatus, base.PairingFilter, base.AvailabilityFilter = d.assetStatus, d.pairingFilter, d.availabilityFilter
 	base.TagFilterCatalog, base.TagFilterKey = d.currentAssetTagCatalog(), d.currentAssetTagKey()
 	base.SetAssetStatus = desktopOnUI(d, d.assetStatusActionOnUI())
@@ -104,7 +104,7 @@ func (d *Desktop) currentAssetViewActions(base workspaceActions, theme *ui.Theme
 	base.UndatedAssetCount, base.FilterNotice = d.undatedAssetCount, d.filterNotice
 	base.SetAssetSort = desktopOnUI(d, d.assetSortActionOnUI())
 	base.AssetFolder = d.assetFolder
-	base.AssetFolderDrop = d.assetFolderDropActionOnUI(theme)
+	base.AssetFolderDrop = d.assetFolderDropActionOnUI()
 	base.AssetFolderMoveNotice = d.assetFolderMoveNoticeOnUI()
 	base.RevealAssetID = d.assetFolderRevealFocusIDOnUI()
 	base.ChangeAssetFolder = desktopOnUI(d, d.changeAssetFolderOnUI)

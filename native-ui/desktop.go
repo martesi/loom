@@ -642,7 +642,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			ImportMedia:            importMedia,
 			ImportMediaAvailable:   func() bool { return !d.mediaPickerPending && d.mediaPickerReadyOnUI() },
 			AssetFolder:            d.assetFolder,
-			AssetFolderDrop:        d.assetFolderDropActionOnUI(c.Theme()),
+			AssetFolderDrop:        d.assetFolderDropActionOnUI(),
 			AssetFolderMoveNotice:  d.assetFolderMoveNoticeOnUI(),
 			RevealAssetID:          d.assetFolderRevealFocusIDOnUI(),
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
@@ -702,7 +702,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			actions.SetAssetSearch = desktopOnUI(d, d.setAssetSearchOnUI)
 			base := actions
 			actions.RefreshAssetActions = func() workspaceActions {
-				return d.currentAssetViewActions(base, c.Theme())
+				return d.currentAssetViewActions(base)
 			}
 		}
 		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, actions,
