@@ -30,7 +30,7 @@ const (
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
-func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, generation uint64) (image.Image, *PreviewAnimation, error) {
+func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, generation uint64, decoder OriginalJPEGDecoder) (image.Image, *PreviewAnimation, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
 	if r.IsVideo || !lightboxStillExtension(ext) {
 		return nil, nil, nil
@@ -60,6 +60,9 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 		pixels = cached
 	} else {
 		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext)
+		if pixels == nil && decoder != nil && (ext == ".jpg" || ext == ".jpeg") {
+			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
+		}
 	}
 	if err := ctx.Err(); err != nil || pixels == nil {
 		return nil, nil, err

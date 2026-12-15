@@ -19,6 +19,9 @@ import (
 
 const maxStagedRenditionBytes = 256 << 20
 
+// OriginalJPEGDecoder decodes already verified, bounded JPEG bytes at full size.
+type OriginalJPEGDecoder func(context.Context, []byte, int, int, int) image.Image
+
 type stagedRenditionEncoder func(context.Context, string, string, int, bool) error
 type stagedRenditionRenderer func(context.Context, string, string, int, bool) (image.Image, bool, error)
 
@@ -59,15 +62,21 @@ func renderStagedPreview(ctx context.Context, src, dst string, tier int, video b
 // LookupRendition is the native on-demand path. A disk cache miss can render
 // from a verified local copy; corrupt cache entries never trigger generation.
 func (s *PreviewSession) LookupRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
-	return s.lookupRenditionFor(ctx, r, renderStagedPreview, nil, false, 0)
+	return s.lookupRenditionFor(ctx, r, renderStagedPreview, nil, false, 0, nil)
 }
 
 // LookupLightboxRendition can show bounded original still pixels when the
 // given displayed source and the current catalog row match.
 func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
+	return s.LookupLightboxRenditionWithDecoder(ctx, r, path, revision, fingerprint, nil)
+}
+
+// LookupLightboxRenditionWithDecoder enables a native codec for a selected,
+// verified ordinary JPEG outside the portable decoder's size budget.
+func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string, decoder OriginalJPEGDecoder) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
 	generation := s.inner.lightboxOriginals.selectSource(ctx, lightboxOriginalKey{r.ImageID, source})
-	result, err := s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false, generation)
+	result, err := s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false, generation, decoder)
 	if ctx.Err() == nil && result.Outcome != PreviewReady && result.Outcome != PreviewBusy && result.Outcome != PreviewCanceled {
 		s.inner.lightboxOriginals.discard(generation)
 	}
@@ -104,14 +113,14 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 // Owned Picker Copy PNGs keep their separate, stricter original proof.
 func (s *PreviewSession) PrefetchLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
-	return s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, true, 0)
+	return s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, true, 0, nil)
 }
 
 func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder) (PreviewResult, error) {
-	return s.lookupRenditionFor(ctx, r, renderEncodedPreview(encode), nil, false, 0)
+	return s.lookupRenditionFor(ctx, r, renderEncodedPreview(encode), nil, false, 0, nil)
 }
 
-func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, render stagedRenditionRenderer, original *previewSnapshotRow, prefetch bool, generation uint64) (result PreviewResult, err error) {
+func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, render stagedRenditionRenderer, original *previewSnapshotRow, prefetch bool, generation uint64, decoder OriginalJPEGDecoder) (result PreviewResult, err error) {
 	if original == nil {
 		result, err = s.Lookup(ctx, r)
 		if result.Outcome != PreviewMiss || !errors.Is(err, os.ErrNotExist) {
@@ -163,7 +172,7 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 	var pixels image.Image
 	var animation *PreviewAnimation
 	if original != nil && !prefetch {
-		pixels, animation, err = p.lightboxOriginal(work, r, row, token, generation)
+		pixels, animation, err = p.lightboxOriginal(work, r, row, token, generation, decoder)
 		if err != nil {
 			return scannedPNGError(result, err)
 		}
