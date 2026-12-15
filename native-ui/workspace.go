@@ -109,12 +109,11 @@ func parseAssetPairingFilter(label string) (assetPairingFilter, bool) {
 }
 
 func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, errorText string, loading bool, actions workspaceActions, preview previewPane) {
-	c := ui.Current()
-	theme := c.Theme()
 	if page == canvasPage {
-		renderCanvasShell(data, selectedID, actions, errorText, loading, theme)
+		renderCanvasShell(data, selectedID, actions, errorText, loading)
 		return
 	}
+	theme := ui.Current().Theme()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Button("Recent").OnClick(func() {
@@ -200,7 +199,7 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				assetsWorkspace(data, selectedID, current, theme, preview, gallery)
 			})
 		}
-		renderWorkspaceFocusNotice(actions, theme)
+		renderWorkspaceFocusNotice(actions)
 	})
 }
 

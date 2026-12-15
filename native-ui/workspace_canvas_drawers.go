@@ -59,7 +59,7 @@ func (d *Desktop) canvasDrawerViewOnUI() canvasDrawerView {
 
 type canvasDrawerActions struct {
 	renderTrigger               func(func() bool)
-	renderFloating              func(func(), *ui.Theme)
+	renderFloating              func(func())
 	assetsVisible               bool
 	assetsOwnSelection          bool
 	assetsWidth, inspectorWidth *float32

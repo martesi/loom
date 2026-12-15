@@ -124,7 +124,7 @@ func (d *Desktop) renderFloatingTrigger(visible func() bool) {
 		d.runOnUI(func() { d.setCanvasDrawerOpenOnUI(false, !drawers.assetsOpen || f.peek) })
 	})
 }
-func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
+func (d *Desktop) renderFloatingAssets(content func()) {
 	c := ui.Current()
 	drawers := &d.canvasDrawers
 	f := &drawers.floating
@@ -153,7 +153,7 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 			handle := ui.Row().Style(s.Height(s.Fill), s.Grow(1), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if drawers.assetsPinned {
 					ui.Box().Role(ui.RoleNone).Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) {
-						p.Icon(floatingGripIcon, b, theme.TextMuted)
+						p.Icon(floatingGripIcon, b, p.Theme().TextMuted)
 					})
 				}
 				ui.Text("Assets").Style(s.FontSize(12), s.FontWeight(600))
@@ -177,7 +177,7 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 			}
 			button := ui.Button(pin).Label(label).Description(description).Checked(drawers.assetsPinned).Style(s.Height(24), s.Padding(0, 8), s.FontSize(11), s.Radius(6)).OnClick(func() { d.runOnUI(func() { d.setCanvasDrawerPinnedOnUI(false, !drawers.assetsPinned) }) })
 			if drawers.assetsPinned {
-				button.Style(s.Background(canvasPrimarySoft(theme)), s.TextColor(theme.Accent))
+				button.Style(s.Background(func() s.Color { return canvasPrimarySoft(c.Theme()) }), s.TextColor(s.Palette.Accent))
 			}
 			ui.Button("×").Label("Close Assets").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(6)).OnClick(d.closeFloatingAssets)
 		})
@@ -199,7 +199,7 @@ func floatingFilterCount(a workspaceActions) int {
 	return n
 }
 
-func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func() workspaceActions, theme *ui.Theme) {
+func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func() workspaceActions, _ *ui.Theme) {
 	open := ui.NewSignal(false)
 	read := func() workspaceActions {
 		if a.ReadAssetBrowse != nil {
@@ -207,11 +207,11 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 		}
 		return current()
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 10), s.Align(s.Center), s.Gap(6), s.BorderWidth(0, 0, 1), s.BorderColor(theme.Border)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 10), s.Align(s.Center), s.Gap(6), s.BorderWidth(0, 0, 1), s.BorderColor(s.Palette.Border)).Children(func() {
 		search := renderAssetSearch(a).Placeholder("Search assets")
 		search.Style(s.Height(28), s.Padding(0, 7), s.Radius(8), s.FontSize(12))
 		search.OnShortcut(0, ui.KeyEscape, d.closeFloatingAssets)
-		filter := ui.ButtonBase().Label("Filter assets").Expanded(open).Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.BorderWidth(1), s.BorderColor(theme.Border))
+		filter := ui.ButtonBase().Label("Filter assets").Expanded(open).Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 		filter.Description(func() string {
 			if n := floatingFilterCount(read()); n > 0 {
 				return fmt.Sprintf("Extra filters: %d", n)
@@ -225,7 +225,7 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 		filter.Children(func() {
 			ui.Dynamic(func() {
 				if n := floatingFilterCount(read()); n > 0 {
-					ui.Textf("%d", n).Label("Extra filters").Style(s.Position(s.Absolute), s.Right(-4), s.Top(-4), s.FontSize(10), s.Padding(1, 4), s.Radius(8), s.Background(theme.Accent), s.TextColor(theme.Background)).IgnoreInput(true)
+					ui.Textf("%d", n).Label("Extra filters").Style(s.Position(s.Absolute), s.Right(-4), s.Top(-4), s.FontSize(10), s.Padding(1, 4), s.Radius(8), s.Background(s.Palette.Accent), s.TextColor(s.Palette.Background)).IgnoreInput(true)
 				}
 			})
 		})
@@ -236,7 +236,7 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 			})
 		}, ui.Placement{Side: ui.SideRight, Offset: 70, EdgeMargin: 8})
 		// Keep the buttons mounted as the query, layout and selection change.
-		ui.Row().Role(ui.RoleGroup).Label("Asset view").Style(s.Padding(2), s.Radius(7), s.Background(theme.Surface), s.BorderWidth(1), s.BorderColor(theme.Border)).Children(func() {
+		ui.Row().Role(ui.RoleGroup).Label("Asset view").Style(s.Padding(2), s.Radius(7), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 			for _, item := range []struct {
 				label   string
 				icon    *ui.SVG
@@ -244,11 +244,11 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 			}{{"Asset list view", floatingListIcon, false}, {"Asset gallery view", floatingGridIcon, true}} {
 				selected := func() bool { return read().AssetGallery == item.gallery }
 				ui.ButtonBase().Role(ui.RoleToggleButton).Label(item.label).Tooltip(item.label).Checked(selected).
-					Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Checked(s.Background(theme.Background)), s.Hover(s.Background(theme.SurfaceHover))).
+					Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Checked(s.Background(s.Palette.Background)), s.Hover(s.Background(s.Palette.SurfaceHover))).
 					Draw(func(p *ui.Painter, b ui.Rect) {
-						ink := theme.TextMuted
+						ink := p.Theme().TextMuted
 						if selected() {
-							ink = theme.Text
+							ink = p.Theme().Text
 						}
 						drawFloatingAssetIcon(p, b, item.icon, 12, ink)
 					}).OnClick(func() { a.SetAssetGallery(item.gallery) })

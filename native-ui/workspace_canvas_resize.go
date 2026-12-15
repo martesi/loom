@@ -44,7 +44,7 @@ func canvasResizeControls(bounds ui.Rect, zoom float32) [8]canvasResizeControl {
 	}
 }
 
-func drawCanvasResizeControls(bounds ui.Rect, zoom float32, _ *ui.Theme) {
+func drawCanvasResizeControls(bounds ui.Rect, zoom float32) {
 	accent := s.RGB(0, 103, 198)
 	for _, control := range canvasResizeControls(bounds, zoom) {
 		r := control.rect
