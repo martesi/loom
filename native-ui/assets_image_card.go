@@ -82,7 +82,7 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 				_, _, imageHeight := options.dimensions()
 				well.Style(s.Width(s.Fill)).Style(s.Height(imageHeight))
 			case drawer && !extendedWorkspace:
-				well.Style(s.Width(28), s.Height(28))
+				well.Style(s.Width(36), s.Height(28), s.Radius(6))
 			case drawer:
 				well.Style(s.Width(36), s.Height(36))
 			default:
@@ -236,9 +236,10 @@ func renderAssetListRows(assets []service.LibraryRow, visible iter.Seq[int], sel
 			}))
 			ui.Show(show, func() {
 				trigger := ui.ButtonBase().Label("Asset actions").Tooltip("Asset actions").
-					Style(s.Position(s.Absolute), s.Right(6), s.Top(9), s.Width(24), s.Height(24), s.Radius(6), s.Hover(s.Background(theme.SurfaceHover))).
+					Style(s.Position(s.Absolute), s.Right(6), s.Top(10), s.Width(22), s.Height(22), s.Radius(4),
+						s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Accent.Alpha(.25)), s.Hover(s.Background(theme.SurfaceHover))).
 					Draw(func(p *ui.Painter, b ui.Rect) {
-						p.Icon(moreIcon, ui.Rect{X: b.X + 5, Y: b.Y + 5, W: 14, H: 14}, theme.TextMuted)
+						drawFloatingAssetIcon(p, b, floatingRowActionsIcon, 12, theme.TextMuted)
 					})
 				actions.AssetRowMenuButton(row, trigger, asset.ID)
 			})

@@ -128,6 +128,10 @@ func TestFloatingAssets(t *testing.T) {
 			if d.assetStatus != assetStatusArchived {
 				t.Fatal("status")
 			}
+			title, active, clear := bounds("Filters"), bounds("1 active"), bounds("Clear filters")
+			if gap := active.X - title.X - title.W; gap < 0 || gap > 7 || active.X+active.W >= clear.X {
+				t.Fatalf("active count does not sit beside Filters: %v %v %v", title, active, clear)
+			}
 			writeScreenshot(t, fmt.Sprintf("archiveFilter%.0f", size[0]), v.Image())
 			if b, ok := v.AccessNamed("Filter assets"); !ok || b.Description != "Extra filters: 1" {
 				t.Fatal("non-default status missing filter count")
@@ -144,6 +148,9 @@ func TestFloatingAssets(t *testing.T) {
 			click("Clear filters")
 			if d.assetStatus != assetStatusActive || len(d.currentVisibleAssetIDsOnUI()) != 3 {
 				t.Fatal("clear")
+			}
+			if _, ok := v.AccessNamed("1 active"); ok {
+				t.Fatal("Clear retained the active filter pill")
 			}
 			click("Close filters")
 			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {
