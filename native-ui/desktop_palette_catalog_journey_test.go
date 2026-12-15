@@ -11,7 +11,7 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 	expected := []string{
 		"open-assets", "toggle-assets", "close-assets", "pin-assets", "unpin-assets",
 		"open-inspector", "toggle-inspector", "close-inspector", "pin-inspector", "unpin-inspector",
-		"toggle-focus-canvas", "show-shortcuts", "open-prompt-library", "open-settings",
+		"toggle-focus-canvas", "show-shortcuts", "open-settings",
 		"open-appearance-settings", "show-commands", "rescan-repository", "switch-repository",
 		"import-media", "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view",
 		"assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search", "search-assets",
@@ -19,7 +19,7 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 		"auto-arrange-selection", "select-all", "select-all-canvas", "clear-selection", "preview-selection",
 		"locate-selection", "align-horizontal", "align-vertical", "trash-selection", "archive-selection",
 		"unarchive-selection", "find-in-assets", "show-in-folders", "move-rename-file", "add-tag",
-		"save-prompt", "restore-from-trash", "compress-selection", "go-to-source", "go-to-derived",
+		"restore-from-trash", "compress-selection", "go-to-source", "go-to-derived",
 		"remove-selected-relationships", "reverse-relationship", "remove-relationship", "purge-selection",
 		"copy-original", "copy-converted", "paste-media", "undo", "redo",
 	}

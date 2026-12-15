@@ -17,7 +17,6 @@ type assetGalleryOptions struct {
 	hideFilename   bool
 	hideDimensions bool
 	showTags       bool
-	showPrompt     bool
 }
 
 func (options assetGalleryOptions) dimensions() (width, height, imageHeight float32) {
@@ -78,13 +77,6 @@ func renderGalleryOptions(actions workspaceActions, theme *ui.Theme, captionsOpe
 				options.showTags = tags.Get()
 				save()
 			})
-			if extendedWorkspace {
-				prompt := ui.NewSignal(options.showPrompt)
-				ui.Checkbox(prompt, "Show prompt").OnChange(func() {
-					options.showPrompt = prompt.Get()
-					save()
-				})
-			}
 
 		})
 	})

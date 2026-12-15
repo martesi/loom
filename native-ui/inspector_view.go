@@ -16,9 +16,6 @@ func (d *Desktop) renderInspector(inspector func() *desktopInspectorSnapshot) {
 	if s == nil || s.docked {
 		return
 	}
-	if d.promptLibrary.open && d.promptLibrary.attachment == s {
-		return
-	}
 	if !d.inspectorScopeCurrentOnUI(s.scope) {
 		d.closeInspectorOnUI()
 		return
@@ -89,13 +86,10 @@ func (d *Desktop) renderInspectorEdits(s *inspectorState) {
 	}
 	d.renderInspectorShowInFolders(s)
 	d.renderInspectorTags(s)
-	if extendedWorkspace {
-		d.renderInspectorPrompt(s)
-	}
 }
 
 func (d *Desktop) renderInspectorTags(s *inspectorState) {
-	saveDisabled := s.busy || s.confirm || d.arrangeCommandID != 0
+	saveDisabled := s.busy || d.arrangeCommandID != 0
 	ui.Text("Tags").Style(style.FontWeight(style.Weight(inspectorHeadingWeight(s))))
 	tags := make(map[int64]service.TagInfo)
 	counts := make(map[int64]int)
@@ -152,7 +146,7 @@ func (d *Desktop) renderInspectorTags(s *inspectorState) {
 			})
 		}
 		field.OnChange(func() { d.runOnUI(func() { s.draftTag = draft.Peek() }) }).OnSubmit(submit).
-			Style(style.Grow(1), style.MinWidth(0)).Label("New tag").Disabled(s.busy || s.confirm).Ref(&s.tagField)
+			Style(style.Grow(1), style.MinWidth(0)).Label("New tag").Disabled(s.busy).Ref(&s.tagField)
 		add.OnClick(submit)
 	})
 	if !s.busy && s.focusTarget == "tag" {
@@ -162,87 +156,6 @@ func (d *Desktop) renderInspectorTags(s *inspectorState) {
 		s.tagField.Focus()
 		s.focusTarget = ""
 	}
-}
-
-func (d *Desktop) renderInspectorPrompt(s *inspectorState) {
-	ui.Text("Prompt").Style(style.FontWeight(style.Weight(inspectorHeadingWeight(s))))
-	if len(s.records) == 1 {
-		reuse := inspectorActionButton(s, "Reuse prompt", s.busy || s.confirm ||
-			!d.inspectorPromptReuseReadyOnUI(s), false)
-		reuse.OnClick(func() {
-			d.runOnUI(func() { d.openPromptLibraryModeOnUI(s) })
-		})
-		if name := s.records[0].image.PromptName; name != "" {
-			ui.Text("Name: " + name)
-		}
-		if negative := s.records[0].image.PromptNegative; negative != "" {
-			ui.Text("Negative: " + negative)
-		}
-	}
-	if s.mixed {
-		ui.Text("Mixed prompts")
-	}
-	draft := ui.NewSignal(s.draftPrompt)
-	dirty := ui.NewSignal(s.dirty)
-	editor := ui.TextArea(draft)
-	if s.docked {
-		placeholder := "No prompt"
-		if s.mixed {
-			placeholder = "Mixed prompts — edit to replace all"
-		}
-		editor.Placeholder(placeholder)
-	}
-	editor.OnChange(func() {
-		d.runOnUI(func() {
-			s.draftPrompt = draft.Peek()
-			s.dirty = true
-			dirty.Set(true)
-		})
-	}).Style(style.Width(style.Fill), style.Height(105)).Label("Prompt text").
-		Disabled(s.busy || s.confirm).Ref(&s.promptField)
-	if !s.busy && s.focusTarget == "prompt" {
-		if s.docked {
-			s.promptField.ScrollIntoView(ui.ScrollIntoViewOptions{})
-		}
-		s.promptField.Focus()
-		s.focusTarget = ""
-	}
-	if s.confirm {
-		if s.draftPrompt == "" {
-			ui.Text("Clear prompts for all selected assets?")
-		} else {
-			ui.Text("Replace prompts for all selected assets?")
-		}
-		ui.Row().Style(style.Gap(8)).Children(func() {
-			ui.Button("Cancel prompt change").OnClick(func() {
-				d.runOnUI(func() { s.confirm = false })
-			})
-			ui.Button("Confirm prompt save").Disabled(d.arrangeCommandID != 0).OnClick(func() {
-				d.runOnUI(func() { d.confirmInspectorPromptOnUI(s) })
-			})
-		})
-		return
-	}
-	ui.Row().Style(style.Gap(8)).Children(func() {
-		inspectorActionButton(s, "Save prompt", false, false).Disabled(func() bool {
-			value := draft.Get()
-			return s.busy || d.arrangeCommandID != 0 || !dirty.Get() ||
-				!slices.ContainsFunc(s.records, func(r inspectorRecord) bool { return r.image.PromptText != value })
-		}).OnClick(func() {
-			d.runOnUI(func() {
-				if len(s.records) > 1 {
-					s.confirm = true
-				} else {
-					d.confirmInspectorPromptOnUI(s)
-				}
-			})
-		})
-		if s.mixed {
-			ui.Button("Clear mixed prompts").Disabled(s.busy || d.arrangeCommandID != 0).OnClick(func() {
-				d.runOnUI(func() { s.draftPrompt, s.dirty, s.confirm = "", true, true })
-			})
-		}
-	})
 }
 
 func inspectorHeadingWeight(s *inspectorState) int {

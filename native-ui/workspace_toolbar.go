@@ -44,7 +44,6 @@ type WorkspaceToolbarActions struct {
 	ToggleInspector        func()
 	OpenSettings           func()
 	RepositoryActionsFocus *ui.Element
-	OpenPromptLibrary      func()
 	ImportMedia            func()
 	ImportMediaAvailable   func() bool
 	ToggleFocusCanvas      func()
@@ -173,14 +172,13 @@ func toggleControl(label, description, shortcut string, pressed bool, action fun
 
 func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
 	button := toolbarButton("Repository actions", "Open repository actions", "", theme,
-		actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil)
+		actions.OpenSettings != nil || actions.ImportMedia != nil)
 	if actions.RepositoryActionsFocus != nil {
 		button.Ref(actions.RepositoryActionsFocus)
 	}
 	button.PopoverMenuButton(func(menu *ui.Menu) {
 		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
 		if extendedWorkspace {
-			menu.Item("Prompt library…").Disabled(actions.OpenPromptLibrary == nil).OnClick(actions.OpenPromptLibrary)
 		}
 		menu.Item("Import media").Disabled(actions.ImportMedia == nil ||
 			actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()).OnClick(actions.ImportMedia)

@@ -45,10 +45,10 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 	view.Frame()
 	openPaletteCommand(t, view, "add tag")
 	awaitInspectorReady(t, d, dispatch, view)
-	if !view.HasText("2 assets selected") || !view.HasText("Mixed prompts") {
+	if !view.HasText("2 assets selected") {
 		t.Fatalf("Inspector did not load the selected Assets: %q", view.Texts())
 	}
-	for _, name := range []string{"Rename file", "Move file", "Compress copy", "Replace original", "Show in Folders", "Show in file manager", "Reuse prompt"} {
+	for _, name := range []string{"Rename file", "Move file", "Compress copy", "Replace original", "Show in Folders", "Show in file manager"} {
 		if _, found := view.AccessNamed(name); found {
 			t.Fatalf("multi-asset Inspector exposes a single-file action: %s", name)
 		}
@@ -61,14 +61,6 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 	if !view.HasText("reviewed — All selected assets") {
 		t.Fatalf("bulk tag did not update Inspector: %q", view.Texts())
 	}
-	click("Prompt text")
-	view.Type("replacement")
-	click("Save prompt")
-	if !view.HasText("Replace prompts for all selected assets?") {
-		t.Fatalf("bulk prompt did not ask for confirmation: %q", view.Texts())
-	}
-	click("Confirm prompt save")
-	awaitInspectorReady(t, d, dispatch, view)
 	click("Collapse Inspector shelf")
 	if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{assets["tie-a.png"].ID, assets["tie-b.png"].ID}) {
 		t.Fatalf("Inspector changed the Gallery selection: %v", d.canvasDrawers.assetsSelection)
@@ -83,9 +75,10 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantNegative, selected := map[string]string{"tie-a.png": "keep first", "tie-b.png": "keep second"}[name]
+		wantPrompt, selected := map[string]string{"tie-a.png": "first", "tie-b.png": "second"}[name]
+		wantNegative := "keep " + wantPrompt
 		hasTag := slices.ContainsFunc(tags, func(tag service.TagInfo) bool { return tag.Name == "reviewed" })
-		if selected != hasTag || selected && (info.PromptText != "replacement" || info.PromptNegative != wantNegative) ||
+		if selected != hasTag || selected && (info.PromptText != wantPrompt || info.PromptNegative != wantNegative) ||
 			!selected && info.PromptText != "" {
 			t.Fatalf("unexpected SQLite metadata on %s: prompt=%q negative=%q tags=%v", name, info.PromptText, info.PromptNegative, tags)
 		}

@@ -21,7 +21,7 @@ var (
 type lightboxViewSnapshot struct {
 	revealNotice                                 revealErrorNotice
 	index                                        int64
-	filename, status, copyStatus, exportStatus   string
+	filename, status, copyStatus                 string
 	info, thumbnailOnly, previous, back, forward bool
 	fileReady                                    bool
 	bitmap                                       *ui.Bitmap
@@ -38,7 +38,7 @@ type lightboxProjection struct {
 func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	asset, _ := s.asset(s.position.id)
 	return lightboxViewSnapshot{
-		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
+		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
 		fileReady: s.fileCheck == nil && validLightboxPath(asset),
 		bitmap:    s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,

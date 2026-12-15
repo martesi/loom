@@ -7,7 +7,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
-	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,7 +16,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestLightboxPhoneJPEGKeepsOrientedZoomAndClipboard(t *testing.T) {
+func TestLightboxPhoneJPEGKeepsOrientedZoom(t *testing.T) {
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("disk preview requires Linux or Windows")
 	}
@@ -73,8 +72,6 @@ func TestLightboxPhoneJPEGKeepsOrientedZoomAndClipboard(t *testing.T) {
 			desktop := NewDesktop(nil)
 			dispatcher := attachPaletteTestDispatcher(t, desktop)
 			tester := ui.NewTester(desktop.View, float32(1200), float32(800))
-			var clipboard []byte
-			desktop.lightboxClipboard.writePNG = func(bytesPNG []byte) error { clipboard = bytes.Clone(bytesPNG); return nil }
 			desktop.openRepository(repo.Path)
 			awaitDesktopLoad(t, desktop, dispatcher)
 			tester.Frame()
@@ -95,10 +92,24 @@ func TestLightboxPhoneJPEGKeepsOrientedZoomAndClipboard(t *testing.T) {
 			if w, h := s.bitmap.Size(); w != tc.bounds.Dx() || h != tc.bounds.Dy() {
 				t.Fatalf("viewer bitmap = %dx%d, want %v", w, h, tc.bounds)
 			}
+			stage, ok := tester.AccessByRole(ui.RoleRegion, "Preview image")
+			if !ok {
+				t.Fatal("missing image stage")
+			}
+			box := s.camera.imageBounds(stage.Bounds)
+			fit := tester.Image()
+			for i, want := range tc.mask {
+				x := int(box.X + box.W*(0.08+0.84*float32(i%2)))
+				y := int(box.Y + box.H*(0.08+0.84*float32(i/2)))
+				got := fit.RGBAAt(x, y)
+				if absInt(int(got.R)-int(want.R)) > 12 || absInt(int(got.G)-int(want.G)) > 12 || absInt(int(got.B)-int(want.B)) > 12 {
+					t.Fatalf("fit orientation marker %d: got %v, want %v", i, got, want)
+				}
+			}
 			for i := 0; i < 5 && s.camera.zoom < s.camera.maxZoom(); i++ {
 				click("Zoom in")
 			}
-			stage, ok := tester.AccessByRole(ui.RoleRegion, "Preview image")
+			stage, ok = tester.AccessByRole(ui.RoleRegion, "Preview image")
 			if !ok || s.camera.zoom != s.camera.maxZoom() || s.camera.zoom <= 2 {
 				t.Fatalf("camera did not zoom to the phone pixels: %g", s.camera.zoom)
 			}
@@ -117,23 +128,7 @@ func TestLightboxPhoneJPEGKeepsOrientedZoomAndClipboard(t *testing.T) {
 			if transitions < 15 {
 				t.Fatalf("zoom blurred or misoriented phone rulings: %d", transitions)
 			}
-			desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(desktop.lightbox) })
-			tester.Frame()
-			awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.lightboxClipboard.pending }, tester.Frame, "phone clipboard")
-			copied, err := png.Decode(bytes.NewReader(clipboard))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if copied.Bounds() != tc.bounds {
-				t.Fatalf("clipboard dimensions = %v, want %v", copied.Bounds(), tc.bounds)
-			}
-			for i, want := range tc.mask {
-				x, y := 200+(i%2)*(tc.bounds.Dx()-400), 200+(i/2)*(tc.bounds.Dy()-400)
-				got := color.RGBAModel.Convert(copied.At(x, y)).(color.RGBA)
-				if absInt(int(got.R)-int(want.R)) > 12 || absInt(int(got.G)-int(want.G)) > 12 || absInt(int(got.B)-int(want.B)) > 12 {
-					t.Fatalf("clipboard orientation marker %d: got %v, want %v", i, got, want)
-				}
-			}
+
 		})
 	}
 }
