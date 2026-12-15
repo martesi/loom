@@ -32,7 +32,7 @@ func renderCanvasPreviewButton(card ui.Element, row *ui.Store[displayedCanvasBox
 			Style(s.Position(s.Absolute), s.ZIndex(canvasSelectedCardZ+1),
 				s.Right(func() float32 { return max(0, min(6, row.Get().bounds.W-size())) }),
 				s.Top(func() float32 { b := row.Get().bounds; return max(0, min(6, b.H-size())) }),
-				s.Width(size), s.Height(size), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
+				s.Width(size), s.Height(size), s.Radius(14), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 				s.Background(s.RGBA(0, 0, 0, .7)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, .2)), s.Hover(s.Background(s.RGBA(0, 0, 0, .9)))).
 			FocusRingColor(lightboxWhite).OnFocus(func(got bool) {
 			if got {
