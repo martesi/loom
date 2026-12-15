@@ -12,6 +12,7 @@ const floatingAssetsWidth = 264
 
 // Glyph geometry follows Stitch Floating Assets B Interior 2.
 var (
+	floatingGripIcon       = ui.MustParseSVG([]byte(`<svg viewBox="0 0 16 16" fill="#000"><circle cx="5" cy="4" r="1.2"/><circle cx="11" cy="4" r="1.2"/><circle cx="5" cy="8" r="1.2"/><circle cx="11" cy="8" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="11" cy="12" r="1.2"/></svg>`))
 	floatingListIcon       = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`))
 	floatingGridIcon       = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>`))
 	floatingFilterIcon     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v5l-4 2v-7L3 5z"/></svg>`))
@@ -113,17 +114,19 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 	panel := ui.Column().Key("floating-assets").Style(s.Position(s.Absolute), s.ZIndex(34), s.Left(func() float32 { return origin().X }), s.Top(func() float32 { return origin().Y }), s.Width(floatingAssetsWidth), s.Height(height), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border), s.Radius(16), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, .16)})).OnHover(d.floatingAssetsHover())
 	panel.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(4), s.Align(s.Center), s.BorderWidth(0, 0, 1), s.BorderColor(theme.Border)).Children(func() {
-			handle := ui.Row().Role(ui.RoleGroup).Label("Move Assets").Style(s.Height(s.Fill), s.Grow(1), s.Align(s.Center)).Children(func() {
+			handle := ui.Row().Style(s.Height(s.Fill), s.Grow(1), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if drawers.assetsPinned {
-					ui.Text("⠿ ").Style(s.TextColor(theme.TextMuted), s.FontSize(12))
+					ui.Box().Role(ui.RoleNone).Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) {
+						p.Icon(floatingGripIcon, b, theme.TextMuted)
+					})
 				}
 				ui.Text("Assets").Style(s.FontSize(12), s.FontWeight(600))
 			})
-			pin, label := "Pin", "Pin Assets drawer"
+			pin, label, description := "Pin", "Pin Assets drawer", "Keep Assets open and allow dragging"
 			if drawers.assetsPinned {
-				pin, label = "Pinned", "Unpin Assets drawer"
+				pin, label, description = "Pinned", "Unpin Assets drawer", "Unpin Assets to turn off dragging"
 				var start, base ui.Point
-				handle.OnPointer(func(e ui.PointerEvent) {
+				handle.Role(ui.RoleGroup).Label("Move Assets").Style(s.Cursor(s.CursorGrab), s.Pressed(s.Cursor(s.CursorGrabbing))).OnPointer(func(e ui.PointerEvent) {
 					if e.Button != 0 {
 						return
 					}
@@ -136,7 +139,7 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 					}
 				})
 			}
-			button := ui.Button(pin).Label(label).Checked(drawers.assetsPinned).Style(s.Height(24), s.Padding(0, 8), s.FontSize(11), s.Radius(6)).OnClick(func() { d.runOnUI(func() { d.setCanvasDrawerPinnedOnUI(false, !drawers.assetsPinned) }) })
+			button := ui.Button(pin).Label(label).Description(description).Checked(drawers.assetsPinned).Style(s.Height(24), s.Padding(0, 8), s.FontSize(11), s.Radius(6)).OnClick(func() { d.runOnUI(func() { d.setCanvasDrawerPinnedOnUI(false, !drawers.assetsPinned) }) })
 			if drawers.assetsPinned {
 				button.Style(s.Background(canvasPrimarySoft(theme)), s.TextColor(theme.Accent))
 			}
