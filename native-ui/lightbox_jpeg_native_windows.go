@@ -1,8 +1,11 @@
 package nativeui
 
 import (
+	"bytes"
 	"context"
 	"image"
+	"image/color"
+	"image/jpeg"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -23,6 +26,7 @@ var (
 	lightboxJPEGDecoderClass     = windows.GUID{Data1: 0x9456a480, Data2: 0xe88b, Data3: 0x43ea, Data4: [8]byte{0x9e, 0x73, 0x0b, 0x2d, 0x9b, 0x71, 0xb1, 0xca}}
 	lightboxJPEGDecoderInterface = windows.GUID{Data1: 0x9edde9e7, Data2: 0x8dee, Data3: 0x47ea, Data4: [8]byte{0x99, 0xdf, 0xe6, 0xfa, 0xf2, 0xed, 0x44, 0xbf}}
 	lightboxWICRGBA              = windows.GUID{Data1: 0xf5c7ad2d, Data2: 0x6a8d, Data3: 0x43dd, Data4: [8]byte{0xa7, 0xa8, 0xa2, 0x99, 0x35, 0x26, 0x1a, 0xe9}}
+	lightboxWICCMYK              = windows.GUID{Data1: 0x6fddc324, Data2: 0x4e03, Data3: 0x4bfe, Data4: [8]byte{0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x1c}}
 )
 
 func lightboxPlatformJPEG() service.OriginalJPEGDecoder {
@@ -100,21 +104,52 @@ func decodeLightboxJPEGWIC(ctx context.Context, data []byte, width, height, orie
 			source = rotate
 		}
 	}
-	var rgba uintptr
-	if hr, _, _ := lightboxWICConvert.Call(uintptr(unsafe.Pointer(&lightboxWICRGBA)), source, uintptr(unsafe.Pointer(&rgba))); int32(hr) < 0 || rgba == 0 {
+	// Match the existing unprofiled CMYK interpretation, rather than
+	// asking WIC's automatic RGB transform to choose its own colors.
+	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
 		return nil
 	}
-	defer lightboxWICRelease(rgba)
+	cmyk := config.ColorModel == color.CMYKModel
+	var format windows.GUID
+	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(source, 4), source, uintptr(unsafe.Pointer(&format))); int32(hr) < 0 {
+		return nil
+	}
+	buffer := source
+	if cmyk {
+		if format != lightboxWICCMYK {
+			return nil
+		}
+	} else if format != lightboxWICRGBA {
+		var rgba uintptr
+		if hr, _, _ := lightboxWICConvert.Call(uintptr(unsafe.Pointer(&lightboxWICRGBA)), source, uintptr(unsafe.Pointer(&rgba))); int32(hr) < 0 || rgba == 0 {
+			return nil
+		}
+		defer lightboxWICRelease(rgba)
+		buffer = rgba
+	}
 	if orientation >= 5 {
 		width, height = height, width
 	}
-	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(rgba, 3), rgba, uintptr(unsafe.Pointer(&w)), uintptr(unsafe.Pointer(&h))); int32(hr) < 0 || int(w) != width || int(h) != height || ctx.Err() != nil {
+	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(buffer, 3), buffer, uintptr(unsafe.Pointer(&w)), uintptr(unsafe.Pointer(&h))); int32(hr) < 0 || int(w) != width || int(h) != height || ctx.Err() != nil {
 		return nil
 	}
 	result := image.NewRGBA(image.Rect(0, 0, width, height))
 	// WIC writes directly into the single opaque display buffer.
-	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(rgba, 7), rgba, 0, uintptr(result.Stride), uintptr(len(result.Pix)), uintptr(unsafe.Pointer(&result.Pix[0]))); int32(hr) < 0 || ctx.Err() != nil {
+	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(buffer, 7), buffer, 0, uintptr(result.Stride), uintptr(len(result.Pix)), uintptr(unsafe.Pointer(&result.Pix[0]))); int32(hr) < 0 || ctx.Err() != nil {
 		return nil
+	}
+	if cmyk {
+		for y := 0; y < height; y++ {
+			if ctx.Err() != nil {
+				return nil
+			}
+			pixels := result.Pix[y*result.Stride : (y+1)*result.Stride]
+			for i := 0; i < len(pixels); i += 4 {
+				r, g, b := color.CMYKToRGB(pixels[i], pixels[i+1], pixels[i+2], pixels[i+3])
+				pixels[i], pixels[i+1], pixels[i+2], pixels[i+3] = r, g, b, 255
+			}
+		}
 	}
 	return result
 }
