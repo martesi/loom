@@ -21,7 +21,7 @@ const lightboxSelectedStillPixelLimit = (96 << 20) / 8
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
-func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string) (image.Image, *PreviewAnimation, error) {
+func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, decoder OriginalJPEGDecoder) (image.Image, *PreviewAnimation, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
 	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" && ext != ".gif" {
 		return nil, nil, nil
@@ -48,6 +48,11 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	var pixels image.Image
 	var animation *PreviewAnimation
 	switch ext {
+	case ".jpg", ".jpeg":
+		pixels = decodeLightboxJPEG(data)
+		if pixels == nil && decoder != nil {
+			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
+		}
 	case ".gif":
 		animation = decodeLightboxGIF(ctx, data)
 		if animation != nil {
