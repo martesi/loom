@@ -624,6 +624,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			ToggleFocusCanvas:      toggleFocusCanvas,
 			CanvasInteractive:      !d.modeReconciliationRequired,
 			CanvasHost:             &d.canvasHost,
+			CanvasPageFocus:        &d.pageFocus,
 			CameraStatus:           d.cameraStatus,
 			Arrange:                arrange,
 			ArrangeEnabled:         arrangeEnabled,
