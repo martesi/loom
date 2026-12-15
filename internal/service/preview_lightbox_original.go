@@ -6,9 +6,13 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"io"
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/image/riff"
+	"golang.org/x/image/vp8"
+	"golang.org/x/image/vp8l"
 	"golang.org/x/image/webp"
 
 	"loom/internal/media"
@@ -53,6 +57,10 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	var pixels image.Image
 	var animation *PreviewAnimation
 	switch ext {
+	case ".avif":
+		pixels = media.DecodeSelectedAVIFStill(data)
+	case ".webp":
+		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
 	case ".gif":
 		animation = decodeLightboxGIF(ctx, data)
 		if animation != nil {
@@ -92,19 +100,65 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 	case ".avif":
 		return media.DecodeAVIFStill(data)
 	case ".webp":
-		if len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&0x08 != 0 {
-			return nil // Leave EXIF handling to the renderer.
-		}
-		config, err := webp.DecodeConfig(bytes.NewReader(data))
-		if err != nil || !validPreviewDimensions(config.Width, config.Height) {
-			return nil
-		}
-		pixels, err := webp.Decode(bytes.NewReader(data))
-		if err == nil && pixels != nil && pixels.Bounds() == image.Rect(0, 0, config.Width, config.Height) {
-			return pixels
-		}
+		return decodeLightboxWebP(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4))
 	}
 	return nil
+}
+
+func decodeLightboxWebP(data []byte, pixelLimit int) image.Image {
+	extended := len(data) > 20 && string(data[12:16]) == "VP8X"
+	if extended && data[20]&0x08 != 0 {
+		return nil // Leave EXIF handling to the renderer.
+	}
+	cfg, err := webp.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxPreviewAxis || cfg.Height > maxPreviewAxis || cfg.Width > pixelLimit/cfg.Height {
+		return nil
+	}
+	if cfg.Width > maxPreviewPixels/cfg.Height && !validLargeWebPFrame(data, cfg) {
+		return nil
+	}
+	pixels, err := webp.Decode(bytes.NewReader(data))
+	if err != nil || pixels == nil || pixels.Bounds() != image.Rect(0, 0, cfg.Width, cfg.Height) {
+		return nil
+	}
+	return pixels
+}
+
+// The extended WebP config describes the canvas, not the frame allocation.
+// Check both before admitting the larger selected-image budget.
+func validLargeWebPFrame(data []byte, canvas image.Config) bool {
+	form, chunks, err := riff.NewReader(bytes.NewReader(data))
+	if err != nil || form != (riff.FourCC{'W', 'E', 'B', 'P'}) {
+		return false
+	}
+	for {
+		id, length, chunk, err := chunks.Next()
+		if err != nil {
+			return false
+		}
+		switch id {
+		case riff.FourCC{'V', 'P', '8', 'X'}:
+			var flags [1]byte
+			if length != 10 {
+				return false
+			}
+			if _, err := io.ReadFull(chunk, flags[:]); err != nil || flags[0]&(0x20|0x08|0x02) != 0 {
+				return false // Keep profile, orientation, and animation handling in the rendition route.
+			}
+		case riff.FourCC{'V', 'P', '8', ' '}:
+			if length > uint32(len(data)) {
+				return false
+			}
+			d := vp8.NewDecoder()
+			d.Init(chunk, int(length))
+			frame, err := d.DecodeFrameHeader()
+			return err == nil && frame.Width == canvas.Width && frame.Height == canvas.Height
+		case riff.FourCC{'V', 'P', '8', 'L'}:
+			frame, err := vp8l.DecodeConfig(chunk)
+			return err == nil && frame.Width == canvas.Width && frame.Height == canvas.Height
+		}
+	}
 }
 
 func decodeLightboxPNG(data []byte) *image.RGBA {
