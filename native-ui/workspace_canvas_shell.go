@@ -102,8 +102,16 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 }
 
 func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
-	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(14), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		canvasPill("Canvas workspace controls", theme, .95).Style(s.Padding(4, 8), s.Gap(6)).Children(func() {
+	top := float32(12)
+	if !extendedWorkspace {
+		top = 14
+	}
+	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(top), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		pill := canvasPill("Canvas workspace controls", theme, .95)
+		if !extendedWorkspace {
+			pill.Style(s.Padding(4, 8), s.Gap(6))
+		}
+		pill.Children(func() {
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
 			if extendedWorkspace {
 				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
@@ -138,7 +146,9 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 					run("toggle-inspector")
 				})
 			}
-			ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(theme.Border)).AccessHidden(true)
+			if !extendedWorkspace {
+				ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(theme.Border)).AccessHidden(true)
+			}
 			repositoryFileMenu(data, actions, theme)
 		})
 	})
@@ -147,12 +157,16 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 const canvasPillRadius = 24
 
 func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready ...func() bool) {
+	height := float32(32)
+	if !extendedWorkspace {
+		height = 27
+	}
 	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4)).Children(func() {
 		for _, state := range []struct{ id, label string }{{"view", "View"}, {"edit", "Edit"}} {
 			button := ui.ButtonBase().Key(state.id).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
 				Disabled(func() bool {
 					return change == nil || len(ready) > 0 && ready[0] != nil && !ready[0]()
-				}).Style(s.Height(27), s.Padding(0, 12), s.Radius(canvasPillRadius))
+				}).Style(s.Height(height), s.Padding(0, 12), s.Radius(canvasPillRadius))
 			textColor := theme.Text
 			if mode == state.id {
 				button.Style(s.Background(s.RGB(0, 103, 198)), s.Hover(s.Background(s.RGB(0, 91, 168))))
