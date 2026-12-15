@@ -110,6 +110,9 @@ func TestNativeSettingsScopesAndHeader(t *testing.T) {
 			if button("Appearance").Current != ui.CurrentPage || !tester.HasText("Saved for your user account on this device. Applies across repositories.") || !tester.HasText("Theme") || tester.HasText("Import files as") {
 				t.Fatal("Appearance scope is not isolated")
 			}
+			if _, found := tester.AccessByRole(ui.RolePopUpButton, "Density"); found || tester.HasText("Density") {
+				t.Fatal("Appearance contains the retired Density field")
+			}
 			capture("Appearance")
 			for range 3 {
 				tester.Key(ui.Shift, ui.KeyTab)
