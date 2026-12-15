@@ -30,6 +30,9 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, drawer bool, fromButton bool) {
 	c := ui.Current()
 	open := ui.NewSignal(false)
+	if drawer && !extendedWorkspace {
+		d.holdFloatingAssetsForMenu(open)
+	}
 	var popup *ui.MenuParts
 	var placement []ui.Placement
 	if fromButton {
