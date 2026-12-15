@@ -9,6 +9,16 @@ import (
 	"loom/internal/service"
 )
 
+// The six glyphs come from Stitch’s active Assets menu reference.
+var assetMenuIcons = map[string]*ui.SVG{
+	"preview":           ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>`)),
+	"center-on-canvas":  ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" stroke-width="1.8"></circle><path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>`)),
+	"copy-original":     ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><rect height="13" rx="2" stroke-width="1.8" width="13" x="9" y="9"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>`)),
+	"show-in-folders":   ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><polyline points="15 3 21 3 21 9" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></polyline><line stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" x1="10" x2="21" y1="14" y2="3"></line></svg>`)),
+	"archive-selection": ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></polyline><rect height="5" stroke-width="1.8" width="22" x="1" y="3"></rect><line stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" x1="10" x2="14" y1="12" y2="12"></line></svg>`)),
+	trashAssetsAction:   ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>`)),
+}
+
 func (d *Desktop) assetRowMenuOnUI(row ui.Element, id int64) {
 	d.assetRowMenuForSurfaceOnUI(row, id, false)
 }
@@ -121,7 +131,19 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			if action.Dangerous {
 				ink = style.Palette.Danger
 			}
-			item.Children(func() { ui.Text(action.Label).Style(style.FontSize(12.5), style.TextColor(ink)) })
+			item.Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+					icon := ui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).AccessHidden(true)
+					if glyph := assetMenuIcons[action.ID]; glyph != nil {
+						iconInk := style.Palette.TextMuted
+						if action.Dangerous {
+							iconInk = ink
+						}
+						icon.Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(glyph, b, iconInk) })
+					}
+					ui.Text(action.Label).Style(style.FontSize(12.5), style.TextColor(ink))
+				})
+			})
 			item.OnClick(action.Run)
 			if firstEnabled && action.Enabled {
 				firstEnabled = false

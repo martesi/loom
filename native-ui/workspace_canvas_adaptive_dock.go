@@ -6,6 +6,7 @@ import (
 )
 
 var (
+	adaptiveReverseIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>`))
 	adaptiveChevronUp   = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>`))
 	cancelLinkIcon      = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`))
 	adaptiveFitIcon     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>`))
@@ -118,7 +119,7 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 					canvasPendingLinkPopover(state.tool, state.anchorName, actions, theme)
 				}
 			case state.reverse:
-				iconButton("Reverse relationship", "reverse-link", reverseIcon, 26, 26, true).
+				iconButton("Reverse relationship", "reverse-link", adaptiveReverseIcon, 26, 26, true).
 					OnClick(func() { run("reverse-relationship") })
 			}
 		})
