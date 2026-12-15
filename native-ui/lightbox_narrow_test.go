@@ -50,7 +50,11 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			dispatcher := newQueuedDispatcher()
 			desktop.attachDispatcher(dispatcher)
 			t.Cleanup(func() { closeDesktopAndWait(t, desktop) })
-			tester := ui.NewTester(desktop.View, float32(width), float32(480))
+			height := float32(480)
+			if width == 1200 {
+				height = 800
+			}
+			tester := ui.NewTester(desktop.View, float32(width), height)
 			if err := tester.Click(filepath.Base(path)); err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +100,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			assertStage := func(w int) {
 				t.Helper()
 				stage, ok := tester.AccessByRole(ui.RoleRegion, "Preview image")
-				if !ok || stage.Bounds != (ui.Rect{W: float32(w), H: 480}) {
+				if !ok || stage.Bounds != (ui.Rect{W: float32(w), H: height}) {
 					t.Fatalf("preview does not reach the viewport edges: %+v", stage.Bounds)
 				}
 				if p := tester.Image().RGBAAt(1, 1); p != (color.RGBA{17, 17, 17, 255}) {
@@ -136,7 +140,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 				rail = 248
 			}
 			if info, found := tester.AccessByRole(ui.RoleRegion, "Image info"); !found ||
-				info.Bounds.X != float32(width-rail) || info.Bounds.W != float32(rail) || info.Bounds.H != 480 {
+				info.Bounds.X != float32(width-rail) || info.Bounds.W != float32(rail) || info.Bounds.H != height {
 				t.Fatalf("info panel does not occupy the full-height responsive rail: %+v", info.Bounds)
 			}
 			assertStage(width - rail)
@@ -163,7 +167,28 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 					t.Fatalf("related tile did not paint blue original pixels: %v", pixel)
 				}
 			}
+			pointerOutside := ui.Point{X: 2, Y: 2}
+			tester.MoveTo(pointerOutside)
+			pixelX, pixelY := int(tile.X), int(tile.Y+tile.H/2)
+			unhovered := tester.Image().RGBAAt(pixelX, pixelY)
+			tester.MoveTo(tile.Center())
+			if hovered := tester.Image().RGBAAt(pixelX, pixelY); hovered == unhovered {
+				t.Errorf("hover did not show the related thumbnail border: %v", hovered)
+			}
+			if current := buttonBounds(filepath.Base(outside.FilePath)); current != tile {
+				t.Errorf("hover moved the related thumbnail: %v -> %v", tile, current)
+			}
 			click(filepath.Base(outside.FilePath))
+			tester.MoveTo(pointerOutside)
+			source := buttonBounds(filepath.Base(first.FilePath))
+			hint, found := tester.Find("Jump in Preview →")
+			if !found {
+				t.Fatal("related source label not found")
+			}
+			tester.MoveTo(source.Center())
+			if current, found := tester.Find("Jump in Preview →"); !found || current != hint {
+				t.Errorf("hover moved the related source content: %v -> %v", hint, current)
+			}
 			if err := tester.Click("Details"); err != nil {
 				t.Fatal(err)
 			}
