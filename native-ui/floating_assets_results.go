@@ -23,6 +23,37 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 		return visible
 	}, func(a, b []service.LibraryRow) bool { return reflect.DeepEqual(a, b) })
 
+	renderEmpty := func(gallery bool) {
+		type emptyState struct {
+			empty, hasAssets, search bool
+			status                   assetStatusMode
+			availability             assetAvailabilityFilter
+			pairing                  assetPairingFilter
+			tag                      int
+		}
+		ui.DynamicOn(func() emptyState {
+			if len(rows.Get()) != 0 {
+				return emptyState{}
+			}
+			browse := actions.ReadAssetBrowse()
+			return emptyState{true, len(data.assetSnapshot(browse.status)) != 0, browse.search != "",
+				browse.status, browse.availability, browse.pairing, browse.tag}
+		}, func(state emptyState) {
+			if state.empty {
+				count := 0
+				if state.hasAssets {
+					count = 1
+				}
+				content := func() { renderAssetEmptyStatus(ui.Untrack(current), s.Palette.TextMuted, count, 0) }
+				if gallery {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(10)).Children(content)
+				} else {
+					content()
+				}
+			}
+		})
+	}
+
 	type layout struct {
 		gallery bool
 		options assetGalleryOptions
@@ -37,7 +68,7 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 			revealSequence++
 		}
 		lastReveal = browse.drawerRevealID
-		return layout{browse.gallery && len(rows.Get()) != 0, browse.options, revealSequence}
+		return layout{browse.gallery, browse.options, revealSequence}
 	}, func(shape layout) {
 		view := d.drawerAssetBrowseActions(ui.Untrack(current), theme)
 		// A locate/import/rename may ask for explicit focus. Treat that as
@@ -54,6 +85,7 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 			}
 		}
 		if shape.gallery {
+			renderEmpty(true)
 			renderAssetGalleryItems(rows.Get, 0, view, theme, previewPane{}, gridScroll)
 			return
 		}
@@ -63,29 +95,7 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 		observeAssetPostersWithScroll(list, view, paint, listScroll)
 		list.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Gap(6)).Children(func() {
-				type emptyState struct {
-					empty, hasAssets, search bool
-					status                   assetStatusMode
-					availability             assetAvailabilityFilter
-					pairing                  assetPairingFilter
-					tag                      int
-				}
-				ui.DynamicOn(func() emptyState {
-					if len(rows.Get()) != 0 {
-						return emptyState{}
-					}
-					browse := actions.ReadAssetBrowse()
-					return emptyState{true, len(data.assetSnapshot(browse.status)) != 0, browse.search != "",
-						browse.status, browse.availability, browse.pairing, browse.tag}
-				}, func(state emptyState) {
-					if state.empty {
-						count := 0
-						if state.hasAssets {
-							count = 1
-						}
-						renderAssetEmptyStatus(ui.Untrack(current), s.Palette.TextMuted, count, 0)
-					}
-				})
+				renderEmpty(false)
 				ui.For(rows.Get, func(row service.LibraryRow) int64 { return row.ID }, func(row service.LibraryRow) {
 					renderAssetListRow(row, false, false, view, theme, previewPane{}, paint)
 				})

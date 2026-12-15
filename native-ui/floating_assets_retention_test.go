@@ -145,6 +145,27 @@ func TestFloatingAssetsRetainsRowsWhileFiltering(t *testing.T) {
 			if grid == 0 || grid != nodeID("Asset gallery") || len(d.currentVisibleAssetIDsOnUI()) != 26 {
 				t.Fatal("grid container did not survive membership expansion")
 			}
+			for range 4 {
+				for _, query := range []string{"zzzz", "common"} {
+					v.Key(ui.Cmd, ui.KeyA)
+					v.Type(query)
+					v.Frame()
+					empty := query == "zzzz"
+					if nodeID("Asset gallery") != grid || !v.Focused("Search Assets") || (len(d.currentVisibleAssetIDsOnUI()) == 0) != empty ||
+						v.HasText("No "+assetStatusActive.noun()+" match this search.") != empty {
+						t.Fatalf("search %q: focus, results, or empty feedback incorrect: %v", query, v.Texts())
+					}
+				}
+			}
+			if nodeID("Asset gallery") != grid {
+				t.Error("grid remounted crossing empty boundary")
+			}
+			v.MoveTo(ui.Point{X: 100, Y: 210})
+			v.Resize(size[0]+40, size[1]+20)
+			v.Frame()
+			if nodeID("Asset gallery") != grid || !v.Focused("Search Assets") {
+				t.Fatal("hover or resize remounted the grid or moved focus")
+			}
 			click("Asset list view")
 			if !v.Focused("Asset list view") || d.assetGallery {
 				t.Fatal("list switch lost focus or did not apply")

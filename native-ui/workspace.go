@@ -137,7 +137,7 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
 				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
 			})
-			repositoryFileMenu(data, actions, theme)
+			repositoryFileMenu(data, actions)
 			assetCount := len(data.Assets)
 			if page == assetsPage {
 				assetCount = len(data.assetSnapshot(actions.AssetStatus))

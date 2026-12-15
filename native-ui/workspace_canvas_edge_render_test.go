@@ -15,9 +15,8 @@ func TestCanvasRelationshipUsesReferenceActiveAndSelectedStroke(t *testing.T) {
 	var selected []int64
 	var surface ui.Element
 	tester := ui.NewTester(func() {
-		c := ui.Current()
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Ref(&surface).Draw(func(p *ui.Painter, bounds ui.Rect) {
-			drawCanvasEdges(p, bounds, []canvasDrawnCurve{curve}, selected, 1, c.Theme())
+			drawCanvasEdges(p, bounds, []canvasDrawnCurve{curve}, selected, 1)
 		})
 	}, float32(160), float32(80))
 
@@ -66,10 +65,9 @@ func TestCanvasEdgePaintKeepsClippedSelectedArrowAndCrossing(t *testing.T) {
 	}
 	var host ui.Rect
 	tester := ui.NewTester(func() {
-		c := ui.Current()
 		ui.Box().Style(s.Width(160), s.Height(100), s.Margin(20, 32), s.Background(s.RGB(255, 255, 255))).Draw(func(p *ui.Painter, b ui.Rect) {
 			host = b
-			drawCanvasEdges(p, b, curves, []int64{2}, 1, c.Theme())
+			drawCanvasEdges(p, b, curves, []int64{2}, 1)
 		})
 	}, 240, 150)
 	img := tester.Image()

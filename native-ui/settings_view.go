@@ -286,15 +286,15 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 		ui.Text("Saved for your user account on this device. Applies across repositories.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		ui.Field("Theme", func() {
 			value := func() string { return titleCaseSetting(data().Theme, "System") }
-			chosen := ui.NewSignal(value())
+			chosen := ui.NewSignal(ui.Untrack(value))
 			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
 			settingsSelect(chosen, []string{"System", "Light", "Dark"}).Label("Theme").Style(settingsSelectStyle(32, 6)).Disabled(func() bool { return settingDisabled(data(), SettingTheme) }).OnChange(func() {
 				if actions.OnThemeChange != nil {
 					actions.OnThemeChange(strings.ToLower(chosen.Get()))
 				}
 			})
-			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingTheme] }, func(_ SettingAvailability) {
-				settingStatus(data(), SettingTheme, "Theme")
+			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingTheme] }, func(availability SettingAvailability) {
+				settingStatus(availability, "Theme")
 			})
 		})
 	})
@@ -417,7 +417,7 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 							actions.OnImportModeChange(strings.ToLower(chosen.Get()))
 						}
 					})
-				settingStatus(data, SettingImportMode, "Import files as")
+				settingStatus(data.Availability[SettingImportMode], "Import files as")
 			})
 		settingsRepositoryField("View layout width", 7,
 			"Controls how View arranges components. The canvas width is sampled when arranging; resizing does not rearrange the board.", func() {
@@ -439,7 +439,7 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 						}
 					}
 				})
-				settingStatus(data, SettingViewLayoutWidth, "View layout width")
+				settingStatus(data.Availability[SettingViewLayoutWidth], "View layout width")
 			})
 		settingsRepositoryField("Group spacing", 0,
 			"Space between groups in canvas units. Applies the next time you auto-arrange View or the whole canvas in Edit.", func() {
@@ -457,7 +457,7 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 						actions.OnGroupSpacingChange(raw)
 					}
 				})
-				settingStatus(data, SettingGroupSpacing, "Group spacing")
+				settingStatus(data.Availability[SettingGroupSpacing], "Group spacing")
 			})
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 			rescan := ui.Button("Rescan repository").Style(s.Height(32), s.Padding(0, 12), s.FontSize(12), s.FontWeight(600), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.RGBA(0, 0, 0, .16))).
@@ -557,8 +557,7 @@ func normalizeGroupSpacing(value string) string {
 	}
 }
 
-func settingStatus(data *SettingsSnapshot, key SettingKey, label string) {
-	state := data.Availability[key]
+func settingStatus(state SettingAvailability, label string) {
 	message := ""
 	switch {
 	case state.Loading:

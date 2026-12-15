@@ -14,12 +14,12 @@ var (
 	adaptiveArrangeIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>`))
 )
 
-func canvasBottomDock(mode string, state canvasDockState, actions workspaceActions, theme *ui.Theme) {
+func canvasBottomDock(mode string, state canvasDockState, actions workspaceActions) {
 	ctx := ui.Current()
 	ui.Row().Key("canvas-dock-overlay").
 		Style(s.Position(s.Absolute), s.ZIndex(25), s.Left(func() float32 { return ctx.Size().Get().Width/2 - 34 }),
 			s.Bottom(12)).PassThrough(true).Children(func() {
-		canvasPill("Canvas Actions", theme, .95).Style(s.Padding(4, 6)).Children(func() {
+		canvasPill("Canvas Actions", .95).Style(s.Padding(4, 6)).Children(func() {
 			run := func(id string) {
 				if actions.CanvasAction != nil {
 					actions.CanvasAction(id)
@@ -28,12 +28,12 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 			iconButton := func(label, key string, icon *ui.SVG, width, height float32, primary bool) ui.Element {
 				button := ui.ButtonBase().Key(key).Label(label).
 					Style(s.Width(width), s.Height(height), s.Radius(14), s.NoShrink(true))
-				ink := theme.Text
+				ink := s.Palette.Text
 				if primary {
 					button.Style(s.Background(s.RGB(0, 102, 204)), s.Hover(s.Background(s.RGB(0, 85, 179))))
 					ink = s.Palette.AccentText
 				} else {
-					button.Style(s.Hover(s.Background(theme.SurfaceHover)))
+					button.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 				}
 				return button.Draw(func(p *ui.Painter, b ui.Rect) {
 					side := float32(14)
@@ -45,7 +45,7 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 			}
 			const cameraPrimaryWidth, cameraInset, cameraBorder = 28, 2, 1
 			ui.Row().Key("adaptive-camera").Role(ui.RoleGroup).Label("Camera").
-				Style(s.Radius(18), s.Padding(cameraInset), s.Background(theme.SurfaceHover), s.BorderColor(theme.Border),
+				Style(s.Radius(18), s.Padding(cameraInset), s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Border),
 					s.BorderWidth(cameraBorder), s.Align(s.Center)).Children(func() {
 				label, id, glyph := "Fit View", "fit-all", adaptiveFitIcon
 				if state.count > 0 {
@@ -69,18 +69,18 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 					// MenuBase owns focus on the chevron. Align its panel to the group.
 					panel.Label("Camera actions").Style(s.MinWidth(168), s.Padding(4), s.Radius(12), s.Gap(0),
 						s.Translate(-(cameraPrimaryWidth+cameraInset+cameraBorder), 0),
-						s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(theme.Border),
+						s.Background(func() s.Color { return canvasShellCard(ctx.Theme()) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 						s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, .16)}))
 					row := func(label, id, hint string, glyph *ui.SVG, enabled func() bool) {
 						item := menu.Item().Label(label).Disabled(func() bool { return !enabled() }).
 							Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6), s.Align(s.Center),
-								s.Focused(s.Background(theme.SurfaceHover))).
+								s.Focused(s.Background(s.Palette.SurfaceHover))).
 							OnClick(func() { run(id) })
 						item.Children(func() {
 							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-								ui.Box().Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(glyph, b, theme.TextMuted) })
+								ui.Box().Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(glyph, b, s.Palette.TextMuted) })
 								ui.Text(label).Style(s.FontSize(12), s.Grow(1))
-								ui.Text(hint).Style(s.FontSize(10), s.TextColor(theme.TextMuted))
+								ui.Text(hint).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 							})
 						})
 					}
@@ -119,7 +119,7 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 					link.AutoFocus()
 				}
 				if armed {
-					canvasPendingLinkPopover(state.tool, state.anchorName, actions, theme)
+					canvasPendingLinkPopover(state.tool, state.anchorName, actions)
 				}
 			case state.reverse:
 				iconButton("Reverse relationship", "reverse-link", adaptiveReverseIcon, 26, 26, true).
@@ -129,7 +129,7 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 	})
 }
 
-func canvasPendingLinkPopover(tool canvasConnectTool, anchor string, actions workspaceActions, theme *ui.Theme) {
+func canvasPendingLinkPopover(tool canvasConnectTool, anchor string, actions workspaceActions) {
 	if actions.CanvasConnectAction == nil {
 		return
 	}
@@ -142,14 +142,14 @@ func canvasPendingLinkPopover(tool canvasConnectTool, anchor string, actions wor
 	}
 	ui.Column().Key("link-popover-c").Role(ui.RoleGroup).Label("Pending link").
 		Style(s.Position(s.Absolute), s.Right(-6), s.Bottom(44), s.ZIndex(5), s.Width(168),
-			s.Padding(8), s.Gap(6), s.Radius(12), s.Background(canvasShellCard(theme)),
-			s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, .17)})).
+			s.Padding(8), s.Gap(6), s.Radius(12), s.Background(s.Palette.Background),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, .17)})).
 		Children(func() {
 			ui.Row().Style(s.Gap(6), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-				ui.Text("NEXT IMAGE").Style(s.FontSize(10), s.FontWeight(600), s.TextColor(theme.TextMuted), s.NoShrink(true))
+				ui.Text("NEXT IMAGE").Style(s.FontSize(10), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 				ui.Row().Style(s.MinWidth(0), s.Align(s.Center)).Children(func() {
 					for _, part := range diagram {
-						attrs := s.Of(s.FontSize(10), s.FontWeight(600), s.TextColor(theme.Accent), s.SingleLine(true))
+						attrs := s.Of(s.FontSize(10), s.FontWeight(600), s.TextColor(s.Palette.Accent), s.SingleLine(true))
 						if part == anchor {
 							ui.Text(part).Style(attrs, s.MinWidth(0), s.Ellipsis("…"))
 						} else {
@@ -162,10 +162,10 @@ func canvasPendingLinkPopover(tool canvasConnectTool, anchor string, actions wor
 				s.Width(10), s.Height(6)).Draw(func(p *ui.Painter, b ui.Rect) {
 				var caret ui.Path
 				caret.MoveTo(b.X, b.Y).LineTo(b.X+b.W/2, b.Y+b.H).LineTo(b.X+b.W, b.Y).Close()
-				p.FillPath(&caret, canvasShellCard(theme))
+				p.FillPath(&caret, s.Palette.Background)
 			})
 			ui.Row().Role(ui.RoleRadioGroup).Label("Next image role").
-				Style(s.Padding(2), s.Gap(2), s.Radius(8), s.Background(theme.SurfaceHover)).Children(func() {
+				Style(s.Padding(2), s.Gap(2), s.Radius(8), s.Background(s.Palette.SurfaceHover)).Children(func() {
 				for _, option := range []struct {
 					label string
 					tool  canvasConnectTool
@@ -176,12 +176,12 @@ func canvasPendingLinkPopover(tool canvasConnectTool, anchor string, actions wor
 						Style(s.Width(72), s.NoShrink(true), s.Align(s.Center), s.Height(24), s.Padding(0, 4), s.Radius(5)).
 						OnClick(func() { actions.CanvasConnectAction(option.tool) })
 					if chosen {
-						radio.Style(s.Background(canvasShellCard(theme)))
+						radio.Style(s.Background(s.Palette.Background))
 					}
 					radio.Children(func() {
 						text := ui.Text(option.label).Style(s.FontSize(11), s.SingleLine(true), s.NoShrink(true))
 						if chosen {
-							text.Style(s.TextColor(theme.Accent), s.FontWeight(600))
+							text.Style(s.TextColor(s.Palette.Accent), s.FontWeight(600))
 						}
 					})
 					if actions.CanvasLinkFocus != nil && actions.CanvasLinkFocus(option.focus) {
