@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/draw"
@@ -76,4 +77,53 @@ func (img orientedJPEG) At(x, y int) color.Color {
 		x, y = right-y, x
 	}
 	return img.Image.At(x+bounds.Min.X, y+bounds.Min.Y)
+}
+
+// JPEGs beyond the portable decoder's budget can use a platform codec
+// with smaller working buffers. Keep this heavier work to one slide at a time.
+var largeLightboxJPEGSlot = make(chan struct{}, 1)
+
+const (
+	lightboxJPEGPlatformPixels = 24_000_000
+	lightboxJPEGPlatformAxis   = 8192
+)
+
+func tryLargeLightboxJPEG(ctx context.Context, data []byte, decode OriginalJPEGDecoder) image.Image {
+	// Preserve the existing renderer for files with a color profile until
+	// platform color-management parity is established.
+	if len(data) > scannedPNGByteLimit || bytes.Contains(data, []byte("ICC_PROFILE\x00")) || ctx.Err() != nil {
+		return nil
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > lightboxJPEGPlatformAxis || cfg.Height > lightboxJPEGPlatformAxis ||
+		cfg.Width > lightboxJPEGPlatformPixels/cfg.Height {
+		return nil
+	}
+	if cfg.Width <= maxPreviewAxis && cfg.Height <= maxPreviewAxis &&
+		cfg.Width <= lightboxSelectedStillPixelLimit/cfg.Height {
+		return nil
+	}
+	orientation, err := media.JPEGOrientation(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	select {
+	case largeLightboxJPEGSlot <- struct{}{}:
+		defer func() { <-largeLightboxJPEGSlot }()
+	case <-ctx.Done():
+		return nil
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	img := decode(ctx, data, cfg.Width, cfg.Height, orientation)
+	want := image.Pt(cfg.Width, cfg.Height)
+	if orientation >= 5 {
+		want.X, want.Y = want.Y, want.X
+	}
+	if img == nil || img.Bounds() != (image.Rectangle{Max: want}) || ctx.Err() != nil {
+		return nil
+	}
+	return img
 }
