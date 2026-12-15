@@ -3,10 +3,16 @@ package nativeui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"os"
+	"path/filepath"
+
+	"github.com/egoist/mygo/ui"
+	"loom/internal/store"
 	"testing"
 )
 
@@ -51,5 +57,47 @@ func TestWindowsLightboxWICJPEGRendersEXIFOrientations(t *testing.T) {
 	cancel()
 	if decoder(ctx, encoded.Bytes(), width, height, 1) != nil || decoder(t.Context(), encoded.Bytes(), width-1, height, 1) != nil {
 		t.Fatal("canceled or dimension-mismatched source was accepted")
+	}
+}
+
+func TestWindowsLightboxWICOpensOriginalOnEntry(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	isolateConfigDir(t)
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "original.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds := image.Rect(0, 0, 6000, 4000)
+	if err := errors.Join(jpeg.Encode(f, image.NewGray(bounds), nil), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if _, err := repo.ScanAndRegisterImages(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.ListImages()
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("scan: %v / %d", err, len(rows))
+	}
+	desktop := NewDesktop(nil)
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	tester := ui.NewTester(desktop.View, 1200, 800)
+	desktop.openRepository(repo.Path)
+	awaitDesktopLoad(t, desktop, dispatcher)
+	tester.Frame()
+	openFolderPreviewForID(t, desktop, dispatcher, tester, rows[0].ID)
+	state := desktop.lightbox
+	if state == nil {
+		t.Fatal("Lightbox did not open")
+	}
+	waitLightboxBitmap(t, state, dispatcher, tester)
+	tester.Frame()
+	if w, h := state.bitmap.Size(); w != bounds.Dx() || h != bounds.Dy() || state.camera.zoom != 1 {
+		t.Fatalf("Lightbox opened at %dx%d, zoom %g; want original at fit", w, h, state.camera.zoom)
 	}
 }
