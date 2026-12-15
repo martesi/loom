@@ -11,7 +11,7 @@ var canvasPreviewIcon = lightboxIcon(`<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4h4
 
 // The card remains hovered while the pointer crosses onto its button.
 // ButtonBase owns the press, so the card's gesture handler never starts.
-func renderCanvasPreviewButton(card ui.Element, row *ui.Store[displayedCanvasBox], frame *ui.Memo[canvasFrame], actions workspaceActions) {
+func renderCanvasPreviewButton(card, imageNode ui.Element, row *ui.Store[displayedCanvasBox], frame *ui.Memo[canvasFrame], actions workspaceActions) {
 	hover := ui.NewSignal(false)
 	// DialogBase restores the exact opener by identity. Keep it mounted
 	// while focus and hover both belong to the modal.
@@ -26,7 +26,12 @@ func renderCanvasPreviewButton(card ui.Element, row *ui.Store[displayedCanvasBox
 		return tool == noCanvasConnect && !g.dragged && !g.pan && !g.link && g.move == nil && g.resize == nil
 	}
 	id := row.Peek().item.ID
-	ui.Show(func() bool { return (hover.Get() || card.FocusWithin() || restoring.Get()) && available() }, func() {
+	ui.Show(func() bool {
+		// Keep the Preview button focused after closing its dialog, but a
+		// pointer-selected card is not keyboard focus and must not reveal it.
+		previewFocused := card.FocusWithin() && !imageNode.Focused()
+		return (hover.Get() || imageNode.FocusVisible() || previewFocused || restoring.Get()) && available()
+	}, func() {
 		size := func() float32 { b := row.Get().bounds; return min(28, b.W, b.H) }
 		button := ui.ButtonBase().Label(fmt.Sprintf("Open image preview · %d", id)).
 			Style(s.Position(s.Absolute), s.ZIndex(canvasSelectedCardZ+1),

@@ -142,7 +142,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			assertStage(width - rail)
 			toggle, found := tester.AccessByRole(ui.RoleToggleButton, "Hide info panel")
 			if !found || !toggle.Checked || !tester.HasText("No prompt attached") || !tester.HasText("—") ||
-				tester.HasText("Derived from") || tester.HasText("Derived images") {
+				tester.HasText("Derived from · 1") || tester.HasText("Derived images · 1") {
 				t.Fatalf("empty info states or checked toggle differ from the original: %q", tester.Texts())
 			}
 			toolbar, found := tester.AccessByRole(ui.RoleToolbar, "Preview actions")
@@ -153,7 +153,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			click("Previous image")
 			showRelatedForTest(t, tester)
 			tile := buttonBounds(filepath.Base(outside.FilePath))
-			if math.Abs(float64(tile.W)-64) > 1e-3 || math.Abs(float64(tile.H)-64) > 1e-3 || !tester.HasText("Derived images") {
+			if math.Abs(float64(tile.W)-64) > 1e-3 || math.Abs(float64(tile.H)-64) > 1e-3 || !tester.HasText("Derived images · 1") {
 				t.Fatalf("related asset is not a labeled 64px thumbnail tile: %+v", tile)
 			}
 			if cachedPreviewFixtureSupported() {
