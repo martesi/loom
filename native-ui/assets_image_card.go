@@ -44,11 +44,14 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 		}).Checked(selected)
 	if drawer && !gallery {
 		if extendedWorkspace {
-			row.Style(s.Padding(6, theme.Space(2)))
+			row.Style(s.Padding(6, theme.Space(2)), s.Checked(s.Background(theme.Selection)))
 		} else {
-			row.Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(border), s.Background(theme.Background))
+			c := ui.Current()
+			row.Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(border),
+				s.Background(func() s.Color { return c.Theme().Background }),
+				s.Dynamic(func() s.Attr { return s.Checked(s.Background(c.Theme().Selection)) }))
 		}
-		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
+		row.Style(s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
 		if !extendedWorkspace {
 			row.Style(s.Padding(4), s.Radius(10), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(border))
@@ -134,7 +137,11 @@ func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery
 		return
 	}
 	if drawer && !gallery {
-		ui.Text(asset.FileName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(theme.Text))
+		ink := theme.Text
+		if !extendedWorkspace {
+			ink = s.Palette.Text
+		}
+		ui.Text(asset.FileName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(ink))
 		return
 	}
 	filename := !gallery || !options.hideFilename

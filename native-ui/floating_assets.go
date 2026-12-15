@@ -106,16 +106,20 @@ func (d *Desktop) floatingAssetsHover() func(bool) {
 
 // Keep the trigger mounted when the panel changes. Remounting under a
 // stationary pointer would synthesize a fresh enter and undo click-close.
-func (d *Desktop) renderFloatingTrigger(visible func() bool, theme *ui.Theme) {
+func (d *Desktop) renderFloatingTrigger(visible func() bool) {
+	c := ui.Current()
 	drawers := &d.canvasDrawers
 	f := &drawers.floating
 	ui.ButtonBase().Label("Assets").Children(func() {
 		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-			ui.Box().Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(panelLeftIcon, b, theme.Text) })
+			ui.Box().Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(panelLeftIcon, b, p.Theme().Text) })
 			ui.Text("Assets").Style(s.FontSize(12), s.FontWeight(600))
 		})
 	}).Key("floating-trigger").Role(ui.RoleToggleButton).Checked(visible).Ref(&f.trigger).
-		Style(s.Position(s.Absolute), s.Left(16), s.Top(14), s.ZIndex(35), s.Height(32), s.Justify(s.Center), s.Padding(0, 12), s.FontSize(12), s.Radius(16), s.BorderWidth(1), s.BorderColor(theme.Border), s.Background(theme.Background), s.Checked(s.Background(canvasPrimarySoft(theme)), s.TextColor(theme.Accent))).
+		Style(s.Position(s.Absolute), s.Left(16), s.Top(14), s.ZIndex(35), s.Height(32), s.Justify(s.Center), s.Padding(0, 12), s.FontSize(12), s.Radius(16), s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border }), s.Background(func() s.Color { return c.Theme().Background }),
+			s.Dynamic(func() s.Attr {
+				return s.Checked(s.Background(canvasPrimarySoft(c.Theme())), s.TextColor(s.Palette.Accent))
+			})).
 		OnHover(d.floatingAssetsHover()).OnClick(func() {
 		d.runOnUI(func() { d.setCanvasDrawerOpenOnUI(false, !drawers.assetsOpen || f.peek) })
 	})
@@ -143,9 +147,9 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 		}
 		return h
 	}
-	panel := ui.Column().Key("floating-assets").Style(s.Position(s.Absolute), s.ZIndex(34), s.Left(func() float32 { return origin().X }), s.Top(func() float32 { return origin().Y }), s.Width(floatingAssetsWidth), s.Height(height), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border), s.Radius(16), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, .16)})).OnHover(d.floatingAssetsHover())
+	panel := ui.Column().Key("floating-assets").Style(s.Position(s.Absolute), s.ZIndex(34), s.Left(func() float32 { return origin().X }), s.Top(func() float32 { return origin().Y }), s.Width(floatingAssetsWidth), s.Height(height), s.Background(func() s.Color { return c.Theme().Background }), s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border }), s.Radius(16), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, .16)})).OnHover(d.floatingAssetsHover())
 	panel.Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(4), s.Align(s.Center), s.BorderWidth(0, 0, 1), s.BorderColor(theme.Border)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(4), s.Align(s.Center), s.BorderWidth(0, 0, 1), s.BorderColor(func() s.Color { return c.Theme().Border })).Children(func() {
 			handle := ui.Row().Style(s.Height(s.Fill), s.Grow(1), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if drawers.assetsPinned {
 					ui.Box().Role(ui.RoleNone).Style(s.Width(14), s.Height(14)).Draw(func(p *ui.Painter, b ui.Rect) {
@@ -216,7 +220,7 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 		})
 		filter.OnClick(func() { open.Set(!open.Get()) })
 		filter.Draw(func(p *ui.Painter, b ui.Rect) {
-			drawFloatingAssetIcon(p, b, floatingFilterIcon, 14, theme.Text)
+			drawFloatingAssetIcon(p, b, floatingFilterIcon, 14, p.Theme().Text)
 		})
 		filter.Children(func() {
 			ui.Dynamic(func() {
@@ -228,7 +232,7 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 		ui.Popover(filter, open, func(panel ui.Element) {
 			panel.Role(ui.RoleDialog).Label("Asset filters").Style(s.Width(264), s.MaxHeight(360), s.Padding(10), s.Radius(14), s.Translate(0, -5))
 			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(328)).Children(func() {
-				ui.Dynamic(func() { d.renderFilterChips(read(), theme, func() { open.Set(false) }) })
+				ui.Dynamic(func() { d.renderFilterChips(read(), func() { open.Set(false) }) })
 			})
 		}, ui.Placement{Side: ui.SideRight, Offset: 70, EdgeMargin: 8})
 		// Keep the buttons mounted as the query, layout and selection change.
@@ -253,7 +257,16 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 	})
 }
 
-func (d *Desktop) renderFilterChips(a workspaceActions, theme *ui.Theme, close func()) {
+func (d *Desktop) renderFilterChips(a workspaceActions, close func()) {
+	c := ui.Current()
+	soft := func() s.Color { return canvasPrimarySoft(c.Theme()) }
+	accent := func() s.Color {
+		theme := c.Theme()
+		if theme.Dark {
+			return theme.AccentHover
+		}
+		return theme.Accent
+	}
 	workspace, generation := d.workspace, d.generation
 	change := func(tag string) {
 		d.runOnUI(func() {
@@ -288,28 +301,28 @@ func (d *Desktop) renderFilterChips(a workspaceActions, theme *ui.Theme, close f
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text("Filters").Style(s.FontSize(12), s.FontWeight(600))
 			if count := floatingFilterCount(a); count > 0 {
-				ui.Textf("%d active", count).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(theme.Accent),
-					s.Background(canvasPrimarySoft(theme)), s.Padding(2, 6), s.Radius(99))
+				ui.Textf("%d active", count).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(accent),
+					s.Background(soft), s.Padding(2, 6), s.Radius(99))
 			}
 			ui.Box().Style(s.Grow(1))
-			ui.ButtonBase().Label("Clear filters").Style(s.Height(26), s.Padding(0, 6), s.Radius(6), s.Hover(s.Background(theme.SurfaceHover))).
+			ui.ButtonBase().Label("Clear filters").Style(s.Height(26), s.Padding(0, 6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
 				OnClick(func() { change("") }).Children(func() {
-				ui.Text("Clear filters").Style(s.FontSize(11), s.TextColor(theme.Accent))
+				ui.Text("Clear filters").Style(s.FontSize(11), s.TextColor(accent))
 			})
-			ui.ButtonBase().Label("Close filters").Style(s.Width(24), s.Height(24), s.Radius(6), s.Hover(s.Background(theme.SurfaceHover))).
+			ui.ButtonBase().Label("Close filters").Style(s.Width(24), s.Height(24), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
 				OnClick(close).Draw(func(p *ui.Painter, b ui.Rect) {
-				drawFloatingAssetIcon(p, b, cancelLinkIcon, 14, theme.TextMuted)
+				drawFloatingAssetIcon(p, b, cancelLinkIcon, 14, p.Theme().TextMuted)
 			})
 		})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(theme.Border))
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return c.Theme().Border }))
 		group := func(name string, items func()) {
-			ui.Text(name).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(theme.TextMuted))
+			ui.Text(name).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
 			ui.Row().Role(ui.RoleGroup).Label(name).Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(items)
 		}
 		chip := func(label string, active bool, run func()) {
-			b := ui.Button(label).Role(ui.RoleToggleButton).Checked(active).Style(s.MaxWidth(222), s.Height(26), s.Padding(0, 8), s.FontSize(11), s.Radius(8), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border)).OnClick(run)
+			b := ui.Button(label).Role(ui.RoleToggleButton).Checked(active).Style(s.MaxWidth(222), s.Height(26), s.Padding(0, 8), s.FontSize(11), s.Radius(8), s.Background(func() s.Color { return c.Theme().Background }), s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border })).OnClick(run)
 			if active {
-				b.Style(s.Background(canvasPrimarySoft(theme)), s.TextColor(theme.Accent))
+				b.Style(s.Background(soft), s.TextColor(accent))
 			}
 		}
 		group("Asset Status", func() {

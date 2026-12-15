@@ -83,7 +83,7 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 						if state.hasAssets {
 							count = 1
 						}
-						renderAssetEmptyStatus(ui.Untrack(current), theme, count, 0)
+						renderAssetEmptyStatus(ui.Untrack(current), s.Palette.TextMuted, count, 0)
 					}
 				})
 				ui.For(rows.Get, func(row service.LibraryRow) int64 { return row.ID }, func(row service.LibraryRow) {
@@ -94,9 +94,11 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 	})
 
 	// Match the panel's inside corners without clipping its popovers.
+	c := ui.Current()
 	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center), s.Padding(7, 12),
 		s.MinHeight(33), s.NoShrink(true), s.Radius(0, 0, 15, 15),
-		s.Background(theme.Surface.Alpha(.9)), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border)).Children(func() {
+		s.Background(func() s.Color { return c.Theme().Surface.Alpha(.9) }), s.BorderWidth(1, 0, 0),
+		s.BorderColor(func() s.Color { return c.Theme().Border })).Children(func() {
 		ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				n := len(rows.Get())
@@ -104,14 +106,14 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 					return "1 asset"
 				}
 				return fmt.Sprintf("%d assets", n)
-			}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-			ui.Text("·").Style(s.FontSize(11), s.TextColor(theme.TextMuted)).AccessHidden(true)
+			}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Text("·").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted)).AccessHidden(true)
 			ui.Text(func() string { return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection())) }).
-				Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+				Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Show(func() bool { return len(rows.Get()) != 0 }, func() {
 			ui.Box().Style(s.Grow(1))
-			ui.ButtonBase().Label("Select all results").Style(s.Padding(2, 0), s.Hover(s.TextColor(theme.Accent))).Children(func() {
+			ui.ButtonBase().Label("Select all results").Style(s.Padding(2, 0), s.Hover(s.TextColor(s.Palette.Accent))).Children(func() {
 				ui.Text("Select all results").Style(s.FontSize(11), s.FontWeight(500), s.Underline(true))
 			}).OnClick(func() { d.runOnUI(func() { d.selectAllDrawerAssetsOnUI() }) })
 		})

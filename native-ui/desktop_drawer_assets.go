@@ -273,7 +273,7 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 				if folder != nil {
 					renderAssetFolderEntries(folder, actions, theme)
 				}
-				renderAssetEmptyStatus(actions, theme, len(assets), visibleCount)
+				renderAssetEmptyStatus(actions, theme.TextMuted, len(assets), visibleCount)
 				renderAssetListRows(assets, visible, primary, actions, theme, previewPane{}, paint)
 			})
 		})
