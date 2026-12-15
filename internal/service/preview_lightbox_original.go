@@ -32,7 +32,7 @@ const (
 // bytes bounded separately from the decoded pixels.
 func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, generation uint64) (image.Image, *PreviewAnimation, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
-	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" && ext != ".gif" {
+	if r.IsVideo || !lightboxStillExtension(ext) {
 		return nil, nil, nil
 	}
 	rel, err := filepath.Rel(p.root.path, row.path)
@@ -59,23 +59,7 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if cached := p.lightboxOriginals.reuse(generation, false); cached != nil {
 		pixels = cached
 	} else {
-		switch ext {
-		case ".avif":
-			pixels = media.DecodeSelectedAVIFStill(data)
-		case ".webp":
-			pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
-		case ".gif":
-			animation = decodeLightboxGIF(ctx, data)
-			if animation != nil {
-				pixels = animation.Frames[0].Image
-			}
-		case ".png":
-			if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {
-				pixels = decoded
-			}
-		default:
-			pixels = decodeLightboxStill(data, ext)
-		}
+		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext)
 	}
 	if err := ctx.Err(); err != nil || pixels == nil {
 		return nil, nil, err
@@ -101,6 +85,36 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 		p.lightboxOriginals.remember(generation, false, reusable)
 	}
 	return pixels, animation, ctx.Err()
+}
+
+func lightboxStillExtension(ext string) bool {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif":
+		return true
+	default:
+		return false
+	}
+}
+
+func decodeSelectedLightboxOriginal(ctx context.Context, data []byte, ext string) (pixels image.Image, animation *PreviewAnimation) {
+	switch ext {
+	case ".avif":
+		pixels = media.DecodeSelectedAVIFStill(data)
+	case ".webp":
+		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
+	case ".gif":
+		animation = decodeLightboxGIF(ctx, data)
+		if animation != nil {
+			pixels = animation.Frames[0].Image
+		}
+	case ".png":
+		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {
+			pixels = decoded
+		}
+	default:
+		pixels = decodeLightboxStill(data, ext)
+	}
+	return pixels, animation
 }
 
 func decodeLightboxStill(data []byte, ext string) image.Image {

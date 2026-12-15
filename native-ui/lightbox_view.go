@@ -40,7 +40,7 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	return lightboxViewSnapshot{
 		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
-		fileReady: s.fileCheck == nil && validLightboxPath(asset),
+		fileReady: !s.viewOnly && s.fileCheck == nil && validLightboxPath(asset),
 		bitmap:    s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
 }
