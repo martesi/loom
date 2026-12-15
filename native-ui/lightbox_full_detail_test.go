@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"bytes"
 	"errors"
 	"image"
 	"image/color"
@@ -18,7 +17,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestLightboxZoomAndCopyRetainFullStillDetailWithWarmPreview(t *testing.T) {
+func TestLightboxZoomRetainsFullStillDetailWithWarmPreview(t *testing.T) {
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("disk preview requires Linux or Windows")
 	}
@@ -73,11 +72,6 @@ func TestLightboxZoomAndCopyRetainFullStillDetailWithWarmPreview(t *testing.T) {
 	desktop := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
-	var copied []byte
-	desktop.lightboxClipboard.writePNG = func(data []byte) error {
-		copied = bytes.Clone(data)
-		return nil
-	}
 	desktop.openRepository(repo.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
@@ -118,15 +112,4 @@ func TestLightboxZoomAndCopyRetainFullStillDetailWithWarmPreview(t *testing.T) {
 		t.Fatalf("zoom erased the thin vertical rulings: %d visible transitions, want at least 15", rulings)
 	}
 
-	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(desktop.lightbox) })
-	tester.Frame()
-	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.lightboxClipboard.pending }, tester.Frame, "full-detail clipboard PNG")
-	got, err := png.Decode(bytes.NewReader(copied))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Bounds() != bounds || color.RGBAModel.Convert(got.At(1500, 1100)) != black ||
-		color.RGBAModel.Convert(got.At(1501, 1100)) != paper {
-		t.Fatalf("clipboard lost original dimensions or ruling pixels: %v, %v, %v", got.Bounds(), got.At(1500, 1100), got.At(1501, 1100))
-	}
 }

@@ -27,7 +27,7 @@ type assetFolderReveal struct {
 func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
 	scope := d.inspectorScopeOnUI()
 	if len(scope.ids) != 1 || !d.inspectorFileSelectionReadyOnUI() || d.folderCreate != nil ||
-		d.promptLibrary.open || d.mediaPickerPending {
+		d.mediaPickerPending {
 		return inspectorScope{}, ""
 	}
 	var asset service.LibraryRow
@@ -50,7 +50,7 @@ func (d *Desktop) renderInspectorShowInFolders(owner *inspectorState) {
 		return
 	}
 	_, path := d.assetFolderRevealTargetOnUI()
-	disabled := path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
+	disabled := path == "" || owner.busy || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
 	inspectorActionButton(owner, revealFileLabel(), disabled, true).OnClick(func() {
 		d.runOnUI(func() { d.showInAssetFolderOnUI(owner) })
 	})
@@ -59,7 +59,7 @@ func (d *Desktop) renderInspectorShowInFolders(owner *inspectorState) {
 func (d *Desktop) allowedAssetFolderRevealOnUI(owner *inspectorState) (inspectorScope, string) {
 	scope, path := d.assetFolderRevealTargetOnUI()
 	if path == "" || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI() || d.inspector != owner ||
-		owner != nil && (owner.busy || owner.confirm || !owner.scope.matches(scope)) {
+		owner != nil && (owner.busy || !owner.scope.matches(scope)) {
 		return inspectorScope{}, ""
 	}
 	return scope, path
@@ -138,7 +138,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	}
 	if d.workspace != request.workspace || (!request.scope.drawer || request.owner != nil) && d.inspector != request.owner || d.palette.Open ||
 		d.paletteContextRevision != request.revision || path != request.path || !current ||
-		request.owner != nil && (request.owner.busy || request.owner.confirm) {
+		request.owner != nil && (request.owner.busy) {
 		d.deferUIEffect(request.cancel)
 		return
 	}

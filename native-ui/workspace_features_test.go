@@ -17,7 +17,7 @@ func TestFocusedWorkspace(t *testing.T) {
 	d, q, v := openPreviewWindowMedia(t, path)
 	for _, action := range paletteCatalogSpecs() {
 		switch action.ID {
-		case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file", "save-prompt", "open-prompt-library":
+		case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file":
 			t.Errorf("hidden action %s leaked", action.ID)
 		}
 	}

@@ -62,14 +62,11 @@ type desktopInspectorSnapshot struct {
 	assetCount       int
 	docked           bool
 	busy             bool
-	confirm          bool
-	mixed            bool
 	message          string
 	focus            string
 	move             *inspectorMoveRequest
 	moveReady        bool
 	arranging        bool
-	attachment       bool
 }
 
 func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
@@ -85,10 +82,9 @@ func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
 	if owner := snapshot.owner; owner != nil {
 		snapshot.docked = owner.docked
 		snapshot.records = slices.Clone(owner.records)
-		snapshot.busy, snapshot.confirm, snapshot.mixed = owner.busy, owner.confirm, owner.mixed
+		snapshot.busy = owner.busy
 		snapshot.message, snapshot.focus, snapshot.move = owner.message, owner.focusTarget, owner.move
 		snapshot.moveReady = owner.move != nil && owner.move.ready
-		snapshot.attachment = d.promptLibrary.open && d.promptLibrary.attachment == owner
 	}
 	return snapshot
 }
@@ -123,30 +119,6 @@ func (d *Desktop) desktopSettingsSnapshotOnUI() desktopSettingsSnapshot {
 		snapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
 	}
 	return desktopSettingsSnapshot{open: true, data: snapshot}
-}
-
-type desktopPromptSnapshot struct {
-	session    uint64
-	data       PromptLibraryData
-	draft      *promptCreateDraft
-	saving     bool
-	draftError string
-}
-
-func (d *Desktop) desktopPromptSnapshotOnUI() desktopPromptSnapshot {
-	state := &d.promptLibrary
-	if !state.open {
-		return desktopPromptSnapshot{}
-	}
-	snapshot := desktopPromptSnapshot{
-		session: state.session, draft: state.createDraft, saving: state.attachment != nil && state.attachment.busy,
-		data: PromptLibraryData{Items: slices.Clone(state.items), Query: state.query, SelectedID: state.selectedID,
-			Loading: state.loading, Error: state.errorText, AutoFocusSearch: true},
-	}
-	if state.createDraft != nil {
-		snapshot.draftError = state.createDraft.errorText
-	}
-	return snapshot
 }
 
 type desktopShellNotice struct {
@@ -203,8 +175,6 @@ type desktopPresentation struct {
 	lastSettings     *desktopSettingsSnapshot
 	appearance       *ui.Signal[repoconfig.Appearance]
 	lastAppearance   repoconfig.Appearance
-	prompts          *ui.Signal[*desktopPromptSnapshot]
-	lastPrompts      *desktopPromptSnapshot
 	browse           *ui.Signal[*assetBrowsePresentation]
 	lastBrowse       *assetBrowsePresentation
 	details          *ui.Signal[assetDetailsPresentation]
@@ -241,7 +211,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 		assets := d.desktopAssetSelectionOnUI()
 		settings := d.desktopSettingsSnapshotOnUI()
 		appearance := d.appearanceState().values
-		prompts := d.desktopPromptSnapshotOnUI()
 		browse, details := d.assetBrowsePresentationOnUI(), d.assetDetailsPresentationOnUI()
 		notice := d.desktopShellNoticeOnUI()
 		dialogs := d.assetDialogsPresentationOnUI()
@@ -264,7 +233,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 			lastAssets:     assets,
 			settings:       ui.NewSignal(&settings), lastSettings: &settings,
 			appearance: ui.NewSignal(appearance), lastAppearance: appearance,
-			prompts: ui.NewSignal(&prompts), lastPrompts: &prompts,
 			browse: ui.NewSignal(&browse), lastBrowse: &browse,
 			details: ui.NewSignal(details), lastDetails: details,
 			notice: ui.NewSignal(notice), lastNotice: notice,
@@ -325,7 +293,7 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 	})
 	ui.DynamicOn(func() *inspectorState {
 		snapshot := p.inspector.Get()
-		if snapshot.attachment || snapshot.owner == nil || snapshot.docked {
+		if snapshot.owner == nil || snapshot.docked {
 			return nil
 		}
 		return snapshot.owner
@@ -338,11 +306,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 		d.runOnUI(func() {
 			d.renderSettingsModal(func() *SettingsSnapshot { return &p.settings.Get().data })
 		})
-	})
-	ui.DynamicOn(func() uint64 { return p.prompts.Get().session }, func(session uint64) {
-		if session != 0 {
-			d.runOnUI(func() { d.renderPromptLibrary(p.prompts.Get) })
-		}
 	})
 	ui.DynamicOn(func() *assetFolderCreate { return p.assetDialogs.Get().create }, func(owner *assetFolderCreate) {
 		if owner != nil {
@@ -390,7 +353,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	assets := d.desktopAssetSelectionOnUI()
 	settings := d.desktopSettingsSnapshotOnUI()
 	appearance := d.appearanceState().values
-	prompts := d.desktopPromptSnapshotOnUI()
 	browse, details := d.assetBrowsePresentationOnUI(), d.assetDetailsPresentationOnUI()
 	notice := d.desktopShellNoticeOnUI()
 	dialogs := d.assetDialogsPresentationOnUI()
@@ -407,11 +369,10 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		assetsChanged := !reflect.DeepEqual(assets, p.lastAssets)
 		settingsChanged := !reflect.DeepEqual(settings, *p.lastSettings)
 		appearanceChanged := appearance != p.lastAppearance
-		promptsChanged := !reflect.DeepEqual(prompts, *p.lastPrompts)
 		browseChanged := !reflect.DeepEqual(browse, *p.lastBrowse)
 		detailsChanged := details != p.lastDetails
 		repositoryMenuChanged := repositoryMenu != p.lastRepoMenu
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !promptsChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && !repositoryMenuChanged && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && !repositoryMenuChanged && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
@@ -424,9 +385,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		p.lastRepoMenu, p.lastRecent, p.lastWindowNotice = repositoryMenu, recent, windowNotice
 		if browseChanged {
 			p.lastBrowse = &browse
-		}
-		if promptsChanged {
-			p.lastPrompts = &prompts
 		}
 		if settingsChanged {
 			p.lastSettings = &settings
@@ -478,9 +436,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				}
 				if detailsChanged {
 					p.details.Set(details)
-				}
-				if promptsChanged {
-					p.prompts.Set(&prompts)
 				}
 				if appearanceChanged {
 					p.appearance.Set(appearance)
