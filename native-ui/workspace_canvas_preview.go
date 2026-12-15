@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var canvasPreviewIcon = lightboxIcon(`<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4h4v-4"/>`)
+var canvasPreviewIcon = lightboxIcon(`<path d="M8 4H4v4m12-4h4v4M4 16v4h4M16 20h4v-4"/>`)
 
 // The card remains hovered while the pointer crosses onto its button.
 // ButtonBase owns the press, so the card's gesture handler never starts.

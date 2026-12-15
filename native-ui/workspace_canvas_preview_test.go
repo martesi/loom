@@ -57,6 +57,20 @@ func TestCanvasPreviewOnCard(t *testing.T) {
 				}
 				tt.MoveTo(target.Center())
 				tt.Frame()
+				glyph := tt.Image()
+				center := target.Center()
+				for _, corner := range [][2]int{{-1, -1}, {1, -1}, {-1, 1}, {1, 1}} {
+					visible := false
+					for x := 4; x <= 6; x++ {
+						for y := 4; y <= 6; y++ {
+							pixel := glyph.RGBAAt(int(center.X)+corner[0]*x, int(center.Y)+corner[1]*y)
+							visible = visible || pixel.R > 150 && pixel.G > 150 && pixel.B > 150
+						}
+					}
+					if !visible {
+						t.Errorf("Preview glyph is missing its corner at %v around %v", corner, center)
+					}
+				}
 				tt.ClickAt(target.Center())
 				tt.Frame()
 				verify := func() {
