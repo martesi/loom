@@ -69,6 +69,12 @@ jobs:
         run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|NonPickerCopy|SaveLightboxOriginal|LightboxPickerPNG|LightboxRendition|RenditionCold|RenditionClose)' -count=1 -v
       - run: go test ./...
         working-directory: native-ui
+      - name: Measure progressive JPEG decode on the WIC validation branch
+        if: github.ref == 'refs/heads/review/mygo-lightbox-wic-validation-dec15'
+        working-directory: native-ui
+        env:
+          LOOM_WINDOWS_WIC_PROFILE: '1'
+        run: go test . -run '^TestWindowsLightboxWIC(RendersEXIFOrientations|OpensOriginalOnEntry|Profile)$' -count=1 -v
       - name: Require real FFmpeg native previews and Inspector compression
         shell: pwsh
         working-directory: native-ui
