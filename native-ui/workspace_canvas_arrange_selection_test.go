@@ -66,9 +66,7 @@ func TestCanvasEditArrangeSubgraphMatchesWailsAndReplays(t *testing.T) {
 			t.Fatalf("selection arrange or history discovered outside the selection: %v", err)
 		}
 	}
-	if err := tester.Click("Arrange Subgraph"); err != nil {
-		t.Fatal(err)
-	}
+	openPaletteCommand(t, tester, "arrange subgraph")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Arrange selection complete.")
 	want := slices.Clone(original)
 	// Pinned Wails raw Sugiyama + placeCluster: a→b is the only internal

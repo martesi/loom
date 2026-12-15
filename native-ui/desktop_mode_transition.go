@@ -95,6 +95,10 @@ func (d *Desktop) changeCanvasModeOnUI(target string) {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
+	if target == string(workspaceToolbarView) {
+		d.canvasConnect = canvasConnectState{}
+		d.canvasLinkFocusRequest = noCanvasLinkFocus
+	}
 	d.modeCommandID = id
 	d.modeCommandPath = path
 	d.modeCommandGen = generation

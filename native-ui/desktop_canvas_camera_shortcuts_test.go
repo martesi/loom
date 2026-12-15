@@ -77,7 +77,7 @@ func TestNativeEmptyCanvasAllowsZoomButNotFit(t *testing.T) {
 			api := &service.ImageService{}
 			fitIntent := d.cameraIntentSequence
 			tester.Key(ui.Shift, ui.Key1)
-			if fit, found := tester.AccessByRole(ui.RoleButton, "Fit all"); !found || !fit.Disabled || d.cameraIntentSequence != fitIntent {
+			if fit, found := tester.AccessByRole(ui.RoleButton, "Fit View"); !found || !fit.Disabled || d.cameraIntentSequence != fitIntent {
 				t.Fatal("an empty Canvas accepted Fit all")
 			}
 			wantZoom := zoomViewport(d.workspace.Viewport, 1.2)

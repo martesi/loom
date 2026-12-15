@@ -139,6 +139,8 @@ type Desktop struct {
 	canvasCardFocus              ui.Element
 	canvasEdgeFocus              canvasKeyboardEdgeFocus
 	canvasConnect                canvasConnectState
+	canvasLinkPreference         canvasLinkPreference
+	canvasLinkFocusRequest       canvasLinkFocusTarget
 	assetRowFocus                ui.Element
 	canvasContextMenu            *canvasContextMenu
 	canvasCurveObserver          func([]canvasDrawnCurve)
@@ -546,7 +548,9 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CanvasCanReset:         d.canNavigateCanvasCameraOnUI(),
 			CanvasResetReady:       canvasResetReady,
 			CanvasCanConnect:       d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI()),
-			CanvasConnectAction:    func(tool canvasConnectTool) { d.runOnUI(func() { d.startCanvasConnectOnUI(tool) }) },
+			CanvasConnectAction:    func(tool canvasConnectTool) { d.runOnUI(func() { d.setCanvasLinkDirectionOnUI(tool) }) },
+			CanvasLinkControl:      func() { d.runOnUI(d.toggleCanvasLinkControlOnUI) },
+			CanvasLinkFocus:        d.takeCanvasLinkFocusOnUI,
 			CanvasAssetsOpen:       d.canvasDrawers.assetsVisible,
 			CanvasInspectorOpen:    d.canvasDrawers.inspectorVisible || d.inspectorModalOnUI(),
 			AssetsOwnSelection:     d.inspectorUsesAssetsSelectionOnUI(),

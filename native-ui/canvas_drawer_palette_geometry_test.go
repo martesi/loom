@@ -44,7 +44,7 @@ func TestNativeCanvasDrawerDisablesPaletteSelectionGeometry(t *testing.T) {
 	expectDrawerPaletteAvailability(t, tester, "Align vertically", false)
 }
 
-func TestNativePreviewCommandAndDockFollowActiveCanvasSelection(t *testing.T) {
+func TestNativePreviewCommandAndDoubleClickFollowActiveCanvasSelection(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
 	canvasID := fixture.ids["c.png"]
 	clickCanvasAsset(t, tester, d, canvasID, "c.png")
@@ -70,9 +70,9 @@ func TestNativePreviewCommandAndDockFollowActiveCanvasSelection(t *testing.T) {
 	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
 	canvasPointerCard(t, tester, fixture, "c.png", true)
-	clickDrawerPaletteControl(t, tester, "Preview")
+	previewCanvasCardForJourney(t, tester, canvasAssetLabel(canvasID, "c.png"))
 	if d.lightbox == nil || d.lightbox.position.id != canvasID || d.lightbox.folder != nil {
-		t.Fatal("the Canvas dock did not use the same Preview route")
+		t.Fatal("Canvas double-click did not use the same Preview route")
 	}
 	clickDrawerPaletteControl(t, tester, "Close preview")
 	if err := testerClickWith(tester, ui.Shift, canvasAssetLabel(fixture.ids["b.png"], "b.png")); err != nil {

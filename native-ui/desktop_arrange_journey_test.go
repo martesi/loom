@@ -201,7 +201,7 @@ func TestNativeEmptyGraphDoesNotOfferArrange(t *testing.T) {
 	if outcome := finishNativeCanvasMode(t, desktop, dispatcher, tester, id); outcome.Status != commandSucceeded {
 		t.Fatalf("could not enter Edit for empty fixture: %+v", outcome)
 	}
-	button, found := tester.AccessByRole(ui.RoleButton, "Auto-arrange")
+	button, found := tester.AccessByRole(ui.RoleButton, "Auto Layout")
 	if !found || !button.Disabled {
 		t.Fatalf("reference empty Canvas kept Auto-arrange enabled: %+v found=%t", button, found)
 	}
@@ -399,15 +399,15 @@ func reopenNativeArrangeThroughRecent(t *testing.T, previous *Desktop, fixture n
 
 func startNativeAutoArrange(t *testing.T, desktop *Desktop, tester *ui.Tester) {
 	t.Helper()
-	button, found := tester.AccessByRole(ui.RoleButton, "Auto-arrange")
+	button, found := tester.AccessByRole(ui.RoleButton, "Auto Layout")
 	view := desktop.currentCanvasMode() == string(workspaceToolbarView)
-	if !found || button.Disabled != view {
-		t.Fatalf("Auto-arrange dock state does not match Canvas mode: %+v found=%t View=%t", button, found, view)
+	if found == view || found && button.Disabled {
+		t.Fatalf("Auto Layout dock state does not match Canvas mode: %+v found=%t View=%t", button, found, view)
 	}
 	if view {
-		// The View dock keeps this action disabled; Wails allows its keyboard route.
+		// The camera-only View dock hides the control, not its existing keyboard route.
 		tester.Key(ui.Shift, ui.KeyA)
-	} else if err := tester.Click("Auto-arrange"); err != nil {
+	} else if err := tester.Click("Auto Layout"); err != nil {
 		t.Fatalf("activate whole-canvas Auto-arrange: %v; texts=%q", err, tester.Texts())
 	}
 }

@@ -117,9 +117,9 @@ func openGatedRelatedPreview(t *testing.T, d *Desktop, queue *queuedDispatcher, 
 		}
 		tester.Frame()
 	}
-	click("Preview")
+	previewCanvasCardForJourney(t, tester, canvasAssetLabel(source, "source.png"))
 	if d.lightbox == nil || d.lightbox.position.id != source {
-		t.Fatal("Canvas dock did not preview the selected source")
+		t.Fatal("Canvas double-click did not preview the selected source")
 	}
 	waitLightboxBitmap(t, d.lightbox, queue, tester)
 	click("Show info panel")

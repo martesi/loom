@@ -122,7 +122,10 @@ func clickAndAwaitResetCamera(
 	want service.Viewport,
 ) service.Viewport {
 	t.Helper()
-	if err := tester.Click("Reset 100%"); err != nil {
+	if err := tester.Click("Camera options"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Reset Zoom"); err != nil {
 		t.Fatalf("reset native camera: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()

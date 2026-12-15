@@ -11,10 +11,10 @@ import (
 )
 
 type canvasDockState struct {
-	count              int
-	tool               canvasConnectTool
-	connect, preview   bool
-	fit, edit, arrange bool
+	anchorName                     string
+	count                          int
+	tool                           canvasConnectTool
+	connect, fit, arrange, reverse bool
 }
 
 func (d *Desktop) canvasDockStateOnUI() canvasDockState {
@@ -25,15 +25,15 @@ func (d *Desktop) canvasDockStateOnUI() canvasDockState {
 	}
 	connect := d.canEditCanvasRelationshipsOnUI(d.canvasPointerScopeOnUI())
 	arrange := d.canArrangeOnUI() && d.paletteCanvasHasItems()
-	state := canvasDockState{tool: d.currentCanvasConnectOnUI().tool, connect: connect, arrange: arrange}
+	pending := d.currentCanvasConnectOnUI()
+	state := canvasDockState{tool: pending.tool, anchorName: pending.anchorName, connect: connect, arrange: arrange}
 	if !d.inspectorUsesAssetsSelectionOnUI() {
 		state.count = len(d.selectedCanvasIDs)
 		if d.selectedID != 0 {
 			state.count++
 		}
-		state.preview = state.count == 1 && d.lightboxOpenActionOnUI() != nil
 		state.fit = d.canvasHasFitSelectionOnUI() && d.canFitCanvasOnUI()
-		state.edit = d.canvasSelectionGeometryReadyOnUI()
+		state.reverse = state.count == 0 && d.canvasEdgeEditActionOnUI() != nil
 	}
 	return state
 }
@@ -41,16 +41,16 @@ func (d *Desktop) canvasDockStateOnUI() canvasDockState {
 func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
 	ui.Column().Key("canvas-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(canvasShellBackground(theme)), s.Font("Segoe UI,Segoe UI Variable,system-ui")).Children(func() {
 		drawers := canvasWorkspace(data, selectedID, actions, theme)
-		if actions.RenderCanvasConnect != nil {
-			if actions.CanvasFrame == nil {
-				actions.RenderCanvasConnect()
-			} else {
-				ui.DynamicOn(func() canvasConnectTool { return actions.CanvasFrame().dock.tool }, func(canvasConnectTool) {
-					actions.RenderCanvasConnect()
-				})
-			}
-		}
 		chrome := func(actions workspaceActions) {
+			if actions.RenderCanvasConnect != nil {
+				if actions.CanvasFrame == nil {
+					actions.RenderCanvasConnect()
+				} else {
+					ui.DynamicOn(func() canvasConnectTool { return actions.CanvasFrame().dock.tool }, func(canvasConnectTool) {
+						actions.RenderCanvasConnect()
+					})
+				}
+			}
 			if actions.FocusCanvas {
 				canvasFocusExit(actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"), theme)
 			} else {
@@ -166,73 +166,8 @@ func staticCanvasDockState(selectedID int64, actions workspaceActions) canvasDoc
 		count = 0
 	}
 	return canvasDockState{count: count, tool: actions.CanvasConnect, connect: actions.CanvasCanConnect,
-		preview: actions.OpenLightbox != nil, fit: actions.FitSelection != nil, edit: actions.EditCanvasSelection != nil,
-		arrange: actions.Arrange != nil}
-}
-
-func canvasBottomDock(mode string, state canvasDockState, actions workspaceActions, theme *ui.Theme) {
-	ui.Row().Key("canvas-dock-overlay").Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(16), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		canvasPill("Canvas Actions", theme, .90).Children(func() {
-			command := func(label, id string, icon *ui.SVG, enabled bool) ui.Element {
-				control := canvasIconControl(label, icon, false, enabled && actions.CanvasAction != nil, theme).Style(s.Width(32), s.Height(32))
-				canvasControlHint(control, label, canvasShortcut(actions, id), false)
-				control.OnClick(func() {
-					if actions.CanvasAction != nil {
-						actions.CanvasAction(id)
-					}
-				})
-				return control
-			}
-			connect := func(label string, icon *ui.SVG, tool canvasConnectTool) {
-				control := canvasIconControl(label, icon, state.tool == tool, actions.CanvasConnectAction != nil, theme).Style(s.Width(32), s.Height(32))
-				var key ui.Key
-				switch tool {
-				case connectCanvasDerivative:
-					key = ui.KeyD
-				case connectCanvasSource:
-					key = ui.KeyS
-				case connectCanvasReverse:
-					key = ui.KeyR
-				}
-				canvasControlHint(control, label, shortcutChord{key: key}, false)
-				control.OnClick(func() {
-					if actions.CanvasConnectAction != nil {
-						actions.CanvasConnectAction(tool)
-					}
-				})
-			}
-			switch state.count {
-			case 0:
-				fit := command("Fit all", "fit-all", fitIcon, actions.Fit != nil || actions.CanvasFitReady != nil)
-				if actions.CanvasFitReady != nil {
-					fit.Disabled(func() bool { return actions.CanvasAction == nil || !actions.CanvasFitReady() })
-				}
-				command("Fit selection", "fit-selection", focusIcon, false)
-				reset := command("Reset 100%", "reset-zoom", resetIcon, actions.CanvasCanReset || actions.CanvasResetReady != nil)
-				if actions.CanvasResetReady != nil {
-					reset.Disabled(func() bool { return actions.CanvasAction == nil || !actions.CanvasResetReady() })
-				}
-			case 1:
-				if state.connect {
-					connect("Connect derivative", linkIcon, connectCanvasDerivative)
-					connect("Connect source", linkIcon, connectCanvasSource)
-				}
-				command("Preview", "preview-selection", eyeIcon, state.preview)
-				command("Locate", "locate-selection", locateIcon, state.count == 1)
-				command("Inspect", "open-inspector", panelRightIcon, state.count == 1)
-				command("Fit selection", "fit-selection", focusIcon, state.fit)
-			}
-			if state.connect {
-				connect("Reverse relationship", reverseIcon, connectCanvasReverse)
-			}
-			if state.count > 1 {
-				command("Align Horizontally", alignCanvasHorizontal, alignHorizontalIcon, state.edit)
-				command("Align Vertically", alignCanvasVertical, alignVerticalIcon, state.edit)
-				command("Arrange Subgraph", arrangeCanvasSelected, arrangeIcon, state.edit)
-			}
-			command("Auto-arrange", "auto-arrange-active", arrangeIcon, mode != string(workspaceToolbarView) && state.arrange)
-		})
-	})
+		fit: actions.FitSelection != nil, arrange: actions.Arrange != nil,
+		reverse: count == 0 && !actions.AssetsOwnSelection && actions.CanvasCanConnect && len(actions.SelectedCanvasEdges) == 1}
 }
 
 func canvasPill(label string, theme *ui.Theme, opacity float32) ui.Element {

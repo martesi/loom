@@ -19,6 +19,70 @@ type canvasConnectState struct {
 	workspace  *WorkspaceData
 	generation uint64
 	anchor     int64
+	anchorName string
+}
+
+func pendingCanvasLink(tool canvasConnectTool) bool {
+	return tool == connectCanvasDerivative || tool == connectCanvasSource
+}
+
+type canvasLinkPreference struct {
+	generation uint64
+	direction  canvasConnectTool
+}
+
+type canvasLinkFocusTarget uint8
+
+const (
+	noCanvasLinkFocus canvasLinkFocusTarget = iota
+	canvasLinkTriggerFocus
+	canvasLinkDestinationFocus
+	canvasLinkSourceFocus
+)
+
+func (d *Desktop) takeCanvasLinkFocusOnUI(target canvasLinkFocusTarget) bool {
+	if d.canvasLinkFocusRequest != target {
+		return false
+	}
+	d.canvasLinkFocusRequest = noCanvasLinkFocus
+	return true
+}
+
+func (d *Desktop) toggleCanvasLinkControlOnUI() {
+	if pendingCanvasLink(d.currentCanvasConnectOnUI().tool) {
+		d.cancelCanvasLinkOnUI()
+		return
+	}
+	direction := connectCanvasDerivative
+	if p := d.canvasLinkPreference; p.generation == d.generation && pendingCanvasLink(p.direction) {
+		direction = p.direction
+	}
+	d.startCanvasConnectOnUI(direction)
+	if pendingCanvasLink(d.canvasConnect.tool) {
+		d.canvasLinkFocusRequest = canvasLinkTriggerFocus
+	}
+}
+
+func (d *Desktop) setCanvasLinkDirectionOnUI(tool canvasConnectTool) {
+	if !pendingCanvasLink(tool) || !pendingCanvasLink(d.currentCanvasConnectOnUI().tool) || d.canvasConnect.tool == tool {
+		return
+	}
+	d.canvasConnect.tool = tool
+	d.canvasLinkPreference.direction = tool
+	d.canvasLinkFocusRequest = canvasLinkDestinationFocus
+	if tool == connectCanvasSource {
+		d.canvasLinkFocusRequest = canvasLinkSourceFocus
+	}
+}
+
+func (d *Desktop) cancelCanvasLinkOnUI() {
+	tool := d.currentCanvasConnectOnUI().tool
+	d.canvasConnect = canvasConnectState{}
+	if pendingCanvasLink(tool) && !d.focusCanvas {
+		d.canvasLinkFocusRequest = canvasLinkTriggerFocus
+	} else {
+		d.canvasHost.Focus()
+	}
 }
 
 func (d *Desktop) currentCanvasConnectOnUI() canvasConnectState {
@@ -28,6 +92,7 @@ func (d *Desktop) currentCanvasConnectOnUI() canvasConnectState {
 			d.currentCanvasMode() != string(workspaceToolbarEdit) || d.modeCommandID != 0 ||
 			s.tool != connectCanvasReverse && (s.anchor != d.selectedID || len(d.selectedCanvasIDs) != 0 || len(d.selectedCanvasEdges) != 0)) {
 		d.canvasConnect = canvasConnectState{}
+		d.canvasLinkFocusRequest = noCanvasLinkFocus
 	}
 	return d.canvasConnect
 }
@@ -49,7 +114,20 @@ func (d *Desktop) startCanvasConnectOnUI(tool canvasConnectTool) {
 	if tool != connectCanvasReverse && anchor == 0 {
 		return
 	}
-	d.canvasConnect = canvasConnectState{tool: tool, workspace: scope.workspace, generation: scope.generation, anchor: anchor}
+	var anchorName string
+	if anchor != 0 {
+		for _, image := range scope.canvas.Images {
+			if image.ID == anchor {
+				anchorName = image.FileName
+				break
+			}
+		}
+	}
+	d.canvasLinkFocusRequest = noCanvasLinkFocus
+	if pendingCanvasLink(tool) {
+		d.canvasLinkPreference = canvasLinkPreference{generation: scope.generation, direction: tool}
+	}
+	d.canvasConnect = canvasConnectState{tool: tool, workspace: scope.workspace, generation: scope.generation, anchor: anchor, anchorName: anchorName}
 	d.canvasHost.Focus()
 }
 
@@ -76,6 +154,15 @@ func (d *Desktop) completeCanvasConnectOnUI(scope canvasPointerScope, id int64, 
 	case connectCanvasSource:
 		d.queueCanvasLinkOnUI(scope, id, state.anchor)
 	}
+	// Once a real target has been admitted, the transaction owns the edit.
+	// Don't advertise Cancel for a write that can no longer be withdrawn.
+	// Invalid target clicks never queue a command and leave the popover armed.
+	if pendingCanvasLink(state.tool) && d.arrangeCommandID != 0 {
+		d.canvasConnect = canvasConnectState{}
+		if !d.focusCanvas {
+			d.canvasLinkFocusRequest = canvasLinkTriggerFocus
+		}
+	}
 	return true
 }
 
@@ -91,7 +178,7 @@ func (d *Desktop) installCanvasConnectShortcuts() {
 				return
 			}
 			if d.currentCanvasConnectOnUI().tool != noCanvasConnect {
-				d.canvasConnect = canvasConnectState{}
+				d.cancelCanvasLinkOnUI()
 				return
 			}
 			if !d.closeTemporaryCanvasDrawerOnUI() && d.hasActiveCanvasWorkspaceSelectionOnUI() {
@@ -115,7 +202,11 @@ func (d *Desktop) installCanvasConnectShortcuts() {
 
 func (d *Desktop) renderCanvasConnectTools() {
 	var message string
-	switch d.currentCanvasConnectOnUI().tool {
+	tool := d.currentCanvasConnectOnUI().tool
+	if pendingCanvasLink(tool) && !d.focusCanvas {
+		return // the dock owns Popover C in the normal Canvas
+	}
+	switch tool {
 	case connectCanvasDerivative:
 		message = "Connect source → derivative"
 	case connectCanvasSource:
@@ -132,8 +223,7 @@ func (d *Desktop) renderCanvasConnectTools() {
 			ui.Text(message).Style(style.FontSize(12))
 			ui.Button("Exit · Esc").OnClick(func() {
 				d.runOnUI(func() {
-					d.canvasConnect = canvasConnectState{}
-					d.canvasHost.Focus()
+					d.cancelCanvasLinkOnUI()
 				})
 			})
 		})
