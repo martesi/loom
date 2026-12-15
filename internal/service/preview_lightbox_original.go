@@ -17,7 +17,12 @@ import (
 // The selected PNG and JPEG paths can hold one 8-bit decoded image and
 // one premultiplied RGBA copy, together bounded to 96 MiB. Background
 // PNG previews keep the smaller budget, and all paths keep the axis limit.
-const lightboxSelectedStillPixelLimit = (96 << 20) / 8
+const (
+	lightboxSelectedStillPixelLimit = (96 << 20) / 8
+	// A 16-bit PNG can use eight bytes per decoded pixel before the
+	// four-byte display copy. Keep both within the same selected budget.
+	lightboxSelected16BitPNGPixelLimit = (96 << 20) / 12
+)
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
@@ -54,7 +59,7 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 			pixels = animation.Frames[0].Image
 		}
 	case ".png":
-		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit); decoded != nil {
+		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {
 			pixels = decoded
 		}
 	default:
@@ -103,14 +108,16 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 }
 
 func decodeLightboxPNG(data []byte) *image.RGBA {
-	return decodeLightboxPNGWithinBudget(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4))
+	return decodeLightboxPNGWithinBudget(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4), 0)
 }
 
-func decodeLightboxPNGWithinBudget(data []byte, pixelLimit int) *image.RGBA {
-	// IHDR bit depth follows its eight dimension bytes. Exclude 16-bit
-	// pixels so the decoder and premultiplied bitmap each fit the 8-bit budget.
-	if !admitScannedPNGChunks(data) || data[24] > 8 {
+func decodeLightboxPNGWithinBudget(data []byte, pixelLimit, highDepthPixelLimit int) *image.RGBA {
+	if !admitScannedPNGChunks(data) {
 		return nil
+	}
+	// The validated IHDR stores bit depth after its eight dimension bytes.
+	if data[24] > 8 {
+		pixelLimit = highDepthPixelLimit
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	width, height := config.Width, config.Height
