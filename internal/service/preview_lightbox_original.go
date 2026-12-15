@@ -48,6 +48,10 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	var pixels image.Image
 	var animation *PreviewAnimation
 	switch ext {
+	case ".avif":
+		pixels = media.DecodeSelectedAVIFStill(data)
+	case ".webp":
+		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
 	case ".gif":
 		animation = decodeLightboxGIF(ctx, data)
 		if animation != nil {
@@ -87,19 +91,29 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 	case ".avif":
 		return media.DecodeAVIFStill(data)
 	case ".webp":
-		if len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&0x08 != 0 {
-			return nil // Leave EXIF handling to the renderer.
-		}
-		config, err := webp.DecodeConfig(bytes.NewReader(data))
-		if err != nil || !validPreviewDimensions(config.Width, config.Height) {
-			return nil
-		}
-		pixels, err := webp.Decode(bytes.NewReader(data))
-		if err == nil && pixels != nil && pixels.Bounds() == image.Rect(0, 0, config.Width, config.Height) {
-			return pixels
-		}
+		return decodeLightboxWebP(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4))
 	}
 	return nil
+}
+
+func decodeLightboxWebP(data []byte, pixelLimit int) image.Image {
+	extended := len(data) > 20 && string(data[12:16]) == "VP8X"
+	if extended && data[20]&0x08 != 0 {
+		return nil // Leave EXIF handling to the renderer.
+	}
+	cfg, err := webp.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxPreviewAxis || cfg.Height > maxPreviewAxis || cfg.Width > pixelLimit/cfg.Height {
+		return nil
+	}
+	if cfg.Width > maxPreviewPixels/cfg.Height && extended && data[20]&(0x20|0x02) != 0 {
+		return nil // Keep color-profile and animation handling for larger originals.
+	}
+	pixels, err := webp.Decode(bytes.NewReader(data))
+	if err != nil || pixels == nil || pixels.Bounds() != image.Rect(0, 0, cfg.Width, cfg.Height) {
+		return nil
+	}
+	return pixels
 }
 
 func decodeLightboxPNG(data []byte) *image.RGBA {
