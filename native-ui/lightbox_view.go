@@ -19,9 +19,9 @@ var (
 )
 
 type lightboxViewSnapshot struct {
-	originalReason                               string
+	revealNotice                                 revealErrorNotice
 	index                                        int64
-	filename, status, copyStatus, exportStatus   string
+	filename, status, copyStatus                 string
 	info, thumbnailOnly, previous, back, forward bool
 	fileReady                                    bool
 	bitmap                                       *ui.Bitmap
@@ -38,8 +38,7 @@ type lightboxProjection struct {
 func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	asset, _ := s.asset(s.position.id)
 	return lightboxViewSnapshot{
-		originalReason: s.originalReason,
-		index:          s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
+		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
 		fileReady: !s.viewOnly && s.fileCheck == nil && validLightboxPath(asset),
 		bitmap:    s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
@@ -108,6 +107,15 @@ func (d *Desktop) renderLightbox() {
 			ui.Box().Style(style.Width(stageWidth), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 				d.renderLightboxStage(s, model)
 				d.renderLightboxChrome(s, model, stageWidth, open)
+				renderRevealErrorNotice(func() revealErrorNotice { return model().revealNotice }, stageWidth, func() bool { return true }, true,
+					func(restore bool) {
+						d.runOnUI(func() {
+							s.revealNotice = revealErrorNotice{}
+							if restore {
+								s.revealTrigger.Focus()
+							}
+						})
+					})
 			})
 			ui.Show(func() bool { return model().info }, func() {
 				ui.DynamicOn(func() int64 { return model().index }, func(id int64) {

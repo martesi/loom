@@ -76,15 +76,16 @@ func (d *Desktop) assetFolderDragCurrentOnUI(source assetFolderDrag) bool {
 		source.folder == d.assetFolder && source.generation == d.generation && revision == d.paletteContextRevision
 }
 
-func (d *Desktop) assetFolderDropActionOnUI(theme *ui.Theme) func(ui.Element, string) {
+func (d *Desktop) assetFolderDropActionOnUI() func(ui.Element, string) {
 	if !d.assetFolderDropReadyOnUI(false) {
 		return nil
 	}
 	return func(button ui.Element, destination string) {
+		c := ui.Current()
 		hover := ui.NewSignal(false)
 		button.Style(loomStyle.Dynamic(func() loomStyle.Attr {
 			if hover.Get() {
-				return loomStyle.Background(theme.Selection)
+				return loomStyle.Background(c.Theme().Selection)
 			}
 			return loomStyle.Background(loomStyle.Transparent)
 		})).OnDragOver(func(source assetFolderDrag, over bool) {

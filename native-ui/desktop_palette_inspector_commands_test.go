@@ -13,7 +13,7 @@ import (
 func TestNativePaletteInspectorCommandsUseSelectedDrawerAsset(t *testing.T) {
 	for _, width := range []int{680, 1200} {
 		for _, command := range []struct{ query, field string }{
-			{"rename file", "File path"}, {"add tag", "New tag"}, {"save prompt", "Prompt text"},
+			{"rename file", "File path"}, {"add tag", "New tag"},
 		} {
 			t.Run(fmt.Sprintf("%d/%s", width, command.query), func(t *testing.T) {
 				fixture := seedNativeArrangeFixture(t, "Inspector palette", chronolayout.Input{

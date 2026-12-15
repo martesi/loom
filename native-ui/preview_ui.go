@@ -257,9 +257,21 @@ func (p *desktopPreview) setSelectionForSource(id int64, isVideo, visible bool, 
 // cancelSelection invalidates pending preview identities and detaches the active
 // lookup. Its returned effect must run after releasing the Desktop UI boundary.
 func (p *desktopPreview) cancelSelection() func() {
+	return p.endSelection(false)
+}
+
+func (p *desktopPreview) parkLightboxSelection() func() {
+	return p.endSelection(true)
+}
+
+func (p *desktopPreview) endSelection(parkLightbox bool) func() {
 	p.mu.Lock()
 	var cancel context.CancelFunc
+	var lightbox *service.PreviewSession
 	if !p.closed {
+		if parkLightbox {
+			lightbox, _ = p.session.(*service.PreviewSession)
+		}
 		p.selectedID = 0
 		p.lightboxSource = lightboxPreviewSource{}
 		p.visible = false
@@ -270,13 +282,34 @@ func (p *desktopPreview) cancelSelection() func() {
 		cancel = p.activeCancel
 		p.activeCancel = nil
 	}
+	retired := p.requestID
 	p.mu.Unlock()
 	return func() {
 		if cancel != nil {
 			cancel()
 		}
+		if lightbox != nil {
+			p.mu.Lock()
+			if p.requestID == retired && p.session == lightbox {
+				lightbox.ParkLightboxOriginal(func() { p.retireIdleLightbox(lightbox, retired) })
+			}
+			p.mu.Unlock()
+		}
 		p.signal()
 	}
+}
+
+func (p *desktopPreview) retireIdleLightbox(session desktopPreviewSession, retired uint64) {
+	p.mu.Lock()
+	if p.closed || p.visible || p.requestID != retired || p.session != session {
+		p.mu.Unlock()
+		return
+	}
+	p.session = nil
+	p.retired = append(p.retired, session)
+	p.mu.Unlock()
+	session.Close()
+	p.signal()
 }
 
 func (p *desktopPreview) close() func() {

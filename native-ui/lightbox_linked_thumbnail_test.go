@@ -16,7 +16,16 @@ import (
 	"loom/internal/store"
 )
 
-func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
+func TestLightboxLinkedThumbnailUsesCachedPixels(t *testing.T) {
+	testLightboxLinkedPreview(t, false)
+}
+
+func TestLightboxContainedLinkDisplaysOriginalWithoutFileActions(t *testing.T) {
+	testLightboxLinkedPreview(t, true)
+}
+
+func testLightboxLinkedPreview(t *testing.T, contained bool) {
+	t.Helper()
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("disk preview requires Linux or Windows")
 	}
@@ -57,19 +66,20 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedPreviewCacheBytes(t, path, linked, canvasPosterTier, poster)
-	outside := filepath.Join(t.TempDir(), "external.jpg")
-	if err := os.Rename(linked.FilePath, outside); err != nil {
+	targetDir := t.TempDir()
+	if contained {
+		targetDir = path
+	}
+	target := filepath.Join(targetDir, "original-media")
+	if err := os.Rename(linked.FilePath, target); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, linked.FilePath); err != nil {
+	if err := os.Symlink(target, linked.FilePath); err != nil {
 		t.Skipf("file symlink unavailable: %v", err)
 	}
 
 	desktop := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	var copies, downloads int
-	desktop.lightboxClipboard.writePNG = func([]byte) error { copies++; return nil }
-	desktop.lightboxSavePicker = func(string) (string, error) { downloads++; return "", nil }
 	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
@@ -78,28 +88,22 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	s := desktop.lightbox
 	awaitRepositoryPhase(t, dispatcher, func() bool { return s.status == "Loading preview…" }, tester.Frame, "linked thumbnail")
 	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleStatus, "Thumbnail only"); !ok || s.bitmap == nil {
-		t.Fatalf("linked thumbnail or label absent: %q", tester.Texts())
+	_, thumbnail := tester.AccessByRole(ui.RoleStatus, "Thumbnail only")
+	pixel := tester.Image().RGBAAt(600, 400)
+	if s.bitmap == nil || thumbnail == contained || s.viewOnly != contained {
+		t.Fatalf("wrong linked image presentation: %q", tester.Texts())
 	}
-	if !tester.HasText("This linked original is outside approved preview access.") || s.originalReasonRequest == 0 {
-		t.Fatalf("linked fallback lacks a safe selected-original reason: %q", tester.Texts())
-	}
-	if err := tester.Click("Zoom in"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if !tester.HasText("Thumbnail only") || !tester.HasText("This linked original is outside approved preview access.") {
-		t.Fatal("zoom discarded the reason")
-	}
-	if pixel := tester.Image().RGBAAt(600, 400); pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
-		t.Fatalf("preview must show the actual blue cache, not original pixels: %v", pixel)
-	}
-	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(s); desktop.saveLightboxOriginalOnUI(s) })
-	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyC)
-	tester.Frame()
-	if copies != 0 || downloads != 0 || s.copySource != nil {
-		t.Fatalf("thumbnail widened Copy or Download: %d, %d", copies, downloads)
+	if contained {
+		if pixel.R <= 150 || pixel.G >= 50 || pixel.B >= 50 {
+			t.Fatalf("contained link did not display the red original: %v", pixel)
+		}
+		for _, label := range []string{"Copy file path", "Reveal in File Manager"} {
+			if button, ok := tester.AccessNamed(label); !ok || !button.Disabled {
+				t.Fatalf("%s permits a file action from a display-only original", label)
+			}
+		}
+	} else if pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
+		t.Fatalf("external link must show the blue cache, not original pixels: %v", pixel)
 	}
 
 	if err := tester.Click("Next image"); err != nil {
@@ -108,13 +112,7 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	tester.Frame()
 	waitLightboxBitmap(t, s, dispatcher, tester)
 	tester.Frame()
-	if s.position.id != regular.ID || tester.HasText("Thumbnail only") || s.originalReason != "" {
+	if s.position.id != regular.ID || s.viewOnly || tester.HasText("Thumbnail only") {
 		t.Fatal("the regular JPEG retained the linked thumbnail state")
-	}
-	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(s); desktop.saveLightboxOriginalOnUI(s) })
-	tester.Frame()
-	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.lightboxClipboard.pending || desktop.lightboxSavePending }, tester.Frame, "regular JPEG controls")
-	if copies != 1 || downloads != 1 {
-		t.Fatalf("regular JPEG controls did not reach their handlers: %d, %d", copies, downloads)
 	}
 }

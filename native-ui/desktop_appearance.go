@@ -60,14 +60,11 @@ func applyDesktopAppearance(c *ui.Context, values repoconfig.Appearance) {
 func (d *Desktop) syncAppearanceSettingsOnUI() {
 	appearance := d.appearanceState()
 	d.settingsSnapshot.Theme = appearance.values.Theme
-	d.settingsSnapshot.Density = appearance.values.Density
-	for _, key := range []SettingKey{SettingTheme, SettingDensity} {
-		state := d.settingsSnapshot.Availability[key]
-		state.LoadFailed = appearance.loadErr
-		state.Saving = appearance.saving
-		state.SaveFailed = appearance.failed == key
-		d.settingsSnapshot.Availability[key] = state
-	}
+	state := d.settingsSnapshot.Availability[SettingTheme]
+	state.LoadFailed = appearance.loadErr
+	state.Saving = appearance.saving
+	state.SaveFailed = appearance.failed == SettingTheme
+	d.settingsSnapshot.Availability[SettingTheme] = state
 }
 
 func (d *Desktop) changeAppearanceOnUI(key SettingKey, value string) {
@@ -83,11 +80,6 @@ func (d *Desktop) changeAppearanceOnUI(key SettingKey, value string) {
 			return
 		}
 		next.Theme = value
-	case SettingDensity:
-		if value != "comfortable" && value != "compact" {
-			return
-		}
-		next.Density = value
 	default:
 		return
 	}

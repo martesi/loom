@@ -96,7 +96,7 @@ func (d *Desktop) observeCanvasFitKeys(c *ui.Context, event ui.InputEvent) {
 		d.runOnUI(func() {
 			focusReady := d.canvasFitFocusReady
 			if c != nil {
-				focusReady = c.WindowActive().Get() && !c.FocusTakesText()
+				focusReady = c.WindowActive().Peek() && !c.FocusTakesText()
 			}
 			if !focusReady || d.workspace == nil || d.closed || d.loading || d.repoSwitcherOpen ||
 				d.palette.Open || d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {
@@ -141,7 +141,7 @@ func (d *Desktop) runPendingCanvasFitOnUI() {
 	d.pendingCanvasFit = canvasFitKey{}
 	// MyGo exposes text focus only during a build. Confirm it here and let
 	// the raw observer use it until another input can move focus.
-	d.canvasFitFocusReady = c.WindowActive().Get() && !c.FocusTakesText()
+	d.canvasFitFocusReady = c.WindowActive().Peek() && !c.FocusTakesText()
 	if !d.canvasFitFocusReady || pending.id == "" || pending.workspace != d.workspace ||
 		pending.contextRevision != d.paletteContextRevision || pending.cameraIntent != d.cameraIntentSequence ||
 		d.repoSwitcherOpen || d.palette.Open || d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {

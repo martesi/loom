@@ -34,6 +34,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 	}
 	path, generation := d.arrangeCommandPath, d.arrangeCommandGen
 	d.arrangeCommandID = 0
+	d.pendingCanvasMove = nil
 	d.arrangeCommandPath = ""
 	d.arrangeCommandGen = 0
 	if d.owner != nil {

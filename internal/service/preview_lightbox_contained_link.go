@@ -9,11 +9,6 @@ import (
 	"strings"
 )
 
-var (
-	errLightboxLinkScope  = errors.New("linked original is outside preview scope")
-	errLightboxLinkDecode = errors.New("linked original decode is unsupported")
-)
-
 // A selected still can display a verified final link to an original inside
 // the same pinned repository. This capability is never used by the cache,
 // neighbour prefetch or export paths.
@@ -21,6 +16,10 @@ func (s *PreviewSession) lookupContainedLinkedOriginal(ctx context.Context, r Pr
 	result, _ := makePreviewResult(r, nil, "", previewMiss, false, nil)
 	p := s.inner
 	if err := p.admit(ctx); err != nil {
+		if err == errPreviewSessionBusy {
+			result.Outcome = PreviewBusy
+			return result, err
+		}
 		return scannedPNGError(result, err)
 	}
 	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
@@ -29,18 +28,16 @@ func (s *PreviewSession) lookupContainedLinkedOriginal(ctx context.Context, r Pr
 	defer cancel()
 	defer stop()
 	pixels, animation, token, err := p.containedLinkedOriginal(work, r, selected)
+	var cleanup *renditionCleanupError
+	if errors.As(err, &cleanup) {
+		result.Outcome, result.CleanupFailed = PreviewFailed, true
+		return result, err
+	}
 	if canceled := errors.Join(ctx.Err(), p.ctx.Err()); canceled != nil {
-		return scannedPNGError(result, canceled)
+		result.Outcome = PreviewCanceled
+		return result, canceled
 	}
 	if err != nil {
-		var cleanup *renditionCleanupError
-		result.CleanupFailed = errors.As(err, &cleanup)
-		switch {
-		case errors.Is(err, errLightboxLinkScope):
-			result.OriginalReason = LightboxOriginalLink
-		case errors.Is(err, errLightboxLinkDecode):
-			result.OriginalReason = LightboxOriginalCodec
-		}
 		return scannedPNGError(result, err)
 	}
 	if pixels != nil {
@@ -74,12 +71,12 @@ func (p *previewSession) containedLinkedOriginal(ctx context.Context, r PreviewR
 	if err := ctx.Err(); err != nil {
 		return nil, nil, "", err
 	}
-	pixels, animation := decodeLightboxOriginal(ctx, data, ext)
+	pixels, animation := decodeSelectedLightboxOriginal(ctx, data, ext)
 	if err := ctx.Err(); err != nil {
 		return nil, nil, "", err
 	}
 	if pixels == nil {
-		return nil, nil, "", errLightboxLinkDecode
+		return nil, nil, "", errPreviewSnapshotInvalid
 	}
 	if _, _, err := p.readSmallRenditionSource(target.relative, selected, target.token, before); err != nil {
 		return nil, nil, "", err
@@ -144,24 +141,29 @@ func confinedLinkTarget(root, link, literal string) (string, error) {
 	// Reject spellings that could traverse a symlink before '..'. Only the
 	// leading relative '..' components may be folded into the link's parent.
 	if filepath.Clean(literal) != literal {
-		return "", errLightboxLinkScope
+		return "", errPreviewSnapshotInvalid
 	}
 	target := literal
 	if filepath.IsAbs(target) {
 		var err error
 		target, err = filepath.Rel(root, target)
 		if err != nil {
-			return "", errLightboxLinkScope
+			return "", errPreviewSnapshotInvalid
 		}
 	} else {
 		if filepath.VolumeName(target) != "" {
-			return "", errLightboxLinkScope
+			return "", errPreviewSnapshotInvalid
 		}
 		target = filepath.Join(filepath.Dir(link), target)
 	}
 	first, _, _ := strings.Cut(target, string(filepath.Separator))
 	if !filepath.IsLocal(target) || target == "." || strings.EqualFold(first, ".loom") {
-		return "", errLightboxLinkScope
+		return "", errPreviewSnapshotInvalid
 	}
 	return target, nil
+}
+
+func sameLinkedEntryVersion(a, b os.FileInfo) bool {
+	return a.Mode()&os.ModeSymlink != 0 && b.Mode()&os.ModeSymlink != 0 &&
+		os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }

@@ -28,7 +28,11 @@ func repositoryFileMenu(data *WorkspaceData, actions workspaceActions, theme *ui
 		menu.Submenu("Open Recent", func(sub *ui.Menu) {
 			sub.MaxWidth(224)
 			current := data.Repository
-			sub.Item(truncateRepositoryLabel(repositoryDisplayName(current), repositoryMenuLabelLimit)).Checked(true).Disabled(true)
+			label := truncateRepositoryLabel(repositoryDisplayName(current), repositoryMenuLabelLimit)
+			sub.ItemStyle(s.Checked(s.TextColor(theme.Accent)))
+			sub.Item(label).Checked(true).Disabled(true).Content(func(ui.MenuItemContent) {
+				ui.Text(label).Style(s.SingleLine(true), s.TextColor(theme.Text))
+			})
 			repos := actions.Repositories
 			if actions.ReadRepositories != nil {
 				repos = actions.ReadRepositories()
@@ -45,9 +49,6 @@ func repositoryFileMenu(data *WorkspaceData, actions workspaceActions, theme *ui
 		menu.Item("Create New Repo…").Icon(fileCreateIcon).Disabled(actions.PickRepository == nil).OnClick(func() { actions.PickRepository("Create New Repo") })
 		menu.Separator()
 		menu.Item("Settings…").Trailing("Repo · App").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
-		if extendedWorkspace {
-			menu.Item("Prompt library…").Disabled(actions.OpenPromptLibrary == nil).OnClick(actions.OpenPromptLibrary)
-		}
 		menu.Item("Import media").Disabled(actions.ImportMedia == nil || actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()).OnClick(actions.ImportMedia)
 	}, ui.PopoverMenuButtonOptions{
 		Open:      actions.RepositoryMenuOpen,

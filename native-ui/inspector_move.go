@@ -57,7 +57,7 @@ func (d *Desktop) renderInspectorMove(s *inspectorState) {
 		}
 		return
 	}
-	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
+	disabled := s.busy || !d.inspectorFileSelectionReadyOnUI()
 	ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 		draft := ui.NewSignal(s.draftMove)
 		field := ui.TextInput(draft).Placeholder("folder/file.png")
@@ -83,7 +83,7 @@ func (d *Desktop) renderInspectorMove(s *inspectorState) {
 }
 
 func (d *Desktop) prepareInspectorMoveOnUI(s *inspectorState, destination string) {
-	if !service.InspectorMoveSupported() || d.inspector != s || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI() ||
+	if !service.InspectorMoveSupported() || d.inspector != s || s.busy || !d.inspectorFileSelectionReadyOnUI() ||
 		!d.inspectorScopeCurrentOnUI(s.scope) || len(s.records) != 1 || len(s.scope.ids) != 1 {
 		return
 	}

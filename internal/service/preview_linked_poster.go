@@ -83,7 +83,8 @@ func (p *previewSession) readLinkedPoster(ctx context.Context, r PreviewRequest,
 	}
 	check := func(ctx context.Context) (previewSnapshotRow, error) {
 		row, latest, current, err := p.recordedLinkedPosterSource(ctx, r)
-		if err == nil && (row != expected || latest != token || !sameLinkedEntryVersion(link, current)) {
+		if err == nil && (row != expected || latest != token || !os.SameFile(link, current) ||
+			link.Size() != current.Size() || !link.ModTime().Equal(current.ModTime())) {
 			err = errPreviewSnapshotStale
 		}
 		return row, err
@@ -141,9 +142,4 @@ func (p *previewSession) recordedLinkedPosterSource(ctx context.Context, r Previ
 		return row, "", nil, errPreviewSnapshotStale
 	}
 	return row, previewRevision(row.path, size, time.Unix(0, modTime), row.revision), link, nil
-}
-
-func sameLinkedEntryVersion(a, b os.FileInfo) bool {
-	return a.Mode()&os.ModeSymlink != 0 && b.Mode()&os.ModeSymlink != 0 &&
-		os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }

@@ -96,7 +96,7 @@ func TestWorkspaceToolbarReadinessAndMissingCallbacksDisableControls(t *testing.
 	if err := tester.Click("Repository actions"); err != nil {
 		t.Fatalf("open available repository action: %v", err)
 	}
-	for _, label := range []string{"Prompt library…", "Import media"} {
+	for _, label := range []string{"Import media"} {
 		state, ok := tester.AccessNamed(label)
 		if !ok || !state.Disabled {
 			t.Errorf("missing menu callback %q disabled state = %#v, found %v", label, state, ok)
@@ -223,13 +223,12 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 		t.Fatalf("pointer-selected repository path = %q", pointerSelected)
 	}
 
-	var settings, prompts, imports int
+	var settings, imports int
 	menu := ui.NewTester(WorkspaceToolbar(WorkspaceToolbarData{
 		Repository: repoapp.Repository{Name: "Menu fixture"},
 	}, WorkspaceToolbarActions{
-		OpenSettings:      func() { settings++ },
-		OpenPromptLibrary: func() { prompts++ },
-		ImportMedia:       func() { imports++ },
+		OpenSettings: func() { settings++ },
+		ImportMedia:  func() { imports++ },
 	}), float32(700), float32(180))
 	menu.Key(0, ui.KeyTab)
 	if !menu.Focused("Repository actions") {
@@ -239,13 +238,9 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 	if !menu.Focused("Settings…") {
 		t.Fatal("Enter did not open the repository menu on its first item")
 	}
-	menu.Key(0, ui.KeyDown)
-	if !menu.Focused("Prompt library…") {
-		t.Fatal("Down did not move focus to Prompt library")
-	}
 	menu.Key(0, ui.KeyEnter)
-	if prompts != 1 || settings != 0 {
-		t.Fatalf("keyboard repository action callbacks: settings=%d prompts=%d", settings, prompts)
+	if settings != 1 {
+		t.Fatalf("keyboard Settings callback = %d", settings)
 	}
 	menu.Key(0, ui.KeyEnter)
 	menu.Key(0, ui.KeyEnd)

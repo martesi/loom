@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"loom/internal/media"
 	"loom/internal/store"
@@ -58,43 +59,42 @@ func renderStagedPreview(ctx context.Context, src, dst string, tier int, video b
 // LookupRendition is the native on-demand path. A disk cache miss can render
 // from a verified local copy; corrupt cache entries never trigger generation.
 func (s *PreviewSession) LookupRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
-	return s.lookupRenditionFor(ctx, r, renderStagedPreview, nil, false)
+	return s.lookupRenditionFor(ctx, r, renderStagedPreview, nil, false, 0)
 }
 
 // LookupLightboxRendition can show bounded original still pixels when the
 // given displayed source and the current catalog row match.
 func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
-	result, err := s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false)
-	if !r.IsVideo && result.Outcome == PreviewFailed && !result.CleanupFailed {
-		if _, invalid := previewCacheName(r.ImageID, r.Tier, "0000000000000000"); invalid == nil {
-			linked, linkedErr := s.lookupContainedLinkedOriginal(ctx, r, source)
-			if linked.Outcome == PreviewReady || linked.Outcome == PreviewBusy || linked.Outcome == PreviewCanceled || linked.CleanupFailed {
-				return linked, linkedErr
-			}
-			if linked.OriginalReason != "" {
-				result.OriginalReason = linked.OriginalReason
-			}
-		}
+	generation := s.inner.lightboxOriginals.selectSource(ctx, lightboxOriginalKey{r.ImageID, source})
+	result, err := s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false, generation)
+	if ctx.Err() == nil && result.Outcome != PreviewReady && result.Outcome != PreviewBusy && result.Outcome != PreviewCanceled {
+		s.inner.lightboxOriginals.discard(generation)
 	}
 	// Only the bare refusal permits this fallback. A joined error may
 	// include a failed handle close and must not turn into a cache hit.
-	if r.IsVideo || result.Outcome != PreviewFailed || result.CleanupFailed || err != errInvalidPreviewFile {
+	if r.IsVideo || result.Outcome != PreviewFailed || result.CleanupFailed || (err != errInvalidPreviewFile && err != syscall.ELOOP) {
 		return result, err
 	}
 	if _, invalid := previewCacheName(r.ImageID, r.Tier, "0000000000000000"); invalid != nil {
+		return result, err
+	}
+	if lightboxStillExtension(strings.ToLower(filepath.Ext(source.path))) {
+		linked, linkedErr := s.lookupContainedLinkedOriginal(ctx, r, source)
+		if linked.Outcome == PreviewReady || linked.Outcome == PreviewBusy || linked.Outcome == PreviewCanceled || linked.CleanupFailed {
+			return linked, linkedErr
+		}
+	}
+	// Linux reports ELOOP when strict open rejects a final symlink whose raw
+	// metadata lookup succeeded. That enables the proven original only,
+	// not the separate legacy thumbnail fallback.
+	if err != errInvalidPreviewFile {
 		return result, err
 	}
 	// A linked thumbnail needs no access to the failed original. Keep the
 	// requested slide identity, even though only the 320px cache is eligible.
 	poster, posterErr := s.lookupLinkedPoster(ctx, r, &source)
 	if poster.Outcome == PreviewReady || poster.Outcome == PreviewBusy || poster.Outcome == PreviewCanceled || poster.CleanupFailed {
-		if poster.ThumbnailOnly {
-			poster.OriginalReason = result.OriginalReason
-			if poster.OriginalReason != LightboxOriginalCodec {
-				poster.OriginalReason = LightboxOriginalLink
-			}
-		}
 		return poster, posterErr
 	}
 	return result, err
@@ -104,14 +104,14 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 // Owned Picker Copy PNGs keep their separate, stricter original proof.
 func (s *PreviewSession) PrefetchLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
-	return s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, true)
+	return s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, true, 0)
 }
 
 func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder) (PreviewResult, error) {
-	return s.lookupRenditionFor(ctx, r, renderEncodedPreview(encode), nil, false)
+	return s.lookupRenditionFor(ctx, r, renderEncodedPreview(encode), nil, false, 0)
 }
 
-func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, render stagedRenditionRenderer, original *previewSnapshotRow, prefetch bool) (result PreviewResult, err error) {
+func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, render stagedRenditionRenderer, original *previewSnapshotRow, prefetch bool, generation uint64) (result PreviewResult, err error) {
 	if original == nil {
 		result, err = s.Lookup(ctx, r)
 		if result.Outcome != PreviewMiss || !errors.Is(err, os.ErrNotExist) {
@@ -147,17 +147,10 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 
 	epoch := nativePreviewCacheEpoch(p.repo.Path)
 	row, token, err := p.resolveRendition(work, r)
-	wantOriginal := original != nil && !prefetch && !r.IsVideo
 	if err != nil {
-		if wantOriginal {
-			result.OriginalReason = originalSourceReason(err)
-		}
 		return scannedPNGError(result, err)
 	}
 	if original != nil && row != *original {
-		if wantOriginal {
-			result.OriginalReason = LightboxOriginalStale
-		}
 		return scannedPNGError(result, errPreviewSnapshotStale)
 	}
 	if prefetch && strings.EqualFold(filepath.Ext(row.path), ".png") {
@@ -170,7 +163,7 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 	var pixels image.Image
 	var animation *PreviewAnimation
 	if original != nil && !prefetch {
-		pixels, animation, result.OriginalReason, err = p.lightboxOriginal(work, r, row, token)
+		pixels, animation, err = p.lightboxOriginal(work, r, row, token, generation)
 		if err != nil {
 			return scannedPNGError(result, err)
 		}
@@ -199,7 +192,6 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 			case warm.Outcome == PreviewMiss && errors.Is(warmErr, os.ErrNotExist):
 				// Continue to the bounded rendition; do not decode originals for neighbors.
 			default:
-				warm.OriginalReason = result.OriginalReason
 				return warm, warmErr
 			}
 		}

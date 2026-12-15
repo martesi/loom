@@ -265,13 +265,11 @@ func (d *Desktop) runPaletteActionOnUI(id string) {
 			d.pageFocus.Focus()
 		}
 		d.recordPaletteRecentOnUI(id)
-	case "add-tag", "save-prompt", "move-rename-file":
+	case "add-tag", "move-rename-file":
 		focus := "rename"
 		switch id {
 		case "add-tag":
 			focus = "tag"
-		case "save-prompt":
-			focus = "prompt"
 		}
 		if d.requestPaletteInspectorOnUI(focus) {
 			d.recordPaletteRecentOnUI(id)
@@ -292,11 +290,6 @@ func (d *Desktop) runPaletteActionOnUI(id string) {
 			}
 			d.pasteFilesOnUI(position)
 		}
-	case "open-prompt-library":
-		d.palettePendingPromptRecent = true
-		d.promptLibraryReturnToCommand = d.paletteDismissedFromHeader
-		d.paletteDismissedFromHeader = false
-		d.openPromptLibraryOnUI()
 	case "open-settings":
 		d.openSettingsOnUI(settingsTabRepository, id)
 	case "open-appearance-settings":

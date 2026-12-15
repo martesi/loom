@@ -3,7 +3,10 @@ package nativeui
 import (
 	"context"
 	"log"
+	"path/filepath"
 	"slices"
+
+	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
@@ -18,12 +21,13 @@ type assetFolderReveal struct {
 	assetMenuID int64
 	relation    inspectorRelationScope
 	openDrawer  bool
+	trigger     ui.Element
 }
 
 func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
 	scope := d.inspectorScopeOnUI()
 	if len(scope.ids) != 1 || !d.inspectorFileSelectionReadyOnUI() || d.folderCreate != nil ||
-		d.promptLibrary.open || d.mediaPickerPending {
+		d.mediaPickerPending {
 		return inspectorScope{}, ""
 	}
 	var asset service.LibraryRow
@@ -46,7 +50,7 @@ func (d *Desktop) renderInspectorShowInFolders(owner *inspectorState) {
 		return
 	}
 	_, path := d.assetFolderRevealTargetOnUI()
-	disabled := path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
+	disabled := path == "" || owner.busy || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
 	inspectorActionButton(owner, revealFileLabel(), disabled, true).OnClick(func() {
 		d.runOnUI(func() { d.showInAssetFolderOnUI(owner) })
 	})
@@ -55,7 +59,7 @@ func (d *Desktop) renderInspectorShowInFolders(owner *inspectorState) {
 func (d *Desktop) allowedAssetFolderRevealOnUI(owner *inspectorState) (inspectorScope, string) {
 	scope, path := d.assetFolderRevealTargetOnUI()
 	if path == "" || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI() || d.inspector != owner ||
-		owner != nil && (owner.busy || owner.confirm || !owner.scope.matches(scope)) {
+		owner != nil && (owner.busy || !owner.scope.matches(scope)) {
 		return inspectorScope{}, ""
 	}
 	return scope, path
@@ -68,8 +72,13 @@ func (d *Desktop) showInAssetFolderOnUI(owner *inspectorState) {
 	}
 }
 
-func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspectorScope, path string, assetMenuID int64) {
+func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspectorScope, path string, assetMenuID int64, trigger ...ui.Element) {
+	var focus ui.Element
+	if len(trigger) > 0 {
+		focus = trigger[0]
+	}
 	d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{
+		trigger:   focus,
 		workspace: d.workspace, owner: owner, scope: scope, revision: d.paletteContextRevision, path: path,
 		assetMenuID: assetMenuID, openDrawer: assetMenuID == 0 && (scope.page == canvasPage || owner != nil && owner.docked),
 	})
@@ -129,18 +138,22 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	}
 	if d.workspace != request.workspace || (!request.scope.drawer || request.owner != nil) && d.inspector != request.owner || d.palette.Open ||
 		d.paletteContextRevision != request.revision || path != request.path || !current ||
-		request.owner != nil && (request.owner.busy || request.owner.confirm) {
+		request.owner != nil && (request.owner.busy) {
 		d.deferUIEffect(request.cancel)
 		return
 	}
 	if err != nil {
 		d.deferUIEffect(request.cancel)
 		log.Printf("native folder operation=reveal cause_type=%T", err)
-		message := "Could not show the file in its folder. Check that it is still available."
-		if request.owner != nil {
-			request.owner.message = message
-		} else {
-			d.errorText = message
+		if extendedWorkspace {
+			message := "Could not show the file in its folder. Check that it is still available."
+			if request.owner != nil {
+				request.owner.message = message
+			} else {
+				d.errorText = message
+			}
+		} else if d.revealNotice != nil {
+			d.revealNotice.Set(revealErrorNotice{filename: filepath.Base(request.path), generation: d.generation, trigger: request.trigger})
 		}
 		return
 	}

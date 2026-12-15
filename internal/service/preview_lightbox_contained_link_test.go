@@ -67,7 +67,7 @@ func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T
 				t.Helper()
 				got, err := lookup(row)
 				if err != nil || got.Image == nil || got.ThumbnailOnly || !got.ViewOnly ||
-					got.OriginalReason != "" || got.RequestID != req.RequestID || got.Version != req.Version ||
+					got.RequestID != req.RequestID || got.Version != req.Version ||
 					got.Image.Bounds() != image.Rect(0, 0, 1000, 750) {
 					t.Fatalf("expected view-only original pixels: %+v / %v", got, err)
 				}
@@ -77,9 +77,36 @@ func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T
 				}
 			}
 			assertDetails(row, true)
+			session.ParkLightboxOriginal(nil)
+			assertDetails(row, true)
+			session.inner.lightboxOriginals.mu.Lock()
+			retained := session.inner.lightboxOriginals.pixels
+			session.inner.lightboxOriginals.mu.Unlock()
+			if retained != nil {
+				t.Fatal("a linked original entered the regular-image reopen cache")
+			}
 			before, err := os.Stat(target)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if test.ext == ".jpg" {
+				original, err := os.ReadFile(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				changed := append([]byte(nil), original...)
+				// Change one COM payload byte, preserving JPEG validity, pixels and length.
+				changed[6] ^= 1
+				if err := os.WriteFile(target, changed, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(target, before.ModTime(), before.ModTime()); err != nil {
+					t.Fatal(err)
+				}
+				got, err := session.lookupContainedLinkedOriginal(t.Context(), req, previewSnapshotRow{path: link, revision: row.SourceRevision, fingerprint: row.SourceFingerprint})
+				if got.Image != nil || !errors.Is(err, errPreviewSnapshotStale) {
+					t.Fatalf("same-length, same-mtime change escaped the new source verification: %v / %v", got.Outcome, err)
+				}
 			}
 			writeContainedLinkImage(t, target, test.ext, color.RGBA{B: 220, A: 255})
 			if err := os.Chtimes(target, before.ModTime().Add(time.Second), before.ModTime().Add(time.Second)); err != nil {
@@ -99,6 +126,19 @@ func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T
 			if got, _ := lookup(row); got.Image != nil {
 				t.Fatal("obsolete displayed catalog row rendered current source")
 			}
+			relay := filepath.Join(path, "relay")
+			if err := os.Symlink(target, relay); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(relay, link); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := lookup(current); got.Image != nil || got.ViewOnly {
+				t.Fatal("a symlink chain entered the selected original path")
+			}
 			outside := filepath.Join(t.TempDir(), "external"+test.ext)
 			writeContainedLinkImage(t, outside, test.ext, color.RGBA{G: 220, A: 255})
 			if err := os.Remove(link); err != nil {
@@ -114,8 +154,8 @@ func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := lookup(current); got.Image != nil || got.OriginalReason != LightboxOriginalLink {
-				t.Fatalf("out-of-repo link not denied with the right reason: %+v", got)
+			if got, _ := lookup(current); got.Image != nil || got.ViewOnly {
+				t.Fatalf("out-of-repo original returned: %+v", got)
 			}
 		})
 	}
@@ -140,60 +180,15 @@ func writeContainedLinkImage(t *testing.T, path, ext string, fill color.RGBA) {
 	if err = errors.Join(err, file.Close()); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestLightboxNormalFallbackDistinguishesSizeFromCodec(t *testing.T) {
-	for _, reason := range []LightboxOriginalReason{LightboxOriginalSize, LightboxOriginalCodec} {
-		t.Run(string(reason), func(t *testing.T) {
-			repo, _, id, _, oldCache := snapshotFixture(t)
-			source := filepath.Join(repo.Path, "source.png")
-			if reason == LightboxOriginalSize {
-				if err := os.Truncate(source, scannedPNGByteLimit+1); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				file, err := os.Create(source)
-				if err != nil {
-					t.Fatal(err)
-				}
-				// A valid PNG whose dimensions cross the original decode guard.
-				if err := errors.Join(png.Encode(file, image.NewGray(image.Rect(0, 0, maxPreviewAxis+1, 1))), file.Close()); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, err := repo.ScanAndRegisterImages(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			row, err := repo.GetImageByID(id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			info, err := os.Stat(source)
-			if err != nil {
-				t.Fatal(err)
-			}
-			token := previewRevision(source, info.Size(), info.ModTime(), row.SourceRevision)
-			name, err := previewCacheName(id, 640, token)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Remove(oldCache); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(repo.Path, name), previewFixture(t), 0600); err != nil {
-				t.Fatal(err)
-			}
-			session, err := OpenPreviewSession(repo.Path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer session.CloseError()
-			got, err := session.LookupLightboxRendition(t.Context(), PreviewRequest{ImageID: id, Tier: 640},
-				source, row.SourceRevision, row.SourceFingerprint)
-			if err != nil || got.Outcome != PreviewReady || got.Image == nil || got.ThumbnailOnly ||
-				got.OriginalReason != reason {
-				t.Fatalf("incorrect ordinary fallback reason: %+v / %v", got, err)
-			}
-		})
+	if ext == ".jpg" {
+		jpg, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		comment := []byte{0xff, 0xfe, 0, 3, 'a'}
+		withComment := append(append(append([]byte(nil), jpg[:2]...), comment...), jpg[2:]...)
+		if err := os.WriteFile(path, withComment, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

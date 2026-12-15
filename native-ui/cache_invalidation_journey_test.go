@@ -74,7 +74,7 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 func TestSettingsCacheCancelSkipsUnavailableOpener(t *testing.T) {
 	for _, unavailable := range []string{"unmounted", "disabled"} {
 		t.Run(unavailable, func(t *testing.T) {
-			initial := SettingsSnapshot{Theme: "system", Density: "comfortable", RepositoryOpen: true}
+			initial := SettingsSnapshot{Theme: "system", RepositoryOpen: true}
 			data := ui.NewSignal(&initial)
 			state := &SettingsViewState{}
 			invalidations := 0

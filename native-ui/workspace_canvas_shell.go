@@ -39,7 +39,8 @@ func (d *Desktop) canvasDockStateOnUI() canvasDockState {
 }
 
 func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceActions, errorText string, loading bool, theme *ui.Theme) {
-	ui.Column().Key("canvas-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(canvasShellBackground(theme)), s.Font("Segoe UI,Segoe UI Variable,system-ui")).Children(func() {
+	c := ui.Current()
+	ui.Column().Key("canvas-shell").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return canvasShellBackground(c.Theme()) }), s.Font("Segoe UI,Segoe UI Variable,system-ui")).Children(func() {
 		drawers := canvasWorkspace(data, selectedID, actions, theme)
 		chrome := func(actions workspaceActions) {
 			if actions.RenderCanvasConnect != nil {
@@ -80,11 +81,8 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 				current.CanvasAssetsOpen = state.assets
 				current.CanvasInspectorOpen = state.inspector
 				current.Drawers = actions.CanvasDrawerActions()
-				edges := actions.SelectedCanvasEdges
-				if actions.CanvasFrame != nil {
-					edges = actions.CanvasFrame().selectedEdges
-				}
-				renderCanvasDrawers(data, current, theme, edges)
+				// The retained inspector owns its live relationship selection.
+				renderCanvasDrawers(data, current, theme, nil)
 				chrome(current)
 			})
 		}
@@ -238,7 +236,7 @@ func canvasShortcut(actions workspaceActions, id string) shortcutChord {
 }
 
 func canvasControlHint(button ui.Element, label string, shortcut shortcutChord, below bool) {
-	theme := ui.Current().Theme()
+	c := ui.Current()
 	description := label
 	if shortcut.key != ui.KeyUnknown {
 		button.KeyShortcuts(shortcut.mods, shortcut.key)
@@ -248,7 +246,7 @@ func canvasControlHint(button ui.Element, label string, shortcut shortcutChord, 
 	// Keep the Canvas chrome's "below" intent available for a configurable tip.
 	ui.TooltipBase(button, description, func(tip ui.Element) {
 		tip.Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(6),
-			s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Background(func() s.Color { return canvasShellCard(c.Theme()) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, .16)})).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text(label).Style(s.FontSize(12), s.FontWeight(550))

@@ -32,31 +32,48 @@ type canvasFrameState struct {
 	canvas                  *service.CanvasData
 	viewport                service.Viewport
 	gesture                 canvasPointerGesture
+	pendingMove             *canvasPointerGesture
 	primary                 int64
 	selected, selectedEdges []int64
 	assetsOwnSelection      bool
+	moveReady, groupGrab    bool
 }
 
 func (d *Desktop) canvasFrameOnUI() canvasFrameState {
 	if d.workspace == nil || d.page != canvasPage {
 		return canvasFrameState{}
 	}
+	// Keep the released pose until the same Canvas command settles, without
+	// carrying forward the gesture (capture, selection, cursor or marquee).
+	pendingMove := d.pendingCanvasMove
+	if pendingMove != nil {
+		scope := pendingMove.scope
+		if scope.workspace != d.workspace || scope.canvas != d.workspace.Canvas ||
+			scope.generation != d.generation || scope.mode != d.workspace.Mode {
+			pendingMove = nil
+		}
+	}
+	scope := d.canvasPointerScopeOnUI()
+	moveReady := d.canvasGeometryReadyOnUI(scope)
 	return canvasFrameState{dock: d.canvasDockStateOnUI(), poseRevision: d.canvasPoseRevision, canvas: d.workspace.Canvas,
-		viewport: d.workspace.Viewport, gesture: d.canvasPointer,
+		moveReady: moveReady, groupGrab: moveReady && !d.canvasSelectionUsesAssetsOnUI() && d.canvasMarqueeCurrentOnUI(scope),
+		viewport: d.workspace.Viewport, gesture: d.canvasPointer, pendingMove: pendingMove,
 		primary: d.selectedID, selected: slices.Clone(d.selectedCanvasIDs), selectedEdges: slices.Clone(d.selectedCanvasEdges),
 		assetsOwnSelection: d.inspectorUsesAssetsSelectionOnUI(),
 	}
 }
 
 type canvasFrame struct {
-	source        *service.CanvasData
-	viewport      service.Viewport
-	gesture       canvasPointerGesture
-	primary       int64
-	selectedEdges []int64
-	boxes         []displayedCanvasBox
-	curves        []canvasDrawnCurve
-	marquee       bool
+	source             *service.CanvasData
+	viewport           service.Viewport
+	gesture            canvasPointerGesture
+	primary            int64
+	selectedEdges      []int64
+	boxes              []displayedCanvasBox
+	curves             []canvasDrawnCurve
+	marquee, moveReady bool
+	groupGrab          ui.Rect
+	linkTool           canvasConnectTool
 }
 
 func projectCanvasFrame(data *WorkspaceData, model canvasFrameState, width float32) canvasFrame {
@@ -68,7 +85,10 @@ func projectCanvasFrame(data *WorkspaceData, model canvasFrameState, width float
 	viewport := model.gesture.displayedViewport(model.viewport)
 	boxes := displayCanvasWorld(data.canvasWorldBoxes(data.Mode, layoutWidth, workspaceCanvasGroupSpacing(data)), viewport)
 	gesture := model.gesture
-	gesture.previewCanvasMove(boxes)
+	if model.pendingMove != nil {
+		model.pendingMove.previewCanvasMove(boxes, viewport.Zoom)
+	}
+	gesture.previewCanvasMove(boxes, viewport.Zoom)
 	gesture.previewCanvasResize(boxes)
 	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
 	primary, selected, edges := model.primary, model.selected, model.selectedEdges
@@ -86,14 +106,19 @@ func projectCanvasFrame(data *WorkspaceData, model canvasFrameState, width float
 		edgesForGeometry = model.canvas.Relationships
 	}
 	curves := canvasDrawnCurves(ui.Rect{}, boxes, edgesForGeometry, viewport)
+	var groupGrab ui.Rect
+	if model.groupGrab {
+		groupGrab = canvasMarqueeBounds(boxes, model.primary, model.selected)
+	}
 	return canvasFrame{source: model.canvas, viewport: viewport, gesture: gesture, primary: model.primary,
-		selectedEdges: edges, boxes: boxes, curves: curves, marquee: marquee}
+		selectedEdges: edges, boxes: boxes, curves: curves, marquee: marquee,
+		moveReady: model.moveReady, groupGrab: groupGrab, linkTool: model.dock.tool}
 }
 
 func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceActions, theme *ui.Theme) func() {
 	c := ui.Current()
 	frame := ui.NewMemoFunc(func() canvasFrame {
-		model := canvasFrameState{canvas: data.Canvas, viewport: data.Viewport, gesture: actions.CanvasGesture,
+		model := canvasFrameState{dock: canvasDockState{tool: actions.CanvasConnect}, canvas: data.Canvas, viewport: data.Viewport, gesture: actions.CanvasGesture,
 			primary: selectedID, selected: actions.SelectedCanvasIDs, selectedEdges: actions.SelectedCanvasEdges,
 			assetsOwnSelection: actions.Drawers.assetsOwnSelection}
 		if actions.CanvasFrame != nil {
@@ -108,7 +133,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 				generation uint64
 				mode       string
 			}{actions.WorkspaceGeneration, mode}).
-				Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Background(canvasShellBackground(theme))).
+				Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Background(func() s.Color { return canvasShellBackground(c.Theme()) })).
 				Role(ui.RoleRegion).Label("Canvas viewport")
 			if actions.CanvasHost != nil {
 				host.Ref(actions.CanvasHost)
@@ -118,6 +143,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 			var painted canvasFrame
 			if actions.CanvasPointer != nil {
 				host.Focusable().Style(s.Overflow(s.Clip))
+				bindCanvasCursor(host, actions.CanvasPageFocus, frame)
 				bindSurfaceInput(host, host, func(event surfaceInput) bool {
 					return actions.CanvasPointer(event, painted)
 				})
@@ -161,7 +187,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 			host.Draw(func(p *ui.Painter, bounds ui.Rect) {
 				f := frame.Peek()
 				painted = f
-				drawCanvasPaper(p, bounds, f.viewport, theme.Dark)
+				drawCanvasPaper(p, bounds, f.viewport, p.Theme().Dark)
 				if actions.SetCanvasPosters != nil {
 					keys := visibleCanvasPosterKeys(f.boxes, bounds.W, bounds.H, f.primary, data.restoredCanvasPoseForMode(mode).edit)
 					promotions = nil
@@ -317,9 +343,14 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 			})
 		})
 		if actions.OpenLightbox != nil && actions.CanvasInteractive {
-			renderCanvasPreviewButton(card, row, frame, actions)
+			renderCanvasPreviewButton(card, node, row, frame, actions)
 		}
 	})
+	if actions.CanvasInteractive {
+		node.Style(s.Dynamic(func() s.Attr {
+			return s.Cursor(canvasCardCursor(frame.Get(), row.Get()))
+		}))
+	}
 	if actions.CanvasCardFocus != nil {
 		focus := actions.CanvasCardFocus
 		node.OnFocus(func(focused bool) {

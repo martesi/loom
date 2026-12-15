@@ -2,8 +2,6 @@ package nativeui
 
 import (
 	"cmp"
-	"image"
-	"log"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -56,12 +54,11 @@ type lightboxState struct {
 	forward               []int64
 	bitmap                *ui.Bitmap
 	animation             lightboxAnimation
-	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview or export source.
+	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview source.
 	thumbnailOnly         bool
 	viewOnly              bool
-	originalReason        string
-	originalReasonRequest uint64
-	copySource            image.Image // Immutable pixels of the accepted slide.
+	revealNotice          revealErrorNotice
+	revealTrigger         ui.Element
 	copyStatus            string
 	status                string
 	relatedPosterRevision uint64
@@ -69,8 +66,6 @@ type lightboxState struct {
 	info                  bool
 	camera                lightboxCamera
 	swipe                 lightboxSwipe
-	export                *lightboxExport
-	exportStatus          string
 }
 
 func (d *Desktop) lightboxOpenActionOnUI() func(int64) {
@@ -266,18 +261,16 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	}
 	if pos.id != s.position.id {
 		s.stopFileCheck()
-		d.cancelLightboxExportOnUI(s)
 		d.clearLightboxPostersOnUI(s)
 	}
 	s.position = pos
+	s.revealNotice = revealErrorNotice{}
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
 	s.bitmap = nil
 	s.showAnimation(nil)
 	s.neighbors = [2]lightboxNeighbor{}
 	s.thumbnailOnly, s.viewOnly = false, false
-	s.originalReason = ""
-	s.copySource = nil
 	s.copyStatus = ""
 	s.status = "Loading preview…"
 	d.deferUIEffect(d.lightboxPreview.setSelectionForSource(pos.id, store.IsVideoFile(asset.FilePath), true, d.assetStatusVersion, previewSourceForSlide(asset)))
@@ -337,10 +330,9 @@ func (d *Desktop) dismissLightboxOnUI() {
 		return
 	}
 	d.lightbox.stopFileCheck()
-	d.cancelLightboxExportOnUI(d.lightbox)
 	d.clearLightboxPostersOnUI(d.lightbox)
 	d.lightbox = nil
-	d.deferUIEffect(d.lightboxPreview.setRepository(""))
+	d.deferUIEffect(d.lightboxPreview.parkLightboxSelection())
 	if d.preview != nil {
 		if d.page == assetsPage && !d.closed && !d.loading {
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
@@ -359,27 +351,13 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	if !ok || previewSourceForSlide(asset) != identity.lightboxSource {
 		return
 	}
-	if result.OriginalReason != "" {
-		s.originalReason = lightboxOriginalReasonText(result.OriginalReason)
-		if s.originalReasonRequest != identity.requestID {
-			s.originalReasonRequest = identity.requestID
-			log.Printf("loom Lightbox: original detail unavailable (%s; request=%d)", result.OriginalReason, identity.requestID)
-		}
-	} else {
-		s.originalReason = ""
-	}
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
 		s.showAnimation(result.Animation)
-		s.thumbnailOnly = result.ThumbnailOnly
-		s.viewOnly = result.ThumbnailOnly || result.ViewOnly
-		if s.viewOnly {
-			s.copySource = nil
+		s.thumbnailOnly, s.viewOnly = result.ThumbnailOnly, result.ViewOnly
+		if s.thumbnailOnly || s.viewOnly {
 			s.stopFileCheck()
-			d.cancelLightboxExportOnUI(s)
-		} else {
-			s.copySource = result.Image
 		}
 		d.lightboxPreview.queueLightboxNeighbors(s, identity)
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
@@ -394,22 +372,5 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		s.status = "Preview is busy. Close and reopen to retry."
 	default:
 		s.status = "The preview could not be read."
-	}
-}
-
-func lightboxOriginalReasonText(reason service.LightboxOriginalReason) string {
-	switch reason {
-	case service.LightboxOriginalUnverified:
-		return "Could not verify the original file."
-	case service.LightboxOriginalStale:
-		return "The original changed. Rescan the repository."
-	case service.LightboxOriginalSize:
-		return "The original exceeds the preview size limit."
-	case service.LightboxOriginalCodec:
-		return "The original encoding or dimensions are unsupported."
-	case service.LightboxOriginalLink:
-		return "This linked original is outside approved preview access."
-	default:
-		return ""
 	}
 }

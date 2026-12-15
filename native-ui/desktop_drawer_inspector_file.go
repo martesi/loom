@@ -26,7 +26,7 @@ func (d *Desktop) renderCanvasInspectorFile(s *inspectorState) {
 		} else if s.move != nil {
 			d.renderInspectorMove(s)
 		} else {
-			disabled := relative == "" || image.Missing || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
+			disabled := relative == "" || image.Missing || s.busy || !d.inspectorFileSelectionReadyOnUI()
 			ui.Row().Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
 				field := ui.TextInput(draft)
 				validTarget := func() (target string, sameDir, enabled bool) {

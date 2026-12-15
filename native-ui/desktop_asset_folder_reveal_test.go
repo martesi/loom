@@ -175,3 +175,57 @@ func awaitAssetFolderRevealFixture(t *testing.T, d *Desktop, dispatcher *queuedD
 		t.Fatal("folder reveal did not settle")
 	}
 }
+
+func TestFocusedWorkspaceRevealFailureUsesNotificationAndRestoresRow(t *testing.T) {
+	wasExtended := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = wasExtended })
+
+	for _, width := range []int{680, 1200} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			path, assets := seedAssetSortAssets(t)
+			height := 480
+			if width == 1200 {
+				height = 800
+			}
+			d, q, tt := openNativeArrangeJourney(t, path, width, height)
+			tt.ClickAt(ui.Point{X: 43, Y: 27})
+			tt.Frame()
+			if err := tt.Click("Asset list view"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			row := assetListItemLabel(assets["tie-a.png"].ID, "tie-a.png")
+			asset, _ := lightboxAsset(d.workspace, assets["tie-a.png"].ID)
+			if err := os.Remove(asset.FilePath); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.RightClick(row); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if err := tt.Click("Reveal in File Manager"); err != nil {
+				t.Fatal(err)
+			}
+			awaitRepositoryPhase(t, q, func() bool { return d.assetFolderReveal != nil }, tt.Frame, "failed Reveal from Assets")
+			info, ok := tt.AccessByRole(ui.RoleAlert, revealErrorTitle)
+			if !ok || !tt.Focused(row) {
+				t.Fatalf("expected non-stealing alert with active row: %+v %q", info, tt.Texts())
+			}
+			if info.Bounds.W < 280 || info.Bounds.W > 340 || info.Bounds.X+info.Bounds.W > float32(width)-15 {
+				t.Fatalf("notice not contained: %v", info.Bounds)
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Dismiss notification"); !ok {
+				t.Fatal("missing dismiss button")
+			}
+			if err := tt.Focus("Dismiss notification"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if d.revealNotice.Peek().visible() || !tt.Focused(row) {
+				t.Fatal("Escape did not restore the invoking asset row")
+			}
+		})
+	}
+}

@@ -49,6 +49,8 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 		}
 		s.stopFileCheck()
 		switch {
+		case err != nil && reveal:
+			s.revealNotice = revealErrorNotice{filename: filepath.Base(asset.FilePath)}
 		case err != nil:
 			s.copyStatus = "Could not access the file. Check its location and try again."
 		case !reveal:

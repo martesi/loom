@@ -31,28 +31,38 @@ func renderAssetLayoutChoice(actions workspaceActions) {
 func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], selectedID int64,
 	actions workspaceActions, theme *ui.Theme, preview previewPane,
 ) *service.LibraryRow {
-	c := ui.Current()
 	items := make([]service.LibraryRow, 0)
-	positions := make(map[int64]int)
 	var selected *service.LibraryRow
 	for i := range visible {
 		asset := assets[i]
-		positions[asset.ID] = len(items)
 		items = append(items, asset)
 		if asset.ID == selectedID {
 			selected = &assets[i]
 		}
 	}
 
+	renderAssetGalleryItems(func() []service.LibraryRow { return items }, selectedID, actions, theme, preview, ui.NewScrollState())
+	return selected
+}
+
+func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID int64, actions workspaceActions,
+	theme *ui.Theme, preview previewPane, scroll *ui.ScrollState,
+) {
+	c := ui.Current()
+	items := ui.Untrack(readItems)
+	index := func(items []service.LibraryRow, id int64) int {
+		return slices.IndexFunc(items, func(item service.LibraryRow) bool { return item.ID == id })
+	}
+
 	var cursorID int64
 	if len(items) != 0 {
 		cursorID = items[0].ID
 	}
-	if selected != nil {
+	if index(items, selectedID) >= 0 {
 		cursorID = selectedID
 	}
-	reveal, revealed := positions[actions.RevealAssetID]
-	if revealed {
+	reveal := index(items, actions.RevealAssetID)
+	if reveal >= 0 {
 		cursorID = actions.RevealAssetID
 	}
 	cursor := ui.NewSignal(cursorID)
@@ -71,20 +81,20 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 		width, height, _ := options.dimensions()
 		if drawer {
 			width = [...]float32{112, 168, 240}[options.size+1]
-			viewport := c.Size().Get().Width
 			pane := float32(canvasDrawerDefaultWidth)
 			if actions.Drawers.assetsWidth != nil && *actions.Drawers.assetsWidth > 0 {
 				pane = *actions.Drawers.assetsWidth
 			}
 			if !extendedWorkspace {
 				width, pane = 110, floatingAssetsWidth
-			} else if viewport <= canvasDrawerCompactViewport {
+			} else if viewport := c.Size().Peek().Width; viewport <= canvasDrawerCompactViewport {
+				// The extended drawer uses this width to seed the fixed cell height.
 				pane = min(canvasDrawerMaxWidth, max(1, viewport-2*canvasDrawerInset))
 			}
 			contentWidth, gap := max(1, pane-22), theme.Space(2)
 			columns := max(1, int((contentWidth+gap)/(width+gap)))
 			height = (contentWidth-gap*float32(columns-1))/float32(columns) + 2
-			if !options.hideFilename || !options.hideDimensions || options.showTags || extendedWorkspace && options.showPrompt {
+			if !options.hideFilename || !options.hideDimensions || options.showTags {
 				height += 12
 			}
 			if !options.hideFilename {
@@ -97,13 +107,10 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 		if options.showTags {
 			height += 16 + theme.Space(1)
 		}
-		if extendedWorkspace && options.showPrompt {
-			height += 32 + theme.Space(1)
-		}
 		if drawer && !extendedWorkspace {
 			height = 110
 		}
-		grid := ui.GridView(items, func(asset service.LibraryRow) int64 { return asset.ID },
+		grid := ui.GridView(readItems, func(asset service.LibraryRow) int64 { return asset.ID },
 			func(asset service.LibraryRow, cell ui.ListRow) {
 				if drawer && !extendedWorkspace {
 					cell.Element().Style(s.Padding(0))
@@ -133,14 +140,16 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 			} else if !drawer && actions.ReadAssetDetails != nil {
 				primary = actions.ReadAssetDetails().primary
 			}
-			if _, visible := positions[primary]; visible {
+			items := readItems()
+			if index(items, primary) >= 0 {
 				cursor.Set(primary)
 			} else if len(items) > 0 {
 				cursor.Set(items[0].ID)
 			}
 		})
 		grid.OnKey(func(event ui.KeyEvent) bool {
-			id := cursor.Get()
+			id := cursor.Peek()
+			items := ui.Untrack(readItems)
 			switch {
 			case event.Key == ui.KeyA && event.Mods == ui.Cmd && !event.Repeat:
 				if actions.SelectAllAssets != nil && !c.FocusTakesText() {
@@ -148,7 +157,7 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 					return true
 				}
 			case event.Mods & ^ui.Shift == 0 && (event.Key == ui.KeyLeft || event.Key == ui.KeyRight):
-				if current, ok := positions[id]; ok {
+				if current := index(items, id); current >= 0 {
 					gap := theme.Space(2)
 					columns := max(1, int((grid.LayoutBounds().W+gap)/(width+gap)))
 					step := -1
@@ -170,16 +179,15 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 			return false
 		})
 		if paint != nil {
-			observeAssetPosters(grid.Element, actions, paint)
+			observeAssetPostersWithScroll(grid.Element, actions, paint, scroll)
 		}
-		if revealed {
+		if reveal >= 0 {
 			grid.ScrollTo(reveal, s.Start)
 			grid.AutoFocus()
 		} else {
 			restoreMissingAssetFocus(actions.AssetRowFocus, grid.Element)
 		}
 	})
-	return selected
 }
 
 // Choose a visual neighbor instead of wrapping across rows. When the

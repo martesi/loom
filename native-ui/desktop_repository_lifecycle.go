@@ -58,8 +58,10 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	}
 	d.repoSwitcherOpen = false
 	d.cancelPaletteRescanOnUI()
-	d.dismissPromptLibraryOnUI()
 	d.dismissLightboxOnUI()
+	if d.lightboxPreview != nil {
+		d.deferUIEffect(d.lightboxPreview.setRepository(""))
+	}
 	if transition.kind != navigationNativeMediaImport {
 		d.resetAssetFolderOnUI()
 	} else {

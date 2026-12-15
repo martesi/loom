@@ -284,6 +284,7 @@ type workspaceActions struct {
 	ToggleFocusCanvas      func()
 	CanvasInteractive      bool
 	CanvasHost             *ui.Element
+	CanvasPageFocus        *ui.Element
 	CameraStatus           string
 	Arrange                func()
 	ArrangeEnabled         bool
@@ -299,7 +300,6 @@ type workspaceActions struct {
 	RepoSwitcherFocus      *ui.Element
 	RefreshRepoSwitcher    func()
 	RepoWindowIsOpen       func(string) bool
-	OpenPromptLibrary      func()
 	OpenSettings           func()
 	PickRepository         func(string)
 	RepositoryActionsFocus *ui.Element
@@ -494,12 +494,6 @@ func renderAssetDetails(selected *service.LibraryRow, data *WorkspaceData,
 			tags := ui.Textf("Tags: %s", joinTags(selected.Tags)).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
 			if actions.AssetGallery {
 				tags.Style(s.Width(s.Fill)).Style(s.Wrap(true))
-			}
-			if extendedWorkspace {
-				if selected.PromptText != "" {
-					ui.Text("Prompt").Style(s.FontWeight(600), s.TextColor(theme.Text))
-					ui.Text(selected.PromptText).Style(s.FontSize(12), s.TextColor(theme.TextMuted))
-				}
 			}
 			if selected.Missing {
 				ui.Text("The source file is missing from disk.").Style(s.TextColor(theme.Danger))

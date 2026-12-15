@@ -16,6 +16,7 @@ type canvasEditRequest struct {
 	expected, before, after []service.GeometryUpdate
 	history                 string
 	resize                  bool
+	movePreview             *canvasPointerGesture
 	relationship            canvasRelationshipEdit
 	edgeIDs                 []int64
 	linkSource, linkTarget  int64
@@ -81,6 +82,7 @@ func (d *Desktop) queueCanvasEditOnUI(request canvasEditRequest) {
 		d.arrangeStatus = operation + " failed: command queue is unavailable."
 	} else {
 		d.arrangeCommandID, d.arrangeCommandPath, d.arrangeCommandGen = id, path, generation
+		d.pendingCanvasMove = request.movePreview
 		d.arrangeStatus = operation + " pending…"
 	}
 	d.deferUIEffect(d.dispatcher.Invalidate)
