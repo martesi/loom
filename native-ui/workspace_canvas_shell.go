@@ -143,13 +143,15 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 	})
 }
 
+const canvasPillRadius = 24
+
 func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready ...func() bool) {
 	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4)).Children(func() {
 		for _, state := range []struct{ id, label string }{{"view", "View"}, {"edit", "Edit"}} {
 			button := ui.ButtonBase().Key(state.id).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
 				Disabled(func() bool {
 					return change == nil || len(ready) > 0 && ready[0] != nil && !ready[0]()
-				}).Style(s.Height(32), s.Padding(0, 12), s.Radius(4))
+				}).Style(s.Height(32), s.Padding(0, 12), s.Radius(canvasPillRadius))
 			textColor := theme.Text
 			if mode == state.id {
 				button.Style(s.Background(s.RGB(0, 103, 198)), s.Hover(s.Background(s.RGB(0, 91, 168))))
@@ -183,7 +185,7 @@ func staticCanvasDockState(selectedID int64, actions workspaceActions) canvasDoc
 }
 
 func canvasPill(label string, theme *ui.Theme, opacity float32) ui.Element {
-	return ui.Row().Key(label).Role(ui.RoleToolbar).Label(label).Style(s.Align(s.Center), s.Gap(4), s.Padding(6), s.Radius(24), s.BorderWidth(1), s.BorderColor(theme.Border), s.Background(canvasShellCard(theme).Alpha(opacity)), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: 0, Color: s.RGBA(0, 0, 0, .16)}))
+	return ui.Row().Key(label).Role(ui.RoleToolbar).Label(label).Style(s.Align(s.Center), s.Gap(4), s.Padding(6), s.Radius(canvasPillRadius), s.BorderWidth(1), s.BorderColor(theme.Border), s.Background(canvasShellCard(theme).Alpha(opacity)), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: 0, Color: s.RGBA(0, 0, 0, .16)}))
 }
 
 func canvasIconControl(label string, icon *ui.SVG, pressed, enabled bool, theme *ui.Theme) ui.Element {
