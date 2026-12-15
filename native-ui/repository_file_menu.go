@@ -14,6 +14,9 @@ var (
 
 func repositoryFileMenu(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
 	button := canvasIconControl("Repository actions", moreIcon, false, actions.SelectRepository != nil, theme).Tooltip("File & Application Menu")
+	if !extendedWorkspace {
+		button.Style(s.Width(28), s.Height(28))
+	}
 	if actions.RepositoryActionsFocus != nil {
 		button.Ref(actions.RepositoryActionsFocus)
 	}

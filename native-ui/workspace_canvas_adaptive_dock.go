@@ -43,9 +43,10 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 					p.Icon(icon, ui.Rect{X: b.X + (b.W-side)/2, Y: b.Y + (b.H-side)/2, W: side, H: side}, ink)
 				})
 			}
+			const cameraPrimaryWidth, cameraInset, cameraBorder = 28, 2, 1
 			ui.Row().Key("adaptive-camera").Role(ui.RoleGroup).Label("Camera").
-				Style(s.Radius(18), s.Padding(2), s.Background(theme.SurfaceHover), s.BorderColor(theme.Border),
-					s.BorderWidth(1), s.Align(s.Center)).Children(func() {
+				Style(s.Radius(18), s.Padding(cameraInset), s.Background(theme.SurfaceHover), s.BorderColor(theme.Border),
+					s.BorderWidth(cameraBorder), s.Align(s.Center)).Children(func() {
 				label, id, glyph := "Fit View", "fit-all", adaptiveFitIcon
 				if state.count > 0 {
 					label, id, glyph = "Center Selection", "fit-selection", adaptiveCenterIcon
@@ -59,18 +60,20 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 					}
 					return state.fit || actions.Fit != nil && state.count == 0
 				}
-				camera := iconButton(label, "camera-primary", glyph, 28, 28, false).
+				camera := iconButton(label, "camera-primary", glyph, cameraPrimaryWidth, 28, false).
 					Disabled(func() bool { return !canFit() }).OnClick(func() { run(id) })
 				canvasControlHint(camera, label, canvasShortcut(actions, id), false)
 				trigger := iconButton("Camera options", "camera-menu", adaptiveChevronUp, 20, 28, false)
 				menu := trigger.MenuBase(ui.NewSignal(false))
 				menu.Popup(func(panel ui.Element) {
-					panel.Label("Camera actions").Style(s.MinWidth(168), s.Padding(4), s.Radius(12), s.Gap(2),
+					// MenuBase owns focus on the chevron. Align its panel to the group.
+					panel.Label("Camera actions").Style(s.MinWidth(168), s.Padding(4), s.Radius(12), s.Gap(0),
+						s.Translate(-(cameraPrimaryWidth+cameraInset+cameraBorder), 0),
 						s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(theme.Border),
 						s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, .16)}))
 					row := func(label, id, hint string, glyph *ui.SVG, enabled func() bool) {
 						item := menu.Item().Label(label).Disabled(func() bool { return !enabled() }).
-							Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Radius(6), s.Align(s.Center),
+							Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6), s.Align(s.Center),
 								s.Focused(s.Background(theme.SurfaceHover))).
 							OnClick(func() { run(id) })
 						item.Children(func() {

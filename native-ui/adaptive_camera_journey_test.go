@@ -128,6 +128,10 @@ func TestNativeAdaptiveCameraAndPopoverC(t *testing.T) {
 			if !tt.Focused("Fit View") {
 				t.Fatal("selected camera menu didn't put Fit View first")
 			}
+			menu, ok := tt.AccessByRole(ui.RoleMenu, "Camera actions")
+			if !ok || menu.Bounds.X != group.Bounds.X {
+				t.Fatalf("camera menu not aligned to the group: %v vs %v", menu.Bounds, group.Bounds)
+			}
 			tt.Key(0, ui.KeyDown)
 			if !tt.Focused("Reset Zoom") {
 				t.Fatal("Down didn't reach Reset Zoom")

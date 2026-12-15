@@ -96,6 +96,25 @@ func TestFloatingAssets(t *testing.T) {
 			if d.assetGallery || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
 				t.Fatalf("list: %v", d.canvasDrawers.assetsSelection)
 			}
+			row := assetListItemLabel(id, "active-plain.png")
+			item, dots := bounds(row), bounds("Asset actions")
+			if item.H != 42 || dots.X+dots.W > item.X+item.W || dots.Y+dots.H > item.Y+item.H {
+				t.Fatalf("selected row and menu control: %v %v", item, dots)
+			}
+			writeScreenshot(t, fmt.Sprintf("stitch-layout-list-%.0f", size[0]), v.Image())
+			click("Asset actions")
+			if _, ok := v.AccessByRole(ui.RoleMenuItem, "Preview"); !ok {
+				t.Fatal("selected row button did not open its context actions")
+			}
+			key(0, ui.KeyEscape)
+			if !v.Focused("Asset actions") || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
+				t.Fatal("dismissing selected row actions changed focus or selection")
+			}
+			key(0, ui.KeyEnter)
+			if _, ok := v.AccessByRole(ui.RoleMenuItem, "Preview"); !ok {
+				t.Fatal("Enter did not reopen the selected row actions")
+			}
+			key(0, ui.KeyEscape)
 			click("Asset gallery view")
 			if !d.assetGallery || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
 				t.Fatal("grid")
@@ -108,6 +127,10 @@ func TestFloatingAssets(t *testing.T) {
 			click("Archived")
 			if d.assetStatus != assetStatusArchived {
 				t.Fatal("status")
+			}
+			title, active, clear := bounds("Filters"), bounds("1 active"), bounds("Clear filters")
+			if gap := active.X - title.X - title.W; gap < 0 || gap > 7 || active.X+active.W >= clear.X {
+				t.Fatalf("active count does not sit beside Filters: %v %v %v", title, active, clear)
 			}
 			writeScreenshot(t, fmt.Sprintf("archiveFilter%.0f", size[0]), v.Image())
 			if b, ok := v.AccessNamed("Filter assets"); !ok || b.Description != "Extra filters: 1" {
@@ -126,9 +149,12 @@ func TestFloatingAssets(t *testing.T) {
 			if d.assetStatus != assetStatusActive || len(d.currentVisibleAssetIDsOnUI()) != 3 {
 				t.Fatal("clear")
 			}
-			key(0, ui.KeyEscape)
+			if _, ok := v.AccessNamed("1 active"); ok {
+				t.Fatal("Clear retained the active filter pill")
+			}
+			click("Close filters")
 			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {
-				t.Fatal("filter Escape")
+				t.Fatal("explicit filter close did not restore focus")
 			}
 			h := bounds("Move Assets")
 			v.Drag(ui.Point{X: h.X + 30, Y: h.Y + 16}, ui.Point{X: size[0] - 4, Y: size[1] - 4})

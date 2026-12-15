@@ -227,6 +227,7 @@ type workspaceActions struct {
 	ClickAssetListRow      func(int64, ui.Modifiers)
 	AssetRowDrag           func(ui.Element, service.LibraryRow)
 	AssetRowMenu           func(ui.Element, int64)
+	AssetRowMenuButton     func(ui.Element, ui.Element, int64)
 	SelectedAssetIDs       []int64
 	AssetSelected          func(drawer bool, id int64) bool
 	OpenLightbox           func(int64)
