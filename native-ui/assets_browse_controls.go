@@ -97,21 +97,21 @@ func renderAssetBrowseStatus(actions workspaceActions, theme *ui.Theme, assetCou
 		ui.Textf("%d shown of %d %s", visibleCount, assetCount, actions.AssetStatus.labelLower()).
 			Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 	}
-	renderAssetEmptyStatus(actions, theme, assetCount, visibleCount)
+	renderAssetEmptyStatus(actions, theme.TextMuted, assetCount, visibleCount)
 }
 
-func renderAssetEmptyStatus(actions workspaceActions, theme *ui.Theme, assetCount, visibleCount int) {
+func renderAssetEmptyStatus(actions workspaceActions, muted s.Color, assetCount, visibleCount int) {
 	if actions.AssetFolder != nil {
 		if !actions.AssetFolder.pending && !actions.AssetFolder.failed && assetCount == 0 {
-			ui.Text("No image assets in this folder.").Style(s.TextColor(theme.TextMuted))
+			ui.Text("No image assets in this folder.").Style(s.TextColor(muted))
 		}
 	} else if visibleCount == 0 && assetCount == 0 {
 		if actions.AssetStatus == assetStatusTrashed {
-			ui.Text("Trash is empty.").Style(s.Padding(12), s.TextColor(theme.TextMuted))
+			ui.Text("Trash is empty.").Style(s.Padding(12), s.TextColor(muted))
 		} else if actions.AssetStatus == assetStatusArchived {
-			ui.Text("No archived assets in this repository.").Style(s.Padding(12), s.TextColor(theme.TextMuted))
+			ui.Text("No archived assets in this repository.").Style(s.Padding(12), s.TextColor(muted))
 		} else {
-			ui.Text("No image assets in this repository.").Style(s.Padding(12), s.TextColor(theme.TextMuted))
+			ui.Text("No image assets in this repository.").Style(s.Padding(12), s.TextColor(muted))
 		}
 	} else if visibleCount == 0 {
 		message := "No " + actions.AssetStatus.noun() + " match these filters."
@@ -138,6 +138,6 @@ func renderAssetEmptyStatus(actions workspaceActions, theme *ui.Theme, assetCoun
 				message = "No unpaired assets in this repository."
 			}
 		}
-		ui.Text(message).Style(s.Padding(12), s.TextColor(theme.TextMuted))
+		ui.Text(message).Style(s.Padding(12), s.TextColor(muted))
 	}
 }
