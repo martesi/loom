@@ -43,6 +43,16 @@ func TestLightboxModernStillUsesSelectedBudget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if tc.ext == ".webp" {
+				size := image.Config{Width: tc.width, Height: tc.height}
+				if !validLargeWebPFrame(encoded.Bytes(), size) {
+					t.Fatal("frame and canvas agree")
+				}
+				size.Width--
+				if validLargeWebPFrame(encoded.Bytes(), size) {
+					t.Fatal("frame and canvas disagree")
+				}
+			}
 			if got := decodeLightboxStill(encoded.Bytes(), tc.ext); got != nil {
 				t.Fatal("the background preview path admitted the selected-only budget")
 			}
