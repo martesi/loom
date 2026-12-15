@@ -315,7 +315,7 @@ func TestRenditionDoesNotPublishIncompleteOptionalEncoding(t *testing.T) {
 			return nil, false, err
 		}
 		return image.NewRGBA(image.Rect(0, 0, 1, 1)), false, nil
-	}, nil, false, nil)
+	}, nil, false, 0, nil)
 	if err != nil || result.Outcome != PreviewReady || result.Image == nil {
 		t.Fatalf("optional cache failure hid decoded pixels: %v / %v", result.Outcome, err)
 	}

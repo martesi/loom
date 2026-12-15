@@ -27,7 +27,7 @@ func validLightboxPath(a service.LibraryRow) bool {
 // Both actions use the same registered, non-symlink path as Inspector,
 // never a thumbnail, URI or web-export destination.
 func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool) {
-	if d.lightbox != s || d.closed || d.loading || d.workspace != s.repository || s.fileCheck != nil || d.dispatcher == nil {
+	if d.lightbox != s || s.viewOnly || d.closed || d.loading || d.workspace != s.repository || s.fileCheck != nil || d.dispatcher == nil {
 		return
 	}
 	asset, ok := s.asset(s.position.id)

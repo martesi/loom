@@ -91,7 +91,7 @@ const (
 func tryLargeLightboxJPEG(ctx context.Context, data []byte, decode OriginalJPEGDecoder) image.Image {
 	// Preserve the existing renderer for files with a color profile until
 	// platform color-management parity is established.
-	if bytes.Contains(data, []byte("ICC_PROFILE\x00")) || ctx.Err() != nil {
+	if len(data) > scannedPNGByteLimit || bytes.Contains(data, []byte("ICC_PROFILE\x00")) || ctx.Err() != nil {
 		return nil
 	}
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))

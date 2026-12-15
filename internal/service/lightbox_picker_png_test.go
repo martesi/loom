@@ -39,6 +39,11 @@ func TestLightboxPickerPNGRequiresDisplayedProof(t *testing.T) {
 	if !handled || err != nil || res.Outcome != PreviewReady || res.Image == nil {
 		t.Fatalf("the current original was not returned: %+v / %v / %v", res, handled, err)
 	}
+	s.ParkLightboxOriginal(nil)
+	reopened, handled, err := s.LookupLightboxPickerPNG(t.Context(), req, path, row.revision, row.fingerprint)
+	if !handled || err != nil || reopened.Image != res.Image {
+		t.Fatalf("Picker Copy reopen did not share the original buffer: %+v / %v", reopened, err)
+	}
 	if err := os.WriteFile(path, scannedPNGPixel(t, color.RGBA{B: 240, A: 255}), 0o600); err != nil {
 		t.Fatal(err)
 	}

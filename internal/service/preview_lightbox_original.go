@@ -6,9 +6,13 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"io"
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/image/riff"
+	"golang.org/x/image/vp8"
+	"golang.org/x/image/vp8l"
 	"golang.org/x/image/webp"
 
 	"loom/internal/media"
@@ -17,13 +21,18 @@ import (
 // The selected PNG and JPEG paths can hold one 8-bit decoded image and
 // one premultiplied RGBA copy, together bounded to 96 MiB. Background
 // PNG previews keep the smaller budget, and all paths keep the axis limit.
-const lightboxSelectedStillPixelLimit = (96 << 20) / 8
+const (
+	lightboxSelectedStillPixelLimit = (96 << 20) / 8
+	// A 16-bit PNG can use eight bytes per decoded pixel before the
+	// four-byte display copy. Keep both within the same selected budget.
+	lightboxSelected16BitPNGPixelLimit = (96 << 20) / 12
+)
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
-func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, decoder OriginalJPEGDecoder) (image.Image, *PreviewAnimation, error) {
+func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, generation uint64, decoder OriginalJPEGDecoder) (image.Image, *PreviewAnimation, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
-	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" && ext != ".gif" {
+	if r.IsVideo || !lightboxStillExtension(ext) {
 		return nil, nil, nil
 	}
 	rel, err := filepath.Rel(p.root.path, row.path)
@@ -47,26 +56,23 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	}
 	var pixels image.Image
 	var animation *PreviewAnimation
-	switch ext {
-	case ".jpg", ".jpeg":
-		pixels = decodeLightboxJPEG(data)
-		if pixels == nil && decoder != nil {
+	if cached := p.lightboxOriginals.reuse(generation, false); cached != nil {
+		pixels = cached
+	} else {
+		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext)
+		if pixels == nil && decoder != nil && (ext == ".jpg" || ext == ".jpeg") {
 			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
 		}
-	case ".gif":
-		animation = decodeLightboxGIF(ctx, data)
-		if animation != nil {
-			pixels = animation.Frames[0].Image
-		}
-	case ".png":
-		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit); decoded != nil {
-			pixels = decoded
-		}
-	default:
-		pixels = decodeLightboxStill(data, ext)
 	}
 	if err := ctx.Err(); err != nil || pixels == nil {
 		return nil, nil, err
+	}
+	var reusable *image.RGBA
+	if animation == nil {
+		reusable = lightboxReopenRGBA(pixels)
+		if reusable != nil {
+			pixels = reusable
+		}
 	}
 	after, current, err := p.resolveRendition(ctx, r)
 	if err != nil {
@@ -78,7 +84,40 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if _, _, err := p.readSmallRenditionSource(rel, row, token, before); err != nil {
 		return nil, nil, err
 	}
+	if ctx.Err() == nil {
+		p.lightboxOriginals.remember(generation, false, reusable)
+	}
 	return pixels, animation, ctx.Err()
+}
+
+func lightboxStillExtension(ext string) bool {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif":
+		return true
+	default:
+		return false
+	}
+}
+
+func decodeSelectedLightboxOriginal(ctx context.Context, data []byte, ext string) (pixels image.Image, animation *PreviewAnimation) {
+	switch ext {
+	case ".avif":
+		pixels = media.DecodeSelectedAVIFStill(data)
+	case ".webp":
+		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
+	case ".gif":
+		animation = decodeLightboxGIF(ctx, data)
+		if animation != nil {
+			pixels = animation.Frames[0].Image
+		}
+	case ".png":
+		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {
+			pixels = decoded
+		}
+	default:
+		pixels = decodeLightboxStill(data, ext)
+	}
+	return pixels, animation
 }
 
 func decodeLightboxStill(data []byte, ext string) image.Image {
@@ -92,30 +131,78 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 	case ".avif":
 		return media.DecodeAVIFStill(data)
 	case ".webp":
-		if len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&0x08 != 0 {
-			return nil // Leave EXIF handling to the renderer.
-		}
-		config, err := webp.DecodeConfig(bytes.NewReader(data))
-		if err != nil || !validPreviewDimensions(config.Width, config.Height) {
-			return nil
-		}
-		pixels, err := webp.Decode(bytes.NewReader(data))
-		if err == nil && pixels != nil && pixels.Bounds() == image.Rect(0, 0, config.Width, config.Height) {
-			return pixels
-		}
+		return decodeLightboxWebP(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4))
 	}
 	return nil
 }
 
-func decodeLightboxPNG(data []byte) *image.RGBA {
-	return decodeLightboxPNGWithinBudget(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4))
+func decodeLightboxWebP(data []byte, pixelLimit int) image.Image {
+	extended := len(data) > 20 && string(data[12:16]) == "VP8X"
+	if extended && data[20]&0x08 != 0 {
+		return nil // Leave EXIF handling to the renderer.
+	}
+	cfg, err := webp.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxPreviewAxis || cfg.Height > maxPreviewAxis || cfg.Width > pixelLimit/cfg.Height {
+		return nil
+	}
+	if cfg.Width > maxPreviewPixels/cfg.Height && !validLargeWebPFrame(data, cfg) {
+		return nil
+	}
+	pixels, err := webp.Decode(bytes.NewReader(data))
+	if err != nil || pixels == nil || pixels.Bounds() != image.Rect(0, 0, cfg.Width, cfg.Height) {
+		return nil
+	}
+	return pixels
 }
 
-func decodeLightboxPNGWithinBudget(data []byte, pixelLimit int) *image.RGBA {
-	// IHDR bit depth follows its eight dimension bytes. Exclude 16-bit
-	// pixels so the decoder and premultiplied bitmap each fit the 8-bit budget.
-	if !admitScannedPNGChunks(data) || data[24] > 8 {
+// The extended WebP config describes the canvas, not the frame allocation.
+// Check both before admitting the larger selected-image budget.
+func validLargeWebPFrame(data []byte, canvas image.Config) bool {
+	form, chunks, err := riff.NewReader(bytes.NewReader(data))
+	if err != nil || form != (riff.FourCC{'W', 'E', 'B', 'P'}) {
+		return false
+	}
+	for {
+		id, length, chunk, err := chunks.Next()
+		if err != nil {
+			return false
+		}
+		switch id {
+		case riff.FourCC{'V', 'P', '8', 'X'}:
+			var flags [1]byte
+			if length != 10 {
+				return false
+			}
+			if _, err := io.ReadFull(chunk, flags[:]); err != nil || flags[0]&(0x20|0x08|0x02) != 0 {
+				return false // Keep profile, orientation, and animation handling in the rendition route.
+			}
+		case riff.FourCC{'V', 'P', '8', ' '}:
+			if length > uint32(len(data)) {
+				return false
+			}
+			d := vp8.NewDecoder()
+			d.Init(chunk, int(length))
+			frame, err := d.DecodeFrameHeader()
+			return err == nil && frame.Width == canvas.Width && frame.Height == canvas.Height
+		case riff.FourCC{'V', 'P', '8', 'L'}:
+			frame, err := vp8l.DecodeConfig(chunk)
+			return err == nil && frame.Width == canvas.Width && frame.Height == canvas.Height
+		}
+	}
+}
+
+func decodeLightboxPNG(data []byte) *image.RGBA {
+	return decodeLightboxPNGWithinBudget(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4), 0)
+}
+
+func decodeLightboxPNGWithinBudget(data []byte, pixelLimit, highDepthPixelLimit int) *image.RGBA {
+	if !admitScannedPNGChunks(data) {
 		return nil
+	}
+	// The validated IHDR stores bit depth after its eight dimension bytes.
+	if data[24] > 8 {
+		pixelLimit = highDepthPixelLimit
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	width, height := config.Width, config.Height

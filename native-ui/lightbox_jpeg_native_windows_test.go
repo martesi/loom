@@ -10,10 +10,13 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 	"loom/internal/store"
-	"testing"
 )
 
 func TestWindowsLightboxWICJPEGRendersEXIFOrientations(t *testing.T) {
@@ -86,18 +89,37 @@ func TestWindowsLightboxWICOpensOriginalOnEntry(t *testing.T) {
 	}
 	desktop := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	var shown image.Image
+	desktop.lightboxPreview = newDesktopPreviewWithPresentation(desktop, func(identity previewIdentity, result service.PreviewResult, err error, kind previewViewKind) {
+		desktop.applyLightboxPreviewOnUI(identity, result, err, kind)
+		shown = result.Image
+	}, false)
 	tester := ui.NewTester(desktop.View, 1200, 800)
 	desktop.openRepository(repo.Path)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	openFolderPreviewForID(t, desktop, dispatcher, tester, rows[0].ID)
-	state := desktop.lightbox
-	if state == nil {
-		t.Fatal("Lightbox did not open")
+	open := func() image.Image {
+		t.Helper()
+		openFolderPreviewForID(t, desktop, dispatcher, tester, rows[0].ID)
+		state := desktop.lightbox
+		if state == nil {
+			t.Fatal("Lightbox did not open")
+		}
+		waitLightboxBitmap(t, state, dispatcher, tester)
+		tester.Frame()
+		if w, h := state.bitmap.Size(); w != bounds.Dx() || h != bounds.Dy() || state.camera.zoom != 1 {
+			t.Fatalf("Lightbox opened at %dx%d, zoom %g; want original at fit", w, h, state.camera.zoom)
+		}
+		return shown
 	}
-	waitLightboxBitmap(t, state, dispatcher, tester)
+	first := open()
+	tester.Key(0, ui.KeyEscape)
+	tester.Advance(80 * time.Millisecond)
 	tester.Frame()
-	if w, h := state.bitmap.Size(); w != bounds.Dx() || h != bounds.Dy() || state.camera.zoom != 1 {
-		t.Fatalf("Lightbox opened at %dx%d, zoom %g; want original at fit", w, h, state.camera.zoom)
+	if desktop.lightbox != nil {
+		t.Fatal("Escape did not close the Lightbox")
+	}
+	if got := open(); got == nil || got != first {
+		t.Fatal("immediate reopen did not reuse the verified WIC buffer")
 	}
 }

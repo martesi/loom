@@ -90,7 +90,31 @@ func TestFloatingAssets(t *testing.T) {
 			}
 			writeScreenshot(t, fmt.Sprintf("after%.0f", size[0]), v.Image())
 			id := f.images["active-plain.png"].ID
+			dock := bounds("Canvas Actions")
 			click(assetListItemLabel(id, "active-plain.png"))
+			drawer, gallery := bounds("Pinned Assets"), bounds("Asset gallery")
+			bottom := drawer.Y + drawer.H
+			count, selected, selectAll := bounds("3 assets"), bounds("1 selected"), bounds("Select all results")
+			height := bottom - gallery.Y - gallery.H
+			if height < 32 || height > 35 || count.X != drawer.X+12 ||
+				selected.X <= count.X+count.W || selectAll.X+selectAll.W != drawer.X+drawer.W-12 ||
+				bounds("Canvas Actions") != dock {
+				t.Fatalf("selection footer geometry: height=%v count=%v selected=%v link=%v", height, count, selected, selectAll)
+			}
+			pixels := v.Image()
+			left, center, right := int(drawer.X)+2, int(drawer.Center().X), int(drawer.X+drawer.W)-3
+			y := int(bottom) - 3
+			if footer := pixels.RGBAAt(center, y); pixels.RGBAAt(left, y) == footer || pixels.RGBAAt(right, y) == footer {
+				t.Fatal("selection footer paints over rounded corners")
+			}
+			writeScreenshot(t, fmt.Sprintf("footer-after-%.0f", size[0]), pixels)
+			click("Select all results")
+			bounds("3 selected")
+			if !v.Focused("Select all results") || bounds("3 assets") != count {
+				t.Fatal("select all lost focus or moved the asset count")
+			}
+			click(assetListItemLabel(id, "active-plain.png"))
+			bounds("1 selected")
 			if err := v.Focus("Asset list view"); err != nil {
 				t.Fatal(err)
 			}
@@ -154,6 +178,7 @@ func TestFloatingAssets(t *testing.T) {
 			if d.assetStatus != assetStatusActive || len(d.currentVisibleAssetIDsOnUI()) != 3 {
 				t.Fatal("clear")
 			}
+			bounds("3 assets")
 			if _, ok := v.AccessNamed("1 active"); ok {
 				t.Fatal("Clear retained the active filter pill")
 			}
@@ -209,6 +234,7 @@ func TestFloatingAssets(t *testing.T) {
 			if len(d.currentVisibleAssetIDsOnUI()) != 1 {
 				t.Fatal("search")
 			}
+			bounds("1 asset")
 			click("Filter assets")
 			click("Paired")
 			click("Clear filters")
