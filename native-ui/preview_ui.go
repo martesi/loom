@@ -190,7 +190,7 @@ func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPrev
 					return result, err
 				}
 			}
-			return actual.LookupLightboxRendition(ctx, request, source.path, source.revision, source.fingerprint)
+			return actual.LookupLightboxRenditionWithDecoder(ctx, request, source.path, source.revision, source.fingerprint, lightboxPlatformJPEG())
 		}
 		if !identity.isVideo && p.pickerCopy {
 			if result, handled, err := actual.LookupPickerCopyPNG(ctx, request); handled {
