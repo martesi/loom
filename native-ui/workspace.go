@@ -284,6 +284,7 @@ type workspaceActions struct {
 	ToggleFocusCanvas      func()
 	CanvasInteractive      bool
 	CanvasHost             *ui.Element
+	CanvasPageFocus        *ui.Element
 	CameraStatus           string
 	Arrange                func()
 	ArrangeEnabled         bool
