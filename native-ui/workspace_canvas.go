@@ -32,6 +32,7 @@ type canvasFrameState struct {
 	canvas                  *service.CanvasData
 	viewport                service.Viewport
 	gesture                 canvasPointerGesture
+	pendingMove             *canvasPointerGesture
 	primary                 int64
 	selected, selectedEdges []int64
 	assetsOwnSelection      bool
@@ -41,8 +42,18 @@ func (d *Desktop) canvasFrameOnUI() canvasFrameState {
 	if d.workspace == nil || d.page != canvasPage {
 		return canvasFrameState{}
 	}
+	// Keep the released pose until the same Canvas command settles, without
+	// carrying forward the gesture (capture, selection, cursor or marquee).
+	pendingMove := d.pendingCanvasMove
+	if pendingMove != nil {
+		scope := pendingMove.scope
+		if scope.workspace != d.workspace || scope.canvas != d.workspace.Canvas ||
+			scope.generation != d.generation || scope.mode != d.workspace.Mode {
+			pendingMove = nil
+		}
+	}
 	return canvasFrameState{dock: d.canvasDockStateOnUI(), poseRevision: d.canvasPoseRevision, canvas: d.workspace.Canvas,
-		viewport: d.workspace.Viewport, gesture: d.canvasPointer,
+		viewport: d.workspace.Viewport, gesture: d.canvasPointer, pendingMove: pendingMove,
 		primary: d.selectedID, selected: slices.Clone(d.selectedCanvasIDs), selectedEdges: slices.Clone(d.selectedCanvasEdges),
 		assetsOwnSelection: d.inspectorUsesAssetsSelectionOnUI(),
 	}
@@ -68,7 +79,10 @@ func projectCanvasFrame(data *WorkspaceData, model canvasFrameState, width float
 	viewport := model.gesture.displayedViewport(model.viewport)
 	boxes := displayCanvasWorld(data.canvasWorldBoxes(data.Mode, layoutWidth, workspaceCanvasGroupSpacing(data)), viewport)
 	gesture := model.gesture
-	gesture.previewCanvasMove(boxes)
+	if model.pendingMove != nil {
+		model.pendingMove.previewCanvasMove(boxes, viewport.Zoom)
+	}
+	gesture.previewCanvasMove(boxes, viewport.Zoom)
 	gesture.previewCanvasResize(boxes)
 	marquee := gesture.scope.workspace != nil && !gesture.pan && gesture.marqueeStarted()
 	primary, selected, edges := model.primary, model.selected, model.selectedEdges
