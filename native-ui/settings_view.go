@@ -13,7 +13,6 @@ import (
 // never reads or writes storage; every change is returned through Actions.
 type SettingsSnapshot struct {
 	Theme                string
-	Density              string
 	ImportMode           string
 	ViewLayoutWidth      string
 	GroupSpacing         string
@@ -31,7 +30,6 @@ type SettingKey string
 
 const (
 	SettingTheme           SettingKey = "theme"
-	SettingDensity         SettingKey = "density"
 	SettingImportMode      SettingKey = "import_mode"
 	SettingViewLayoutWidth SettingKey = "view_layout_width"
 	SettingGroupSpacing    SettingKey = "group_spacing"
@@ -70,7 +68,6 @@ type SettingsShortcut struct {
 
 type SettingsActions struct {
 	OnThemeChange           func(string)
-	OnDensityChange         func(string)
 	OnImportModeChange      func(string)
 	OnViewLayoutWidthChange func(string)
 	OnGroupSpacingChange    func(string)
@@ -101,8 +98,8 @@ func settingsViewWithSnapshot(data func() *SettingsSnapshot, actions SettingsAct
 
 func settingsContent(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, closeDialog func()) {
 	c := ui.Current()
-	theme := c.Theme()
-	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(canvasShellCard(theme))).Children(func() {
+	card := func() s.Color { return canvasShellCard(c.Theme()) }
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(card)).Children(func() {
 		state.cacheConfirm = ui.NewSignal(state.ConfirmCacheInvalidation)
 		settingsSections(data, actions, state, closeDialog)
 		ui.Effect(func() {
@@ -115,7 +112,7 @@ func settingsContent(data func() *SettingsSnapshot, actions SettingsActions, sta
 		ui.DialogBase(state.cacheConfirm, func(_, panel ui.Element) {
 			width := c.Size().Get().Width
 			const title = "Invalidate generated renditions?"
-			panel.Label(title).Style(s.Width(min(448, max(0, width-32))), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
+			panel.Label(title).Style(s.Width(min(448, max(0, width-32))), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(card), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
 				ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(s.Palette.Text))
 				ui.Text("This deletes generated renditions only. It never deletes source files.").
 					Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
@@ -152,7 +149,6 @@ var settingsSunIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="non
 
 func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, closeDialog func()) {
 	c := ui.Current()
-	theme := c.Theme()
 	active := ui.NewSignal(state.ActiveTab)
 	recording := ui.NewSignal(state.recordingShortcut)
 	bind := func(item ui.Element, index int) {
@@ -177,7 +173,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 		shortcuts.Children(func() { ui.Text("Keyboard Shortcuts").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
 		bind(shortcuts, settingsTabKeyboard)
 		if closeDialog != nil {
-			close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover)))
+			close := ui.ButtonBase().Label("Close settings").Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover)))
 			close.Children(func() {
 				ui.Icon(settingsCloseIcon).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted)).AccessHidden(true)
 			})
@@ -202,7 +198,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 				item := ui.ButtonBase().Label(label).Style(s.Height(37), s.Padding(0, 10), s.Radius(8), s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start), s.Gap(8), s.BorderWidth(1),
 					s.Background(func() s.Color {
 						if chosen() {
-							return canvasShellCard(theme)
+							return canvasShellCard(c.Theme())
 						}
 						return s.Transparent
 					}),
@@ -299,19 +295,6 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 			})
 			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingTheme] }, func(_ SettingAvailability) {
 				settingStatus(data(), SettingTheme, "Theme")
-			})
-		})
-		ui.Field("Density", func() {
-			value := func() string { return titleCaseSetting(data().Density, "Comfortable") }
-			chosen := ui.NewSignal(value())
-			ui.Watch(value, func(next, _ string) { chosen.Set(next) })
-			settingsSelect(chosen, []string{"Comfortable", "Compact"}).Label("Density").Style(settingsSelectStyle(32, 6)).Disabled(func() bool { return settingDisabled(data(), SettingDensity) }).OnChange(func() {
-				if actions.OnDensityChange != nil {
-					actions.OnDensityChange(strings.ToLower(chosen.Get()))
-				}
-			})
-			ui.DynamicOn(func() SettingAvailability { return data().Availability[SettingDensity] }, func(_ SettingAvailability) {
-				settingStatus(data(), SettingDensity, "Density")
 			})
 		})
 	})
@@ -517,7 +500,7 @@ func settingsRepositoryField(label string, after float32, help string, control f
 }
 
 func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
-	theme := ui.Current().Theme()
+	c := ui.Current()
 	selectParts := ui.SelectBase(selected)
 	trigger := selectParts.Trigger.Value(selected).Style(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6),
@@ -526,17 +509,17 @@ func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
 	trigger.Children(func() {
 		ui.Text(selected).Style(s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 		ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Draw(func(p *ui.Painter, bounds ui.Rect) {
-			p.Icon(chevronDownIcon, bounds, theme.TextMuted)
+			p.Icon(chevronDownIcon, bounds, p.Theme().TextMuted)
 		})
 	})
 	selectParts.Popup(func(panel ui.Element) {
 		panel.Style(s.Width(s.Fit), s.MinWidth(0), s.MaxHeight(384), s.Padding(4, 0), s.Radius(6),
-			s.Background(canvasShellCard(theme)), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)),
+			s.Background(func() s.Color { return canvasShellCard(c.Theme()) }), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)),
 			s.Overflow(s.Scroll), s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, .16)}))
 		for _, option := range options {
 			selectParts.Item(option).Label(option).Style(
 				s.Width(s.Fill), s.Height(30.75), s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10),
-				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Focused(s.Background(paletteActiveBackground(theme))),
+				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Dynamic(func() s.Attr { return s.Focused(s.Background(paletteActiveBackground(c.Theme()))) }),
 			).Children(func() {
 				ui.Box().Style(s.Width(14), s.NoShrink(true)).AccessHidden(true).Children(func() {
 					ui.Show(func() bool { return selected.Get() == option }, func() {
@@ -551,8 +534,9 @@ func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
 }
 
 func settingsSelectStyle(height, radius float32) s.Attr {
+	c := ui.Current()
 	return s.Of(s.Height(height), s.Padding(0, 14), s.Radius(radius), s.FontSize(13),
-		s.FontWeight(500), s.Background(canvasShellCard(ui.Current().Theme())), s.BorderColor(s.RGBA(0, 0, 0, .15)))
+		s.FontWeight(500), s.Background(func() s.Color { return canvasShellCard(c.Theme()) }), s.BorderColor(s.RGBA(0, 0, 0, .15)))
 }
 
 func settingsRepositoryStatus(message string) {

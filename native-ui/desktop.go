@@ -64,6 +64,7 @@ type Desktop struct {
 	selectedAssetIDs             []int64
 	assetSelectionAnchor         int64
 	canvasPointer                canvasPointerGesture
+	pendingCanvasMove            *canvasPointerGesture
 	canvasMarquee                *canvasMarqueeSelection
 	canvasDrawers                canvasDrawerState
 	focusCanvas                  bool
@@ -89,6 +90,7 @@ type Desktop struct {
 	canvasRelScroll              *ui.ScrollState
 	canvasDismissedNotice        string
 	undatedAssetCount            bool
+	revealNotice                 *ui.Signal[revealErrorNotice]
 	errorText                    string
 	filterNotice                 string
 	loading                      bool
@@ -468,6 +470,9 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		page.Key("workspace-page")
 	}
 	page.Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Workspace page").Ref(&d.pageFocus)
+	if d.revealNotice == nil {
+		d.revealNotice = ui.NewSignal(revealErrorNotice{})
+	}
 	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
 		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
 		page.AutoFocus()
@@ -619,6 +624,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			ToggleFocusCanvas:      toggleFocusCanvas,
 			CanvasInteractive:      !d.modeReconciliationRequired,
 			CanvasHost:             &d.canvasHost,
+			CanvasPageFocus:        &d.pageFocus,
 			CameraStatus:           d.cameraStatus,
 			Arrange:                arrange,
 			ArrangeEnabled:         arrangeEnabled,
@@ -642,7 +648,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			ImportMedia:            importMedia,
 			ImportMediaAvailable:   func() bool { return !d.mediaPickerPending && d.mediaPickerReadyOnUI() },
 			AssetFolder:            d.assetFolder,
-			AssetFolderDrop:        d.assetFolderDropActionOnUI(c.Theme()),
+			AssetFolderDrop:        d.assetFolderDropActionOnUI(),
 			AssetFolderMoveNotice:  d.assetFolderMoveNoticeOnUI(),
 			RevealAssetID:          d.assetFolderRevealFocusIDOnUI(),
 			ChangeAssetFolder:      d.changeAssetFolderOnUI,
@@ -702,11 +708,27 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			actions.SetAssetSearch = desktopOnUI(d, d.setAssetSearchOnUI)
 			base := actions
 			actions.RefreshAssetActions = func() workspaceActions {
-				return d.currentAssetViewActions(base, c.Theme())
+				return d.currentAssetViewActions(base)
 			}
 		}
 		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, actions,
 			previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
+		width := func() float32 { return c.Size().Get().Width }
+		renderRevealErrorNotice(d.currentWorkspaceRevealNotice, width, func() bool { return c.Theme().Dark }, false,
+			func(restore bool) {
+				d.runOnUI(func() {
+					notice := d.revealNotice.Peek()
+					d.revealNotice.Set(revealErrorNotice{})
+					if !restore {
+						return
+					}
+					if notice.trigger.Valid() {
+						notice.trigger.Focus(ui.FocusOptions{PreventScroll: true})
+					} else {
+						d.pageFocus.Focus()
+					}
+				})
+			})
 	})
 	d.focusCanvasDrawerOnUI()
 	if d.restoreCanvasFocus && focusCanvas == d.focusCanvas {

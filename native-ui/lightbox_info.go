@@ -103,8 +103,8 @@ func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision fu
 					if prompt == "" {
 						prompt = "No prompt attached"
 					}
-					lightboxInfoSection("Prompt", func() { lightboxInfoValue(prompt) })
-					lightboxInfoSection("Tags", func() {
+					lightboxInfoSection("Prompt", 0, func() { lightboxInfoValue(prompt) })
+					lightboxInfoSection("Tags", 0, func() {
 						if len(asset.Tags) == 0 {
 							lightboxInfoValue("—")
 							return
@@ -123,14 +123,17 @@ func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision fu
 					if placed {
 						placement = "Canvas"
 					}
-					lightboxInfoSection("Placement", func() { lightboxInfoValue(placement) })
+					lightboxInfoSection("Placement", 0, func() { lightboxInfoValue(placement) })
 				})
 			})
 		})
 	})
 }
 
-func lightboxInfoSection(label string, children func()) {
+func lightboxInfoSection(label string, count int, children func()) {
+	if count > 0 {
+		label = fmt.Sprintf("%s · %d", label, count)
+	}
 	ui.Column().Key(label).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		ui.Text(strings.ToUpper(label)).Role(ui.RoleHeading).Label(label).Style(style.FontSize(11), style.LineHeight(1.5), style.FontWeight(650), style.TextColor(style.RGBA(255, 255, 255, .45)))
 		children()
@@ -155,7 +158,7 @@ func (d *Desktop) renderLightboxRelations(label string, relations []service.Rela
 	if len(targets) == 0 {
 		return
 	}
-	lightboxInfoSection(label, func() {
+	lightboxInfoSection(label, len(targets), func() {
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 			for _, target := range targets {
 				d.renderLightboxLink(target, source, scope, paint, posterRevision)
@@ -167,11 +170,14 @@ func (d *Desktop) renderLightboxRelations(label string, relations []service.Rela
 func (d *Desktop) renderLightboxLink(target service.LibraryRow, source bool, scope posterScope, paint *assetPosterPaint, posterRevision func() uint64) {
 	size := float32(64)
 	width := style.Width(size)
+	border := style.RGBA(63, 63, 70, .8)
 	if source {
 		size = 40
 		width = style.Width(style.Fill)
+		border = style.RGB(39, 39, 42)
 	}
-	button := ui.ButtonBase().Key(target.ID).Style(width, style.Height(size), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.Overflow(style.Clip), style.Radius(6), style.Background(lightboxSurface)).
+	button := ui.ButtonBase().Key(target.ID).Style(width, style.Height(size), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.Overflow(style.Clip), style.Radius(6), style.Background(lightboxSurface),
+		style.BorderWidth(1), style.BorderColor(border), style.Hover(style.BorderColor(style.RGB(96, 165, 250)))).
 		Label(target.FileName).FocusRingColor(style.RGBA(255, 255, 255, .6)).
 		Children(func() {
 			well := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).IgnoreInput(true)
@@ -199,7 +205,6 @@ func (d *Desktop) renderLightboxLink(target service.LibraryRow, source bool, sco
 				})
 			}
 		})
-	button.Style(style.Hover(style.BorderWidth(2), style.BorderColor(style.RGBA(255, 255, 255, .4))))
 	lightboxTooltip(button, target.FileName, "")
 	button.OnClick(func() {
 		d.runOnUI(func() { d.jumpLightboxOnUI(target.ID) })

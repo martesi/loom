@@ -227,7 +227,6 @@ func settingValue(value, fallback string) string {
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
 		OnThemeChange:           desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
-		OnDensityChange:         desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingDensity, value) }),
 		OnImportModeChange:      desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
 		OnViewLayoutWidthChange: desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) }),
 		OnGroupSpacingChange:    desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) }),
@@ -469,7 +468,7 @@ func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
 		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
-			Style(s.Radius(12), s.Background(canvasShellCard(c.Theme())), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
+			Style(s.Radius(12), s.Background(func() s.Color { return canvasShellCard(c.Theme()) }), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
 			Children(func() {
 				settingsContent(data, d.settingsActionsOnUI(), &d.settingsState, func() { open.Set(false) })
 			})
