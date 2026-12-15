@@ -80,7 +80,7 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 		return result, err
 	}
 	if lightboxStillExtension(strings.ToLower(filepath.Ext(source.path))) {
-		linked, linkedErr := s.lookupContainedLinkedOriginal(ctx, r, source)
+		linked, linkedErr := s.lookupLinkedLightboxOriginal(ctx, r, source)
 		if linked.Outcome == PreviewReady || linked.Outcome == PreviewBusy || linked.Outcome == PreviewCanceled || linked.CleanupFailed {
 			return linked, linkedErr
 		}

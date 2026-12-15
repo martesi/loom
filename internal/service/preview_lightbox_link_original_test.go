@@ -19,21 +19,35 @@ import (
 	"loom/internal/store"
 )
 
-func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T) {
+func TestLightboxLinksShowVerifiedOriginalsAcrossRepositoryBoundaries(t *testing.T) {
 	for _, test := range []struct {
-		name, ext string
-		relative  bool
+		name, ext         string
+		relative, outside bool
 	}{
-		{"absolute-jpeg", ".jpg", false}, {"relative-png", ".png", true}, {"relative-avif", ".avif", true},
+		{"inside-absolute-jpeg", ".jpg", false, false}, {"sibling-absolute-jpeg", ".jpg", false, true},
+		{"sibling-relative-png", ".png", true, true}, {"sibling-relative-avif", ".avif", true, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			path := t.TempDir()
-			target := filepath.Join(path, "original"+test.ext)
+			base := t.TempDir()
+			path, targetDir := filepath.Join(base, "repo"), filepath.Join(base, "repo")
+			if test.outside {
+				targetDir = filepath.Join(base, ".example", "sources")
+			}
+			for _, dir := range []string{path, targetDir} {
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			target := filepath.Join(targetDir, "original"+test.ext)
 			link := filepath.Join(path, "linked"+test.ext)
 			writeContainedLinkImage(t, target, test.ext, color.RGBA{R: 220, A: 255})
 			literal := target
 			if test.relative {
-				literal = filepath.Base(target)
+				var err error
+				literal, err = filepath.Rel(path, target)
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := os.Symlink(literal, link); err != nil {
 				t.Skipf("symlink unavailable: %v", err)
@@ -103,7 +117,7 @@ func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T
 				if err := os.Chtimes(target, before.ModTime(), before.ModTime()); err != nil {
 					t.Fatal(err)
 				}
-				got, err := session.lookupContainedLinkedOriginal(t.Context(), req, previewSnapshotRow{path: link, revision: row.SourceRevision, fingerprint: row.SourceFingerprint})
+				got, err := session.lookupLinkedLightboxOriginal(t.Context(), req, previewSnapshotRow{path: link, revision: row.SourceRevision, fingerprint: row.SourceFingerprint})
 				if got.Image != nil || !errors.Is(err, errPreviewSnapshotStale) {
 					t.Fatalf("same-length, same-mtime change escaped the new source verification: %v / %v", got.Outcome, err)
 				}
@@ -136,16 +150,17 @@ func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T
 			if err := os.Symlink(relay, link); err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := lookup(current); got.Image != nil || got.ViewOnly {
-				t.Fatal("a symlink chain entered the selected original path")
-			}
+			assertDetails(current, false)
 			outside := filepath.Join(t.TempDir(), "external"+test.ext)
-			writeContainedLinkImage(t, outside, test.ext, color.RGBA{G: 220, A: 255})
+			writeContainedLinkImage(t, outside, test.ext, color.RGBA{R: 220, A: 255})
 			if err := os.Remove(link); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Symlink(outside, link); err != nil {
 				t.Fatal(err)
+			}
+			if got, _ := lookup(current); got.Image != nil {
+				t.Fatal("unscanned retarget entered the original path")
 			}
 			if _, err := repo.ScanAndRegisterImages(t.Context()); err != nil {
 				t.Fatal(err)
@@ -154,9 +169,7 @@ func TestLightboxContainedLinkKeepsFullDetailAndChecksCurrentSource(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := lookup(current); got.Image != nil || got.ViewOnly {
-				t.Fatalf("out-of-repo original returned: %+v", got)
-			}
+			assertDetails(current, true)
 		})
 	}
 }
@@ -191,4 +204,89 @@ func writeContainedLinkImage(t *testing.T, path, ext string, fill color.RGBA) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestLightboxLinkRejectsReplacementDuringRead(t *testing.T) {
+	for _, test := range []string{"link", "target"} {
+		t.Run(test, func(t *testing.T) {
+			session, row, link, target := linkedLightboxTestSource(t)
+			defer session.CloseError()
+			original, err := os.ReadFile(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed := false
+			session.inner.root.afterOpen = func() {
+				if changed {
+					return
+				}
+				changed = true
+				switch test {
+				case "link":
+					other := filepath.Join(filepath.Dir(target), "another.png")
+					if err := os.WriteFile(other, original, 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chtimes(other, before.ModTime(), before.ModTime()); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Remove(link); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(other, link); err != nil {
+						t.Fatal(err)
+					}
+				case "target":
+					if err := os.Rename(target, target+".moved"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(target, original, 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chtimes(target, before.ModTime(), before.ModTime()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			got, _ := session.LookupLightboxRendition(t.Context(), PreviewRequest{ImageID: row.ID, Tier: 640},
+				link, row.SourceRevision, row.SourceFingerprint)
+			if !changed || got.Image != nil || got.ViewOnly {
+				t.Fatalf("same-stat replacement of %s reached display: %v / %+v", test, changed, got)
+			}
+		})
+	}
+}
+
+func linkedLightboxTestSource(t *testing.T) (*PreviewSession, store.Image, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "original.png")
+	link := filepath.Join(dir, "linked.png")
+	writeContainedLinkImage(t, target, ".png", color.RGBA{R: 220, A: 255})
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("file symlink unavailable: %v", err)
+	}
+	repo, err := store.Bootstrap(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	if _, err := repo.ScanAndRegisterImages(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.ListImages()
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("scan symlink fixture: %d / %v", len(rows), err)
+	}
+	session, err := OpenPreviewSession(repo.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The caller controls when to close the session; the special-target test
+	// must not wait for a blocked foreign file open after a failing assertion.
+	return session, rows[0], link, target
 }
