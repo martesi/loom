@@ -49,6 +49,9 @@ func TestCanvasPreviewOnCard(t *testing.T) {
 				}
 				tt.MoveTo(card.Center())
 				target := button(true)
+				if _, shown := tt.AccessByRole(ui.RoleButton, fmt.Sprintf("Open image preview · %d", b)); shown {
+					t.Fatal("retained mouse focus shows Preview on the previously selected card")
+				}
 				if target.W < 27.99 || target.H < 27.99 {
 					t.Fatalf("preview size %v", target)
 				}

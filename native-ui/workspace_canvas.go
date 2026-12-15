@@ -317,7 +317,7 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 			})
 		})
 		if actions.OpenLightbox != nil && actions.CanvasInteractive {
-			renderCanvasPreviewButton(card, row, frame, actions)
+			renderCanvasPreviewButton(card, node, row, frame, actions)
 		}
 	})
 	if actions.CanvasCardFocus != nil {
