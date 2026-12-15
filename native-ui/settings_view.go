@@ -176,7 +176,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 		shortcuts.Children(func() { ui.Text("Keyboard Shortcuts").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) })
 		bind(shortcuts, settingsTabKeyboard)
 		if closeDialog != nil {
-			close := ui.ButtonBase().Label("Close settings").Tooltip("Close").Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover)))
+			close := ui.ButtonBase().Label("Close settings").Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover)))
 			close.Children(func() {
 				ui.Icon(settingsCloseIcon).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted)).AccessHidden(true)
 			})

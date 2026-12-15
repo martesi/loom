@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -123,6 +124,20 @@ func TestNativeSettingsScopesAndHeader(t *testing.T) {
 				t.Fatalf("keyboard page: %v", tester.Texts())
 			}
 			capture("Keyboard")
+			close := button("Close settings")
+			if close.Bounds.W != 28 || close.Bounds.H != 28 {
+				t.Fatalf("Settings close target = %+v, want 28×28 DIP", close.Bounds)
+			}
+			tester.MoveTo(close.Bounds.Center())
+			tester.Advance(time.Second)
+			if hint, ok := tester.AccessByRole(ui.RoleText, "Close"); ok && !hint.Offscreen {
+				t.Fatalf("the keyboard page exposes a text Close label on hover: %+v", hint)
+			}
+			tester.Key(0, ui.KeyTab)
+			tester.Frame()
+			if !tester.Focused("Close settings") {
+				t.Fatal("Tab from Keyboard Shortcuts did not reach the close icon")
+			}
 			click("Repository")
 			if v, ok := tester.AccessByRole(ui.RolePopUpButton, "Import files as"); !ok || v.Offscreen {
 				t.Fatal("repository page did not return at its own origin")
