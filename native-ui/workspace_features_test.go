@@ -38,6 +38,18 @@ func TestFocusedWorkspace(t *testing.T) {
 		if d.palette.Open {
 			t.Fatal("hidden palette opened")
 		}
+		if err := v.Click("Repository actions"); err != nil {
+			t.Fatal(err)
+		}
+		v.Frame()
+		if _, ok := v.AccessByRole(ui.RoleMenuItem, "Prompt library…"); ok {
+			t.Fatal("Prompt library still available in File menu")
+		}
+		if _, ok := v.AccessByRole(ui.RoleMenuItem, "Import media"); !ok {
+			t.Fatal("Import media missing from File menu")
+		}
+		v.Key(0, ui.KeyEscape)
+		v.Frame()
 		v.Key(ui.Cmd, ui.KeyB)
 		v.Frame()
 		if _, ok := v.AccessByRole(ui.RoleGroup, "Asset view"); !ok {

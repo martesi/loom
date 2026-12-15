@@ -138,27 +138,6 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 					run("toggle-inspector")
 				})
 			}
-			canvasIconControl("Repository actions", moreIcon, false,
-				actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil, theme).
-				Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
-				for _, item := range []struct {
-					label string
-					run   func()
-				}{
-					{"Settings…", actions.OpenSettings}, {"Prompt library…", actions.OpenPromptLibrary}, {"Import media", actions.ImportMedia},
-				} {
-					if !extendedWorkspace && item.label == "Prompt library…" {
-						continue
-					}
-					disabled := item.run == nil || item.label == "Import media" &&
-						actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()
-					menu.Item(item.label).Disabled(disabled).OnClick(item.run)
-				}
-			}, ui.PopoverMenuButtonOptions{
-				Placement: ui.Placement{Align: s.End, Offset: 8},
-				Panel:     s.Of(s.MinWidth(176), s.Padding(6), s.Gap(4)),
-				Item:      s.Of(s.Height(32), s.Padding(0, 12), s.Radius(4), s.FontSize(12)),
-			})
 			repositoryFileMenu(data, actions, theme)
 		})
 	})
