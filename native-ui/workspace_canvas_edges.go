@@ -51,7 +51,7 @@ func canvasDrawnCurves(
 	return curves
 }
 
-func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurve, selectedIDs []int64, zoom float32, theme *ui.Theme) {
+func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurve, selectedIDs []int64, zoom float32) {
 	selected := make(map[string]bool, len(selectedIDs))
 	for _, id := range selectedIDs {
 		selected[strconv.FormatInt(id, 10)] = true
@@ -60,7 +60,7 @@ func drawCanvasEdges(painter *ui.Painter, host ui.Rect, curves []canvasDrawnCurv
 		for _, curve := range curves {
 			width, color := 2*zoom, s.RGB(0, 103, 198)
 			if selected[curve.EdgeID] {
-				width, color = 3*zoom, theme.Text
+				width, color = 3*zoom, s.Palette.Text
 			}
 			if !canvasEdgeMayPaint(curve.Points, host, width, painter.Scale()) {
 				continue

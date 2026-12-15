@@ -196,7 +196,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					}
 					actions.SetCanvasPosters(p, f.source, keys, promotions)
 				}
-				drawCanvasEdges(p, bounds, f.curves, f.selectedEdges, float32(f.viewport.Zoom), theme)
+				drawCanvasEdges(p, bounds, f.curves, f.selectedEdges, float32(f.viewport.Zoom))
 				if actions.CanvasCurveObserver != nil {
 					if observe := actions.CanvasCurveObserver(); observe != nil {
 						recorded := make([]canvasDrawnCurve, len(f.curves))
@@ -207,7 +207,7 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 					}
 				}
 			}).DrawOver(func(p *ui.Painter, bounds ui.Rect) {
-				drawCanvasLinkPreview(p, bounds, frame.Peek().gesture, theme)
+				drawCanvasLinkPreview(p, bounds, frame.Peek().gesture, p.Theme())
 			}).Children(func() {
 				if actions.RenderCanvasMenu != nil {
 					actions.RenderCanvasMenu()
@@ -403,7 +403,7 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 			return
 		}
 		z := float32(f.viewport.Zoom)
-		canvasSelectionRing(id, box.bounds, z, theme)
+		canvasSelectionRing(id, box.bounds, z)
 		if !f.marquee && actions.CanvasResize && f.gesture.move == nil && !f.gesture.pan {
 			drawCanvasResizeControls(box.bounds, z, theme)
 		}
@@ -427,14 +427,14 @@ func finiteCanvasBound(value float32) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
-func canvasSelectionRing(id int64, bounds ui.Rect, zoom float32, theme *ui.Theme) {
+func canvasSelectionRing(id int64, bounds ui.Rect, zoom float32) {
 	offset := 4 * zoom
 	ui.Box().Key(struct{ selectedID int64 }{id}).Style(s.Position(s.Absolute), s.ZIndex(canvasSelectedCardZ), s.Left(bounds.X-offset), s.Top(bounds.Y-offset), s.Width(bounds.W+2*offset), s.Height(bounds.H+2*offset)).IgnoreInput(true).
 		Draw(func(p *ui.Painter, ring ui.Rect) {
 			radius := min(12*zoom, ring.W/2, ring.H/2)
 			p.Border(ring, s.RGB(0, 103, 198), 2*zoom, radius)
 			inner := ui.Rect{X: ring.X + 2*zoom, Y: ring.Y + 2*zoom, W: ring.W - 4*zoom, H: ring.H - 4*zoom}
-			p.Border(inner, canvasShellBackground(theme), 2*zoom, max(0, radius-2*zoom))
+			p.Border(inner, canvasShellBackground(p.Theme()), 2*zoom, max(0, radius-2*zoom))
 		})
 }
 

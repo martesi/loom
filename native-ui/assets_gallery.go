@@ -171,7 +171,7 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 					return true
 				}
 			case event.Mods == 0 && (event.Key == ui.KeyEnter || event.Key == ui.KeySpace):
-				if id > 0 && actions.ClickAssetListRow != nil {
+				if index(items, id) >= 0 && actions.ClickAssetListRow != nil {
 					actions.ClickAssetListRow(id, 0)
 					return true
 				}

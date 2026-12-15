@@ -53,14 +53,14 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 				}
 			}
 			if actions.FocusCanvas {
-				canvasFocusExit(actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"), theme)
+				canvasFocusExit(actions.ToggleFocusCanvas, canvasShortcut(actions, "toggle-focus-canvas"))
 			} else {
-				canvasTopPill(data, actions, theme)
+				canvasTopPill(data, actions)
 				if actions.CanvasFrame == nil {
-					canvasBottomDock(data.Mode, staticCanvasDockState(selectedID, actions), actions, theme)
+					canvasBottomDock(data.Mode, staticCanvasDockState(selectedID, actions), actions)
 				} else {
 					ui.DynamicOn(func() canvasDockState { return actions.CanvasFrame().dock }, func(state canvasDockState) {
-						canvasBottomDock(data.Mode, state, actions, theme)
+						canvasBottomDock(data.Mode, state, actions)
 					})
 				}
 			}
@@ -99,20 +99,20 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 	})
 }
 
-func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+func canvasTopPill(data *WorkspaceData, actions workspaceActions) {
 	top := float32(12)
 	if !extendedWorkspace {
 		top = 14
 	}
 	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(top), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		pill := canvasPill("Canvas workspace controls", theme, .95)
+		pill := canvasPill("Canvas workspace controls", .95)
 		if !extendedWorkspace {
 			pill.Style(s.Padding(4, 8), s.Gap(6))
 		}
 		pill.Children(func() {
-			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
+			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, actions.CanvasModeReady)
 			if extendedWorkspace {
-				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
+				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil)
 				canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
 				if actions.CommandPaletteFocus != nil {
 					button.Ref(actions.CommandPaletteFocus)
@@ -129,7 +129,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				}
 			}
 			if actions.Drawers.renderFloating == nil {
-				assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
+				assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil).
 					Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen)
 				canvasControlHint(assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
 				assets.OnClick(func() {
@@ -137,7 +137,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				})
 			}
 			if extendedWorkspace {
-				inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
+				inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil).
 					Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
 				canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
 				inspector.OnClick(func() {
@@ -145,16 +145,16 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 				})
 			}
 			if !extendedWorkspace {
-				ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(theme.Border)).AccessHidden(true)
+				ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(s.Palette.Border)).AccessHidden(true)
 			}
-			repositoryFileMenu(data, actions, theme)
+			repositoryFileMenu(data, actions)
 		})
 	})
 }
 
 const canvasPillRadius = 24
 
-func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready ...func() bool) {
+func canvasModeSegment(mode string, change func(string), ready ...func() bool) {
 	height := float32(32)
 	if !extendedWorkspace {
 		height = 27
@@ -165,12 +165,12 @@ func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready 
 				Disabled(func() bool {
 					return change == nil || len(ready) > 0 && ready[0] != nil && !ready[0]()
 				}).Style(s.Height(height), s.Padding(0, 12), s.Radius(canvasPillRadius))
-			textColor := theme.Text
+			textColor := s.Palette.Text
 			if mode == state.id {
 				button.Style(s.Background(s.RGB(0, 103, 198)), s.Hover(s.Background(s.RGB(0, 91, 168))))
 				textColor = s.RGB(255, 255, 255)
 			} else {
-				button.Style(s.Hover(s.Background(theme.Text.Alpha(.04))))
+				button.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.04))))
 			}
 			button.Children(func() {
 				ui.Text(state.label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(textColor), s.SingleLine(true))
@@ -197,20 +197,22 @@ func staticCanvasDockState(selectedID int64, actions workspaceActions) canvasDoc
 		reverse: count == 0 && !actions.AssetsOwnSelection && actions.CanvasCanConnect && len(actions.SelectedCanvasEdges) == 1}
 }
 
-func canvasPill(label string, theme *ui.Theme, opacity float32) ui.Element {
-	return ui.Row().Key(label).Role(ui.RoleToolbar).Label(label).Style(s.Align(s.Center), s.Gap(4), s.Padding(6), s.Radius(canvasPillRadius), s.BorderWidth(1), s.BorderColor(theme.Border), s.Background(canvasShellCard(theme).Alpha(opacity)), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: 0, Color: s.RGBA(0, 0, 0, .16)}))
+func canvasPill(label string, opacity float32) ui.Element {
+	c := ui.Current()
+	return ui.Row().Key(label).Role(ui.RoleToolbar).Label(label).Style(s.Align(s.Center), s.Gap(4), s.Padding(6), s.Radius(canvasPillRadius), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(func() s.Color { return canvasShellCard(c.Theme()).Alpha(opacity) }), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: 0, Color: s.RGBA(0, 0, 0, .16)}))
 }
 
-func canvasIconControl(label string, icon *ui.SVG, pressed, enabled bool, theme *ui.Theme) ui.Element {
+func canvasIconControl(label string, icon *ui.SVG, pressed, enabled bool) ui.Element {
+	c := ui.Current()
 	button := ui.ButtonBase().Key(label).Label(label).Style(s.Width(36), s.Height(36), s.Radius(18)).Disabled(!enabled)
 	if pressed {
-		button.Style(s.Background(canvasPrimarySoft(theme)))
+		button.Style(s.Background(func() s.Color { return canvasPrimarySoft(c.Theme()) }))
 	} else {
-		button.Style(s.Hover(s.Background(theme.SurfaceHover)))
+		button.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 	}
 	hover := ui.NewSignal(false)
 	return button.OnHover(hover.Set).Draw(func(p *ui.Painter, bounds ui.Rect) {
-		ink := theme.Text
+		ink := s.Palette.Text
 		if !enabled {
 			ink = ink.Alpha(.4)
 		} else if !pressed && !hover.Peek() && !button.Focused() {
@@ -258,15 +260,14 @@ func canvasControlHint(button ui.Element, label string, shortcut shortcutChord, 
 	})
 }
 
-func canvasFocusExit(toggle func(), shortcut shortcutChord, theme *ui.Theme) {
+func canvasFocusExit(toggle func(), shortcut shortcutChord) {
 	c := ui.Current()
-	height := c.Size().Get().Height
-	exit := ui.ButtonBase().Key("exit-focus-canvas").Style(s.Position(s.Absolute), s.ZIndex(40), s.Left(0), s.Top(max(0, height/2-24)), s.Height(48), s.Width(8), s.Opacity(.55), s.Background(canvasShellCard(theme).Alpha(.70)), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: s.RGBA(0, 0, 0, .14)}), s.Radius(0, 24, 24, 0)).Label("Exit Focus Canvas").
+	exit := ui.ButtonBase().Key("exit-focus-canvas").Style(s.Position(s.Absolute), s.ZIndex(40), s.Left(0), s.Top(func() float32 { return max(0, c.Size().Get().Height/2-24) }), s.Height(48), s.Width(8), s.Opacity(.55), s.Background(s.Palette.Background.Alpha(.70)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: s.RGBA(0, 0, 0, .14)}), s.Radius(0, 24, 24, 0)).Label("Exit Focus Canvas").
 		Disabled(toggle == nil)
 	canvasControlHint(exit, "Exit Focus Canvas", shortcut, false)
 	hover, focused := ui.NewSignal(false), ui.NewSignal(false)
 	expanded := func() bool { return hover.Get() || focused.Get() }
-	expandedLook := []s.Attr{s.Width(192), s.Opacity(1), s.Background(canvasShellCard(theme).Alpha(.90))}
+	expandedLook := []s.Attr{s.Width(192), s.Opacity(1), s.Background(s.Palette.Background.Alpha(.90))}
 	exit.OnHover(hover.Set).OnFocus(focused.Set).
 		Style(s.Hover(expandedLook...), s.Focused(expandedLook...), s.Overflow(s.Clip)).Children(func() {
 		ui.Show(expanded, func() {

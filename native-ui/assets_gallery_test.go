@@ -401,3 +401,44 @@ func TestGalleryHorizontalNeighborUsesNearestVisualColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestGalleryCannotActivateFilteredCursor(t *testing.T) {
+	var calls []int64
+	row := service.LibraryRow{ID: 42, FileName: "candidate.png"}
+	var setVisible func(bool)
+	v := ui.NewTester(func() {
+		c := ui.Current()
+		visible := ui.NewSignal(true)
+		setVisible = func(value bool) { visible.Set(value) }
+		renderAssetGalleryItems(func() []service.LibraryRow {
+			if visible.Get() {
+				return []service.LibraryRow{row}
+			}
+			return nil
+		}, row.ID, workspaceActions{
+			ClickAssetListRow: func(id int64, _ ui.Modifiers) { calls = append(calls, id) },
+		}, c.Theme(), previewPane{}, ui.NewScrollState())
+	}, 680, 480)
+	v.Key(0, ui.KeyTab)
+	if !v.Focused("Asset gallery") {
+		t.Fatal("Tab did not focus Gallery")
+	}
+	v.Key(0, ui.KeyEnter)
+	if len(calls) != 1 || calls[0] != row.ID {
+		t.Fatalf("initial activation: %v", calls)
+	}
+	setVisible(false)
+	v.Frame()
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeySpace} {
+		v.Key(0, key)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("empty Gallery activated stale cursor: %v", calls)
+	}
+	setVisible(true)
+	v.Frame()
+	v.Key(0, ui.KeySpace)
+	if len(calls) != 2 || calls[1] != row.ID {
+		t.Fatalf("activation after restore: %v", calls)
+	}
+}
