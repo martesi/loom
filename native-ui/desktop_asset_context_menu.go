@@ -24,9 +24,20 @@ func (d *Desktop) assetRowMenuOnUI(row ui.Element, id int64) {
 }
 
 func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bool) {
+	d.attachAssetRowMenuOnUI(row, row, id, drawer, false)
+}
+
+func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, drawer bool, fromButton bool) {
 	c := ui.Current()
 	open := ui.NewSignal(false)
-	popup := ui.ContextMenuBase(row, open)
+	var popup *ui.MenuParts
+	var placement []ui.Placement
+	if fromButton {
+		popup = trigger.MenuBase(open)
+		placement = []ui.Placement{{Side: ui.SideBottom, Align: style.End, Offset: 4}}
+	} else {
+		popup = ui.ContextMenuBase(row, open)
+	}
 	popup.Popup(func(panel ui.Element) {
 		if d.competingTrashModalOnUI() || d.trashConfirmation != nil {
 			open.Set(false)
@@ -55,10 +66,10 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			})
 		}
 		if !extendedWorkspace && len(rows) == 1 && !rows[0].Missing && !rows[0].Trashed {
-			add("preview", "Preview", "file", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
+			add("preview", "Preview", "preview", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
 			if drawer {
 				if _, ok := d.assetMenuCenterViewportOnUI(id); ok {
-					add("center-on-canvas", "Center on Canvas", "file", false, func() {
+					add("center-on-canvas", "Center on Canvas", "preview", false, func() {
 						if viewport, ok := d.assetMenuCenterViewportOnUI(id); ok {
 							d.changeCameraOnUI(viewport)
 						}
@@ -69,10 +80,18 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 		if d.assetFolder != nil && len(rows) == 1 && assetFolderRenameAllowed(rows[0]) && d.assetLifecycleReadyOnUI() {
 			add("rename-folder-asset", "Rename…", "file", false, func() { d.openAssetFolderRenameOnUI(id, drawer) })
 		}
-		if d.assetLifecycleReadyOnUI() {
-			if targets := assetMenuCompressionRows(rows); len(targets) > 0 {
-				add(compressAssetMenuAction, "Compress…", "file", false, func() { d.openAssetMenuCompressionOnUI(id, targets, drawer) })
+		addCompress := func() {
+			if d.assetLifecycleReadyOnUI() {
+				if targets := assetMenuCompressionRows(rows); len(targets) > 0 {
+					add(compressAssetMenuAction, "Compress…", "file", false, func() { d.openAssetMenuCompressionOnUI(id, targets, drawer) })
+				}
 			}
+		}
+		if extendedWorkspace {
+			addCompress()
+		}
+		if scope := d.assetMenuClipboardForRowsOnUI(id, rows, drawer); scope.path != "" && !d.clipboardCopyPending && d.clipboardStageDir != "" {
+			add("copy-original", "Copy original media", "file", false, func() { d.copyFilesForScopeOnUI(scope) })
 		}
 		if scope, path := d.assetMenuRevealTargetForRowsOnUI(id, rows, drawer); path != "" && d.assetFolderReveal == nil {
 			add("show-in-folders", revealFileLabel(), "file", false, func() {
@@ -81,8 +100,8 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 				}
 			})
 		}
-		if scope := d.assetMenuClipboardForRowsOnUI(id, rows, drawer); scope.path != "" && !d.clipboardCopyPending && d.clipboardStageDir != "" {
-			add("copy-original", "Copy original media", "file", false, func() { d.copyFilesForScopeOnUI(scope) })
+		if !extendedWorkspace {
+			addCompress()
 		}
 		if d.assetLifecycleReadyOnUI() {
 			addLifecycle := func(action, label string, dangerous bool) {
@@ -97,19 +116,19 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 					})
 				}
 			}
-			addLifecycle(trashAssetsAction, "Trash selected Assets", true)
 			addLifecycle(restoreAssetsAction, "Restore from trash", false)
 			addLifecycle(purgeAssetsAction, "Permanently purge selected assets", true)
 			addLifecycle("archive-selection", "Archive", false)
+			addLifecycle(trashAssetsAction, "Trash selected Assets", true)
 			addLifecycle("unarchive-selection", "Unarchive", false)
 		}
 		if len(actions) == 0 {
 			open.Set(false)
 			return
 		}
-		panel.Style(style.MinWidth(226), style.Padding(6), style.Radius(8), style.Background(style.Palette.Background),
+		panel.Style(style.MinWidth(212), style.Padding(6, 0), style.Radius(12), style.Background(style.Palette.Background),
 			style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, .16)}))
-		if drawer {
+		if drawer && !fromButton {
 			panel.ObserveInput(func(event ui.InputEvent) {
 				if event.Kind == ui.InputKeyDown && event.Key == ui.KeyEscape && event.Mods == 0 {
 					c.Post(func() {
@@ -123,10 +142,10 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 		firstEnabled := true
 		for i, action := range actions {
 			if i > 0 && actions[i-1].Group != action.Group {
-				popup.Separator()
+				popup.Separator().Style(style.Width(style.Fill), style.Height(1), style.Margin(4, 0), style.Background(style.Palette.Border))
 			}
 			item := popup.Item().Label(action.Label).Disabled(!action.Enabled).Style(
-				style.MinHeight(24), style.Padding(8, 12), style.Radius(6), style.Focused(style.Background(style.Palette.SurfaceHover)))
+				style.MinHeight(26), style.Padding(6, 12), style.Radius(0), style.Focused(style.Background(style.Palette.SurfaceHover)))
 			ink := style.Palette.Text
 			if action.Dangerous {
 				ink = style.Palette.Danger
@@ -141,7 +160,7 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 						}
 						icon.Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(glyph, b, iconInk) })
 					}
-					ui.Text(action.Label).Style(style.FontSize(12.5), style.TextColor(ink))
+					ui.Text(action.Label).Style(style.FontSize(12), style.TextColor(ink))
 				})
 			})
 			item.OnClick(action.Run)
@@ -155,7 +174,7 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 				})
 			}
 		}
-	})
+	}, placement...)
 }
 
 func (d *Desktop) assetMenuCenterViewportOnUI(id int64) (service.Viewport, bool) {

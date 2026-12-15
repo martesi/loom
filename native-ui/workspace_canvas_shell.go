@@ -102,8 +102,8 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 }
 
 func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
-	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(12), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		canvasPill("Canvas workspace controls", theme, .95).Children(func() {
+	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(14), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		canvasPill("Canvas workspace controls", theme, .95).Style(s.Padding(4, 8), s.Gap(6)).Children(func() {
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
 			if extendedWorkspace {
 				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
@@ -138,6 +138,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 					run("toggle-inspector")
 				})
 			}
+			ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(theme.Border)).AccessHidden(true)
 			repositoryFileMenu(data, actions, theme)
 		})
 	})
@@ -151,7 +152,7 @@ func canvasModeSegment(mode string, change func(string), theme *ui.Theme, ready 
 			button := ui.ButtonBase().Key(state.id).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
 				Disabled(func() bool {
 					return change == nil || len(ready) > 0 && ready[0] != nil && !ready[0]()
-				}).Style(s.Height(32), s.Padding(0, 12), s.Radius(canvasPillRadius))
+				}).Style(s.Height(27), s.Padding(0, 12), s.Radius(canvasPillRadius))
 			textColor := theme.Text
 			if mode == state.id {
 				button.Style(s.Background(s.RGB(0, 103, 198)), s.Hover(s.Background(s.RGB(0, 91, 168))))

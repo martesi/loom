@@ -87,6 +87,9 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	}
 	panel := ui.Column().Key("pinned-assets").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(6), s.Overflow(s.Clip)).Style(s.Padding(2, 8, 10)).
 		Role(ui.RoleRegion).Label(label).Focusable()
+	if !extendedWorkspace {
+		panel.Style(s.Padding(0), s.Gap(0))
+	}
 	panel.Ref(&drawers.assetsHandle)
 	if drawers.focus == assetsDrawerFocus {
 		drawers.focus = noCanvasDrawerFocus
@@ -109,19 +112,22 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 			d.renderCanvasDrawerHeader(false)
 		}
 		workspace, generation := d.workspace, d.generation
-		ui.Column().Key("assets-library").Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(6)).
-			ObserveInput(func(event ui.InputEvent) {
-				if event.Kind == ui.InputPointerDown && event.Button == 0 {
-					d.runOnUI(func() {
-						if d.workspace == workspace && d.generation == generation && d.drawerAssetsVisibleOnUI() &&
-							d.canSelectActiveSurfaceOnUI() {
-							// The body owns selection after a normal click, even on
-							// browse controls. Toolkit overlays are outside this node.
-							drawers.assetsActive = true
-						}
-					})
-				}
-			}).Children(func() {
+		body := ui.Column().Key("assets-library").Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+		if extendedWorkspace {
+			body.Style(s.Gap(6))
+		}
+		body.ObserveInput(func(event ui.InputEvent) {
+			if event.Kind == ui.InputPointerDown && event.Button == 0 {
+				d.runOnUI(func() {
+					if d.workspace == workspace && d.generation == generation && d.drawerAssetsVisibleOnUI() &&
+						d.canSelectActiveSurfaceOnUI() {
+						// The body owns selection after a normal click, even on
+						// browse controls. Toolkit overlays are outside this node.
+						drawers.assetsActive = true
+					}
+				})
+			}
+		}).Children(func() {
 			if extendedWorkspace {
 				ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
 					renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
@@ -184,6 +190,11 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 	actions.AssetFolderDrop, actions.NewAssetFolder = d.drawerFolderDropActionOnUI(theme), nil
 	actions.RetryTrashCleanup = nil
 	actions.AssetRowMenu = func(row ui.Element, id int64) { d.assetRowMenuForSurfaceOnUI(row, id, true) }
+	if !extendedWorkspace {
+		actions.AssetRowMenuButton = func(row, trigger ui.Element, id int64) {
+			d.attachAssetRowMenuOnUI(row, trigger, id, true, true)
+		}
+	}
 	actions.AssetsPoster, actions.SetAssetsPosters = actions.CanvasPoster, d.drawerPosterDemandActionOnUI()
 	actions.OpenLightbox = func(id int64) { d.runOnUI(func() { d.openLightboxFromAssetsOnUI(id, true) }) }
 	assets, visible, actions := assetNavigatorRows(data, actions)
@@ -198,7 +209,11 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 	}
 
 	footer := func() {
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center)).Children(func() {
+		bar := ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center))
+		if !extendedWorkspace {
+			bar.Style(s.Padding(5, 12), s.Background(theme.Surface), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border))
+		}
+		bar.Children(func() {
 			label := "%d assets"
 			if visibleCount == 1 {
 				label = "%d asset"
@@ -211,6 +226,9 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 				return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
 			}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 			if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
+				if !extendedWorkspace {
+					ui.Box().Style(s.Grow(1))
+				}
 				label := "Select all results"
 				if folder != nil {
 					label = "Select all files in folder"
@@ -238,7 +256,9 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 		}
 		list.Children(func() {
 			rows := ui.Column().Style(s.Width(s.Fill))
-			if folder != nil {
+			if !extendedWorkspace {
+				rows.Style(s.Padding(10), s.Gap(6))
+			} else if folder != nil {
 				rows.Style(s.Gap(4))
 			}
 			rows.Children(func() {

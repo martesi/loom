@@ -100,7 +100,7 @@ func (d *Desktop) renderFloatingAssets(content func(), theme *ui.Theme) {
 	}
 	panel := ui.Column().Key("floating-assets").Style(s.Position(s.Absolute), s.ZIndex(34), s.Left(func() float32 { return origin().X }), s.Top(func() float32 { return origin().Y }), s.Width(floatingAssetsWidth), s.Height(height), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Border), s.Radius(16), s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, .16)})).OnHover(d.floatingAssetsHover())
 	panel.Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 8), s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(4), s.Align(s.Center), s.BorderWidth(0, 0, 1), s.BorderColor(theme.Border)).Children(func() {
 			handle := ui.Row().Role(ui.RoleGroup).Label("Move Assets").Style(s.Height(s.Fill), s.Grow(1), s.Align(s.Center)).Children(func() {
 				if drawers.assetsPinned {
 					ui.Text("⠿ ").Style(s.TextColor(theme.TextMuted), s.FontSize(12))
@@ -156,9 +156,9 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 		}
 		return current()
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Align(s.Center), s.Gap(6)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(44), s.Padding(0, 10), s.Align(s.Center), s.Gap(6), s.BorderWidth(0, 0, 1), s.BorderColor(theme.Border)).Children(func() {
 		search := renderAssetSearch(a).Placeholder("Search assets")
-		search.Style(s.Height(28), s.Padding(0, 7), s.Radius(8), s.FontSize(11))
+		search.Style(s.Height(28), s.Padding(0, 7), s.Radius(8), s.FontSize(12))
 		search.OnShortcut(0, ui.KeyEscape, d.closeFloatingAssets)
 		filter := ui.ButtonBase().Label("Filter assets").Expanded(open).Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.BorderWidth(1), s.BorderColor(theme.Border))
 		filter.Description(func() string {
@@ -188,27 +188,27 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 			})
 		})
 		ui.Popover(filter, open, func(panel ui.Element) {
-			panel.Role(ui.RoleDialog).Label("Asset filters").Style(s.Width(264), s.MaxHeight(360), s.Padding(10), s.Radius(14))
+			panel.Role(ui.RoleDialog).Label("Asset filters").Style(s.Width(264), s.MaxHeight(360), s.Padding(10), s.Radius(14), s.Translate(0, -5))
 			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(328)).Children(func() {
-				ui.Dynamic(func() { d.renderFilterChips(read(), theme) })
+				ui.Dynamic(func() { d.renderFilterChips(read(), theme, func() { open.Set(false) }) })
 			})
-		}, ui.Placement{Side: ui.SideRight, Offset: 76, EdgeMargin: 8})
+		}, ui.Placement{Side: ui.SideRight, Offset: 70, EdgeMargin: 8})
 		// Keep the buttons mounted as the query, layout and selection change.
-		ui.Row().Role(ui.RoleGroup).Label("Asset view").Style(s.Padding(2), s.Radius(7), s.Background(theme.Surface)).Children(func() {
+		ui.Row().Role(ui.RoleGroup).Label("Asset view").Style(s.Padding(2), s.Radius(7), s.Background(theme.Surface), s.BorderWidth(1), s.BorderColor(theme.Border)).Children(func() {
 			for _, item := range []struct {
 				label, symbol string
 				gallery       bool
 			}{{"Asset list view", "☷", false}, {"Asset gallery view", "▦", true}} {
 				selected := func() bool { return read().AssetGallery == item.gallery }
 				ui.ButtonBase().Role(ui.RoleToggleButton).Label(item.label).Tooltip(item.label).Checked(selected).
-					Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Checked(s.Background(theme.Background)), s.Hover(s.Background(theme.SurfaceHover))).
+					Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Checked(s.Background(theme.Background)), s.Hover(s.Background(theme.SurfaceHover))).
 					Children(func() { ui.Text(item.symbol).Style(s.FontSize(12)) }).OnClick(func() { a.SetAssetGallery(item.gallery) })
 			}
 		})
 	})
 }
 
-func (d *Desktop) renderFilterChips(a workspaceActions, theme *ui.Theme) {
+func (d *Desktop) renderFilterChips(a workspaceActions, theme *ui.Theme, close func()) {
 	workspace, generation := d.workspace, d.generation
 	change := func(tag string) {
 		d.runOnUI(func() {
@@ -242,9 +242,18 @@ func (d *Desktop) renderFilterChips(a workspaceActions, theme *ui.Theme) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text("Filters").Style(s.FontSize(12), s.FontWeight(600))
-			ui.Text(fmt.Sprintf("%d active", floatingFilterCount(a))).Style(s.FontSize(11), s.Grow(1))
-			ui.Button("Clear filters").Style(s.FontSize(11), s.Height(26), s.Padding(0, 6)).OnClick(func() { change("") })
+			ui.Box().Style(s.Grow(1))
+			if count := floatingFilterCount(a); count > 0 {
+				ui.Textf("%d active", count).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+			}
+			ui.ButtonBase().Label("Clear filters").Style(s.Height(26), s.Padding(0, 6), s.Radius(6), s.Hover(s.Background(theme.SurfaceHover))).
+				OnClick(func() { change("") }).Children(func() {
+				ui.Text("Clear filters").Style(s.FontSize(11), s.TextColor(theme.Accent))
+			})
+			ui.ButtonBase().Label("Close filters").Style(s.Width(24), s.Height(24), s.Radius(6), s.Hover(s.Background(theme.SurfaceHover))).
+				OnClick(close).Children(func() { ui.Text("×").Style(s.FontSize(14)) })
 		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(theme.Border))
 		group := func(name string, items func()) {
 			ui.Text(name).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(theme.TextMuted))
 			ui.Row().Role(ui.RoleGroup).Label(name).Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4)).Children(items)

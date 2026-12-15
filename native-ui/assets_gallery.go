@@ -104,7 +104,10 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 			height = 110
 		}
 		grid := ui.GridView(items, func(asset service.LibraryRow) int64 { return asset.ID },
-			func(asset service.LibraryRow, _ ui.ListRow) {
+			func(asset service.LibraryRow, cell ui.ListRow) {
+				if drawer && !extendedWorkspace {
+					cell.Element().Style(s.Padding(0))
+				}
 				primary := asset.ID == selectedID
 				checked := primary || slices.Contains(actions.SelectedAssetIDs, asset.ID) ||
 					slices.Contains(actions.SelectedCanvasIDs, asset.ID)
@@ -114,6 +117,9 @@ func renderAssetGallery(assets []service.LibraryRow, visible iter.Seq[int], sele
 			CellSize(width, height).Select(cursor).
 			ItemLabel(func(asset service.LibraryRow) string { return asset.FileName }).
 			Label("Asset gallery").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+		if drawer && !extendedWorkspace {
+			grid.Style(s.Padding(10), s.Gap(8))
+		}
 		ui.Effect(func() {
 			if !grid.Focused() || !c.WindowActive().Peek() {
 				return

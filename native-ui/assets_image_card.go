@@ -43,7 +43,11 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 			return description
 		}).Checked(selected)
 	if drawer && !gallery {
-		row.Style(s.Padding(6, theme.Space(2)))
+		if extendedWorkspace {
+			row.Style(s.Padding(6, theme.Space(2)))
+		} else {
+			row.Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(border), s.Background(theme.Background))
+		}
 		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
 		if !extendedWorkspace {
@@ -77,6 +81,8 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 			case gallery:
 				_, _, imageHeight := options.dimensions()
 				well.Style(s.Width(s.Fill)).Style(s.Height(imageHeight))
+			case drawer && !extendedWorkspace:
+				well.Style(s.Width(28), s.Height(28))
 			case drawer:
 				well.Style(s.Width(36), s.Height(36))
 			default:
@@ -210,7 +216,33 @@ func renderAssetListRows(assets []service.LibraryRow, visible iter.Seq[int], sel
 		if primary {
 			selected = &assets[i]
 		}
-		renderAssetCard(asset, primary, isSelected, actions, theme, preview, paint, false)
+		if actions.AssetRowMenuButton == nil {
+			renderAssetCard(asset, primary, isSelected, actions, theme, preview, paint, false)
+			continue
+		}
+		ui.Box().Key(asset.ID).Style(s.Width(s.Fill)).Children(func() {
+			row := renderAssetCard(asset, primary, isSelected, actions, theme, preview, paint, false)
+			show := func() bool {
+				if actions.AssetSelected != nil {
+					return actions.AssetSelected(true, asset.ID)
+				}
+				return isSelected
+			}
+			row.Style(s.PaddingRight(func() float32 {
+				if show() {
+					return 30
+				}
+				return 6
+			}))
+			ui.Show(show, func() {
+				trigger := ui.ButtonBase().Label("Asset actions").Tooltip("Asset actions").
+					Style(s.Position(s.Absolute), s.Right(6), s.Top(9), s.Width(24), s.Height(24), s.Radius(6), s.Hover(s.Background(theme.SurfaceHover))).
+					Draw(func(p *ui.Painter, b ui.Rect) {
+						p.Icon(moreIcon, ui.Rect{X: b.X + 5, Y: b.Y + 5, W: 14, H: 14}, theme.TextMuted)
+					})
+				actions.AssetRowMenuButton(row, trigger, asset.ID)
+			})
+		})
 	}
 	return selected
 }
