@@ -331,7 +331,7 @@ func (d *Desktop) dismissLightboxOnUI() {
 	d.lightbox.stopFileCheck()
 	d.clearLightboxPostersOnUI(d.lightbox)
 	d.lightbox = nil
-	d.deferUIEffect(d.lightboxPreview.setRepository(""))
+	d.deferUIEffect(d.lightboxPreview.parkLightboxSelection())
 	if d.preview != nil {
 		if d.page == assetsPage && !d.closed && !d.loading {
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), true, d.assetStatusVersion))

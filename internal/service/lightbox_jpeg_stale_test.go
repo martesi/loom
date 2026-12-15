@@ -61,6 +61,16 @@ func TestLightboxRenditionRejectsChangedJPEGWithWarmCache(t *testing.T) {
 	if err != nil || warm.Image == nil {
 		t.Fatalf("prefetch did not establish a warm cached image: %v / %v", warm.Outcome, err)
 	}
+	original, err := session.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
+	if err != nil || original.Outcome != PreviewReady || original.Image == nil || original.Image == warm.Image {
+		t.Fatalf("first original = %+v / %v", original, err)
+	}
+	session.ParkLightboxOriginal(nil)
+	reopened, err := session.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
+	if err != nil || reopened.Image != original.Image {
+		t.Fatalf("reopen did not share the original buffer: %+v / %v", reopened, err)
+	}
+	session.ParkLightboxOriginal(nil)
 	changed := bytes.Clone(first)
 	changed[6] = 'b'
 	if err := os.WriteFile(path, changed, 0600); err != nil {
@@ -72,5 +82,9 @@ func TestLightboxRenditionRejectsChangedJPEGWithWarmCache(t *testing.T) {
 	result, err := session.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
 	if result.Outcome != PreviewMiss || result.Image != nil || !errors.Is(err, errPreviewSnapshotStale) {
 		t.Fatalf("a changed file reused old source identity or cached pixels: %+v / %v", result, err)
+	}
+	key := lightboxOriginalKey{row.ID, previewSnapshotRow{path: row.FilePath, revision: row.SourceRevision, fingerprint: row.SourceFingerprint}}
+	if session.inner.lightboxOriginals.reuse(session.inner.lightboxOriginals.selectSource(t.Context(), key), false) != nil {
+		t.Fatal("changed bytes left the stale original in the reopen cache")
 	}
 }

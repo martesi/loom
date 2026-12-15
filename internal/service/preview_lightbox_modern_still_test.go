@@ -87,10 +87,13 @@ func TestLightboxModernStillUsesSelectedBudget(t *testing.T) {
 			if sample.R < 200 || sample.G > 65 || sample.A != tc.alpha {
 				t.Fatalf("original pixel / alpha changed: %+v", sample)
 			}
-			if tc.ext == ".avif" {
-				if _, sharesPixels := got.Image.(*image.RGBA); !sharesPixels {
-					t.Fatalf("opaque AVIF cannot reuse the renderer's RGBA buffer: %T", got.Image)
-				}
+			s.ParkLightboxOriginal(nil)
+			reopened, err := s.LookupLightboxRendition(t.Context(), request, row.FilePath, row.SourceRevision, row.SourceFingerprint)
+			if err != nil || reopened.Image != got.Image {
+				t.Fatalf("reopen did not retain original pixels: %v / %v", reopened.Outcome, err)
+			}
+			if _, sharesPixels := got.Image.(*image.RGBA); !sharesPixels {
+				t.Fatalf("selected still cannot share the renderer's RGBA buffer: %T", got.Image)
 			}
 		})
 	}

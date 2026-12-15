@@ -58,14 +58,18 @@ func renderStagedPreview(ctx context.Context, src, dst string, tier int, video b
 // LookupRendition is the native on-demand path. A disk cache miss can render
 // from a verified local copy; corrupt cache entries never trigger generation.
 func (s *PreviewSession) LookupRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
-	return s.lookupRenditionFor(ctx, r, renderStagedPreview, nil, false)
+	return s.lookupRenditionFor(ctx, r, renderStagedPreview, nil, false, 0)
 }
 
 // LookupLightboxRendition can show bounded original still pixels when the
 // given displayed source and the current catalog row match.
 func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
-	result, err := s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false)
+	generation := s.inner.lightboxOriginals.selectSource(ctx, lightboxOriginalKey{r.ImageID, source})
+	result, err := s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false, generation)
+	if ctx.Err() == nil && result.Outcome != PreviewReady && result.Outcome != PreviewBusy && result.Outcome != PreviewCanceled {
+		s.inner.lightboxOriginals.discard(generation)
+	}
 	// Only the bare refusal permits this fallback. A joined error may
 	// include a failed handle close and must not turn into a cache hit.
 	if r.IsVideo || result.Outcome != PreviewFailed || result.CleanupFailed || err != errInvalidPreviewFile {
@@ -87,14 +91,14 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 // Owned Picker Copy PNGs keep their separate, stricter original proof.
 func (s *PreviewSession) PrefetchLightboxRendition(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string) (PreviewResult, error) {
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
-	return s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, true)
+	return s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, true, 0)
 }
 
 func (s *PreviewSession) lookupRendition(ctx context.Context, r PreviewRequest, encode stagedRenditionEncoder) (PreviewResult, error) {
-	return s.lookupRenditionFor(ctx, r, renderEncodedPreview(encode), nil, false)
+	return s.lookupRenditionFor(ctx, r, renderEncodedPreview(encode), nil, false, 0)
 }
 
-func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, render stagedRenditionRenderer, original *previewSnapshotRow, prefetch bool) (result PreviewResult, err error) {
+func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewRequest, render stagedRenditionRenderer, original *previewSnapshotRow, prefetch bool, generation uint64) (result PreviewResult, err error) {
 	if original == nil {
 		result, err = s.Lookup(ctx, r)
 		if result.Outcome != PreviewMiss || !errors.Is(err, os.ErrNotExist) {
@@ -146,7 +150,7 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 	var pixels image.Image
 	var animation *PreviewAnimation
 	if original != nil && !prefetch {
-		pixels, animation, err = p.lightboxOriginal(work, r, row, token)
+		pixels, animation, err = p.lightboxOriginal(work, r, row, token, generation)
 		if err != nil {
 			return scannedPNGError(result, err)
 		}

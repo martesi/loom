@@ -30,7 +30,7 @@ const (
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
-func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string) (image.Image, *PreviewAnimation, error) {
+func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, generation uint64) (image.Image, *PreviewAnimation, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
 	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" && ext != ".gif" {
 		return nil, nil, nil
@@ -56,25 +56,36 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	}
 	var pixels image.Image
 	var animation *PreviewAnimation
-	switch ext {
-	case ".avif":
-		pixels = media.DecodeSelectedAVIFStill(data)
-	case ".webp":
-		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
-	case ".gif":
-		animation = decodeLightboxGIF(ctx, data)
-		if animation != nil {
-			pixels = animation.Frames[0].Image
+	if cached := p.lightboxOriginals.reuse(generation, false); cached != nil {
+		pixels = cached
+	} else {
+		switch ext {
+		case ".avif":
+			pixels = media.DecodeSelectedAVIFStill(data)
+		case ".webp":
+			pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
+		case ".gif":
+			animation = decodeLightboxGIF(ctx, data)
+			if animation != nil {
+				pixels = animation.Frames[0].Image
+			}
+		case ".png":
+			if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {
+				pixels = decoded
+			}
+		default:
+			pixels = decodeLightboxStill(data, ext)
 		}
-	case ".png":
-		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {
-			pixels = decoded
-		}
-	default:
-		pixels = decodeLightboxStill(data, ext)
 	}
 	if err := ctx.Err(); err != nil || pixels == nil {
 		return nil, nil, err
+	}
+	var reusable *image.RGBA
+	if animation == nil {
+		reusable = lightboxReopenRGBA(pixels)
+		if reusable != nil {
+			pixels = reusable
+		}
 	}
 	after, current, err := p.resolveRendition(ctx, r)
 	if err != nil {
@@ -85,6 +96,9 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	}
 	if _, _, err := p.readSmallRenditionSource(rel, row, token, before); err != nil {
 		return nil, nil, err
+	}
+	if ctx.Err() == nil {
+		p.lightboxOriginals.remember(generation, false, reusable)
 	}
 	return pixels, animation, ctx.Err()
 }
