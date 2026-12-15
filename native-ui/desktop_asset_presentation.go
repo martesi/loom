@@ -7,6 +7,7 @@ import (
 )
 
 type assetBrowsePresentation struct {
+	tagRevision                    uint64
 	status                         assetStatusMode
 	pairing                        assetPairingFilter
 	availability                   assetAvailabilityFilter
@@ -61,7 +62,7 @@ func (d *Desktop) assetBrowsePresentationOnUI() assetBrowsePresentation {
 	if d.workspace == nil {
 		return assetBrowsePresentation{}
 	}
-	v := assetBrowsePresentation{
+	v := assetBrowsePresentation{tagRevision: d.canvasDrawers.floating.tagRevision,
 		status: d.assetStatus, statusVersion: d.assetStatusVersion, pairing: d.pairingFilter, availability: d.availabilityFilter,
 		tag: d.currentAssetTagKey(), search: d.assetSearch, notice: d.filterNotice,
 		gallery: d.assetGallery, options: d.galleryOptions, sort: d.assetSort, folder: d.assetFolder, saved: d.assetViews,

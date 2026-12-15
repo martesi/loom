@@ -65,9 +65,15 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 			}
 		}
 		if actions.CanvasDrawerState == nil || actions.CanvasDrawerActions == nil {
+			if !actions.FocusCanvas && actions.Drawers.renderTrigger != nil {
+				actions.Drawers.renderTrigger(func() bool { return actions.CanvasAssetsOpen }, theme)
+			}
 			drawers()
 			chrome(actions)
 		} else {
+			if trigger := actions.Drawers.renderTrigger; trigger != nil {
+				ui.Show(func() bool { return !actions.CanvasDrawerState().focus }, func() { trigger(func() bool { return actions.CanvasDrawerState().assets }, theme) })
+			}
 			ui.DynamicOn(actions.CanvasDrawerState, func(state canvasDrawerView) {
 				current := actions
 				current.FocusCanvas = state.focus
@@ -99,32 +105,59 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(12), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		canvasPill("Canvas workspace controls", theme, .95).Children(func() {
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
-			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
-			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
-			if actions.CommandPaletteFocus != nil {
-				button.Ref(actions.CommandPaletteFocus)
-			}
-			button.OnClick(func() {
-				if actions.OpenCommandPalette != nil {
-					actions.OpenCommandPalette()
+			if extendedWorkspace {
+				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
+				canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
+				if actions.CommandPaletteFocus != nil {
+					button.Ref(actions.CommandPaletteFocus)
 				}
-			})
+				button.OnClick(func() {
+					if actions.OpenCommandPalette != nil {
+						actions.OpenCommandPalette()
+					}
+				})
+			}
 			run := func(id string) {
 				if actions.CanvasAction != nil {
 					actions.CanvasAction(id)
 				}
 			}
-			assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
-				Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen)
-			canvasControlHint(assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
-			assets.OnClick(func() {
-				run("toggle-assets")
-			})
-			inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
-				Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
-			canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
-			inspector.OnClick(func() {
-				run("toggle-inspector")
+			if actions.Drawers.renderFloating == nil {
+				assets := canvasIconControl("Assets", panelLeftIcon, actions.CanvasAssetsOpen, actions.CanvasAction != nil, theme).
+					Role(ui.RoleToggleButton).Checked(actions.CanvasAssetsOpen)
+				canvasControlHint(assets, "Toggle Assets", canvasShortcut(actions, "toggle-assets"), true)
+				assets.OnClick(func() {
+					run("toggle-assets")
+				})
+			}
+			if extendedWorkspace {
+				inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil, theme).
+					Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
+				canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
+				inspector.OnClick(func() {
+					run("toggle-inspector")
+				})
+			}
+			canvasIconControl("Repository actions", moreIcon, false,
+				actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil, theme).
+				Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
+				for _, item := range []struct {
+					label string
+					run   func()
+				}{
+					{"Settings…", actions.OpenSettings}, {"Prompt library…", actions.OpenPromptLibrary}, {"Import media", actions.ImportMedia},
+				} {
+					if !extendedWorkspace && item.label == "Prompt library…" {
+						continue
+					}
+					disabled := item.run == nil || item.label == "Import media" &&
+						actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()
+					menu.Item(item.label).Disabled(disabled).OnClick(item.run)
+				}
+			}, ui.PopoverMenuButtonOptions{
+				Placement: ui.Placement{Align: s.End, Offset: 8},
+				Panel:     s.Of(s.MinWidth(176), s.Padding(6), s.Gap(4)),
+				Item:      s.Of(s.Height(32), s.Padding(0, 12), s.Radius(4), s.FontSize(12)),
 			})
 			repositoryFileMenu(data, actions, theme)
 		})

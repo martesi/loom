@@ -229,6 +229,14 @@ func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, theme *u
 	if actions.FocusCanvas {
 		return
 	}
+	if actions.Drawers.renderFloating != nil {
+		actions.Drawers.renderFloating(func() {
+			if actions.Drawers.assetsVisible {
+				actions.Drawers.renderAssets(data, actions, theme)
+			}
+		}, theme)
+		return
+	}
 	if actions.Drawers.assetsVisible && actions.Drawers.renderAssets != nil {
 		renderCanvasDrawerOverlay(false, actions.Drawers.assetsWidth,
 			func() { actions.Drawers.renderAssets(data, actions, theme) })

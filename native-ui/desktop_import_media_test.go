@@ -152,13 +152,13 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	picked = []string{linkPath}
-	runPickerPaletteAction(tester)
+	runPickerMenuAction(t, tester)
 	assertImport(linkPath, true)
 
 	unsupported := source("Not media.txt")
 	valid := source("No partial import.png")
 	picked = []string{valid, unsupported}
-	runPickerPaletteAction(tester)
+	runPickerMenuAction(t, tester)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 	if desktop.errorText == "" {
@@ -172,7 +172,7 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	picked = []string{valid}
-	runPickerPaletteAction(tester)
+	runPickerMenuAction(t, tester)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 	if !strings.Contains(desktop.errorText, "Choose Copy or Link") {
@@ -229,7 +229,7 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 				}
 			})
 			tester.Frame()
-			runPickerPaletteAction(tester)
+			runPickerMenuAction(t, tester)
 			if !called || desktop.mediaPickerPending {
 				t.Fatal("picker did not complete its deferred return")
 			}
@@ -263,9 +263,14 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 	}
 }
 
-func runPickerPaletteAction(tester *ui.Tester) {
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("import media")
-	tester.Key(0, ui.KeyEnter)
+func runPickerMenuAction(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	if err := tester.Click("Repository actions"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Import media"); err != nil {
+		t.Fatal(err)
+	}
 	tester.Frame()
 }

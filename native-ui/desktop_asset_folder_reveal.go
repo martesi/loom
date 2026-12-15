@@ -47,7 +47,7 @@ func (d *Desktop) renderInspectorShowInFolders(owner *inspectorState) {
 	}
 	_, path := d.assetFolderRevealTargetOnUI()
 	disabled := path == "" || owner.busy || owner.confirm || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
-	inspectorActionButton(owner, "Show in Folders", disabled, true).OnClick(func() {
+	inspectorActionButton(owner, revealFileLabel(), disabled, true).OnClick(func() {
 		d.runOnUI(func() { d.showInAssetFolderOnUI(owner) })
 	})
 }
@@ -86,7 +86,13 @@ func (d *Desktop) startAssetFolderRevealWorkOnUI(request *assetFolderReveal) {
 	scope := request.scope
 	go func() {
 		defer done()
-		location, err := service.LocateAssetFolder(ctx, scope.path, scope.ids[0], request.path)
+		var location service.AssetFolderLocation
+		var err error
+		if extendedWorkspace {
+			location, err = service.LocateAssetFolder(ctx, scope.path, scope.ids[0], request.path)
+		} else if err = service.CheckAssetFileLocation(ctx, scope.path, scope.ids[0], request.path); err == nil && ctx.Err() == nil {
+			err = service.RevealInFileManager(request.path)
+		}
 		if location.Mount != nil {
 			context.AfterFunc(ctx, func() { _ = location.Mount.Close() })
 		}
@@ -136,6 +142,10 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 		} else {
 			d.errorText = message
 		}
+		return
+	}
+	if !extendedWorkspace {
+		d.deferUIEffect(request.cancel)
 		return
 	}
 	deck := make([]int64, 0, len(location.Rows))

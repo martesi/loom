@@ -152,7 +152,7 @@ func (d *Desktop) assetSelectionRowsOnUI() []service.LibraryRow {
 
 func renderAssetFolderNavigation(actions workspaceActions, theme *ui.Theme) {
 	folder := actions.AssetFolder
-	if actions.ChangeAssetFolder == nil || actions.ShowAllAssets == nil {
+	if !extendedWorkspace || actions.ChangeAssetFolder == nil || actions.ShowAllAssets == nil {
 		return
 	}
 	if folder == nil {

@@ -46,7 +46,11 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 		row.Style(s.Padding(6, theme.Space(2)))
 		row.Style(s.Checked(s.Background(theme.Selection)), s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
-		row.Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
+		if !extendedWorkspace {
+			row.Style(s.Padding(4), s.Radius(10), s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(border))
+		} else {
+			row.Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
+		}
 	} else {
 		row.Style(s.Padding(theme.Space(2))).Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
 	}
@@ -65,7 +69,11 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 			well := ui.Box().Style(s.NoShrink(true), s.Radius(4), s.Background(theme.Background), s.Overflow(s.Clip))
 			switch {
 			case drawer && gallery:
-				well.Style(s.Width(s.Fill)).Style(s.AspectRatio(1))
+				if !extendedWorkspace {
+					well.Style(s.Width(s.Fill), s.Height(80), s.Radius(7))
+				} else {
+					well.Style(s.Width(s.Fill)).Style(s.AspectRatio(1))
+				}
 			case gallery:
 				_, _, imageHeight := options.dimensions()
 				well.Style(s.Width(s.Fill)).Style(s.Height(imageHeight))
@@ -115,6 +123,10 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 }
 
 func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme, drawer bool) {
+	if drawer && gallery && !extendedWorkspace {
+		ui.Text(asset.FileName).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.Margin(4, 0, 0), s.TextColor(theme.Text))
+		return
+	}
 	if drawer && !gallery {
 		ui.Text(asset.FileName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(theme.Text))
 		return
@@ -138,7 +150,7 @@ func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery
 		status += " · on canvas"
 	}
 	tags := gallery && options.showTags && len(asset.Tags) > 0
-	prompt := gallery && options.showPrompt && asset.PromptText != ""
+	prompt := gallery && extendedWorkspace && options.showPrompt && asset.PromptText != ""
 	if !filename && status == "" && !tags && !prompt {
 		return
 	}

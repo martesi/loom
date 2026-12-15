@@ -39,6 +39,23 @@ func paletteCatalogSpecs() []CommandAction {
 	} {
 		catalog = append(catalog, part()...)
 	}
+	if !extendedWorkspace {
+		for i := range catalog {
+			if catalog[i].ID == "toggle-assets" {
+				catalog[i].Label = "Open Assets"
+				catalog[i].Description = "Open the Assets navigator"
+			}
+		}
+		catalog = slices.DeleteFunc(catalog, func(action CommandAction) bool {
+			switch action.ID {
+			case "toggle-inspector", "open-inspector", "close-inspector", "pin-inspector", "unpin-inspector", "add-tag":
+				return true
+			case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file", "save-prompt", "open-prompt-library":
+				return true
+			}
+			return false
+		})
+	}
 	return catalog
 }
 

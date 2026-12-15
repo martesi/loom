@@ -23,6 +23,7 @@ const (
 )
 
 type canvasDrawerState struct {
+	floating                        floatingAssetsState
 	assetsPinned, inspectorPinned   bool
 	assetsOpen, inspectorOpen       bool
 	assetsWidth, inspectorWidth     float32
@@ -57,6 +58,8 @@ func (d *Desktop) canvasDrawerViewOnUI() canvasDrawerView {
 }
 
 type canvasDrawerActions struct {
+	renderTrigger               func(func() bool, *ui.Theme)
+	renderFloating              func(func(), *ui.Theme)
 	assetsVisible               bool
 	assetsOwnSelection          bool
 	assetsWidth, inspectorWidth *float32
@@ -75,6 +78,9 @@ func (d *Desktop) canvasDrawersAvailableOnUI() bool {
 
 func (d *Desktop) syncCanvasDrawersOnUI() {
 	drawers := &d.canvasDrawers
+	if !extendedWorkspace {
+		drawers.inspectorOpen = false
+	}
 	reload := false
 	if drawers.assetsWorkspace != d.workspace {
 		reload = drawers.assetsWorkspace != nil && d.workspace != nil &&
@@ -92,7 +98,7 @@ func (d *Desktop) syncCanvasDrawersOnUI() {
 	available := d.canvasDrawersAvailableOnUI()
 	assetsVisible, inspectorVisible := available && drawers.assetsOpen, available && drawers.inspectorOpen
 	if drawers.assetsVisible && !assetsVisible || drawers.inspectorVisible && !inspectorVisible {
-		if drawers.focus == noCanvasDrawerFocus && d.canvasDrawersAvailableOnUI() &&
+		if !drawers.floating.peek && drawers.focus == noCanvasDrawerFocus && d.canvasDrawersAvailableOnUI() &&
 			d.lightbox == nil && !d.settingsOpen && !d.promptLibrary.open && !d.palette.Open {
 			drawers.focus = canvasViewportFocus
 		}
@@ -148,6 +154,7 @@ func (d *Desktop) setCanvasDrawerPinnedOnUI(inspector, pinned bool) {
 			return
 		}
 		drawers.assetsPinned = pinned
+		drawers.floating.peek = false
 		if pinned {
 			drawers.focus = assetsDrawerFocus
 		}
@@ -156,6 +163,9 @@ func (d *Desktop) setCanvasDrawerPinnedOnUI(inspector, pinned bool) {
 }
 
 func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
+	if inspector && open && !extendedWorkspace {
+		return false
+	}
 	if !d.canvasDrawersAvailableOnUI() {
 		return false
 	}
@@ -188,6 +198,7 @@ func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
 			d.closeInspectorOnUI()
 		}
 	} else {
+		drawers.floating.peek = false
 		drawers.assetsOpen = open
 		if open {
 			drawers.focus = assetsDrawerFocus
@@ -206,7 +217,7 @@ func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
 
 func (d *Desktop) canCloseTemporaryCanvasDrawerOnUI() bool {
 	s := d.canvasDrawers
-	return !d.focusCanvas && (s.inspectorVisible && !s.inspectorPinned || s.assetsVisible && !s.assetsPinned)
+	return !d.focusCanvas && (s.inspectorVisible && !s.inspectorPinned || s.assetsVisible && (!s.assetsPinned || !extendedWorkspace))
 }
 
 func (d *Desktop) closeTemporaryCanvasDrawerOnUI() bool {
@@ -244,7 +255,11 @@ func (d *Desktop) focusCanvasDrawerOnUI() {
 		drawers.inspectorHandle.Focus()
 	case canvasViewportFocus:
 		if d.page == canvasPage {
-			d.canvasHost.Focus()
+			if !extendedWorkspace && drawers.floating.trigger.Valid() && !d.focusCanvas {
+				drawers.floating.trigger.Focus()
+			} else {
+				d.canvasHost.Focus()
+			}
 		}
 	}
 	drawers.focus = noCanvasDrawerFocus
@@ -268,6 +283,10 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 				d.renderCanvasAssetsNavigator(data, workspace, theme)
 			}
 		},
+	}
+	if !extendedWorkspace {
+		actions.renderFloating = d.renderFloatingAssets
+		actions.renderTrigger = d.renderFloatingTrigger
 	}
 	if drawers.assetsPlacement != nil {
 		actions.placement = d.canvasAssetPlacementViewOnUI(drawers.assetsPlacement)
