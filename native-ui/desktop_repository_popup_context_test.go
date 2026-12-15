@@ -70,8 +70,14 @@ func TestNativeFileMenuAndRecentFocus(t *testing.T) {
 		focusFirstRecentChoice(t, tester, "Alpha")
 		current, a := tester.AccessNamed("Alpha")
 		other, b := tester.AccessNamed("Beta")
-		if !a || !b || !current.Checked || !current.Disabled || other.Disabled || !other.Focused {
+		if !a || !b || !current.Checked || !current.Disabled || other.Checked || other.Disabled || !other.Focused || other.Description != "Open" {
 			t.Fatalf("submenu current=%+v other=%+v visible=%q", current, other, tester.Texts())
+		}
+		// A visible marker for the current workspace never turns it into a switch action.
+		tester.ClickAt(ui.Point{X: current.Bounds.X + current.Bounds.W/2, Y: current.Bounds.Y + current.Bounds.H/2})
+		tester.Frame()
+		if _, remains := tester.AccessNamed("Alpha"); !remains || desktop.workspace.Repository.Path != alpha.Path || desktop.loading {
+			t.Fatal("clicking the current disabled repository closed the menu or reopened the workspace")
 		}
 		tester.Key(0, ui.KeyLeft)
 		tester.Frame()
