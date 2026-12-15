@@ -27,18 +27,32 @@ type PreviewRequest struct {
 	Version   uint64
 }
 
+// LightboxOriginalReason describes a selected still falling back from its
+// original. Values contain no filenames or other source data.
+type LightboxOriginalReason string
+
+const (
+	LightboxOriginalUnverified LightboxOriginalReason = "source-unverified"
+	LightboxOriginalStale      LightboxOriginalReason = "catalog-changed"
+	LightboxOriginalSize       LightboxOriginalReason = "byte-limit"
+	LightboxOriginalCodec      LightboxOriginalReason = "decode-unsupported"
+	LightboxOriginalLink       LightboxOriginalReason = "linked-access-unapproved"
+)
+
 type PreviewResult struct {
-	ImageID       int64
-	Tier          int
-	IsVideo       bool
-	RequestID     uint64
-	Version       uint64
-	Revision      string
-	Outcome       PreviewOutcome
-	CleanupFailed bool
-	ThumbnailOnly bool // Pixels are a cached linked thumbnail, not a copy/export source.
-	Image         image.Image
-	Animation     *PreviewAnimation // Selected Lightbox only.
+	ImageID        int64
+	Tier           int
+	IsVideo        bool
+	RequestID      uint64
+	Version        uint64
+	Revision       string
+	Outcome        PreviewOutcome
+	CleanupFailed  bool
+	ThumbnailOnly  bool // Pixels are a cached linked thumbnail, not a copy/export source.
+	ViewOnly       bool // Linked original pixels may be displayed, never copied or exported.
+	Image          image.Image
+	Animation      *PreviewAnimation // Selected Lightbox only.
+	OriginalReason LightboxOriginalReason
 }
 
 // PreviewSession owns an opened repository and confined root. The selected

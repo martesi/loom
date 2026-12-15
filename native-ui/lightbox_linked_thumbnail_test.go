@@ -81,6 +81,16 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleStatus, "Thumbnail only"); !ok || s.bitmap == nil {
 		t.Fatalf("linked thumbnail or label absent: %q", tester.Texts())
 	}
+	if !tester.HasText("This linked original is outside approved preview access.") || s.originalReasonRequest == 0 {
+		t.Fatalf("linked fallback lacks a safe selected-original reason: %q", tester.Texts())
+	}
+	if err := tester.Click("Zoom in"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Thumbnail only") || !tester.HasText("This linked original is outside approved preview access.") {
+		t.Fatal("zoom discarded the reason")
+	}
 	if pixel := tester.Image().RGBAAt(600, 400); pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
 		t.Fatalf("preview must show the actual blue cache, not original pixels: %v", pixel)
 	}
@@ -98,7 +108,7 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	tester.Frame()
 	waitLightboxBitmap(t, s, dispatcher, tester)
 	tester.Frame()
-	if s.position.id != regular.ID || tester.HasText("Thumbnail only") {
+	if s.position.id != regular.ID || tester.HasText("Thumbnail only") || s.originalReason != "" {
 		t.Fatal("the regular JPEG retained the linked thumbnail state")
 	}
 	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(s); desktop.saveLightboxOriginalOnUI(s) })

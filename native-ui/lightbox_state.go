@@ -3,6 +3,7 @@ package nativeui
 import (
 	"cmp"
 	"image"
+	"log"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -57,6 +58,9 @@ type lightboxState struct {
 	animation             lightboxAnimation
 	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview or export source.
 	thumbnailOnly         bool
+	viewOnly              bool
+	originalReason        string
+	originalReasonRequest uint64
 	copySource            image.Image // Immutable pixels of the accepted slide.
 	copyStatus            string
 	status                string
@@ -271,7 +275,8 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.bitmap = nil
 	s.showAnimation(nil)
 	s.neighbors = [2]lightboxNeighbor{}
-	s.thumbnailOnly = false
+	s.thumbnailOnly, s.viewOnly = false, false
+	s.originalReason = ""
 	s.copySource = nil
 	s.copyStatus = ""
 	s.status = "Loading preview…"
@@ -354,12 +359,22 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	if !ok || previewSourceForSlide(asset) != identity.lightboxSource {
 		return
 	}
+	if result.OriginalReason != "" {
+		s.originalReason = lightboxOriginalReasonText(result.OriginalReason)
+		if s.originalReasonRequest != identity.requestID {
+			s.originalReasonRequest = identity.requestID
+			log.Printf("loom Lightbox: original detail unavailable (%s; request=%d)", result.OriginalReason, identity.requestID)
+		}
+	} else {
+		s.originalReason = ""
+	}
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
 		s.showAnimation(result.Animation)
 		s.thumbnailOnly = result.ThumbnailOnly
-		if s.thumbnailOnly {
+		s.viewOnly = result.ThumbnailOnly || result.ViewOnly
+		if s.viewOnly {
 			s.copySource = nil
 			s.stopFileCheck()
 			d.cancelLightboxExportOnUI(s)
@@ -379,5 +394,22 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		s.status = "Preview is busy. Close and reopen to retry."
 	default:
 		s.status = "The preview could not be read."
+	}
+}
+
+func lightboxOriginalReasonText(reason service.LightboxOriginalReason) string {
+	switch reason {
+	case service.LightboxOriginalUnverified:
+		return "Could not verify the original file."
+	case service.LightboxOriginalStale:
+		return "The original changed. Rescan the repository."
+	case service.LightboxOriginalSize:
+		return "The original exceeds the preview size limit."
+	case service.LightboxOriginalCodec:
+		return "The original encoding or dimensions are unsupported."
+	case service.LightboxOriginalLink:
+		return "This linked original is outside approved preview access."
+	default:
+		return ""
 	}
 }

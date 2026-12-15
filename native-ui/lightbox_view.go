@@ -19,6 +19,7 @@ var (
 )
 
 type lightboxViewSnapshot struct {
+	originalReason                               string
 	index                                        int64
 	filename, status, copyStatus, exportStatus   string
 	info, thumbnailOnly, previous, back, forward bool
@@ -37,9 +38,10 @@ type lightboxProjection struct {
 func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	asset, _ := s.asset(s.position.id)
 	return lightboxViewSnapshot{
-		index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
+		originalReason: s.originalReason,
+		index:          s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
-		fileReady: s.fileCheck == nil && validLightboxPath(asset),
+		fileReady: !s.viewOnly && s.fileCheck == nil && validLightboxPath(asset),
 		bitmap:    s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/draw"
 	"image/png"
@@ -21,30 +22,77 @@ const lightboxSelectedStillPixelLimit = (96 << 20) / 8
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
-func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string) (image.Image, *PreviewAnimation, error) {
+func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string) (image.Image, *PreviewAnimation, LightboxOriginalReason, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
-	if r.IsVideo || ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".avif" && ext != ".gif" {
-		return nil, nil, nil
+	if r.IsVideo {
+		return nil, nil, "", nil
+	}
+	if !lightboxStillExtension(ext) {
+		return nil, nil, LightboxOriginalCodec, nil
 	}
 	rel, err := filepath.Rel(p.root.path, row.path)
 	first, _, _ := strings.Cut(rel, string(filepath.Separator))
 	if err != nil || !filepath.IsLocal(rel) || rel == "." || strings.EqualFold(first, ".loom") {
-		return nil, nil, errPreviewSnapshotInvalid
+		return nil, nil, LightboxOriginalUnverified, errPreviewSnapshotInvalid
 	}
 	info, err := p.root.sourceSnapshot(row.path)
 	if err != nil {
-		return nil, nil, markPreviewMissingPath(err)
+		return nil, nil, LightboxOriginalUnverified, markPreviewMissingPath(err)
 	}
-	if info.Size() <= 0 || info.Size() > scannedPNGByteLimit {
-		return nil, nil, nil
+	if info.Size() <= 0 {
+		return nil, nil, LightboxOriginalUnverified, errInvalidPreviewFile
+	}
+	if info.Size() > scannedPNGByteLimit {
+		return nil, nil, LightboxOriginalSize, nil
 	}
 	data, before, err := p.readSmallRenditionSource(rel, row, token, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, originalSourceReason(err), err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, originalSourceReason(err), err
 	}
+	pixels, animation := decodeLightboxOriginal(ctx, data, ext)
+	if err := ctx.Err(); err != nil {
+		return nil, nil, "", err
+	}
+	if pixels == nil {
+		return nil, nil, LightboxOriginalCodec, nil
+	}
+	after, current, err := p.resolveRendition(ctx, r)
+	if err != nil {
+		return nil, nil, originalSourceReason(err), err
+	}
+	if after != row || current != token {
+		return nil, nil, LightboxOriginalStale, errPreviewSnapshotStale
+	}
+	if _, _, err := p.readSmallRenditionSource(rel, row, token, before); err != nil {
+		return nil, nil, originalSourceReason(err), err
+	}
+	return pixels, animation, "", ctx.Err()
+}
+
+func originalSourceReason(err error) LightboxOriginalReason {
+	switch {
+	case err == nil, errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, errPreviewSnapshotBusy):
+		return ""
+	case errors.Is(err, errPreviewSnapshotStale):
+		return LightboxOriginalStale
+	default:
+		return LightboxOriginalUnverified
+	}
+}
+
+func lightboxStillExtension(ext string) bool {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif":
+		return true
+	default:
+		return false
+	}
+}
+
+func decodeLightboxOriginal(ctx context.Context, data []byte, ext string) (image.Image, *PreviewAnimation) {
 	var pixels image.Image
 	var animation *PreviewAnimation
 	switch ext {
@@ -60,20 +108,7 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	default:
 		pixels = decodeLightboxStill(data, ext)
 	}
-	if err := ctx.Err(); err != nil || pixels == nil {
-		return nil, nil, err
-	}
-	after, current, err := p.resolveRendition(ctx, r)
-	if err != nil {
-		return nil, nil, err
-	}
-	if after != row || current != token {
-		return nil, nil, errPreviewSnapshotStale
-	}
-	if _, _, err := p.readSmallRenditionSource(rel, row, token, before); err != nil {
-		return nil, nil, err
-	}
-	return pixels, animation, ctx.Err()
+	return pixels, animation
 }
 
 func decodeLightboxStill(data []byte, ext string) image.Image {

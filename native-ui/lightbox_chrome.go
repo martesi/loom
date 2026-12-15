@@ -81,6 +81,7 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 				}
 				return ""
 			},
+			func() string { return model().originalReason },
 			func() string {
 				return model().exportStatus
 			},
