@@ -85,7 +85,23 @@ func TestFloatingAssets(t *testing.T) {
 			}
 			writeScreenshot(t, fmt.Sprintf("after%.0f", size[0]), v.Image())
 			id := f.images["active-plain.png"].ID
+			dock := bounds("Canvas Actions")
 			click(assetListItemLabel(id, "active-plain.png"))
+			drawer, gallery := bounds("Pinned Assets"), bounds("Asset gallery")
+			bottom := drawer.Y + drawer.H
+			assetCount, selectedCount, selectAll := bounds("3 assets"), bounds("1 selected"), bounds("Select all results")
+			if height := bottom - gallery.Y - gallery.H; height < 32 || height > 35 ||
+				assetCount.X != drawer.X+12 || selectAll.X+selectAll.W != drawer.X+drawer.W-12 ||
+				selectAll.H < 15 || selectedCount.X <= assetCount.X+assetCount.W || bounds("Canvas Actions") != dock {
+				t.Fatalf("selection footer moved the dock or lost its insets: height=%v text=%v selected=%v button=%v", height, assetCount, selectedCount, selectAll)
+			}
+			pixels := v.Image()
+			left, center, right := int(drawer.X)+2, int(drawer.Center().X), int(drawer.X+drawer.W)-3
+			y := int(bottom) - 3
+			footer := pixels.RGBAAt(center, y)
+			if pixels.RGBAAt(left, y) == footer || pixels.RGBAAt(right, y) == footer {
+				t.Fatal("selection footer paints over the floating drawer corners")
+			}
 			if err := v.Focus("Asset list view"); err != nil {
 				t.Fatal(err)
 			}

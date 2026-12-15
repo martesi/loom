@@ -211,20 +211,32 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 	footer := func() {
 		bar := ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center))
 		if !extendedWorkspace {
-			bar.Style(s.Padding(5, 12), s.Background(theme.Surface), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border))
+			// Match the 16 DIP shell's inside corners without clipping its popovers.
+			bar.Style(s.Padding(7, 12), s.MinHeight(33), s.NoShrink(true), s.Radius(0, 0, 15, 15),
+				s.Background(theme.Surface.Alpha(.9)), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border))
 		}
 		bar.Children(func() {
-			label := "%d assets"
-			if visibleCount == 1 {
-				label = "%d asset"
-			}
-			ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-			ui.Text(func() string {
-				if actions.ReadDrawerSelection != nil {
-					return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
+			summary := func() {
+				label := "%d assets"
+				if visibleCount == 1 {
+					label = "%d asset"
 				}
-				return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
-			}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+				ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+				if !extendedWorkspace {
+					ui.Text("·").Style(s.FontSize(11), s.TextColor(theme.TextMuted)).AccessHidden(true)
+				}
+				ui.Text(func() string {
+					if actions.ReadDrawerSelection != nil {
+						return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
+					}
+					return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
+				}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+			}
+			if extendedWorkspace {
+				summary()
+			} else {
+				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(summary)
+			}
 			if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
 				if !extendedWorkspace {
 					ui.Box().Style(s.Grow(1))
@@ -234,7 +246,12 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 					label = "Select all files in folder"
 				}
 				button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
-				button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
+				weight := 600
+				if !extendedWorkspace {
+					weight = 500
+					button.Style(s.Hover(s.TextColor(theme.Accent)))
+				}
+				button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(weight), s.Underline(true)) })
 				button.OnClick(actions.SelectAllAssets)
 			}
 		})
