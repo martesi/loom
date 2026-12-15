@@ -6,6 +6,7 @@ import (
 )
 
 var (
+	adaptiveChevronUp   = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>`))
 	cancelLinkIcon      = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`))
 	adaptiveFitIcon     = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>`))
 	adaptiveCenterIcon  = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>`))
@@ -60,7 +61,7 @@ func canvasBottomDock(mode string, state canvasDockState, actions workspaceActio
 				camera := iconButton(label, "camera-primary", glyph, 28, 28, false).
 					Disabled(func() bool { return !canFit() }).OnClick(func() { run(id) })
 				canvasControlHint(camera, label, canvasShortcut(actions, id), false)
-				trigger := iconButton("Camera options", "camera-menu", chevronDownIcon, 20, 28, false)
+				trigger := iconButton("Camera options", "camera-menu", adaptiveChevronUp, 20, 28, false)
 				menu := trigger.MenuBase(ui.NewSignal(false))
 				menu.Popup(func(panel ui.Element) {
 					panel.Label("Camera actions").Style(s.MinWidth(168), s.Padding(4), s.Radius(12), s.Gap(2),
@@ -136,11 +137,11 @@ func canvasPendingLinkPopover(tool canvasConnectTool, anchor string, actions wor
 		diagram = []string{"[next] → ", anchor}
 	}
 	ui.Column().Key("link-popover-c").Role(ui.RoleGroup).Label("Pending link").
-		Style(s.Position(s.Absolute), s.Right(-6), s.Bottom(44), s.ZIndex(5), s.Width(156),
+		Style(s.Position(s.Absolute), s.Right(-6), s.Bottom(44), s.ZIndex(5), s.Width(168),
 			s.Padding(8), s.Gap(6), s.Radius(12), s.Background(canvasShellCard(theme)),
 			s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: s.RGBA(0, 0, 0, .17)})).
 		Children(func() {
-			ui.Row().Style(s.Gap(8), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
 				ui.Text("NEXT IMAGE").Style(s.FontSize(10), s.FontWeight(600), s.TextColor(theme.TextMuted), s.NoShrink(true))
 				ui.Row().Style(s.MinWidth(0), s.Align(s.Center)).Children(func() {
 					for _, part := range diagram {
@@ -168,13 +169,16 @@ func canvasPendingLinkPopover(tool canvasConnectTool, anchor string, actions wor
 				}{{"Destination", connectCanvasDerivative, canvasLinkDestinationFocus}, {"Source", connectCanvasSource, canvasLinkSourceFocus}} {
 					chosen := tool == option.tool
 					radio := ui.ButtonBase().Key(option.label).Role(ui.RoleRadio).Label(option.label).Checked(chosen).
-						Style(s.Width(66), s.NoShrink(true), s.Align(s.Center), s.Height(24), s.Padding(0, 4), s.Radius(5)).
+						Style(s.Width(72), s.NoShrink(true), s.Align(s.Center), s.Height(24), s.Padding(0, 4), s.Radius(5)).
 						OnClick(func() { actions.CanvasConnectAction(option.tool) })
 					if chosen {
 						radio.Style(s.Background(canvasShellCard(theme)))
 					}
 					radio.Children(func() {
-						ui.Text(option.label).Style(s.FontSize(11), s.SingleLine(true), s.NoShrink(true))
+						text := ui.Text(option.label).Style(s.FontSize(11), s.SingleLine(true), s.NoShrink(true))
+						if chosen {
+							text.Style(s.TextColor(theme.Accent), s.FontWeight(600))
+						}
 					})
 					if actions.CanvasLinkFocus != nil && actions.CanvasLinkFocus(option.focus) {
 						radio.AutoFocus()

@@ -46,6 +46,15 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 		}
 		if !extendedWorkspace && len(rows) == 1 && !rows[0].Missing && !rows[0].Trashed {
 			add("preview", "Preview", "file", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
+			if drawer {
+				if _, ok := d.assetMenuCenterViewportOnUI(id); ok {
+					add("center-on-canvas", "Center on Canvas", "file", false, func() {
+						if viewport, ok := d.assetMenuCenterViewportOnUI(id); ok {
+							d.changeCameraOnUI(viewport)
+						}
+					})
+				}
+			}
 		}
 		if d.assetFolder != nil && len(rows) == 1 && assetFolderRenameAllowed(rows[0]) && d.assetLifecycleReadyOnUI() {
 			add("rename-folder-asset", "Rename…", "file", false, func() { d.openAssetFolderRenameOnUI(id, drawer) })
@@ -125,6 +134,13 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 			}
 		}
 	})
+}
+
+func (d *Desktop) assetMenuCenterViewportOnUI(id int64) (service.Viewport, bool) {
+	if d.arrangeCommandID != 0 || !d.canNavigateCanvasCameraOnUI() {
+		return service.Viewport{}, false
+	}
+	return d.centeredCanvasAssetViewport(d.canvasWorkspaceScopeOnUI(), id)
 }
 
 // Clicking an unselected row targets that row only. Clicking a selected row
