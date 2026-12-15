@@ -56,9 +56,13 @@ func (d *Desktop) canvasMarqueeContainsOnUI(scope canvasPointerScope, boxes []di
 		return false
 	}
 	selection := d.canvasMarquee
-	ids := make(map[int64]bool, len(selection.additional)+1)
-	ids[selection.primary] = true
-	for _, id := range selection.additional {
+	return pointInsideCanvasRect(canvasMarqueeBounds(boxes, selection.primary, selection.additional), point)
+}
+
+func canvasMarqueeBounds(boxes []displayedCanvasBox, primary int64, additional []int64) ui.Rect {
+	ids := make(map[int64]bool, len(additional)+1)
+	ids[primary] = true
+	for _, id := range additional {
 		ids[id] = true
 	}
 	var left, top, right, bottom float32
@@ -76,7 +80,10 @@ func (d *Desktop) canvasMarqueeContainsOnUI(scope canvasPointerScope, boxes []di
 		}
 		count++
 	}
-	return count > 1 && pointInsideCanvasRect(ui.Rect{X: left, Y: top, W: right - left, H: bottom - top}, point)
+	if count < 2 {
+		return ui.Rect{}
+	}
+	return ui.Rect{X: left, Y: top, W: right - left, H: bottom - top}
 }
 
 func (d *Desktop) canvasContextTargetOnUI(scope canvasPointerScope, boxes []displayedCanvasBox, viewport service.Viewport, point ui.Point) (canvasContextTarget, bool) {

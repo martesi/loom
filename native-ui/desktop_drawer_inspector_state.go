@@ -17,7 +17,7 @@ func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
 	}
 	ready := d.assetLifecycleReadyOnUI() && d.trashConfirmation == nil && !d.competingTrashModalOnUI()
 	if state != nil {
-		ready = ready && !state.busy && !state.confirm && d.inspectorScopeCurrentOnUI(state.scope)
+		ready = ready && !state.busy && d.inspectorScopeCurrentOnUI(state.scope)
 	}
 	if state == nil && (!drawer || !d.trashViewOnUI()) {
 		return
@@ -92,7 +92,7 @@ func (d *Desktop) inspectorAssetLifecycleRequestOnUI(state *inspectorState, acti
 	default:
 		return nil
 	}
-	if state == nil || d.inspector != state || !state.scope.drawer || !state.docked || state.busy || state.confirm ||
+	if state == nil || d.inspector != state || !state.scope.drawer || !state.docked || state.busy ||
 		!d.canvasDrawers.inspectorVisible || d.focusCanvas || !d.assetLifecycleReadyOnUI() ||
 		!state.scope.matches(d.inspectorScopeForLifecycleOnUI(confirm)) {
 		return nil

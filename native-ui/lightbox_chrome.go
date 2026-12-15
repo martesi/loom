@@ -22,8 +22,8 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 	ui.Row().Style(style.Position(style.Absolute), style.Top(16), style.Right(16), style.Padding(4, 9), style.Gap(3),
 		style.Align(style.Center), style.Radius(32), style.BorderWidth(1), style.BorderColor(style.RGBA(39, 39, 42, 1)), style.Background(style.RGBA(28, 28, 30, .95))).
 		Role(ui.RoleToolbar).Label("Preview actions").Children(func() {
-		button := func(label, hint string, icon *ui.SVG, iconSize float32, disabled func() bool, fn func()) {
-			lightboxIconButton(func() string { return label }, hint, icon, buttonSize, iconSize, disabled).
+		button := func(label, hint string, icon *ui.SVG, iconSize float32, disabled func() bool, fn func()) ui.Element {
+			return lightboxIconButton(func() string { return label }, hint, icon, buttonSize, iconSize, disabled).
 				OnClick(func() { d.runOnUI(fn) })
 		}
 		divider := func() {
@@ -43,7 +43,7 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 		})
 		noFile := func() bool { return !model().fileReady }
 		button("Copy file path", "", lightboxCopyIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, false) })
-		button("Reveal in File Manager", "", lightboxRevealIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, true) })
+		button("Reveal in File Manager", "", lightboxRevealIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, true) }).Ref(&s.revealTrigger)
 		infoLabel := func() string {
 			if model().info {
 				return "Hide info panel"
@@ -80,9 +80,6 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 					return "Thumbnail only"
 				}
 				return ""
-			},
-			func() string {
-				return model().exportStatus
 			},
 			func() string { return model().copyStatus },
 		}

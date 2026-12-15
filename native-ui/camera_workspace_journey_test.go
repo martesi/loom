@@ -63,9 +63,6 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err := (&service.ImageService{}).LinkSource(repoPath, placedID, unplacedID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (&service.PromptService{}).CreateAndAttachPrompt(repoPath, placedID, "Fixture prompt", "synthetic prompt", ""); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := repoapp.New(nil).Open(repoPath); err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +109,6 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	}
 	tester.Key(ui.Cmd, ui.KeyI)
 	awaitInspectorReady(t, desktop, dispatcher, tester)
-	if field, ok := tester.AccessNamed("Prompt text"); !ok || field.Value != "synthetic prompt" || !tester.HasText("Name: Fixture prompt") {
-		t.Fatalf("SQLite prompt missing from Inspector: %q", tester.Texts())
-	}
 	clickNativeBatchTrashControl(t, tester, "Collapse Inspector shelf")
 	clickNativeBatchTrashControl(t, tester, "Collapse Assets shelf")
 	assertCanvasGraph()

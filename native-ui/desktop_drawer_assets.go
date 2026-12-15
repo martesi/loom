@@ -157,7 +157,9 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
 				ui.Text(actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
 			}
-			if actions.ReadAssetBrowse == nil {
+			if !extendedWorkspace && folder == nil && actions.ReadAssetBrowse != nil {
+				d.renderRetainedFloatingAssetResults(data, actions, current, theme)
+			} else if actions.ReadAssetBrowse == nil {
 				d.renderCanvasAssetBrowseRows(data, actions, theme)
 			} else {
 				ui.Dynamic(func() {
@@ -169,7 +171,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	})
 }
 
-func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+func (d *Desktop) drawerAssetBrowseActions(actions workspaceActions, theme *ui.Theme) workspaceActions {
 	drawers := &d.canvasDrawers
 
 	actions.ClickAssetListRow = func(id int64, mods ui.Modifiers) {
@@ -197,6 +199,12 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 	}
 	actions.AssetsPoster, actions.SetAssetsPosters = actions.CanvasPoster, d.drawerPosterDemandActionOnUI()
 	actions.OpenLightbox = func(id int64) { d.runOnUI(func() { d.openLightboxFromAssetsOnUI(id, true) }) }
+	return actions
+}
+
+func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
+	drawers := &d.canvasDrawers
+	actions = d.drawerAssetBrowseActions(actions, theme)
 	assets, visible, actions := assetNavigatorRows(data, actions)
 	folder := actions.AssetFolder
 	visibleCount := 0
@@ -211,32 +219,20 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 	footer := func() {
 		bar := ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center))
 		if !extendedWorkspace {
-			// Match the 16 DIP shell's inside corners without clipping its popovers.
-			bar.Style(s.Padding(7, 12), s.MinHeight(33), s.NoShrink(true), s.Radius(0, 0, 15, 15),
-				s.Background(theme.Surface.Alpha(.9)), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border))
+			bar.Style(s.Padding(5, 12), s.Background(theme.Surface), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border))
 		}
 		bar.Children(func() {
-			summary := func() {
-				label := "%d assets"
-				if visibleCount == 1 {
-					label = "%d asset"
-				}
-				ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
-				if !extendedWorkspace {
-					ui.Text("·").Style(s.FontSize(11), s.TextColor(theme.TextMuted)).AccessHidden(true)
-				}
-				ui.Text(func() string {
-					if actions.ReadDrawerSelection != nil {
-						return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
-					}
-					return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
-				}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+			label := "%d assets"
+			if visibleCount == 1 {
+				label = "%d asset"
 			}
-			if extendedWorkspace {
-				summary()
-			} else {
-				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(summary)
-			}
+			ui.Textf(label, visibleCount).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+			ui.Text(func() string {
+				if actions.ReadDrawerSelection != nil {
+					return fmt.Sprintf("%d selected", len(actions.ReadDrawerSelection()))
+				}
+				return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
+			}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 			if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
 				if !extendedWorkspace {
 					ui.Box().Style(s.Grow(1))
@@ -246,12 +242,7 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 					label = "Select all files in folder"
 				}
 				button := ui.ButtonBase().Label(label).Style(s.Padding(2, 0))
-				weight := 600
-				if !extendedWorkspace {
-					weight = 500
-					button.Style(s.Hover(s.TextColor(theme.Accent)))
-				}
-				button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(weight), s.Underline(true)) })
+				button.Children(func() { ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.Underline(true)) })
 				button.OnClick(actions.SelectAllAssets)
 			}
 		})

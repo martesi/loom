@@ -3,6 +3,8 @@ package nativeui
 import (
 	"bytes"
 	"fmt"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
@@ -79,6 +81,9 @@ func TestFloatingAssets(t *testing.T) {
 			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {
 				t.Fatal("immediate Filter Escape closed Assets")
 			}
+			if _, ok := v.AccessNamed("Move Assets"); ok {
+				t.Fatal("unpinned Assets advertises a drag handle")
+			}
 			click("Pin Assets drawer")
 			if !d.canvasDrawers.assetsPinned || bounds("Canvas viewport") != viewport {
 				t.Fatal("pin or viewport")
@@ -89,19 +94,27 @@ func TestFloatingAssets(t *testing.T) {
 			click(assetListItemLabel(id, "active-plain.png"))
 			drawer, gallery := bounds("Pinned Assets"), bounds("Asset gallery")
 			bottom := drawer.Y + drawer.H
-			assetCount, selectedCount, selectAll := bounds("3 assets"), bounds("1 selected"), bounds("Select all results")
-			if height := bottom - gallery.Y - gallery.H; height < 32 || height > 35 ||
-				assetCount.X != drawer.X+12 || selectAll.X+selectAll.W != drawer.X+drawer.W-12 ||
-				selectAll.H < 15 || selectedCount.X <= assetCount.X+assetCount.W || bounds("Canvas Actions") != dock {
-				t.Fatalf("selection footer moved the dock or lost its insets: height=%v text=%v selected=%v button=%v", height, assetCount, selectedCount, selectAll)
+			count, selected, selectAll := bounds("3 assets"), bounds("1 selected"), bounds("Select all results")
+			height := bottom - gallery.Y - gallery.H
+			if height < 32 || height > 35 || count.X != drawer.X+12 ||
+				selected.X <= count.X+count.W || selectAll.X+selectAll.W != drawer.X+drawer.W-12 ||
+				bounds("Canvas Actions") != dock {
+				t.Fatalf("selection footer geometry: height=%v count=%v selected=%v link=%v", height, count, selected, selectAll)
 			}
 			pixels := v.Image()
 			left, center, right := int(drawer.X)+2, int(drawer.Center().X), int(drawer.X+drawer.W)-3
 			y := int(bottom) - 3
-			footer := pixels.RGBAAt(center, y)
-			if pixels.RGBAAt(left, y) == footer || pixels.RGBAAt(right, y) == footer {
-				t.Fatal("selection footer paints over the floating drawer corners")
+			if footer := pixels.RGBAAt(center, y); pixels.RGBAAt(left, y) == footer || pixels.RGBAAt(right, y) == footer {
+				t.Fatal("selection footer paints over rounded corners")
 			}
+			writeScreenshot(t, fmt.Sprintf("footer-after-%.0f", size[0]), pixels)
+			click("Select all results")
+			bounds("3 selected")
+			if !v.Focused("Select all results") || bounds("3 assets") != count {
+				t.Fatal("select all lost focus or moved the asset count")
+			}
+			click(assetListItemLabel(id, "active-plain.png"))
+			bounds("1 selected")
 			if err := v.Focus("Asset list view"); err != nil {
 				t.Fatal(err)
 			}
@@ -165,6 +178,7 @@ func TestFloatingAssets(t *testing.T) {
 			if d.assetStatus != assetStatusActive || len(d.currentVisibleAssetIDsOnUI()) != 3 {
 				t.Fatal("clear")
 			}
+			bounds("3 assets")
 			if _, ok := v.AccessNamed("1 active"); ok {
 				t.Fatal("Clear retained the active filter pill")
 			}
@@ -173,11 +187,34 @@ func TestFloatingAssets(t *testing.T) {
 				t.Fatal("explicit filter close did not restore focus")
 			}
 			h := bounds("Move Assets")
-			v.Drag(ui.Point{X: h.X + 30, Y: h.Y + 16}, ui.Point{X: size[0] - 4, Y: size[1] - 4})
+			grip := ui.Point{X: h.X + 7, Y: h.Y + h.H/2}
+			v.MoveTo(grip)
+			v.Frame()
+			if got := v.Cursor(); got != s.CursorGrab {
+				t.Fatalf("pinned grip cursor = %v, want grab", got)
+			}
+			v.PressButton(grip, 0, 1)
+			v.Frame()
+			if got := v.Cursor(); got != s.CursorGrabbing {
+				t.Fatalf("held grip cursor = %v, want grabbing", got)
+			}
+			far := ui.Point{X: size[0] - 4, Y: size[1] - 4}
+			v.MoveTo(far)
+			v.ReleaseButton(far, 0)
 			v.Frame()
 			moved := bounds("Move Assets")
 			if moved.X <= h.X || moved.Y <= h.Y || moved.X+250 > size[0] || moved.Y+224 > size[1] || bounds("Canvas viewport") != viewport {
 				t.Fatalf("drag: %v -> %v", h, moved)
+			}
+			click("Unpin Assets drawer")
+			if _, ok := v.AccessNamed("Move Assets"); ok {
+				t.Fatal("unpin retained the drag handle")
+			}
+			v.Drag(ui.Point{X: moved.X + 7, Y: moved.Y + moved.H/2}, grip)
+			v.Frame()
+			click("Pin Assets drawer")
+			if got := bounds("Move Assets"); got != moved {
+				t.Fatalf("unpinned drag moved Assets: %v -> %v", moved, got)
 			}
 			key(0, ui.KeyEscape)
 			if d.canvasDrawers.assetsVisible || !v.Focused("Assets") {
@@ -197,6 +234,7 @@ func TestFloatingAssets(t *testing.T) {
 			if len(d.currentVisibleAssetIDsOnUI()) != 1 {
 				t.Fatal("search")
 			}
+			bounds("1 asset")
 			click("Filter assets")
 			click("Paired")
 			click("Clear filters")

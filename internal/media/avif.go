@@ -45,6 +45,10 @@ func avifStillDimensions(ctx context.Context, path string) (Dimensions, bool) {
 }
 
 func avifStillConfig(data []byte) (image.Config, bool) {
+	return avifStillConfigWithinBudget(data, maxAVIFStillPixels)
+}
+
+func avifStillConfigWithinBudget(data []byte, pixelLimit int) (image.Config, bool) {
 	if len(data) < 16 || len(data) > maxAVIFStillBytes || string(data[4:12]) != "ftypavif" {
 		return image.Config{}, false
 	}
@@ -62,7 +66,7 @@ func avifStillConfig(data []byte) (image.Config, bool) {
 	}
 	cfg, err := avif.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
-		cfg.Width > maxAVIFStillAxis || cfg.Height > maxAVIFStillAxis || cfg.Width > maxAVIFStillPixels/cfg.Height {
+		cfg.Width > maxAVIFStillAxis || cfg.Height > maxAVIFStillAxis || cfg.Width > pixelLimit/cfg.Height {
 		return image.Config{}, false
 	}
 	return cfg, true
@@ -71,11 +75,27 @@ func avifStillConfig(data []byte) (image.Config, bool) {
 // DecodeAVIFStill handles bounded ordinary 8-bit stills, including alpha.
 // An unsupported file returns nil so the caller can keep its legacy renderer.
 func DecodeAVIFStill(data []byte) image.Image {
-	cfg, ok := avifStillConfig(data)
+	return decodeAVIFStillWithinBudget(data, maxAVIFStillPixels)
+}
+
+// DecodeSelectedAVIFStill allows the selected Lightbox image the same
+// pixel budget as its JPEG and PNG paths. Posters retain their smaller cap.
+func DecodeSelectedAVIFStill(data []byte) image.Image {
+	img := decodeAVIFStillWithinBudget(data, (96<<20)/8)
+	// Opaque NRGBA is already premultiplied. Share the decoded pixels
+	// with the native bitmap rather than allocating a second frame.
+	if pixels, ok := img.(*image.NRGBA); ok && pixels.Opaque() {
+		return &image.RGBA{Pix: pixels.Pix, Stride: pixels.Stride, Rect: pixels.Rect}
+	}
+	return img
+}
+
+func decodeAVIFStillWithinBudget(data []byte, pixelLimit int) image.Image {
+	cfg, ok := avifStillConfigWithinBudget(data, pixelLimit)
 	if !ok {
 		return nil
 	}
-	img, ci, err := avif.DecodeColor(bytes.NewReader(data), avif.Options{FrameSizeLimit: maxAVIFStillPixels})
+	img, ci, err := avif.DecodeColor(bytes.NewReader(data), avif.Options{FrameSizeLimit: pixelLimit})
 	if err != nil || img == nil || img.Bounds() != image.Rect(0, 0, cfg.Width, cfg.Height) ||
 		len(ci.ICCP) != 0 || ci.Transfer == 16 || ci.Transfer == 18 {
 		return nil

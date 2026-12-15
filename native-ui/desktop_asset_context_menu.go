@@ -30,6 +30,9 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, drawer bool, fromButton bool) {
 	c := ui.Current()
 	open := ui.NewSignal(false)
+	if drawer && !extendedWorkspace {
+		d.holdFloatingAssetsForMenu(open)
+	}
 	var popup *ui.MenuParts
 	var placement []ui.Placement
 	if fromButton {
@@ -96,7 +99,7 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 		if scope, path := d.assetMenuRevealTargetForRowsOnUI(id, rows, drawer); path != "" && d.assetFolderReveal == nil {
 			add("show-in-folders", revealFileLabel(), "file", false, func() {
 				if d.assetFolderReveal == nil {
-					d.startAssetFolderRevealOnUI(nil, scope, path, id)
+					d.startAssetFolderRevealOnUI(nil, scope, path, id, row)
 				}
 			})
 		}

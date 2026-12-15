@@ -69,8 +69,8 @@ func TestNativeWorkspaceOpensSettingsFromRepositoryMenuPaletteAndShortcut(t *tes
 	}
 }
 
-func TestNativeSettingsShortcutYieldsToMountedPromptLibraryAndCanvasCapture(t *testing.T) {
-	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+func TestNativeSettingsShortcutYieldsToCanvasCapture(t *testing.T) {
+	d, _, tester, fixture := openCanvasPointerFixture(t)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	x, y := card.X+card.W/2, card.Y+card.H/2
 	tester.Press(ui.Point{X: x, Y: y}, 0)
@@ -87,23 +87,6 @@ func TestNativeSettingsShortcutYieldsToMountedPromptLibraryAndCanvasCapture(t *t
 		t.Fatalf("release did not finish the original Canvas click (selected ID %d)", d.selectedID)
 	}
 
-	openPromptLibraryFromToolbar(t, tester)
-	awaitPromptLibraryLoaded(t, d, dispatcher, tester)
-	if !tester.Focused("Search prompts") {
-		t.Fatal("fixture did not focus the Prompt Library search")
-	}
-	session := d.promptLibrary.session
-	tester.Key(ui.Cmd, ui.KeyComma)
-	tester.Frame()
-	if d.settingsOpen || !d.promptLibrary.open || d.promptLibrary.session != session ||
-		!tester.Focused("Search prompts") {
-		t.Fatal("Settings took ownership from the Prompt Library")
-	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	if d.promptLibrary.open || d.settingsOpen {
-		t.Fatal("Escape did not close only the Prompt Library")
-	}
 }
 
 func TestNativeCanvasRepositoryMenuAlignsToTrigger(t *testing.T) {
@@ -119,7 +102,7 @@ func TestNativeCanvasRepositoryMenuAlignsToTrigger(t *testing.T) {
 			t.Fatal(err)
 		}
 		tester.Frame()
-		for _, label := range []string{"Settings…", "Prompt library…", "Import media"} {
+		for _, label := range []string{"Settings…", "Import media"} {
 			row, ok := tester.AccessByRole(ui.RoleMenuItem, label)
 			if !ok || row.Bounds.W < 160 || row.Bounds.H != 32 {
 				t.Fatalf("%s at width %v: expected a 32 px row in the wide menu, got %+v", label, width, row.Bounds)

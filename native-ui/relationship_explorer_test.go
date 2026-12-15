@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -115,10 +114,6 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	if err := os.Remove(filepath.Join(repoPath, "source-15.png")); err != nil {
 		t.Fatal(err)
 	}
-	longPrompt := strings.Repeat("Synthetic prompt paragraph for scroll coverage. ", 80)
-	if _, err := (&service.PromptService{}).CreateAndAttachPrompt(repoPath, derivedID, "Synthetic long prompt", longPrompt, ""); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.Remove(filepath.Join(repoPath, "missing-source.png")); err != nil {
 		t.Fatal(err)
 	}
@@ -179,9 +174,6 @@ func TestRelationshipExplorerRealWorkspaceJourney(t *testing.T) {
 	goTo("Go to derived asset derived.png", derivedID, "derived.png")
 	// The endpoint is unplaced in the database but projected in View; Wails
 	// uses the current displayed node before falling back to Assets.
-	if prompt, ok := tester.AccessNamed("Prompt text"); !ok || prompt.Value != longPrompt {
-		t.Fatal("Inspector lost the related asset's persisted prompt")
-	}
 	goTo("Go to source asset source-15.png", deepSourceID, "source-15.png")
 	goTo("Go to derived asset derived.png", derivedID, "derived.png")
 	goTo("Go to source asset placed.png", placedID, "placed.png")

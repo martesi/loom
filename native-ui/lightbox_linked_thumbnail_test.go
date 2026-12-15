@@ -16,7 +16,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
+func TestLightboxLinkedThumbnailUsesCachedPixels(t *testing.T) {
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("disk preview requires Linux or Windows")
 	}
@@ -67,9 +67,6 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 
 	desktop := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
-	var copies, downloads int
-	desktop.lightboxClipboard.writePNG = func([]byte) error { copies++; return nil }
-	desktop.lightboxSavePicker = func(string) (string, error) { downloads++; return "", nil }
 	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	desktop.openRepository(path)
 	awaitDesktopLoad(t, desktop, dispatcher)
@@ -84,13 +81,6 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	if pixel := tester.Image().RGBAAt(600, 400); pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
 		t.Fatalf("preview must show the actual blue cache, not original pixels: %v", pixel)
 	}
-	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(s); desktop.saveLightboxOriginalOnUI(s) })
-	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyC)
-	tester.Frame()
-	if copies != 0 || downloads != 0 || s.copySource != nil {
-		t.Fatalf("thumbnail widened Copy or Download: %d, %d", copies, downloads)
-	}
 
 	if err := tester.Click("Next image"); err != nil {
 		t.Fatal(err)
@@ -100,11 +90,5 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	tester.Frame()
 	if s.position.id != regular.ID || tester.HasText("Thumbnail only") {
 		t.Fatal("the regular JPEG retained the linked thumbnail state")
-	}
-	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(s); desktop.saveLightboxOriginalOnUI(s) })
-	tester.Frame()
-	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.lightboxClipboard.pending || desktop.lightboxSavePending }, tester.Frame, "regular JPEG controls")
-	if copies != 1 || downloads != 1 {
-		t.Fatalf("regular JPEG controls did not reach their handlers: %d, %d", copies, downloads)
 	}
 }

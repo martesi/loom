@@ -396,7 +396,7 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 	click("Show info panel")
 	hasInfo(true)
 	showRelatedForTest(t, tester)
-	if !slices.Contains(tester.Texts(), "Derived from") || !button("Back").Disabled || !button("Forward").Disabled {
+	if !slices.Contains(tester.Texts(), "Derived from · 1") || !button("Back").Disabled || !button("Forward").Disabled {
 		t.Fatal("initial image info/history state is incorrect")
 	}
 	click(filepath.Base(first.FilePath))

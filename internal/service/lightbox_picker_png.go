@@ -62,14 +62,21 @@ func (s *PreviewSession) LookupLightboxPickerPNG(ctx context.Context, r PreviewR
 	if err != nil {
 		return failure(err)
 	}
+	generation := p.lightboxOriginals.selectSource(work, lightboxOriginalKey{r.ImageID, previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}})
 	before, err := p.proveExpectedPickerCopyLocked(work, r.ImageID, true, &row)
 	if errors.Is(err, errPreviewSnapshotInvalid) {
 		return result, false, nil
 	}
 	if err != nil {
+		if work.Err() == nil {
+			p.lightboxOriginals.discard(generation)
+		}
 		return failure(pickerCopySourceError(err))
 	}
-	img := decodeLightboxPNG(before.data)
+	img := p.lightboxOriginals.reuse(generation, true)
+	if img == nil {
+		img = decodeLightboxPNG(before.data)
+	}
 	before.data = nil
 	if err := work.Err(); err != nil {
 		return failure(err)
@@ -88,8 +95,12 @@ func (s *PreviewSession) LookupLightboxPickerPNG(ctx context.Context, r PreviewR
 		err = p.ctx.Err()
 	}
 	if err != nil {
+		if work.Err() == nil {
+			p.lightboxOriginals.discard(generation)
+		}
 		return failure(pickerCopySourceError(err))
 	}
+	p.lightboxOriginals.remember(generation, true, img)
 	result.Image, result.Revision, result.Outcome = img, after.revision, PreviewReady
 	return result, true, nil
 }

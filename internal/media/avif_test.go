@@ -39,6 +39,13 @@ func TestOrdinaryAVIFDimensionsWithoutFFprobe(t *testing.T) {
 	if sample.R < 180 || sample.R < sample.G+100 || sample.A < 120 || sample.A > 136 {
 		t.Fatalf("red sample or alpha not preserved: %+v", sample)
 	}
+	selected := DecodeSelectedAVIFStill(data.Bytes())
+	if _, ok := selected.(*image.NRGBA); !ok {
+		t.Fatalf("selected translucent AVIF type = %T", selected)
+	}
+	if got := color.NRGBAModel.Convert(selected.At(16, 8)).(color.NRGBA); got != sample {
+		t.Fatalf("selected AVIF alpha changed: %+v, want %+v", got, sample)
+	}
 	for _, tag := range []string{"moov", "irot", "imir", "clap", "Exif"} {
 		dataWithTag := append(bytes.Clone(data.Bytes()), tag...)
 		if _, ok := avifStillConfig(dataWithTag); ok || DecodeAVIFStill(dataWithTag) != nil {

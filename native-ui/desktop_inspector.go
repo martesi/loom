@@ -30,23 +30,21 @@ type inspectorRecord struct {
 }
 
 type inspectorState struct {
-	docked                           bool
-	scope                            inspectorScope
-	records                          []inspectorRecord
-	busy, dirty, mixed, confirm      bool
-	message, draftTag, draftPrompt   string
-	focusTarget, draftName           string
-	tagField, promptField, nameField ui.Element
-	draftMove                        string
-	moveField                        ui.Element
-	move                             *inspectorMoveRequest
+	docked                 bool
+	scope                  inspectorScope
+	records                []inspectorRecord
+	busy                   bool
+	message, draftTag      string
+	focusTarget, draftName string
+	tagField, nameField    ui.Element
+	draftMove              string
+	moveField              ui.Element
+	move                   *inspectorMoveRequest
 }
 
 type inspectorEdit struct {
-	addTag     string
-	removeTag  int64
-	savePrompt bool
-	prompt     string
+	addTag    string
+	removeTag int64
 }
 
 func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
@@ -277,16 +275,13 @@ func (d *Desktop) finishInspectorWorkOnUI(s *inspectorState, edit inspectorEdit,
 		records[0].moveIdentity = s.records[0].moveIdentity
 	}
 	s.records = records
-	if !s.dirty || edit.savePrompt && writeErr == nil && readErr == nil {
-		s.resetPrompt()
-	}
 	if edit.addTag != "" && writeErr == nil && readErr == nil {
 		s.draftTag = ""
 	}
 }
 
 func writeInspectorEdit(scope inspectorScope, before []inspectorRecord, edit inspectorEdit) (writeErr error) {
-	tags, prompts := &service.TagService{}, &service.PromptService{}
+	tags := &service.TagService{}
 	for _, record := range before {
 		id := record.image.ID
 		var err error
@@ -295,12 +290,6 @@ func writeInspectorEdit(scope inspectorScope, before []inspectorRecord, edit ins
 			_, err = tags.AddTag(scope.path, id, edit.addTag)
 		case edit.removeTag > 0:
 			err = tags.RemoveTag(scope.path, id, edit.removeTag)
-		case edit.savePrompt && edit.prompt == "":
-			err = prompts.DetachPrompt(scope.path, id)
-		case edit.savePrompt && record.image.PromptText == edit.prompt:
-			// Keep the name and negative text for an unchanged prompt.
-		case edit.savePrompt:
-			_, err = prompts.CreateAndAttachPrompt(scope.path, id, "", edit.prompt, record.image.PromptNegative)
 		}
 		if err != nil {
 			writeErr = errors.Join(writeErr, fmt.Errorf("update selected asset %d: %w", id, err))
@@ -331,31 +320,6 @@ func readInspectorRecords(scope inspectorScope) ([]inspectorRecord, error) {
 		records = append(records, record)
 	}
 	return records, nil
-}
-
-func (s *inspectorState) resetPrompt() {
-	s.dirty, s.mixed, s.confirm = false, false, false
-	s.draftPrompt = ""
-	if len(s.records) == 0 {
-		return
-	}
-	value := s.records[0].image.PromptText
-	for _, record := range s.records[1:] {
-		if record.image.PromptText != value {
-			s.mixed = true
-			return
-		}
-	}
-	s.draftPrompt = value
-}
-
-func (s *inspectorState) promptChanged() bool {
-	for _, record := range s.records {
-		if record.image.PromptText != s.draftPrompt {
-			return true
-		}
-	}
-	return false
 }
 
 func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
@@ -423,11 +387,6 @@ func updateInspectorRows(rows []service.LibraryRow, updates map[int64]inspectorR
 		}
 		rows[i].PromptText = record.image.PromptText
 	}
-}
-
-func (d *Desktop) confirmInspectorPromptOnUI(s *inspectorState) {
-	s.confirm = false
-	d.runInspectorWorkOnUI(s, inspectorEdit{savePrompt: true, prompt: s.draftPrompt})
 }
 
 func (d *Desktop) submitInspectorTagOnUI(s *inspectorState) {
