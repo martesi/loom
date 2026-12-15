@@ -71,6 +71,7 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	release := sync.OnceFunc(store.LockRepoOperations(path))
 	t.Cleanup(release)
 	clickDrawerPaletteControl(t, tester, "Show info panel")
+	showRelatedForTest(t, tester)
 	deadline := time.After(5 * time.Second)
 waitForBusy:
 	for {

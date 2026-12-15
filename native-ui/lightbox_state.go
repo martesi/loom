@@ -43,6 +43,8 @@ func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
 }
 
 type lightboxState struct {
+	fileCheck             *lightboxFileCheck
+	infoTab               int
 	canvasDock            canvasDockState
 	stage                 ui.Element
 	projection            *lightboxProjection
@@ -259,6 +261,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 		return
 	}
 	if pos.id != s.position.id {
+		s.stopFileCheck()
 		d.cancelLightboxExportOnUI(s)
 		d.clearLightboxPostersOnUI(s)
 	}
@@ -328,6 +331,7 @@ func (d *Desktop) dismissLightboxOnUI() {
 	if d.lightbox == nil {
 		return
 	}
+	d.lightbox.stopFileCheck()
 	d.cancelLightboxExportOnUI(d.lightbox)
 	d.clearLightboxPostersOnUI(d.lightbox)
 	d.lightbox = nil
@@ -357,6 +361,7 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		s.thumbnailOnly = result.ThumbnailOnly
 		if s.thumbnailOnly {
 			s.copySource = nil
+			s.stopFileCheck()
 			d.cancelLightboxExportOnUI(s)
 		} else {
 			s.copySource = result.Image

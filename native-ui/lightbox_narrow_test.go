@@ -88,7 +88,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			}
 			for _, label := range []string{
 				"Close preview", "Previous image", "Next image", "Zoom out", "Zoom in",
-				"Show info panel", "Back", "Forward", "Download", "Copy image",
+				"Show info panel", "Back", "Forward", "Reveal in File Manager", "Copy file path",
 			} {
 				buttonBounds(label)
 			}
@@ -99,7 +99,7 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 				if !ok || stage.Bounds != (ui.Rect{W: float32(w), H: 480}) {
 					t.Fatalf("preview does not reach the viewport edges: %+v", stage.Bounds)
 				}
-				if p := tester.Image().RGBAAt(1, 1); p != (color.RGBA{21, 20, 20, 255}) {
+				if p := tester.Image().RGBAAt(1, 1); p != (color.RGBA{17, 17, 17, 255}) {
 					t.Fatalf("preview background changed with the app theme or exposed the workspace: %v", p)
 				}
 			}
@@ -131,11 +131,15 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 				}
 			}
 			click("Show info panel")
-			if info, found := tester.AccessByRole(ui.RoleRegion, "Image info"); !found ||
-				info.Bounds.X != float32(width-299) || info.Bounds.W != 299 || info.Bounds.H != 480 {
-				t.Fatalf("info panel does not occupy the full-height 300px rail: %+v", info.Bounds)
+			rail := 272
+			if width == 680 {
+				rail = 248
 			}
-			assertStage(width - 300)
+			if info, found := tester.AccessByRole(ui.RoleRegion, "Image info"); !found ||
+				info.Bounds.X != float32(width-rail) || info.Bounds.W != float32(rail) || info.Bounds.H != 480 {
+				t.Fatalf("info panel does not occupy the full-height responsive rail: %+v", info.Bounds)
+			}
+			assertStage(width - rail)
 			toggle, found := tester.AccessByRole(ui.RoleToggleButton, "Hide info panel")
 			if !found || !toggle.Checked || !tester.HasText("No prompt attached") || !tester.HasText("—") ||
 				tester.HasText("Derived from") || tester.HasText("Derived images") {
@@ -143,10 +147,11 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 			}
 			toolbar, found := tester.AccessByRole(ui.RoleToolbar, "Preview actions")
 			close := buttonBounds("Close preview")
-			if !found || toolbar.Bounds.X < close.X+close.W || toolbar.Bounds.X+toolbar.Bounds.W > float32(width-300) {
+			if !found || toolbar.Bounds.X < close.X+close.W || toolbar.Bounds.X+toolbar.Bounds.W > float32(width-rail) {
 				t.Fatalf("info-open toolbar covers Close or the rail: %+v, close %+v", toolbar.Bounds, close)
 			}
 			click("Previous image")
+			showRelatedForTest(t, tester)
 			tile := buttonBounds(filepath.Base(outside.FilePath))
 			if math.Abs(float64(tile.W)-64) > 1e-3 || math.Abs(float64(tile.H)-64) > 1e-3 || !tester.HasText("Derived images") {
 				t.Fatalf("related asset is not a labeled 64px thumbnail tile: %+v", tile)
@@ -159,6 +164,10 @@ func TestLightboxControlsFitNarrowWindow(t *testing.T) {
 				}
 			}
 			click(filepath.Base(outside.FilePath))
+			if err := tester.Click("Details"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
 			if s.position.id != outside.ID || !tester.HasText(prompt) || tester.HasText("No prompt attached") {
 				t.Fatalf("thumbnail did not open the related image and its saved prompt: %q", tester.Texts())
 			}

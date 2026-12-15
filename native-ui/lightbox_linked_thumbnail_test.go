@@ -84,14 +84,8 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	if pixel := tester.Image().RGBAAt(600, 400); pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
 		t.Fatalf("preview must show the actual blue cache, not original pixels: %v", pixel)
 	}
-	for _, action := range []string{"Copy image", "Download"} {
-		button, ok := tester.AccessByRole(ui.RoleButton, action)
-		if !ok || !button.Disabled {
-			t.Fatalf("%q is available for the thumbnail-only result: %+v", action, button)
-		}
-		tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
-		tester.Frame()
-	}
+	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(s); desktop.saveLightboxOriginalOnUI(s) })
+	tester.Frame()
 	tester.Key(ui.Cmd, ui.KeyC)
 	tester.Frame()
 	if copies != 0 || downloads != 0 || s.copySource != nil {
@@ -107,16 +101,8 @@ func TestLightboxLinkedThumbnailIsViewOnly(t *testing.T) {
 	if s.position.id != regular.ID || tester.HasText("Thumbnail only") {
 		t.Fatal("the regular JPEG retained the linked thumbnail state")
 	}
-	for _, action := range []string{"Copy image", "Download"} {
-		button, ok := tester.AccessByRole(ui.RoleButton, action)
-		if !ok || button.Disabled {
-			t.Fatalf("%q is unavailable for the regular JPEG: %+v", action, button)
-		}
-		if err := tester.Click(action); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-	}
+	desktop.runOnUI(func() { desktop.copyLightboxPreviewOnUI(s); desktop.saveLightboxOriginalOnUI(s) })
+	tester.Frame()
 	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.lightboxClipboard.pending || desktop.lightboxSavePending }, tester.Frame, "regular JPEG controls")
 	if copies != 1 || downloads != 1 {
 		t.Fatalf("regular JPEG controls did not reach their handlers: %d, %d", copies, downloads)

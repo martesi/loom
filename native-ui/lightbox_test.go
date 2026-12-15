@@ -187,6 +187,7 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		!tester.HasText("Canvas") {
 		t.Fatalf("info panel or connected Canvas placement missing: %q", tester.Texts())
 	}
+	showRelatedForTest(t, tester)
 	related := canvasPosterKey{id: outside.ID}
 	desktop.lightboxPreview.mu.Lock()
 	demand := slices.Clone(desktop.lightboxPreview.canvasPosters.keys)
@@ -200,6 +201,10 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 		if !found || !canvasPosterHasFixturePixels(tester.Image(), node.Bounds) {
 			t.Fatal("related button did not paint its thumbnail")
 		}
+	}
+	// Left/Right on a tab selects the adjacent tab, not another photo.
+	if err := tester.Focus("Hide info panel"); err != nil {
+		t.Fatal(err)
 	}
 	tester.Key(0, ui.KeyRight)
 	tester.Frame()
@@ -384,12 +389,13 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 	}
 	close := button("Close preview").Bounds
 	info := button("Show info panel").Bounds
-	if middle := float32(width / 2); close.X+close.W >= middle || info.X <= middle || close.Y+4 != info.Y {
+	if middle := float32(width / 2); close.X+close.W >= middle || info.X <= middle || close.Y+5 != info.Y {
 		t.Fatalf("top controls do not span the window: dialog=%+v close=%+v info=%+v", dialog.Bounds, close, info)
 	}
 	hasInfo(false)
 	click("Show info panel")
 	hasInfo(true)
+	showRelatedForTest(t, tester)
 	if !slices.Contains(tester.Texts(), "Derived from") || !button("Back").Disabled || !button("Forward").Disabled {
 		t.Fatal("initial image info/history state is incorrect")
 	}
@@ -540,4 +546,16 @@ func TestLightboxZoomAnchorsAndClampsLikeWails(t *testing.T) {
 	if camera.offsetX != 0 || camera.offsetY != 0 {
 		t.Fatal("leaving zoom did not reset the fit offsets")
 	}
+}
+
+func showRelatedForTest(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	for _, button := range tester.AccessAll() {
+		if button.Role == ui.RoleTab && strings.HasPrefix(button.Name, "Related · ") {
+			tester.ClickAt(button.Bounds.Center())
+			tester.Frame()
+			return
+		}
+	}
+	t.Fatal("Related tab missing")
 }

@@ -5,11 +5,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const lightboxInfoWidth = 300
+func lightboxInfoWidth(w float32) float32 {
+	if w < 900 {
+		return 248
+	}
+	return 272
+}
 
 var (
-	lightboxSurface     = style.RGBA(21, 20, 20, 1)
-	lightboxInfoSurface = style.RGBA(32, 32, 32, 1)
+	lightboxSurface     = style.RGBA(17, 17, 17, 1)
+	lightboxInfoSurface = style.RGBA(24, 24, 27, 1)
 	lightboxWhite       = style.RGBA(255, 255, 255, .9)
 )
 
@@ -17,7 +22,7 @@ type lightboxViewSnapshot struct {
 	index                                        int64
 	filename, status, copyStatus, exportStatus   string
 	info, thumbnailOnly, previous, back, forward bool
-	copyReady, exportReady                       bool
+	fileReady                                    bool
 	bitmap                                       *ui.Bitmap
 	relatedPosterRevision                        uint64
 	neighbors                                    [2]lightboxNeighbor
@@ -34,8 +39,8 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	return lightboxViewSnapshot{
 		index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, exportStatus: s.exportStatus,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
-		copyReady: d.canCopyLightboxPreviewOnUI(s), exportReady: s.export == nil && !d.lightboxSavePending && d.lightboxExportReadyOnUI(s, asset),
-		bitmap: s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
+		fileReady: s.fileCheck == nil && validLightboxPath(asset),
+		bitmap:    s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
 }
 
@@ -93,7 +98,7 @@ func (d *Desktop) renderLightbox() {
 		stageWidth := func() float32 {
 			width := c.Size().Get().Width
 			if model().info {
-				width -= lightboxInfoWidth
+				width -= lightboxInfoWidth(width)
 			}
 			return max(0, width)
 		}

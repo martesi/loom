@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -47,43 +48,86 @@ func (d *Desktop) renderLightboxInfo(asset service.LibraryRow, posterRevision fu
 	s := d.lightbox
 	scope := posterScope{lightbox: s, slide: s.position.id}
 	paint := &assetPosterPaint{}
-	ui.Row().Style(style.Width(lightboxInfoWidth), style.NoShrink(true), style.MinHeight(0), style.Height(style.Fill), style.Background(lightboxInfoSurface)).
-		Children(func() {
-			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(style.RGBA(255, 255, 255, .08)))
-			ui.ScrollView().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Fill), style.Padding(24)).
-				Role(ui.RoleRegion).Label("Image info").
-				Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).
-				DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+	c := ui.Current()
+	sources, derived := s.repository.relations.sources[asset.ID], s.repository.relations.derived[asset.ID]
+	count := len(sources) + len(derived)
+	tab := ui.NewSignal(s.infoTab)
+	ui.Column().Role(ui.RoleRegion).Label("Image info").Style(style.Width(func() float32 { return lightboxInfoWidth(c.Size().Get().Width) }), style.NoShrink(true), style.Height(style.Fill), style.MinHeight(0), style.Background(lightboxInfoSurface)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14), style.Gap(12), style.NoShrink(true)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+					ui.Text(asset.FileName).Style(style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(13), style.FontWeight(600), style.TextColor(lightboxWhite))
+					ui.Text(lightboxSubtitle(asset)).Style(style.FontSize(11), style.TextColor(lightboxWhite.Alpha(.6)))
+				})
+				lightboxIconButton(func() string { return "Close image info" }, "", lightboxCloseIcon, func() float32 { return 24 }, 14, func() bool { return false }).OnClick(func() { d.runOnUI(func() { d.toggleLightboxInfoOnUI(s) }) })
+			})
+			tabs := ui.TabsBase(tab)
+			tabs.List.Label("Info views").Style(style.Width(style.Fill), style.Padding(3), style.Radius(8), style.Background(style.RGBA(9, 9, 11, .75))).Children(func() {
+				for _, label := range []string{"Details", fmt.Sprintf("Related · %d", count)} {
+					tabs.Tab().Label(label).FocusRingColor(lightboxWhite).Style(style.Width(0), style.Grow(1), style.Height(26), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.Checked(style.Background(style.RGBA(63, 63, 70, 1)))).Children(func() { ui.Text(label).Style(style.FontSize(12), style.TextColor(lightboxWhite)) })
+				}
+			})
+		})
+		ui.Watch(tab.Get, func(value, previous int) {
+			s.infoTab = value
+			if value == 0 && previous != 0 {
+				d.runOnUI(func() {
+					if d.lightbox == s {
+						d.clearLightboxPostersOnUI(s)
+					}
+				})
+			}
+		})
+		ui.DynamicOn(tab.Get, func(view int) {
+			body := ui.ScrollView().Key(view).Style(style.Grow(1), style.Width(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Padding(14))
+			if view == 1 {
+				body.Draw(func(_ *ui.Painter, _ ui.Rect) { paint.len = 0 }).DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 					d.runOnUI(func() {
-						d.setLightboxPosterDemandOnUI(scope, paint.keys[:paint.len])
-					})
-				}).
-				Children(func() {
-					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(20)).Children(func() {
-						ui.Text(asset.FileName).Style(style.FontSize(13), style.LineHeight(1.5), style.FontWeight(600), style.TextColor(lightboxWhite))
-						prompt := asset.PromptText
-						if prompt == "" {
-							prompt = "No prompt attached"
+						if s.infoTab == 1 {
+							d.setLightboxPosterDemandOnUI(scope, paint.keys[:paint.len])
 						}
-						lightboxInfoSection("Prompt", func() { lightboxInfoValue(prompt) })
-						// The original workspace does not populate the Lightbox tag list.
-						lightboxInfoSection("Tags", func() {
-							ui.Text("—").Style(style.FontSize(12), style.LineHeight(1.5), style.TextColor(style.RGBA(255, 255, 255, .4)))
-						})
-						d.renderLightboxRelations("Derived from", s.repository.relations.sources[asset.ID], true, scope, paint, posterRevision)
-						d.renderLightboxRelations("Derived images", s.repository.relations.derived[asset.ID], false, scope, paint, posterRevision)
-						placed := asset.Placed
-						if d.page == canvasPage && s.repository.Canvas != nil {
-							placed = modeCanvasContains(s.repository.Canvas, s.repository.Mode, asset.ID)
-						}
-						placement := "Library"
-						if placed {
-							placement = "Canvas"
-						}
-						lightboxInfoSection("Placement", func() { lightboxInfoValue(placement) })
 					})
 				})
+			}
+			body.Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(18)).Children(func() {
+					if view == 1 {
+						if count == 0 {
+							lightboxInfoValue("No related images")
+						}
+						d.renderLightboxRelations("Derived from", sources, true, scope, paint, posterRevision)
+						d.renderLightboxRelations("Derived images", derived, false, scope, paint, posterRevision)
+						return
+					}
+					prompt := asset.PromptText
+					if prompt == "" {
+						prompt = "No prompt attached"
+					}
+					lightboxInfoSection("Prompt", func() { lightboxInfoValue(prompt) })
+					lightboxInfoSection("Tags", func() {
+						if len(asset.Tags) == 0 {
+							lightboxInfoValue("—")
+							return
+						}
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(5)).Children(func() {
+							for _, name := range asset.Tags {
+								ui.Text(name).Style(style.FontSize(11), style.Padding(3, 7), style.Radius(5), style.TextColor(lightboxWhite), style.Background(style.RGBA(63, 63, 70, .65)))
+							}
+						})
+					})
+					placed := asset.Placed
+					if d.page == canvasPage && s.repository.Canvas != nil {
+						placed = modeCanvasContains(s.repository.Canvas, s.repository.Mode, asset.ID)
+					}
+					placement := "Library"
+					if placed {
+						placement = "Canvas"
+					}
+					lightboxInfoSection("Placement", func() { lightboxInfoValue(placement) })
+				})
+			})
 		})
+	})
 }
 
 func lightboxInfoSection(label string, children func()) {
@@ -114,17 +158,23 @@ func (d *Desktop) renderLightboxRelations(label string, relations []service.Rela
 	lightboxInfoSection(label, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 			for _, target := range targets {
-				d.renderLightboxLink(target, scope, paint, posterRevision)
+				d.renderLightboxLink(target, source, scope, paint, posterRevision)
 			}
 		})
 	})
 }
 
-func (d *Desktop) renderLightboxLink(target service.LibraryRow, scope posterScope, paint *assetPosterPaint, posterRevision func() uint64) {
-	button := ui.ButtonBase().Key(target.ID).Style(style.Width(64), style.Height(64), style.NoShrink(true), style.Overflow(style.Clip), style.Radius(6), style.Background(lightboxSurface)).
+func (d *Desktop) renderLightboxLink(target service.LibraryRow, source bool, scope posterScope, paint *assetPosterPaint, posterRevision func() uint64) {
+	size := float32(64)
+	width := style.Width(size)
+	if source {
+		size = 40
+		width = style.Width(style.Fill)
+	}
+	button := ui.ButtonBase().Key(target.ID).Style(width, style.Height(size), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.Overflow(style.Clip), style.Radius(6), style.Background(lightboxSurface)).
 		Label(target.FileName).FocusRingColor(style.RGBA(255, 255, 255, .6)).
 		Children(func() {
-			well := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).IgnoreInput(true)
+			well := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).IgnoreInput(true)
 			if !target.Missing {
 				key := assetPosterKey(target)
 				well.Draw(func(p *ui.Painter, bounds ui.Rect) { paint.add(key, bounds, p.Visible()) })
@@ -140,6 +190,12 @@ func (d *Desktop) renderLightboxLink(target service.LibraryRow, scope posterScop
 							ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill))
 						}
 					})
+				})
+			}
+			if source {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0)).IgnoreInput(true).Children(func() {
+					ui.Text(target.FileName).Style(style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill), style.FontSize(11), style.TextColor(lightboxWhite))
+					ui.Text("Jump in Preview →").Style(style.FontSize(10), style.TextColor(lightboxWhite.Alpha(.65)))
 				})
 			}
 		})
