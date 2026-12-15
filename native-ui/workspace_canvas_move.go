@@ -63,22 +63,24 @@ func (g canvasPointerGesture) moveRequest() (canvasEditRequest, bool) {
 	}
 	return canvasEditRequest{
 		revision: g.scope.canvas.Layout.Revision, expected: g.move.expected, before: g.move.before, after: after,
+		movePreview: &g,
 	}, true
 }
 
-func (g canvasPointerGesture) previewCanvasMove(boxes []displayedCanvasBox) {
+func (g canvasPointerGesture) previewCanvasMove(boxes []displayedCanvasBox, zoom float64) {
 	if g.move == nil {
 		return
 	}
-	dx, dy := g.end.X-g.move.anchor.X, g.end.Y-g.move.anchor.Y
+	dx := float64(g.end.X-g.move.anchor.X) / g.scope.viewport.Zoom
+	dy := float64(g.end.Y-g.move.anchor.Y) / g.scope.viewport.Zoom
 	for i := range boxes {
 		box := &boxes[i]
 		if _, moves := g.move.ids[box.item.ID]; !moves {
 			continue
 		}
-		box.bounds.X += dx
-		box.bounds.Y += dy
-		box.layoutBox.X += float64(dx) / g.scope.viewport.Zoom
-		box.layoutBox.Y += float64(dy) / g.scope.viewport.Zoom
+		box.bounds.X += float32(dx * zoom)
+		box.bounds.Y += float32(dy * zoom)
+		box.layoutBox.X += dx
+		box.layoutBox.Y += dy
 	}
 }
