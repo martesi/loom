@@ -25,6 +25,8 @@ func drawFloatingAssetIcon(p *ui.Painter, b ui.Rect, icon *ui.SVG, size float32,
 type floatingAssetsState struct {
 	trigger     ui.Element
 	peek        bool
+	hovered     bool
+	assetMenu   *ui.Signal[bool]
 	cancelLeave func()
 	position    ui.Point
 	tags        map[string]bool
@@ -35,6 +37,51 @@ func (d *Desktop) closeFloatingAssets() {
 	d.runOnUI(func() { d.setCanvasDrawerOpenOnUI(false, false) })
 }
 
+func (d *Desktop) updateFloatingAssetsLeave(c *ui.Context) {
+	drawers := &d.canvasDrawers
+	f := &drawers.floating
+	if f.cancelLeave != nil {
+		f.cancelLeave()
+		f.cancelLeave = nil
+	}
+	if !f.peek || f.hovered || f.assetMenu != nil || drawers.assetsPinned {
+		return
+	}
+	f.cancelLeave = c.After(220*time.Millisecond, func() {
+		d.runOnUI(func() {
+			f.cancelLeave = nil
+			if f.peek && !f.hovered && f.assetMenu == nil && !drawers.assetsPinned {
+				drawers.assetsOpen = false
+				d.syncCanvasDrawersOnUI()
+				f.peek = false
+				d.bumpPaletteContextOnUI()
+			}
+		})
+	})
+}
+
+// An asset menu can extend beyond the drawer. Keep the hovered drawer
+// mounted until its menu closes so actions and the focus target survive.
+func (d *Desktop) holdFloatingAssetsForMenu(open *ui.Signal[bool]) {
+	c := ui.Current()
+	f := &d.canvasDrawers.floating
+	release := func() {
+		if f.assetMenu == open {
+			f.assetMenu = nil
+			d.updateFloatingAssetsLeave(c)
+		}
+	}
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if shown {
+			f.assetMenu = open
+			d.updateFloatingAssetsLeave(c)
+		} else {
+			release()
+		}
+	})
+	ui.OnCleanup(release)
+}
+
 // Keep a peek independent of explicit opening: moving across the gap or
 // entering on the way to a click must not take focus or toggle it shut.
 func (d *Desktop) floatingAssetsHover() func(bool) {
@@ -42,30 +89,15 @@ func (d *Desktop) floatingAssetsHover() func(bool) {
 	drawers := &d.canvasDrawers
 	f := &drawers.floating
 	return func(in bool) {
-		if f.cancelLeave != nil {
-			f.cancelLeave()
-			f.cancelLeave = nil
-		}
-		if in {
-			if !drawers.assetsOpen {
-				d.runOnUI(func() {
-					if d.canSelectActiveSurfaceOnUI() && !d.focusCanvas && d.canvasDrawersAvailableOnUI() {
-						drawers.assetsOpen = true
-						f.peek = true
-						d.bumpPaletteContextOnUI()
-					}
-				})
-			}
-		} else if f.peek && !drawers.assetsPinned {
-			f.cancelLeave = c.After(220*time.Millisecond, func() {
-				d.runOnUI(func() {
-					if f.peek && !drawers.assetsPinned {
-						drawers.assetsOpen = false
-						d.syncCanvasDrawersOnUI()
-						f.peek = false
-						d.bumpPaletteContextOnUI()
-					}
-				})
+		f.hovered = in
+		d.updateFloatingAssetsLeave(c)
+		if in && !drawers.assetsOpen {
+			d.runOnUI(func() {
+				if d.canSelectActiveSurfaceOnUI() && !d.focusCanvas && d.canvasDrawersAvailableOnUI() {
+					drawers.assetsOpen = true
+					f.peek = true
+					d.bumpPaletteContextOnUI()
+				}
 			})
 		}
 	}
