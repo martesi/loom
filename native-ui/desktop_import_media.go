@@ -28,8 +28,8 @@ type nativeMediaImportResult struct {
 }
 
 func (d *Desktop) mediaPickerReadyOnUI() bool {
-	return d.assetLifecycleReadyOnUI() && d.mediaPicker != nil && !d.lightboxSavePending && d.workspace.Canvas != nil &&
-		!d.inspectorModalOnUI() && !d.promptLibrary.open && d.trashConfirmation == nil && d.folderCreate == nil &&
+	return d.assetLifecycleReadyOnUI() && d.mediaPicker != nil && d.workspace.Canvas != nil &&
+		!d.inspectorModalOnUI() && d.trashConfirmation == nil && d.folderCreate == nil &&
 		!d.paletteRescanPending && (d.assetFolder == nil || !d.assetFolder.pending)
 }
 

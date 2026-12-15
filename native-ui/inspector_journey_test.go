@@ -79,16 +79,9 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
 	await("partial — 1 of 2 assets")
-	await("Mixed prompts")
 	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !found {
 		t.Fatal("palette did not open Inspector")
 	}
-	field, ok := tester.AccessNamed("Prompt text")
-	save, found := tester.AccessByRole(ui.RoleButton, "Save prompt")
-	if !ok || field.Value != "" || !found || !save.Disabled {
-		t.Fatalf("mixed prompts must remain untouched: field=%+v Save=%+v", field, save)
-	}
-
 	if !tester.Focused("New tag") {
 		t.Fatal("Add tag from the palette did not focus the Inspector tag field")
 	}
@@ -103,19 +96,8 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 		t.Fatal("the Wails Inspector tag summary has no inline removal")
 	}
 
-	click("Prompt text")
-	tester.Type("replacement")
 	assertPrompt("a.png", "First title", "first prompt", "first negative")
 	assertPrompt("b.png", "Second title", "second prompt", "second negative")
-	click("Save prompt")
-	await("Replace prompts for all selected assets?")
-	click("Cancel prompt change")
-	assertPrompt("a.png", "First title", "first prompt", "first negative")
-	click("Save prompt")
-	click("Confirm prompt save")
-	await("Metadata saved.")
-	assertPrompt("a.png", "", "replacement", "first negative")
-	assertPrompt("b.png", "", "replacement", "second negative")
 	assertPrompt("c.png", "", "", "")
 	click("Collapse Inspector shelf")
 	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); found {

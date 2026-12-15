@@ -114,14 +114,6 @@ func TestCanvasAssetsDrawerSurvivesModeChangesAndIsolatesRepositories(t *testing
 	if d.canvasDrawers.assetsPlacement == nil || d.canvasDrawers.assetsPlacement == original {
 		t.Fatal("returning to Edit did not replace the old drag scope")
 	}
-	openPromptLibraryFromToolbar(t, tester)
-	awaitPromptLibraryLoaded(t, d, dispatcher, tester)
-	if !d.promptLibrary.open || d.canvasShelfDropScopeOnUI(d.canvasDrawers.assetsPlacement).canvas != nil ||
-		!tester.Focused("Search prompts") {
-		t.Fatalf("Prompt Library did not prevent background placement: %q", tester.Texts())
-	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
 	if err := openRecentMenu(tester); err != nil {
 		t.Fatal(err)
 	}

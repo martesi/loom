@@ -18,7 +18,7 @@ const (
 
 func (d *Desktop) canvasSelectionGeometryReadyOnUI() bool {
 	if !d.assetLifecycleReadyOnUI() || d.page != canvasPage || d.inspectorModalOnUI() ||
-		d.paletteRescanPending || d.trashConfirmation != nil || d.promptLibrary.open {
+		d.paletteRescanPending || d.trashConfirmation != nil {
 		return false
 	}
 	canvas := d.workspace.Canvas

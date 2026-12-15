@@ -156,8 +156,7 @@ func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery
 		status += " · on canvas"
 	}
 	tags := gallery && options.showTags && len(asset.Tags) > 0
-	prompt := gallery && extendedWorkspace && options.showPrompt && asset.PromptText != ""
-	if !filename && status == "" && !tags && !prompt {
+	if !filename && status == "" && !tags {
 		return
 	}
 	caption := ui.Column().Style(s.MinWidth(0), s.Gap(theme.Space(1)))
@@ -178,9 +177,6 @@ func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery
 		}
 		if tags {
 			ui.Text(joinTags(asset.Tags)).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(theme.TextMuted))
-		}
-		if prompt {
-			ui.Text(asset.PromptText).Style(s.Width(s.Fill), s.MaxLines(2), s.FontSize(11), s.TextColor(theme.TextMuted))
 		}
 	})
 }

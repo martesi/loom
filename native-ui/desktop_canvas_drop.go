@@ -8,7 +8,7 @@ import (
 
 func (d *Desktop) canvasExternalDropReadyOnUI(scope canvasPointerScope) bool {
 	return scope.canvas != nil && d.assetLifecycleReadyOnUI() && !d.paletteRescanPending &&
-		!d.promptLibrary.open && d.trashConfirmation == nil && !d.mediaPickerPending &&
+		d.trashConfirmation == nil && !d.mediaPickerPending &&
 		d.canvasPointer.scope.workspace == nil
 }
 

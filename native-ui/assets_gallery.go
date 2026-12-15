@@ -94,7 +94,7 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 			contentWidth, gap := max(1, pane-22), theme.Space(2)
 			columns := max(1, int((contentWidth+gap)/(width+gap)))
 			height = (contentWidth-gap*float32(columns-1))/float32(columns) + 2
-			if !options.hideFilename || !options.hideDimensions || options.showTags || extendedWorkspace && options.showPrompt {
+			if !options.hideFilename || !options.hideDimensions || options.showTags {
 				height += 12
 			}
 			if !options.hideFilename {
@@ -106,9 +106,6 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 		}
 		if options.showTags {
 			height += 16 + theme.Space(1)
-		}
-		if extendedWorkspace && options.showPrompt {
-			height += 32 + theme.Space(1)
 		}
 		if drawer && !extendedWorkspace {
 			height = 110

@@ -62,16 +62,9 @@ func TestNativeInspectorEditsFolderOnlyAssetAndUpdatesMountedDetails(t *testing.
 	if !tester.HasText("album-tag — All selected assets") {
 		t.Fatalf("Inspector did not save the tag: %q", tester.Texts())
 	}
-	click("Prompt text")
-	tester.Type("A prompt from the album")
-	click("Save prompt")
-	awaitInspectorReady(t, desktop, dispatcher, tester)
-	if !tester.HasText("Metadata saved.") {
-		t.Fatalf("Inspector did not confirm the prompt save: %q", tester.Texts())
-	}
 	click("Collapse Inspector shelf")
 	if desktop.assetFolder != folder || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{id}) ||
-		len(folder.rows) != 1 || !slices.Equal(folder.rows[0].Tags, []string{"album-tag"}) || folder.rows[0].PromptText != "A prompt from the album" {
+		len(folder.rows) != 1 || !slices.Equal(folder.rows[0].Tags, []string{"album-tag"}) {
 		t.Fatalf("mounted details did not refresh without reopening the folder: %q", tester.Texts())
 	}
 	if _, inCanonical := desktop.workspace.relations.active[id]; inCanonical || len(desktop.workspace.Assets) != 0 {
@@ -80,7 +73,7 @@ func TestNativeInspectorEditsFolderOnlyAssetAndUpdatesMountedDetails(t *testing.
 
 	saved, err := (&service.ImageService{}).GetImage(path, id)
 	tags, tagErr := (&service.TagService{}).TagsForImage(path, id)
-	if err != nil || tagErr != nil || saved.PromptText != "A prompt from the album" ||
+	if err != nil || tagErr != nil ||
 		len(tags) != 1 || tags[0].Name != "album-tag" {
 		t.Fatalf("SQLite did not preserve the confirmed edit: image=%+v tags=%+v errors=%v, %v", saved, tags, err, tagErr)
 	}

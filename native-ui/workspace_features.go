@@ -1,6 +1,6 @@
 package nativeui
 
-// Keep the legacy folder, prompt and command picker flows available to
+// Keep the legacy folder and command picker flows available to
 // regression fixtures without exposing them in this release.
 var extendedWorkspace bool
 

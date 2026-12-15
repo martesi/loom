@@ -222,8 +222,8 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 	click := func(label string) { clickDrawerPaletteControl(t, tester, label) }
 	click("Asset gallery view")
 	filename, hasFilename := tester.AccessByRole(ui.RoleCheckBox, "Filename")
-	prompt, hasPrompt := tester.AccessByRole(ui.RoleCheckBox, "Prompt")
-	if !hasFilename || !hasPrompt || filename.Bounds.Y != prompt.Bounds.Y {
+	tags, hasTags := tester.AccessByRole(ui.RoleCheckBox, "Tags")
+	if !hasFilename || !hasTags || filename.Bounds.Y != tags.Bounds.Y {
 		t.Fatal("Gallery caption controls do not fit one row at minimum window size")
 	}
 	label := assetListItemLabel(target, "a.png")
@@ -315,12 +315,10 @@ func TestNativeGalleryCaptionsAreIndependentAndStayWithinCard(t *testing.T) {
 	const filename = "caption-fixture.png"
 	const dimensions = "543 × 321"
 	const tags = "Sculpture, Ceramic"
-	const prompt = "A long caption prompt shows no more than two lines in the compact Gallery cards."
 	workspace, ids := loadPaletteWorkspace(t, "Gallery captions", []paletteWorkspaceAsset{{name: filename}})
 	row := &workspace.Assets[0]
 	row.Width, row.Height = 543, 321
 	row.Tags = []string{"Sculpture", "Ceramic"}
-	row.PromptText = prompt
 	d := NewDesktop(nil)
 	d.workspace, d.page, d.generation = workspace, assetsPage, 1
 	attachPaletteTestDispatcher(t, d)
@@ -369,13 +367,11 @@ func TestNativeGalleryCaptionsAreIndependentAndStayWithinCard(t *testing.T) {
 	caption(filename, true)
 	caption(dimensions, true)
 	caption(tags, false)
-	caption(prompt, false)
 	click("Gallery card size")
 	click("Small")
 	click("Card captions")
 	click("Show tags")
-	click("Show prompt")
-	for _, label := range []string{filename, dimensions, tags, prompt} {
+	for _, label := range []string{filename, dimensions, tags} {
 		caption(label, true)
 	}
 	click("Show filename")
@@ -383,14 +379,12 @@ func TestNativeGalleryCaptionsAreIndependentAndStayWithinCard(t *testing.T) {
 	caption(filename, false)
 	caption(dimensions, false)
 	caption(tags, true)
-	caption(prompt, true)
 	click("Asset list view")
 	// The filter menu sits above List rows, unlike the separate Gallery rail.
 	tester.Resize(float32(680), float32(800))
 	caption(filename, true)
 	caption(dimensions, true)
 	caption(tags, false)
-	caption(prompt, false)
 }
 
 func TestGalleryHorizontalNeighborUsesNearestVisualColumn(t *testing.T) {

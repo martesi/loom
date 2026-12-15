@@ -20,7 +20,7 @@ func (d *Desktop) renderInspectorRename(s *inspectorState) {
 		return
 	}
 	image := s.records[0].image
-	disabled := s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI()
+	disabled := s.busy || !d.inspectorFileSelectionReadyOnUI()
 	ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 		draft := ui.NewSignal(s.draftName)
 		field := ui.TextInput(draft)
@@ -46,7 +46,7 @@ func (d *Desktop) renderInspectorRename(s *inspectorState) {
 }
 
 func (d *Desktop) submitInspectorRenameOnUI(s *inspectorState, image service.ImageInfo, name string) {
-	if d.inspector != s || s.busy || s.confirm || !d.inspectorFileSelectionReadyOnUI() ||
+	if d.inspector != s || s.busy || !d.inspectorFileSelectionReadyOnUI() ||
 		!d.inspectorScopeCurrentOnUI(s.scope) || len(s.scope.ids) != 1 || s.scope.ids[0] != image.ID || image.Missing {
 		return
 	}

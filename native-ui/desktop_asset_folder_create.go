@@ -35,10 +35,10 @@ func (d *Desktop) assetFolderMutationReadyOnUI() bool {
 
 func (d *Desktop) assetFolderMutationReadyForSurfaceOnUI(drawer bool) bool {
 	inspectorReady := d.inspector == nil ||
-		drawer && d.inspector.docked && !d.inspector.busy && !d.inspector.confirm && d.inspector.move == nil
+		drawer && d.inspector.docked && !d.inspector.busy && d.inspector.move == nil
 	return d.assetLifecycleReadyOnUI() && d.assetsNavigatorSurfaceCurrentOnUI(drawer) && d.assetFolder != nil &&
 		!d.assetFolder.pending && !d.assetFolder.failed && d.assetFolder.mount != nil &&
-		inspectorReady && !d.palette.Open && !d.promptLibrary.open && d.trashConfirmation == nil &&
+		inspectorReady && !d.palette.Open && d.trashConfirmation == nil &&
 		!d.paletteRescanPending && !d.mediaPickerPending
 }
 
