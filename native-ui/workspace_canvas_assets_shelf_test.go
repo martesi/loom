@@ -122,7 +122,7 @@ func TestCanvasAssetsDrawerSurvivesModeChangesAndIsolatesRepositories(t *testing
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatal(err)
 	}
 	var option string

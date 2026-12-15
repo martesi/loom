@@ -248,7 +248,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if desktop.repoSwitcherOpen || !tester.Focused("Switch repository") {
+	if desktop.repoSwitcherOpen || !tester.Focused("Repository actions") {
 		t.Fatal("Escape did not restore focus to the picker trigger")
 	}
 

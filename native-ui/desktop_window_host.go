@@ -247,6 +247,8 @@ func (windows *desktopWindows) add(desktop *Desktop, picker *windowDirectoryPick
 		}
 	}
 	picker.parent = window
+	// Picking from a workspace must not claim the selected path for the source window.
+	desktop.workspacePicker = &windowDirectoryPicker{parent: window}
 	desktop.AttachWindow(window)
 	window.OnFocus(func() { desktop.runOnUI(desktop.refreshRepoSwitcherOnUI) })
 	window.OnClosed(func() { windows.remove(window) })

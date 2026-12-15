@@ -46,6 +46,16 @@ func New(picker DirectoryPicker) *Application {
 // A non-nil list can have a warning for skipped entries. A configuration
 // load failure returns a nil list.
 func (a *Application) ListRecent() ([]Repository, error) {
+	return a.listRecent(Repository{})
+}
+
+// ListRecentForMenu reuses the active window's snapshot. Opening File must
+// not bootstrap or count images in the active catalog alongside other work.
+func (a *Application) ListRecentForMenu(current Repository) ([]Repository, error) {
+	return a.listRecent(current)
+}
+
+func (a *Application) listRecent(current Repository) ([]Repository, error) {
 	recentConfigMu.Lock()
 	cfg, err := repoconfig.Load()
 	recentConfigMu.Unlock()
@@ -55,6 +65,11 @@ func (a *Application) ListRecent() ([]Repository, error) {
 	repos := make([]Repository, 0, len(cfg.Recent))
 	var failures []error
 	for _, recent := range cfg.Recent {
+		if current.Path != "" && recent.Path == current.Path {
+			current.OpenedAt = relativeTime(recent.OpenedAt)
+			repos = append(repos, current)
+			continue
+		}
 		isRepo, err := inspectRecentRepo(recent.Path)
 		if err != nil {
 			failures = append(failures, err)

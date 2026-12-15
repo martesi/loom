@@ -131,15 +131,7 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
 				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
 			})
-			switchRepository(WorkspaceToolbarData{
-				Repository: data.Repository, Repositories: actions.Repositories,
-			}, WorkspaceToolbarActions{
-				SelectRepository: actions.SelectRepository, ReadRepositories: actions.ReadRepositories,
-				RepositoryMenuOpen: actions.RepositoryMenuOpen,
-				RepoSwitcherOpen:   actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
-				RefreshRepoSwitcher: actions.RefreshRepoSwitcher,
-				RepoWindowIsOpen:    actions.RepoWindowIsOpen,
-			}, theme)
+			repositoryFileMenu(data, actions, theme)
 			assetCount := len(data.Assets)
 			if page == assetsPage {
 				assetCount = len(data.assetSnapshot(actions.AssetStatus))
@@ -160,10 +152,6 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 					actions.SetPage(canvasPage)
 				}
 			})
-			repositoryActions(WorkspaceToolbarActions{
-				OpenSettings: actions.OpenSettings, OpenPromptLibrary: actions.OpenPromptLibrary,
-				ImportMedia: actions.ImportMedia, ImportMediaAvailable: actions.ImportMediaAvailable, RepositoryActionsFocus: actions.RepositoryActionsFocus,
-			}, theme)
 			if actions.ReadAssetBrowse != nil {
 				ui.Show(func() bool { return actions.ReadAssetBrowse().folder == nil && actions.SetAssetSearch != nil }, func() {
 					renderAssetSearch(actions)
@@ -304,6 +292,7 @@ type workspaceActions struct {
 	RepoWindowIsOpen       func(string) bool
 	OpenPromptLibrary      func()
 	OpenSettings           func()
+	PickRepository         func(string)
 	RepositoryActionsFocus *ui.Element
 	ImportMedia            func()
 	ImportMediaAvailable   func() bool

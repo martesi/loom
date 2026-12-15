@@ -36,7 +36,7 @@ func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 			requested = append(requested, path)
 			return result
 		}
-		if err := tester.Click("Switch repository"); err != nil {
+		if err := openRecentMenu(tester); err != nil {
 			t.Fatal(err)
 		}
 		if err := tester.Click(second.Name); err != nil {
@@ -210,18 +210,25 @@ func TestPaletteRepositorySwitcherPreservesMountedWorkspace(t *testing.T) {
 	if d.workspace != workspace || d.generation != generation {
 		t.Fatal("switching through the palette unloaded the source repository")
 	}
+	if err := view.Click("Open Recent"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
 	if _, ok := view.AccessByRole(ui.RoleMenuItem, target.Name); !ok {
 		t.Fatal("palette command did not open the header repository picker")
 	}
 	view.Key(0, ui.KeyEscape)
 	view.Frame()
-	if button, ok := view.AccessByRole(ui.RoleMenuButton, "Switch repository"); !ok || button.Expanded || !button.Focused {
+	if button, ok := view.AccessByRole(ui.RoleMenuButton, "Repository actions"); !ok || button.Expanded || !button.Focused {
 		t.Fatalf("Escape should close the picker and focus its header button: %#v found=%t", button, ok)
 	}
 	if d.workspace != workspace || d.generation != generation {
 		t.Fatal("closing the repository picker unloaded the source repository")
 	}
 	view.Key(0, ui.KeyEnter)
+	if err := view.Click("Open Recent"); err != nil {
+		t.Fatal(err)
+	}
 	view.Frame()
 	if _, ok := view.AccessByRole(ui.RoleMenuItem, target.Name); !ok {
 		t.Fatal("Enter on the restored trigger did not reopen the repository picker")
@@ -254,10 +261,11 @@ func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 	}
 
 	workspace, generation := d.workspace, d.generation
-	if err := view.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(view); err != nil {
 		t.Fatal(err)
 	}
 	view.Key(0, ui.KeyHome)
+	focusFirstRecentChoice(t, view, source.Name)
 	if !view.Focused(existing.Name) {
 		t.Fatal("Home did not focus the existing repository")
 	}
@@ -286,7 +294,7 @@ func TestWorkspaceRepositorySwitcherRefreshesTargets(t *testing.T) {
 	view.Frame()
 	detail := fmt.Sprintf("Focused the window showing %q.", target.Name)
 	if status, ok := view.AccessByRole(ui.RoleStatus, repositoryFocusNoticeTitle); !ok ||
-		status.Description != detail || !view.HasText(detail) || !view.Focused("Switch repository") {
+		status.Description != detail || !view.HasText(detail) || !view.Focused("Repository actions") {
 		t.Fatalf("the source window did not confirm the successful focus without moving its control focus: %q", view.Texts())
 	}
 }

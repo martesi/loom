@@ -80,7 +80,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 	switchFromHeader := func(wantPath string) {
 		t.Helper()
 		desktop.pairingFilter = pairingPaired
-		if err := tester.Click("Switch repository"); err != nil {
+		if err := openRecentMenu(tester); err != nil {
 			t.Fatalf("open workspace repository switcher: %v", err)
 		}
 		var target string
@@ -156,7 +156,7 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	openSwitchInspector(t, tester, desktop, dispatcher)
 	clickSwitchInspectorRelationship(t, tester, "Go to derived asset derived.png")
 	desktop.pairingFilter = pairingPaired
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open workspace repository switcher: %v", err)
 	}
 	if err := tester.Click("Stale Project"); err != nil {
@@ -269,7 +269,7 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 		}
 		return status, err
 	})
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open mounted repository switcher: %v", err)
 	}
 	if err := tester.Click(second.Name); err != nil {
@@ -384,7 +384,7 @@ func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t 
 			t.Fatalf("queue rejected saturation command %d of %d", i+1, commandQueueLimit)
 		}
 	}
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open repository switcher: %v", err)
 	}
 	if err := tester.Click(second.Name); err != nil {
@@ -542,7 +542,7 @@ func TestWorkspaceHeaderSelectsLateRepositoryWithoutLeavingSource(t *testing.T) 
 
 	const width, height = 900, 480
 	tester := ui.NewTester(desktop.View, float32(width), float32(height))
-	if err := tester.Click("Switch repository"); err != nil {
+	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open repository picker: %v", err)
 	}
 	tester.Key(0, ui.KeyEnd)
@@ -586,7 +586,7 @@ func TestWorkspaceHeaderDisablesRepositorySwitchWhileLoadingOrClosed(t *testing.
 				awaitShutdown(t, desktop.owner, "closed workspace header fixture")
 			}
 			tester := ui.NewTester(desktop.View, float32(800), float32(500))
-			button, ok := tester.AccessByRole(ui.RoleMenuButton, "Switch repository")
+			button, ok := tester.AccessByRole(ui.RoleMenuButton, "Repository actions")
 			if !ok || !button.Disabled || button.Expanded {
 				t.Fatalf("switch control in %s state = %#v, found %v", state.name, button, ok)
 			}

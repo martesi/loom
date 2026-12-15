@@ -40,7 +40,7 @@ func TestWorkspaceSwitchBackAndCloseRejectLateRepositoryCompletion(t *testing.T)
 				return originalExecute(command)
 			})
 
-			if err := tester.Click("Switch repository"); err != nil {
+			if err := openRecentMenu(tester); err != nil {
 				t.Fatalf("open switch menu: %v", err)
 			}
 			if err := tester.Click(second.Name); err != nil {

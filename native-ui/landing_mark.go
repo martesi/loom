@@ -15,10 +15,6 @@ var landingMarkSVG []byte
 var landingMark = ui.MustParseSVG(landingMarkSVG)
 
 const (
-	landingWelcomeMarkSize  = 56
-	landingHeaderMarkSize   = 26
-	landingRepoMarkSize     = 38
-	landingHeaderBrandGap   = 10
-	landingHeaderActionGap  = 8
-	landingRecentMarkRadius = 7
+	landingWelcomeMarkSize = 48
+	landingHeaderMarkSize  = 44
 )

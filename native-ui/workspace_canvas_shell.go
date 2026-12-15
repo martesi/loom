@@ -98,13 +98,6 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Theme) {
 	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(12), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		canvasPill("Canvas workspace controls", theme, .95).Children(func() {
-			toolbar := WorkspaceToolbarActions{
-				ChangeMode: actions.ChangeMode, SelectRepository: actions.SelectRepository,
-				RepoSwitcherOpen: actions.RepoSwitcherOpen, RepoSwitcherFocus: actions.RepoSwitcherFocus,
-				RefreshRepoSwitcher: actions.RefreshRepoSwitcher, RepoWindowIsOpen: actions.RepoWindowIsOpen,
-				ReadRepositories: actions.ReadRepositories, RepositoryMenuOpen: actions.RepositoryMenuOpen,
-			}
-			switchRepository(WorkspaceToolbarData{Repository: data.Repository, Repositories: actions.Repositories, Compact: true}, toolbar, theme)
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, theme, actions.CanvasModeReady)
 			button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil, theme)
 			canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
@@ -133,24 +126,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions, theme *ui.Them
 			inspector.OnClick(func() {
 				run("toggle-inspector")
 			})
-			canvasIconControl("Repository actions", moreIcon, false,
-				actions.OpenSettings != nil || actions.OpenPromptLibrary != nil || actions.ImportMedia != nil, theme).
-				Tooltip("Repository actions").Ref(actions.RepositoryActionsFocus).PopoverMenuButton(func(menu *ui.Menu) {
-				for _, item := range []struct {
-					label string
-					run   func()
-				}{
-					{"Settings…", actions.OpenSettings}, {"Prompt library…", actions.OpenPromptLibrary}, {"Import media", actions.ImportMedia},
-				} {
-					disabled := item.run == nil || item.label == "Import media" &&
-						actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()
-					menu.Item(item.label).Disabled(disabled).OnClick(item.run)
-				}
-			}, ui.PopoverMenuButtonOptions{
-				Placement: ui.Placement{Align: s.End, Offset: 8},
-				Panel:     s.Of(s.MinWidth(176), s.Padding(6), s.Gap(4)),
-				Item:      s.Of(s.Height(32), s.Padding(0, 12), s.Radius(4), s.FontSize(12)),
-			})
+			repositoryFileMenu(data, actions, theme)
 		})
 	})
 }
