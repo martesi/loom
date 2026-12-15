@@ -170,11 +170,14 @@ func (d *Desktop) renderLightboxRelations(label string, relations []service.Rela
 func (d *Desktop) renderLightboxLink(target service.LibraryRow, source bool, scope posterScope, paint *assetPosterPaint, posterRevision func() uint64) {
 	size := float32(64)
 	width := style.Width(size)
+	border := style.RGBA(63, 63, 70, .8)
 	if source {
 		size = 40
 		width = style.Width(style.Fill)
+		border = style.RGB(39, 39, 42)
 	}
-	button := ui.ButtonBase().Key(target.ID).Style(width, style.Height(size), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.Overflow(style.Clip), style.Radius(6), style.Background(lightboxSurface)).
+	button := ui.ButtonBase().Key(target.ID).Style(width, style.Height(size), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.Overflow(style.Clip), style.Radius(6), style.Background(lightboxSurface),
+		style.BorderWidth(1), style.BorderColor(border), style.Hover(style.BorderColor(style.RGB(96, 165, 250)))).
 		Label(target.FileName).FocusRingColor(style.RGBA(255, 255, 255, .6)).
 		Children(func() {
 			well := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).IgnoreInput(true)
@@ -202,7 +205,6 @@ func (d *Desktop) renderLightboxLink(target service.LibraryRow, source bool, sco
 				})
 			}
 		})
-	button.Style(style.Hover(style.BorderWidth(2), style.BorderColor(style.RGBA(255, 255, 255, .4))))
 	lightboxTooltip(button, target.FileName, "")
 	button.OnClick(func() {
 		d.runOnUI(func() { d.jumpLightboxOnUI(target.ID) })
