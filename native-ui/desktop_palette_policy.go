@@ -103,11 +103,6 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 			return false, "Settings are unavailable in this window."
 		}
 		return true, ""
-	case "open-prompt-library":
-		if d.dispatcher == nil {
-			return false, "Prompt Library is unavailable in this window."
-		}
-		return true, ""
 	case "show-shortcuts":
 		return true, ""
 	case "fit-all":
@@ -169,7 +164,7 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 			return false, "Select available assets."
 		}
 		return true, ""
-	case "add-tag", "save-prompt":
+	case "add-tag":
 		if d.inspectorScopeOnUI().path == "" {
 			return false, "Select available assets."
 		}

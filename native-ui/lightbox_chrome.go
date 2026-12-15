@@ -81,9 +81,6 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 				}
 				return ""
 			},
-			func() string {
-				return model().exportStatus
-			},
 			func() string { return model().copyStatus },
 		}
 		for _, status := range statuses {

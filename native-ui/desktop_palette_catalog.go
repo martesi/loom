@@ -50,7 +50,7 @@ func paletteCatalogSpecs() []CommandAction {
 			switch action.ID {
 			case "toggle-inspector", "open-inspector", "close-inspector", "pin-inspector", "unpin-inspector", "add-tag":
 				return true
-			case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file", "save-prompt", "open-prompt-library":
+			case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file":
 				return true
 			}
 			return false
