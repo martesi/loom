@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"loom/internal/media"
 	"loom/internal/store"
@@ -72,10 +73,22 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 	}
 	// Only the bare refusal permits this fallback. A joined error may
 	// include a failed handle close and must not turn into a cache hit.
-	if r.IsVideo || result.Outcome != PreviewFailed || result.CleanupFailed || err != errInvalidPreviewFile {
+	if r.IsVideo || result.Outcome != PreviewFailed || result.CleanupFailed || (err != errInvalidPreviewFile && err != syscall.ELOOP) {
 		return result, err
 	}
 	if _, invalid := previewCacheName(r.ImageID, r.Tier, "0000000000000000"); invalid != nil {
+		return result, err
+	}
+	if lightboxStillExtension(strings.ToLower(filepath.Ext(source.path))) {
+		linked, linkedErr := s.lookupContainedLinkedOriginal(ctx, r, source)
+		if linked.Outcome == PreviewReady || linked.Outcome == PreviewBusy || linked.Outcome == PreviewCanceled || linked.CleanupFailed {
+			return linked, linkedErr
+		}
+	}
+	// Linux reports ELOOP when strict open rejects a final symlink whose raw
+	// metadata lookup succeeded. That enables the proven original only,
+	// not the separate legacy thumbnail fallback.
+	if err != errInvalidPreviewFile {
 		return result, err
 	}
 	// A linked thumbnail needs no access to the failed original. Keep the

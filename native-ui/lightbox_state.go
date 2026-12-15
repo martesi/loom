@@ -56,6 +56,7 @@ type lightboxState struct {
 	animation             lightboxAnimation
 	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview source.
 	thumbnailOnly         bool
+	viewOnly              bool
 	revealNotice          revealErrorNotice
 	revealTrigger         ui.Element
 	copyStatus            string
@@ -269,7 +270,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.bitmap = nil
 	s.showAnimation(nil)
 	s.neighbors = [2]lightboxNeighbor{}
-	s.thumbnailOnly = false
+	s.thumbnailOnly, s.viewOnly = false, false
 	s.copyStatus = ""
 	s.status = "Loading preview…"
 	d.deferUIEffect(d.lightboxPreview.setSelectionForSource(pos.id, store.IsVideoFile(asset.FilePath), true, d.assetStatusVersion, previewSourceForSlide(asset)))
@@ -354,8 +355,8 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
 		s.showAnimation(result.Animation)
-		s.thumbnailOnly = result.ThumbnailOnly
-		if s.thumbnailOnly {
+		s.thumbnailOnly, s.viewOnly = result.ThumbnailOnly, result.ViewOnly
+		if s.thumbnailOnly || s.viewOnly {
 			s.stopFileCheck()
 		}
 		d.lightboxPreview.queueLightboxNeighbors(s, identity)
