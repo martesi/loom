@@ -50,6 +50,10 @@ func openWindowsPreview(p *confinedPreview, path string, access uint32) (*os.Fil
 // The caller owns the leaf and release. Retaining the ancestors also keeps
 // both verified names attached to the root during a Picker Copy proof.
 func openWindowsPreviewPinned(p *confinedPreview, path string, access, share, links uint32) (file *os.File, release func() error, err error) {
+	return openWindowsPreviewPinnedLeaf(p, path, access, share, links, false)
+}
+
+func openWindowsPreviewPinnedLeaf(p *confinedPreview, path string, access, share, links uint32, follow bool) (file *os.File, release func() error, err error) {
 	if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
 		return nil, nil, errInvalidPreviewFile
 	}
@@ -76,7 +80,11 @@ func openWindowsPreviewPinned(p *confinedPreview, path string, access, share, li
 	defer func() {
 		if err != nil {
 			if closeErr := closeDirs(); closeErr != nil {
-				err = errors.Join(err, closeErr)
+				if follow {
+					err = joinRenditionErrors(err, closeErr)
+				} else {
+					err = errors.Join(err, closeErr)
+				}
 			}
 		}
 	}()
@@ -93,7 +101,7 @@ func openWindowsPreviewPinned(p *confinedPreview, path string, access, share, li
 	if p.beforeWindowsLeaf != nil {
 		p.beforeWindowsLeaf()
 	}
-	file, err = openWindowsPreviewComponent(dir, parts[len(parts)-1], false, access, share, links)
+	file, err = openWindowsPinnedComponentLeaf(dir, parts[len(parts)-1], false, access, share, links, windows.FILE_OPEN, follow)
 	return file, closeDirs, err
 }
 
@@ -102,6 +110,10 @@ func openWindowsPreviewComponent(parent *os.File, name string, directory bool, a
 }
 
 func openWindowsPinnedComponent(parent *os.File, name string, directory bool, access, share, links, disposition uint32) (*os.File, error) {
+	return openWindowsPinnedComponentLeaf(parent, name, directory, access, share, links, disposition, false)
+}
+
+func openWindowsPinnedComponentLeaf(parent *os.File, name string, directory bool, access, share, links, disposition uint32, follow bool) (*os.File, error) {
 	objectName, err := windows.NewNTUnicodeString(name)
 	if err != nil {
 		return nil, err
@@ -111,7 +123,10 @@ func openWindowsPinnedComponent(parent *os.File, name string, directory bool, ac
 		return nil, err
 	}
 	var handle windows.Handle
-	options := uint32(windows.FILE_OPEN_REPARSE_POINT | windows.FILE_SYNCHRONOUS_IO_NONALERT)
+	options := uint32(windows.FILE_SYNCHRONOUS_IO_NONALERT)
+	if !follow {
+		options |= windows.FILE_OPEN_REPARSE_POINT
+	}
 	if directory {
 		options |= windows.FILE_DIRECTORY_FILE
 	} else {
@@ -143,15 +158,22 @@ func openWindowsPinnedComponent(parent *os.File, name string, directory bool, ac
 	}
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
-		return nil, errors.Join(err, windows.CloseHandle(handle))
+		closeErr := windows.CloseHandle(handle)
+		if follow {
+			return nil, joinRenditionErrors(err, closeErr)
+		}
+		return nil, errors.Join(err, closeErr)
 	}
 	kind, err := windows.GetFileType(handle)
 	isDirectory := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
 	if err != nil || kind != windows.FILE_TYPE_DISK || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
-		isDirectory != directory || (!directory && info.NumberOfLinks != links) {
+		isDirectory != directory || (!directory && !follow && info.NumberOfLinks != links) {
 		closeErr := windows.CloseHandle(handle)
 		if err == nil && closeErr == nil {
 			return nil, errInvalidPreviewFile
+		}
+		if follow {
+			return nil, joinRenditionErrors(errors.Join(errInvalidPreviewFile, err), closeErr)
 		}
 		return nil, errors.Join(errInvalidPreviewFile, err, closeErr)
 	}
