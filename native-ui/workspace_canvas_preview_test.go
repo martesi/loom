@@ -179,8 +179,95 @@ func TestCanvasPreviewRejectsStalePathAndCancelsOnStep(t *testing.T) {
 	for _, action := range []string{"Copy file path", "Reveal in File Manager"} {
 		click(action)
 		awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, action)
-		if tt.Clipboard() != "original" || !tt.HasText("Could not access the file. Check its location and try again.") {
+		message := "Could not access the file. Check its location and try again."
+		if action == "Reveal in File Manager" {
+			message = revealErrorTitle
+		}
+		if tt.Clipboard() != "original" || !tt.HasText(message) {
 			t.Fatalf("%s accepted stale media: %q / %q", action, tt.Clipboard(), tt.Texts())
 		}
+	}
+}
+
+func TestRevealFailureNotificationKeepsPreviewFocusAndEscapeOwnership(t *testing.T) {
+	for _, width := range []int{680, 1200} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			fixture := seedNativeArrangeFixture(t, "Reveal error", chronolayout.Input{
+				Nodes: []chronolayout.Node{{ID: "a", Width: 112, Height: 100}, {ID: "b", Width: 112, Height: 100}},
+				Edges: []chronolayout.Edge{{Source: "a", Target: "b", PairingOrder: 1}},
+			}, nativeArrangeFixtureOptions{})
+			height := 480
+			if width == 1200 {
+				height = 800
+			}
+			d, q, tt := openNativeArrangeJourney(t, fixture.path, width, height)
+			tt.ClickCount(canvasPointerCard(t, tt, fixture, "a.png", false).Center(), 2)
+			tt.Frame()
+			state := d.lightbox
+			if state == nil {
+				t.Fatal("missing Preview")
+			}
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			click("Show info panel")
+			asset, _ := state.asset(state.position.id)
+			if err := os.Remove(asset.FilePath); err != nil {
+				t.Fatal(err)
+			}
+			fail := func() {
+				t.Helper()
+				unlock := sync.OnceFunc(store.LockRepoOperations(fixture.path))
+				defer unlock()
+				if !tt.Focused("Reveal in File Manager") {
+					if err := tt.Focus("Reveal in File Manager"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				tt.Key(0, ui.KeyEnter)
+				tt.Frame()
+				if state.fileCheck == nil {
+					t.Fatal("keyboard Reveal did not start validation")
+				}
+				// The existing busy-disabled action can give up focus. Put
+				// focus on another usable control before the held result
+				// arrives; showing the alert must not move it.
+				if err := tt.Focus("Hide info panel"); err != nil {
+					t.Fatal(err)
+				}
+				unlock()
+				awaitRepositoryPhase(t, q, func() bool { return state.fileCheck != nil }, tt.Frame, "failed Reveal")
+				if _, ok := tt.AccessByRole(ui.RoleAlert, revealErrorTitle); !ok {
+					t.Fatal("no accessible alert")
+				}
+				if !tt.Focused("Hide info panel") {
+					t.Fatal("notification stole focus from another control")
+				}
+			}
+			fail()
+			if err := tt.Focus("Dismiss notification"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if state.revealNotice.visible() || d.lightbox != state || !tt.Focused("Reveal in File Manager") {
+				t.Fatal("focused Escape must dismiss only the notice and restore its trigger")
+			}
+			fail()
+			click("Dismiss notification")
+			if state.revealNotice.visible() || !tt.Focused("Reveal in File Manager") {
+				t.Fatal("pointer dismissal did not restore Reveal")
+			}
+			fail()
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if d.lightbox != nil {
+				t.Fatal("Escape outside the notice must keep closing Preview")
+			}
+		})
 	}
 }

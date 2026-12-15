@@ -3,7 +3,10 @@ package nativeui
 import (
 	"context"
 	"log"
+	"path/filepath"
 	"slices"
+
+	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 )
@@ -18,6 +21,7 @@ type assetFolderReveal struct {
 	assetMenuID int64
 	relation    inspectorRelationScope
 	openDrawer  bool
+	trigger     ui.Element
 }
 
 func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
@@ -68,8 +72,13 @@ func (d *Desktop) showInAssetFolderOnUI(owner *inspectorState) {
 	}
 }
 
-func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspectorScope, path string, assetMenuID int64) {
+func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspectorScope, path string, assetMenuID int64, trigger ...ui.Element) {
+	var focus ui.Element
+	if len(trigger) > 0 {
+		focus = trigger[0]
+	}
 	d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{
+		trigger:   focus,
 		workspace: d.workspace, owner: owner, scope: scope, revision: d.paletteContextRevision, path: path,
 		assetMenuID: assetMenuID, openDrawer: assetMenuID == 0 && (scope.page == canvasPage || owner != nil && owner.docked),
 	})
@@ -136,11 +145,15 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 	if err != nil {
 		d.deferUIEffect(request.cancel)
 		log.Printf("native folder operation=reveal cause_type=%T", err)
-		message := "Could not show the file in its folder. Check that it is still available."
-		if request.owner != nil {
-			request.owner.message = message
-		} else {
-			d.errorText = message
+		if extendedWorkspace {
+			message := "Could not show the file in its folder. Check that it is still available."
+			if request.owner != nil {
+				request.owner.message = message
+			} else {
+				d.errorText = message
+			}
+		} else if d.revealNotice != nil {
+			d.revealNotice.Set(revealErrorNotice{filename: filepath.Base(request.path), generation: d.generation, trigger: request.trigger})
 		}
 		return
 	}
