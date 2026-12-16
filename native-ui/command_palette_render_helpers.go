@@ -5,8 +5,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func paletteStatus(text string, theme *ui.Theme) {
-	ui.Text(text).Role(ui.RoleStatus).Style(s.Padding(4, 0), s.TextColor(theme.TextMuted))
+func paletteStatus(text string) {
+	ui.Text(text).Role(ui.RoleStatus).Style(s.Padding(4, 0), s.TextColor(s.Palette.TextMuted))
 }
 
 func paletteOwnerCurrent(data CommandPaletteData, actions CommandPaletteActions) bool {
