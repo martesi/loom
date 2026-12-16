@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
@@ -91,7 +92,7 @@ const (
 func tryLargeLightboxJPEG(ctx context.Context, data []byte, decode OriginalJPEGDecoder) image.Image {
 	// Preserve the existing renderer for files with a color profile until
 	// platform color-management parity is established.
-	if len(data) > scannedPNGByteLimit || bytes.Contains(data, []byte("ICC_PROFILE\x00")) || ctx.Err() != nil {
+	if len(data) > scannedPNGByteLimit || ctx.Err() != nil {
 		return nil
 	}
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
@@ -102,6 +103,9 @@ func tryLargeLightboxJPEG(ctx context.Context, data []byte, decode OriginalJPEGD
 	}
 	if cfg.Width <= maxPreviewAxis && cfg.Height <= maxPreviewAxis &&
 		cfg.Width <= lightboxSelectedStillPixelLimit/cfg.Height {
+		return nil
+	}
+	if !unprofiledJPEG(data) {
 		return nil
 	}
 	orientation, err := media.JPEGOrientation(bytes.NewReader(data))
@@ -126,4 +130,45 @@ func tryLargeLightboxJPEG(ctx context.Context, data []byte, decode OriginalJPEGD
 		return nil
 	}
 	return img
+}
+
+// A profile is an APP2 payload, not a substring in a comment or entropy
+// data. Follow all scans so a profile between progressive scans is refused.
+func unprofiledJPEG(data []byte) bool {
+	if !bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
+		return false
+	}
+	data = data[2:]
+	for {
+		i := bytes.IndexByte(data, 0xff)
+		if i < 0 {
+			return false
+		}
+		data = data[i+1:]
+		for len(data) != 0 && data[0] == 0xff {
+			data = data[1:]
+		}
+		if len(data) == 0 {
+			return false
+		}
+		marker := data[0]
+		data = data[1:]
+		switch {
+		case marker == 0xd9:
+			return true
+		case marker == 0x00, marker == 0x01, marker >= 0xd0 && marker <= 0xd7:
+			continue
+		}
+		if len(data) < 2 {
+			return false
+		}
+		length := int(binary.BigEndian.Uint16(data))
+		if length < 2 || length > len(data) {
+			return false
+		}
+		if marker == 0xe2 && bytes.HasPrefix(data[2:length], []byte("ICC_PROFILE\x00")) {
+			return false
+		}
+		data = data[length:]
+	}
 }
