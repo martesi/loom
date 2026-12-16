@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -19,6 +20,11 @@ func TestNativeNarrowInspectorSelectsAndClearsTheActiveAssets(t *testing.T) {
 			clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
 			tester.Key(ui.Cmd, ui.KeyI)
 			awaitInspectorReady(t, d, dispatcher, tester)
+			for _, at := range tester.Untracked() {
+				if strings.Contains(at, "desktop_drawer_inspector.go:") {
+					t.Errorf("Inspector read a one-time signal outside a binding at %s", at)
+				}
+			}
 			if d.drawerAssetsVisibleOnUI() || d.selectedID != a ||
 				d.inspector == nil || !slices.Equal(d.inspector.scope.ids, []int64{b}) {
 				t.Fatal("fixture must show Assets B in the Inspector with Assets closed and Canvas A remembered")
