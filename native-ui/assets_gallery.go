@@ -182,7 +182,17 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 			observeAssetPostersWithScroll(grid.Element, actions, paint, scroll)
 		}
 		if reveal >= 0 {
-			grid.ScrollTo(reveal, s.Start)
+			// GridView maps items to rows using its laid-out column count.
+			pending := true
+			ui.Effect(func() {
+				if !pending || grid.Size().Get().Width <= 0 {
+					return
+				}
+				pending = false
+				if i := index(readItems(), actions.RevealAssetID); i >= 0 {
+					grid.ScrollTo(i, s.Start)
+				}
+			})
 			grid.AutoFocus()
 		} else {
 			restoreMissingAssetFocus(actions.AssetRowFocus, grid.Element)
