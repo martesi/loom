@@ -4,7 +4,7 @@ import "encoding/binary"
 
 // Keep the still fast path away from sequences and files whose item properties
 // may require a display transform. Inspect box headers, not encoded payloads.
-func selectedAVIFLayout(brands, boxes []byte) bool {
+func avifStillLayout(brands, boxes []byte) bool {
 	if len(brands)%4 != 0 {
 		return false
 	}
