@@ -15,6 +15,11 @@ const (
 // image pixels. Admit a single still PNG without compressed metadata; keep
 // ordinary uncompressed ancillary chunks within one aggregate budget.
 func admitScannedPNGChunks(data []byte) bool {
+	return admitPNGChunks(data, false)
+}
+
+// Only the direct Go decoder can ignore compressed text without inflating it.
+func admitPNGChunks(data []byte, allowText bool) bool {
 	const signature = "\x89PNG\r\n\x1a\n"
 	if !bytes.HasPrefix(data, []byte(signature)) || len(data) > scannedPNGByteLimit {
 		return false
@@ -37,7 +42,11 @@ func admitScannedPNGChunks(data []byte) bool {
 			if size != 13 {
 				return false
 			}
-		case "zTXt", "iTXt", "iCCP", "zXIf", "acTL", "fcTL", "fdAT":
+		case "zTXt", "iTXt":
+			if !allowText {
+				return false
+			}
+		case "iCCP", "zXIf", "acTL", "fcTL", "fdAT":
 			return false
 		case "IDAT":
 			sawPixels = true
