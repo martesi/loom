@@ -13,6 +13,8 @@ import (
 const (
 	canvasModeSetting       = "canvas_mode"
 	modeLooseStageClearance = 120.0
+	canvasMinimumZoom       = 0.05
+	canvasFitPadding        = 1.2
 )
 
 func layoutCanvasMode(
@@ -317,8 +319,8 @@ func fitViewportForBoxes(boxes []chronolayout.Box, hostWidth, hostHeight float64
 	if err != nil {
 		return service.Viewport{}, err
 	}
-	zoom := math.Min(hostWidth/((bounds.right-bounds.left)*1.2), hostHeight/((bounds.bottom-bounds.top)*1.2))
-	zoom = math.Max(0.05, math.Min(4, zoom))
+	zoom := math.Min(hostWidth/((bounds.right-bounds.left)*canvasFitPadding), hostHeight/((bounds.bottom-bounds.top)*canvasFitPadding))
+	zoom = math.Max(canvasMinimumZoom, math.Min(4, zoom))
 	centerX, centerY := (bounds.left+bounds.right)/2, (bounds.top+bounds.bottom)/2
 	viewport := service.Viewport{X: hostWidth/2 - centerX*zoom, Y: hostHeight/2 - centerY*zoom, Zoom: zoom}
 	if !validViewport(viewport) {
