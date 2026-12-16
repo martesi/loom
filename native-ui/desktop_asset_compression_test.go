@@ -126,6 +126,18 @@ func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 				!tester.HasText("2 assets selected") {
 				t.Fatalf("wrong context selection or saved compression options: %+v; %q", state, tester.Texts())
 			}
+			tester.Resize(680, 480)
+			tester.Frame()
+			if dialog, ok := tester.AccessByRole(ui.RoleDialog, "Compress images"); !ok || dialog.Bounds.H > 448 {
+				t.Fatalf("compression dialog did not fit the resized window: %+v", dialog.Bounds)
+			}
+			for _, at := range tester.Untracked() {
+				if strings.Contains(at, "desktop_asset_compression.go:") {
+					t.Errorf("compression read a one-time signal outside a binding at %s", at)
+				}
+			}
+			tester.Resize(1250, 1040)
+			tester.Frame()
 			if scenario.editSource {
 				writePNG(t, images[a].FilePath, color.RGBA{R: 211, G: 155, B: 46, A: 255})
 			}

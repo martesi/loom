@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"strings"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -252,9 +253,24 @@ func TestSettingsViewConfirmationCanBeDismissedWithEscapeAndFitsNarrowWindow(t *
 	}
 	assertFound(t, tester, "Invalidate generated renditions?")
 	writeScreenshot(t, "settings-narrow-confirmation", tester.Image())
+	tester.Resize(320, 720)
+	tester.Frame()
+	if dialog, ok := tester.AccessByRole(ui.RoleDialog, "Invalidate generated renditions?"); !ok || dialog.Bounds.W != 288 {
+		t.Fatalf("confirmation did not follow the resized window: %+v", dialog.Bounds)
+	}
 	tester.Key(0, ui.KeyEscape)
 	if invalidations != 0 || tester.HasText("Invalidate generated renditions?") {
 		t.Fatalf("Escape did not cancel confirmation: calls=%d text=%q", invalidations, tester.Texts())
+	}
+	tester.Resize(900, 720)
+	tester.Frame()
+	if rail, ok := tester.AccessNamed("Settings sections"); !ok || rail.Bounds.W != 176 {
+		t.Fatalf("settings navigation did not move to its desktop rail: %+v", rail.Bounds)
+	}
+	for _, at := range tester.Untracked() {
+		if strings.Contains(at, "settings_view.go:") {
+			t.Errorf("settings read a one-time signal outside a binding at %s", at)
+		}
 	}
 }
 
