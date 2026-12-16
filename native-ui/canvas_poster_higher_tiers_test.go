@@ -116,7 +116,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	tester.Frame()
 	tester.Advance(canvasPromotionDelay)
 	read(640, service.PreviewReady)
-	expectTier(640, 320, id, fixture.ids["second.png"])
+	expectTier(640, 640, id, fixture.ids["second.png"])
 	assertCanvasPromotionPixels(t, tester, fixture, true)
 
 	zoom(2.5)
@@ -126,7 +126,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	assertCanvasTransitionPixel(t, tester, fixture, color.RGBA{R: 224, G: 32, B: 208, A: 255})
 	tester.Frame()
 	read(1280, service.PreviewReady)
-	expectTier(1280, 640, id, fixture.ids["second.png"])
+	expectTier(1280, 1280, id, fixture.ids["second.png"])
 	assertHigherCanvasPixels(t, tester, fixture, color.RGBA{R: 19, G: 67, B: 238}, color.RGBA{R: 44, G: 229, B: 238})
 
 	zoom(3.5)
@@ -171,7 +171,7 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	tester.Advance(canvasPromotionDelay)
 	read(2048, service.PreviewReady)
 	// The second card now lies outside the host and releases its baseline.
-	expectTier(2048, 1024, id)
+	expectTier(2048, 2048, id)
 	high := selectedCanvasPromotion(d).projection
 	outside := false
 	for _, asset := range d.workspace.Canvas.Images {
@@ -240,5 +240,35 @@ func assertCanvasTransitionPixel(t *testing.T, tester *ui.Tester, fixture native
 	x, y := (card.X+card.W/4)*scale, (card.Y+card.H/3)*scale
 	if got := img.RGBAAt(int(x), int(y)); got != want {
 		t.Fatalf("Canvas flashed to %v during a detail transition; keep %v", got, want)
+	}
+}
+
+func TestNativeCanvasColdZoomKeepsSourceResolutionBelowTopTier(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("confined previews require Linux or Windows")
+	}
+	fixture := seedCanvasPromotionFixture(t, false)
+	id := fixture.ids["poster.png"]
+	d, dispatch, tester := openNativeArrangeJourney(t, fixture.path, 1100, 720)
+	awaitCanvasPosters(t, d, dispatch, tester, 2, 2)
+
+	// This fixture has only a warm 320 preview for the 1600×800 original.
+	// Drive the mounted Canvas to request its highest tier without a seeded
+	// rendition or substituting the production poster lookup.
+	d.runOnUI(func() {
+		d.selectCanvasAssetOnUI(id)
+		d.changeCameraOnUI(service.Viewport{Zoom: 3.5})
+	})
+	tester.SetScale(2)
+	tester.Frame()
+	tester.Advance(canvasPromotionDelay)
+	key := canvasPosterKey{id: id}
+	awaitRepositoryPhase(t, dispatch, func() bool {
+		entry := d.canvasPosterPromotions[key]
+		return entry == nil || entry.loadedTier != 2048
+	}, tester.Frame, "cold Canvas detail")
+	bitmap := d.canvasPosterPromotions[key].bitmap
+	if w, h := bitmap.Size(); w != 1600 || h != 800 {
+		t.Fatalf("2048 tier painted %d×%d from a 1600×800 original", w, h)
 	}
 }

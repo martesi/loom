@@ -139,7 +139,7 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			assertCanvasPromotionPixels(t, tester, fixture, action == "ready")
 			if action == "ready" {
 				w, h := selectedCanvasPromotion(desktop).bitmap.Size()
-				if w != 320 || h != 160 || len(desktop.canvasPosterBitmaps) != 2 {
+				if w != 640 || h != 320 || len(desktop.canvasPosterBitmaps) != 2 {
 					t.Fatalf("promotion dimensions = %d×%d; retained baseline count = %d", w, h, len(desktop.canvasPosterBitmaps))
 				}
 				// A settled low tier uses the original 320 cache again, even

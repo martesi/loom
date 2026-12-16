@@ -338,7 +338,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	p.mu.Unlock()
 	tier, side := canvasPosterTier, canvasPosterMaxSide
 	if work.promotion != 0 {
-		tier, side = work.tier, work.tier/2
+		tier, side = work.tier, work.tier
 	} else if work.compact {
 		side = canvasPosterOverviewSide
 	}
