@@ -3,6 +3,8 @@ package nativeui
 import (
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -15,13 +17,24 @@ func TestFloatingAssetsMenuCentersPlacedImageWithoutTakingSelection(t *testing.T
 	previous := extendedWorkspace
 	extendedWorkspace = false
 	t.Cleanup(func() { extendedWorkspace = previous })
-	for _, width := range []int{680, 1200} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
+	for _, scenario := range []struct {
+		width   int
+		missing bool
+	}{{680, false}, {1200, false}, {680, true}} {
+		t.Run(fmt.Sprintf("%d/missing=%t", scenario.width, scenario.missing), func(t *testing.T) {
 			fixture := seedNativeArrangeFixture(t, "Asset center", chronolayout.Input{
 				Nodes: []chronolayout.Node{{ID: "a", Width: 112, Height: 100}, {ID: "b", Width: 112, Height: 100}},
 				Edges: []chronolayout.Edge{{Source: "a", Target: "b", PairingOrder: 1}},
 			}, nativeArrangeFixtureOptions{})
-			d, _, tester := openNativeArrangeJourney(t, fixture.path, width, 480)
+			if scenario.missing {
+				if err := os.Remove(filepath.Join(fixture.path, "a.png")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d, _, tester := openNativeArrangeJourney(t, fixture.path, scenario.width, 480)
+			if row := rowForName(d.workspace.Assets, "a.png"); row.ID != fixture.ids["a.png"] || row.Missing != scenario.missing {
+				t.Fatalf("unexpected fixture asset availability: %+v", row)
+			}
 			tester.Key(ui.Cmd, ui.KeyB)
 			tester.Frame()
 			label := assetListItemLabel(fixture.ids["a.png"], "a.png")
@@ -31,6 +44,9 @@ func TestFloatingAssetsMenuCentersPlacedImageWithoutTakingSelection(t *testing.T
 				t.Fatal(err)
 			}
 			tester.Frame()
+			if scenario.missing && tester.HasText("Preview") {
+				t.Fatal("missing original should still suppress Preview")
+			}
 			if err := tester.Click("Center on Canvas"); err != nil {
 				t.Fatal(err)
 			}
