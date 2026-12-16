@@ -68,8 +68,10 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 				},
 			})
 		}
-		if !extendedWorkspace && len(rows) == 1 && !rows[0].Missing && !rows[0].Trashed {
-			add("preview", "Preview", "preview", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
+		if !extendedWorkspace && len(rows) == 1 && !rows[0].Trashed {
+			if !rows[0].Missing {
+				add("preview", "Preview", "preview", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
+			}
 			if drawer {
 				if _, ok := d.assetMenuCenterViewportOnUI(id); ok {
 					add("center-on-canvas", "Center on Canvas", "preview", false, func() {
