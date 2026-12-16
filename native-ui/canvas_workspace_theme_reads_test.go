@@ -33,7 +33,6 @@ func TestCanvasWorkspaceKeepsThemeReadsBound(t *testing.T) {
 				v.Frame()
 			}
 			click("Assets")
-			click("Pin Assets drawer")
 			click("Asset list view")
 			click("Asset gallery view")
 			for _, mode := range []string{"Edit", "View"} {

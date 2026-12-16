@@ -75,7 +75,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			slot.Outcome.Status = commandFailed
 			slot.Outcome.Err = errors.Join(slot.Outcome.Err, err)
 		} else if len(placedSelection) != 0 {
-			if !d.canvasDrawers.assetsPinned {
+			if !d.canvasDrawers.keepsAssetsOpen() {
 				d.setCanvasDrawerOpenOnUI(false, false)
 			}
 			d.setCanvasSelectionOnUI(placedSelection)

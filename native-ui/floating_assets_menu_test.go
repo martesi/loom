@@ -14,7 +14,7 @@ func TestFloatingAssetsPeekContextMenu(t *testing.T) {
 	extendedWorkspace = false
 	t.Cleanup(func() { extendedWorkspace = prior })
 	for _, s := range [][2]float32{{680, 480}, {1200, 800}} {
-		for _, mode := range []string{"peek", "latched", "pinned"} {
+		for _, mode := range []string{"peek", "latched"} {
 			t.Run(fmt.Sprintf("%.0f-%s", s[0], mode), func(t *testing.T) {
 				f := seedArchivedAssetsFixture(t, "Atlas")
 				d, _, v := openPreviewWindowMedia(t, f.path)
@@ -24,12 +24,6 @@ func TestFloatingAssetsPeekContextMenu(t *testing.T) {
 				v.Frame()
 				if mode != "peek" {
 					v.ClickAt(ui.Point{X: 45, Y: 28})
-					v.Frame()
-				}
-				if mode == "pinned" {
-					if err := v.Click("Pin Assets drawer"); err != nil {
-						t.Fatal(err)
-					}
 					v.Frame()
 				}
 				lab := assetListItemLabel(f.images["active-plain.png"].ID, "active-plain.png")

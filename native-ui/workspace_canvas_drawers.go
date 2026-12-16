@@ -38,6 +38,13 @@ type canvasDrawerState struct {
 	focus                           canvasDrawerFocus
 }
 
+func (s *canvasDrawerState) keepsAssetsOpen() bool {
+	if !extendedWorkspace {
+		return s.assetsOpen && !s.floating.peek
+	}
+	return s.assetsPinned
+}
+
 type canvasDrawerView struct {
 	assets, inspector             bool
 	assetsPinned, inspectorPinned bool
