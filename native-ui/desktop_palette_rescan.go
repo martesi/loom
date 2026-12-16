@@ -196,8 +196,9 @@ func (d *Desktop) finishPaletteRescanOnUI(
 			log.Printf("loom: invalidate preview cache: %v", err)
 			d.errorText = "Could not invalidate the preview cache. Try again."
 		} else {
-			d.paletteRescanError = err.Error()
-			d.errorText = "Repository rescan failed: " + err.Error()
+			log.Printf("native repository failure operation=rescan category=%s cause=%v", classifyPreviewError(err), err)
+			d.paletteRescanError = "The current workspace remains open. Try again."
+			d.errorText = "Repository rescan failed: " + d.paletteRescanError
 		}
 		d.settingsSnapshot.Feedback = d.errorText
 		d.bumpPaletteContextOnUI()
