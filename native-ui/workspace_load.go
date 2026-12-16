@@ -11,6 +11,7 @@ import (
 )
 
 type WorkspaceData struct {
+	openRecentWarning        error
 	nativeMediaImport        *nativeMediaImportResult
 	Repository               repoapp.Repository
 	Assets                   []service.LibraryRow // Active snapshot; keep this source active-only for the palette.

@@ -306,3 +306,43 @@ func TestConcurrentRepositoryOpensRetainEveryRecent(t *testing.T) {
 		t.Fatalf("recent repositories = %d; want %d", len(config.Recent), count)
 	}
 }
+
+func TestOpenAndCreateReturnRepositoryWithBrokenRecentConfig(t *testing.T) {
+	for _, action := range []string{"path", "picker", "create"} {
+		t.Run(action, func(t *testing.T) {
+			isolateConfig(t)
+			cfgDir, err := os.UserConfigDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(cfgDir, "Loom", "config.json")
+			if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			original := "{unterminated config"
+			if err := os.WriteFile(config, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), action)
+			app := New(&pickerResult{path: path})
+			var repo *Repository
+			switch action {
+			case "path":
+				repo, err = app.Open(path)
+			case "picker":
+				repo, err = app.OpenFolder()
+			case "create":
+				repo, err = app.CreateRepo()
+			}
+			if repo == nil || repo.Name != action || err == nil {
+				t.Fatalf("want open repository with a Recent warning, got %+v, %v", repo, err)
+			}
+			if content, err := os.ReadFile(config); err != nil || string(content) != original {
+				t.Fatalf("corrupt configuration changed: %q, %v", content, err)
+			}
+			if recent, err := app.ListRecent(); recent != nil || err == nil {
+				t.Fatalf("Recent itself should still report invalid configuration: %v, %v", recent, err)
+			}
+		})
+	}
+}

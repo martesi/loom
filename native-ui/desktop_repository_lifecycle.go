@@ -359,6 +359,10 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.clearWorkspaceForRecent()
 		}
 	}
+	if workspace != nil && workspace.openRecentWarning != nil {
+		d.setRecentWarning(workspace.openRecentWarning)
+		workspace.openRecentWarning = nil
+	}
 	if changed := d.repositoryWindowChanged; changed != nil {
 		var repository repoapp.Repository
 		if d.workspace != nil {

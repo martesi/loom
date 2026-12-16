@@ -2,6 +2,8 @@ package nativeui
 
 import (
 	"context"
+	"errors"
+	"log"
 
 	"loom/internal/repoapp"
 )
@@ -45,26 +47,7 @@ func (d *Desktop) openRepositoryWithTransitionOnUI(path string, kind navigationK
 			}
 		}
 		repository, err := d.repositories.OpenContext(ctx, path)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		workspace, err := d.loadWorkspaceForNavigation(ctx, *repository)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		recent, err := d.repositories.ListRecent()
-		if err == nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, nil, ctxErr
-			}
-		}
-		return workspace, recent, err
+		return d.loadOpenedRepository(ctx, repository, err)
 	}, transition)
 }
 
@@ -78,26 +61,7 @@ func (d *Desktop) openFolderOnUI() {
 			return nil, nil, err
 		}
 		repository, err := d.repositories.OpenFolderContext(ctx)
-		if err != nil || repository == nil {
-			return nil, nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		workspace, err := d.loadWorkspaceForNavigation(ctx, *repository)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		recent, err := d.repositories.ListRecent()
-		if err == nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, nil, ctxErr
-			}
-		}
-		return workspace, recent, err
+		return d.loadOpenedRepository(ctx, repository, err)
 	})
 }
 
@@ -111,27 +75,32 @@ func (d *Desktop) createRepoOnUI() {
 			return nil, nil, err
 		}
 		repository, err := d.repositories.CreateRepoContext(ctx)
-		if err != nil || repository == nil {
-			return nil, nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		workspace, err := d.loadWorkspaceForNavigation(ctx, *repository)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		recent, err := d.repositories.ListRecent()
-		if err == nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, nil, ctxErr
-			}
-		}
-		return workspace, recent, err
+		return d.loadOpenedRepository(ctx, repository, err)
 	})
+}
+
+// A selected repository is usable independently of the app-global Recent list.
+func (d *Desktop) loadOpenedRepository(ctx context.Context, repo *repoapp.Repository, recentWriteErr error) (*WorkspaceData, []repoapp.Repository, error) {
+	if repo == nil {
+		return nil, nil, recentWriteErr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	workspace, err := d.loadWorkspaceForNavigation(ctx, *repo)
+	if err != nil {
+		return nil, nil, err
+	}
+	recent, recentReadErr := d.repositories.ListRecent()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if recentWriteErr != nil || (recent == nil && recentReadErr != nil) {
+		log.Printf("native repository operation=open_recent cause=%v", errors.Join(recentWriteErr, recentReadErr))
+		workspace.openRecentWarning = errors.New("Could not load or save Open Recent.")
+		return workspace, recent, nil
+	}
+	return workspace, recent, recentReadErr
 }
 
 // Refresh the header's recent choices without navigating or blocking its frame.
