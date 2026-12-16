@@ -1,8 +1,11 @@
 package nativeui
 
 import (
+	"bytes"
+	"errors"
 	"image"
 	"image/color"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +19,60 @@ import (
 
 	"loom/internal/service"
 )
+
+func TestNativeAssetCompressionReportsLayoutRefreshFailure(t *testing.T) {
+	if !service.LightboxExportSupported() {
+		t.Skip("confined compression requires Linux or Windows")
+	}
+	path, images := seedAssetSortAssets(t)
+	d, dispatcher, tester := openArchivedAssetBrowser(t, path)
+	tester.Resize(1250, 1040)
+	tester.Frame()
+	openCatalogDrawer(t, tester)
+	label := assetListItemLabel(images["newest.png"].ID, "newest.png")
+	clickDrawerPaletteControl(t, tester, label)
+	if err := tester.RightClick(label); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.Click("Compress…"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetCompression != nil && d.assetCompression.loading }, nil, "compression preferences")
+	catalog, err := readAssetLifecycleCatalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	oldLog := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(oldLog) })
+	// The copy is committed and the Assets catalog reload succeeds, but the
+	// Canvas layout could not be refreshed. Inject the worker's completion.
+	cause := errors.New("refresh canvas placement: injected read failure")
+	d.runOnUI(func() {
+		const id = 101
+		d.assetCompression.commandID = id
+		d.applyAssetLifecycleOutcomeOnUI(currentCommandOutcome{
+			ID: id, TargetPath: path, Outcome: commandOutcome{Status: commandFailed, Err: cause,
+				Rescan: &desktopRescanPayload{
+					lifecycle:        &assetLifecycleRequest{source: d.workspace, action: compressAssetMenuAction},
+					lifecycleCatalog: catalog,
+					assetCompression: &assetCompressionOutcome{compressed: 1, refreshFailed: true},
+					err:              cause,
+				}},
+		})
+	})
+	tester.Frame()
+	const want = "1 compressed. Workspace refresh failed. Rescan the repository before retrying."
+	if d.assetCompression.notice != want || !tester.HasText(want) {
+		t.Fatalf("compression feedback = %q; want %q", d.assetCompression.notice, want)
+	}
+	if !strings.Contains(logs.String(), cause.Error()) {
+		t.Fatalf("compression log omitted the cause: %s", logs.String())
+	}
+}
 
 func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 	if !service.LightboxExportSupported() {

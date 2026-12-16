@@ -37,6 +37,7 @@ type assetCompressionBatch struct {
 type assetCompressionOutcome struct {
 	compressed, failed int
 	settingsFailed     bool
+	refreshFailed      bool
 	affectedIDs        []int64
 }
 
@@ -431,7 +432,7 @@ func runAssetCompressionBatch(path string, batch *assetCompressionBatch) (*asset
 	return result, errors.Join(failures...)
 }
 
-func (d *Desktop) finishAssetMenuCompressionOnUI(slot currentCommandOutcome, result *desktopRescanPayload) {
+func (d *Desktop) finishAssetMenuCompressionOnUI(slot currentCommandOutcome, result *desktopRescanPayload, reconciliationFailed bool) {
 	state := d.assetCompression
 	if state == nil || state.commandID != slot.ID || !state.current(d) {
 		return
@@ -452,8 +453,8 @@ func (d *Desktop) finishAssetMenuCompressionOnUI(slot currentCommandOutcome, res
 		if compression.failed != 0 {
 			state.notice += fmt.Sprintf(", %d failed. Check FFmpeg, the original files, and available space.", compression.failed)
 		}
-		if result.lifecycleCatalog == nil {
-			state.notice += ". Refresh the repository to see the results."
+		if result.lifecycleCatalog == nil || compression.refreshFailed || reconciliationFailed {
+			state.notice += ". Workspace refresh failed. Rescan the repository before retrying."
 		}
 		// An in-place replacement changes the source fingerprint. A second
 		// run must use a fresh snapshot, never the prior source identity.
