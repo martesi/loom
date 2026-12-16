@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"image"
 	"image/draw"
@@ -51,7 +50,7 @@ func decodeStagedStillPreview(ctx context.Context, src string, maxWidth int) (im
 	var pixels image.Image
 	if ext == ".jpg" || ext == ".jpeg" {
 		// A separate profile may need the legacy renderer's color handling.
-		if bytes.Contains(data, []byte("ICC_PROFILE\x00")) {
+		if !unprofiledJPEG(data) {
 			return nil, nil
 		}
 		pixels = decodeOrientedJPEG(data)
