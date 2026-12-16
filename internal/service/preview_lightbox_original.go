@@ -109,6 +109,9 @@ func decodeSelectedLightboxOriginal(ctx context.Context, data []byte, ext string
 		animation = decodeLightboxGIF(ctx, data)
 		if animation != nil {
 			pixels = animation.Frames[0].Image
+			if len(animation.Frames) == 1 {
+				animation = nil // Static GIFs need no animation timer.
+			}
 		}
 	case ".png":
 		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {

@@ -51,7 +51,7 @@ func admitLightboxGIF(data []byte) bool {
 		at++
 		switch block {
 		case 0x3b: // Trailer.
-			return frames > 1
+			return frames > 0
 		case 0x21: // Extension.
 			if at >= len(data) {
 				return false
