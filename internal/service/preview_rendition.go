@@ -73,10 +73,13 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 
 // LookupLightboxRenditionWithDecoder enables a native codec for a selected,
 // verified ordinary JPEG outside the portable decoder's size budget.
-func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string, decoder OriginalJPEGDecoder) (PreviewResult, error) {
+func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string, decoder OriginalJPEGDecoder) (result PreviewResult, err error) {
+	if !r.IsVideo {
+		defer func() { s.finishLightboxOriginal(ctx, &result, err) }()
+	}
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
 	generation := s.inner.lightboxOriginals.selectSource(ctx, lightboxOriginalKey{r.ImageID, source})
-	result, err := s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false, generation, decoder)
+	result, err = s.lookupRenditionFor(ctx, r, renderStagedPreview, &source, false, generation, decoder)
 	if ctx.Err() == nil && result.Outcome != PreviewReady && result.Outcome != PreviewBusy && result.Outcome != PreviewCanceled {
 		s.inner.lightboxOriginals.discard(generation)
 	}
@@ -93,6 +96,9 @@ func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context,
 		if linked.Outcome == PreviewReady || linked.Outcome == PreviewBusy || linked.Outcome == PreviewCanceled || linked.CleanupFailed {
 			return linked, linkedErr
 		}
+		result.OriginalIssue = lightboxOriginalIssue(linkedErr)
+	} else {
+		result.OriginalIssue = LightboxOriginalFormat
 	}
 	// Linux reports ELOOP when strict open rejects a final symlink whose raw
 	// metadata lookup succeeded. That enables the proven original only,
@@ -103,6 +109,7 @@ func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context,
 	// A linked thumbnail needs no access to the failed original. Keep the
 	// requested slide identity, even though only the 320px cache is eligible.
 	poster, posterErr := s.lookupLinkedPoster(ctx, r, &source)
+	poster.OriginalIssue = result.OriginalIssue
 	if poster.Outcome == PreviewReady || poster.Outcome == PreviewBusy || poster.Outcome == PreviewCanceled || poster.CleanupFailed {
 		return poster, posterErr
 	}
@@ -173,7 +180,9 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 	var animation *PreviewAnimation
 	if original != nil && !prefetch {
 		pixels, animation, err = p.lightboxOriginal(work, r, row, token, generation, decoder)
-		if err != nil {
+		if issue, ok := err.(LightboxOriginalIssue); ok {
+			result.OriginalIssue, err = issue, nil
+		} else if err != nil {
 			return scannedPNGError(result, err)
 		}
 	}
@@ -201,6 +210,7 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 			case warm.Outcome == PreviewMiss && errors.Is(warmErr, os.ErrNotExist):
 				// Continue to the bounded rendition; do not decode originals for neighbors.
 			default:
+				warm.OriginalIssue = result.OriginalIssue
 				return warm, warmErr
 			}
 		}

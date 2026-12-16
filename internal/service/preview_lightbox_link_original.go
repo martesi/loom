@@ -62,9 +62,14 @@ func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r Previ
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if !before.Mode().IsRegular() || before.Size() <= 0 || before.Size() > scannedPNGByteLimit ||
-		previewRevision(selected.path, before.Size(), before.ModTime(), selected.revision) != link.token {
+	if !before.Mode().IsRegular() || previewRevision(selected.path, before.Size(), before.ModTime(), selected.revision) != link.token {
 		return nil, nil, "", errPreviewSnapshotStale
+	}
+	if before.Size() > scannedPNGByteLimit {
+		return nil, nil, "", LightboxOriginalByteLimit
+	}
+	if before.Size() <= 0 {
+		return nil, nil, "", LightboxOriginalDecode
 	}
 	if err := p.checkLightboxLink(ctx, r, selected, link, before); err != nil {
 		return nil, nil, "", err
@@ -87,7 +92,7 @@ func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r Previ
 		return nil, nil, "", err
 	}
 	if pixels == nil {
-		return nil, nil, "", errPreviewSnapshotInvalid
+		return nil, nil, "", LightboxOriginalDecode
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, nil, "", err

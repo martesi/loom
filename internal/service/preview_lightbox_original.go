@@ -32,8 +32,11 @@ const (
 // bytes bounded separately from the decoded pixels.
 func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest, row previewSnapshotRow, token string, generation uint64, decoder OriginalJPEGDecoder) (image.Image, *PreviewAnimation, error) {
 	ext := strings.ToLower(filepath.Ext(row.path))
-	if r.IsVideo || !lightboxStillExtension(ext) {
+	if r.IsVideo {
 		return nil, nil, nil
+	}
+	if !lightboxStillExtension(ext) {
+		return nil, nil, LightboxOriginalFormat
 	}
 	rel, err := filepath.Rel(p.root.path, row.path)
 	first, _, _ := strings.Cut(rel, string(filepath.Separator))
@@ -44,8 +47,11 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
 	}
-	if info.Size() <= 0 || info.Size() > scannedPNGByteLimit {
-		return nil, nil, nil
+	if info.Size() > scannedPNGByteLimit {
+		return nil, nil, LightboxOriginalByteLimit
+	}
+	if info.Size() <= 0 {
+		return nil, nil, LightboxOriginalDecode
 	}
 	data, before, err := p.readSmallRenditionSource(rel, row, token, nil)
 	if err != nil {
@@ -64,8 +70,11 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
 		}
 	}
-	if err := ctx.Err(); err != nil || pixels == nil {
+	if err := ctx.Err(); err != nil {
 		return nil, nil, err
+	}
+	if pixels == nil {
+		return nil, nil, LightboxOriginalDecode
 	}
 	var reusable *image.RGBA
 	if animation == nil {

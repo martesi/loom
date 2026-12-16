@@ -16,7 +16,7 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 	}
 	enabled := func() bool { return false }
 	ui.Box().Style(style.Position(style.Absolute), style.Top(16), style.Left(16)).Children(func() {
-		lightboxIconButton(func() string { return "Close preview" }, "Escape", lightboxCloseIcon, func() float32 { return 36 }, 16, enabled).
+		lightboxIconButton(func() string { return "Close preview" }, "Escape", lightboxCloseIcon, func() float32 { return 36 }, 16, enabled).Ref(&s.closeTrigger).
 			OnClick(func() { open.Set(false) })
 	})
 	ui.Row().Style(style.Position(style.Absolute), style.Top(16), style.Right(16), style.Padding(4, 9), style.Gap(3),

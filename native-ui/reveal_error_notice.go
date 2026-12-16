@@ -26,9 +26,35 @@ const revealErrorTitle = "File no longer available"
 
 var revealErrorIcon = lightboxIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 8v4.5m0 3.5h.01"/>`)
 
+type errorNoticeContent struct {
+	title, reason string
+	spans         []ui.Span
+}
+
+func (n revealErrorNotice) content(compact bool) errorNoticeContent {
+	if !n.visible() {
+		return errorNoticeContent{}
+	}
+	if compact {
+		return errorNoticeContent{title: revealErrorTitle, reason: "Could not show the file in its folder. Check that it’s still available."}
+	}
+	const lead, tail = "Could not show ", " in its folder. Check that it’s still available."
+	return errorNoticeContent{revealErrorTitle, lead + n.filename + tail, []ui.Span{
+		{Text: lead},
+		{Text: n.filename, Style: style.Of(style.Font("monospace"), style.FontSize(11))},
+		{Text: tail},
+	}}
+}
+
 func renderRevealErrorNotice(read func() revealErrorNotice, width func() float32, dark func() bool, preview bool, dismiss func(bool)) {
+	errorNotice(func() errorNoticeContent { return read().content(width() < 820) }, width, dark, preview, dismiss)
+}
+
+func errorNotice(read func() errorNoticeContent, width func() float32, dark func() bool, preview bool, dismiss func(bool)) {
 	c := ui.Current()
-	ui.Show(func() bool { return read().visible() }, func() {
+	titleText := func() string { return read().title }
+	reason := func() string { return read().reason }
+	ui.Show(func() bool { return reason() != "" }, func() {
 		transition := &ui.Transition{
 			Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)},
 			Opacity:   true, Pose: true, ExitDuration: 140 * time.Millisecond, ExitEase: ui.CubicBezier(.42, 0, 1, 1),
@@ -55,12 +81,6 @@ func renderRevealErrorNotice(read func() revealErrorNotice, width func() float32
 		red := col(style.RGBA(220, 38, 38, 1), style.RGBA(248, 113, 113, 1))
 		hover := style.RGBA(128, 128, 128, .14)
 		compact := func() bool { return width() < 820 }
-		reason := func() string {
-			if compact() {
-				return "Could not show the file in its folder. Check that it’s still available."
-			}
-			return "Could not show " + read().filename + " in its folder. Check that it’s still available."
-		}
 		maxWidth := func() float32 {
 			if compact() {
 				if preview {
@@ -70,7 +90,7 @@ func renderRevealErrorNotice(read func() revealErrorNotice, width func() float32
 			}
 			return 332
 		}
-		ui.Row().Role(ui.RoleAlert).Label(revealErrorTitle).Description(reason).Style(style.Position(style.Absolute), style.Right(16), style.Bottom(func() float32 {
+		ui.Row().Role(ui.RoleAlert).Label(titleText).Description(reason).Style(style.Position(style.Absolute), style.Right(16), style.Bottom(func() float32 {
 			if !preview && width() < 820 {
 				return 60
 			}
@@ -90,16 +110,13 @@ func renderRevealErrorNotice(read func() revealErrorNotice, width func() float32
 				ui.Icon(revealErrorIcon).Style(style.Width(14), style.Height(14), style.TextColor(red))
 			})
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				ui.Text(revealErrorTitle).Style(style.FontSize(12.5), style.When(compact, style.FontSize(12)), style.FontWeight(600), style.TextColor(title))
+				ui.Text(titleText).Style(style.FontSize(12.5), style.When(compact, style.FontSize(12)), style.FontWeight(600), style.TextColor(title))
 				ui.Spans(func() []ui.Span {
-					if compact() {
-						return []ui.Span{{Text: reason()}}
+					n := read()
+					if n.spans != nil {
+						return n.spans
 					}
-					return []ui.Span{
-						{Text: "Could not show "},
-						{Text: read().filename, Style: style.Of(style.Font("monospace"), style.FontSize(11))},
-						{Text: " in its folder. Check that it’s still available."},
-					}
+					return []ui.Span{{Text: n.reason}}
 				}).Style(style.FontSize(11.5), style.When(compact, style.FontSize(11)), style.TextColor(body))
 			})
 			close := ui.ButtonBase().Label("Dismiss notification").Style(style.Width(28), style.Height(28), style.NoShrink(true),

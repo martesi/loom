@@ -149,14 +149,14 @@ func TestLightboxRenditionPrefetchReusesWarmPixelsAndHonorsSource(t *testing.T) 
 		t.Fatalf("a warm cache bypassed the displayed source guard: %v / %v", stale.Outcome, err)
 	}
 	prefetched, err := session.PrefetchLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
-	if err != nil || prefetched.Outcome != PreviewReady || prefetched.Image == nil {
+	if err != nil || prefetched.Outcome != PreviewReady || prefetched.Image == nil || prefetched.OriginalIssue != "" {
 		t.Fatalf("warm prefetch: %v / %v", prefetched.Outcome, err)
 	}
 	if err := os.Remove(cacheFile); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := session.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
-	if err != nil || loaded.Outcome != PreviewReady || loaded.Image != prefetched.Image {
+	if err != nil || loaded.Outcome != PreviewReady || loaded.Image != prefetched.Image || loaded.OriginalIssue != LightboxOriginalDecode {
 		t.Fatalf("foreground lookup decoded again rather than reusing prefetched pixels: %v / %v", loaded.Outcome, err)
 	}
 }
