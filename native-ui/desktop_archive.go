@@ -135,6 +135,7 @@ func (d *Desktop) executeAssetLifecycleCommand(command repositoryCommand) (comma
 		failures = append(failures, err)
 		if len(compression.affectedIDs) > 0 {
 			canvasChange, err = readCanvasAssetChange(images, command.targetPath, compression.affectedIDs, request.knownCanvasIDs, service.ReadLayoutSnapshot)
+			compression.refreshFailed = err != nil
 			failures = append(failures, err)
 		}
 	case trashAssetsAction, restoreAssetsAction, purgeAssetsAction:
@@ -245,7 +246,7 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 		if err := errors.Join(slot.Outcome.Err, reconciliationErr); err != nil {
 			log.Printf("loom: Assets compression: %v", err)
 		}
-		d.finishAssetMenuCompressionOnUI(slot, result)
+		d.finishAssetMenuCompressionOnUI(slot, result, reconciliationErr != nil)
 		d.bumpPaletteContextOnUI()
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
