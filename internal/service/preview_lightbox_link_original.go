@@ -48,35 +48,57 @@ func (s *PreviewSession) lookupLinkedLightboxOriginal(ctx context.Context, r Pre
 	return result, nil
 }
 
-func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r PreviewRequest, selected previewSnapshotRow) (_ image.Image, _ *PreviewAnimation, _ string, err error) {
-	link, err := p.snapshotLightboxLink(ctx, r, selected)
+func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r PreviewRequest, selected previewSnapshotRow) (image.Image, *PreviewAnimation, string, error) {
+	link, err := p.snapshotLightboxLink(ctx, r, &selected)
 	if err != nil {
 		return nil, nil, "", err
 	}
+	var pixels image.Image
+	var animation *PreviewAnimation
+	err = p.withVerifiedLinkedStill(ctx, r, link, func(data []byte) error {
+		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, strings.ToLower(filepath.Ext(selected.path)))
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if pixels == nil {
+			return LightboxOriginalDecode
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return pixels, animation, link.token, nil
+}
+
+// Pass detached bytes to a native decoder only while the registered link,
+// pinned regular target and source fingerprint agree. Recheck after decoding
+// before either native surface is allowed to publish pixels.
+func (p *previewSession) withVerifiedLinkedStill(ctx context.Context, r PreviewRequest, link lightboxLinkSnapshot, decode func([]byte) error) (err error) {
 	pinned, err := pinLightboxLinkTarget(p.root, link.relative)
 	if err != nil {
-		return nil, nil, "", markPreviewMissingPath(err)
+		return markPreviewMissingPath(err)
 	}
 	defer closeLightboxLinkFile(pinned, &err)
 	before, err := pinned.Stat()
 	if err != nil {
-		return nil, nil, "", err
+		return err
 	}
-	if !before.Mode().IsRegular() || previewRevision(selected.path, before.Size(), before.ModTime(), selected.revision) != link.token {
-		return nil, nil, "", errPreviewSnapshotStale
+	if !before.Mode().IsRegular() || previewRevision(link.row.path, before.Size(), before.ModTime(), link.row.revision) != link.token {
+		return errPreviewSnapshotStale
 	}
 	if before.Size() > scannedPNGByteLimit {
-		return nil, nil, "", LightboxOriginalByteLimit
+		return LightboxOriginalByteLimit
 	}
 	if before.Size() <= 0 {
-		return nil, nil, "", LightboxOriginalDecode
+		return LightboxOriginalDecode
 	}
-	if err := p.checkLightboxLink(ctx, r, selected, link, before); err != nil {
-		return nil, nil, "", err
+	if err := p.checkLightboxLink(ctx, r, link, before); err != nil {
+		return err
 	}
 	file, err := openPinnedLightboxLinkTarget(p.root, pinned)
 	if err != nil {
-		return nil, nil, "", err
+		return markPreviewMissingPath(err)
 	}
 	defer closeLightboxLinkFile(file, &err)
 	if p.root.afterOpen != nil {
@@ -84,34 +106,34 @@ func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r Previ
 	}
 	var data bytes.Buffer
 	data.Grow(int(before.Size()))
-	if err := copyVerifiedRenditionSource(ctx, &data, file, before, selected.fingerprint); err != nil {
-		return nil, nil, "", err
+	if err := copyVerifiedRenditionSource(ctx, &data, file, before, link.row.fingerprint); err != nil {
+		return err
 	}
-	pixels, animation := decodeSelectedLightboxOriginal(ctx, data.Bytes(), strings.ToLower(filepath.Ext(selected.path)))
 	if err := ctx.Err(); err != nil {
-		return nil, nil, "", err
+		return err
 	}
-	if pixels == nil {
-		return nil, nil, "", LightboxOriginalDecode
+	if err := decode(data.Bytes()); err != nil {
+		return err
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return nil, nil, "", err
+		return err
 	}
-	if err := copyVerifiedRenditionSource(ctx, io.Discard, file, before, selected.fingerprint); err != nil {
-		return nil, nil, "", err
+	if err := copyVerifiedRenditionSource(ctx, io.Discard, file, before, link.row.fingerprint); err != nil {
+		return err
 	}
-	if err := p.checkLightboxLink(ctx, r, selected, link, before); err != nil {
-		return nil, nil, "", err
+	if err := p.checkLightboxLink(ctx, r, link, before); err != nil {
+		return err
 	}
-	return pixels, animation, link.token, ctx.Err()
+	return ctx.Err()
 }
 
 type lightboxLinkSnapshot struct {
+	row                      previewSnapshotRow
 	relative, literal, token string
 	info                     os.FileInfo
 }
 
-func (p *previewSession) snapshotLightboxLink(ctx context.Context, r PreviewRequest, selected previewSnapshotRow) (lightboxLinkSnapshot, error) {
+func (p *previewSession) snapshotLightboxLink(ctx context.Context, r PreviewRequest, selected *previewSnapshotRow) (lightboxLinkSnapshot, error) {
 	unlock, ok := tryPreviewReadLocks(ctx, p.repo.Path, r.ImageID)
 	if !ok {
 		if err := ctx.Err(); err != nil {
@@ -126,7 +148,7 @@ func (p *previewSession) snapshotLightboxLink(ctx context.Context, r PreviewRequ
 	if err != nil {
 		return lightboxLinkSnapshot{}, err
 	}
-	if row != selected {
+	if selected != nil && row != *selected {
 		return lightboxLinkSnapshot{}, errPreviewSnapshotStale
 	}
 	relative, err := filepath.Rel(p.root.path, row.path)
@@ -144,10 +166,10 @@ func (p *previewSession) snapshotLightboxLink(ctx context.Context, r PreviewRequ
 	if !sameLinkedEntryVersion(link, current) {
 		return lightboxLinkSnapshot{}, errPreviewSnapshotStale
 	}
-	return lightboxLinkSnapshot{relative: relative, literal: literal, token: token, info: link}, nil
+	return lightboxLinkSnapshot{row: row, relative: relative, literal: literal, token: token, info: link}, nil
 }
 
-func (p *previewSession) checkLightboxLink(ctx context.Context, r PreviewRequest, selected previewSnapshotRow, first lightboxLinkSnapshot, target os.FileInfo) (err error) {
+func (p *previewSession) checkLightboxLink(ctx context.Context, r PreviewRequest, first lightboxLinkSnapshot, target os.FileInfo) (err error) {
 	current, err := pinLightboxLinkTarget(p.root, first.relative)
 	if err != nil {
 		return err
@@ -157,7 +179,7 @@ func (p *previewSession) checkLightboxLink(ctx context.Context, r PreviewRequest
 	if err != nil {
 		return err
 	}
-	next, err := p.snapshotLightboxLink(ctx, r, selected)
+	next, err := p.snapshotLightboxLink(ctx, r, &first.row)
 	if err != nil {
 		return err
 	}

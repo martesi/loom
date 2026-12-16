@@ -17,13 +17,20 @@ import (
 // thumbnails. Other linked originals show only an existing catalogued cache
 // entry; that fallback never follows the link or authorizes exporting bytes.
 func (s *PreviewSession) LookupPosterRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
+	return s.lookupPosterRendition(ctx, r, false)
+}
+
+func (s *PreviewSession) lookupPosterRendition(ctx context.Context, r PreviewRequest, linkedCanvas bool) (PreviewResult, error) {
 	if !r.IsVideo && r.Tier == 320 {
 		if pasted, handled, err := s.lookupClipboardPosterPNG(ctx, r); handled {
 			return pasted, err
 		}
 	}
 	result, err := s.LookupRendition(ctx, r)
-	if result.CleanupFailed || result.Outcome != PreviewMiss && result.Outcome != PreviewFailed {
+	if result.CleanupFailed || result.Outcome == PreviewBusy || result.Outcome == PreviewCanceled {
+		return result, err
+	}
+	if result.Outcome == PreviewReady && (!linkedCanvas || r.Tier == 320 || posterLongEdge(result) >= r.Tier) {
 		return result, err
 	}
 	if !r.IsVideo && r.Tier == 320 && (result.Outcome == PreviewMiss || errors.Is(err, errInvalidPreviewFile)) {
@@ -33,10 +40,24 @@ func (s *PreviewSession) LookupPosterRendition(ctx context.Context, r PreviewReq
 			return owned, ownedErr
 		}
 	}
-	poster, fallbackErr := s.lookupLinkedPoster(ctx, r, nil)
-	if poster.Outcome == PreviewReady || poster.Outcome == PreviewCanceled || poster.CleanupFailed {
-		return poster, fallbackErr
+	if result.Outcome != PreviewReady {
+		poster, fallbackErr := s.lookupLinkedPoster(ctx, r, nil)
+		if poster.Outcome == PreviewCanceled || poster.CleanupFailed {
+			return poster, fallbackErr
+		}
+		if poster.Outcome == PreviewReady {
+			result, err = poster, fallbackErr
+		}
 	}
+	if !linkedCanvas || result.Outcome == PreviewReady && (r.Tier == 320 || posterLongEdge(result) >= r.Tier) {
+		return result, err
+	}
+	rendition, handled, renditionErr := s.lookupLinkedCanvasStill(ctx, r, result)
+	if rendition.Outcome == PreviewReady || rendition.Outcome == PreviewBusy || rendition.Outcome == PreviewCanceled || rendition.CleanupFailed ||
+		handled && result.Outcome != PreviewReady {
+		return rendition, renditionErr
+	}
+	// Keep the existing valid poster when the native decoder cannot improve it.
 	return result, err
 }
 
