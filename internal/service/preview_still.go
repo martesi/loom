@@ -20,9 +20,7 @@ func decodeStagedStillPreview(ctx context.Context, src string, maxWidth int) (im
 		return nil, errInvalidPreviewImage
 	}
 	ext := strings.ToLower(filepath.Ext(src))
-	switch ext {
-	case ".png", ".jpg", ".jpeg", ".webp", ".avif":
-	default:
+	if !nativeStillRenditionFormat(ext) {
 		return nil, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -43,6 +41,20 @@ func decodeStagedStillPreview(ctx context.Context, src string, maxWidth int) (im
 	if err := joinRenditionErrors(readErr, f.Close()); err != nil {
 		return nil, err
 	}
+	return decodeNativeStillRendition(ctx, data, ext, maxWidth)
+}
+
+func nativeStillRenditionFormat(ext string) bool {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".webp", ".avif":
+		return true
+	}
+	return false
+}
+
+// The caller supplies detached bytes already checked against its source and
+// encoded-byte budget, and a validated rendition width.
+func decodeNativeStillRendition(ctx context.Context, data []byte, ext string, maxWidth int) (image.Image, error) {
 	if ext == ".webp" && len(data) > 20 && string(data[12:16]) == "VP8X" &&
 		data[20]&(0x20|0x08|0x02) != 0 {
 		return nil, nil // Preserve ICC, EXIF and animation handling in FFmpeg.

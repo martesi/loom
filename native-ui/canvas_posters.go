@@ -85,6 +85,7 @@ type canvasPosterBatch struct {
 	scope            posterScope
 	epoch            uint64
 	keys             []canvasPosterKey
+	linked           []canvasPosterKey
 	done             map[canvasPosterKey]bool
 	detailed         map[canvasPosterKey]bool
 	active           canvasPosterKey
@@ -104,18 +105,19 @@ type canvasPosterWork struct {
 	promotion  uint64
 	tier       int
 	compact    bool
+	linked     bool
 }
 
-func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey, retained map[canvasPosterKey]bool) func() {
+func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterKey, retained map[canvasPosterKey]bool, linked []canvasPosterKey) func() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	batch := &p.canvasPosters
 	if scope == (posterScope{}) {
-		keys = nil
+		keys, linked = nil, nil
 	} else {
 		keys = keys[:min(scope.keyLimit(), len(keys))]
 	}
-	if p.closed || (batch.scope == scope && slices.Equal(batch.keys, keys)) {
+	if p.closed || (batch.scope == scope && slices.Equal(batch.keys, keys) && slices.Equal(batch.linked, linked)) {
 		return nil
 	}
 	var cancel context.CancelFunc
@@ -123,17 +125,22 @@ func (p *desktopPreview) setPosterDemand(scope posterScope, keys []canvasPosterK
 		cancel = batch.cancel
 		*batch = canvasPosterBatch{scope: scope, epoch: batch.epoch + 1}
 	} else {
-		if !slices.Contains(keys, batch.active) {
+		if !slices.Contains(keys, batch.active) || slices.Contains(batch.linked, batch.active) != slices.Contains(linked, batch.active) {
 			cancel = batch.cancel
 		}
 		for key := range batch.done {
 			if !slices.Contains(keys, key) {
 				delete(batch.done, key)
 				delete(batch.detailed, key)
+			} else if !retained[key] && slices.Contains(linked, key) != slices.Contains(batch.linked, key) {
+				// A queued upload can lose its admission before Draw commits it.
+				// Only retain a detail slot when that bitmap is already visible.
+				delete(batch.done, key)
+				delete(batch.detailed, key)
 			}
 		}
 	}
-	batch.keys = slices.Clone(keys)
+	batch.keys, batch.linked = slices.Clone(keys), slices.Clone(linked)
 	if len(retained) > 0 {
 		if batch.done == nil {
 			batch.done = make(map[canvasPosterKey]bool, len(retained))
@@ -208,12 +215,14 @@ func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSes
 	for i, key := range batch.keys {
 		if !batch.done[key] {
 			return canvasPosterWork{key: key, repository: p.repository, repoGen: p.repoGen, epoch: batch.epoch,
-				compact: batch.scope.canvas != nil && (i >= canvasPosterLimit || len(batch.detailed) >= canvasPosterLimit)}, p.session, true
+				compact: batch.scope.canvas != nil && (i >= canvasPosterLimit || len(batch.detailed) >= canvasPosterLimit),
+				linked:  slices.Contains(batch.linked, key)}, p.session, true
 		}
 	}
 	if batch.promotion.id > 0 && !batch.promotionDone && slices.Contains(batch.keys, batch.promotion) {
 		return canvasPosterWork{key: batch.promotion, repository: p.repository, repoGen: p.repoGen,
-			epoch: batch.epoch, promotion: batch.promotionVersion, tier: batch.promotionTier}, p.session, true
+			epoch: batch.epoch, promotion: batch.promotionVersion, tier: batch.promotionTier,
+			linked: slices.Contains(batch.linked, batch.promotion)}, p.session, true
 	}
 	return canvasPosterWork{}, nil, false
 }
@@ -222,6 +231,7 @@ func (p *desktopPreview) matchesCanvasPosterLocked(work canvasPosterWork) bool {
 	batch := &p.canvasPosters
 	return !p.closed && work.repository == p.repository && work.repoGen == p.repoGen &&
 		work.epoch == batch.epoch && slices.Contains(batch.keys, work.key) &&
+		work.linked == slices.Contains(batch.linked, work.key) &&
 		(work.promotion == 0 || work.promotion == batch.promotionVersion && work.key == batch.promotion && work.tier == batch.promotionTier)
 }
 
@@ -348,6 +358,9 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 			return p.canvasPosterLookup(ctx, session, req)
 		}
 		if actual, ok := session.(*service.PreviewSession); ok {
+			if work.linked {
+				return actual.LookupCanvasRendition(ctx, req)
+			}
 			return actual.LookupPosterRendition(ctx, req)
 		}
 		return session.Lookup(ctx, req)
@@ -402,6 +415,9 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 		}
 	}
 	p.mu.Unlock()
+	if current && work.linked && result.Outcome == service.PreviewFailed && !result.CleanupFailed {
+		p.recordDiagnostic(previewDiagnosticLookup, err, false)
+	}
 	if current && (pixels != nil || work.promotion != 0) {
 		if downgrade {
 			pixels = scaleCanvasPoster(pixels, canvasPosterOverviewSide)
@@ -436,6 +452,7 @@ func scaleCanvasPoster(src image.Image, maxSide int) *image.RGBA {
 type canvasAndDrawerPosterDemand struct {
 	canvas     *service.CanvasData
 	canvasKeys []canvasPosterKey
+	linkedKeys []canvasPosterKey
 	drawer     assetPosterScope
 	drawerKeys []canvasPosterKey
 	inspector  canvasPosterKey
@@ -479,6 +496,25 @@ func (d *Desktop) canvasPosterKeysWithDrawerOnUI(keys []canvasPosterKey, inspect
 	return canvasDrawerPosterKeys(keys, inspector, drawer)
 }
 
+// Only the visible Canvas detail budget can read uncached symlink targets.
+// The drawer and dense overview can still consume previously cached tiers.
+func canvasLinkedPosterKeys(keys []canvasPosterKey, projections []canvasPosterProjection) []canvasPosterKey {
+	var detail [canvasPosterLimit]canvasPosterKey
+	linked := detail[:0]
+	for _, projection := range projections {
+		linked = append(linked, projection.key)
+	}
+	for _, key := range keys {
+		if len(linked) == canvasPosterLimit {
+			break
+		}
+		if !key.isVideo && !slices.Contains(linked, key) {
+			linked = append(linked, key)
+		}
+	}
+	return linked
+}
+
 // Draw runs after View, when the host's current layout is known.
 func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasData, keys []canvasPosterKey, projections []canvasPosterProjection) {
 	d.runOnUI(func() {
@@ -491,9 +527,10 @@ func (d *Desktop) setDrawnCanvasPosters(p *ui.Painter, canvas *service.CanvasDat
 				demand.drawer, demand.drawerKeys = assetPosterScope{}, nil
 			}
 			inspector := d.canvasInspectorPosterKeyOnUI()
+			linked := canvasLinkedPosterKeys(keys, projections)
 			if demand.canvas != canvas || !slices.Equal(demand.canvasKeys, keys) || d.posterSource != scope ||
-				drawerExpired || demand.inspector != inspector {
-				demand.canvas, demand.canvasKeys, demand.inspector = canvas, keys, inspector
+				drawerExpired || demand.inspector != inspector || !slices.Equal(demand.linkedKeys, linked) {
+				demand.canvas, demand.canvasKeys, demand.inspector, demand.linkedKeys = canvas, keys, inspector, linked
 				d.setPosterScopeOnUI(scope, d.canvasPosterKeysWithDrawerOnUI(keys, inspector))
 			}
 			d.observeCanvasPosterPromotionOnUI(p, keys, projections)
@@ -608,7 +645,11 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 	}
 	// The worker assigns the retained bitmaps against its active detail budget.
 	// Don't change the presentation if the demand itself did not change.
-	effect := d.preview.setPosterDemand(scope, keys, retained)
+	var linked []canvasPosterKey
+	if scope.canvas != nil && scope.canvas == d.canvasPosterDemand.canvas {
+		linked = d.canvasPosterDemand.linkedKeys
+	}
+	effect := d.preview.setPosterDemand(scope, keys, retained, linked)
 	if effect == nil {
 		return
 	}

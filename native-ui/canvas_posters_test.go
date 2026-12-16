@@ -71,7 +71,7 @@ func TestCanvasPosterScopeChangeCancelsAndRejectsLateResult(t *testing.T) {
 	worker := &desktopPreview{repository: t.TempDir(), repoGen: 1, wake: make(chan struct{}, 1)}
 	canvas := &service.CanvasData{}
 	first := canvasPosterKey{id: 42}
-	worker.setPosterDemand(posterScope{canvas: canvas}, []canvasPosterKey{first}, nil)()
+	worker.setPosterDemand(posterScope{canvas: canvas}, []canvasPosterKey{first}, nil, nil)()
 	work, _, ok := worker.nextCanvasPoster()
 	if !ok {
 		t.Fatal("the initial visible card did not get a cache lookup")
@@ -79,14 +79,14 @@ func TestCanvasPosterScopeChangeCancelsAndRejectsLateResult(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	worker.canvasPosters.active, worker.canvasPosters.cancel = first, cancel
-	worker.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, []canvasPosterKey{first}, nil)()
+	worker.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, []canvasPosterKey{first}, nil, nil)()
 	if ctx.Err() != context.Canceled {
 		t.Fatal("replacing the Canvas snapshot did not cancel the old lookup")
 	}
 	if worker.matchesCanvasPosterLocked(work) {
 		t.Fatal("a late result matched a replacement Canvas snapshot with the same ID")
 	}
-	worker.setPosterDemand(posterScope{}, nil, nil)()
+	worker.setPosterDemand(posterScope{}, nil, nil, nil)()
 	if _, _, ok := worker.nextCanvasPoster(); ok {
 		t.Fatal("a hidden Canvas kept admitting cache reads")
 	}
@@ -454,7 +454,7 @@ func TestRetainedPosterLeavesFirstDetailSlotForCompactOnlyCard(t *testing.T) {
 		hasDetail[keys[i]] = i != 0
 	}
 	p := &desktopPreview{repository: t.TempDir(), repoGen: 1, wake: make(chan struct{}, 1)}
-	p.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, keys, hasDetail)()
+	p.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, keys, hasDetail, nil)()
 	work, _, ok := p.nextCanvasPoster()
 	if !ok || work.key != keys[0] || work.compact || len(p.canvasPosters.detailed) != canvasPosterLimit-1 {
 		t.Fatal("retained details occupied the first card's pending detail slot")
