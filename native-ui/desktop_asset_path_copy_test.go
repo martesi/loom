@@ -188,3 +188,71 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 		})
 	}
 }
+
+func TestPeekAssetsKeepsPendingPathCopyVisible(t *testing.T) {
+	isolateConfigDir(t)
+	prior := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prior })
+	for _, mode := range []string{"complete", "stale workspace"} {
+		t.Run(mode, func(t *testing.T) {
+			invalidate := mode == "stale workspace"
+			path, images := seedAssetSortAssets(t)
+			d, dispatch, tester := openPreviewWindowMedia(t, path)
+			tester.Resize(1240, 900)
+			tester.Frame()
+			tester.MoveTo(ui.Point{X: 45, Y: 28})
+			tester.Frame()
+			if !d.canvasDrawers.floating.peek {
+				t.Fatal("hover did not open Assets in peek mode")
+			}
+
+			const name = "tie-a.png"
+			const command = "Copy as Path"
+			func() {
+				unlock := store.LockRepoOperations(path)
+				defer unlock()
+				if err := tester.RightClick(assetListItemLabel(images[name].ID, name)); err != nil {
+					t.Fatal(err)
+				}
+				if err := tester.Click("Copy"); err != nil {
+					t.Fatal(err)
+				}
+				if err := tester.Click(command); err != nil {
+					t.Fatal(err)
+				}
+				tester.MoveTo(ui.Point{X: 900, Y: 300})
+				tester.Frame()
+				if !d.canvasDrawers.floating.peek || d.canvasDrawers.floating.hovered || d.clipboardCopySequence == 0 {
+					t.Fatal("fixture did not leave a copy pending outside the peeked drawer")
+				}
+				tester.Advance(350 * time.Millisecond)
+				if !d.drawerAssetsVisibleOnUI() || tester.Clipboard() != "" {
+					t.Fatal("peek hid Assets before its accepted file-path copy finished")
+				}
+				if invalidate {
+					d.runOnUI(func() {
+						d.stateMu.Lock()
+						d.generation++
+						d.stateMu.Unlock()
+					})
+				}
+			}()
+			if invalidate {
+				d.noOwnerWork.Wait()
+				drainQueuedUpdates(dispatch)
+				tester.Frame()
+				if tester.Clipboard() != "" {
+					t.Fatal("a stale copy published after the workspace generation changed")
+				}
+			} else {
+				want := images[name].FilePath
+				awaitRepositoryPhase(t, dispatch, func() bool { return tester.Clipboard() != want }, func() { tester.Frame() }, "peek path clipboard write")
+			}
+			tester.Advance(350 * time.Millisecond)
+			if d.drawerAssetsVisibleOnUI() {
+				t.Fatal("peek stayed open after the path copy completed")
+			}
+		})
+	}
+}

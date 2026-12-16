@@ -230,9 +230,10 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, asset service.LibraryRow,
 	if done == nil {
 		return
 	}
-	workspace, generation, revision := d.workspace, d.generation, d.paletteContextRevision
+	workspace, generation, revision, dispatcher := d.workspace, d.generation, d.paletteContextRevision, d.dispatcher
 	d.clipboardCopySequence++
 	sequence := d.clipboardCopySequence
+	release := d.holdFloatingAssetsForPathCopy(c, drawer)
 	d.errorText = ""
 	current := func() bool {
 		if d.workspace != workspace || d.generation != generation || d.paletteContextRevision != revision ||
@@ -247,25 +248,38 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, asset service.LibraryRow,
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		err := service.CheckAssetFileLocation(ctx, workspace.Repository.Path, asset.ID, asset.FilePath)
-		d.dispatch(generation, func() {
-			if !current() {
-				return
-			}
-			if err != nil {
-				log.Printf("native clipboard operation=copy-asset-path cause_type=%T", err)
-				d.errorText = "Could not copy the file path. Check that the file is still available."
-				return
-			}
-			d.deferUIEffect(func() {
-				c.WriteClipboardThen(asset.FilePath, func(err error) {
-					if err == nil {
-						return
-					}
-					d.runOnUI(func() {
-						if current() {
-							log.Printf("native clipboard operation=write-asset-path cause_type=%T", err)
-							d.errorText = "Could not copy the file path to the clipboard."
-						}
+		// Even a stale completion must release its own peek hold. The
+		// current check below still fences publication to the original scope.
+		d.stateMu.Lock()
+		closed := d.closed
+		d.stateMu.Unlock()
+		if closed {
+			return
+		}
+		dispatcher.Dispatch(func() {
+			d.runOnUI(func() {
+				if d.closed {
+					return
+				}
+				if !current() {
+					release()
+					return
+				}
+				if err != nil {
+					release()
+					log.Printf("native clipboard operation=copy-asset-path cause_type=%T", err)
+					d.errorText = "Could not copy the file path. Check that the file is still available."
+					return
+				}
+				d.deferUIEffect(func() {
+					c.WriteClipboardThen(asset.FilePath, func(err error) {
+						d.runOnUI(func() {
+							release()
+							if err != nil && current() {
+								log.Printf("native clipboard operation=write-asset-path cause_type=%T", err)
+								d.errorText = "Could not copy the file path to the clipboard."
+							}
+						})
 					})
 				})
 			})

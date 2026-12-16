@@ -23,7 +23,12 @@ func drawFloatingAssetIcon(p *ui.Painter, b ui.Rect, icon *ui.SVG, size float32,
 	p.Icon(icon, ui.Rect{X: b.X + (b.W-size)/2, Y: b.Y + (b.H-size)/2, W: size, H: size}, ink)
 }
 
+type floatingAssetsPathCopy struct {
+	generation, revision, sequence uint64
+}
+
 type floatingAssetsState struct {
+	pathCopy    floatingAssetsPathCopy
 	trigger     ui.Element
 	peek        bool
 	hovered     bool
@@ -39,6 +44,9 @@ func (d *Desktop) closeFloatingAssets() {
 }
 
 func (d *Desktop) updateFloatingAssetsLeave(c *ui.Context) {
+	if d.floatingAssetsPathCopyHeld() {
+		return
+	}
 	drawers := &d.canvasDrawers
 	f := &drawers.floating
 	if f.cancelLeave != nil {
@@ -59,6 +67,36 @@ func (d *Desktop) updateFloatingAssetsLeave(c *ui.Context) {
 			}
 		})
 	})
+}
+
+func (d *Desktop) floatingAssetsPathCopyScope() floatingAssetsPathCopy {
+	return floatingAssetsPathCopy{d.generation, d.paletteContextRevision, d.clipboardCopySequence}
+}
+
+func (d *Desktop) floatingAssetsPathCopyHeld() bool {
+	hold := d.canvasDrawers.floating.pathCopy
+	return hold.sequence != 0 && hold == d.floatingAssetsPathCopyScope()
+}
+
+// Leaving the peek menu while its accepted copy checks the source should
+// not dismiss the drawer; explicit closure and newer scopes still win.
+func (d *Desktop) holdFloatingAssetsForPathCopy(c *ui.Context, drawer bool) func() {
+	f := &d.canvasDrawers.floating
+	if !drawer || extendedWorkspace || !f.peek {
+		return func() {}
+	}
+	hold := d.floatingAssetsPathCopyScope()
+	f.pathCopy = hold
+	if f.cancelLeave != nil {
+		f.cancelLeave()
+		f.cancelLeave = nil
+	}
+	return func() {
+		if f.pathCopy == hold {
+			f.pathCopy = floatingAssetsPathCopy{}
+			d.updateFloatingAssetsLeave(c)
+		}
+	}
 }
 
 // An asset menu can extend beyond the drawer. Keep the hovered drawer
