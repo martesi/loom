@@ -11,6 +11,25 @@ import (
 	"github.com/gen2brain/gav1d/avif"
 )
 
+func TestSelectedAVIFWithExifKeepsOriginalPixels(t *testing.T) {
+	// A synthetic 32×16 red still with EXIF ImageDescription and no transforms.
+	data, err := os.ReadFile("testdata/lightbox-exif.avif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img := DecodeAVIFStill(data); img != nil {
+		t.Fatal("background AVIF should keep using the existing fallback")
+	}
+	img := DecodeSelectedAVIFStill(data)
+	if want := image.Rect(0, 0, 32, 16); img == nil || img.Bounds() != want {
+		t.Fatalf("selected AVIF should render original bounds %v; got %v", want, img)
+	}
+	r, g, b, a := img.At(16, 8).RGBA()
+	if r < 180*257 || g > 65*257 || b > 55*257 || a != 65535 {
+		t.Fatalf("original red pixel changed: %d %d %d %d", r, g, b, a)
+	}
+}
+
 func TestOrdinaryAVIFDimensionsWithoutFFprobe(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	var data bytes.Buffer
@@ -50,6 +69,9 @@ func TestOrdinaryAVIFDimensionsWithoutFFprobe(t *testing.T) {
 		dataWithTag := append(bytes.Clone(data.Bytes()), tag...)
 		if _, ok := avifStillConfig(dataWithTag); ok || DecodeAVIFStill(dataWithTag) != nil {
 			t.Errorf("complex AVIF admitted for %q", tag)
+		}
+		if tag != "Exif" && DecodeSelectedAVIFStill(dataWithTag) != nil {
+			t.Errorf("selected AVIF admitted for %q", tag)
 		}
 	}
 }

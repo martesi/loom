@@ -45,10 +45,10 @@ func avifStillDimensions(ctx context.Context, path string) (Dimensions, bool) {
 }
 
 func avifStillConfig(data []byte) (image.Config, bool) {
-	return avifStillConfigWithinBudget(data, maxAVIFStillPixels)
+	return avifStillConfigWithinBudget(data, maxAVIFStillPixels, false)
 }
 
-func avifStillConfigWithinBudget(data []byte, pixelLimit int) (image.Config, bool) {
+func avifStillConfigWithinBudget(data []byte, pixelLimit int, allowExif bool) (image.Config, bool) {
 	if len(data) < 16 || len(data) > maxAVIFStillBytes || string(data[4:12]) != "ftypavif" {
 		return image.Config{}, false
 	}
@@ -59,10 +59,13 @@ func avifStillConfigWithinBudget(data []byte, pixelLimit int) (image.Config, boo
 	// Detection can conservatively reject a still whose compressed data
 	// happens to contain one of these tags. Do not replace the legacy
 	// renderer for images with competing tracks or display transforms.
-	for _, tag := range [...]string{"moov", "irot", "imir", "clap", "Exif"} {
+	for _, tag := range [...]string{"moov", "irot", "imir", "clap"} {
 		if bytes.Contains(data[ftyp:], []byte(tag)) {
 			return image.Config{}, false
 		}
+	}
+	if !allowExif && bytes.Contains(data[ftyp:], []byte("Exif")) {
+		return image.Config{}, false
 	}
 	cfg, err := avif.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
@@ -75,13 +78,15 @@ func avifStillConfigWithinBudget(data []byte, pixelLimit int) (image.Config, boo
 // DecodeAVIFStill handles bounded ordinary 8-bit stills, including alpha.
 // An unsupported file returns nil so the caller can keep its legacy renderer.
 func DecodeAVIFStill(data []byte) image.Image {
-	return decodeAVIFStillWithinBudget(data, maxAVIFStillPixels)
+	return decodeAVIFStillWithinBudget(data, maxAVIFStillPixels, false)
 }
 
 // DecodeSelectedAVIFStill allows the selected Lightbox image the same
 // pixel budget as its JPEG and PNG paths. Posters retain their smaller cap.
 func DecodeSelectedAVIFStill(data []byte) image.Image {
-	img := decodeAVIFStillWithinBudget(data, (96<<20)/8)
+	// AVIF display transforms are container properties, not EXIF metadata.
+	// Allow EXIF in the selected image without changing background previews.
+	img := decodeAVIFStillWithinBudget(data, (96<<20)/8, true)
 	// Opaque NRGBA is already premultiplied. Share the decoded pixels
 	// with the native bitmap rather than allocating a second frame.
 	if pixels, ok := img.(*image.NRGBA); ok && pixels.Opaque() {
@@ -90,8 +95,8 @@ func DecodeSelectedAVIFStill(data []byte) image.Image {
 	return img
 }
 
-func decodeAVIFStillWithinBudget(data []byte, pixelLimit int) image.Image {
-	cfg, ok := avifStillConfigWithinBudget(data, pixelLimit)
+func decodeAVIFStillWithinBudget(data []byte, pixelLimit int, allowExif bool) image.Image {
+	cfg, ok := avifStillConfigWithinBudget(data, pixelLimit, allowExif)
 	if !ok {
 		return nil
 	}
