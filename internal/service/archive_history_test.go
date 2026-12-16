@@ -32,3 +32,31 @@ func TestSetArchivedNoOpPreservesHistory(t *testing.T) {
 		t.Fatalf("one undo did not unarchive the asset: archive=%t, %v", row.Archived, err)
 	}
 }
+
+func TestArchiveRejectsAssetsNoLongerEligible(t *testing.T) {
+	for _, column := range []string{"trashed", "import_undone"} {
+		t.Run(column, func(t *testing.T) {
+			path, repo, ids := graphFixture(t)
+			if _, err := repo.DB.Exec("UPDATE images SET "+column+"=1 WHERE id=?", ids[0]); err != nil {
+				t.Fatal(err)
+			}
+			before, err := repo.UndoCursor()
+			if err != nil {
+				t.Fatal(err)
+			}
+			api := &ImageService{}
+			for _, archive := range []bool{true, false} {
+				if err := api.SetArchived(path, ids[0], archive); err == nil {
+					t.Errorf("archive=%v reported success for %s asset", archive, column)
+				}
+			}
+			row, err := repo.GetImageByID(ids[0])
+			if err != nil || row.Archived {
+				t.Fatalf("failed operation changed asset archive state: %+v, %v", row, err)
+			}
+			if after, err := repo.UndoCursor(); err != nil || after != before {
+				t.Fatalf("failed operation changed history: %d→%d, %v", before, after, err)
+			}
+		})
+	}
+}

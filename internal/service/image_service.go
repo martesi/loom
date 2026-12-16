@@ -405,7 +405,10 @@ func (s *ImageService) SetArchived(repoPath string, imageID int64, archived bool
 	if err != nil {
 		return err
 	}
-	if image.Archived == archived || image.Trashed || image.ImportUndone {
+	if image.Trashed || image.ImportUndone {
+		return fmt.Errorf("asset %d cannot change archive state: trashed=%t import undone=%t", imageID, image.Trashed, image.ImportUndone)
+	}
+	if image.Archived == archived {
 		return nil
 	}
 	if err := repo.SetArchived(imageID, archived); err != nil {
