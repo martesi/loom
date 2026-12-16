@@ -129,6 +129,9 @@ func TestLightboxWebPNoOpEXIF(t *testing.T) {
 				if got.Image != nil || got.OriginalIssue != LightboxOriginalDecode {
 					t.Fatalf("unsupported EXIF reached original pixels: outcome=%v reason=%v err=%v", got.Outcome, got.OriginalIssue, err)
 				}
+				if got.Diagnostic.String() != "stage=original_decode decoder=webp cause=decoder_rejected" {
+					t.Fatalf("lost the original decoder cause: %s", got.Diagnostic)
+				}
 				return
 			}
 			if err != nil || got.Outcome != PreviewReady || got.Image == nil || got.Image.Bounds() != control.Bounds() || got.OriginalIssue != "" {

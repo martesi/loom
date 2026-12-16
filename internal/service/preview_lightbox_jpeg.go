@@ -18,6 +18,10 @@ func decodeLightboxJPEG(data []byte) image.Image {
 		return nil
 	}
 	// MyGo shares a tightly packed RGBA buffer for view and copy.
+	return rgbaLightboxJPEG(view)
+}
+
+func rgbaLightboxJPEG(view image.Image) image.Image {
 	bounds := view.Bounds()
 	oriented := image.NewRGBA(bounds)
 	draw.Draw(oriented, bounds, view, image.Point{}, draw.Src)
@@ -25,6 +29,10 @@ func decodeLightboxJPEG(data []byte) image.Image {
 }
 
 func decodeOrientedJPEG(data []byte) image.Image {
+	return decodeOrientedJPEGWithinBudget(data, lightboxSelectedStillPixelLimit)
+}
+
+func decodeOrientedJPEGWithinBudget(data []byte, pixelsLimit int) image.Image {
 	orientation, err := media.JPEGOrientation(bytes.NewReader(data))
 	if err != nil {
 		return nil
@@ -32,7 +40,7 @@ func decodeOrientedJPEG(data []byte) image.Image {
 	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	width, height := config.Width, config.Height
 	if err != nil || width <= 0 || height <= 0 || width > maxPreviewAxis || height > maxPreviewAxis ||
-		width > lightboxSelectedStillPixelLimit/height {
+		width > pixelsLimit/height {
 		return nil
 	}
 	pixels, err := jpeg.Decode(bytes.NewReader(data))
@@ -78,6 +86,39 @@ func (img orientedJPEG) At(x, y int) color.Color {
 		x, y = right-y, x
 	}
 	return img.Image.At(x+bounds.Min.X, y+bounds.Min.Y)
+}
+
+// Only explicitly selected or visible stills can exceed the general decode
+// budget. Share the large-JPEG lane across Canvas and Lightbox and hold it
+// through conversion/resize, when both source and output can be live.
+func tryLargePortableJPEG(ctx context.Context, data []byte, ext string, finish func(image.Image) image.Image) image.Image {
+	if ext != ".jpg" && ext != ".jpeg" || len(data) > scannedPNGByteLimit || ctx.Err() != nil {
+		return nil
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxPreviewAxis || cfg.Height > maxPreviewAxis ||
+		cfg.Width <= lightboxSelectedStillPixelLimit/cfg.Height || !unprofiledJPEG(data) {
+		return nil
+	}
+	select {
+	case largeLightboxJPEGSlot <- struct{}{}:
+		defer func() { <-largeLightboxJPEGSlot }()
+	case <-ctx.Done():
+		return nil
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	pixels := decodeOrientedJPEGWithinBudget(data, maxPreviewAxis*maxPreviewAxis)
+	if pixels == nil || ctx.Err() != nil {
+		return nil
+	}
+	pixels = finish(pixels)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return pixels
 }
 
 // JPEGs beyond the portable decoder's budget can use a platform codec

@@ -130,3 +130,27 @@ func TestDesktopPreviewBoundsFailureDiagnosticsAcrossStaleAndClose(t *testing.T)
 		t.Fatalf("diagnostics retained %d bytes, expected fixed bounded summary", size)
 	}
 }
+
+func TestCanvasLookupLogDoesNotPrintWrappedPath(t *testing.T) {
+	var logs bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(old)
+	p := &desktopPreview{}
+	req := service.PreviewRequest{ImageID: 17, Tier: 2048, RequestID: 2, Version: 7}
+	p.recordCanvasLookupFailure(req, service.PreviewResult{Outcome: service.PreviewFailed},
+		&os.PathError{Op: "open", Path: "/private/asset.avif", Err: os.ErrPermission})
+	line := logs.String()
+	if !strings.Contains(line, "surface=canvas image_id=17 tier=2048 request_id=2 version=7 category=permission") ||
+		!strings.Contains(line, "stage=lookup decoder=none cause=unspecified error=permission") ||
+		strings.Contains(line, "/private/") || p.diagnostics.lookupFailures != 1 {
+		t.Fatalf("invalid safe Canvas lookup trace: %q", line)
+	}
+	logs.Reset()
+	p.recordCanvasLookupFailure(req, service.PreviewResult{Outcome: service.PreviewReady}, nil)
+	p.recordCanvasLookupFailure(req, service.PreviewResult{Outcome: service.PreviewMiss}, nil)
+	if !strings.Contains(logs.String(), "fallback=true") || p.diagnostics.lookupFailures != 1 {
+		t.Fatalf("fallback or policy miss poisoned shutdown accounting: %q", logs.String())
+	}
+
+}

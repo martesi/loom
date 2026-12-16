@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
+	"syscall"
 
 	"loom/internal/service"
 )
@@ -124,6 +126,36 @@ func (p *desktopPreview) recordFailure(_ previewIdentity, result service.Preview
 		return
 	}
 	p.recordDiagnostic(previewDiagnosticLookup, err, result.CleanupFailed)
+}
+
+// No error messages or wrapped strings: they may contain source paths or
+// stderr. Only typed numeric and fixed causes cross this log boundary.
+func previewDiagnosticError(err error) string {
+	var exit *exec.ExitError
+	var errno syscall.Errno
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return "executable_missing"
+	case errors.As(err, &exit) && exit.ProcessState != nil:
+		return fmt.Sprintf("process_exit_%d", exit.ExitCode())
+	case errors.As(err, &errno):
+		return fmt.Sprintf("os_errno_%d", uint64(errno))
+	case err == nil:
+		return "none"
+	default:
+		return classifyPreviewError(err).String()
+	}
+}
+
+func (p *desktopPreview) recordCanvasLookupFailure(request service.PreviewRequest, result service.PreviewResult, err error) {
+	category := classifyPreviewError(err)
+	log.Printf("native preview failure operation=lookup surface=canvas image_id=%d tier=%d request_id=%d version=%d category=%s cleanup=%t fallback=%t %s error=%s",
+		request.ImageID, request.Tier, request.RequestID, request.Version, category, result.CleanupFailed, result.Outcome == service.PreviewReady, result.Diagnostic, previewDiagnosticError(err))
+	if result.Outcome == service.PreviewFailed || result.CleanupFailed {
+		p.mu.Lock()
+		p.diagnostics.add(previewDiagnosticLookup, category, result.CleanupFailed)
+		p.mu.Unlock()
+	}
 }
 
 func (p *desktopPreview) recordDiagnostic(operation previewDiagnosticOperation, err error, cleanup bool) {
