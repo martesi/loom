@@ -46,8 +46,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - run: go test ./internal/service -run '^TestWindowsNativeClipboardPaste$' -count=1 -v
+          go-version-file: native-ui/go.mod
+      - run: go -C native-ui test . -run '^TestWindowsNativeClipboardPaste$' -count=1 -timeout=1m -v
         env:
           LOOM_TEST_NATIVE_CLIPBOARD: '1'
 

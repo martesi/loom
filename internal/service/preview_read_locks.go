@@ -71,11 +71,11 @@ func tryPreviewImageLock(key string) (func(), bool) {
 	}
 	select {
 	case entry.lock <- struct{}{}:
-		entry.adminRefs++
+		entry.refs++
 		previewLocks.Unlock()
 		return func() {
 			<-entry.lock
-			releasePreviewLockRef(key, entry, true)
+			releasePreviewLockRef(key, entry)
 		}, true
 	default:
 		previewLocks.Unlock()

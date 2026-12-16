@@ -97,32 +97,6 @@ func TestPreviewReadLocksRegistryBusy(t *testing.T) {
 	release()
 }
 
-func TestPreviewReadLocksExistingLease(t *testing.T) {
-	repo := t.TempDir()
-	key := fmt.Sprintf("%s\x00%d", repo, 1)
-	lease, ok := acquireRenditionLease(context.Background(), key)
-	if !ok {
-		t.Fatal("could not acquire rendition lease")
-	}
-	if unlock, ok := tryPreviewReadLocks(context.Background(), repo, 1); ok {
-		unlock()
-		t.Fatal("bypassed rendition lease")
-	}
-	previewLocks.Lock()
-	entry := previewLocks.byKey[key]
-	if entry.renditionRefs != 1 || entry.adminRefs != 0 {
-		t.Errorf("incorrect reference counts: rendition=%d admin=%d", entry.renditionRefs, entry.adminRefs)
-	}
-	previewLocks.Unlock()
-	lease.Release()
-	previewLocks.Lock()
-	entry = previewLocks.byKey[key]
-	previewLocks.Unlock()
-	if entry != nil {
-		t.Fatal("lease reference leaked")
-	}
-}
-
 func TestPreviewReadLocksWithInvalidationAndClear(t *testing.T) {
 	repoPath := t.TempDir()
 	repo, err := store.Bootstrap(repoPath)

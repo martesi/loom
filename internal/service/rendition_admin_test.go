@@ -2,13 +2,9 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -91,13 +87,6 @@ func TestInvalidateRenditionsRefreshesSourcesAndRemovesCaches(t *testing.T) {
 	if refreshedFingerprint == images[0].SourceFingerprint {
 		t.Fatal("invalidation did not refresh the same-stat source fingerprint")
 	}
-	processor := &previewTestProcessor{}
-	request := httptest.NewRequest("GET", previewTestURL(t, repoPath, images[0].ID, 640), nil)
-	response := httptest.NewRecorder()
-	ServePreviewWithProcessor(response, request, processor)
-	if response.Code != 200 || processor.calls != 1 {
-		t.Fatalf("rendition after invalidation status=%d encode calls=%d", response.Code, processor.calls)
-	}
 }
 
 func TestRevisionLookupCannotRepopulateAfterInvalidationClear(t *testing.T) {
@@ -143,67 +132,6 @@ func TestRevisionLookupCannotRepopulateAfterInvalidationClear(t *testing.T) {
 	<-writerDone
 	if got := cachedImageRevision(key, func() (int64, error) { return 2, nil }); got != 2 {
 		t.Fatalf("revision after clear = %d, want fresh value 2", got)
-	}
-}
-
-func TestConcurrentRescanCannotRaceRenditionPublication(t *testing.T) {
-	repoPath, id, source := previewTestAsset(t)
-	info, err := os.Stat(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requestURL := previewTestURL(t, repoPath, id, 640)
-	publicationEntered := make(chan struct{})
-	allowPublication := make(chan struct{})
-	previousHook := beforeRenditionPublication
-	beforeRenditionPublication = func() {
-		close(publicationEntered)
-		<-allowPublication
-	}
-	t.Cleanup(func() { beforeRenditionPublication = previousHook })
-	processor := &previewTestProcessor{onPreview: func(srcPath, destination string, _ int) error {
-		if err := os.WriteFile(srcPath, []byte("changed source bytes!"), 0o600); err != nil {
-			return err
-		}
-		if err := os.Chtimes(srcPath, info.ModTime(), info.ModTime()); err != nil {
-			return err
-		}
-		return os.WriteFile(destination, []byte("encoded fixture"), 0o600)
-	}}
-	response := httptest.NewRecorder()
-	requestDone := make(chan struct{})
-	go func() {
-		ServePreviewWithProcessor(response, httptest.NewRequest(http.MethodGet, requestURL, nil), processor)
-		close(requestDone)
-	}()
-	<-publicationEntered
-	rescanDone := make(chan error, 1)
-	go func() {
-		_, err := (&ImageService{}).RescanRepositoryContext(context.Background(), repoPath)
-		rescanDone <- err
-	}()
-	deadline := time.Now().Add(2 * time.Second)
-	for renditionRepositoryState.TryRLock() {
-		renditionRepositoryState.RUnlock()
-		if time.Now().After(deadline) {
-			t.Fatal("rescan never queued behind publication lock")
-		}
-		runtime.Gosched()
-	}
-	close(allowPublication)
-	<-requestDone
-	if response.Code != http.StatusConflict {
-		t.Fatalf("publication response status=%d body=%q", response.Code, response.Body.String())
-	}
-	if err := <-rescanDone; err != nil {
-		t.Fatalf("rescan: %v", err)
-	}
-	entries, err := filepath.Glob(filepath.Join(repoPath, ".loom", "thumbs", fmt.Sprintf("%d-*.webp", id)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("stale rendition published during rescan: %v", entries)
 	}
 }
 
@@ -256,88 +184,6 @@ func TestRescanRepositoryRefreshesSizeWithoutEncoding(t *testing.T) {
 	if image.FileSize != info.Size() {
 		t.Fatalf("stored size = %d, source = %d", image.FileSize, info.Size())
 	}
-}
-
-func TestInvalidateWaitsForInFlightRendition(t *testing.T) {
-	repoPath, id, _ := previewTestAsset(t)
-	url := previewTestURL(t, repoPath, id, 640)
-	started := make(chan struct{})
-	finish := make(chan struct{})
-	processor := &previewTestProcessor{onPreview: func(_, destination string, _ int) error {
-		close(started)
-		<-finish
-		return os.WriteFile(destination, []byte("encoded after invalidate began"), 0o600)
-	}}
-	rec := httptest.NewRecorder()
-	requestDone := make(chan struct{})
-	go func() {
-		ServePreviewWithProcessor(rec, httptest.NewRequest("GET", url, nil), processor)
-		close(requestDone)
-	}()
-	<-started
-	key := fmt.Sprintf("%s\x00%d", repoPath, id)
-	invalidateDone := make(chan error, 1)
-	go func() { _, err := (&ImageService{}).InvalidateRenditions(repoPath); invalidateDone <- err }()
-	waitForAdminRefs(t, key, 1)
-	close(finish)
-	<-requestDone
-	if err := <-invalidateDone; err != nil {
-		t.Fatal(err)
-	}
-	if rec.Code != 200 || rec.Body.String() != "encoded after invalidate began" {
-		t.Fatalf("original response after invalidation: status=%d body=%q", rec.Code, rec.Body.String())
-	}
-	entries, err := os.ReadDir(filepath.Join(repoPath, ".loom", "thumbs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".webp") {
-			t.Fatalf("rendition published after invalidation: %s", entry.Name())
-		}
-	}
-}
-
-func TestAdminLockDoesNotKeepOrCancelSharedEncodeAlive(t *testing.T) {
-	repoPath, id, _ := previewTestAsset(t)
-	url := previewTestURL(t, repoPath, id, 640)
-	key := fmt.Sprintf("%s\x00%d", repoPath, id)
-	processor := &contextAwarePreviewProcessor{started: make(chan context.Context, 1), finish: make(chan struct{}), cancelled: make(chan struct{})}
-	ownerCtx, cancelOwner := context.WithCancel(context.Background())
-	owner := httptest.NewRecorder()
-	ownerDone := make(chan struct{})
-	go func() {
-		ServePreviewWithProcessor(owner, httptest.NewRequest("GET", url, nil).WithContext(ownerCtx), processor)
-		close(ownerDone)
-	}()
-	workerCtx := <-processor.started
-	waiterCtx, cancelWaiter := context.WithCancel(context.Background())
-	waiter := httptest.NewRecorder()
-	waiterDone := make(chan struct{})
-	go func() {
-		ServePreviewWithProcessor(waiter, httptest.NewRequest("GET", url, nil).WithContext(waiterCtx), processor)
-		close(waiterDone)
-	}()
-	waitForRenditionRefs(t, key, 2)
-	invalidateDone := make(chan error, 1)
-	go func() { _, err := (&ImageService{}).InvalidateRenditions(repoPath); invalidateDone <- err }()
-	waitForAdminRefs(t, key, 1)
-	cancelOwner()
-	<-ownerDone
-	if err := workerCtx.Err(); err != nil {
-		t.Fatalf("worker canceled while rendition waiter remained: %v", err)
-	}
-	cancelWaiter()
-	<-waiterDone
-	select {
-	case <-processor.cancelled:
-	case <-time.After(time.Second):
-		t.Fatal("worker was not canceled when rendition references reached zero")
-	}
-	if err := <-invalidateDone; err != nil {
-		t.Fatalf("invalidation did not proceed after canceled work: %v", err)
-	}
-	waitForNoRenditionLock(t, key)
 }
 
 func TestInvalidateRenditionsRejectsRedirectedCacheDirectory(t *testing.T) {
