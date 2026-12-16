@@ -148,6 +148,18 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 		}
 		tester.Frame()
 	}
+	clickFileCopy := func() {
+		t.Helper()
+		click("Copy")
+		for _, item := range tester.AccessAll() {
+			if item.Role == ui.RoleMenuItem && item.Name == "Copy" && !item.Expandable {
+				tester.ClickAt(item.Bounds.Center())
+				tester.Frame()
+				return
+			}
+		}
+		t.Fatal("native file Copy choice was absent from the submenu")
+	}
 	assertSelection := func() {
 		t.Helper()
 		if !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID, images["tie-b.png"].ID}) ||
@@ -163,13 +175,13 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	assertSelection()
 
 	menu("newest.png")
-	for _, name := range []string{"Show in Folders", "Copy original media", "Archive", "Trash selected Assets"} {
+	for _, name := range []string{"Show in Folders", "Copy", "Archive", "Trash selected Assets"} {
 		if item, ok := tester.AccessByRole(ui.RoleMenuItem, name); !ok || item.Disabled {
 			t.Fatalf("missing row command %q: %#v present=%t", name, item, ok)
 		}
 	}
 	assertSelection()
-	click("Copy original media")
+	clickFileCopy()
 	awaitFixtureClipboardWrite(t, dispatcher, tester, clipboard)
 	files, err := clipboard.ReadFiles()
 	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "newest.png" {
@@ -181,7 +193,7 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Show in Folders"); ok {
 		t.Fatal("a selected batch offered a single-file folder reveal")
 	}
-	click("Copy original media")
+	clickFileCopy()
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.clipboardCopyPending }, nil, "context clipboard batch")
 	tester.Frame()
 	files, err = clipboard.ReadFiles()

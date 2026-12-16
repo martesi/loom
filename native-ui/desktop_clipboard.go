@@ -307,6 +307,8 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 	}
 	clipboard, dispatcher, staging := d.fileClipboard, d.dispatcher, d.clipboardStageDir
 	d.clipboardCopyPending = true
+	d.clipboardCopySequence++
+	sequence := d.clipboardCopySequence
 	d.errorText = ""
 	go func() {
 		defer done()
@@ -330,7 +332,7 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 				d.stateMu.Lock()
 				staged := d.takeClipboardStageLocked()
 				d.stateMu.Unlock()
-				if !d.clipboardScopeCurrentOnUI(scope) {
+				if d.clipboardCopySequence != sequence || !d.clipboardScopeCurrentOnUI(scope) {
 					d.deferUIEffect(func() { removeUnpublishedClipboard(staged) })
 					return
 				}
@@ -352,7 +354,7 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 					if err := clipboard.WriteFiles(staged.Files...); err != nil {
 						removeUnpublishedClipboard(staged)
 						d.runOnUI(func() {
-							if d.clipboardScopeCurrentOnUI(scope) {
+							if d.clipboardCopySequence == sequence && d.clipboardScopeCurrentOnUI(scope) {
 								d.clipboardFailureOnUI("copy", err)
 							}
 						})

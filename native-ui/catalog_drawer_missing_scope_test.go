@@ -32,7 +32,7 @@ func TestNativeDrawerMissingSpansStatusesWithoutFileActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	for _, action := range []string{"Copy original media", "Show in Folders", "Compress…", "Rename…", "Trash selected Assets", "Restore from trash", "Permanently purge selected assets"} {
+	for _, action := range []string{"Copy", "Show in Folders", "Compress…", "Rename…", "Trash selected Assets", "Restore from trash", "Permanently purge selected assets"} {
 		if _, found := tester.AccessByRole(ui.RoleMenuItem, action); found {
 			t.Fatalf("missing drawer asset offered file action %q", action)
 		}
