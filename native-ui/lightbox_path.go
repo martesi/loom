@@ -21,7 +21,7 @@ func (s *lightboxState) stopFileCheck() {
 	}
 }
 
-func validLightboxPath(a service.LibraryRow) bool {
+func validNativeAssetFilePath(a service.LibraryRow) bool {
 	return a.ID > 0 && !a.Missing && !a.Trashed && filepath.IsAbs(a.FilePath)
 }
 
@@ -32,7 +32,7 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 		return
 	}
 	asset, ok := s.asset(s.position.id)
-	if !ok || !validLightboxPath(asset) {
+	if !ok || !validNativeAssetFilePath(asset) {
 		return
 	}
 	done := d.trackNoOwnerWork()

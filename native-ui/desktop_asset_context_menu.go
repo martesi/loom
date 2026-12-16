@@ -1,7 +1,10 @@
 package nativeui
 
 import (
+	"context"
+	"log"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -9,8 +12,9 @@ import (
 	"loom/internal/service"
 )
 
-// The six glyphs come from Stitch’s active Assets menu reference.
+// The original asset menu glyphs come from Stitch’s active Assets reference.
 var assetMenuIcons = map[string]*ui.SVG{
+	"copy-file-path":    lightboxCopyIcon,
 	"preview":           ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>`)),
 	"center-on-canvas":  ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" stroke-width="1.8"></circle><path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>`)),
 	"copy-original":     ui.MustParseSVG([]byte(`<svg fill="none" stroke="#000" viewBox="0 0 24 24"><rect height="13" rx="2" stroke-width="1.8" width="13" x="9" y="9"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>`)),
@@ -98,6 +102,9 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 		if scope := d.assetMenuClipboardForRowsOnUI(id, rows, drawer); scope.path != "" && !d.clipboardCopyPending && d.clipboardStageDir != "" {
 			add("copy-original", "Copy original media", "file", false, func() { d.copyFilesForScopeOnUI(scope) })
 		}
+		if asset := rows[0]; validNativeAssetFilePath(asset) {
+			add("copy-file-path", "Copy file path", "file", false, func() { d.copyAssetFilePathOnUI(c, asset, drawer) })
+		}
 		if scope, path := d.assetMenuRevealTargetForRowsOnUI(id, rows, drawer); path != "" && d.assetFolderReveal == nil {
 			add("show-in-folders", revealFileLabel(), "file", false, func() {
 				if d.assetFolderReveal == nil {
@@ -180,6 +187,57 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 			}
 		}
 	}, placement...)
+}
+
+func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, asset service.LibraryRow, drawer bool) {
+	if d.workspace == nil || d.dispatcher == nil {
+		return
+	}
+	done := d.trackNoOwnerWork()
+	if done == nil {
+		return
+	}
+	workspace, generation, revision := d.workspace, d.generation, d.paletteContextRevision
+	d.assetPathCopySequence++
+	sequence := d.assetPathCopySequence
+	d.errorText = ""
+	current := func() bool {
+		if d.workspace != workspace || d.generation != generation || d.paletteContextRevision != revision ||
+			d.assetPathCopySequence != sequence {
+			return false
+		}
+		rows := d.assetMenuRowsForSurfaceOnUI(asset.ID, drawer)
+		return len(rows) != 0 && validNativeAssetFilePath(rows[0]) && rows[0].FilePath == asset.FilePath
+	}
+	go func() {
+		defer done()
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		err := service.CheckAssetFileLocation(ctx, workspace.Repository.Path, asset.ID, asset.FilePath)
+		d.dispatch(generation, func() {
+			if !current() {
+				return
+			}
+			if err != nil {
+				log.Printf("native clipboard operation=copy-asset-path cause_type=%T", err)
+				d.errorText = "Could not copy the file path. Check that the file is still available."
+				return
+			}
+			d.deferUIEffect(func() {
+				c.WriteClipboardThen(asset.FilePath, func(err error) {
+					if err == nil {
+						return
+					}
+					d.runOnUI(func() {
+						if current() {
+							log.Printf("native clipboard operation=write-asset-path cause_type=%T", err)
+							d.errorText = "Could not copy the file path to the clipboard."
+						}
+					})
+				})
+			})
+		})
+	}()
 }
 
 func (d *Desktop) assetMenuCenterViewportOnUI(id int64) (service.Viewport, bool) {
