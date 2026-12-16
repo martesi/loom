@@ -21,12 +21,10 @@ func (d *Desktop) canvasInspectorPosterKeyOnUI() canvasPosterKey {
 }
 
 func (d *Desktop) renderPinnedCanvasInspector(inspector func() *desktopInspectorSnapshot, poster func(canvasPosterKey) *ui.Bitmap) {
-	c := ui.Current()
 	label := "Inspector drawer"
 	if d.canvasDrawers.inspectorPinned {
 		label = "Pinned Inspector"
 	}
-	theme := c.Theme()
 	panel := ui.Column().Key("pinned-inspector").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(10), s.Gap(8), s.Overflow(s.Clip)).
 		Role(ui.RoleRegion).Label(label).Focusable().Ref(&d.canvasDrawers.inspectorHandle)
 	if d.canvasDrawers.focus == inspectorDrawerFocus {
@@ -37,13 +35,13 @@ func (d *Desktop) renderPinnedCanvasInspector(inspector func() *desktopInspector
 		d.renderCanvasDrawerHeader(true)
 		d.renderCanvasInspectorBody(func() {
 			ui.DynamicOn(inspector, func(snapshot *desktopInspectorSnapshot) {
-				d.renderPinnedCanvasInspectorContent(snapshot, theme, poster)
+				d.renderPinnedCanvasInspectorContent(snapshot, poster)
 			})
 		})
 	})
 }
 
-func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorSnapshot, theme *ui.Theme, poster func(canvasPosterKey) *ui.Bitmap) {
+func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorSnapshot, poster func(canvasPosterKey) *ui.Bitmap) {
 	state := snapshot.owner
 	if len(snapshot.edges) > 0 {
 		d.renderCanvasInspectorRelationships(0, snapshot.edges)
@@ -74,7 +72,7 @@ func (d *Desktop) renderPinnedCanvasInspectorContent(snapshot *desktopInspectorS
 	if len(state.scope.ids) == 1 && len(state.records) == 1 {
 		image := state.records[0].image
 		selected = image.ID
-		renderCanvasInspectorImage(image, theme, poster)
+		renderCanvasInspectorImage(image, poster)
 		if !state.scope.drawer {
 			ui.Text("Ctrl/Cmd-drag this image onto another image to create a relationship.").
 				Style(s.Padding(5), s.Radius(4), s.Background(s.Palette.Background), s.TextColor(s.Palette.TextMuted), s.FontSize(11))
@@ -104,7 +102,7 @@ func (d *Desktop) renderCanvasInspectorBody(content func()) {
 	})
 }
 
-func renderCanvasInspectorImage(image service.ImageInfo, theme *ui.Theme, poster func(canvasPosterKey) *ui.Bitmap) {
+func renderCanvasInspectorImage(image service.ImageInfo, poster func(canvasPosterKey) *ui.Bitmap) {
 	status := "Unplaced"
 	switch {
 	case image.Missing:
@@ -115,7 +113,7 @@ func renderCanvasInspectorImage(image service.ImageInfo, theme *ui.Theme, poster
 		status = "Placed"
 	}
 	if !image.Missing && !image.Trashed {
-		preview := ui.Box().Style(s.Width(s.Fill), s.MaxHeight(256), s.Overflow(s.Clip), s.Background(theme.Background)).
+		preview := ui.Box().Style(s.Width(s.Fill), s.MaxHeight(256), s.Overflow(s.Clip), s.Background(s.Palette.Background)).
 			Role(ui.RoleImage).Label(image.FileName)
 		if image.Width > 0 && image.Height > 0 {
 			preview.Style(s.AspectRatio(float32(image.Width) / float32(image.Height)))
@@ -131,5 +129,5 @@ func renderCanvasInspectorImage(image service.ImageInfo, theme *ui.Theme, poster
 		})
 	}
 	ui.Text(image.FileName).Style(s.FontWeight(600), s.SingleLine(true)).TruncateMiddle()
-	ui.Textf("%d × %d · %s", image.Width, image.Height, status).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
+	ui.Textf("%d × %d · %s", image.Width, image.Height, status).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 }
