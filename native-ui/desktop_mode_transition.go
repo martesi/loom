@@ -224,9 +224,8 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 		if boundsErr != nil {
 			return d.failModeTransition(command, payload, fmt.Errorf("measure canvas overview: %w", boundsErr))
 		}
-		overviewWidth := command.modeWidth / (canvasMinimumZoom * canvasFitPadding)
-		overviewHeight := command.modeHeight / (canvasMinimumZoom * canvasFitPadding)
-		if overviewWidth > width && bounds.bottom-bounds.top > overviewHeight {
+		overviewWidth := overviewPackingWidth(width, bounds.bottom-bounds.top, command.modeWidth, command.modeHeight)
+		if overviewWidth > width {
 			width = overviewWidth
 			boxes, err = calculate(snapshot, command.mode, width, spacing)
 			if err != nil {

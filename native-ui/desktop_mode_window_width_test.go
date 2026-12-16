@@ -8,7 +8,7 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-func TestNativeViewTransitionUsesWindowWidthForTallBoard(t *testing.T) {
+func TestNativeViewTransitionAndArrangeUseWindowWidthForTallBoard(t *testing.T) {
 	var input chronolayout.Input
 	for group := range 100 {
 		root, child := fmt.Sprintf("%03da", group), fmt.Sprintf("%03db", group)
@@ -55,13 +55,29 @@ func TestNativeViewTransitionUsesWindowWidthForTallBoard(t *testing.T) {
 			if err != nil || stored != canvasViewLayoutWidthValue(width) {
 				t.Fatalf("stored width = %q (%v), want %g", stored, err, width)
 			}
+			switchedWidth := width
+			arrangeID := clickNativeArrange(t, d, dispatcher, tester)
+			arranged, found := d.owner.Outcome(arrangeID)
+			if !found || arranged.Status != commandSucceeded || arranged.Arrange == nil {
+				t.Fatalf("whole-Canvas View Arrange: %#v", arranged)
+			}
+			width = arranged.Arrange.LayoutWidth
+			if width != switchedWidth || d.workspace.Viewport.Zoom != .303143 {
+				t.Fatalf("Arrange changed View packing or zoom: width %g to %g, zoom %g", switchedWidth, width, d.workspace.Viewport.Zoom)
+			}
+			if tc.width != "" && canvasViewLayoutWidthValue(width) != tc.width {
+				t.Fatalf("Arrange changed explicit width to %g", width)
+			}
 			if tc.width != "" {
 				if stored != tc.width {
 					t.Fatalf("explicit width = %q, want %q", stored, tc.width)
 				}
 				return
 			}
-			boxes := outcome.Mode.Boxes
+			boxes, err := layoutCanvasMode(nativeGeometrySnapshot(t, fixture.path), "view", width, arranged.Arrange.GroupSpacing)
+			if err != nil {
+				t.Fatal(err)
+			}
 			bounds := modeBounds(boxes)
 			fit, err := fitViewportForBoxes(boxes, float64(host.W), float64(host.H))
 			if err != nil {

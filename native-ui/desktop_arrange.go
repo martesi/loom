@@ -135,11 +135,13 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	}
 	settings := &service.SettingsService{}
 	var layoutWidth float64
+	var explicitWidth bool
 	if command.stagingCenter == nil {
 		configuredWidth, err := settings.Get(command.targetPath, arrangeLayoutWidthSetting)
 		if err != nil {
 			return commandFailed, fmt.Errorf("read canvas layout width: %w", err)
 		}
+		_, explicitWidth = parsePositiveCanvasWidth(configuredWidth)
 		layoutWidth, err = resolveArrangeLayoutWidth(configuredWidth, command.layoutWidth)
 		if err != nil {
 			return commandFailed, err
@@ -150,7 +152,6 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 		return commandFailed, fmt.Errorf("read canvas group spacing: %w", err)
 	}
 	groupSpacing := parseArrangeGroupSpacing(configuredSpacing)
-	payload.LayoutWidth, payload.GroupSpacing = layoutWidth, groupSpacing
 
 	images := &service.ImageService{}
 	snapshot, err := images.GetLayoutSnapshot(command.targetPath)
@@ -165,6 +166,24 @@ func (d *Desktop) executeArrangeCommand(command repositoryCommand) (status comma
 	if err != nil {
 		return commandFailed, fmt.Errorf("build canvas arrangement: %w", err)
 	}
+	if center := command.arrangeCenter; command.stagingCenter == nil && center != nil && !explicitWidth && len(after) > 0 {
+		top, bottom := math.Inf(1), math.Inf(-1)
+		for _, item := range after {
+			if item.Y != nil {
+				top = min(top, *item.Y)
+				bottom = max(bottom, *item.Y+layoutGeometryDimension(item.H, canvasDefaultNodeHeight))
+			}
+		}
+		width := overviewPackingWidth(layoutWidth, bottom-top, float64(center.bounds.W), float64(center.bounds.H))
+		if width > layoutWidth {
+			layoutWidth = width
+			_, expected, before, after, err = calculate(snapshot, layoutWidth, groupSpacing, command.stagingCenter)
+			if err != nil {
+				return commandFailed, fmt.Errorf("pack wide canvas overview: %w", err)
+			}
+		}
+	}
+	payload.LayoutWidth, payload.GroupSpacing = layoutWidth, groupSpacing
 	command.canvasEditPoses.applyHistoryBefore(snapshot.Revision, before)
 	if d.arrangeCommit != nil {
 		if err := d.arrangeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {

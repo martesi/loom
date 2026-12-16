@@ -308,6 +308,15 @@ func centeredViewportForBoxes(boxes []chronolayout.Box, viewport service.Viewpor
 	return centered, nil
 }
 
+// overviewPackingWidth leaves ordinary layouts alone. A board taller than
+// the window can show at minimum zoom gets more horizontal packing room.
+func overviewPackingWidth(width, height, hostWidth, hostHeight float64) float64 {
+	if height*canvasMinimumZoom*canvasFitPadding <= hostHeight {
+		return width
+	}
+	return max(width, hostWidth/(canvasMinimumZoom*canvasFitPadding))
+}
+
 func fitViewportForBoxes(boxes []chronolayout.Box, hostWidth, hostHeight float64) (service.Viewport, error) {
 	if len(boxes) == 0 {
 		return service.Viewport{}, errors.New("cannot fit an empty canvas mode")
