@@ -9,7 +9,7 @@ import (
 )
 
 func zoomViewport(viewport service.Viewport, factor float64) service.Viewport {
-	viewport.Zoom = max(0.05, min(4.0, viewport.Zoom*factor))
+	viewport.Zoom = max(canvasMinimumZoom, min(4.0, viewport.Zoom*factor))
 	return viewport
 }
 

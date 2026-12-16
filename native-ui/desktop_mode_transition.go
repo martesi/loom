@@ -203,7 +203,6 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 		return d.failModeTransition(command, payload, fmt.Errorf("read canvas group spacing: %w", err))
 	}
 	spacing := parseArrangeGroupSpacing(configuredSpacing)
-	payload.LayoutWidth, payload.GroupSpacing = width, spacing
 	images := &service.ImageService{}
 	snapshot, err := images.GetLayoutSnapshot(command.targetPath)
 	if err != nil {
@@ -217,6 +216,25 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("build %s canvas layout: %w", command.mode, err))
 	}
+	// When the normal automatic packing is too tall to fit at minimum
+	// zoom, pack across the window at that scale. Keep explicit widths
+	// and ordinary boards unchanged.
+	if _, explicit := parsePositiveCanvasWidth(configuredWidth); command.mode == string(workspaceToolbarView) && !explicit && len(boxes) > 0 {
+		bounds, boundsErr := validLayoutBoxBounds(boxes)
+		if boundsErr != nil {
+			return d.failModeTransition(command, payload, fmt.Errorf("measure canvas overview: %w", boundsErr))
+		}
+		overviewWidth := command.modeWidth / (canvasMinimumZoom * canvasFitPadding)
+		overviewHeight := command.modeHeight / (canvasMinimumZoom * canvasFitPadding)
+		if overviewWidth > width && bounds.bottom-bounds.top > overviewHeight {
+			width = overviewWidth
+			boxes, err = calculate(snapshot, command.mode, width, spacing)
+			if err != nil {
+				return d.failModeTransition(command, payload, fmt.Errorf("pack wide canvas overview: %w", err))
+			}
+		}
+	}
+	payload.LayoutWidth, payload.GroupSpacing = width, spacing
 	expected, before, after, err := modeGeometrySnapshots(
 		snapshot, command.modeSource, command.mode, boxes, sourceWidth, sourceSpacing, command.modeRestoredMode, command.modeRetry,
 	)
