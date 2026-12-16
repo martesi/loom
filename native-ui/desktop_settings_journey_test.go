@@ -1,8 +1,10 @@
 package nativeui
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +13,54 @@ import (
 
 	"loom/internal/service"
 )
+
+func TestNativeSettingsSaveFailureRemainsVisibleAfterDialogCloses(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings closed before save", []paletteWorkspaceAsset{{name: "settings.png"}})
+	started, release := make(chan struct{}), make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	desktop := &Desktop{workspace: workspace, page: canvasPage, generation: 1,
+		settingsSet: func(string, string, string) error {
+			close(started)
+			<-release
+			return errors.New("injected delayed settings failure")
+		},
+	}
+	var logs bytes.Buffer
+	oldLog := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(oldLog) })
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	t.Cleanup(releaseOnce)
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	if err := tester.Click("Repository"); err != nil {
+		t.Fatal(err)
+	}
+	control, found := tester.AccessByRole(ui.RolePopUpButton, "Import files as")
+	if !found || control.Disabled {
+		t.Fatalf("import selector unavailable: %#v", control)
+	}
+	tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
+	tester.Frame()
+	if err := tester.Click("Move"); err != nil {
+		t.Fatal(err)
+	}
+	awaitSignal(t, started, "accepted Settings write")
+	if err := tester.Click("Close settings"); err != nil {
+		t.Fatal(err)
+	}
+	releaseOnce()
+	awaitUpdate(t, dispatcher)()
+	tester.Frame()
+	const want = "Could not save Import files as. The previous value is still in use. Open Settings to retry."
+	if desktop.settingsOpen || !tester.HasText(want) || tester.HasText("injected delayed settings failure") {
+		t.Fatalf("workspace should show a safe save failure without reopening Settings: %q", tester.Texts())
+	}
+	if got := logs.String(); !strings.Contains(got, "operation=save_repository_setting setting=import_mode cause=injected delayed settings failure") {
+		t.Fatalf("missing detailed developer log: %q", got)
+	}
+}
 
 func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	workspace, _ := loadPaletteWorkspace(t, "Settings SQLite", []paletteWorkspaceAsset{{name: "settings.png"}})
