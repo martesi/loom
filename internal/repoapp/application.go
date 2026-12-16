@@ -141,7 +141,8 @@ func (a *Application) Open(path string) (*Repository, error) {
 }
 
 // OpenContext bootstraps path and records it as recent while honoring
-// cancellation at the boundaries of the existing non-context operations.
+// cancellation at the boundaries of the existing non-context operations. A
+// non-nil repository with an error means only its recent entry was not saved.
 func (a *Application) OpenContext(ctx context.Context, path string) (*Repository, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -162,16 +163,14 @@ func (a *Application) OpenContext(ctx context.Context, path string) (*Repository
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := touchRecent(ctx, repo.Path); err != nil {
-		return nil, err
-	}
+	recentErr := touchRecent(ctx, repo.Path)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return &Repository{
 		ID: repo.Path, Name: repo.Name(), Path: repo.Path,
 		ImageCount: count, OpenedAt: "Opened just now",
-	}, nil
+	}, recentErr
 }
 
 func touchRecent(ctx context.Context, path string) error {
