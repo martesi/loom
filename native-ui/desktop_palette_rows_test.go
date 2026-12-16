@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -136,5 +137,20 @@ func TestNativePaletteArrowKeysStartAtFirstAndClampToVisibleResults(t *testing.T
 		check(first)
 		tester.Key(0, ui.KeyUp)
 		check(first)
+		if tc.minimum == 2 {
+			// Leave a nonzero cursor so the next query must reset it.
+			tester.Key(0, ui.KeyDown)
+			check(next)
+		}
+	}
+	for _, at := range tester.OwnedWrites() {
+		if strings.Contains(at, "command_palette.go:") {
+			t.Errorf("keyboard navigation wrote a signal while rendering at %s", at)
+		}
+	}
+	for _, at := range tester.Untracked() {
+		if strings.Contains(at, "command_palette.go:") || strings.Contains(at, "desktop_presentation.go:") {
+			t.Errorf("palette read a one-time signal outside a binding at %s", at)
+		}
 	}
 }

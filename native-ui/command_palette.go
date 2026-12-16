@@ -23,7 +23,11 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 	c := ui.Current()
 	query := ui.NewSignal(state.Query)
 	open := ui.NewSignal(true)
-	active := ui.NewSignal(0)
+	type paletteCursor struct {
+		generation uint64
+		index      int
+	}
+	active := ui.NewSignal(paletteCursor{})
 	changed := ui.NewSignal(0)
 	var input *ui.TextInputElement
 	var current paletteEmission
@@ -32,9 +36,17 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 	var liveActions CommandPaletteActions
 	var snapshot paletteSnapshot
 	var interacted, closedLocally bool
+	var cursorGeneration uint64
+
+	cursorIndex := func(cursor paletteCursor) int {
+		if cursor.generation != cursorGeneration {
+			return 0
+		}
+		return cursor.index
+	}
 
 	updateActive := func(index int) {
-		active.Set(index)
+		active.Set(paletteCursor{generation: cursorGeneration, index: index})
 		if snapshot.assetMode {
 			state.assetNavigation.activeIndex = index
 		} else {
@@ -95,8 +107,11 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 		}
 	})
 	ui.DialogBase(open, func(backdrop, dialog ui.Element) {
-		theme := c.Theme()
-		background := paletteCardBackground(theme)
+		background := func() s.Color { return paletteCardBackground(c.Theme()) }
+		activeStyle := s.Dynamic(func() s.Attr {
+			background := s.Background(paletteActiveBackground(c.Theme()))
+			return s.Of(s.Focused(background), s.Checked(background))
+		})
 		width := func() float32 { return min(640, max(0, c.Size().Get().Width-24)) }
 		top := func() float32 { return min(140, c.Size().Get().Height*.18) }
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .25)))
@@ -107,7 +122,12 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 		dialog.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Gap(4)).Children(func() {
 				assetMode := func() bool { return strings.HasPrefix(strings.TrimSpace(query.Get()), "@") }
-				data, _ := supply(query.Peek())
+				// The input shell is mounted once per palette opening. Results
+				// subscribe in their Dynamic below, not during this initial read.
+				data := ui.Untrack(func() CommandPaletteData {
+					data, _ := supply(query.Peek())
+					return data
+				})
 				dialog.Label(func() string { return titleForPalette(assetMode(), data.ShortcutsOnly) })
 				ui.Row().Style(s.Width(s.Fill), s.Height(44), s.NoShrink(true), s.Gap(8), s.Align(s.Center),
 					s.Padding(0, 14), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -146,10 +166,10 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 								step = -1
 							}
 							interacted = true
-							updateActive(max(0, min(len(rows)-1, active.Peek()+step)))
+							updateActive(max(0, min(len(rows)-1, cursorIndex(active.Peek())+step)))
 						case ui.KeyEnter:
 							if !liveData.ShortcutsOnly || interacted {
-								choose(active.Peek(), input.Focused())
+								choose(cursorIndex(active.Peek()), input.Focused())
 							}
 						case ui.KeyEscape:
 							run(dismiss)
@@ -200,13 +220,15 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 					context := paletteActivationContext(state, data, bounded, tooLong, snapshot)
 					owner := paletteOwnerCurrent(data, actions)
 					if current.Context != context {
-						active.Set(0)
+						// A cursor belongs to the results it was moved in.
+						// New results start at the first row without a render-time write.
+						cursorGeneration++
 						interacted = false
 					}
 					rows = nil
 					current = paletteEmission{Context: context, PopupEmitted: true}
 					renderPaletteResultHeader(snapshot, data)
-					renderPaletteNotices(snapshot, data, owner, theme)
+					renderPaletteNotices(snapshot, data, owner)
 					layout := paletteResultLayoutFor(snapshot, data, owner)
 					list := ui.ScrollView().Style(s.Width(s.Fill), s.Shrink(1), s.MinHeight(0), s.Padding(6),
 						s.MaxHeight(layout.listHeight)).Label("Palette result viewport").
@@ -219,9 +241,8 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 							register := func(item ui.Element) {
 								index := len(rows)
 								rows = append(rows, item)
-								item.Style(s.Focused(s.Background(paletteActiveBackground(theme))),
-									s.Checked(s.Background(paletteActiveBackground(theme)))).
-									Checked(func() bool { return active.Get() == index }).
+								item.Style(activeStyle).
+									Checked(func() bool { return cursorIndex(active.Get()) == index }).
 									FocusRing(true).FocusRingOffset(-1).
 									OnPointerMove(func(_, _ float32) {
 										if current.Options[index].Enabled && paletteOwnerCurrent(data, actions) {
@@ -281,7 +302,7 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 						})
 					})
 					if len(rows) > 0 {
-						index := min(active.Peek(), len(rows)-1)
+						index := min(cursorIndex(active.Peek()), len(rows)-1)
 						input.ActiveDescendant(rows[index])
 					}
 					// Only options that finished mounting are eligible for activation.
@@ -295,7 +316,7 @@ func commandPalette(state *CommandPaletteState, supply func(string) (CommandPale
 							}
 						}
 					}
-					renderPaletteErrors(snapshot, actions, retry, theme)
+					renderPaletteErrors(snapshot, actions, retry)
 				})
 				paletteKeyboardFooter(data.ShortcutsOnly)
 			})
@@ -320,52 +341,52 @@ func renderPaletteResultHeader(snapshot paletteSnapshot, data CommandPaletteData
 	})
 }
 
-func renderPaletteNotices(snapshot paletteSnapshot, data CommandPaletteData, owner bool, theme *ui.Theme) {
+func renderPaletteNotices(snapshot paletteSnapshot, data CommandPaletteData, owner bool) {
 	if !owner {
-		paletteStatus(paletteOwnerNotice, theme)
+		paletteStatus(paletteOwnerNotice)
 	}
 	if snapshot.queryTooLong {
-		paletteStatus("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.", theme)
+		paletteStatus("Search text exceeds the 256 UTF-16-unit limit. Shorten the query to see results.")
 	} else if snapshot.assetMode {
 		switch snapshot.assetState {
 		case paletteAssetsUnavailable:
-			paletteStatus("Asset search is unavailable in this native window.", theme)
+			paletteStatus("Asset search is unavailable in this native window.")
 		case paletteAssetsInvalidIdentity:
-			paletteStatus("Asset search results have an invalid or oversized request identity.", theme)
+			paletteStatus("Asset search results have an invalid or oversized request identity.")
 		case paletteAssetsInvalidQuery:
-			paletteStatus("Asset search results have an oversized provider query.", theme)
+			paletteStatus("Asset search results have an oversized provider query.")
 		case paletteAssetsLoading, paletteAssetsStale:
-			paletteStatus("Loading assets…", theme)
+			paletteStatus("Loading assets…")
 		}
 		if snapshot.activeAssetsOnly {
-			paletteStatus("Showing active assets from the current workspace. Text search is unavailable.", theme)
+			paletteStatus("Showing active assets from the current workspace. Text search is unavailable.")
 		}
 	}
 	if snapshot.report.CoverageIncomplete {
-		paletteStatus(paletteCoverageNotice, theme)
+		paletteStatus(paletteCoverageNotice)
 	}
 	if snapshot.report.DetailsTruncated {
-		paletteStatus(paletteDetailsNotice, theme)
+		paletteStatus(paletteDetailsNotice)
 	}
 	if snapshot.report.InvalidIdentity {
-		paletteStatus(paletteInvalidIdentityNotice, theme)
+		paletteStatus(paletteInvalidIdentityNotice)
 	}
 	if data.Notice != "" {
-		paletteStatus(data.Notice, theme)
+		paletteStatus(data.Notice)
 	}
 	if snapshot.assetMode && data.AssetResultTotal > len(snapshot.assets) {
-		paletteStatus(fmt.Sprintf("Showing top %d of %d results.", len(snapshot.assets), data.AssetResultTotal), theme)
+		paletteStatus(fmt.Sprintf("Showing top %d of %d results.", len(snapshot.assets), data.AssetResultTotal))
 	}
 }
 
-func renderPaletteErrors(snapshot paletteSnapshot, actions CommandPaletteActions, retry func(func()) func(), theme *ui.Theme) {
+func renderPaletteErrors(snapshot paletteSnapshot, actions CommandPaletteActions, retry func(func()) func()) {
 	if snapshot.commandError != "" {
 		ui.Text(snapshot.commandError).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
 	} else if snapshot.assetError != "" {
 		ui.Text(snapshot.assetError).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
 	}
 	if snapshot.report.DiagnosticTruncated {
-		paletteStatus(paletteDiagnosticNotice, theme)
+		paletteStatus(paletteDiagnosticNotice)
 	}
 	if snapshot.commandError != "" && actions.Retry != nil {
 		ui.Button("Retry commands").OnClick(retry(actions.Retry))
