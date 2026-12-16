@@ -36,8 +36,9 @@ type PreviewResult struct {
 	Revision      string
 	Outcome       PreviewOutcome
 	CleanupFailed bool
-	ThumbnailOnly bool // Pixels are a cached linked thumbnail.
-	ViewOnly      bool // Selected linked original; no file action is authorized.
+	ThumbnailOnly bool                  // Pixels are a cached linked thumbnail.
+	OriginalIssue LightboxOriginalIssue // Selected still original was not displayed, even if a rendition was ready.
+	ViewOnly      bool                  // Selected linked original; no file action is authorized.
 	Image         image.Image
 	Animation     *PreviewAnimation // Selected Lightbox only.
 }

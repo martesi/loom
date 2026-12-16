@@ -16,7 +16,7 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 	}
 	enabled := func() bool { return false }
 	ui.Box().Style(style.Position(style.Absolute), style.Top(16), style.Left(16)).Children(func() {
-		lightboxIconButton(func() string { return "Close preview" }, "Escape", lightboxCloseIcon, func() float32 { return 36 }, 16, enabled).
+		lightboxIconButton(func() string { return "Close preview" }, "Escape", lightboxCloseIcon, func() float32 { return 36 }, 16, enabled).Ref(&s.closeTrigger).
 			OnClick(func() { open.Set(false) })
 	})
 	ui.Row().Style(style.Position(style.Absolute), style.Top(16), style.Right(16), style.Padding(4, 9), style.Gap(3),
@@ -72,23 +72,36 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 				})
 		})
 	}
-	ui.Column().Style(style.Position(style.Absolute), style.Bottom(24), style.Left(12), style.Right(12), style.Gap(6), style.Align(style.Center)).
-		IgnoreInput(true).Children(func() {
-		statuses := []func() string{
-			func() string {
-				if model().thumbnailOnly {
-					return "Thumbnail only"
-				}
-				return ""
-			},
-			func() string { return model().copyStatus },
+	ui.Show(func() bool { return model().thumbnailOnly }, func() {
+		anchor := func() ui.Point {
+			current := model()
+			stage := ui.Rect{W: stageWidth(), H: c.Size().Get().Height}
+			camera := lightboxCamera{zoom: 1, sourceW: current.sourceW, sourceH: current.sourceH}
+			fit := camera.imageBounds(stage)
+			left := max(12, fit.X+12)
+			bottom := max(12, stage.H-fit.Y-fit.H+12)
+			// Reserve the alert footprint if the fitted badge can reach
+			// it horizontally. Keep that position during alert dismissal.
+			if left+130 > stage.W-344 {
+				bottom = max(116, bottom)
+			}
+			return ui.Point{X: left, Y: bottom}
 		}
-		for _, status := range statuses {
-			ui.Show(func() bool { return status() != "" }, func() {
-				ui.Text(status).Role(ui.RoleStatus).Style(style.FontSize(12), style.Padding(8, 16), style.Radius(24),
-					style.Background(style.RGBA(0, 0, 0, .7)), style.TextColor(lightboxWhite))
+		ui.Row().Role(ui.RoleStatus).Label("Thumbnail only").IgnoreInput(true).
+			Style(style.Position(style.Absolute), style.Left(func() float32 { return anchor().X }), style.Bottom(func() float32 { return anchor().Y }),
+				style.Padding(4, 10), style.Gap(6), style.Align(style.Center), style.Radius(99),
+				style.Background(style.RGBA(9, 9, 11, .9)), style.BorderWidth(1), style.BorderColor(style.RGBA(63, 63, 70, .8))).
+			Children(func() {
+				ui.Icon(lightboxThumbnailIcon).AccessHidden(true).Style(style.Width(12), style.Height(12), style.TextColor(style.RGBA(161, 161, 170, 1)))
+				ui.Text("Thumbnail only").AccessHidden(true).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(lightboxWhite))
 			})
-		}
+	})
+	ui.Show(func() bool { return model().copyStatus != "" }, func() {
+		ui.Column().Style(style.Position(style.Absolute), style.Bottom(24), style.Left(12), style.Right(12), style.Align(style.Center)).
+			IgnoreInput(true).Children(func() {
+			ui.Text(func() string { return model().copyStatus }).Role(ui.RoleStatus).Style(style.FontSize(12), style.Padding(8, 16), style.Radius(24),
+				style.Background(style.RGBA(0, 0, 0, .7)), style.TextColor(lightboxWhite))
+		})
 	})
 }
 

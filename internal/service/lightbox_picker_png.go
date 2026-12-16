@@ -19,6 +19,7 @@ func (s *PreviewSession) LookupLightboxPickerPNG(ctx context.Context, r PreviewR
 	}
 	failure := func(err error) (PreviewResult, bool, error) {
 		failed, err := scannedPNGError(result, err)
+		s.finishLightboxOriginal(ctx, &failed, err)
 		return failed, true, err
 	}
 	p := s.inner

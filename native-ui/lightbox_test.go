@@ -447,7 +447,7 @@ func TestLightboxCanvasOpensAndTraversesLinkedImages(t *testing.T) {
 			t.Fatalf("wheel did not enlarge the painted fixture: fixture pixels %d → %d; %q", before, after, tester.Texts())
 		}
 	} else {
-		const fallback = "Cached previews are unavailable on this platform."
+		const fallback = "Preview unavailable"
 		deadline := time.After(4 * time.Second)
 		for !slices.Contains(tester.Texts(), fallback) {
 			select {

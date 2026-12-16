@@ -59,6 +59,11 @@ type lightboxState struct {
 	viewOnly              bool
 	revealNotice          revealErrorNotice
 	revealTrigger         ui.Element
+	closeTrigger          ui.Element
+	originalNotice        string
+	originalUnavailable   bool
+	revealFailed          bool
+	reportedRequest       uint64
 	copyStatus            string
 	status                string
 	relatedPosterRevision uint64
@@ -116,6 +121,9 @@ func (d *Desktop) openLightboxFromAssetsOnUI(id int64, fromAssets bool) bool {
 	}
 	d.canvasPointer = canvasPointerGesture{}
 	d.lightbox = s
+	if d.revealNotice != nil && d.revealNotice.Peek().visible() {
+		d.revealNotice.Set(revealErrorNotice{})
+	}
 	d.requestCanvasPosterPromotionOnUI(canvasPosterProjection{})
 	if d.preview != nil {
 		d.deferUIEffect(d.preview.pauseCanvasPosters(true))
@@ -265,6 +273,8 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	}
 	s.position = pos
 	s.revealNotice = revealErrorNotice{}
+	s.originalNotice = ""
+	s.originalUnavailable, s.revealFailed = false, false
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
 	s.bitmap = nil
@@ -341,22 +351,24 @@ func (d *Desktop) dismissLightboxOnUI() {
 	}
 }
 
-func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result service.PreviewResult, _ error, state previewViewKind) {
+func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
 	s := d.lightbox
 	if d.closed || s == nil || d.workspace != s.repository || identity.imageID != s.position.id ||
 		identity.assetStatusVersion != d.assetStatusVersion || !d.lightboxPreview.matches(identity) {
 		return
 	}
 	asset, ok := s.asset(s.position.id)
-	if !ok || previewSourceForSlide(asset) != identity.lightboxSource {
+	if !ok || previewSourceForSlide(asset) != identity.lightboxSource || state == previewViewIdle || result.Outcome == service.PreviewCanceled {
 		return
 	}
+	s.reportOriginalFailure(identity, result, err, state)
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)
 		s.showAnimation(result.Animation)
-		s.thumbnailOnly, s.viewOnly = result.ThumbnailOnly, result.ViewOnly
-		if s.thumbnailOnly || s.viewOnly {
+		s.thumbnailOnly = result.ThumbnailOnly || result.OriginalIssue != ""
+		s.viewOnly = result.ViewOnly
+		if result.ThumbnailOnly || s.viewOnly {
 			s.stopFileCheck()
 		}
 		d.lightboxPreview.queueLightboxNeighbors(s, identity)

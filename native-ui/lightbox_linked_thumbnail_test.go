@@ -98,6 +98,10 @@ func testLightboxLinkedPreview(t *testing.T, original bool) {
 	if s.bitmap == nil || thumbnail == original || s.viewOnly != original {
 		t.Fatalf("wrong linked image presentation: %q", tester.Texts())
 	}
+	_, alert := tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle)
+	if alert == original {
+		t.Fatalf("wrong linked original failure notice: %q", tester.Texts())
+	}
 	if original {
 		if w, h := s.bitmap.Size(); w != 1440 || h != 1440 || s.camera.zoom != 1 {
 			t.Fatalf("sibling original did not open at full resolution and fit: %dx%d, zoom %g", w, h, s.camera.zoom)
@@ -120,7 +124,7 @@ func testLightboxLinkedPreview(t *testing.T, original bool) {
 	tester.Frame()
 	waitLightboxBitmap(t, s, dispatcher, tester)
 	tester.Frame()
-	if s.position.id != regular.ID || s.viewOnly || tester.HasText("Thumbnail only") {
+	if s.position.id != regular.ID || s.viewOnly || tester.HasText("Thumbnail only") || tester.HasText(lightboxOriginalErrorTitle) {
 		t.Fatal("the regular JPEG retained the linked thumbnail state")
 	}
 }

@@ -84,10 +84,7 @@ func TestDesktopAssetsDoesNotGenerateFromUnscannedSource(t *testing.T) {
 	writePNG(t, asset.FilePath, color.RGBA{R: 230, A: 255})
 	openFolderPreviewForID(t, d, q, tester, asset.ID)
 	awaitRepositoryPhase(t, q, func() bool { return d.lightbox.status == "Loading preview…" }, tester.Frame, "unscanned Lightbox result")
-	want := "No preview is available."
-	if !cachedPreviewFixtureSupported() {
-		want = "Cached previews are unavailable on this platform."
-	}
+	const want = "Preview unavailable"
 	if d.lightbox.bitmap != nil || !tester.HasText(want) {
 		t.Fatalf("unverified source painted or cache-miss state is missing: %q", tester.Texts())
 	}

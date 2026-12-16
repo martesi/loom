@@ -33,21 +33,30 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 	}
 	d.lightboxPreview.openSession = func(string) (desktopPreviewSession, error) { return newFakePreviewSession(nil), nil }
 	d.lightboxPreview.lookup = func(_ context.Context, _ desktopPreviewSession, request service.PreviewRequest) (service.PreviewResult, error) {
+		result := service.PreviewOutcome(outcome.Load())
+		err := errors.New("synthetic preview diagnostic")
+		if result == service.PreviewMiss {
+			err = os.ErrNotExist
+		}
 		return service.PreviewResult{
 			ImageID: request.ImageID, Tier: request.Tier, IsVideo: request.IsVideo,
 			RequestID: request.RequestID, Version: request.Version,
-			Outcome: service.PreviewOutcome(outcome.Load()),
-		}, errors.New("synthetic preview diagnostic")
+			Outcome: result,
+		}, err
 	}
 	for _, tc := range []struct {
-		outcome     service.PreviewOutcome
-		message     string
-		unsupported bool
+		outcome        service.PreviewOutcome
+		status, reason string
+		unsupported    bool
 	}{
-		{outcome: service.PreviewBusy, message: "Preview is busy. Close and reopen to retry."},
-		{outcome: service.PreviewFailed, message: "The preview could not be read."},
-		{outcome: service.PreviewMiss, message: "No preview is available."},
-		{unsupported: true, message: "Cached previews are unavailable on this platform."},
+		{outcome: service.PreviewBusy, status: "Preview is busy. Close and reopen to retry.",
+			reason: "Loom could not finish reading the original. Close and reopen to retry."},
+		{outcome: service.PreviewFailed, status: "The preview could not be read.",
+			reason: "The original could not be read. Check the file and reopen it."},
+		{outcome: service.PreviewMiss, status: "No preview is available.",
+			reason: "Check that the original file is still available, then reopen it."},
+		{unsupported: true, status: "Cached previews are unavailable on this platform.",
+			reason: "Full-size viewing is unavailable on this platform."},
 	} {
 		outcome.Store(uint32(tc.outcome))
 		unsupported.Store(tc.unsupported)
@@ -55,11 +64,22 @@ func TestDesktopPreviewTypedOutcomesAndUnsupportedPlatform(t *testing.T) {
 		awaitRepositoryPhase(t, dispatcher, func() bool {
 			return d.lightbox.status == "Loading preview…"
 		}, tester.Frame, "typed Lightbox result")
-		if d.lightbox.bitmap != nil || !tester.HasText(tc.message) {
-			t.Fatalf("typed Lightbox result %v not shown: %q", tc.outcome, tester.Texts())
+		s := d.lightbox
+		alert, shown := tester.AccessByRole(ui.RoleAlert, lightboxOpenErrorTitle)
+		if s.bitmap != nil || s.status != tc.status || !tester.HasText("Preview unavailable") ||
+			!shown || alert.Description != tc.reason {
+			t.Fatalf("typed Lightbox result %v: status=%q, alert=%+v, texts=%q", tc.outcome, s.status, alert, tester.Texts())
 		}
 		tester.Key(0, ui.KeyEscape)
 		tester.Frame()
+		if d.lightbox != s || s.originalNotice != "" || !tester.HasText("Preview unavailable") {
+			t.Fatal("Escape did not dismiss only the alert and retain the unavailable state")
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		if d.lightbox != nil {
+			t.Fatal("Escape without an alert did not close Preview")
+		}
 	}
 }
 
@@ -349,11 +369,22 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	awaitRepositoryPhase(t, dispatcher, func() bool {
 		return desktop.lightbox.status == "Loading preview…"
 	}, tester.Frame, "second repository preview")
-	if desktop.workspace.Repository.Path != secondRepo.Path || desktop.lightbox.status != "No preview is available." || desktop.lightbox.bitmap != nil {
+	s := desktop.lightbox
+	alert, shown := tester.AccessByRole(ui.RoleAlert, lightboxOpenErrorTitle)
+	if desktop.workspace.Repository.Path != secondRepo.Path || s.status != "No preview is available." || s.bitmap != nil ||
+		!shown || alert.Description != "Check that the original file is still available, then reopen it." {
 		t.Fatal("late first-repository completion replaced the second repository state")
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
+	if desktop.lightbox != s || s.originalNotice != "" {
+		t.Fatal("Escape must dismiss the notice before closing Preview")
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if desktop.lightbox != nil {
+		t.Fatal("Escape without an alert did not close Preview")
+	}
 	openFolderPreviewForID(t, desktop, dispatcher, tester, secondAsset.ID)
 	if got := awaitPreviewCall(t, started); got != 3 {
 		t.Fatalf("third preview call = %d", got)
