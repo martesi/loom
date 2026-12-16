@@ -260,7 +260,7 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset
 		defer done()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		err := service.CheckAssetFileLocation(ctx, workspace.Repository.Path, asset.ID, asset.FilePath)
+		err := service.CheckAssetPathForClipboard(ctx, workspace.Repository.Path, asset.ID, asset.FilePath)
 		// Even a stale completion must release its own peek hold. The
 		// current check below still fences publication to the original scope.
 		d.stateMu.Lock()

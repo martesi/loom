@@ -301,3 +301,61 @@ func TestPeekAssetsKeepsPendingPathCopyVisible(t *testing.T) {
 		})
 	}
 }
+
+func TestAssetsCopyPathCopiesRegisteredLinkAlias(t *testing.T) {
+	prior := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prior })
+	path, images := seedAssetSortAssets(t)
+	const name = "tie-a.png"
+	asset := images[name]
+	target := filepath.Join(t.TempDir(), "original.png")
+	data, err := os.ReadFile(asset.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(asset.FilePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, asset.FilePath); err != nil {
+		t.Skipf("file symlink unavailable: %v", err)
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, scanErr := repo.ScanAndRegisterImages(t.Context())
+	row, rowErr := repo.GetImageByID(asset.ID)
+	if closeErr := repo.Close(); scanErr != nil || rowErr != nil || closeErr != nil || row.FilePath != asset.FilePath {
+		t.Fatalf("catalog did not retain linked alias: %v / %v / %v, path %q", scanErr, rowErr, closeErr, row.FilePath)
+	}
+	d, dispatcher, tester := openPreviewWindowMedia(t, path)
+	tester.Resize(1240, 900)
+	tester.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+	}
+	click("Assets")
+	click("Asset list view")
+	if err := tester.RightClick(assetListItemLabel(asset.ID, name)); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	click("Copy")
+	click("Copy as Path")
+	awaitRepositoryPhase(t, dispatcher, func() bool {
+		return tester.Clipboard() == "" && !d.revealNotice.Peek().visible()
+	}, tester.Frame, "linked asset path copy")
+	if got := tester.Clipboard(); got != row.FilePath || !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) ||
+		d.revealNotice.Peek().visible() || d.errorText != "" {
+		t.Fatalf("expected only the linked alias as plain text, got clipboard %q, notice %v, inline %q",
+			got, d.revealNotice.Peek().visible(), d.errorText)
+	}
+}
