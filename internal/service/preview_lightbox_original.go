@@ -197,7 +197,7 @@ func decodeLightboxPNG(data []byte) *image.RGBA {
 }
 
 func decodeLightboxPNGWithinBudget(data []byte, pixelLimit, highDepthPixelLimit int) *image.RGBA {
-	if !admitScannedPNGChunks(data) {
+	if !admitPNGChunks(data, true) {
 		return nil
 	}
 	// The validated IHDR stores bit depth after its eight dimension bytes.
