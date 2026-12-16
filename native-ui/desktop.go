@@ -191,7 +191,6 @@ type Desktop struct {
 	noOwnerWorkPending         int
 	noOwnerWorkDone            <-chan struct{}
 	lightbox                   *lightboxState
-	lastLightboxFailure        lightboxFailureNotice
 	lightboxInfoOpen           bool
 	lightboxPreview            *desktopPreview
 	preview                    *desktopPreview

@@ -361,7 +361,7 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	if !ok || previewSourceForSlide(asset) != identity.lightboxSource || state == previewViewIdle || result.Outcome == service.PreviewCanceled {
 		return
 	}
-	d.reportLightboxOriginalFailure(s, identity, result, err, state)
+	s.reportOriginalFailure(identity, result, err, state)
 	switch {
 	case state == previewViewReady && result.Image != nil:
 		s.bitmap = ui.NewBitmap(result.Image)

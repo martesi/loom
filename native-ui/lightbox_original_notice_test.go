@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -59,6 +60,11 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	t.Cleanup(func() { log.SetOutput(old) })
 	d := NewDesktop(nil)
 	dispatcher := attachPaletteTestDispatcher(t, d)
+	var completion service.PreviewResult
+	d.lightboxPreview = newDesktopPreviewWithPresentation(d, func(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
+		completion = result
+		d.applyLightboxPreviewOnUI(identity, result, err, state)
+	}, false)
 	tester := ui.NewTester(d.View, 1200, 800)
 	d.openRepository(root)
 	awaitDesktopLoad(t, d, dispatcher)
@@ -128,14 +134,27 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 		t.Fatal("Escape on the alert did not preserve the badge, dismiss only the alert, and restore focus")
 	}
 
-	closePreview()
-	// Use a deterministic recent notice timestamp, independent of runner frame timing.
-	d.lastLightboxFailure.when = time.Now()
-	s = open(fallbackRow.ID)
-	if s.bitmap == nil || s.originalNotice != "" || len(tester.Alerts()) != 0 {
-		t.Fatal("immediate repeat lost fallback pixels or duplicated the notice")
+	d.runOnUI(func() { d.applyLightboxPreviewOnUI(stale, completion, nil, previewViewReady) })
+	tester.Frame()
+	if s.originalNotice != "" || len(tester.Alerts()) != 0 {
+		t.Fatal("duplicate completion revived a dismissed notification")
 	}
 
+	closePreview()
+	s = open(fallbackRow.ID)
+	reopened, _, _, _ := d.lightboxPreview.current()
+	alert, shown = tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle)
+	speech := tester.Alerts()
+	if stale.requestID == reopened.requestID || s.bitmap == nil || !shown ||
+		!strings.Contains(alert.Description, "file-size limit") || len(speech) != 1 ||
+		!strings.Contains(speech[0], lightboxOriginalErrorTitle) {
+		t.Fatalf("a new attempt must show fallback pixels and announce once: old=%d new=%d, %q", stale.requestID, reopened.requestID, speech)
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if d.lightbox != s || s.originalNotice != "" {
+		t.Fatal("Escape on the reopened image did not dismiss only its notification")
+	}
 	closePreview()
 	s = open(failedRow.ID)
 	_, totalAlert := tester.AccessByRole(ui.RoleAlert, lightboxOpenErrorTitle)
@@ -168,10 +187,17 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	closePreview()
 
 	logged := records.String()
-	if strings.Count(logged, "native lightbox original failed") != 2 ||
-		!strings.Contains(logged, "reason=byte_limit fallback=true") || !strings.Contains(logged, "reason=decode fallback=false") ||
+	if strings.Count(logged, "native lightbox original failed") != 3 ||
+		strings.Count(logged, "reason=byte_limit fallback=true") != 2 ||
+		strings.Count(logged, "reason=decode fallback=false") != 1 ||
 		strings.Contains(logged, root) || strings.Contains(logged, failedName) {
 		t.Fatalf("unexpected safe Lightbox diagnostics: %s", logged)
+	}
+	for _, req := range []previewIdentity{stale, reopened} {
+		line := fmt.Sprintf("native lightbox original failed request_id=%d version=%d image_id=%d", req.requestID, req.version, req.imageID)
+		if strings.Count(logged, line) != 1 {
+			t.Fatalf("request %d did not have exactly one trace", req.requestID)
+		}
 	}
 }
 

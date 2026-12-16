@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"log"
-	"time"
 
 	"loom/internal/service"
 )
@@ -10,23 +9,9 @@ import (
 const (
 	lightboxOriginalErrorTitle = "Couldn’t load original"
 	lightboxOpenErrorTitle     = "Couldn’t open preview"
-	lightboxOriginalNoticeGap  = 3 * time.Second
 )
 
-type lightboxFailureNotice struct {
-	key  lightboxFailureNoticeKey
-	when time.Time
-}
-
-type lightboxFailureNoticeKey struct {
-	source     lightboxPreviewSource
-	generation uint64
-	imageID    int64
-	reason     string
-	fallback   bool
-}
-
-func (d *Desktop) reportLightboxOriginalFailure(s *lightboxState, identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
+func (s *lightboxState) reportOriginalFailure(identity previewIdentity, result service.PreviewResult, err error, state previewViewKind) {
 	if identity.isVideo || identity.lightboxSource.path == "" {
 		return
 	}
@@ -37,11 +22,6 @@ func (d *Desktop) reportLightboxOriginalFailure(s *lightboxState, identity previ
 		reason = string(service.LightboxOriginalRead)
 	}
 	if fallback && reason == "" {
-		// A newly successful original permits a later failure to surface,
-		// even if both requests used the same catalog snapshot.
-		if d.lastLightboxFailure.key.source == identity.lightboxSource {
-			d.lastLightboxFailure = lightboxFailureNotice{}
-		}
 		s.originalNotice = ""
 		return
 	}
@@ -64,16 +44,11 @@ func (d *Desktop) reportLightboxOriginalFailure(s *lightboxState, identity previ
 			}
 		}
 	}
+	// Deduplicate callbacks, never distinct user attempts for this slide.
 	if s.reportedRequest == identity.requestID {
 		return
 	}
 	s.reportedRequest = identity.requestID
-	key := lightboxFailureNoticeKey{identity.lightboxSource, d.generation, identity.imageID, reason, fallback}
-	now := time.Now()
-	if key == d.lastLightboxFailure.key && now.Sub(d.lastLightboxFailure.when) < lightboxOriginalNoticeGap {
-		return
-	}
-	d.lastLightboxFailure = lightboxFailureNotice{key, now}
 	// Reveal is a later explicit action; its error supersedes any still-opening
 	// original notice, even if the user already dismissed the Reveal alert.
 	if !s.revealFailed {
