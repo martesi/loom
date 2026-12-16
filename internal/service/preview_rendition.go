@@ -75,7 +75,12 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 // verified ordinary JPEG outside the portable decoder's size budget.
 func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string, decoder OriginalJPEGDecoder) (result PreviewResult, err error) {
 	if !r.IsVideo {
-		defer func() { s.finishLightboxOriginal(ctx, &result, err) }()
+		defer func() {
+			s.finishLightboxOriginal(ctx, &result, err)
+			if result.OriginalIssue != "" && result.Diagnostic.stage == "" {
+				result.Diagnostic = previewOriginalFailureDetail(result.OriginalIssue, err, path)
+			}
+		}()
 	}
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
 	generation := s.inner.lightboxOriginals.selectSource(ctx, lightboxOriginalKey{r.ImageID, source})
@@ -97,6 +102,7 @@ func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context,
 			return linked, linkedErr
 		}
 		result.OriginalIssue = lightboxOriginalIssue(linkedErr)
+		result.Diagnostic = previewOriginalFailureDetail(result.OriginalIssue, linkedErr, path)
 	} else {
 		result.OriginalIssue = LightboxOriginalFormat
 	}
@@ -109,7 +115,7 @@ func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context,
 	// A linked thumbnail needs no access to the failed original. Keep the
 	// requested slide identity, even though only the 320px cache is eligible.
 	poster, posterErr := s.lookupLinkedPoster(ctx, r, &source)
-	poster.OriginalIssue = result.OriginalIssue
+	poster.OriginalIssue, poster.Diagnostic = result.OriginalIssue, result.Diagnostic
 	if poster.Outcome == PreviewReady || poster.Outcome == PreviewBusy || poster.Outcome == PreviewCanceled || poster.CleanupFailed {
 		return poster, posterErr
 	}
@@ -180,7 +186,9 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 	var animation *PreviewAnimation
 	if original != nil && !prefetch {
 		pixels, animation, err = p.lightboxOriginal(work, r, row, token, generation, decoder)
-		if issue, ok := err.(LightboxOriginalIssue); ok {
+		var issue LightboxOriginalIssue
+		if errors.As(err, &issue) {
+			result.Diagnostic = previewOriginalFailureDetail(issue, err, row.path)
 			result.OriginalIssue, err = issue, nil
 		} else if err != nil {
 			return scannedPNGError(result, err)
@@ -210,7 +218,7 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 			case warm.Outcome == PreviewMiss && errors.Is(warmErr, os.ErrNotExist):
 				// Continue to the bounded rendition; do not decode originals for neighbors.
 			default:
-				warm.OriginalIssue = result.OriginalIssue
+				warm.OriginalIssue, warm.Diagnostic = result.OriginalIssue, result.Diagnostic
 				return warm, warmErr
 			}
 		}

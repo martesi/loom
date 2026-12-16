@@ -190,6 +190,8 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	if strings.Count(logged, "native lightbox original failed") != 3 ||
 		strings.Count(logged, "reason=byte_limit fallback=true") != 2 ||
 		strings.Count(logged, "reason=decode fallback=false") != 1 ||
+		strings.Count(logged, "stage=original_admission decoder=none cause=byte_limit returned_error=none") != 2 ||
+		strings.Count(logged, "stage=original_decode decoder=png cause=decoder_rejected returned_error=executable_missing") != 1 ||
 		strings.Contains(logged, root) || strings.Contains(logged, failedName) {
 		t.Fatalf("unexpected safe Lightbox diagnostics: %s", logged)
 	}

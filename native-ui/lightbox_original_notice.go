@@ -54,8 +54,8 @@ func (s *lightboxState) reportOriginalFailure(identity previewIdentity, result s
 	if !s.revealFailed {
 		s.originalNotice = lightboxOriginalFailureMessage(reason, fallback)
 	}
-	log.Printf("native lightbox original failed request_id=%d version=%d image_id=%d reason=%s fallback=%t linked_thumbnail=%t cleanup=%t category=%s",
-		identity.requestID, identity.version, identity.imageID, reason, fallback, result.ThumbnailOnly, result.CleanupFailed, classifyPreviewError(err))
+	log.Printf("native lightbox original failed request_id=%d version=%d image_id=%d reason=%s fallback=%t linked_thumbnail=%t cleanup=%t category=%s %s returned_error=%s",
+		identity.requestID, identity.version, identity.imageID, reason, fallback, result.ThumbnailOnly, result.CleanupFailed, classifyPreviewError(err), result.Diagnostic, previewDiagnosticError(err))
 }
 
 func lightboxOriginalFailureMessage(reason string, fallback bool) string {
