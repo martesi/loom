@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 
@@ -326,6 +327,9 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 			request := *operation.save
 			err := request.set(request.path, request.storeKey, request.value)
 			if err != nil {
+				if !isOnlyContextCancellation(err) {
+					log.Printf("native settings failure operation=save_repository_setting setting=%s cause=%v", request.key, err)
+				}
 				d.settingsQueueMu.Lock()
 				if d.settingsShutdownErrors == nil {
 					d.settingsShutdownErrors = make(map[uint64]error)
@@ -372,11 +376,36 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 	d.settingsQueueMu.Unlock()
 	workspaceCurrent := d.workspace != nil && d.repositorySessionID == request.repositorySessionID &&
 		d.workspace.Repository.Path == request.path
+	latest := workspaceCurrent && d.settingsSaving[request.key] == request.requestID
+	var closedNotice string
+	if latest {
+		label := "repository setting"
+		switch request.key {
+		case SettingImportMode:
+			label = "Import files as"
+		case SettingViewLayoutWidth:
+			label = "View layout width"
+		case SettingGroupSpacing:
+			label = "Group spacing"
+		}
+		closedNotice = "Could not save " + label + ". The previous value is still in use. Open Settings to retry."
+	}
 	if err == nil && workspaceCurrent {
 		d.reconcileSettingsWorkspaceOnUI(request.sequence, request.key, request.value)
+		if latest && d.errorText == closedNotice {
+			d.errorText = ""
+			if d.dispatcher != nil {
+				d.deferUIEffect(d.dispatcher.Invalidate)
+			}
+		}
 	}
-	if !d.settingsOpen || d.settingsSession != request.session || !workspaceCurrent ||
-		d.settingsSaving[request.key] != request.requestID {
+	if !d.settingsOpen || d.settingsSession != request.session || !latest {
+		if err != nil && !isOnlyContextCancellation(err) && latest {
+			d.errorText = closedNotice
+			if d.dispatcher != nil {
+				d.deferUIEffect(d.dispatcher.Invalidate)
+			}
+		}
 		return
 	}
 	availability := d.settingsSnapshot.Availability[request.key]
