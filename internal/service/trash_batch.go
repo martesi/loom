@@ -43,6 +43,7 @@ func (s *ImageService) RestoreImages(repoPath string, imageIDs []int64) error {
 var (
 	ErrTrashBatchScopeChanged  = errors.New("selected Assets changed")
 	ErrTrashBatchImportPending = errors.New("import operation is pending")
+	ErrRestoreSourceMissing    = errors.New("restore source file is missing")
 )
 
 type TrashBatchTarget struct {
@@ -256,7 +257,7 @@ func targetTrashedAt(from *string, target bool) *string {
 func plannedTrashedPath(repoPath, currentPath string, target bool, imageID int64, reserved map[string]int64, allocated, catalogPaths map[string]struct{}) (string, bool, error) {
 	trashRoot := filepath.Join(repoPath, ".loom", "trash")
 	candidate := targetBasePath(repoPath, currentPath, target)
-	if candidate == currentPath {
+	if target && candidate == currentPath {
 		return currentPath, false, nil
 	}
 	info, exists, err := inspectTrashedSource(repoPath, trashRoot, currentPath)
@@ -264,12 +265,18 @@ func plannedTrashedPath(repoPath, currentPath string, target bool, imageID int64
 		return "", false, err
 	}
 	if !exists {
-		// Keep legacy flag-only behavior for a file deleted outside Loom. Do
+		if !target {
+			return "", false, fmt.Errorf("%w: %w", ErrRestoreSourceMissing, os.ErrNotExist)
+		}
+		// Keep flag-only trash for a file deleted outside Loom. Do
 		// not infer that other stat errors mean the file is missing.
 		return currentPath, false, nil
 	}
 	if info.IsDir() {
 		return "", false, fmt.Errorf("file path %q is a directory", currentPath)
+	}
+	if candidate == currentPath {
+		return currentPath, false, nil
 	}
 	available, err := nextUnoccupiedBatchPath(candidate, imageID, reserved, allocated, catalogPaths)
 	if err != nil {
