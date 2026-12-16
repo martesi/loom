@@ -21,7 +21,7 @@ import (
 // Real 640×320 lossless WebP with magenta and orange halves.
 const promotedCanvasFixture = "UklGRlYAAABXRUJQVlA4TEkAAAAvf8JPAB8gJCBTnRM6gQAR4f9NCQLZxJ8njy+k+Y88MzFgpm2bQht/UBuBvpMj+j8BaTt7bfmP//iP//iP//iP//iP//iP/34tAA=="
 
-func TestCanvasWailsPreviewTier(t *testing.T) {
+func TestCanvasPreviewTier(t *testing.T) {
 	for _, tt := range []struct {
 		name                   string
 		w, h, scale            float32
@@ -33,11 +33,13 @@ func TestCanvasWailsPreviewTier(t *testing.T) {
 		{"640 inclusive", 320, 100, 2, 1600, 800, 640},
 		{"1280 not promoted", 321, 100, 2, 1600, 800, 1280},
 		{"2048 not promoted", 641, 100, 2, 1600, 800, 2048},
-		{"source width cap", 640, 320, 2, 300, 150, 320},
+		{"source long-edge cap", 640, 320, 2, 300, 150, 320},
+		{"portrait cover and DPI", 120, 160, 2, 800, 1600, 640},
+		{"portrait source cap", 640, 320, 2, 150, 300, 320},
 		{"unknown source", 640, 320, 2, 300, 0, 320},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := canvasWailsPreviewTier(ui.Rect{W: tt.w, H: tt.h}, tt.sourceW, tt.sourceH, tt.scale); got != tt.want {
+			if got := canvasPreviewTier(ui.Rect{W: tt.w, H: tt.h}, tt.sourceW, tt.sourceH, tt.scale); got != tt.want {
 				t.Fatalf("tier = %d, want %d", got, tt.want)
 			}
 		})
@@ -162,6 +164,11 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 
 func seedCanvasPromotionFixture(t *testing.T, warm bool) nativeArrangeFixture {
 	t.Helper()
+	return seedCanvasPromotionSizedFixture(t, warm, 1600, 800)
+}
+
+func seedCanvasPromotionSizedFixture(t *testing.T, warm bool, width, height int) nativeArrangeFixture {
+	t.Helper()
 	fixture := seedNativeArrangeFixture(t, "Canvas cached promotion", chronolayout.Input{Nodes: []chronolayout.Node{
 		{ID: "poster", Width: 120, Height: 100}, {ID: "second", Width: 120, Height: 100},
 	}}, nativeArrangeFixtureOptions{})
@@ -177,7 +184,7 @@ func seedCanvasPromotionFixture(t *testing.T, warm bool) nativeArrangeFixture {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := png.Encode(f, image.NewRGBA(image.Rect(0, 0, 1600, 800))); err != nil {
+		if err := png.Encode(f, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
 			_ = f.Close()
 			t.Fatal(err)
 		}
@@ -203,7 +210,7 @@ func seedCanvasPromotionFixture(t *testing.T, warm bool) nativeArrangeFixture {
 	}
 	for _, row := range rows {
 		// Set display dimensions even when ffprobe is unavailable to the fixture.
-		if _, err := repo.DB.Exec("UPDATE images SET width = 1600, height = 800 WHERE id = ?", row.ID); err != nil {
+		if _, err := repo.DB.Exec("UPDATE images SET width = ?, height = ? WHERE id = ?", width, height, row.ID); err != nil {
 			t.Fatal(err)
 		}
 		seedPreviewCache(t, fixture.path, row, 320)

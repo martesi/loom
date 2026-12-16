@@ -32,15 +32,16 @@ type canvasPosterPromotion struct {
 	paintedAt  time.Time
 }
 
-// The projected rect already includes camera zoom. Use Wails' object-cover
-// width, backing scale and source width cap.
-func canvasWailsPreviewTier(card ui.Rect, sourceWidth, sourceHeight int, scale float32) int {
+// Match the upload's long-edge limit. The projected rect already includes
+// zoom; object-cover can require more source pixels than the visible rect.
+func canvasPreviewTier(card ui.Rect, sourceWidth, sourceHeight int, scale float32) int {
 	if !finiteCanvasBound(card.W) || !finiteCanvasBound(card.H) || !finiteCanvasBound(scale) ||
 		card.W <= 0 || card.H <= 0 || scale <= 0 || sourceWidth <= 0 || sourceHeight <= 0 {
 		return canvasPosterTier
 	}
 	width, height := float64(sourceWidth), float64(sourceHeight)
-	required := min(max(float64(card.W), float64(card.H)*width/height)*float64(scale), width)
+	long := max(width, height)
+	required := min(max(float64(card.W)*(long/width), float64(card.H)*(long/height))*float64(scale), long)
 	switch {
 	case required <= 320:
 		return canvasPosterTier
@@ -54,7 +55,7 @@ func canvasWailsPreviewTier(card ui.Rect, sourceWidth, sourceHeight int, scale f
 }
 
 // Include only in-frame baseline demand, with the focused card first when
-// present. All other entries use the same Wails tier calculation.
+// present. All other entries use the same tier calculation.
 func projectedCanvasPosters(boxes []displayedCanvasBox, keys []canvasPosterKey, selected int64, viewport service.Viewport, host ui.Rect, scale float32, mode string) []canvasPosterProjection {
 	// Spend the bounded detail slots only on visible cards that need a
 	// higher tier. The selected card takes the first slot when eligible.
@@ -65,7 +66,7 @@ func projectedCanvasPosters(boxes []displayedCanvasBox, keys []canvasPosterKey, 
 		if key.isVideo || (len(result) == canvasPosterLimit && key.id != selected) {
 			continue
 		}
-		tier := canvasWailsPreviewTier(box.bounds, box.item.Width, box.item.Height, scale)
+		tier := canvasPreviewTier(box.bounds, box.item.Width, box.item.Height, scale)
 		if tier <= canvasPosterTier || !slices.Contains(keys, key) {
 			continue
 		}

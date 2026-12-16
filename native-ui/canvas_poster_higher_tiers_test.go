@@ -272,3 +272,42 @@ func TestNativeCanvasColdZoomKeepsSourceResolutionBelowTopTier(t *testing.T) {
 		t.Fatalf("2048 tier painted %d×%d from a 1600×800 original", w, h)
 	}
 }
+
+func TestNativeCanvasPortraitPromotionMatchesPhysicalLongEdge(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("confined previews require Linux or Windows")
+	}
+	fixture := seedCanvasPromotionSizedFixture(t, false, 800, 1600)
+	id := fixture.ids["poster.png"]
+	x, y, w, h := 200.0, 100.0, 400.0, 800.0
+	if err := (&service.ImageService{}).SetGeometry(fixture.path, []service.GeometryUpdate{{ImageID: id, X: &x, Y: &y, W: &w, H: &h}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, pass := range []string{"cold", "reopen"} {
+		t.Run(pass, func(t *testing.T) {
+			d, dispatch, tester := openNativeArrangeJourney(t, fixture.path, 1100, 720)
+			key := canvasPosterKey{id: id}
+			d.runOnUI(func() { d.selectCanvasAssetOnUI(id) })
+			for _, check := range []struct {
+				scale               float32
+				tier, width, height int
+			}{
+				{1, 1280, 640, 1280}, {2, 2048, 800, 1600},
+			} {
+				tester.SetScale(check.scale)
+				tester.Frame()
+				tester.Advance(canvasPromotionDelay)
+				awaitRepositoryPhase(t, dispatch, func() bool {
+					entry := d.canvasPosterPromotions[key]
+					return entry == nil || entry.bitmap == nil || entry.projection.scale != check.scale ||
+						!entry.completed || entry.loadedTier != entry.projection.tier
+				}, tester.Frame, "portrait Canvas detail")
+				entry := d.canvasPosterPromotions[key]
+				w, h := entry.bitmap.Size()
+				if entry.loadedTier != check.tier || w != check.width || h != check.height {
+					t.Errorf("at %gx, card %gx%g requested tier %d and paints %dx%d; want tier %d, %dx%d", check.scale, entry.projection.card.W, entry.projection.card.H, entry.loadedTier, w, h, check.tier, check.width, check.height)
+				}
+			}
+		})
+	}
+}
