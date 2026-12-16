@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestSelectedAVIFIgnoresBoxNamesInPayload(t *testing.T) {
+func TestAVIFIgnoresBoxNamesInPayload(t *testing.T) {
 	data, err := os.ReadFile("testdata/lightbox-exif.avif")
 	if err != nil {
 		t.Fatal(err)
@@ -30,18 +30,22 @@ func TestSelectedAVIFIgnoresBoxNamesInPayload(t *testing.T) {
 		{"EXIF description", bytes.Replace(data, description, tags, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			img := DecodeSelectedAVIFStill(tc.data)
-			if img == nil || img.Bounds() != image.Rect(0, 0, 32, 16) || img.At(16, 8) != original.At(16, 8) {
-				t.Fatal("unused payload bytes changed the selected image")
-			}
-			if DecodeAVIFStill(tc.data) != nil {
-				t.Fatal("changed the EXIF fallback for background rendering")
+			wantR, wantG, wantB, wantA := original.At(16, 8).RGBA()
+			for _, decode := range []func([]byte) image.Image{DecodeAVIFStill, DecodeSelectedAVIFStill} {
+				img := decode(tc.data)
+				if img == nil || img.Bounds() != image.Rect(0, 0, 32, 16) {
+					t.Fatalf("unused payload bytes prevented decode: %v", img)
+				}
+				r, g, b, a := img.At(16, 8).RGBA()
+				if r != wantR || g != wantG || b != wantB || a != wantA {
+					t.Fatalf("unused payload bytes changed pixels: %d %d %d %d", r, g, b, a)
+				}
 			}
 		})
 	}
 }
 
-func TestSelectedAVIFLayoutUsesBoxBoundaries(t *testing.T) {
+func TestAVIFStillLayoutUsesBoxBoundaries(t *testing.T) {
 	meta := func(children ...[]byte) []byte {
 		return avifTestBox("meta", append(make([]byte, 4), bytes.Join(children, nil)...))
 	}
@@ -82,8 +86,8 @@ func TestSelectedAVIFLayoutUsesBoxBoundaries(t *testing.T) {
 		{"truncated property", ordinaryBrands, meta(avifTestBox("iprp", avifTestBox("ipco", []byte{0, 0, 0, 20, 'f', 'r', 'e', 'e'}))), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := selectedAVIFLayout(tc.brands, tc.boxes); got != tc.want {
-				t.Fatalf("selected AVIF layout admissible = %t, want %t", got, tc.want)
+			if got := avifStillLayout(tc.brands, tc.boxes); got != tc.want {
+				t.Fatalf("still AVIF layout admissible = %t, want %t", got, tc.want)
 			}
 		})
 	}

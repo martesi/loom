@@ -11,22 +11,29 @@ import (
 	"github.com/gen2brain/gav1d/avif"
 )
 
-func TestSelectedAVIFWithExifKeepsOriginalPixels(t *testing.T) {
+func TestAVIFWithExifKeepsDimensionsAndPixels(t *testing.T) {
 	// A synthetic 32×16 red still with EXIF ImageDescription and no transforms.
 	data, err := os.ReadFile("testdata/lightbox-exif.avif")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if img := DecodeAVIFStill(data); img != nil {
-		t.Fatal("background AVIF should keep using the existing fallback")
+	t.Setenv("PATH", t.TempDir())
+	src := filepath.Join(t.TempDir(), "image.avif")
+	if err := os.WriteFile(src, data, 0600); err != nil {
+		t.Fatal(err)
 	}
-	img := DecodeSelectedAVIFStill(data)
-	if want := image.Rect(0, 0, 32, 16); img == nil || img.Bounds() != want {
-		t.Fatalf("selected AVIF should render original bounds %v; got %v", want, img)
+	if got, err := SourceDimensionsContext(t.Context(), src); err != nil || got != (Dimensions{Width: 32, Height: 16}) {
+		t.Fatalf("dimensions = %v, %v; want 32×16", got, err)
 	}
-	r, g, b, a := img.At(16, 8).RGBA()
-	if r < 180*257 || g > 65*257 || b > 55*257 || a != 65535 {
-		t.Fatalf("original red pixel changed: %d %d %d %d", r, g, b, a)
+	for _, decode := range []func([]byte) image.Image{DecodeAVIFStill, DecodeSelectedAVIFStill} {
+		img := decode(data)
+		if want := image.Rect(0, 0, 32, 16); img == nil || img.Bounds() != want {
+			t.Fatalf("AVIF should render original bounds %v; got %v", want, img)
+		}
+		r, g, b, a := img.At(16, 8).RGBA()
+		if r < 180*257 || g > 65*257 || b > 55*257 || a != 65535 {
+			t.Fatalf("original red pixel changed: %d %d %d %d", r, g, b, a)
+		}
 	}
 }
 
@@ -70,7 +77,7 @@ func TestOrdinaryAVIFDimensionsWithoutFFprobe(t *testing.T) {
 		if _, ok := avifStillConfig(dataWithTag); ok || DecodeAVIFStill(dataWithTag) != nil {
 			t.Errorf("complex AVIF admitted for %q", tag)
 		}
-		if tag != "Exif" && DecodeSelectedAVIFStill(dataWithTag) != nil {
+		if DecodeSelectedAVIFStill(dataWithTag) != nil {
 			t.Errorf("selected AVIF admitted for %q", tag)
 		}
 	}
