@@ -127,9 +127,9 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 		if drawer && !extendedWorkspace {
 			grid.Style(s.Padding(10), s.Gap(8))
 		}
-		ui.Effect(func() {
+		ui.Watch(func() int64 {
 			if !grid.Focused() || !c.WindowActive().Peek() {
-				return
+				return 0
 			}
 			primary := selectedID
 			if drawer && actions.ReadDrawerSelection != nil {
@@ -142,9 +142,15 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 			}
 			items := readItems()
 			if index(items, primary) >= 0 {
-				cursor.Set(primary)
-			} else if len(items) > 0 {
-				cursor.Set(items[0].ID)
+				return primary
+			}
+			if len(items) > 0 {
+				return items[0].ID
+			}
+			return 0
+		}, func(id, _ int64) {
+			if id > 0 {
+				cursor.Set(id)
 			}
 		})
 		grid.OnKey(func(event ui.KeyEvent) bool {
@@ -182,7 +188,17 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 			observeAssetPostersWithScroll(grid.Element, actions, paint, scroll)
 		}
 		if reveal >= 0 {
-			grid.ScrollTo(reveal, s.Start)
+			// GridView maps items to rows using its laid-out column count.
+			pending := true
+			ui.Watch(func() bool { return grid.Size().Get().Width > 0 }, func(laidOut, _ bool) {
+				if !pending || !laidOut {
+					return
+				}
+				pending = false
+				if i := index(readItems(), actions.RevealAssetID); i >= 0 {
+					grid.ScrollTo(i, s.Start)
+				}
+			})
 			grid.AutoFocus()
 		} else {
 			restoreMissingAssetFocus(actions.AssetRowFocus, grid.Element)

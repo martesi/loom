@@ -105,6 +105,11 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 	if !card("oldest.png").Checked || card("newest.png").Checked {
 		t.Fatal("re-entering Gallery selected the card from its last arrow position")
 	}
+	for _, write := range tester.OwnedWrites() {
+		if strings.Contains(write, "assets_gallery.go:") {
+			t.Errorf("Gallery wrote a signal in a read-only scope: %s", write)
+		}
+	}
 	doubleClick := func(name string) {
 		t.Helper()
 		tester.Advance(time.Second)
