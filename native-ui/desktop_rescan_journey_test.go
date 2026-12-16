@@ -1,9 +1,11 @@
 package nativeui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image/color"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +17,10 @@ import (
 )
 
 func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *testing.T) {
+	var logs bytes.Buffer
+	previousLogOutput := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(previousLogOutput) })
 	workspace, _ := loadPaletteWorkspace(t, "Rescan journey", []paletteWorkspaceAsset{{name: "existing.png"}})
 	desktop := &Desktop{workspace: workspace, page: assetsPage, generation: 1}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
@@ -34,11 +40,14 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 		t.Fatalf("start failed repository rescan: %v", err)
 	}
 	awaitPaletteRescan(t, desktop, tester, dispatcher)
-	if desktop.paletteRescanError != "injected rescan failure" || len(desktop.workspace.Assets) != 1 {
+	if desktop.paletteRescanError != "The current workspace remains open. Try again." || len(desktop.workspace.Assets) != 1 {
 		t.Fatalf("failed rescan changed workspace: error=%q assets=%d", desktop.paletteRescanError, len(desktop.workspace.Assets))
 	}
-	if !tester.HasText("Repository rescan failed: injected rescan failure") {
+	if !tester.HasText("Repository rescan failed: The current workspace remains open. Try again.") || tester.HasText("injected rescan failure") {
 		t.Fatalf("rescan failure feedback is missing: %q", tester.Texts())
+	}
+	if got := logs.String(); !strings.Contains(got, "operation=rescan category=other cause=injected rescan failure") {
+		t.Fatalf("diagnostic does not include the operation and cause: %q", got)
 	}
 	for _, id := range desktop.paletteRecentIDs {
 		if id == "rescan-repository" {
