@@ -48,24 +48,28 @@ func avifStillConfig(data []byte) (image.Config, bool) {
 	return avifStillConfigWithinBudget(data, maxAVIFStillPixels, false)
 }
 
-func avifStillConfigWithinBudget(data []byte, pixelLimit int, allowExif bool) (image.Config, bool) {
+func avifStillConfigWithinBudget(data []byte, pixelLimit int, selected bool) (image.Config, bool) {
 	if len(data) < 16 || len(data) > maxAVIFStillBytes || string(data[4:12]) != "ftypavif" {
 		return image.Config{}, false
 	}
 	ftyp := binary.BigEndian.Uint32(data[:4])
-	if ftyp < 16 || uint64(ftyp) > uint64(len(data)) || bytes.Contains(data[16:ftyp], []byte("avis")) {
+	if ftyp < 16 || uint64(ftyp) > uint64(len(data)) {
 		return image.Config{}, false
 	}
-	// Detection can conservatively reject a still whose compressed data
-	// happens to contain one of these tags. Do not replace the legacy
-	// renderer for images with competing tracks or display transforms.
-	for _, tag := range [...]string{"moov", "irot", "imir", "clap"} {
-		if bytes.Contains(data[ftyp:], []byte(tag)) {
+	if selected {
+		if !selectedAVIFLayout(data[16:ftyp], data[ftyp:]) {
 			return image.Config{}, false
 		}
-	}
-	if !allowExif && bytes.Contains(data[ftyp:], []byte("Exif")) {
-		return image.Config{}, false
+	} else {
+		// Preserve the existing dimension and background rendition policy.
+		if bytes.Contains(data[16:ftyp], []byte("avis")) {
+			return image.Config{}, false
+		}
+		for _, tag := range [...]string{"moov", "irot", "imir", "clap", "Exif"} {
+			if bytes.Contains(data[ftyp:], []byte(tag)) {
+				return image.Config{}, false
+			}
+		}
 	}
 	cfg, err := avif.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
@@ -95,8 +99,8 @@ func DecodeSelectedAVIFStill(data []byte) image.Image {
 	return img
 }
 
-func decodeAVIFStillWithinBudget(data []byte, pixelLimit int, allowExif bool) image.Image {
-	cfg, ok := avifStillConfigWithinBudget(data, pixelLimit, allowExif)
+func decodeAVIFStillWithinBudget(data []byte, pixelLimit int, selected bool) image.Image {
+	cfg, ok := avifStillConfigWithinBudget(data, pixelLimit, selected)
 	if !ok {
 		return nil
 	}
