@@ -278,11 +278,10 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 	}
 	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		theme := c.Theme()
-		size := c.Size().Get()
-		width, height := size.Width, size.Height
+		width := func() float32 { return min(512, max(0, c.Size().Get().Width-32)) }
+		height := func() float32 { return max(0, c.Size().Get().Height-32) }
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .20)))
-		panel.Label("Compress images").Style(style.Width(min(512, max(0, width-32))), style.MaxHeight(max(0, height-32)), style.Padding(16), style.Gap(12), style.Radius(8), style.Background(canvasShellCard(theme)), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, .22)})).Children(func() {
+		panel.Label("Compress images").Style(style.Width(width), style.MaxHeight(height), style.Padding(16), style.Gap(12), style.Radius(8), style.Background(func() style.Color { return canvasShellCard(c.Theme()) }), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, .22)})).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Height(28), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 				ui.Text("Compress images").Role(ui.RoleHeading).Style(style.FontSize(14), style.FontWeight(650))
 				ui.Spacer().Style(style.Grow(1))

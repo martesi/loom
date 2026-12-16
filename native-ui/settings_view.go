@@ -110,9 +110,9 @@ func settingsContent(data func() *SettingsSnapshot, actions SettingsActions, sta
 			state.ConfirmCacheInvalidation = open
 		})
 		ui.DialogBase(state.cacheConfirm, func(_, panel ui.Element) {
-			width := c.Size().Get().Width
 			const title = "Invalidate generated renditions?"
-			panel.Label(title).Style(s.Width(min(448, max(0, width-32))), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(card), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
+			width := func() float32 { return min(448, max(0, c.Size().Get().Width-32)) }
+			panel.Label(title).Style(s.Width(width), s.Padding(20), s.Gap(8), s.Radius(8), s.Background(card), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .18)})).Children(func() {
 				ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(s.Palette.Text))
 				ui.Text("This deletes generated renditions only. It never deletes source files.").
 					Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
@@ -180,18 +180,20 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 			close.OnClick(closeDialog)
 		}
 	})
-	wide := closeDialog != nil || c.Size().Get().Width >= 640
-	row := ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-	if !wide {
-		row.Style(s.Direction(s.Vertical))
+	wide := func() bool { return closeDialog != nil || c.Size().Get().Width >= 640 }
+	wideStyle := func(a, b s.Attr) s.Attr {
+		return s.Dynamic(func() s.Attr {
+			if wide() {
+				return a
+			}
+			return b
+		})
 	}
+	row := ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), wideStyle(s.Direction(s.Horizontal), s.Direction(s.Vertical)))
 	row.Children(func() {
 		rail := ui.Column().Role(ui.RoleNavigation).Label("Settings sections").Style(s.Padding(12), s.Gap(4), s.NoShrink(true), s.Background(s.Palette.TextMuted.Alpha(.035)), s.BorderColor(s.Palette.Border.Alpha(.5)))
-		if wide {
-			rail.Style(s.Width(176), s.Height(s.Fill), s.BorderWidth(0, 1, 0, 0))
-		} else {
-			rail.Style(s.Width(s.Fill), s.Direction(s.Horizontal))
-		}
+		rail.Style(wideStyle(s.Of(s.Width(176), s.Height(s.Fill), s.BorderWidth(0, 1, 0, 0)),
+			s.Of(s.Width(s.Fill), s.Direction(s.Horizontal))))
 		rail.Children(func() {
 			for index, label := range []string{"Repository", "Appearance"} {
 				chosen := func() bool { return active.Get() == index }
@@ -209,9 +211,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 						return s.Transparent
 					}),
 					s.Hover(s.Background(s.Palette.SurfaceHover)))
-				if wide {
-					item.Style(s.Width(s.Fill))
-				}
+				item.Style(wideStyle(s.Width(s.Fill), s.Width(s.Auto)))
 				item.Children(func() {
 					icon := settingsFolderIcon
 					if index == settingsTabAppearance {
@@ -237,11 +237,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 		// keyboard traversal never reaches controls on another page.
 		ui.DynamicOn(active.Get, func(tab int) {
 			scroll := ui.ScrollView().Label("Settings content").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(0))
-			if wide {
-				scroll.Style(s.Height(s.Fill))
-			} else {
-				scroll.Style(s.Width(s.Fill))
-			}
+			scroll.Style(wideStyle(s.Height(s.Fill), s.Width(s.Fill)))
 			scroll.Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24), s.Gap(10)).Children(func() {
 					ui.Show(func() bool { return data().StorageFailed }, func() {
