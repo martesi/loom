@@ -23,6 +23,8 @@ type lightboxViewSnapshot struct {
 	index                                        int64
 	filename, status, copyStatus, originalNotice string
 	info, thumbnailOnly, previous, back, forward bool
+	originalUnavailable                          bool
+	sourceW, sourceH                             int
 	fileReady                                    bool
 	bitmap                                       *ui.Bitmap
 	relatedPosterRevision                        uint64
@@ -40,6 +42,7 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	return lightboxViewSnapshot{
 		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, originalNotice: s.originalNotice,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
+		originalUnavailable: s.originalUnavailable, sourceW: s.camera.sourceW, sourceH: s.camera.sourceH,
 		fileReady: !s.viewOnly && s.fileCheck == nil && validLightboxPath(asset),
 		bitmap:    s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
@@ -92,7 +95,11 @@ func (d *Desktop) renderLightbox() {
 			if event.Key != ui.KeyEscape || event.Mods != 0 {
 				return false
 			}
-			open.Set(false)
+			var dismissed bool
+			d.runOnUI(func() { dismissed = d.dismissLightboxNoticeOnUI(s, false) })
+			if !dismissed {
+				open.Set(false)
+			}
 			return true
 		})
 		d.lightboxShortcuts(s)
@@ -110,24 +117,15 @@ func (d *Desktop) renderLightbox() {
 				errorNotice(func() errorNoticeContent {
 					current := model()
 					if current.revealNotice.visible() {
-						return current.revealNotice.content(stageWidth() < 820)
+						return current.revealNotice.content()
 					}
-					return errorNoticeContent{title: lightboxOriginalErrorTitle, reason: current.originalNotice}
+					title := lightboxOriginalErrorTitle
+					if current.originalUnavailable {
+						title = lightboxOpenErrorTitle
+					}
+					return errorNoticeContent{title, current.originalNotice}
 				}, stageWidth, func() bool { return true }, true, func(restore bool) {
-					d.runOnUI(func() {
-						if d.lightbox != s {
-							return
-						}
-						trigger := s.closeTrigger
-						if s.revealNotice.visible() {
-							trigger = s.revealTrigger
-						}
-						s.revealNotice = revealErrorNotice{}
-						s.originalNotice = ""
-						if restore {
-							trigger.Focus()
-						}
-					})
+					d.runOnUI(func() { d.dismissLightboxNoticeOnUI(s, restore) })
 				})
 			})
 			ui.Show(func() bool { return model().info }, func() {
@@ -144,6 +142,22 @@ func (d *Desktop) renderLightbox() {
 			d.dismissLightboxOnUI()
 		}
 	})
+}
+
+func (d *Desktop) dismissLightboxNoticeOnUI(s *lightboxState, restore bool) bool {
+	if d.lightbox != s || s.originalNotice == "" && !s.revealNotice.visible() {
+		return false
+	}
+	trigger := s.closeTrigger
+	if s.revealNotice.visible() {
+		trigger = s.revealTrigger
+	}
+	s.revealNotice = revealErrorNotice{}
+	s.originalNotice = ""
+	if restore {
+		trigger.Focus(ui.FocusOptions{PreventScroll: true})
+	}
+	return true
 }
 
 func (d *Desktop) lightboxShortcuts(s *lightboxState) {
@@ -213,7 +227,22 @@ func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxVie
 		Role(ui.RoleRegion).Label("Preview image").Description(func() string { return model().filename }).Ref(&s.stage)
 	stage.Children(func() {
 		ui.Show(func() bool { return model().bitmap == nil }, func() {
-			ui.Text(func() string { return model().status }).Style(style.TextColor(lightboxWhite)).Role(ui.RoleStatus)
+			ui.Show(func() bool { return !model().originalUnavailable }, func() {
+				ui.Text(func() string { return model().status }).Style(style.TextColor(lightboxWhite)).Role(ui.RoleStatus)
+			})
+			ui.Show(func() bool { return model().originalUnavailable }, func() {
+				ui.Column().Style(style.Width(340), style.MaxWidth(style.Percent(90)), style.Padding(24, 20), style.Gap(6), style.Align(style.Center),
+					style.Radius(12), style.Background(lightboxInfoSurface), style.BorderWidth(1), style.BorderColor(style.RGBA(39, 39, 42, 1))).
+					Children(func() {
+						ui.Box().Style(style.Width(44), style.Height(44), style.Margin(0, 0, 6), style.Radius(12),
+							style.Background(style.RGBA(239, 68, 68, .15)), style.BorderWidth(1), style.BorderColor(style.RGBA(239, 68, 68, .3)),
+							style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+							ui.Icon(lightboxUnavailableIcon).AccessHidden(true).Style(style.Width(20), style.Height(20), style.TextColor(style.RGBA(248, 113, 113, 1)))
+						})
+						ui.Text("Preview unavailable").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(lightboxWhite))
+						ui.Text("The original and thumbnail are unavailable.").Style(style.FontSize(11.5), style.TextColor(style.RGBA(161, 161, 170, 1)))
+					})
+			})
 		})
 	})
 	ui.Watch(func() struct {

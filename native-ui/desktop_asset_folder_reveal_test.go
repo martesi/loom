@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -200,24 +201,43 @@ func TestFocusedWorkspaceRevealFailureUsesNotificationAndRestoresRow(t *testing.
 			if err := os.Remove(asset.FilePath); err != nil {
 				t.Fatal(err)
 			}
-			if err := tt.RightClick(row); err != nil {
-				t.Fatal(err)
+			reveal := func() {
+				t.Helper()
+				if err := tt.RightClick(row); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if err := tt.Click("Reveal in File Manager"); err != nil {
+					t.Fatal(err)
+				}
+				awaitRepositoryPhase(t, q, func() bool { return d.assetFolderReveal != nil }, tt.Frame, "failed Reveal from Assets")
 			}
-			tt.Frame()
-			if err := tt.Click("Reveal in File Manager"); err != nil {
-				t.Fatal(err)
-			}
-			awaitRepositoryPhase(t, q, func() bool { return d.assetFolderReveal != nil }, tt.Frame, "failed Reveal from Assets")
+			reveal()
 			info, ok := tt.AccessByRole(ui.RoleAlert, revealErrorTitle)
-			if !ok || !tt.Focused(row) {
+			if !ok || info.Description != "The source file is no longer available." || !tt.Focused(row) {
 				t.Fatalf("expected non-stealing alert with active row: %+v %q", info, tt.Texts())
 			}
-			if info.Bounds.W < 280 || info.Bounds.W > 340 || info.Bounds.X+info.Bounds.W > float32(width)-15 {
-				t.Fatalf("notice not contained: %v", info.Bounds)
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+			slot, placed := tt.AccessByRole(ui.RoleGroup, "Action failure")
+			bottom := float32(16)
+			if width == 680 {
+				bottom = 60
 			}
+			if !placed || slot.Bounds.W != 328 || slot.Bounds.X+slot.Bounds.W != float32(width)-16 ||
+				slot.Bounds.Y+slot.Bounds.H != float32(height)-bottom {
+				t.Fatalf("notice not contained: %v", slot.Bounds)
+			}
+			writeScreenshot(t, fmt.Sprintf("workspace-reveal-failure-%dx%d", width, height), tt.Image())
 			if _, ok := tt.AccessByRole(ui.RoleButton, "Dismiss notification"); !ok {
 				t.Fatal("missing dismiss button")
 			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if d.revealNotice.Peek().visible() || !tt.Focused(row) {
+				t.Fatal("Escape outside the alert did not dismiss only the alert")
+			}
+			reveal()
 			if err := tt.Focus("Dismiss notification"); err != nil {
 				t.Fatal(err)
 			}

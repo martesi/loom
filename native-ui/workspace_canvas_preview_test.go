@@ -279,8 +279,13 @@ func TestRevealFailureNotificationKeepsPreviewFocusAndEscapeOwnership(t *testing
 			fail()
 			tt.Key(0, ui.KeyEscape)
 			tt.Frame()
+			if d.lightbox != state || state.revealNotice.visible() || !tt.Focused("Hide info panel") {
+				t.Fatal("Escape must dismiss the active notice without stealing focus")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
 			if d.lightbox != nil {
-				t.Fatal("Escape outside the notice must keep closing Preview")
+				t.Fatal("Escape without a notice must close Preview")
 			}
 		})
 	}

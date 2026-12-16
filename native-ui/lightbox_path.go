@@ -3,6 +3,7 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 
@@ -51,7 +52,9 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 		switch {
 		case err != nil && reveal:
 			s.originalNotice = ""
-			s.revealNotice = revealErrorNotice{filename: filepath.Base(asset.FilePath)}
+			s.revealFailed = true
+			s.revealNotice = revealErrorNotice{reason: revealFailureReason(err)}
+			log.Printf("native lightbox reveal failed image_id=%d cause=%T category=%s", asset.ID, err, classifyPreviewError(err))
 		case err != nil:
 			s.copyStatus = "Could not access the file. Check its location and try again."
 		case !reveal:
@@ -65,8 +68,12 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 			if d.lightbox != s || s.fileCheck != req {
 				return
 			}
-			if err != nil || d.loading || d.workspace != s.repository || version != d.assetStatusVersion {
-				finish(service.ErrStaleImagePath)
+			if d.loading || d.workspace != s.repository || version != d.assetStatusVersion {
+				s.stopFileCheck()
+				return
+			}
+			if err != nil {
+				finish(err)
 				return
 			}
 			if !reveal {

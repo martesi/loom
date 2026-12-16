@@ -63,6 +63,7 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	d.openRepository(root)
 	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()
+	tester.UseScreenReader()
 	fallbackRow := rowForName(d.workspace.Assets, fallbackName)
 	failedRow := rowForName(d.workspace.Assets, failedName)
 	open := func(id int64) *lightboxState {
@@ -86,17 +87,35 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	s := open(fallbackRow.ID)
 	alert, shown := tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle)
 	if s.bitmap == nil || !shown || !strings.Contains(alert.Description, "file-size limit") ||
-		!strings.Contains(alert.Description, "Showing a preview instead") {
+		!strings.Contains(alert.Description, "Showing a thumbnail.") {
 		t.Fatalf("fallback pixels or actionable alert missing: %q", tester.Texts())
 	}
-	tester.Advance(200 * time.Millisecond)
+	if err := tester.Click("Show info panel"); err != nil {
+		t.Fatal(err)
+	}
 	tester.Frame()
-	writeScreenshot(t, "lightbox-original-failure-1200x800", tester.Image())
-	tester.Resize(680, 480)
-	tester.Frame()
-	tester.Advance(200 * time.Millisecond)
-	tester.Frame()
-	writeScreenshot(t, "lightbox-original-failure-680x480", tester.Image())
+	for _, size := range []struct {
+		w, h float32
+		name string
+	}{{1200, 800, "1200x800"}, {680, 480, "680x480"}} {
+		tester.Resize(size.w, size.h)
+		tester.Frame()
+		tester.Advance(200 * time.Millisecond)
+		tester.Frame()
+		alert, visible := tester.AccessByRole(ui.RoleGroup, "Action failure")
+		badge, marked := tester.AccessByRole(ui.RoleStatus, "Thumbnail only")
+		stage, mounted := tester.AccessByRole(ui.RoleRegion, "Preview image")
+		if !visible || alert.Bounds.W != 328 || !marked || !mounted || alert.Bounds.Intersect(badge.Bounds).W > 0 && alert.Bounds.Intersect(badge.Bounds).H > 0 ||
+			alert.Bounds.X+alert.Bounds.W > stage.Bounds.X+stage.Bounds.W-15 ||
+			badge.Bounds.X+badge.Bounds.W > stage.Bounds.X+stage.Bounds.W {
+			t.Fatalf("badge and alert overlap or leave their stage at %s: %+v / %+v / %+v", size.name, badge.Bounds, alert.Bounds, stage.Bounds)
+		}
+		writeScreenshot(t, "lightbox-original-failure-"+size.name, tester.Image())
+	}
+	if speech := tester.Alerts(); len(speech) != 1 || !strings.Contains(speech[0], lightboxOriginalErrorTitle) ||
+		!strings.Contains(speech[0], "file-size limit") || strings.Contains(speech[0], "Dismiss notification") {
+		t.Fatalf("screen reader must announce just the current error once: %q", speech)
+	}
 	stale, _, _, _ := d.lightboxPreview.current()
 	if err := tester.Focus("Dismiss notification"); err != nil {
 		t.Fatal(err)
@@ -104,22 +123,30 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	tester.Key(0, ui.KeyEscape)
 	tester.Advance(240 * time.Millisecond)
 	tester.Frame()
-	if d.lightbox != s || s.originalNotice != "" || !tester.Focused("Close preview") {
-		t.Fatal("Escape on the alert did not dismiss only the alert and restore focus")
+	_, badge := tester.AccessByRole(ui.RoleStatus, "Thumbnail only")
+	if d.lightbox != s || s.originalNotice != "" || !tester.Focused("Close preview") || !badge {
+		t.Fatal("Escape on the alert did not preserve the badge, dismiss only the alert, and restore focus")
 	}
 
 	closePreview()
 	// Use a deterministic recent notice timestamp, independent of runner frame timing.
 	d.lastLightboxFailure.when = time.Now()
 	s = open(fallbackRow.ID)
-	if s.bitmap == nil || s.originalNotice != "" {
+	if s.bitmap == nil || s.originalNotice != "" || len(tester.Alerts()) != 0 {
 		t.Fatal("immediate repeat lost fallback pixels or duplicated the notice")
 	}
 
 	closePreview()
 	s = open(failedRow.ID)
-	if s.bitmap != nil || s.originalNotice == "" || strings.Contains(s.originalNotice, "Showing a preview") {
-		t.Fatal("complete failure claimed fallback pixels or did not report the failure")
+	_, totalAlert := tester.AccessByRole(ui.RoleAlert, lightboxOpenErrorTitle)
+	if s.bitmap != nil || !totalAlert || !tester.HasText("Preview unavailable") || strings.Contains(s.originalNotice, "Showing a thumbnail") {
+		t.Fatal("complete failure claimed fallback pixels or omitted the unavailable state and distinct alert")
+	}
+	tester.Advance(200 * time.Millisecond)
+	tester.Frame()
+	writeScreenshot(t, "lightbox-total-failure-680x480", tester.Image())
+	if speech := tester.Alerts(); len(speech) != 1 || !strings.Contains(speech[0], lightboxOpenErrorTitle) {
+		t.Fatalf("screen reader must announce the complete failure once: %q", speech)
 	}
 	failure := s.originalNotice
 	d.runOnUI(func() {
@@ -130,6 +157,15 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	if s.originalNotice != failure {
 		t.Fatal("stale or canceled completion replaced the selected failure")
 	}
+	if err := tester.Focus("Hide info panel"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if d.lightbox != s || s.originalNotice != "" || !tester.Focused("Hide info panel") || !tester.HasText("Preview unavailable") {
+		t.Fatal("Escape outside the alert lost focus or the permanent unavailable state")
+	}
+	closePreview()
 
 	logged := records.String()
 	if strings.Count(logged, "native lightbox original failed") != 2 ||

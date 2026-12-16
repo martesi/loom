@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"log"
-	"path/filepath"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -152,8 +151,8 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 			} else {
 				d.errorText = message
 			}
-		} else if d.revealNotice != nil {
-			d.revealNotice.Set(revealErrorNotice{filename: filepath.Base(request.path), generation: d.generation, trigger: request.trigger})
+		} else if d.revealNotice != nil && d.lightbox == nil {
+			d.revealNotice.Set(revealErrorNotice{reason: revealFailureReason(err), generation: d.generation, trigger: request.trigger})
 		}
 		return
 	}

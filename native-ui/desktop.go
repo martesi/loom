@@ -461,6 +461,14 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	if d.revealNotice == nil {
 		d.revealNotice = ui.NewSignal(revealErrorNotice{})
 	}
+	page.OnKey(func(event ui.KeyEvent) bool {
+		if event.Key != ui.KeyEscape || event.Mods != 0 {
+			return false
+		}
+		var dismissed bool
+		d.runOnUI(func() { dismissed = d.dismissWorkspaceRevealOnUI(false) })
+		return dismissed
+	})
 	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
 		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
 		page.AutoFocus()
@@ -701,20 +709,9 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, actions,
 			previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 		width := func() float32 { return c.Size().Get().Width }
-		renderRevealErrorNotice(d.currentWorkspaceRevealNotice, width, func() bool { return c.Theme().Dark }, false,
-			func(restore bool) {
-				d.runOnUI(func() {
-					notice := d.revealNotice.Peek()
-					d.revealNotice.Set(revealErrorNotice{})
-					if !restore {
-						return
-					}
-					if notice.trigger.Valid() {
-						notice.trigger.Focus(ui.FocusOptions{PreventScroll: true})
-					} else {
-						d.pageFocus.Focus()
-					}
-				})
+		errorNotice(func() errorNoticeContent { return d.currentWorkspaceRevealNotice().content() }, width,
+			func() bool { return c.Theme().Dark }, false, func(restore bool) {
+				d.runOnUI(func() { d.dismissWorkspaceRevealOnUI(restore) })
 			})
 	})
 	d.focusCanvasDrawerOnUI()

@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	lightboxOriginalErrorTitle = "Original image unavailable"
+	lightboxOriginalErrorTitle = "Couldn’t load original"
+	lightboxOpenErrorTitle     = "Couldn’t open preview"
 	lightboxOriginalNoticeGap  = 3 * time.Second
 )
 
@@ -30,6 +31,7 @@ func (d *Desktop) reportLightboxOriginalFailure(s *lightboxState, identity previ
 		return
 	}
 	fallback := state == previewViewReady && result.Image != nil
+	s.originalUnavailable = !fallback
 	reason := string(result.OriginalIssue)
 	if result.ThumbnailOnly && reason == "" {
 		reason = string(service.LightboxOriginalRead)
@@ -72,8 +74,11 @@ func (d *Desktop) reportLightboxOriginalFailure(s *lightboxState, identity previ
 		return
 	}
 	d.lastLightboxFailure = lightboxFailureNotice{key, now}
-	s.revealNotice = revealErrorNotice{}
-	s.originalNotice = lightboxOriginalFailureMessage(reason, fallback)
+	// Reveal is a later explicit action; its error supersedes any still-opening
+	// original notice, even if the user already dismissed the Reveal alert.
+	if !s.revealFailed {
+		s.originalNotice = lightboxOriginalFailureMessage(reason, fallback)
+	}
 	log.Printf("native lightbox original failed request_id=%d version=%d image_id=%d reason=%s fallback=%t linked_thumbnail=%t cleanup=%t category=%s",
 		identity.requestID, identity.version, identity.imageID, reason, fallback, result.ThumbnailOnly, result.CleanupFailed, classifyPreviewError(err))
 }
@@ -86,7 +91,7 @@ func lightboxOriginalFailureMessage(reason string, fallback bool) string {
 	case string(service.LightboxOriginalByteLimit):
 		detail = "The original exceeds the file-size limit."
 	case string(service.LightboxOriginalDecode):
-		detail = "The original could not be decoded at full size."
+		detail = "The original couldn’t be decoded."
 	case string(service.LightboxOriginalChanged):
 		detail = "The original changed or could not be verified. Rescan the repository and reopen it."
 	case string(service.LightboxOriginalMissing):
@@ -101,7 +106,7 @@ func lightboxOriginalFailureMessage(reason string, fallback bool) string {
 		detail = "The original could not be read. Check the file and reopen it."
 	}
 	if fallback {
-		return detail + " Showing a preview instead."
+		return "Showing a thumbnail. " + detail
 	}
 	return detail
 }
