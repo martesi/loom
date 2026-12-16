@@ -113,7 +113,7 @@ func decodeSelectedLightboxOriginal(ctx context.Context, data []byte, ext string
 	case ".avif":
 		pixels = media.DecodeSelectedAVIFStill(data)
 	case ".webp":
-		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit)
+		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit, true)
 	case ".gif":
 		animation = decodeLightboxGIF(ctx, data)
 		if animation != nil {
@@ -143,22 +143,22 @@ func decodeLightboxStill(data []byte, ext string) image.Image {
 	case ".avif":
 		return media.DecodeAVIFStill(data)
 	case ".webp":
-		return decodeLightboxWebP(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4))
+		return decodeLightboxWebP(data, min(maxPreviewPixels, maxPreviewDecodedBytes/4), false)
 	}
 	return nil
 }
 
-func decodeLightboxWebP(data []byte, pixelLimit int) image.Image {
-	extended := len(data) > 20 && string(data[12:16]) == "VP8X"
-	if extended && data[20]&0x08 != 0 {
-		return nil // Leave EXIF handling to the renderer.
-	}
+func decodeLightboxWebP(data []byte, pixelLimit int, selected bool) image.Image {
+	hasEXIF := len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&0x08 != 0
 	cfg, err := webp.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
 		cfg.Width > maxPreviewAxis || cfg.Height > maxPreviewAxis || cfg.Width > pixelLimit/cfg.Height {
 		return nil
 	}
-	if cfg.Width > maxPreviewPixels/cfg.Height && !validLargeWebPFrame(data, cfg) {
+	if hasEXIF && (!selected || data[20]&(0x20|0x02) != 0 || !webpHasIdentityEXIF(data)) {
+		return nil // Nontrivial orientation, ICC and animation stay with the rendition renderer.
+	}
+	if (hasEXIF || cfg.Width > maxPreviewPixels/cfg.Height) && !validLargeWebPFrame(data, cfg) {
 		return nil
 	}
 	pixels, err := webp.Decode(bytes.NewReader(data))
@@ -168,8 +168,37 @@ func decodeLightboxWebP(data []byte, pixelLimit int) image.Image {
 	return pixels
 }
 
+// Only TIFF orientation affects how these original pixels should be shown.
+func webpHasIdentityEXIF(data []byte) bool {
+	src := bytes.NewReader(data)
+	form, chunks, err := riff.NewReader(src)
+	if err != nil || form != (riff.FourCC{'W', 'E', 'B', 'P'}) {
+		return false
+	}
+	found := false
+	for {
+		id, length, _, err := chunks.Next()
+		if err != nil {
+			return err == io.EOF && found
+		}
+		if uint64(length) > uint64(src.Len()) {
+			return false
+		}
+		switch id {
+		case riff.FourCC{'I', 'C', 'C', 'P'}, riff.FourCC{'A', 'N', 'I', 'M'}, riff.FourCC{'A', 'N', 'M', 'F'}:
+			return false
+		case riff.FourCC{'E', 'X', 'I', 'F'}:
+			start := len(data) - src.Len()
+			if found || !media.EXIFOrientationIsIdentity(data[start:start+int(length)]) {
+				return false
+			}
+			found = true
+		}
+	}
+}
+
 // The extended WebP config describes the canvas, not the frame allocation.
-// Check both before admitting the larger selected-image budget.
+// Check both before admitting an EXIF source or the larger selected budget.
 func validLargeWebPFrame(data []byte, canvas image.Config) bool {
 	form, chunks, err := riff.NewReader(bytes.NewReader(data))
 	if err != nil || form != (riff.FourCC{'W', 'E', 'B', 'P'}) {
@@ -186,8 +215,8 @@ func validLargeWebPFrame(data []byte, canvas image.Config) bool {
 			if length != 10 {
 				return false
 			}
-			if _, err := io.ReadFull(chunk, flags[:]); err != nil || flags[0]&(0x20|0x08|0x02) != 0 {
-				return false // Keep profile, orientation, and animation handling in the rendition route.
+			if _, err := io.ReadFull(chunk, flags[:]); err != nil || flags[0]&(0x20|0x02) != 0 {
+				return false // Keep profile and animation handling in the rendition route.
 			}
 		case riff.FourCC{'V', 'P', '8', ' '}:
 			if length > uint32(len(data)) {

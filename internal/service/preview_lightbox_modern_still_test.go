@@ -52,6 +52,11 @@ func TestLightboxModernStillUsesSelectedBudget(t *testing.T) {
 				if validLargeWebPFrame(encoded.Bytes(), size) {
 					t.Fatal("frame and canvas disagree")
 				}
+				exif := webpTestChunk("EXIF", webpDescriptionEXIF())
+				withEXIF := webpEXIFTestFixture(encoded.Bytes(), bounds.Size(), 0x08, exif)
+				if pixels, _ := decodeSelectedLightboxOriginal(t.Context(), withEXIF, tc.ext); pixels == nil || pixels.Bounds() != bounds {
+					t.Fatal("no-op EXIF changed selected large-frame admission")
+				}
 			}
 			if got := decodeLightboxStill(encoded.Bytes(), tc.ext); got != nil {
 				t.Fatal("the background preview path admitted the selected-only budget")
