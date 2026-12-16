@@ -51,11 +51,12 @@ func CheckStillReplacement(ctx context.Context, path string) error {
 		kind, size := string(chunk[:4]), int64(order.Uint32(chunk[4:]))
 		if png {
 			kind, size = string(chunk[4:]), int64(order.Uint32(chunk[:4]))
-		}
-		switch kind {
-		case "acTL", "fcTL", "fdAT", "ANIM", "ANMF":
+			if kind == "acTL" || kind == "fcTL" || kind == "fdAT" {
+				return ErrAnimatedStillReplacement
+			}
+		} else if kind == "ANIM" || kind == "ANMF" {
 			return ErrAnimatedStillReplacement
-		case "VP8X":
+		} else if kind == "VP8X" {
 			var flags [1]byte
 			if size < 1 {
 				return errors.New("invalid WebP extended header")
