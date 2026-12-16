@@ -98,12 +98,22 @@ func JPEGOrientation(source io.Reader) (int, error) {
 			return 0, err
 		}
 		if marker == 0xe1 && len(segment) >= 6 && string(segment[:6]) == "Exif\x00\x00" {
-			return parseTIFFOrientation(segment[6:])
+			return parseTIFFOrientation(segment[6:], false)
 		}
 	}
 }
 
-func parseTIFFOrientation(data []byte) (int, error) {
+// EXIFOrientationIsIdentity reports whether IFD0 is readable and intentionally
+// needs no display transform. Other metadata and thumbnail IFDs are not read.
+func EXIFOrientationIsIdentity(data []byte) bool {
+	if len(data) >= 6 && string(data[:6]) == "Exif\x00\x00" {
+		data = data[6:] // Some WebP encoders keep the JPEG EXIF prefix.
+	}
+	orientation, err := parseTIFFOrientation(data, true)
+	return err == nil && orientation == 1
+}
+
+func parseTIFFOrientation(data []byte, strict bool) (int, error) {
 	if len(data) < 8 {
 		return 0, fmt.Errorf("short EXIF TIFF header")
 	}
@@ -120,25 +130,39 @@ func parseTIFFOrientation(data []byte) (int, error) {
 		return 0, fmt.Errorf("invalid EXIF TIFF marker")
 	}
 	offset := uint64(order.Uint32(data[4:8]))
-	if offset+2 > uint64(len(data)) {
+	if (strict && offset < 8) || offset+2 > uint64(len(data)) {
 		return 0, fmt.Errorf("invalid EXIF IFD offset")
 	}
 	count := uint64(order.Uint16(data[offset:]))
 	entries := offset + 2
-	if entries+count*12 > uint64(len(data)) {
+	end := entries + count*12
+	if end > uint64(len(data)) || (strict && end+4 > uint64(len(data))) {
 		return 0, fmt.Errorf("truncated EXIF IFD")
 	}
+	orientation := 0
 	for i := uint64(0); i < count; i++ {
 		entry := data[entries+i*12 : entries+(i+1)*12]
-		if order.Uint16(entry[:2]) == 0x0112 && order.Uint16(entry[2:4]) == 3 && order.Uint32(entry[4:8]) == 1 {
-			orientation := int(order.Uint16(entry[8:10]))
-			if orientation >= 1 && orientation <= 8 {
-				return orientation, nil
+		if order.Uint16(entry[:2]) != 0x0112 {
+			continue
+		}
+		if order.Uint16(entry[2:4]) != 3 || order.Uint32(entry[4:8]) != 1 {
+			if strict {
+				return 0, fmt.Errorf("invalid EXIF orientation field")
 			}
+			continue
+		}
+		if strict && orientation != 0 {
+			return 0, fmt.Errorf("multiple EXIF orientations")
+		}
+		orientation = int(order.Uint16(entry[8:10]))
+		if orientation < 1 || orientation > 8 {
 			return 0, fmt.Errorf("invalid EXIF orientation")
 		}
+		if !strict {
+			break
+		}
 	}
-	return 1, nil
+	return max(orientation, 1), nil
 }
 
 func webpDimensions(path string) (Dimensions, error) {
