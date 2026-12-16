@@ -107,7 +107,7 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 			copyActions = append(copyActions, makeAction("copy-original", "Copy", "", false, func() { d.copyFilesForScopeOnUI(scope) }))
 		}
 		if asset := rows[0]; validNativeAssetFilePath(asset) {
-			copyActions = append(copyActions, makeAction("copy-file-path", "Copy as Path", "", false, func() { d.copyAssetFilePathOnUI(c, asset, drawer) }))
+			copyActions = append(copyActions, makeAction("copy-file-path", "Copy as Path", "", false, func() { d.copyAssetFilePathOnUI(c, row, asset, drawer) }))
 		}
 		if len(copyActions) != 0 {
 			actions = append(actions, ContextMenuAction{ID: "copy-original", Label: "Copy", Group: "file", Enabled: true})
@@ -222,7 +222,13 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 	}, placement...)
 }
 
-func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, asset service.LibraryRow, drawer bool) {
+const (
+	copyPathErrorTitle   = "Couldn’t copy file path"
+	copyPathSourceReason = "Loom couldn’t access the source file. Check its location and try again."
+	copyPathWriteReason  = "The clipboard couldn’t accept the path. Try again."
+)
+
+func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset service.LibraryRow, drawer bool) {
 	if d.workspace == nil || d.dispatcher == nil {
 		return
 	}
@@ -234,7 +240,14 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, asset service.LibraryRow,
 	d.clipboardCopySequence++
 	sequence := d.clipboardCopySequence
 	release := d.holdFloatingAssetsForPathCopy(c, drawer)
-	d.errorText = ""
+	if d.revealNotice != nil && d.revealNotice.Peek().title == copyPathErrorTitle {
+		d.revealNotice.Set(revealErrorNotice{})
+	}
+	report := func(reason string) {
+		if d.revealNotice != nil && d.lightbox == nil {
+			d.revealNotice.Set(revealErrorNotice{title: copyPathErrorTitle, reason: reason, generation: generation, trigger: trigger})
+		}
+	}
 	current := func() bool {
 		if d.workspace != workspace || d.generation != generation || d.paletteContextRevision != revision ||
 			d.clipboardCopySequence != sequence {
@@ -268,7 +281,7 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, asset service.LibraryRow,
 				if err != nil {
 					release()
 					log.Printf("native clipboard operation=copy-asset-path cause_type=%T", err)
-					d.errorText = "Could not copy the file path. Check that the file is still available."
+					report(copyPathSourceReason)
 					return
 				}
 				d.deferUIEffect(func() {
@@ -277,7 +290,7 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, asset service.LibraryRow,
 							release()
 							if err != nil && current() {
 								log.Printf("native clipboard operation=write-asset-path cause_type=%T", err)
-								d.errorText = "Could not copy the file path to the clipboard."
+								report(copyPathWriteReason)
 							}
 						})
 					})

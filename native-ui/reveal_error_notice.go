@@ -12,9 +12,9 @@ import (
 )
 
 type revealErrorNotice struct {
-	reason     string
-	generation uint64
-	trigger    ui.Element
+	title, reason string
+	generation    uint64
+	trigger       ui.Element
 }
 
 func (n revealErrorNotice) visible() bool { return n.reason != "" }
@@ -36,7 +36,11 @@ type errorNoticeContent struct {
 }
 
 func (n revealErrorNotice) content() errorNoticeContent {
-	return errorNoticeContent{revealErrorTitle, n.reason}
+	title := n.title
+	if title == "" {
+		title = revealErrorTitle
+	}
+	return errorNoticeContent{title, n.reason}
 }
 
 func revealFailureReason(err error) string {
