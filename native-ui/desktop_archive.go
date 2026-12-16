@@ -257,6 +257,8 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 	} else {
 		d.errorText = "Asset update failed. Check the asset state before trying again."
 		switch {
+		case errors.Is(slot.Outcome.Err, service.ErrRestoreSourceMissing):
+			d.errorText = "Assets stayed in Trash. An original file is missing."
 		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchScopeChanged):
 			d.errorText = "No assets changed. Select the current assets and try again."
 		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchImportPending):

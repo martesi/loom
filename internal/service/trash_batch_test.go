@@ -477,3 +477,60 @@ func historySnapshot(t *testing.T, repo *store.Repo) string {
 	}
 	return snapshot.String()
 }
+
+func TestSelectedRestoreRejectsMissingSource(t *testing.T) {
+	for _, missingBeforeTrash := range []bool{false, true} {
+		t.Run(fmt.Sprintf("missing-before-trash-%t", missingBeforeTrash), func(t *testing.T) {
+			repoPath, repo, ids := graphFixture(t)
+			original := filepath.Join(repoPath, "0.png")
+			if missingBeforeTrash {
+				if err := os.Remove(original); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := (&ImageService{}).TrashImages(repoPath, ids[:2]); err != nil {
+				t.Fatal(err)
+			}
+			if !missingBeforeTrash {
+				if err := os.Remove(filepath.Join(repoPath, ".loom", "trash", "0.png")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var targets []TrashBatchTarget
+			for _, id := range ids[:2] {
+				target := TrashBatchTarget{ID: id}
+				if err := repo.DB.QueryRow(`SELECT file_path, trashed_at, source_revision, archived FROM images WHERE id=?`, id).Scan(&target.Path, &target.TrashedAt, &target.SourceRevision, &target.Archived); err != nil {
+					t.Fatal(err)
+				}
+				targets = append(targets, target)
+			}
+			cursor, err := repo.UndoCursor()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := SetSelectedAssetsTrashed(repoPath, []TrashBatchTarget{targets[1], targets[0]}, false); !errors.Is(err, os.ErrNotExist) || !errors.Is(err, ErrRestoreSourceMissing) {
+				t.Fatalf("batch restore returned %v", err)
+			}
+			if err := RestoreSelectedAsset(repoPath, targets[0]); !errors.Is(err, os.ErrNotExist) || !errors.Is(err, ErrRestoreSourceMissing) {
+				t.Fatalf("single restore returned %v", err)
+			}
+			for _, target := range targets {
+				assertImageTrashState(t, repo, target.ID, target.Path, true, true)
+			}
+			assertFileContents(t, targets[1].Path, "fixture")
+			if now, err := repo.UndoCursor(); err != nil || now != cursor {
+				t.Fatalf("failed restore changed history: cursor=%d→%d error=%v", cursor, now, err)
+			}
+			if missingBeforeTrash {
+				if err := os.WriteFile(original, []byte("returned externally"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := RestoreSelectedAsset(repoPath, targets[0]); err != nil {
+					t.Fatal(err)
+				}
+				assertImageTrashState(t, repo, ids[0], original, false, false)
+				assertFileContents(t, original, "returned externally")
+			}
+		})
+	}
+}
