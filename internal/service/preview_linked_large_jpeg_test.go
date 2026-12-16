@@ -61,7 +61,7 @@ func TestLargeLinkedJPEGVisibleOriginalAndCanvasOnly(t *testing.T) {
 			}
 			assertPassiveMiss()
 			canvas, canvasErr := s.LookupCanvasRendition(t.Context(), req)
-			lightbox, lightboxErr := s.LookupLightboxRendition(t.Context(), req, link, row.SourceRevision, row.SourceFingerprint)
+			lightbox, lightboxErr := s.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
 			if axis > maxPreviewAxis {
 				if canvas.Image != nil || lightbox.Image != nil {
 					t.Fatal("over-axis original was decoded")
