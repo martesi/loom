@@ -57,7 +57,10 @@ func (s *PreviewSession) lookupPosterRendition(ctx context.Context, r PreviewReq
 		handled && result.Outcome != PreviewReady {
 		return rendition, renditionErr
 	}
-	// Keep the existing valid poster when the native decoder cannot improve it.
+	// Keep the existing valid poster, but retain why the requested tier failed.
+	if handled && rendition.Diagnostic.Present() {
+		result.Diagnostic = rendition.Diagnostic
+	}
 	return result, err
 }
 

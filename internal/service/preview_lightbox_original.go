@@ -69,12 +69,15 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 		if pixels == nil && decoder != nil && (ext == ".jpg" || ext == ".jpeg") {
 			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
 		}
+		if pixels == nil {
+			pixels = tryLargePortableJPEG(ctx, data, ext, rgbaLightboxJPEG)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	if pixels == nil {
-		return nil, nil, LightboxOriginalDecode
+		return nil, nil, previewOriginalDecodeError{nativeDecodeFailure("original_decode", row.path, data)}
 	}
 	var reusable *image.RGBA
 	if animation == nil {

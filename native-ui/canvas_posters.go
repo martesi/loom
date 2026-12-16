@@ -384,7 +384,11 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	}
 	result.Image = nil
 	if result.CleanupFailed {
-		p.recordDiagnostic(previewDiagnosticLookup, err, true)
+		if canvas {
+			p.recordCanvasLookupFailure(req, result, err)
+		} else {
+			p.recordDiagnostic(previewDiagnosticLookup, err, true)
+		}
 	}
 	p.mu.Lock()
 	current := ctx.Err() == nil && p.matchesCanvasPosterLocked(work)
@@ -415,8 +419,8 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 		}
 	}
 	p.mu.Unlock()
-	if current && work.linked && result.Outcome == service.PreviewFailed && !result.CleanupFailed {
-		p.recordDiagnostic(previewDiagnosticLookup, err, false)
+	if current && work.linked && !result.CleanupFailed && (result.Outcome == service.PreviewFailed || result.Diagnostic.Present()) {
+		p.recordCanvasLookupFailure(req, result, err)
 	}
 	if current && (pixels != nil || work.promotion != 0) {
 		if downgrade {
