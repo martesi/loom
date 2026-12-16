@@ -48,7 +48,7 @@ func paletteCatalogSpecs() []CommandAction {
 		}
 		catalog = slices.DeleteFunc(catalog, func(action CommandAction) bool {
 			switch action.ID {
-			case "toggle-inspector", "open-inspector", "close-inspector", "pin-inspector", "unpin-inspector", "add-tag":
+			case "pin-assets", "unpin-assets", "toggle-inspector", "open-inspector", "close-inspector", "pin-inspector", "unpin-inspector", "add-tag":
 				return true
 			case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file":
 				return true

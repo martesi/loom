@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
@@ -81,18 +80,24 @@ func TestFloatingAssets(t *testing.T) {
 			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {
 				t.Fatal("immediate Filter Escape closed Assets")
 			}
-			if _, ok := v.AccessNamed("Move Assets"); ok {
-				t.Fatal("unpinned Assets advertises a drag handle")
+			for _, removed := range []string{"Move Assets", "Pin Assets drawer", "Unpin Assets drawer"} {
+				if _, ok := v.AccessNamed(removed); ok {
+					t.Fatalf("floating Assets still exposes %q", removed)
+				}
 			}
-			click("Pin Assets drawer")
-			if !d.canvasDrawers.assetsPinned || bounds("Canvas viewport") != viewport {
-				t.Fatal("pin or viewport")
+			for _, action := range paletteCatalogSpecs() {
+				if action.ID == "pin-assets" || action.ID == "unpin-assets" {
+					t.Fatalf("floating Assets still exposes palette action %q", action.ID)
+				}
+			}
+			if !d.canvasDrawers.keepsAssetsOpen() || bounds("Canvas viewport") != viewport {
+				t.Fatal("opening Assets did not latch or changed Canvas bounds")
 			}
 			writeScreenshot(t, fmt.Sprintf("after%.0f", size[0]), v.Image())
 			id := f.images["active-plain.png"].ID
 			dock := bounds("Canvas Actions")
 			click(assetListItemLabel(id, "active-plain.png"))
-			drawer, gallery := bounds("Pinned Assets"), bounds("Asset gallery")
+			drawer, gallery := bounds("Assets drawer"), bounds("Asset gallery")
 			bottom := drawer.Y + drawer.H
 			count, selected, selectAll := bounds("3 assets"), bounds("1 selected"), bounds("Select all results")
 			height := bottom - gallery.Y - gallery.H
@@ -186,42 +191,24 @@ func TestFloatingAssets(t *testing.T) {
 			if !v.Focused("Filter assets") || !d.canvasDrawers.assetsVisible {
 				t.Fatal("explicit filter close did not restore focus")
 			}
-			h := bounds("Move Assets")
-			grip := ui.Point{X: h.X + 7, Y: h.Y + h.H/2}
-			v.MoveTo(grip)
+			before := bounds("Assets drawer")
+			header := ui.Point{X: before.X + 30, Y: before.Y - 19}
+			v.Drag(header, ui.Point{X: size[0] - 4, Y: size[1] - 4})
 			v.Frame()
-			if got := v.Cursor(); got != s.CursorGrab {
-				t.Fatalf("pinned grip cursor = %v, want grab", got)
+			if got := bounds("Assets drawer"); got != before || bounds("Canvas viewport") != viewport {
+				t.Fatalf("title drag moved Assets or Canvas: %v -> %v", before, got)
 			}
-			v.PressButton(grip, 0, 1)
-			v.Frame()
-			if got := v.Cursor(); got != s.CursorGrabbing {
-				t.Fatalf("held grip cursor = %v, want grabbing", got)
+			click("Close Assets")
+			if d.canvasDrawers.assetsVisible {
+				t.Fatal("Close Assets did not dismiss the panel")
 			}
-			far := ui.Point{X: size[0] - 4, Y: size[1] - 4}
-			v.MoveTo(far)
-			v.ReleaseButton(far, 0)
-			v.Frame()
-			moved := bounds("Move Assets")
-			if moved.X <= h.X || moved.Y <= h.Y || moved.X+250 > size[0] || moved.Y+224 > size[1] || bounds("Canvas viewport") != viewport {
-				t.Fatalf("drag: %v -> %v", h, moved)
-			}
-			click("Unpin Assets drawer")
-			if _, ok := v.AccessNamed("Move Assets"); ok {
-				t.Fatal("unpin retained the drag handle")
-			}
-			v.Drag(ui.Point{X: moved.X + 7, Y: moved.Y + moved.H/2}, grip)
-			v.Frame()
-			click("Pin Assets drawer")
-			if got := bounds("Move Assets"); got != moved {
-				t.Fatalf("unpinned drag moved Assets: %v -> %v", moved, got)
-			}
+			click("Assets")
 			key(0, ui.KeyEscape)
 			if d.canvasDrawers.assetsVisible || !v.Focused("Assets") {
 				t.Fatalf("escape open=%v focus=%v", d.canvasDrawers.assetsVisible, v.Focused("Assets"))
 			}
 			key(ui.Cmd, ui.KeyB)
-			if !d.canvasDrawers.assetsVisible || !v.Focused("Pinned Assets") {
+			if !d.canvasDrawers.assetsVisible || !v.Focused("Assets drawer") {
 				t.Fatal("keyboard open")
 			}
 			key(ui.Cmd, ui.KeyB)

@@ -380,6 +380,35 @@ func TestCanvasAssetsDrawerDragPlacesOnlyInEditAndKeepsPin(t *testing.T) {
 	}
 }
 
+func TestFloatingAssetsTriggerKeepsDrawerOpenAfterPlacement(t *testing.T) {
+	previous := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = previous })
+	d, dispatcher, tester, fixture := openCanvasShelfDropFixture(t)
+	if err := tester.Click("Close Assets"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	trigger, ok := tester.AccessByRole(ui.RoleToggleButton, "Assets")
+	if !ok {
+		t.Fatal("Assets trigger is unavailable")
+	}
+	tester.ClickAt(trigger.Bounds.Center())
+	tester.Frame()
+	point := canvasShelfRowPoint(t, tester, fixture, "a.png")
+	host := committedCanvasBounds(t, tester)
+	target := ui.Point{X: host.X + host.W*0.65, Y: host.Y + host.H*0.33}
+	tester.Press(point, 0)
+	tester.MoveTo(target)
+	tester.Release(target)
+	tester.Frame()
+	awaitCanvasEdit(t, d, dispatcher, tester, "Place assets on Canvas complete.")
+	if !d.canvasDrawers.assetsVisible || !d.canvasDrawers.keepsAssetsOpen() ||
+		d.selectedID != fixture.ids["a.png"] || !rowForName(d.workspace.Assets, "a.png").Placed {
+		t.Fatal("click-latched Assets should stay open after placing a card")
+	}
+}
+
 func openCanvasAssetsDrawer(tester *ui.Tester) {
 	tester.Advance(time.Second)
 	tester.Key(ui.Cmd, ui.KeyB)

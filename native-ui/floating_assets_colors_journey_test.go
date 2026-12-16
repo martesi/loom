@@ -47,7 +47,6 @@ func TestFloatingAssetsColorsFollowSettings(t *testing.T) {
 			}
 			setTheme("Light")
 			click("Assets")
-			click("Pin Assets drawer")
 			controls := bounds("Asset view")
 			gallery := bounds("Asset gallery")
 			for _, tc := range []struct {
