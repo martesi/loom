@@ -38,7 +38,7 @@ type Desktop struct {
 	clipboardCopyPending bool
 	clipboardStaged      service.ClipboardCopy // Protected by stateMu until the UI or Close takes it.
 
-	assetPathCopySequence uint64
+	clipboardCopySequence uint64
 
 	// workspaceLoader overrides the normal context-aware loader in focused tests.
 	workspaceLoader            func(context.Context, repoapp.Repository) (*WorkspaceData, error)

@@ -3,12 +3,30 @@ package nativeui
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+
 	"loom/internal/store"
 )
+
+type menuClipboard struct{ tester *ui.Tester }
+
+func (c menuClipboard) ReadFiles() ([]string, error) {
+	return filesFromClipboard(c.tester.ClipboardData())
+}
+
+func (c menuClipboard) WriteFiles(paths ...string) error {
+	data, err := transfer.FileData(paths...)
+	if err == nil {
+		c.tester.SetClipboardData(data)
+	}
+	return err
+}
 
 func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 	prior := extendedWorkspace
@@ -19,6 +37,11 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 			isolateConfigDir(t)
 			path, images := seedAssetSortAssets(t)
 			d, dispatch, tester := openPreviewWindowMedia(t, path)
+			staging := t.TempDir()
+			d.runOnUI(func() {
+				d.fileClipboard = menuClipboard{tester}
+				d.clipboardStageDir = staging
+			})
 			tester.Resize(1240, 900)
 			tester.Frame()
 			click := func(label string) {
@@ -43,16 +66,82 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 				t.Fatalf("fixture did not select first row: %v", selected)
 			}
 
-			const command = "Copy file path"
+			const command = "Copy as Path"
 			openMenu("tie-b.png")
+			if item, ok := tester.AccessByRole(ui.RoleMenuItem, "Copy"); !ok || !item.Expandable || tester.HasText(command) {
+				t.Fatalf("Copy did not start as a closed submenu: %+v", item)
+			}
+			if err := tester.Focus("Copy"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Key(0, ui.KeyRight)
+			tester.Frame()
+			if !tester.Focused("Copy") || !tester.HasText(command) {
+				t.Fatal("Right did not open the submenu on its default Copy action")
+			}
+			tester.Key(0, ui.KeyEscape)
+			tester.Frame()
+			if !tester.Focused("Copy") || tester.HasText(command) {
+				t.Fatal("Escape did not close the submenu and restore its trigger focus")
+			}
+			tester.Key(0, ui.KeyEnter)
+			tester.Frame()
+			tester.Key(0, ui.KeyEnter)
+			tester.Frame()
+			awaitRepositoryPhase(t, dispatch, func() bool { return d.clipboardCopyPending }, func() { tester.Frame() }, "native file clipboard write")
+			data := tester.ClipboardData()
+			files, err := data.Files()
+			if err != nil || len(files) != 1 || filepath.Base(files[0]) != "tie-b.png" ||
+				!slices.Contains(data.Formats(), transfer.FileList) || !slices.Contains(data.Formats(), transfer.URIList) ||
+				slices.Contains(data.Formats(), transfer.Text) {
+				t.Fatalf("default Copy did not publish only the clicked file: files=%v formats=%v err=%v", files, data.Formats(), err)
+			}
+
+			openPath := func(name string) {
+				t.Helper()
+				openMenu(name)
+				click("Copy")
+			}
+			openPath("tie-b.png")
 			click(command)
 			want := images["tie-b.png"].FilePath
 			awaitRepositoryPhase(t, dispatch, func() bool { return tester.Clipboard() != want }, func() { tester.Frame() }, "asset path clipboard write")
+			if !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) {
+				t.Fatalf("Copy as Path did not publish plain text only: %v", tester.ClipboardData().Formats())
+			}
 			if !slices.Equal(d.canvasDrawers.assetsSelection, selected) {
 				t.Fatal("path copy changed the existing selection")
 			}
 
-			openMenu("tie-a.png")
+			if view == "Asset list view" {
+				// Keep the queued file publication undelivered until after
+				// the second menu has admitted the newer text copy.
+				openMenu("newest.png")
+				if err := tester.Focus("Copy"); err != nil {
+					t.Fatal(err)
+				}
+				tester.Key(0, ui.KeyRight)
+				tester.Frame()
+				tester.Key(0, ui.KeyEnter)
+				tester.Frame()
+				if !d.clipboardCopyPending {
+					t.Fatal("fixture did not queue native file copy")
+				}
+				openPath("tie-a.png")
+				click(command)
+				newer := images["tie-a.png"].FilePath
+				awaitRepositoryPhase(t, dispatch, func() bool {
+					return d.clipboardCopyPending || tester.Clipboard() != newer
+				}, func() {
+					tester.Frame()
+					if slices.Contains(tester.ClipboardData().Formats(), transfer.FileList) {
+						t.Fatal("an older native file copy overwrote the newer text request")
+					}
+				}, "superseding clipboard request")
+				want = newer
+			}
+
+			openPath("tie-a.png")
 			tester.FailClipboard(errors.New("clipboard unavailable"))
 			click(command)
 			awaitRepositoryPhase(t, dispatch, func() bool { return d.errorText == "" }, func() { tester.Frame() }, "asset path clipboard failure")
@@ -61,7 +150,7 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 			}
 			tester.FailClipboard(nil)
 
-			openMenu("newest.png")
+			openPath("newest.png")
 			if err := os.Remove(images["newest.png"].FilePath); err != nil {
 				t.Fatal(err)
 			}
@@ -75,10 +164,10 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 				func() {
 					unlock := store.LockRepoOperations(path)
 					defer unlock()
-					openMenu("tie-a.png")
-					sequence := d.assetPathCopySequence
+					openPath("tie-a.png")
+					sequence := d.clipboardCopySequence
 					click(command)
-					if d.assetPathCopySequence != sequence+1 {
+					if d.clipboardCopySequence != sequence+1 {
 						t.Fatal("fixture did not start the blocked copy")
 					}
 					click("Close Assets")
