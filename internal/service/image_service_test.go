@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,31 +209,12 @@ func TestImageServiceEndToEnd(t *testing.T) {
 		}
 	}
 
-	// Thumbnails must actually be servable over HTTP the way <img src> will
-	// request them.
-	req := httptest.NewRequest("GET", loaded.Images[0].ThumbURL, nil)
-	rec := httptest.NewRecorder()
-	ServeThumb(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("ServeThumb %s: status %d", loaded.Images[0].ThumbURL, rec.Code)
-	}
-	if rec.Body.Len() == 0 {
-		t.Fatalf("ServeThumb %s: empty body", loaded.Images[0].ThumbURL)
-	}
 	probed, err := s.GetImage(repoPath, loaded.Images[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if probed.Width == 0 || probed.Height == 0 {
-		t.Fatalf("lazy dimension probe = %dx%d", probed.Width, probed.Height)
-	}
-
-	// Full-res serving must work the same way, for the lightbox.
-	fullReq := httptest.NewRequest("GET", loaded.Images[0].FullURL, nil)
-	fullRec := httptest.NewRecorder()
-	ServeFull(fullRec, fullReq)
-	if fullRec.Code != 200 {
-		t.Fatalf("ServeFull %s: status %d", loaded.Images[0].FullURL, fullRec.Code)
+		t.Fatalf("Canvas dimension probe = %dx%d", probed.Width, probed.Height)
 	}
 
 	// Drag-reposition must persist across reloads.

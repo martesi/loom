@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -187,7 +186,7 @@ func TestRenditionInvalidationFencesInFlightPublication(t *testing.T) {
 	}
 }
 
-func TestRenditionCachePublishesAllWailsTiers(t *testing.T) {
+func TestRenditionCachePublishesAndReusesAllTiers(t *testing.T) {
 	repo, _, id, token, _ := snapshotFixture(t)
 	source := previewFixture(t)
 	calls := 0
@@ -217,25 +216,6 @@ func TestRenditionCachePublishesAllWailsTiers(t *testing.T) {
 		<-s.Close()
 		if calls != 3 { // The fixture seeded tier 640.
 			t.Fatalf("pass %d: want only three cold encodes, got %d", pass+1, calls)
-		}
-	}
-	if _, err := repo.DB.Exec("UPDATE images SET width = 2400, height = 1600 WHERE id = ?", id); err != nil {
-		t.Fatal(err)
-	}
-	for _, tier := range []int{320, 640, 1280, 2048} {
-		processor := &previewTestProcessor{}
-		response := httptest.NewRecorder()
-		if tier == 320 {
-			path, err := repo.GetFilePath(id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ServeThumbWithProcessor(response, httptest.NewRequest("GET", thumbURL(repo.Path, id, path), nil), processor)
-		} else {
-			ServePreviewWithProcessor(response, httptest.NewRequest("GET", previewTestURL(t, repo.Path, id, tier), nil), processor)
-		}
-		if response.Code != 200 || processor.calls != 0 || !bytes.Equal(response.Body.Bytes(), source) {
-			t.Fatalf("Wails tier %d did not reuse native cache: status=%d encode calls=%d", tier, response.Code, processor.calls)
 		}
 	}
 }
