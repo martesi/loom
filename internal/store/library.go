@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 )
 
@@ -25,47 +26,47 @@ func (r *Repo) ListImagesFilteredContext(ctx context.Context, q LibraryQuery) ([
 	return r.listImagesFilteredContext(ctx, q, nil)
 }
 
-// ListTrashImagesWithPurgeTokensContext reads the displayed targets and
-// their Trash timestamps from one SQLite snapshot, only for native Purge.
-func (r *Repo) ListTrashImagesWithPurgeTokensContext(ctx context.Context, q LibraryQuery) ([]Image, map[int64]string, error) {
-	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, nil, err
-	}
-	defer tx.Rollback()
-	q.Status = "trashed"
-	images, err := queryLibraryImages(ctx, q, nil, tx.QueryContext)
-	if err != nil {
-		return nil, nil, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(trashed_at, '') FROM images WHERE trashed = 1 AND import_undone = 0`)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	tokens := make(map[int64]string, len(images))
-	for rows.Next() {
-		var id int64
-		var token string
-		if err := rows.Scan(&id, &token); err != nil {
-			return nil, nil, err
+// LibraryAsset carries the metadata that the Assets views display for a row.
+type LibraryAsset struct {
+	Image
+	Tags   []string
+	Paired bool
+}
+
+const libraryAssetSelectCols = imageSelectCols + `,
+	(SELECT json_group_array(t.name ORDER BY t.name) FROM image_tags it
+	 JOIN tags t ON t.id = it.tag_id WHERE it.image_id = images.id),
+	EXISTS (SELECT 1 FROM relationships WHERE source_image_id = images.id)
+	OR EXISTS (SELECT 1 FROM relationships WHERE derived_image_id = images.id)`
+
+// ListLibraryAssetsContext returns Assets and their metadata from one SQLite
+// snapshot, without binding every result ID back into the database.
+func (r *Repo) ListLibraryAssetsContext(ctx context.Context, q LibraryQuery) ([]LibraryAsset, error) {
+	return queryLibraryImages(ctx, r.DB, q, libraryAssetSelectCols, func(rows *sql.Rows) (LibraryAsset, error) {
+		asset := LibraryAsset{Tags: []string{}}
+		var tags string
+		var err error
+		asset.Image, err = scanImage(rows, &tags, &asset.Paired)
+		if err == nil && tags != "[]" {
+			err = json.Unmarshal([]byte(tags), &asset.Tags)
 		}
-		tokens[id] = token
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	return images, tokens, tx.Commit()
+		return asset, err
+	})
 }
 
 func (r *Repo) listImagesFilteredContext(ctx context.Context, q LibraryQuery, afterScan func()) ([]Image, error) {
-	return queryLibraryImages(ctx, q, afterScan, r.DB.QueryContext)
+	return queryLibraryImages(ctx, r.DB, q, imageSelectCols, func(rows *sql.Rows) (Image, error) {
+		img, err := scanImage(rows)
+		if err == nil && afterScan != nil {
+			afterScan()
+		}
+		return img, err
+	})
 }
 
-func queryLibraryImages(
-	ctx context.Context, q LibraryQuery, afterScan func(),
-	queryRows func(context.Context, string, ...any) (*sql.Rows, error),
-) ([]Image, error) {
+func queryLibraryImages[T any](ctx context.Context, db *sql.DB, q LibraryQuery,
+	columns string, scan func(*sql.Rows) (T, error),
+) ([]T, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -111,7 +112,7 @@ func queryLibraryImages(
 		args = append(args, like, like, like)
 	}
 
-	query := `SELECT ` + imageSelectCols + ` FROM images`
+	query := `SELECT ` + columns + ` FROM images`
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ")
 	}
@@ -120,13 +121,13 @@ func queryLibraryImages(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	rows, err := queryRows(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var images []Image
+	var images []T
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -134,12 +135,9 @@ func queryLibraryImages(
 		if !rows.Next() {
 			break
 		}
-		img, err := scanImage(rows)
+		img, err := scan(rows)
 		if err != nil {
 			return nil, err
-		}
-		if afterScan != nil {
-			afterScan()
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err

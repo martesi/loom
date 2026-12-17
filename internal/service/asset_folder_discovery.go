@@ -41,7 +41,7 @@ func discoverAssetFolder(ctx context.Context, repoPath, relPath string, stat fun
 	images := slices.DeleteFunc(listing.Files, func(img store.Image) bool {
 		return img.Trashed || img.ImportUndone
 	})
-	rows, err := libraryRowsForImages(ctx, repoPath, repo, images, nil, stat)
+	rows, err := libraryRowsForImages(ctx, repoPath, repo, images, stat)
 	if err != nil {
 		return AssetFolderListing{}, err
 	}
