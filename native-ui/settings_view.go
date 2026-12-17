@@ -7,34 +7,38 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 )
 
 // SettingsSnapshot is presentation data supplied by the caller. SettingsView
 // never reads or writes storage; every change is returned through Actions.
 type SettingsSnapshot struct {
-	Theme                string
-	PreviewCacheBytes    int64
-	ImportMode           string
-	ViewLayoutWidth      string
-	GroupSpacing         string
-	RepositoryOpen       bool
-	BusyOperation        string
-	Feedback             string
-	Shortcuts            []SettingsShortcut
-	Availability         map[SettingKey]SettingAvailability
-	StorageFailed        bool
-	RebindingUnavailable bool
-	ShortcutFeedback     string
+	Theme                 string
+	PreviewCacheBytes     int64
+	ImportMode            string
+	CompressionCopyAction service.CompressionCopyAction
+	ViewLayoutWidth       string
+	GroupSpacing          string
+	RepositoryOpen        bool
+	BusyOperation         string
+	Feedback              string
+	Shortcuts             []SettingsShortcut
+	Availability          map[SettingKey]SettingAvailability
+	StorageFailed         bool
+	RebindingUnavailable  bool
+	ShortcutFeedback      string
 }
 
 type SettingKey string
 
 const (
-	SettingTheme           SettingKey = "theme"
-	SettingPreviewCache    SettingKey = "preview_cache"
-	SettingImportMode      SettingKey = "import_mode"
-	SettingViewLayoutWidth SettingKey = "view_layout_width"
-	SettingGroupSpacing    SettingKey = "group_spacing"
+	SettingTheme                 SettingKey = "theme"
+	SettingPreviewCache          SettingKey = "preview_cache"
+	SettingImportMode            SettingKey = "import_mode"
+	SettingCompressionCopyAction SettingKey = "compression_copy_action"
+	SettingViewLayoutWidth       SettingKey = "view_layout_width"
+	SettingGroupSpacing          SettingKey = "group_spacing"
 )
 
 // SettingAvailability describes one setting's load/save state. In-flight and
@@ -69,15 +73,16 @@ type SettingsShortcut struct {
 }
 
 type SettingsActions struct {
-	OnThemeChange           func(string)
-	OnPreviewCacheChange    func(string)
-	OnImportModeChange      func(string)
-	OnViewLayoutWidthChange func(string)
-	OnGroupSpacingChange    func(string)
-	OnShortcutSave          func(string, shortcutChord)
-	ShortcutSaving          func() bool
-	OnRescan                func()
-	OnInvalidateCache       func()
+	OnThemeChange                 func(string)
+	OnPreviewCacheChange          func(string)
+	OnImportModeChange            func(string)
+	OnCompressionCopyActionChange func(string)
+	OnViewLayoutWidthChange       func(string)
+	OnGroupSpacingChange          func(string)
+	OnShortcutSave                func(string, shortcutChord)
+	ShortcutSaving                func() bool
+	OnRescan                      func()
+	OnInvalidateCache             func()
 }
 
 // SettingsView renders the repository, app and shortcut pages using only
@@ -491,6 +496,21 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 			if data.Feedback != "" {
 				settingsRepositoryStatus(data.Feedback)
 			}
+		})
+		const conflictLabel = "Action when file exists"
+		settingsRepositoryField(conflictLabel, 4, "When creating a compressed copy. Replace affects the destination, not the original.", func() {
+			labels := []string{"Ask", "Replace", "Keep both", "Skip"}
+			values := []service.CompressionCopyAction{service.CompressionAsk, service.CompressionReplace, service.CompressionKeepBoth, service.CompressionSkip}
+			i := max(0, slices.Index(values, data.CompressionCopyAction))
+			chosen := ui.NewSignal(labels[i])
+			settingsSelect(chosen, labels).Label(conflictLabel).
+				Style(settingsSelectStyle(38, 8), s.Padding(0, 12), s.FontSize(13), s.Width(s.Fit), s.MinWidth(0), s.BorderColor(s.Palette.Border)).
+				Disabled(settingDisabled(data, SettingCompressionCopyAction)).OnChange(func() {
+				if i := slices.Index(labels, chosen.Peek()); i >= 0 && actions.OnCompressionCopyActionChange != nil {
+					actions.OnCompressionCopyActionChange(string(values[i]))
+				}
+			})
+			settingStatus(data.Availability[SettingCompressionCopyAction], conflictLabel)
 		})
 	})
 }

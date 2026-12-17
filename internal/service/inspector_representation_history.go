@@ -78,9 +78,33 @@ func (m *inspectorRepresentation) compensate(cause error) error {
 }
 
 func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset LibraryRow, originalIdentity, extension string, data io.Reader, hash string) error {
+	_, err := writeInspectorRepresentation(ctx, repo, asset, originalIdentity, extension, data, hash)
+	return err
+}
+
+func writeInspectorRepresentation(ctx context.Context, repo *store.Repo, asset LibraryRow, originalIdentity, extension string, data io.Reader, hash string) (int64, error) {
 	before, err := filepath.Rel(repo.Path, asset.FilePath)
 	if err != nil || !filepath.IsLocal(before) {
-		return ErrStaleImagePath
+		return 0, ErrStaleImagePath
+	}
+	if err := repo.PrepareOperationLog(); err != nil {
+		return 0, err
+	}
+	tx, err := repo.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if asset.ID == 0 {
+		res, err := tx.ExecContext(ctx, `INSERT INTO images(file_path, file_size, source_fingerprint, source_revision) VALUES (?, ?, ?, ?)`,
+			asset.FilePath, asset.FileSize, asset.SourceFingerprint, asset.SourceRevision)
+		if err != nil {
+			return 0, err
+		}
+		asset.ID, err = res.LastInsertId()
+		if err != nil {
+			return 0, err
+		}
 	}
 	oldExt := filepath.Ext(before)
 	entry := inspectorRepresentationStep{
@@ -91,38 +115,30 @@ func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset
 	}
 	move, err := openInspectorRepresentation(repo.Path, entry, true)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer move.Close()
 	if err := move.stage(data); err != nil {
-		return err
+		return 0, err
 	}
-	if err := repo.PrepareOperationLog(); err != nil {
-		return err
-	}
-	tx, err := repo.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if err := move.updateCatalog(ctx, tx, asset.SourceRevision); err != nil {
-		return err
+		return 0, err
 	}
 	forward, _ := json.Marshal(step(stepInspectorRepresentation, move.entry))
 	inverse, _ := json.Marshal(step(stepInspectorRepresentation, move.entry.inverse()))
 	if err := repo.RecordOperationInTx(tx, stepInspectorRepresentation, string(forward), string(inverse)); err != nil {
-		return err
+		return 0, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	if err := move.rename(false); err != nil {
-		return err
+		return 0, err
 	}
 	if err := repo.CommitOperationLogTx(tx); err != nil {
-		return move.compensate(err)
+		return 0, move.compensate(err)
 	}
-	return nil
+	return asset.ID, nil
 }
 
 func prepareInspectorRepresentationReplay(repoPath string, tx *sql.Tx, raw json.RawMessage) (pinnedHistoryMove, error) {

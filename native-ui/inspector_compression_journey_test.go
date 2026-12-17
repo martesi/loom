@@ -328,6 +328,6 @@ func openPhotoCompression(t *testing.T, d *Desktop, dispatcher *queuedDispatcher
 
 func awaitPhotoCompression(t *testing.T, dispatcher *queuedDispatcher, tester *ui.Tester, state *assetCompressionDialog) {
 	t.Helper()
-	awaitRepositoryPhase(t, dispatcher, func() bool { return state.commandID != 0 }, nil, "compression results")
+	awaitRepositoryPhase(t, dispatcher, func() bool { return state.loading || state.commandID != 0 }, nil, "compression results")
 	tester.Frame()
 }

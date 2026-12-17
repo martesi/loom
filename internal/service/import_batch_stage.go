@@ -105,6 +105,10 @@ func publishImportStage(repo *store.Repo, batchID string, ordinal int, anchorPat
 }
 
 func publishPreparedStage(repo *store.Repo, batchID string, ordinal int, source, target, identity, hash string, transfer *importTransfer, reserved map[string]struct{}, hardlink func(string, string) error) (string, error) {
+	return publishPreparedStageWithRetry(repo, batchID, ordinal, source, target, identity, hash, transfer, reserved, hardlink, true)
+}
+
+func publishPreparedStageWithRetry(repo *store.Repo, batchID string, ordinal int, source, target, identity, hash string, transfer *importTransfer, reserved map[string]struct{}, hardlink func(string, string) error, retryCollision bool) (string, error) {
 	for {
 		if !sameOwnedImportFile(source, identity, hash) {
 			return target, fmt.Errorf("staged import %q changed before publication", filepath.Base(source))
@@ -127,6 +131,9 @@ func publishPreparedStage(repo *store.Repo, batchID string, ordinal int, source,
 		}
 		if !os.IsExist(err) {
 			return target, fmt.Errorf("publish import %q: %w", filepath.Base(target), err)
+		}
+		if !retryCollision {
+			return target, ErrCompressionDestinationChanged
 		}
 		target, err = nextImportPath(repo.Path, filepath.Base(target), reserved)
 		if err != nil {

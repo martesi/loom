@@ -25,16 +25,17 @@ type assetBrowsePresentation struct {
 }
 
 type assetDialogsPresentation struct {
-	create         *assetFolderCreate
-	createBusy     bool
-	createMessage  string
-	rename         *assetFolderRenameDialog
-	renameRunning  bool
-	renameMessage  string
-	compress       *assetCompressionDialog
-	compression    assetCompressionOptions
-	compressBusy   bool
-	compressNotice string
+	create           *assetFolderCreate
+	createBusy       bool
+	createMessage    string
+	rename           *assetFolderRenameDialog
+	renameRunning    bool
+	renameMessage    string
+	compress         *assetCompressionDialog
+	compression      assetCompressionOptions
+	compressBusy     bool
+	compressNotice   string
+	compressConflict string
 }
 
 func (d *Desktop) assetDialogsPresentationOnUI() assetDialogsPresentation {
@@ -47,6 +48,7 @@ func (d *Desktop) assetDialogsPresentationOnUI() assetDialogsPresentation {
 	}
 	if v.compress != nil {
 		v.compression, v.compressBusy, v.compressNotice = v.compress.options, v.compress.loading || v.compress.commandID != 0, v.compress.notice
+		v.compressConflict = v.compress.conflictName()
 	}
 	return v
 }

@@ -20,3 +20,7 @@ func prepareInspectorRepresentationReplay(string, *sql.Tx, json.RawMessage) (pin
 	return nil, ErrInspectorReplacementUnsupported
 }
 func representationIdentity(*os.File) (string, error) { return "", ErrInspectorReplacementUnsupported }
+
+func writeInspectorRepresentation(context.Context, *store.Repo, LibraryRow, string, string, io.Reader, string) (int64, error) {
+	return 0, ErrInspectorReplacementUnsupported
+}

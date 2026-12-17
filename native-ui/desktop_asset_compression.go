@@ -26,20 +26,26 @@ var assetCompressionFormats = []string{"AVIF", "WebP", "JPEG", "PNG"}
 
 type assetCompressionOptions struct {
 	result, format string
+	copyAction     service.CompressionCopyAction
 	quality        float64
 	width, height  int
 }
 
 type assetCompressionBatch struct {
-	rows    []service.LibraryRow
-	options assetCompressionOptions
+	rows     []service.LibraryRow
+	options  assetCompressionOptions
+	plans    []service.CompressionCopyTarget
+	actions  []service.CompressionCopyAction
+	remember service.CompressionCopyAction
 }
 
 type assetCompressionOutcome struct {
-	compressed, failed int
-	settingsFailed     bool
-	refreshFailed      bool
-	affectedIDs        []int64
+	compressed, failed, skipped int
+	remembered                  service.CompressionCopyAction
+	settingsFailed              bool
+	conflictFailed              bool
+	refreshFailed               bool
+	affectedIDs                 []int64
 }
 
 type assetCompressionDialog struct {
@@ -55,6 +61,11 @@ type assetCompressionDialog struct {
 	loading    bool
 	commandID  uint64
 	notice     string
+	plans      []service.CompressionCopyTarget
+	actions    []service.CompressionCopyAction
+	conflict   int
+	remember   service.CompressionCopyAction
+	planCancel context.CancelFunc
 }
 
 func assetMenuCompressionRows(rows []service.LibraryRow) []service.LibraryRow {
@@ -171,7 +182,12 @@ func loadAssetCompressionOptions(path string, defaults assetCompressionOptions) 
 		}
 		values[i] = value
 	}
+	copyAction, err := settings.Get(path, service.CompressionCopyActionSetting)
+	if err != nil {
+		return defaults, err
+	}
 	options := defaults
+	options.copyAction = service.ParseCompressionCopyAction(copyAction)
 	if values[0] == "replace" {
 		options.result = "Replace original"
 	}
@@ -264,6 +280,7 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 		return
 	}
 	if !state.current(d) {
+		state.cancelCopyPlanning()
 		d.assetCompression = nil
 		return
 	}
@@ -277,7 +294,7 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 			locked, running bool
 			options         assetCompressionOptions
 			notice          string
-		}{v.compressBusy, state.commandID != 0, v.compression, v.compressNotice}
+		}{v.compressBusy, state.commandID != 0 || state.planCancel != nil, v.compression, v.compressNotice}
 	}
 	open := ui.NewSignal(true)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
@@ -300,7 +317,15 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 			})
 			ui.ScrollView().Style(style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-					ui.DynamicOn(func() bool { return view().locked }, func(locked bool) {
+					ui.DynamicOn(func() assetCompressionForm {
+						v := read()
+						return assetCompressionForm{locked: v.compressBusy, conflict: v.compressConflict}
+					}, func(form assetCompressionForm) {
+						if form.conflict != "" {
+							d.renderCompressionCopyConflict(state, form.conflict)
+							return
+						}
+						locked := form.locked
 						noun := "assets"
 						if len(state.rows) == 1 {
 							noun = "asset"
@@ -362,8 +387,9 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 			})
 		})
 	})
-	d.watchDialogClose(open, func() bool { return state.commandID == 0 }, func() {
+	d.watchDialogClose(open, func() bool { return state.commandID == 0 && state.planCancel == nil }, func() {
 		if d.assetCompression == state {
+			state.cancelCopyPlanning()
 			d.assetCompression = nil
 			if state.drawer && state.targetID > 0 && d.drawerAssetsVisibleOnUI() &&
 				d.workspace != nil && d.workspace.Repository.Path == state.source.Repository.Path {
@@ -371,6 +397,11 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 			}
 		}
 	})
+}
+
+func sameCompressionSource(left, right service.LibraryRow) bool {
+	return left.ID == right.ID && left.FilePath == right.FilePath && left.SourceRevision == right.SourceRevision &&
+		left.SourceFingerprint == right.SourceFingerprint
 }
 
 func (d *Desktop) startAssetMenuCompressionOnUI(state *assetCompressionDialog) {
@@ -384,10 +415,7 @@ func (d *Desktop) startAssetMenuCompressionOnUI(state *assetCompressionDialog) {
 		return
 	}
 	rows := state.currentRows(d)
-	if len(rows) == 0 || !slices.EqualFunc(rows, state.rows, func(left, right service.LibraryRow) bool {
-		return left.ID == right.ID && left.FilePath == right.FilePath && left.SourceRevision == right.SourceRevision &&
-			left.SourceFingerprint == right.SourceFingerprint
-	}) {
+	if len(rows) == 0 || !slices.EqualFunc(rows, state.rows, sameCompressionSource) {
 		state.notice = "The selected files changed. Close this dialog and select them again."
 		return
 	}
@@ -397,6 +425,46 @@ func (d *Desktop) startAssetMenuCompressionOnUI(state *assetCompressionDialog) {
 			return
 		}
 	}
+	state.options.width, state.options.height = width, height
+	state.notice = ""
+	if state.options.replace() {
+		d.submitAssetCompressionBatchOnUI(state, rows)
+		return
+	}
+	if state.plans != nil {
+		return
+	}
+	path, ext := state.source.Repository.Path, state.options.request().TargetExt
+	done := d.trackNoOwnerWork()
+	if done == nil {
+		return
+	}
+	state.loading = true
+	ctx, cancel := context.WithCancel(context.Background())
+	state.planCancel = cancel
+	go func() {
+		defer done()
+		defer cancel()
+		plans, err := service.PlanCompressionCopies(ctx, path, rows, ext)
+		d.dispatch(state.generation, func() {
+			if d.assetCompression != state || !state.current(d) {
+				return
+			}
+			state.planCancel, state.loading = nil, false
+			if err != nil {
+				log.Printf("loom: check compression destinations: %v", err)
+				d.showWorkspaceActionFailureOnUI(compressionFailureTitle, "Could not check the compression destinations. No files changed.")
+				return
+			}
+			state.plans = plans
+			state.actions = make([]service.CompressionCopyAction, len(plans))
+			state.conflict = 0
+			d.advanceCompressionCopyConflictOnUI(state)
+		})
+	}()
+}
+
+func (d *Desktop) submitAssetCompressionBatchOnUI(state *assetCompressionDialog, rows []service.LibraryRow) {
 	ids := make([]int64, 0, len(rows))
 	known := map[int64]bool{}
 	if d.workspace.Canvas != nil {
@@ -407,14 +475,13 @@ func (d *Desktop) startAssetMenuCompressionOnUI(state *assetCompressionDialog) {
 	for _, row := range rows {
 		ids = append(ids, row.ID)
 	}
-	state.options.width, state.options.height = width, height
-	state.notice = ""
 	d.clearWorkspaceActionFailureOnUI(compressionFailureTitle)
 	d.submitAssetLifecycleOnUI(&assetLifecycleRequest{
 		source: d.workspace, action: compressAssetMenuAction, ids: ids, knownCanvasIDs: known,
-		compression: &assetCompressionBatch{rows: rows, options: state.options},
+		compression: &assetCompressionBatch{rows: rows, options: state.options, plans: state.plans, actions: state.actions, remember: state.remember},
 	})
 	state.commandID = d.assetLifecycleCommandID
+	state.plans, state.actions, state.remember = nil, nil, ""
 }
 
 func runAssetCompressionBatch(path string, batch *assetCompressionBatch) (*assetCompressionOutcome, error) {
@@ -423,13 +490,34 @@ func runAssetCompressionBatch(path string, batch *assetCompressionBatch) (*asset
 		result.settingsFailed = true
 		return result, err
 	}
+	if batch.remember != "" {
+		if err := (&service.SettingsService{}).Set(path, service.CompressionCopyActionSetting, string(batch.remember)); err != nil {
+			result.settingsFailed = true
+			return result, err
+		}
+		result.remembered = batch.remember
+	}
 	var failures []error
-	for _, row := range batch.rows {
-		ids, err := service.CompressInspectorMedia(context.Background(), path, row, batch.options.request(), batch.options.replace())
-		if err != nil {
-			result.failed++
-			failures = append(failures, fmt.Errorf("compress asset %d: %w", row.ID, err))
+	reserved := make(map[string]struct{}, len(batch.plans))
+	for _, target := range batch.plans {
+		reserved[filepath.Join(path, target.Name)] = struct{}{}
+	}
+	for i, row := range batch.rows {
+		var ids []int64
+		var err error
+		if batch.options.replace() || len(batch.plans) == 0 {
+			ids, err = service.CompressInspectorMedia(context.Background(), path, row, batch.options.request(), batch.options.replace())
 		} else {
+			ids, err = service.CompressInspectorCopy(context.Background(), path, row, batch.options.request(), batch.plans[i], batch.actions[i], reserved)
+		}
+		switch {
+		case err != nil:
+			result.failed++
+			result.conflictFailed = result.conflictFailed || errors.Is(err, service.ErrCompressionDestinationChanged)
+			failures = append(failures, fmt.Errorf("compress asset %d: %w", row.ID, err))
+		case len(ids) == 0:
+			result.skipped++
+		default:
 			result.compressed++
 			result.affectedIDs = append(result.affectedIDs, ids...)
 		}
@@ -452,10 +540,20 @@ func (d *Desktop) finishAssetMenuCompressionOnUI(slot currentCommandOutcome, res
 		d.showWorkspaceActionFailureOnUI(compressionFailureTitle, "Could not save compression settings. No files changed.")
 		return
 	}
+	if compression.remembered != "" {
+		state.options.copyAction = compression.remembered
+	}
 	resultText := fmt.Sprintf("%d compressed", compression.compressed)
+	if compression.skipped != 0 {
+		resultText += fmt.Sprintf(", %d skipped", compression.skipped)
+	}
 	refreshFailed := result.lifecycleCatalog == nil || compression.refreshFailed || reconciliationFailed
 	if compression.failed != 0 {
-		resultText += fmt.Sprintf(", %d failed. Check FFmpeg, the original files, and available space.", compression.failed)
+		if compression.conflictFailed {
+			resultText += fmt.Sprintf(", %d failed. A destination changed or cannot be replaced. Try again with Ask or Keep both.", compression.failed)
+		} else {
+			resultText += fmt.Sprintf(", %d failed. Check FFmpeg, the original files, and available space.", compression.failed)
+		}
 	}
 	if refreshFailed {
 		if compression.failed == 0 {

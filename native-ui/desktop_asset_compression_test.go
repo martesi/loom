@@ -151,12 +151,12 @@ func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 			}
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
-			if d.assetCompression != state || state.commandID == 0 {
+			if d.assetCompression != state || state.commandID == 0 && !state.loading {
 				t.Fatal("Escape dismissed the in-flight compression")
 			}
 			timer := time.NewTimer(20 * time.Second)
 			defer timer.Stop()
-			for state.commandID != 0 {
+			for state.loading || state.commandID != 0 {
 				select {
 				case update := <-dispatcher.updates:
 					update()
