@@ -241,7 +241,7 @@ type workspaceActions struct {
 	CanvasDrawerActions    func() canvasDrawerActions
 	CanvasModeReady        func() bool
 	CanvasFitReady         func() bool
-	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) *ui.Bitmap
+	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) canvasPosterPaint
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(surfaceInput, canvasFrame) bool
 	RenderCanvasMenu       func()

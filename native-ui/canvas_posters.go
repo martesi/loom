@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/draw"
 	"log"
@@ -95,6 +96,7 @@ type canvasPosterBatch struct {
 	cancel           context.CancelFunc
 	promotion        canvasPosterKey
 	promotionTier    int
+	promotionCrop    canvasPosterCrop
 	promotionVersion uint64
 	promotionDone    bool
 }
@@ -106,6 +108,7 @@ type canvasPosterWork struct {
 	epoch      uint64
 	promotion  uint64
 	tier       int
+	crop       canvasPosterCrop
 	compact    bool
 	linked     bool
 }
@@ -223,7 +226,7 @@ func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSes
 	}
 	if batch.promotion.id > 0 && !batch.promotionDone && slices.Contains(batch.keys, batch.promotion) {
 		return canvasPosterWork{key: batch.promotion, repository: p.repository, repoGen: p.repoGen,
-			epoch: batch.epoch, promotion: batch.promotionVersion, tier: batch.promotionTier,
+			epoch: batch.epoch, promotion: batch.promotionVersion, tier: batch.promotionTier, crop: batch.promotionCrop,
 			linked: slices.Contains(batch.linked, batch.promotion)}, p.session, true
 	}
 	return canvasPosterWork{}, nil, false
@@ -234,7 +237,7 @@ func (p *desktopPreview) matchesCanvasPosterLocked(work canvasPosterWork) bool {
 	return !p.closed && work.repository == p.repository && work.repoGen == p.repoGen &&
 		work.epoch == batch.epoch && slices.Contains(batch.keys, work.key) &&
 		work.linked == slices.Contains(batch.linked, work.key) &&
-		(work.promotion == 0 || work.promotion == batch.promotionVersion && work.key == batch.promotion && work.tier == batch.promotionTier)
+		(work.promotion == 0 || work.promotion == batch.promotionVersion && work.key == batch.promotion && work.tier == batch.promotionTier && work.crop == batch.promotionCrop)
 }
 
 func (p *desktopPreview) finishCanvasPosterLocked(work canvasPosterWork) {
@@ -254,6 +257,8 @@ type canvasPosterUpload struct {
 	work    canvasPosterWork
 	pixels  *image.RGBA
 	compact *image.RGBA
+	tiles   []canvasPosterTileRaster
+	detail  canvasDetailCompletion
 }
 
 // Dense overview posters share one frame-rate-limited publication. Keep the
@@ -289,7 +294,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 		p.dispatchPreviewOnUI(func() {
 			changed := false
 			for _, upload := range uploads {
-				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels, upload.compact) {
+				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels, upload.compact, upload.tiles, upload.detail) {
 					changed = true
 				}
 			}
@@ -374,13 +379,53 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	}
 	var result service.PreviewResult
 	var err error
-	if lightbox {
+	var tiles []canvasPosterTileRaster
+	var cropDiagnostic service.PreviewDiagnostic
+	var cropFailure error
+	var cropRejected bool
+	if work.linked && work.crop != (canvasPosterCrop{}) {
+		if actual, ok := session.(*service.PreviewSession); ok {
+			crop := service.CanvasCrop{Rect: work.crop.pixels, SourceSize: work.crop.source, OutputSize: work.crop.output}
+			result, tiles, err = work.crop.lookupTiles(ctx, req, func(requested []image.Rectangle, complete bool) (service.PreviewResult, []*image.RGBA, error) {
+				var decoded []*image.RGBA
+				result, err := retryPreviewBusy(ctx, func() (service.PreviewResult, error) {
+					var r service.PreviewResult
+					var e error
+					switch {
+					case complete && len(requested) == 1:
+						r, e = actual.LookupCanvasCropWithJPEGDecoder(ctx, req, crop, canvasPlatformJPEG())
+						decoded = nil
+						if pixels, ok := r.Image.(*image.RGBA); ok {
+							decoded = []*image.RGBA{pixels}
+							r.Image = nil
+						}
+					case complete:
+						r, decoded, e = actual.LookupCanvasCropTilesWithJPEGDecoder(ctx, req, crop, requested, canvasPlatformJPEGTiles())
+					default:
+						r, decoded, e = actual.LookupCanvasCropTileSubsetWithJPEGDecoder(ctx, req, crop, requested, canvasPlatformJPEGTiles())
+					}
+					return r, e
+				}, 2)
+				return result, decoded, err
+			})
+			cropDiagnostic = result.Diagnostic
+			cropRejected = !result.CleanupFailed && (result.Outcome == service.PreviewFailed || result.Outcome == service.PreviewMiss)
+			if result.Outcome == service.PreviewFailed && !result.CleanupFailed {
+				cropFailure = err
+			}
+		}
+	}
+	switch {
+	case len(tiles) > 0 || result.CleanupFailed || result.Outcome == service.PreviewCanceled || ctx.Err() != nil:
+		// Keep verified viewport pixels. Do not reread a stale source or
+		// bypass failed file cleanup with a lower-tier lookup.
+	case lightbox:
 		result, err = retryLightboxBusy(ctx, lookup)
-	} else if canvas {
+	case canvas:
 		// Contention can clear without a change to the camera. Keep the
 		// delay short so another visible card does not wait on this one.
 		result, err = retryPreviewBusy(ctx, lookup, 2)
-	} else {
+	default:
 		result, err = lookup()
 	}
 	var gridFallbackErr error
@@ -394,16 +439,22 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 		req.Tier = canvasPosterTier
 		result, err = lookup()
 	}
+	if len(tiles) == 0 && !result.Diagnostic.Present() && cropDiagnostic.Present() {
+		result.Diagnostic = cropDiagnostic
+	}
 	var pixels *image.RGBA
-	if err == nil && ctx.Err() == nil && result.Outcome == service.PreviewReady && result.Image != nil &&
-		result.ImageID == req.ImageID && result.Tier == req.Tier && result.IsVideo == req.IsVideo &&
-		result.RequestID == req.RequestID && result.Version == req.Version {
+	if err == nil && ctx.Err() == nil && canvasPosterResultMatches(req, result) {
 		pixels = scaleCanvasPoster(result.Image, side)
+	}
+	detail := canvasPromotionDetailCompletion(work, result, pixels, len(tiles) != 0, cropRejected)
+	logErr := err
+	if cropFailure != nil {
+		logErr = errors.Join(err, cropFailure)
 	}
 	result.Image = nil
 	if result.CleanupFailed {
 		if canvas {
-			p.recordCanvasLookupFailure(req, result, err)
+			p.recordCanvasLookupFailure(req, result, logErr)
 		} else {
 			p.recordDiagnostic(previewDiagnosticLookup, err, true)
 		}
@@ -444,8 +495,8 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	if current && work.key.gridSide != 0 && result.Outcome == service.PreviewFailed && !result.CleanupFailed {
 		p.recordDiagnostic(previewDiagnosticLookup, err, false)
 	}
-	if current && work.linked && !result.CleanupFailed && (result.Outcome == service.PreviewFailed || result.Diagnostic.Present()) {
-		p.recordCanvasLookupFailure(req, result, err)
+	if current && work.linked && !result.CleanupFailed && (result.Outcome == service.PreviewFailed || result.Diagnostic.Present() || cropFailure != nil) {
+		p.recordCanvasLookupFailure(req, result, logErr)
 	}
 	if current && (pixels != nil || work.promotion != 0) {
 		if downgrade {
@@ -457,9 +508,19 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 			max(pixels.Bounds().Dx(), pixels.Bounds().Dy()) > canvasPosterOverviewSide {
 			compact = scaleCanvasPoster(pixels, canvasPosterOverviewSide)
 		}
-		*uploads = append(*uploads, canvasPosterUpload{work, pixels, compact})
+		*uploads = append(*uploads, canvasPosterUpload{work: work, pixels: pixels, compact: compact, tiles: tiles, detail: detail})
 	}
 	return true
+}
+
+func canvasPosterResultMatches(req service.PreviewRequest, result service.PreviewResult) bool {
+	return result.Image != nil && canvasPosterResultIdentityMatches(req, result)
+}
+
+func canvasPosterResultIdentityMatches(req service.PreviewRequest, result service.PreviewResult) bool {
+	return result.Outcome == service.PreviewReady &&
+		result.ImageID == req.ImageID && result.Tier == req.Tier && result.IsVideo == req.IsVideo &&
+		result.RequestID == req.RequestID && result.Version == req.Version
 }
 
 func scaleCanvasPoster(src image.Image, maxSide int) *image.RGBA {
@@ -531,7 +592,9 @@ func canvasLinkedPosterKeys(keys []canvasPosterKey, projections []canvasPosterPr
 	var detail [canvasPosterLimit]canvasPosterKey
 	linked := detail[:0]
 	for _, projection := range projections {
-		linked = append(linked, projection.key)
+		if projection.tier > canvasPosterTier {
+			linked = append(linked, projection.key)
+		}
 	}
 	for _, key := range keys {
 		if len(linked) == canvasPosterLimit {
@@ -646,6 +709,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 		d.posterSource, d.canvasPosterBitmaps = scope, nil
 		d.canvasPosterRevision++
 		d.canvasPosterPromotions, d.canvasPosterRequest = nil, canvasPosterProjection{}
+		d.resetCanvasDetailNoticeOnUI()
 	}
 	if len(d.canvasPosterBitmaps) != 0 {
 		visible := make(map[canvasPosterKey]bool, len(keys))
@@ -706,7 +770,7 @@ func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
 	return d.canvasPosterBitmaps[key]
 }
 
-func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels, compact *image.RGBA) bool {
+func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels, compact *image.RGBA, tiles []canvasPosterTileRaster, detail canvasDetailCompletion) bool {
 	p.mu.Lock()
 	scope := p.canvasPosters.scope
 	current := p.matchesCanvasPosterLocked(work)
@@ -739,6 +803,8 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		// A dispatch may run before MyGo paints a new window size/DPR.
 		// Stage the result; only the host Draw can admit it for display.
 		upgrade.pending, upgrade.completed = pixels, true
+		upgrade.pendingTiles = tiles
+		upgrade.pendingDetail = detail
 	} else {
 		entry := d.retainedPosters[work.key]
 		// An older overview lookup can finish after this slot reused normal detail.
@@ -774,7 +840,7 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 	return true
 }
 
-func canvasPosterCard(bounds func() ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) *ui.Bitmap) ui.Element {
+func canvasPosterCard(bounds func() ui.Rect, bitmap *ui.Bitmap, promoted func(*ui.Painter) canvasPosterPaint) ui.Element {
 	width := func() float32 { return max(1, bounds().W-2) }
 	height := func() float32 { return max(1, bounds().H-2) }
 	style := s.Of(s.Position(s.Absolute), s.Left(1), s.Top(1), s.Width(width), s.Height(height))
@@ -782,10 +848,22 @@ func canvasPosterCard(bounds func() ui.Rect, bitmap *ui.Bitmap, promoted func(*u
 		return ui.Image(bitmap).Fit(ui.Cover).Style(style)
 	}
 	return ui.Box().Style(style).Draw(func(p *ui.Painter, bounds ui.Rect) {
-		current := promoted(p)
-		if current == nil {
-			current = bitmap
+		paint := promoted(p)
+		if len(paint.tiles) > 0 {
+			p.Clip(bounds, 0, func() {
+				for _, tile := range paint.tiles {
+					dst := tile.destination
+					dst.X += bounds.X
+					dst.Y += bounds.Y
+					p.ImageRegion(tile.bitmap, ui.Rect{}, dst)
+				}
+			})
+			return
 		}
-		p.Image(current, bounds, ui.Cover)
+		if paint.bitmap != nil {
+			p.Image(paint.bitmap, bounds, ui.Cover)
+			return
+		}
+		p.Image(bitmap, bounds, ui.Cover)
 	})
 }

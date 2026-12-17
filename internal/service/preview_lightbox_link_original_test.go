@@ -117,7 +117,7 @@ func TestLightboxLinksShowVerifiedOriginalsAcrossRepositoryBoundaries(t *testing
 				if err := os.Chtimes(target, before.ModTime(), before.ModTime()); err != nil {
 					t.Fatal(err)
 				}
-				got, err := session.lookupLinkedLightboxOriginal(t.Context(), req, previewSnapshotRow{path: link, revision: row.SourceRevision, fingerprint: row.SourceFingerprint})
+				got, err := session.lookupLinkedLightboxOriginal(t.Context(), req, previewSnapshotRow{path: link, revision: row.SourceRevision, fingerprint: row.SourceFingerprint}, nil)
 				if got.Image != nil || !errors.Is(err, errPreviewSnapshotStale) {
 					t.Fatalf("same-length, same-mtime change escaped the new source verification: %v / %v", got.Outcome, err)
 				}

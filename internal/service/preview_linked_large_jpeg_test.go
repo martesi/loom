@@ -64,7 +64,18 @@ func TestLargeLinkedJPEGVisibleOriginalAndCanvasOnly(t *testing.T) {
 			lightbox, lightboxErr := s.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
 			if axis > maxPreviewAxis {
 				if canvas.Image != nil || lightbox.Image != nil {
-					t.Fatal("over-axis original was decoded")
+					t.Fatal("over-axis portable original was decoded")
+				}
+				want := image.Rect(0, 0, axis, 3840)
+				decoder := func(_ context.Context, _ []byte, w, h, orientation int) image.Image {
+					if w != axis || h != 3840 || orientation != 1 {
+						t.Fatal("incorrect checked native input")
+					}
+					return image.NewGray(want)
+				}
+				native, err := s.LookupLightboxRenditionWithDecoder(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint, decoder)
+				if err != nil || native.Image == nil || native.Image.Bounds() != want || !native.ViewOnly || native.ThumbnailOnly {
+					t.Fatalf("verified link did not use the existing platform axis budget: %+v %v", native, err)
 				}
 				return
 			}
@@ -73,6 +84,26 @@ func TestLargeLinkedJPEGVisibleOriginalAndCanvasOnly(t *testing.T) {
 			}
 			if lightboxErr != nil || lightbox.Outcome != PreviewReady || lightbox.Image == nil || lightbox.Image.Bounds().Size() != image.Pt(3840, 3840) || !lightbox.ViewOnly || lightbox.ThumbnailOnly {
 				t.Fatalf("Lightbox did not render 3840px view-only original: %+v, %v", lightbox, lightboxErr)
+			}
+			calls := 0
+			nativePixels := image.NewGray(image.Rect(0, 0, 3840, 3840))
+			selected, err := s.LookupLightboxRenditionWithDecoder(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint,
+				func(_ context.Context, _ []byte, w, h, orientation int) image.Image {
+					calls++
+					if w != 3840 || h != 3840 || orientation != 1 {
+						t.Fatalf("native admission = %d x %d, orientation %d", w, h, orientation)
+					}
+					return nativePixels
+				})
+			if err != nil || calls != 1 || selected.Image != nativePixels || !selected.ViewOnly {
+				t.Fatalf("linked original did not use native decoder on verified bytes: calls=%d result=%+v err=%v", calls, selected, err)
+			}
+			selected, err = s.LookupLightboxRenditionWithDecoder(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint,
+				func(context.Context, []byte, int, int, int) image.Image {
+					return image.NewGray(image.Rect(0, 0, 1, 1))
+				})
+			if err != nil || selected.Image == nil || selected.Image.Bounds() != nativePixels.Bounds() || !selected.ViewOnly {
+				t.Fatalf("wrong native dimensions did not fall back to portable decode: %+v / %v", selected, err)
 			}
 			assertPassiveMiss()
 		})

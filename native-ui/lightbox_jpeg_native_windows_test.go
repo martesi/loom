@@ -123,3 +123,61 @@ func TestWindowsLightboxWICOpensOriginalOnEntry(t *testing.T) {
 		t.Fatal("immediate reopen did not reuse the verified WIC buffer")
 	}
 }
+
+func TestWindowsLightboxWICReadsVerifiedLinkedOriginal(t *testing.T) {
+	const width, height = 3900, 3400
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, width, height)), nil); err != nil {
+		t.Fatal(err)
+	}
+	// APP1, TIFF IFD0 Orientation=6 (quarter turn).
+	exif := []byte{0xff, 0xe1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0}
+	data := bytes.Join([][]byte{encoded.Bytes()[:2], exif, encoded.Bytes()[2:]}, nil)
+	target := filepath.Join(t.TempDir(), "original.jpg")
+	if err := os.WriteFile(target, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if err := os.Symlink(target, filepath.Join(repo.Path, "linked.jpg")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := repo.ScanAndRegisterImages(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.ListImages()
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("scan: %v / %d", err, len(rows))
+	}
+	session, err := service.OpenPreviewSession(repo.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.CloseError()
+	decode := lightboxPlatformJPEG()
+	if decode == nil {
+		t.Fatal("Windows JPEG codec missing")
+	}
+	row := rows[0]
+	var decoded image.Image
+	var nativeTime time.Duration
+	start := time.Now()
+	got, err := session.LookupLightboxRenditionWithDecoder(t.Context(), service.PreviewRequest{ImageID: row.ID, Tier: 640},
+		row.FilePath, row.SourceRevision, row.SourceFingerprint, func(ctx context.Context, data []byte, w, h, orientation int) image.Image {
+			if orientation != 6 || w != width || h != height {
+				t.Errorf("WIC request: %dx%d, orientation %d", w, h, orientation)
+			}
+			nativeStarted := time.Now()
+			decoded = decode(ctx, data, w, h, orientation)
+			nativeTime = time.Since(nativeStarted)
+			return decoded
+		})
+	t.Logf("verified linked EXIF-6 WIC: codec %s, lookup %s", nativeTime, time.Since(start))
+	if err != nil || decoded == nil || got.Image != decoded || got.Outcome != service.PreviewReady || !got.ViewOnly ||
+		decoded.Bounds() != image.Rect(0, 0, height, width) {
+		t.Fatalf("verified linked original did not use WIC output: codec=%s result=%+v / %v", nativeTime, got, err)
+	}
+}

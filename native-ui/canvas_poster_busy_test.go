@@ -50,11 +50,24 @@ func TestNativeCanvasPromotionRecoversFromTransientBusy(t *testing.T) {
 	release := sync.OnceFunc(store.LockRepoOperations(fixture.path))
 	t.Cleanup(release)
 	tester.Advance(canvasPromotionDelay)
-	select {
-	case <-busy:
-		release()
-	case <-time.After(5 * time.Second):
-		t.Fatal("higher-tier lookup did not encounter the held repository lock")
+	frames := time.NewTicker(5 * time.Millisecond)
+	defer frames.Stop()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+waitForBusy:
+	for {
+		select {
+		case <-busy:
+			release()
+			break waitForBusy
+		case <-frames.C:
+			// As on a native host, let the previous rendition finish
+			// dispatching before the selected 640 lookup takes the slot.
+			drainQueuedUpdates(dispatch)
+			tester.Frame()
+		case <-deadline.C:
+			t.Fatal("higher-tier lookup did not encounter the held repository lock")
+		}
 	}
 	awaitRepositoryPhase(t, dispatch, func() bool {
 		entry := d.canvasPosterPromotions[key]

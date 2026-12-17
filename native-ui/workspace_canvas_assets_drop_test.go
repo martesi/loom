@@ -182,8 +182,16 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 		t.Fatal("failed drop did not install the authoritative read-only layout")
 	}
 
-	// A registered row can become unavailable without changing its layout
-	// revision. The locked worker preflight still rejects the whole batch.
+	// Select both original rows again on the reconciled shelf; the canceled
+	// gestures can leave a single selected row. The worker must reject the
+	// entire fresh batch when its second source becomes unavailable.
+	a, b = canvasShelfRowPoint(t, tester, fixture, "a.png"), canvasShelfRowPoint(t, tester, fixture, "b.png")
+	tester.ClickAt(a)
+	testerClickAtWith(tester, ui.Ctrl, b)
+	if ids := d.canvasDrawers.assetsSelection; len(ids) != 2 || !slices.Contains(ids, fixture.ids["a.png"]) ||
+		!slices.Contains(ids, fixture.ids["b.png"]) {
+		t.Fatalf("second drag did not start with both fixture assets: %v", ids)
+	}
 	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
 	tester.MoveTo(ui.Point{X: targetX, Y: targetY})
 	if err := os.Remove(filepath.Join(fixture.path, "b.png")); err != nil {
