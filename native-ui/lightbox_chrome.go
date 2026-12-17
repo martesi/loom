@@ -32,7 +32,7 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 		button("Back", "", lightboxBackIcon, 16, func() bool { return !model().back }, func() { d.lightboxHistoryOnUI(true) })
 		button("Forward", "", lightboxForwardIcon, 16, func() bool { return !model().forward }, func() { d.lightboxHistoryOnUI(false) })
 		divider()
-		noPreview := func() bool { return model().bitmap == nil }
+		noPreview := func() bool { return !model().hasImage() }
 		button("Zoom out", "−", lightboxZoomOutIcon, 16, noPreview, func() {
 			s.zoomAtCenter(s.camera.zoom / lightboxZoomMultiplier)
 			s.stage.Repaint()

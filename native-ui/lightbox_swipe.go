@@ -151,7 +151,7 @@ func lightboxSwipeDirection(offset float64) int {
 
 func (d *Desktop) lightboxStageInput(s *lightboxState, event surfaceInput) (handled bool) {
 	d.runOnUI(func() {
-		if d.lightbox != s || s.bitmap == nil {
+		if d.lightbox != s || !s.hasImage() {
 			return
 		}
 		zoomBefore := s.camera.zoom

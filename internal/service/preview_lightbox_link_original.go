@@ -55,20 +55,14 @@ func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r Previ
 	}
 	var pixels image.Image
 	var animation *PreviewAnimation
-	err = p.withVerifiedLinkedStill(ctx, r, link, func(data []byte) error {
+	err = p.withVerifiedLinkedStill(ctx, r, link, lightboxOriginalInputBudget, func(data []byte) error {
 		ext := strings.ToLower(filepath.Ext(selected.path))
-		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext)
-		if pixels == nil && decoder != nil && (ext == ".jpg" || ext == ".jpeg") {
-			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
-		}
-		if pixels == nil {
-			pixels = tryLargePortableJPEG(ctx, data, ext, rgbaLightboxJPEG)
-		}
+		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext, decoder)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if pixels == nil {
-			return previewOriginalDecodeError{nativeDecodeFailure("original_decode", selected.path, data)}
+			return selectedOriginalDecodeFailure(selected.path, data)
 		}
 		return nil
 	})
@@ -81,7 +75,7 @@ func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r Previ
 // Pass detached bytes to a native decoder only while the registered link,
 // pinned regular target and source fingerprint agree. Recheck after decoding
 // before either native surface is allowed to publish pixels.
-func (p *previewSession) withVerifiedLinkedStill(ctx context.Context, r PreviewRequest, link lightboxLinkSnapshot, decode func([]byte) error) (err error) {
+func (p *previewSession) withVerifiedLinkedStill(ctx context.Context, r PreviewRequest, link lightboxLinkSnapshot, byteLimit int64, decode func([]byte) error) (err error) {
 	pinned, err := pinLightboxLinkTarget(p.root, link.relative)
 	if err != nil {
 		return markPreviewMissingPath(err)
@@ -94,7 +88,7 @@ func (p *previewSession) withVerifiedLinkedStill(ctx context.Context, r PreviewR
 	if !before.Mode().IsRegular() || previewRevision(link.row.path, before.Size(), before.ModTime(), link.row.revision) != link.token {
 		return errPreviewSnapshotStale
 	}
-	if before.Size() > scannedPNGByteLimit {
+	if before.Size() > byteLimit {
 		return LightboxOriginalByteLimit
 	}
 	if before.Size() <= 0 {

@@ -63,10 +63,14 @@ func TestLargeLinkedJPEGVisibleOriginalAndCanvasOnly(t *testing.T) {
 			canvas, canvasErr := s.LookupCanvasRendition(t.Context(), req)
 			lightbox, lightboxErr := s.LookupLightboxRendition(t.Context(), req, row.FilePath, row.SourceRevision, row.SourceFingerprint)
 			if axis > maxPreviewAxis {
-				if canvas.Image != nil || lightbox.Image != nil {
-					t.Fatal("over-axis portable original was decoded")
-				}
 				want := image.Rect(0, 0, axis, 3840)
+				if canvas.Image != nil {
+					t.Fatal("over-axis portable decode leaked into Canvas")
+				}
+				if lightboxErr != nil || lightbox.Outcome != PreviewReady || lightbox.Image == nil ||
+					lightbox.Image.Bounds() != want || !lightbox.ViewOnly || lightbox.ThumbnailOnly {
+					t.Fatalf("selected portable original did not render at full size: %v %v", lightbox.Outcome, lightboxErr)
+				}
 				decoder := func(_ context.Context, _ []byte, w, h, orientation int) image.Image {
 					if w != axis || h != 3840 || orientation != 1 {
 						t.Fatal("incorrect checked native input")

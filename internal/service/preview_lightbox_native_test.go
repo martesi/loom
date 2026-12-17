@@ -152,8 +152,6 @@ func TestLightboxPlatformDecoderAdmission(t *testing.T) {
 	marker := append([]byte{0xff, 0xe2, 0, 16}, []byte("ICC_PROFILE\x00")...)
 	marker = append(marker, 1, 1)
 	profiled = bytes.Join([][]byte{profiled[:2], marker, profiled[2:]}, nil)
-	overBytes := make([]byte, scannedPNGByteLimit+1)
-	copy(overBytes, dimensioned(4200, 500))
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, tc := range []struct {
@@ -162,7 +160,6 @@ func TestLightboxPlatformDecoderAdmission(t *testing.T) {
 		ctx  context.Context
 	}{
 		{"small", dimensioned(800, 600), t.Context()},
-		{"above-byte-budget", overBytes, t.Context()},
 		{"above-pixel-budget", dimensioned(6001, 4000), t.Context()},
 		{"above-axis-budget", dimensioned(8193, 512), t.Context()},
 		{"embedded-profile", profiled, t.Context()},

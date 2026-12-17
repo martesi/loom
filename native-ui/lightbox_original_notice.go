@@ -65,6 +65,12 @@ func lightboxOriginalFailureMessage(reason string, fallback bool) string {
 		detail = "Full-size viewing is unavailable for this image format."
 	case string(service.LightboxOriginalByteLimit):
 		detail = "The original exceeds the file-size limit."
+	case string(service.LightboxOriginalMemoryLimit):
+		detail = "Full-resolution decoding exceeds the available image memory budget."
+	case string(service.LightboxOriginalAVIFLayout):
+		detail = "This AVIF layout cannot use the larger full-resolution decoder."
+	case string(service.LightboxOriginalColorProfile):
+		detail = "Full-resolution viewing cannot preserve this color profile."
 	case string(service.LightboxOriginalDecode):
 		detail = "The original couldn’t be decoded."
 	case string(service.LightboxOriginalChanged):
