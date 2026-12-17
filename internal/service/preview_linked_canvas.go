@@ -112,29 +112,44 @@ func (s *PreviewSession) lookupLinkedCanvasStill(ctx context.Context, r PreviewR
 		admitted = true
 	}
 	var pixels image.Image
+	var decodeFailure PreviewDiagnostic
 	err = p.withVerifiedLinkedStill(work, r, link, func(data []byte) error {
 		var err error
-		pixels, err = decodeNativeStillRendition(work, data, ext, r.Tier)
+		pixels, err = decodeNativeStillRendition(work, data, ext, r.Tier, true)
+		if err == nil && pixels == nil {
+			pixels = tryLargePortableJPEG(work, data, ext, func(original image.Image) image.Image {
+				return resizeLargeVisibleJPEG(work, original, r.Tier)
+			})
+			err = work.Err()
+		}
+		if err == nil && pixels == nil {
+			decodeFailure = nativeDecodeFailure("linked_decode", link.row.path, data)
+		}
 		return err
 	})
 	var cleanup *renditionCleanupError
 	switch {
 	case errors.As(err, &cleanup):
 		result.Outcome, result.CleanupFailed = PreviewFailed, true
+		result.Diagnostic = PreviewDiagnostic{stage: "linked_source", decoder: "none", cause: "cleanup"}
 		return result, true, err
 	case ctx.Err() != nil || p.ctx.Err() != nil:
 		result.Outcome = PreviewCanceled
 		return result, true, errors.Join(ctx.Err(), p.ctx.Err())
 	case work.Err() == context.DeadlineExceeded:
 		result.Outcome = PreviewFailed
+		result.Diagnostic = PreviewDiagnostic{stage: "linked_rendition", decoder: previewDiagnosticCodec(link.row.path), cause: "deadline"}
 		return result, true, work.Err()
 	case err == LightboxOriginalByteLimit || err == LightboxOriginalDecode:
-		return result, true, nil // Outside the native linked rendition budget.
+		result.Diagnostic = originalPreviewDiagnostic(lightboxOriginalIssue(err), link.row.path)
+		return result, true, nil
 	case err != nil:
 		result, err = scannedPNGError(result, err)
+		result.Diagnostic = PreviewDiagnostic{stage: "linked_source", decoder: "none", cause: originalPreviewDiagnostic(lightboxOriginalIssue(err), "").cause}
 		return result, true, err
 	case pixels == nil:
 		result.Outcome = PreviewFailed
+		result.Diagnostic = decodeFailure
 		return result, true, errInvalidPreviewImage
 	}
 	result.Image, result.Outcome, result.Revision = pixels, PreviewReady, link.token

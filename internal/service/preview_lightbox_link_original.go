@@ -56,12 +56,16 @@ func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r Previ
 	var pixels image.Image
 	var animation *PreviewAnimation
 	err = p.withVerifiedLinkedStill(ctx, r, link, func(data []byte) error {
-		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, strings.ToLower(filepath.Ext(selected.path)))
+		ext := strings.ToLower(filepath.Ext(selected.path))
+		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext)
+		if pixels == nil {
+			pixels = tryLargePortableJPEG(ctx, data, ext, rgbaLightboxJPEG)
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if pixels == nil {
-			return LightboxOriginalDecode
+			return previewOriginalDecodeError{nativeDecodeFailure("original_decode", selected.path, data)}
 		}
 		return nil
 	})
