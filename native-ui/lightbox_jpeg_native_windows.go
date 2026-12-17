@@ -47,6 +47,19 @@ func lightboxWICRelease(object uintptr) {
 }
 
 func decodeLightboxJPEGWIC(ctx context.Context, data []byte, width, height, orientation int) image.Image {
+	pixels := decodeWICJPEGRect(ctx, data, width, height, orientation, nil)
+	if pixels == nil {
+		return nil
+	}
+	return pixels
+}
+
+// WICRect fields use signed 32-bit INT in both Windows architectures.
+type wicJPEGRect struct{ X, Y, Width, Height int32 }
+
+// region is in the oriented source space. A nil region preserves the exact
+// existing full-image decoder behavior for selected Lightbox originals.
+func decodeWICJPEGRect(ctx context.Context, data []byte, width, height, orientation int, region *image.Rectangle) *image.RGBA {
 	if len(data) == 0 || width < 1 || height < 1 || ctx.Err() != nil || orientation < 1 || orientation > 8 {
 		return nil
 	}
@@ -135,9 +148,20 @@ func decodeLightboxJPEGWIC(ctx context.Context, data []byte, width, height, orie
 	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(buffer, 3), buffer, uintptr(unsafe.Pointer(&w)), uintptr(unsafe.Pointer(&h))); int32(hr) < 0 || int(w) != width || int(h) != height || ctx.Err() != nil {
 		return nil
 	}
+	var clip wicJPEGRect
+	var clipPtr unsafe.Pointer
+	if region != nil {
+		if region.Empty() || !region.In(image.Rect(0, 0, width, height)) {
+			return nil
+		}
+		clip = wicJPEGRect{int32(region.Min.X), int32(region.Min.Y), int32(region.Dx()), int32(region.Dy())}
+		clipPtr = unsafe.Pointer(&clip)
+		width, height = region.Dx(), region.Dy()
+	}
 	result := image.NewRGBA(image.Rect(0, 0, width, height))
-	// WIC writes directly into the single opaque display buffer.
-	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(buffer, 7), buffer, 0, uintptr(result.Stride), uintptr(len(result.Pix)), uintptr(unsafe.Pointer(&result.Pix[0]))); int32(hr) < 0 || ctx.Err() != nil {
+	// CopyPixels receives the oriented rectangle after the rotation and
+	// format conversion. WIC only writes the visible rectangle into Go.
+	if hr, _, _ := syscall.SyscallN(lightboxWICMethod(buffer, 7), buffer, uintptr(clipPtr), uintptr(result.Stride), uintptr(len(result.Pix)), uintptr(unsafe.Pointer(&result.Pix[0]))); int32(hr) < 0 || ctx.Err() != nil {
 		return nil
 	}
 	if cmyk {

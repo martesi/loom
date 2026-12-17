@@ -13,7 +13,7 @@ import (
 
 // Only native selected Lightbox slides may follow a verified original link.
 // This never serves cache generation, neighbor prefetch, or file actions.
-func (s *PreviewSession) lookupLinkedLightboxOriginal(ctx context.Context, r PreviewRequest, selected previewSnapshotRow) (PreviewResult, error) {
+func (s *PreviewSession) lookupLinkedLightboxOriginal(ctx context.Context, r PreviewRequest, selected previewSnapshotRow, decoder OriginalJPEGDecoder) (PreviewResult, error) {
 	result, _ := makePreviewResult(r, nil, "", previewMiss, false, nil)
 	p := s.inner
 	if err := p.admit(ctx); err != nil {
@@ -28,7 +28,7 @@ func (s *PreviewSession) lookupLinkedLightboxOriginal(ctx context.Context, r Pre
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer cancel()
 	defer stop()
-	pixels, animation, token, err := p.readLinkedLightboxOriginal(work, r, selected)
+	pixels, animation, token, err := p.readLinkedLightboxOriginal(work, r, selected, decoder)
 	var cleanup *renditionCleanupError
 	if errors.As(err, &cleanup) {
 		result.Outcome, result.CleanupFailed = PreviewFailed, true
@@ -48,7 +48,7 @@ func (s *PreviewSession) lookupLinkedLightboxOriginal(ctx context.Context, r Pre
 	return result, nil
 }
 
-func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r PreviewRequest, selected previewSnapshotRow) (image.Image, *PreviewAnimation, string, error) {
+func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r PreviewRequest, selected previewSnapshotRow, decoder OriginalJPEGDecoder) (image.Image, *PreviewAnimation, string, error) {
 	link, err := p.snapshotLightboxLink(ctx, r, &selected)
 	if err != nil {
 		return nil, nil, "", err
@@ -58,6 +58,9 @@ func (p *previewSession) readLinkedLightboxOriginal(ctx context.Context, r Previ
 	err = p.withVerifiedLinkedStill(ctx, r, link, func(data []byte) error {
 		ext := strings.ToLower(filepath.Ext(selected.path))
 		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext)
+		if pixels == nil && decoder != nil && (ext == ".jpg" || ext == ".jpeg") {
+			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
+		}
 		if pixels == nil {
 			pixels = tryLargePortableJPEG(ctx, data, ext, rgbaLightboxJPEG)
 		}

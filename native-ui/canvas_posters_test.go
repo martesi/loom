@@ -324,7 +324,7 @@ func TestRetainedPosterCrossSurfaceAndSourceChange(t *testing.T) {
 	}
 	pixels := image.NewRGBA(image.Rect(0, 0, 80, 40))
 	d.runOnUI(func() {
-		if !d.commitCanvasPosterOnUI(p, work, pixels, scaleCanvasPoster(pixels, canvasPosterOverviewSide)) {
+		if !d.commitCanvasPosterOnUI(p, work, pixels, scaleCanvasPoster(pixels, canvasPosterOverviewSide), nil) {
 			t.Fatal("Canvas rejected current lookup")
 		}
 	})
@@ -354,7 +354,7 @@ func TestRetainedPosterCrossSurfaceAndSourceChange(t *testing.T) {
 	}
 
 	d.runOnUI(func() {
-		if !d.commitCanvasPosterOnUI(p, work, pixels, nil) {
+		if !d.commitCanvasPosterOnUI(p, work, pixels, nil, nil) {
 			t.Fatal("replacement lookup was not accepted")
 		}
 		d.clearWorkspaceForRecent()
@@ -385,7 +385,7 @@ func TestRetainedOverviewRestoresNormalCanvasThumbnail(t *testing.T) {
 	}
 	pixels := image.NewRGBA(image.Rect(0, 0, canvasPosterMaxSide, 80))
 	d.runOnUI(func() {
-		if !d.commitCanvasPosterOnUI(p, work, pixels, nil) {
+		if !d.commitCanvasPosterOnUI(p, work, pixels, nil, nil) {
 			t.Fatal("normal thumbnail was not applied")
 		}
 		d.setPosterScopeOnUI(scope, nil)
