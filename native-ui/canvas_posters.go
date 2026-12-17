@@ -73,10 +73,10 @@ type posterScope struct {
 }
 
 func (scope posterScope) boundedKeys(keys []canvasPosterKey) []canvasPosterKey {
-	if scope.canvas == nil {
+	if scope.canvas == nil && !scope.assets.grid {
 		return keys[:min(canvasPosterLimit, len(keys))]
 	}
-	// Canvas demand is drained by the existing bounded upload batches.
+	// Canvas and Grid demand drain through the bounded upload batches.
 	return keys
 }
 
@@ -274,7 +274,8 @@ type canvasPosterUpload struct {
 // staging buffer small, and check selected preview priority before every read.
 func (p *desktopPreview) runCanvasPoster() bool {
 	p.mu.Lock()
-	dense := p.canvasPosters.scope.canvas != nil && len(p.canvasPosters.keys) > canvasPosterLimit
+	scope := p.canvasPosters.scope
+	dense := (scope.canvas != nil || scope.assets.grid) && len(p.canvasPosters.keys) > canvasPosterLimit
 	hasFirstBatch := len(p.canvasPosters.done) != 0
 	p.mu.Unlock()
 	limit, budget := 1, previewUploadInterval/2
@@ -558,16 +559,23 @@ type canvasAndDrawerPosterDemand struct {
 }
 
 func canvasDrawerPosterKeys(canvas []canvasPosterKey, inspector canvasPosterKey, drawer []canvasPosterKey) []canvasPosterKey {
+	if inspector.id == 0 && len(drawer) == 0 {
+		return canvas
+	}
 	detail := min(len(canvas), canvasPosterLimit)
-	var pending [canvasPosterDrawerLimit]canvasPosterKey
-	extras := pending[:0]
+	var extras []canvasPosterKey
+	seen := make(map[canvasPosterKey]bool, detail+len(drawer)+1)
+	for _, key := range canvas[:detail] {
+		seen[key] = true
+	}
 	appendExtra := func(key canvasPosterKey) {
-		if key.id > 0 && !slices.Contains(canvas[:detail], key) && !slices.Contains(extras, key) {
+		if key.id > 0 && !seen[key] {
 			extras = append(extras, key)
+			seen[key] = true
 		}
 	}
 	appendExtra(inspector)
-	for _, key := range drawer[:min(len(drawer), canvasPosterLimit)] {
+	for _, key := range drawer {
 		appendExtra(key)
 	}
 	if len(extras) == 0 {
@@ -579,7 +587,7 @@ func canvasDrawerPosterKeys(canvas []canvasPosterKey, inspector canvasPosterKey,
 	keys = append(keys, canvas[:detail]...)
 	keys = append(keys, extras...)
 	for _, key := range canvas[detail:] {
-		if !slices.Contains(extras, key) {
+		if !seen[key] {
 			keys = append(keys, key)
 		}
 	}

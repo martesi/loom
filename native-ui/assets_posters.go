@@ -107,11 +107,12 @@ type assetPosterWell struct {
 }
 
 type assetPosterPaint struct {
-	keys     [canvasPosterLimit]canvasPosterKey
-	len      int
-	wells    map[ui.Element]assetPosterWell
-	gridKeys map[canvasPosterKey]canvasPosterKey
-	grid     bool
+	keys       [canvasPosterLimit]canvasPosterKey
+	len        int
+	wells      map[ui.Element]assetPosterWell
+	gridKeys   map[canvasPosterKey]canvasPosterKey
+	gridDemand []canvasPosterKey
+	grid       bool
 }
 
 func (paint *assetPosterPaint) mount(asset service.LibraryRow, contain bool, element ui.Element) {
@@ -120,6 +121,13 @@ func (paint *assetPosterPaint) mount(asset service.LibraryRow, contain bool, ele
 	}
 	paint.wells[element] = assetPosterWell{assetPosterKey(asset), asset.Width, asset.Height, contain}
 	ui.OnCleanup(func() { delete(paint.wells, element) })
+}
+
+func (paint *assetPosterPaint) demand() []canvasPosterKey {
+	if paint.grid {
+		return paint.gridDemand
+	}
+	return paint.keys[:paint.len]
 }
 
 func (paint *assetPosterPaint) key(base canvasPosterKey) canvasPosterKey {
@@ -170,15 +178,21 @@ func (paint *assetPosterPaint) collect(clip ui.Rect, scale float32) {
 		return cmp.Compare(a.well.key.id, b.well.key.id)
 	})
 	paint.len = 0
+	paint.gridDemand = paint.gridDemand[:0]
 	clear(paint.gridKeys)
 	for _, entry := range visible {
 		key := entry.well.key
 		if paint.grid {
+			if _, seen := paint.gridKeys[key]; seen {
+				continue
+			}
 			key.gridSide = assetGridPosterSide(entry.well, entry.bounds, scale)
 			if paint.gridKeys == nil {
 				paint.gridKeys = make(map[canvasPosterKey]canvasPosterKey)
 			}
 			paint.gridKeys[entry.well.key] = key
+			paint.gridDemand = append(paint.gridDemand, key)
+			continue
 		}
 		paint.add(key, entry.bounds, clip)
 		if paint.len == len(paint.keys) {

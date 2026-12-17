@@ -27,7 +27,7 @@ func TestCanvasDrawerPosterBudgetKeepsCanvasDetailFirst(t *testing.T) {
 
 func TestCanvasInspectorAndAssetsPrecedeDenseOverviewPosters(t *testing.T) {
 	canvas := make([]canvasPosterKey, 1103)
-	drawer := make([]canvasPosterKey, canvasPosterLimit)
+	drawer := make([]canvasPosterKey, 31)
 	for i := range canvas {
 		canvas[i] = canvasPosterKey{id: int64(i + 1)}
 	}
@@ -39,16 +39,16 @@ func TestCanvasInspectorAndAssetsPrecedeDenseOverviewPosters(t *testing.T) {
 	if len(demand) != len(canvas)+len(drawer)+1 ||
 		!slices.Equal(demand[:canvasPosterLimit], canvas[:canvasPosterLimit]) ||
 		demand[canvasPosterLimit] != inspector ||
-		!slices.Equal(demand[canvasPosterLimit+1:2*canvasPosterLimit+1], drawer) ||
-		!slices.Equal(demand[2*canvasPosterLimit+1:], canvas[canvasPosterLimit:]) {
+		!slices.Equal(demand[canvasPosterLimit+1:canvasPosterLimit+len(drawer)+1], drawer) ||
+		!slices.Equal(demand[canvasPosterLimit+len(drawer)+1:], canvas[canvasPosterLimit:]) {
 		t.Fatal("Inspector or Assets demand replaced a Canvas camera card or waited for the entire overview")
 	}
 	last := len(canvas) - 1
 	drawer[0] = canvas[last]
 	demand = canvasDrawerPosterKeys(canvas, inspector, drawer)
 	if len(demand) != len(canvas)+len(drawer) ||
-		!slices.Equal(demand[canvasPosterLimit+1:2*canvasPosterLimit+1], drawer) ||
-		!slices.Equal(demand[2*canvasPosterLimit+1:], canvas[canvasPosterLimit:last]) {
+		!slices.Equal(demand[canvasPosterLimit+1:canvasPosterLimit+len(drawer)+1], drawer) ||
+		!slices.Equal(demand[canvasPosterLimit+len(drawer)+1:], canvas[canvasPosterLimit:last]) {
 		t.Fatal("an Assets row also on the Canvas overview was delayed or duplicated")
 	}
 }

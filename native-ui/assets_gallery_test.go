@@ -160,9 +160,6 @@ func TestAssetsGalleryBoundsPreviewDemandDuringScroll(t *testing.T) {
 	var demanded []canvasPosterKey
 	actions := workspaceActions{
 		SetAssetsPosters: func(keys []canvasPosterKey) {
-			if len(keys) > canvasPosterLimit {
-				t.Fatalf("gallery requested %d previews, limit %d", len(keys), canvasPosterLimit)
-			}
 			demanded = slices.Clone(keys)
 		},
 		AssetsPoster: func(canvasPosterKey) *ui.Bitmap { return nil },
@@ -170,7 +167,7 @@ func TestAssetsGalleryBoundsPreviewDemandDuringScroll(t *testing.T) {
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		renderAssetGallery(assets[:], slices.Values(indices[:]), 0, actions, c.Theme(), previewPane{})
-	}, float32(680), float32(530))
+	}, float32(1200), float32(860))
 	tester.Frame()
 	gallery, found := tester.AccessByRole(ui.RoleList, "Asset gallery")
 	if !found {
@@ -187,10 +184,10 @@ func TestAssetsGalleryBoundsPreviewDemandDuringScroll(t *testing.T) {
 		})
 	}
 	first := assets[0].ID
-	if len(demanded) < 2 || !demands(first) || demands(assets[assetCount-1].ID) {
+	if len(demanded) <= canvasPosterLimit || !demands(first) || demands(assets[assetCount-1].ID) {
 		t.Fatalf("gallery demand does not match initial viewport: %v", demanded)
 	}
-	tester.Scroll(ui.Point{X: gallery.Bounds.X + gallery.Bounds.W/2, Y: gallery.Bounds.Y + gallery.Bounds.H/2}, 0, 680)
+	tester.Scroll(ui.Point{X: gallery.Bounds.X + gallery.Bounds.W/2, Y: gallery.Bounds.Y + gallery.Bounds.H/2}, 0, 1024)
 	tester.Frame()
 	if len(demanded) < 2 || demands(first) {
 		t.Fatalf("gallery retained the offscreen first thumbnail after scrolling: %v", demanded)
