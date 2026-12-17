@@ -148,6 +148,73 @@ func TestNativePreviewDiskBudgetBoundsNewWrites(t *testing.T) {
 	expectImportBytes(t, previewPath(17, 320), "four")
 }
 
+func TestNativePreviewDiskBudgetReusesRecentOverflowProof(t *testing.T) {
+	session := previewDiskFixture(t, 10)
+	root := session.repo.Path
+	now := time.Now()
+	base := putBudgetPreview(t, root, "thumbs", 1, 320, 8, now)
+	oldPromotion := putBudgetPreview(t, root, "thumbs", 2, 1280, 2, now)
+	encoded := filepath.Join(t.TempDir(), "encoded.webp")
+	setSize := func(bytes int) {
+		t.Helper()
+		if err := os.WriteFile(encoded, make([]byte, bytes), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(id int64, tier int) string {
+		t.Helper()
+		const token = "0123456789abcdef"
+		session.persistNativeRendition(t.Context(), PreviewRequest{ImageID: id, Tier: tier}, token, encoded)
+		name, err := previewCacheName(id, tier, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(root, name)
+	}
+	expires := func() time.Time {
+		previewCacheFiles.Lock()
+		defer previewCacheFiles.Unlock()
+		return nativePreviewDiskUsage.admissionUntil
+	}
+
+	setSize(4)
+	expectAbsentImport(t, add(3, 2048))
+	first := expires()
+	if first.IsZero() {
+		t.Fatal("first miss did not inventory disk")
+	}
+	setSize(3)
+	expectAbsentImport(t, add(4, 1280))
+	if !expires().Equal(first) {
+		t.Fatal("second tier and size rescanned unchanged disk")
+	}
+	previewCacheFiles.Lock()
+	nativePreviewDiskUsage.admissionUntil = time.Time{}
+	previewCacheFiles.Unlock()
+	expectAbsentImport(t, add(5, 1280))
+	if expires().IsZero() || expires().Equal(first) {
+		t.Fatal("expired proof was reused")
+	}
+	setSize(2)
+	expectImportBytes(t, add(6, 1280), "\x00\x00")
+	expectAbsentImport(t, oldPromotion)
+
+	setSize(4)
+	expectAbsentImport(t, add(7, 2048))
+	SetNativePreviewDiskBudgetBytes(14)
+	expectImportBytes(t, add(8, 2048), "\x00\x00\x00\x00")
+	setSize(8)
+	expectAbsentImport(t, add(9, 2048))
+	if err := os.Remove(base); err != nil {
+		t.Fatal(err)
+	}
+	changed := now.Add(time.Minute).Truncate(time.Second)
+	if err := os.Chtimes(filepath.Dir(base), changed, changed); err != nil {
+		t.Fatal(err)
+	}
+	expectImportBytes(t, add(10, 2048), "\x00\x00\x00\x00\x00\x00\x00\x00")
+}
+
 func TestNativePreviewDiskBudgetRejectsRedirectAndCancellation(t *testing.T) {
 	root := previewDiskFixtureRoot(t)
 	other := previewDiskFixtureRoot(t)

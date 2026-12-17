@@ -23,9 +23,7 @@ func TestSettingsPreviewCacheLimit(t *testing.T) {
 			if !tester.HasText("Default 2 GB · Saved automatically") || tester.HasText("Invalidate cache") {
 				t.Fatalf("wrong App settings: %q", tester.Texts())
 			}
-			if err := tester.Focus("Cache limit"); err != nil {
-				t.Fatal(err)
-			}
+			focusPreviewCacheLimit(t, tester)
 			replace := func(value string) {
 				tester.Key(ui.Cmd, ui.KeyA)
 				tester.Type(value)
@@ -56,5 +54,18 @@ func TestParsePreviewCacheGB(t *testing.T) {
 	}
 	if n, ok := parsePreviewCacheGB(" 1.25 "); !ok || n != 1_250_000_000 || formatPreviewCacheGB(n) != "1.25" {
 		t.Fatalf("GB conversion = %d (%v)", n, ok)
+	}
+}
+
+func focusPreviewCacheLimit(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	field, ok := tester.AccessByRole(ui.RoleTextField, "Cache limit")
+	if !ok || field.Disabled || !field.Focusable {
+		t.Fatalf("cache limit field is unavailable: %+v", field)
+	}
+	tester.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+	tester.Frame()
+	if active, _ := tester.TextInputActive(); !active {
+		t.Fatal("click did not focus the cache limit text input")
 	}
 }

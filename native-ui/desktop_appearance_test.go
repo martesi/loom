@@ -68,9 +68,7 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 		t.Fatal("appearance changed the active workspace")
 	}
 	t.Cleanup(func() { service.SetNativePreviewDiskBudgetBytes(service.DefaultNativePreviewDiskBudgetBytes) })
-	if err := tester.Focus("Cache limit"); err != nil {
-		t.Fatal(err)
-	}
+	focusPreviewCacheLimit(t, tester)
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("1.5")
 	tester.Key(0, ui.KeyEnter)

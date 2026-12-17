@@ -10,11 +10,14 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"loom/internal/store"
 )
 
 const DefaultNativePreviewDiskBudgetBytes int64 = 2_000_000_000
+
+const previewDiskAdmissionTTL = 5 * time.Second
 
 var nativePreviewDiskBudget atomic.Int64
 
@@ -99,6 +102,12 @@ var nativePreviewDiskUsage struct {
 	dirs   [2]os.FileInfo
 	bytes  int64
 	writes int
+
+	// A recent inventory can prove an overflowing candidate can't fit
+	// even after evicting every existing entry at its tier or higher.
+	tierBytes       map[int]int64
+	admissionUntil  time.Time
+	admissionBudget int64
 } // guarded by previewCacheFiles
 
 func openNativePreviewDisk(repo, rootIdentity string) (*nativePreviewDisk, error) {
@@ -139,6 +148,7 @@ func (d *nativePreviewDisk) directories() (infos [2]os.FileInfo, err error) {
 }
 
 func (d *nativePreviewDisk) remember(bytes int64) {
+	nativePreviewDiskUsage.tierBytes = nil
 	infos, err := d.directories()
 	if err != nil {
 		nativePreviewDiskUsage.repo = ""
@@ -173,9 +183,23 @@ func (d *nativePreviewDisk) reserve(ctx context.Context, budget int64, pending n
 		return 0, false, err
 	}
 	if !enforce && nativePreviewDiskUsage.repo == d.repo && nativePreviewDiskUsage.writes < 256 &&
-		samePreviewDiskDirectories(infos, nativePreviewDiskUsage.dirs) &&
-		pending.bytes <= budget-nativePreviewDiskUsage.bytes {
-		return nativePreviewDiskUsage.bytes, true, nil
+		samePreviewDiskDirectories(infos, nativePreviewDiskUsage.dirs) {
+		free := budget - nativePreviewDiskUsage.bytes
+		if pending.bytes <= free {
+			return nativePreviewDiskUsage.bytes, true, nil
+		}
+		if free >= 0 && nativePreviewDiskUsage.admissionBudget == budget &&
+			time.Now().Before(nativePreviewDiskUsage.admissionUntil) && nativePreviewDiskUsage.tierBytes != nil {
+			var reclaimable int64
+			for tier, size := range nativePreviewDiskUsage.tierBytes {
+				if tier >= pending.tier {
+					reclaimable += size
+				}
+			}
+			if pending.bytes-free > reclaimable {
+				return nativePreviewDiskUsage.bytes, false, nil
+			}
+		}
 	}
 	nativePreviewDiskUsage.repo = ""
 	nativePreviewDiskUsage.writes = 0
@@ -188,6 +212,7 @@ func (d *nativePreviewDisk) reserve(ctx context.Context, budget int64, pending n
 		entries = append(entries, pending)
 		bytes += pending.bytes
 	}
+	evicted := false
 	if bytes > budget {
 		sort.Slice(entries, func(i, j int) bool {
 			a, b := entries[i], entries[j]
@@ -229,6 +254,7 @@ func (d *nativePreviewDisk) reserve(ctx context.Context, budget int64, pending n
 			if err := d.remove(entry); err != nil && !os.IsNotExist(err) {
 				return 0, false, err
 			}
+			evicted = true
 			bytes -= entry.bytes
 		}
 	}
@@ -236,6 +262,16 @@ func (d *nativePreviewDisk) reserve(ctx context.Context, budget int64, pending n
 		bytes -= pending.bytes
 	}
 	d.remember(bytes)
+	if !evicted && nativePreviewDiskUsage.repo == d.repo && samePreviewDiskDirectories(infos, nativePreviewDiskUsage.dirs) {
+		nativePreviewDiskUsage.tierBytes = make(map[int]int64, 4)
+		for _, entry := range entries {
+			if entry.info != nil {
+				nativePreviewDiskUsage.tierBytes[entry.tier] += entry.bytes
+			}
+		}
+		nativePreviewDiskUsage.admissionBudget = budget
+		nativePreviewDiskUsage.admissionUntil = time.Now().Add(previewDiskAdmissionTTL)
+	}
 	return bytes, admit, nil
 }
 
