@@ -81,7 +81,7 @@ func TestLocateAssetFolderDoesNotRecoverUnrelatedPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := createImportIntent(repo, batch, []ClipboardMedia{{Name: "partially-published.png"}}, []string{target}, []string{anchor}, []string{digest}); err != nil {
+	if err := createImportIntent(repo, batch, []string{target}, []string{anchor}, []string{digest}); err != nil {
 		t.Fatal(err)
 	}
 	if err := markImportStageComplete(repo, batch, 0, identity, digest); err != nil {

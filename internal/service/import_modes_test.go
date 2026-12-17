@@ -170,15 +170,9 @@ func TestOwnedHardlinkCanUndoAndPurgeAfterSourceEdit(t *testing.T) {
 	repoPath, sources := makeImportModeFixture(t, t.TempDir(), "hardlink.png")
 	source := sources[0]
 	target := filepath.Join(repoPath, "hardlink.png")
-	data, identity, err := readNativeImportSource(source, maxClipboardItemBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	media := []ClipboardMedia{{Name: "hardlink.png", Data: base64.StdEncoding.EncodeToString(data)}}
-	noSymlink := func(_, _ string) error { return errors.ErrUnsupported }
 	importHardLink := func() []int64 {
 		t.Helper()
-		ids, err := importPreparedBatch(repoPath, media, []nativeImportSource{{source, identity}}, importLink, false, 0, 0, importCopyUnproven, noSymlink, os.Link)
+		ids, err := submitHardlinkForLifecycleTest(t, repoPath, source)
 		if err != nil || len(ids) != 1 {
 			t.Fatalf("hard-link fallback: ids=%v err=%v", ids, err)
 		}
@@ -199,7 +193,6 @@ func TestOwnedHardlinkCanUndoAndPurgeAfterSourceEdit(t *testing.T) {
 	expectAbsentImport(t, target)
 	expectImportBytes(t, source, "changed shared bytes")
 
-	media[0].Data = base64.StdEncoding.EncodeToString([]byte("changed shared bytes"))
 	ids = importHardLink()
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
@@ -343,13 +336,12 @@ func createHardlinkForLifecycleTest(t *testing.T, repoPath, source string) ([]in
 
 func submitHardlinkForLifecycleTest(t *testing.T, repoPath, source string) ([]int64, error) {
 	t.Helper()
-	data, identity, err := readNativeImportSource(source, maxClipboardItemBytes)
+	snapshot, err := snapshotNativeLinkSource(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	media := []ClipboardMedia{{Name: filepath.Base(source), Data: base64.StdEncoding.EncodeToString(data)}}
 	noSymlink := func(_, _ string) error { return errors.ErrUnsupported }
-	return importPreparedBatch(repoPath, media, []nativeImportSource{{source, identity}}, importLink, false, 0, 0, importCopyUnproven, noSymlink, os.Link)
+	return importPreparedBatch(repoPath, nil, []nativeImportSource{snapshot}, importLink, false, 0, 0, importCopyUnproven, noSymlink, os.Link)
 }
 
 func TestInterruptedNativeMoveRecoversOriginalFile(t *testing.T) {
@@ -371,7 +363,7 @@ func TestInterruptedNativeMoveRecoversOriginalFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := createImportIntent(repo, "pending", []ClipboardMedia{{Name: "pending.png"}}, []string{target}, []string{anchor}, []string{digest}); err != nil {
+	if err := createImportIntent(repo, "pending", []string{target}, []string{anchor}, []string{digest}); err != nil {
 		t.Fatal(err)
 	}
 	if err := setImportTransfer(repo, "pending", 0, importTransfer{transferMove, source}); err != nil {
@@ -410,7 +402,7 @@ func TestInterruptedNativeMoveLeavesAmbiguousFilesRetryable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := createImportIntent(repo, "pending", []ClipboardMedia{{Name: "pending.png"}}, []string{target}, []string{anchor}, []string{digest}); err != nil {
+	if err := createImportIntent(repo, "pending", []string{target}, []string{anchor}, []string{digest}); err != nil {
 		t.Fatal(err)
 	}
 	if err := setImportTransfer(repo, "pending", 0, importTransfer{transferMove, source}); err != nil {

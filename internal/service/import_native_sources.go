@@ -15,6 +15,7 @@ import (
 type nativeImportSource struct {
 	path     string
 	identity string
+	linkInfo os.FileInfo
 }
 
 // importNativePaths consumes paths selected through a native picker or file
@@ -48,13 +49,21 @@ func importNativePathBatch(repoPath string, paths []string, mode string, place b
 			continue
 		}
 		seen[path] = true
+		if mode == importLink {
+			source, err := snapshotNativeLinkSource(path)
+			if err != nil {
+				return nil, err
+			}
+			sources = append(sources, source)
+			continue
+		}
 		data, identity, err := readNativeImportSource(path, min(maxClipboardItemBytes, maxClipboardBatchSize-total))
 		if err != nil {
 			return nil, err
 		}
 		total += len(data)
 		media = append(media, ClipboardMedia{Name: filepath.Base(path), Data: base64.StdEncoding.EncodeToString(data)})
-		sources = append(sources, nativeImportSource{path, identity})
+		sources = append(sources, nativeImportSource{path: path, identity: identity})
 	}
 	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, provenance, os.Symlink, os.Link)
 }
@@ -117,6 +126,40 @@ func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 		provenance = importCopyPicker
 	}
 	return importNativePathBatch(repoPath, paths, mode, false, 0, 0, false, provenance)
+}
+
+// Link registers a live reference, not a snapshot of its bytes. Open the
+// selected file to verify readability and pin the regular file for the stat.
+func snapshotNativeLinkSource(path string) (nativeImportSource, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nativeImportSource{}, err
+	}
+	defer root.Close()
+	file, info, err := openRegularNativeSource(root, filepath.Base(path))
+	if err != nil {
+		return nativeImportSource{}, fmt.Errorf("invalid native import file %q: %w", filepath.Base(path), err)
+	}
+	defer file.Close()
+	source := nativeImportSource{path: path, linkInfo: info}
+	if info.Size() == 0 {
+		return nativeImportSource{}, errors.New("native import is empty")
+	}
+	if !source.currentLinkSource() {
+		return nativeImportSource{}, errors.New("link source changed; left untouched")
+	}
+	return source, nil
+}
+
+func (source nativeImportSource) currentLinkSource() bool {
+	info, err := os.Lstat(source.path)
+	return err == nil && source.matchesLinkInfo(info)
+}
+
+func (source nativeImportSource) matchesLinkInfo(info os.FileInfo) bool {
+	return source.linkInfo != nil && info.Mode().IsRegular() &&
+		os.SameFile(source.linkInfo, info) && source.linkInfo.Size() == info.Size() &&
+		source.linkInfo.ModTime().Equal(info.ModTime())
 }
 
 func readNativeImportSource(path string, limit int) ([]byte, string, error) {
