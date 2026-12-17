@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -16,10 +17,16 @@ type assetPosterScope struct {
 	// The palette shares the same repository catalog, filters, sort and selection.
 	// Its context revision also fences in-place catalog updates.
 	revision uint64
+	grid     bool
+	options  assetGalleryOptions
 }
 
 func (d *Desktop) currentAssetPosterScopeOnUI() assetPosterScope {
-	return assetPosterScope{d.workspace, d.assetFolder, d.paletteContextRevision}
+	scope := assetPosterScope{workspace: d.workspace, folder: d.assetFolder, revision: d.paletteContextRevision, grid: d.assetGallery}
+	if scope.grid {
+		scope.options = d.galleryOptions
+	}
+	return scope
 }
 
 func (d *Desktop) posterScopeCurrentOnUI(scope posterScope) bool {
@@ -88,33 +95,69 @@ func (d *Desktop) assetPosterOnUI(key canvasPosterKey) *ui.Bitmap {
 }
 
 func assetPosterKey(row service.LibraryRow) canvasPosterKey {
-	return canvasPosterKey{row.ID, store.IsVideoFile(row.FilePath)}
+	return canvasPosterKey{id: row.ID, isVideo: store.IsVideoFile(row.FilePath)}
+}
+
+const assetGridPosterMaxSide = 512
+
+type assetPosterWell struct {
+	key           canvasPosterKey
+	width, height int
+	contain       bool
 }
 
 type assetPosterPaint struct {
-	keys  [canvasPosterLimit]canvasPosterKey
-	len   int
-	wells map[ui.Element]canvasPosterKey
+	keys     [canvasPosterLimit]canvasPosterKey
+	len      int
+	wells    map[ui.Element]assetPosterWell
+	gridKeys map[canvasPosterKey]canvasPosterKey
+	grid     bool
 }
 
-func (paint *assetPosterPaint) mount(key canvasPosterKey, element ui.Element) {
+func (paint *assetPosterPaint) mount(asset service.LibraryRow, contain bool, element ui.Element) {
 	if paint.wells == nil {
-		paint.wells = make(map[ui.Element]canvasPosterKey)
+		paint.wells = make(map[ui.Element]assetPosterWell)
 	}
-	paint.wells[element] = key
+	paint.wells[element] = assetPosterWell{assetPosterKey(asset), asset.Width, asset.Height, contain}
 	ui.OnCleanup(func() { delete(paint.wells, element) })
 }
 
-func (paint *assetPosterPaint) collect(clip ui.Rect) {
+func (paint *assetPosterPaint) key(base canvasPosterKey) canvasPosterKey {
+	if key, ok := paint.gridKeys[base]; ok {
+		return key
+	}
+	return base
+}
+
+func assetGridPosterSide(well assetPosterWell, bounds ui.Rect, scale float32) uint16 {
+	width, height := float64(bounds.W), float64(bounds.H)
+	long := max(width, height)
+	if well.width > 0 && well.height > 0 {
+		sourceW, sourceH := float64(well.width), float64(well.height)
+		fit := max(width/sourceW, height/sourceH)
+		if well.contain {
+			fit = min(width/sourceW, height/sourceH)
+		}
+		long = max(sourceW, sourceH) * fit
+	}
+	size := long * float64(scale)
+	if !finiteCanvasValue(size) || size <= 0 {
+		return canvasPosterMaxSide
+	}
+	// Buckets avoid re-fetches for a one-pixel layout change.
+	return uint16(min(assetGridPosterMaxSide, 32*math.Ceil(size/32)))
+}
+
+func (paint *assetPosterPaint) collect(clip ui.Rect, scale float32) {
 	type candidate struct {
-		key    canvasPosterKey
+		well   assetPosterWell
 		bounds ui.Rect
 	}
 	var visible []candidate
-	for element, key := range paint.wells {
+	for element, well := range paint.wells {
 		bounds := element.Bounds()
 		if assetPosterOverlaps(bounds, clip) {
-			visible = append(visible, candidate{key, bounds})
+			visible = append(visible, candidate{well, bounds})
 		}
 	}
 	slices.SortFunc(visible, func(a, b candidate) int {
@@ -124,11 +167,20 @@ func (paint *assetPosterPaint) collect(clip ui.Rect) {
 		if order := cmp.Compare(a.bounds.X, b.bounds.X); order != 0 {
 			return order
 		}
-		return cmp.Compare(a.key.id, b.key.id)
+		return cmp.Compare(a.well.key.id, b.well.key.id)
 	})
 	paint.len = 0
+	clear(paint.gridKeys)
 	for _, entry := range visible {
-		paint.add(entry.key, entry.bounds, clip)
+		key := entry.well.key
+		if paint.grid {
+			key.gridSide = assetGridPosterSide(entry.well, entry.bounds, scale)
+			if paint.gridKeys == nil {
+				paint.gridKeys = make(map[canvasPosterKey]canvasPosterKey)
+			}
+			paint.gridKeys[entry.well.key] = key
+		}
+		paint.add(key, entry.bounds, clip)
 		if paint.len == len(paint.keys) {
 			break
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/draw"
+	"log"
 	"slices"
 	"time"
 
@@ -27,12 +28,13 @@ const (
 )
 
 type canvasPosterKey struct {
-	id      int64
-	isVideo bool
+	id       int64
+	isVideo  bool
+	gridSide uint16
 }
 
 func posterKey(item service.ImageInfo) canvasPosterKey {
-	return canvasPosterKey{item.ID, store.IsVideoFile(item.FilePath)}
+	return canvasPosterKey{id: item.ID, isVideo: store.IsVideoFile(item.FilePath)}
 }
 
 func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, selected int64, restoredLoose map[int64]bool) []canvasPosterKey {
@@ -218,7 +220,7 @@ func (p *desktopPreview) nextCanvasPoster() (canvasPosterWork, desktopPreviewSes
 	for i, key := range batch.keys {
 		if !batch.done[key] {
 			return canvasPosterWork{key: key, repository: p.repository, repoGen: p.repoGen, epoch: batch.epoch,
-				compact: batch.scope.canvas != nil && (i >= canvasPosterLimit || len(batch.detailed) >= canvasPosterLimit),
+				compact: key.gridSide == 0 && batch.scope.canvas != nil && (i >= canvasPosterLimit || len(batch.detailed) >= canvasPosterLimit),
 				linked:  slices.Contains(batch.linked, key)}, p.session, true
 		}
 	}
@@ -352,7 +354,12 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	canvas := p.canvasPosters.scope.canvas != nil
 	p.mu.Unlock()
 	tier, side := canvasPosterTier, canvasPosterMaxSide
-	if work.promotion != 0 {
+	if work.key.gridSide != 0 {
+		side = int(work.key.gridSide)
+		if side > tier && !work.key.isVideo {
+			tier = 640
+		}
+	} else if work.promotion != 0 {
 		tier, side = work.tier, work.tier
 	} else if work.compact {
 		side = canvasPosterOverviewSide
@@ -421,6 +428,17 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	default:
 		result, err = lookup()
 	}
+	var gridFallbackErr error
+	// A linked asset can have a warm 320 poster without being eligible for a
+	// larger raster. Keep the confinement failure in developer diagnostics.
+	if work.key.gridSide != 0 && req.Tier != canvasPosterTier && ctx.Err() == nil &&
+		service.CanRetrySmallerPoster(result, err) {
+		if result.Outcome == service.PreviewFailed {
+			gridFallbackErr = err
+		}
+		req.Tier = canvasPosterTier
+		result, err = lookup()
+	}
 	if len(tiles) == 0 && !result.Diagnostic.Present() && cropDiagnostic.Present() {
 		result.Diagnostic = cropDiagnostic
 	}
@@ -450,7 +468,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	downgrade := false
 	if current {
 		batch := &p.canvasPosters
-		if pixels != nil && work.promotion == 0 && batch.scope.canvas != nil && !work.compact {
+		if pixels != nil && work.key.gridSide == 0 && work.promotion == 0 && batch.scope.canvas != nil && !work.compact {
 			// A request can be in flight while the UI restores retained detail.
 			// If all detail slots are now filled, publish a compact copy instead.
 			downgrade = !batch.detailed[work.key] && len(batch.detailed) >= canvasPosterLimit
@@ -470,6 +488,13 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 		}
 	}
 	p.mu.Unlock()
+	if current && gridFallbackErr != nil {
+		log.Printf("native preview failure operation=lookup surface=assets_grid image_id=%d tier=640 fallback=%t error=%s",
+			req.ImageID, pixels != nil, previewDiagnosticError(gridFallbackErr))
+	}
+	if current && work.key.gridSide != 0 && result.Outcome == service.PreviewFailed && !result.CleanupFailed {
+		p.recordDiagnostic(previewDiagnosticLookup, err, false)
+	}
 	if current && work.linked && !result.CleanupFailed && (result.Outcome == service.PreviewFailed || result.Diagnostic.Present() || cropFailure != nil) {
 		p.recordCanvasLookupFailure(req, result, logErr)
 	}
@@ -479,7 +504,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 			work.compact = true
 		}
 		var compact *image.RGBA
-		if pixels != nil && !lightbox && !work.compact && work.promotion == 0 &&
+		if pixels != nil && work.key.gridSide == 0 && !lightbox && !work.compact && work.promotion == 0 &&
 			max(pixels.Bounds().Dx(), pixels.Bounds().Dy()) > canvasPosterOverviewSide {
 			compact = scaleCanvasPoster(pixels, canvasPosterOverviewSide)
 		}
@@ -791,6 +816,11 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		}
 		bitmap := ui.NewBitmap(pixels)
 		d.canvasPosterBitmaps[work.key] = bitmap
+		if work.key.gridSide != 0 {
+			// These larger textures are a visible Grid demand only.
+			d.canvasPosterRevision++
+			return true
+		}
 		if d.retainedPosters == nil {
 			d.retainedPosters = make(map[canvasPosterKey]retainedPoster)
 		}
