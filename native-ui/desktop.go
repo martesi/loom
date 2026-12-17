@@ -294,6 +294,9 @@ func (d *Desktop) View() {
 // boundary. Nested callbacks use direct methods and do not reacquire uiMu.
 func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPresentation) {
 	c := ui.Current()
+	if d.revealNotice == nil {
+		d.revealNotice = ui.NewSignal(revealErrorNotice{})
+	}
 	if len(presentation) == 0 {
 		applyDesktopAppearance(c, d.appearanceState().values)
 	}
@@ -377,7 +380,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CreateRepo: d.createRepo,
 			SelectRepo: d.openRepository,
 		}
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Recent repositories").Ref(&d.pageFocus).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Recent repositories").Ref(&d.pageFocus).OnKey(d.workspaceActionNoticeKey).Children(func() {
 			if len(presentation) != 0 {
 				ui.Dynamic(func() {
 					state := presentation[0].landing.Get()
@@ -386,6 +389,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			} else {
 				landingState(d.recent, actions, errorText, d.loading)()
 			}
+			d.renderWorkspaceActionFailure(presentation...)
 		})
 		if len(presentation) == 0 {
 			d.renderCommandPalette()
@@ -469,17 +473,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		page.Key("workspace-page")
 	}
 	page.Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("Workspace page").Ref(&d.pageFocus)
-	if d.revealNotice == nil {
-		d.revealNotice = ui.NewSignal(revealErrorNotice{})
-	}
-	page.OnKey(func(event ui.KeyEvent) bool {
-		if event.Key != ui.KeyEscape || event.Mods != 0 {
-			return false
-		}
-		var dismissed bool
-		d.runOnUI(func() { dismissed = d.dismissWorkspaceActionNoticeOnUI(false) })
-		return dismissed
-	})
+	page.OnKey(d.workspaceActionNoticeKey)
 	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
 		// GTK raw keys reach the workspace's focus chain, not a window shortcut.
 		page.AutoFocus()
@@ -709,7 +703,13 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 				d.runOnUI(func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) })
 			}
 			actions.ReadRepositories = p.recent.Get
-			actions.ReadWindowFocusNotice = p.windowNotice.Get
+			actions.ReadWindowFocusNotice = func() *repositoryFocusNotice {
+				// The two cards share the bottom-right slot; prefer failures.
+				if d.currentWorkspaceRevealNotice().visible() || p.notice.Get().canvasDetail.reason != "" {
+					return nil
+				}
+				return p.windowNotice.Get()
+			}
 			actions.ReadAssetBrowse = p.browse.Get
 			actions.ReadAssetDetails = p.details.Get
 			actions.AssetFocused = func(id int64, row ui.Element) { p.focusedAssetID, p.focusedAsset = id, row }
@@ -734,19 +734,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		}
 		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, actions,
 			previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
-		width := func() float32 { return c.Size().Get().Width }
-		errorNotice(func() errorNoticeContent {
-			if reveal := d.currentWorkspaceRevealNotice(); reveal.visible() {
-				return reveal.content()
-			}
-			if len(presentation) != 0 {
-				return presentation[0].notice.Get().canvasDetail
-			}
-			return d.visibleCanvasDetailNoticeOnUI()
-		}, width,
-			func() bool { return c.Theme().Dark }, false, func(restore bool) {
-				d.runOnUI(func() { d.dismissWorkspaceActionNoticeOnUI(restore) })
-			})
+		d.renderWorkspaceActionFailure(presentation...)
 	})
 	d.focusCanvasDrawerOnUI()
 	if d.restoreCanvasFocus && focusCanvas == d.focusCanvas {
@@ -810,8 +798,13 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 				})
 			})
 			d.runOnUI(func() {
-				if !d.closed && (err != nil || d.errorText == "Workspace error: "+errRepositoryWindowClosing.Error()) {
-					d.setError(err)
+				if !d.closed && session == d.repositorySessionID && request == d.windowFocusRequest {
+					const title = "Couldn’t open repository window"
+					if err != nil {
+						d.reportRepositoryActionFailureOnUI(title, err)
+					} else {
+						d.clearWorkspaceActionFailureOnUI(title)
+					}
 					d.deferUIEffect(d.dispatcher.Invalidate)
 				}
 			})
@@ -821,12 +814,60 @@ func (d *Desktop) switchRecentRepositoryOnUI(path string) {
 	d.openRepositoryForSwitchOnUI(path)
 }
 
-func (d *Desktop) setError(err error) {
-	if err == nil {
-		d.errorText = ""
+func (d *Desktop) showWorkspaceActionFailureOnUI(title, reason string) {
+	d.showScopedWorkspaceActionFailureOnUI(title, reason, "")
+}
+
+func (d *Desktop) showScopedWorkspaceActionFailureOnUI(title, reason, operation string) {
+	notice := (revealErrorNotice{title: title, reason: reason, operation: operation, generation: d.generation}).newOccurrence()
+	if d.revealNotice == nil {
+		d.revealNotice = ui.NewSignal(notice)
 		return
 	}
-	d.errorText = "Workspace error: " + err.Error()
+	d.revealNotice.Set(notice)
+}
+
+func (d *Desktop) clearWorkspaceActionFailureOnUI(title string, operation ...string) {
+	if d.revealNotice != nil {
+		notice := d.revealNotice.Peek()
+		if notice.generation == d.generation && notice.title == title &&
+			(len(operation) == 0 || notice.operation == operation[0]) {
+			d.revealNotice.Set(revealErrorNotice{})
+		}
+	}
+}
+
+func (d *Desktop) workspaceActionNoticeKey(event ui.KeyEvent) bool {
+	if event.Key != ui.KeyEscape || event.Mods != 0 {
+		return false
+	}
+	var dismissed bool
+	d.runOnUI(func() { dismissed = d.dismissWorkspaceActionNoticeOnUI(false) })
+	return dismissed
+}
+
+func (d *Desktop) renderWorkspaceActionFailure(presentation ...*desktopPresentation) {
+	c := ui.Current()
+	errorNotice(func() errorNoticeContent {
+		settingsOpen, compressionOpen := d.settingsOpen, d.assetCompression != nil
+		if len(presentation) != 0 {
+			settingsOpen = presentation[0].settings.Get().open
+			compressionOpen = presentation[0].assetDialogs.Get().compress != nil
+		}
+		if settingsOpen || compressionOpen {
+			return errorNoticeContent{}
+		}
+		if notice := d.currentWorkspaceRevealNotice(); notice.visible() {
+			return notice.content()
+		}
+		if len(presentation) != 0 {
+			return presentation[0].notice.Get().canvasDetail
+		}
+		return d.visibleCanvasDetailNoticeOnUI()
+	}, func() float32 { return c.Size().Get().Width },
+		func() bool { return c.Theme().Dark }, false, func(restore bool) {
+			d.runOnUI(func() { d.dismissWorkspaceActionNoticeOnUI(restore) })
+		})
 }
 
 func (d *Desktop) setRecentWarning(err error) {

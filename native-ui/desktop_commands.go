@@ -208,9 +208,10 @@ func (d *Desktop) applyCameraOutcomeOnUI(outcome commandOutcome) {
 			d.workspace.ViewportSaved = true
 		}
 		d.cameraStatus = "Camera saved."
+		d.clearCameraFailureOnUI()
 	} else {
-		d.cameraStatus = cameraNotSavedMessage(outcome)
-		log.Printf("native camera failure operation=viewport_save status=%s cause_type=%T", outcome.Status, outcome.Err)
+		d.reportCameraOutcomeFailureOnUI(outcome)
+		log.Printf("native camera failure operation=viewport_save status=%s cause=%v", outcome.Status, outcome.Err)
 	}
 	if d.owner != nil {
 		d.owner.AcknowledgeCameraOutcome(outcome.ID)
@@ -253,6 +254,20 @@ func (d *Desktop) applyNavigationOutcomeOnUI(slot currentCommandOutcome) {
 		generation: slot.Generation,
 		payload:    desktopNavigationPayload{err: err},
 	})
+}
+
+func (d *Desktop) reportCameraOutcomeFailureOnUI(outcome commandOutcome) {
+	d.cameraStatus = cameraNotSavedMessage(outcome)
+	reason := "Try moving the camera again."
+	switch outcome.Status {
+	case commandCanceled, commandSuperseded:
+		return
+	case commandBlocked:
+		reason = "A previous Canvas operation failed. Try again."
+	case commandUnknown:
+		reason = "The save outcome is unknown. Retry a camera save before navigating."
+	}
+	d.showWorkspaceActionFailureOnUI(cameraFailureTitle, reason)
 }
 
 func cameraNotSavedMessage(outcome commandOutcome) string {

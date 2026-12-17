@@ -88,7 +88,7 @@ func (d *Desktop) visibleCanvasDetailNoticeOnUI() errorNoticeContent {
 	if upgrade == nil || upgrade.projection != n || d.canvasPosterBitmaps[n.key] == nil {
 		return errorNoticeContent{}
 	}
-	return errorNoticeContent{canvasDetailNoticeTitle, canvasDetailNoticeReason}
+	return errorNoticeContent{title: canvasDetailNoticeTitle, reason: canvasDetailNoticeReason}
 }
 
 func (d *Desktop) dismissWorkspaceActionNoticeOnUI(restore bool) bool {

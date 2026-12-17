@@ -42,7 +42,7 @@ func (d *Desktop) renderLightboxChrome(s *lightboxState, model func() lightboxVi
 			s.stage.Repaint()
 		})
 		noFile := func() bool { return !model().fileReady }
-		button("Copy file path", "", lightboxCopyIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, false) })
+		button("Copy file path", "", lightboxCopyIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, false) }).Ref(&s.copyTrigger)
 		button("Reveal in File Manager", "", lightboxRevealIcon, 16, noFile, func() { d.lightboxFileOnUI(s, c, true) }).Ref(&s.revealTrigger)
 		infoLabel := func() string {
 			if model().info {

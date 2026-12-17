@@ -117,9 +117,6 @@ func (d *Desktop) desktopSettingsSnapshotOnUI() desktopSettingsSnapshot {
 	case d.modeCommandID != 0:
 		snapshot.BusyOperation = "mode-switch"
 	}
-	if d.paletteRescanError != "" {
-		snapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
-	}
 	return desktopSettingsSnapshot{open: true, data: snapshot}
 }
 

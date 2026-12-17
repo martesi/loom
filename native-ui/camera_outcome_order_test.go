@@ -134,7 +134,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
 		t.Fatalf("queue rejection status = %q", desktop.cameraStatus)
 	}
-	if !tester.HasText("Camera not saved:") {
+	if !tester.HasText(cameraFailureTitle) {
 		t.Fatalf("queue rejection was not visible: %q", tester.Texts())
 	}
 	if desktop.workspace == nil || desktop.workspace.Viewport != latest {
@@ -163,7 +163,7 @@ func TestOlderCameraFailureDoesNotHideNewerQueueRejectionAndQueueRecovers(t *tes
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved: save queue is unavailable.") {
 		t.Fatalf("older failure overwrote newer queue rejection: %q", desktop.cameraStatus)
 	}
-	if !tester.HasText("Camera not saved: save queue is unavailable.") {
+	if !tester.HasText("The save queue is unavailable. Try again.") {
 		t.Fatalf("older failure hid the newer queue rejection from the rendered Canvas: %q", tester.Texts())
 	}
 	if desktop.workspace == nil || desktop.workspace.Viewport != latest {

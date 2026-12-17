@@ -174,7 +174,7 @@ func TestRelationshipBackQueueRejectionKeepsGatedPreviewActive(t *testing.T) {
 		queuedIDs = append(queuedIDs, id)
 	}
 	desktop.backToRecent()
-	if desktop.activeID != 0 || desktop.loading || desktop.workspace == nil || desktop.selectedID != derivedID || !strings.Contains(desktop.errorText, "unavailable") {
+	if desktop.activeID != 0 || desktop.loading || desktop.workspace == nil || desktop.selectedID != derivedID || !strings.Contains(desktop.revealNotice.Peek().reason, "unavailable") {
 		t.Fatalf("rejected Back changed the mounted selection or navigation: active=%d loading=%v workspace=%#v selection=%d error=%q",
 			desktop.activeID, desktop.loading, desktop.workspace, desktop.selectedID, desktop.errorText)
 	}
@@ -413,7 +413,7 @@ func TestRelationshipFailedBackKeepsMountedPreviewActive(t *testing.T) {
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
 	}
-	if desktop.workspace != mountedWorkspace || desktop.selectedID != derivedID || desktop.errorText == "" {
+	if desktop.workspace != mountedWorkspace || desktop.selectedID != derivedID || desktop.revealNotice.Peek().title != "Couldn’t open Recent" {
 		t.Fatalf("failed Back changed the mounted workspace or selection: workspaceSame=%v selection=%d error=%q",
 			desktop.workspace == mountedWorkspace, desktop.selectedID, desktop.errorText)
 	}

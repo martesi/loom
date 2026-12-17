@@ -68,7 +68,11 @@ func awaitCameraStatus(t *testing.T, desktop *Desktop, dispatcher *queuedDispatc
 	t.Helper()
 	tester.Frame()
 	visible := want != "Camera saved."
-	matches := func() bool { return desktop.cameraStatus == want && tester.HasText(want) == visible }
+	matches := func() bool {
+		shown := tester.HasText(cameraFailureTitle) || tester.HasText(cameraUnsavedSuffix[1:]) ||
+			tester.HasText(cameraUnknownSuffix[1:])
+		return desktop.cameraStatus == want && shown == visible
+	}
 	if matches() {
 		return
 	}

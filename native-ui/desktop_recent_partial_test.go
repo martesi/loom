@@ -52,7 +52,7 @@ func TestNativeBackShowsHealthyRecentRepositories(t *testing.T) {
 				t.Fatal("Recent navigation did not finish")
 			}
 			if tc.fatal {
-				if desktop.workspace == nil || outcome.Status != commandFailed || !strings.Contains(desktop.errorText, "unexpected end of JSON input") {
+				if desktop.workspace == nil || outcome.Status != commandFailed || desktop.revealNotice.Peek().title != "Couldn’t open Recent" {
 					t.Fatalf("fatal config error must keep workspace: status=%v error=%q workspace=%v", outcome.Status, desktop.errorText, desktop.workspace != nil)
 				}
 				return

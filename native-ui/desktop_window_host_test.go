@@ -46,8 +46,9 @@ func TestWorkspaceHeaderOpensAnotherWindowWithoutReplacingSource(t *testing.T) {
 		if tester.HasText(repositoryFocusNoticeTitle) {
 			t.Fatalf("a first-open or failed request reported existing-window focus: %q", tester.Texts())
 		}
-		if result != nil && !tester.HasText("Workspace error: "+result.Error()) {
-			t.Fatalf("the failed request lost its error: %q", tester.Texts())
+		if result != nil {
+			assertUnifiedActionFailure(t, d, tester, "Couldn’t open repository window",
+				"The repository window is still closing. Try again.")
 		}
 	}
 	d.switchRecentRepository(first.Path)

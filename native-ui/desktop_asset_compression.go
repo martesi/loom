@@ -18,6 +18,7 @@ import (
 )
 
 const compressAssetMenuAction = "compress-assets"
+const compressionFailureTitle = "Compression failed"
 const assetCompressionSettingsPrefix = "image_tools.compress."
 
 var assetCompressionKeys = [...]string{"mode", "format", "quality", "max_width", "max_height"}
@@ -153,7 +154,8 @@ func (d *Desktop) openAssetMenuCompressionOnUI(id int64, rows []service.LibraryR
 			state.options, state.loading = options, false
 			state.dimensions = [2]string{compressionDimensionText(options.width), compressionDimensionText(options.height)}
 			if err != nil {
-				state.notice = "Could not load compression settings. Review the defaults before compressing."
+				d.showWorkspaceActionFailureOnUI(compressionFailureTitle,
+					"Saved compression settings couldn’t be loaded. Review the defaults before compressing.")
 			}
 		})
 	}()
@@ -282,7 +284,10 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 		width := func() float32 { return min(512, max(0, c.Size().Get().Width-32)) }
 		height := func() float32 { return max(0, c.Size().Get().Height-32) }
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .20)))
-		panel.Label("Compress images").Style(style.Width(width), style.MaxHeight(height), style.Padding(16), style.Gap(12), style.Radius(8), style.Background(func() style.Color { return canvasShellCard(c.Theme()) }), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, .22)})).Children(func() {
+		panel.Label("Compress images").Style(style.Width(width), style.MaxHeight(height), style.Padding(16), style.Gap(12), style.Radius(8), style.Background(func() style.Color { return canvasShellCard(c.Theme()) }), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, .22)})).
+			OnKey(func(event ui.KeyEvent) bool {
+				return d.currentWorkspaceRevealNotice().title == compressionFailureTitle && d.workspaceActionNoticeKey(event)
+			}).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Height(28), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 				ui.Text("Compress images").Role(ui.RoleHeading).Style(style.FontSize(14), style.FontWeight(650))
 				ui.Spacer().Style(style.Grow(1))
@@ -352,6 +357,9 @@ func (d *Desktop) renderAssetMenuCompression(read func() assetDialogsPresentatio
 					})
 				})
 			})
+			errorNotice(func() errorNoticeContent { return d.currentWorkspaceRevealNotice().content() }, width, func() bool { return c.Theme().Dark }, true, func(bool) {
+				d.runOnUI(func() { d.dismissWorkspaceRevealOnUI(false) })
+			})
 		})
 	})
 	d.watchDialogClose(open, func() bool { return state.commandID == 0 }, func() {
@@ -401,14 +409,12 @@ func (d *Desktop) startAssetMenuCompressionOnUI(state *assetCompressionDialog) {
 	}
 	state.options.width, state.options.height = width, height
 	state.notice = ""
+	d.clearWorkspaceActionFailureOnUI(compressionFailureTitle)
 	d.submitAssetLifecycleOnUI(&assetLifecycleRequest{
 		source: d.workspace, action: compressAssetMenuAction, ids: ids, knownCanvasIDs: known,
 		compression: &assetCompressionBatch{rows: rows, options: state.options},
 	})
 	state.commandID = d.assetLifecycleCommandID
-	if state.commandID == 0 {
-		state.notice = "Could not start compression. Try again."
-	}
 }
 
 func runAssetCompressionBatch(path string, batch *assetCompressionBatch) (*assetCompressionOutcome, error) {
@@ -437,29 +443,35 @@ func (d *Desktop) finishAssetMenuCompressionOnUI(slot currentCommandOutcome, res
 		return
 	}
 	state.commandID = 0
-	if result == nil {
-		state.notice = "Could not compress the assets. Try again."
+	if result == nil || result.assetCompression == nil {
+		d.showWorkspaceActionFailureOnUI(compressionFailureTitle, "Try compressing the selected assets again.")
 		return
 	}
 	compression := result.assetCompression
-	switch {
-	case compression == nil:
-		state.notice = "Could not compress the assets. Try again."
-	case compression.settingsFailed:
-		state.notice = "Could not save compression settings. No files changed."
-	default:
-		state.notice = fmt.Sprintf("%d compressed", compression.compressed)
-		if compression.failed != 0 {
-			state.notice += fmt.Sprintf(", %d failed. Check FFmpeg, the original files, and available space.", compression.failed)
+	if compression.settingsFailed {
+		d.showWorkspaceActionFailureOnUI(compressionFailureTitle, "Could not save compression settings. No files changed.")
+		return
+	}
+	resultText := fmt.Sprintf("%d compressed", compression.compressed)
+	refreshFailed := result.lifecycleCatalog == nil || compression.refreshFailed || reconciliationFailed
+	if compression.failed != 0 {
+		resultText += fmt.Sprintf(", %d failed. Check FFmpeg, the original files, and available space.", compression.failed)
+	}
+	if refreshFailed {
+		if compression.failed == 0 {
+			resultText += "."
 		}
-		if result.lifecycleCatalog == nil || compression.refreshFailed || reconciliationFailed {
-			state.notice += ". Workspace refresh failed. Rescan the repository before retrying."
-		}
-		// An in-place replacement changes the source fingerprint. A second
-		// run must use a fresh snapshot, never the prior source identity.
-		if state.options.replace() && compression.compressed > 0 {
-			state.rows = state.currentRows(d)
-		}
+		resultText += " Workspace refresh failed. Rescan the repository before retrying."
+	}
+	if compression.failed != 0 || refreshFailed {
+		d.showWorkspaceActionFailureOnUI(compressionFailureTitle, resultText)
+	} else {
+		state.notice = resultText
+	}
+	// An in-place replacement changes the source fingerprint. A second
+	// run must use a fresh snapshot, never the prior source identity.
+	if state.options.replace() && compression.compressed > 0 {
+		state.rows = state.currentRows(d)
 	}
 }
 

@@ -253,7 +253,7 @@ func applyStep(repo *store.Repo, s OpStep) error {
 				return fmt.Errorf("check batch link cycle: %w", err)
 			}
 			if cyclic != 0 {
-				return fmt.Errorf("linking would create a cycle")
+				return ErrCanvasRelationshipCycle
 			}
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO relationships (source_image_id, derived_image_id) VALUES (?, ?)`, link.SourceID, link.DerivedID); err != nil {
 				return fmt.Errorf("replay batch link: %w", err)

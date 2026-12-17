@@ -175,10 +175,14 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 					t.Fatalf("expected a bottom-right copy notice, not inline error: alert=%+v card=%+v inline=%q", alert, card, d.errorText)
 				}
 			}
-			openPath("tie-a.png")
-			tester.FailClipboard(errors.New("clipboard unavailable"))
-			click(command)
-			awaitRepositoryPhase(t, dispatch, func() bool { return !d.revealNotice.Peek().visible() }, func() { tester.Frame() }, "asset path clipboard failure")
+			failPathWrite := func() {
+				t.Helper()
+				openPath("tie-a.png")
+				tester.FailClipboard(errors.New("clipboard unavailable"))
+				click(command)
+				awaitRepositoryPhase(t, dispatch, func() bool { return !d.revealNotice.Peek().visible() }, tester.Frame, "asset path clipboard failure")
+			}
+			failPathWrite()
 			notice(copyPathWriteReason, 1240, 900)
 			if !tester.Focused(assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")) {
 				t.Fatal("copy notice stole focus from the invoking row")
@@ -191,6 +195,28 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 			click("Dismiss notification")
 			if d.revealNotice.Peek().visible() || !tester.Focused(assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")) {
 				t.Fatal("dismissal did not clear the notice and restore invoking row focus")
+			}
+			if view == "Asset list view" {
+				failPathWrite()
+				first := d.revealNotice.Peek()
+				tester.MoveTo(ui.Point{X: 2, Y: 2})
+				tester.Advance(7 * time.Second)
+				failPathWrite()
+				second := d.revealNotice.Peek()
+				if first.reason != copyPathWriteReason || second.reason != first.reason ||
+					first.occurrence == 0 || second.occurrence == first.occurrence {
+					t.Fatalf("identical Copy as Path retry did not publish a distinct failure: before=%+v after=%+v", first, second)
+				}
+				tester.MoveTo(ui.Point{X: 2, Y: 2})
+				tester.Advance(9 * time.Second)
+				alert, visible := tester.AccessByRole(ui.RoleAlert, copyPathErrorTitle)
+				if !visible || alert.Description != copyPathWriteReason {
+					t.Fatal("the original deadline dismissed the retry")
+				}
+				tester.Advance(time.Second)
+				if d.revealNotice.Peek().visible() {
+					t.Fatal("the retry did not auto-hide after its own ten seconds")
+				}
 			}
 			tester.FailClipboard(nil)
 

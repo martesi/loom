@@ -79,7 +79,7 @@ func (d *Desktop) queueCanvasEditOnUI(request canvasEditRequest) {
 	})
 	operation := request.operation()
 	if !ok {
-		d.arrangeStatus = operation + " failed: command queue is unavailable."
+		d.showCanvasOperationFailureOnUI(operation, "The command queue is unavailable. Try again.")
 	} else {
 		d.arrangeCommandID, d.arrangeCommandPath, d.arrangeCommandGen = id, path, generation
 		d.pendingCanvasMove = request.movePreview

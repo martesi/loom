@@ -64,7 +64,7 @@ func (d *Desktop) arrangeCanvasOnUI() {
 	bounds := d.canvasHost.Bounds()
 	fallbackWidth := float64(bounds.W) / viewport.Zoom
 	if !finiteCanvasValue(fallbackWidth) || fallbackWidth <= 0 {
-		d.arrangeStatus = "Arrange failed: canvas width is unavailable."
+		d.showCanvasOperationFailureOnUI("Arrange", "Canvas width is unavailable.")
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
@@ -89,7 +89,7 @@ func (d *Desktop) arrangeCanvasOnUI() {
 		stagingCenter: stagingCenter, arrangeCenter: center, canvasEditPoses: workspace.captureCanvasEditPoses(),
 	})
 	if !accepted {
-		d.arrangeStatus = "Arrange failed: command queue is unavailable."
+		d.showCanvasOperationFailureOnUI("Arrange", "The command queue is unavailable. Try again.")
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}

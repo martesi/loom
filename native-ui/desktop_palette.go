@@ -150,9 +150,6 @@ func (d *Desktop) paletteNotice() string {
 	if d.paletteRescanPending {
 		return "Rescanning repository and refreshing the current workspace…"
 	}
-	if d.paletteRescanError != "" {
-		return "Repository rescan failed: " + d.paletteRescanError
-	}
 	return ""
 }
 

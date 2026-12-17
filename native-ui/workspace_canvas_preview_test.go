@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -173,6 +174,26 @@ func TestCanvasPreviewRejectsStalePathAndCancelsOnStep(t *testing.T) {
 		if got, err := os.ReadFile(log); err != nil || string(got) != filepath.Dir(asset.FilePath) {
 			t.Fatalf("folder handoff %q: %v", got, err)
 		}
+		launcher := filepath.Join(dir, "xdg-open")
+		if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		click("Reveal in File Manager")
+		awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, "failed reveal")
+		assertUnifiedActionFailure(t, d, tt, revealErrorTitle, "The file manager couldn’t open the folder.")
+		click("Copy file path")
+		awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, "copy alongside Reveal failure")
+		if tt.Clipboard() != asset.FilePath || s.copyStatus != "" || !s.revealNotice.visible() {
+			t.Fatal("Copy cleared or duplicated the unrelated Reveal failure")
+		}
+		if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		click("Reveal in File Manager")
+		awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, "successful Reveal retry")
+		if s.revealNotice.visible() {
+			t.Fatal("a successful Reveal retry retained its failure")
+		}
 	}
 	tt.SetClipboard("original")
 	unlock := sync.OnceFunc(store.LockRepoOperations(fixture.path))
@@ -187,17 +208,36 @@ func TestCanvasPreviewRejectsStalePathAndCancelsOnStep(t *testing.T) {
 	}
 	unlock()
 	click("Previous image")
+	tt.FailClipboard(errors.New("fixture source path write failed"))
+	click("Copy file path")
+	awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, "failed path write")
+	assertUnifiedActionFailure(t, d, tt, copyPathErrorTitle, copyPathWriteReason)
+	click("Dismiss notification")
+	if !tt.Focused("Copy file path") || s.revealNotice.visible() {
+		t.Fatal("dismissing the path failure did not restore Copy file path focus")
+	}
+	click("Copy file path")
+	awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, "second failed path write")
+	assertUnifiedActionFailure(t, d, tt, copyPathErrorTitle, copyPathWriteReason)
+	tt.FailClipboard(nil)
+	click("Copy file path")
+	awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, "successful Copy retry")
+	if tt.Clipboard() != asset.FilePath || s.copyStatus != "File path copied." || s.revealNotice.visible() {
+		t.Fatal("a successful Copy retry retained its failure")
+	}
+	tt.SetClipboard("original")
 	if err := os.Remove(asset.FilePath); err != nil {
 		t.Fatal(err)
 	}
 	for _, action := range []string{"Copy file path", "Reveal in File Manager"} {
 		click(action)
 		awaitRepositoryPhase(t, q, func() bool { return s.fileCheck != nil }, tt.Frame, action)
-		message := "Could not access the file. Check its location and try again."
+		title, reason := copyPathErrorTitle, copyPathSourceReason
 		if action == "Reveal in File Manager" {
-			message = revealErrorTitle
+			title, reason = revealErrorTitle, "The source file is no longer available."
 		}
-		if tt.Clipboard() != "original" || !tt.HasText(message) {
+		assertUnifiedActionFailure(t, d, tt, title, reason)
+		if tt.Clipboard() != "original" {
 			t.Fatalf("%s accepted stale media: %q / %q", action, tt.Clipboard(), tt.Texts())
 		}
 	}

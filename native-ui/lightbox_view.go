@@ -28,7 +28,7 @@ type lightboxViewSnapshot struct {
 	fileReady                                    bool
 	bitmap                                       *ui.Bitmap
 	tiles                                        *lightboxTiles
-	relatedPosterRevision                        uint64
+	relatedPosterRevision, originalNoticeRequest uint64
 	neighbors                                    [2]lightboxNeighbor
 }
 
@@ -43,7 +43,7 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	return lightboxViewSnapshot{
 		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, originalNotice: s.originalNotice,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
-		originalUnavailable: s.originalUnavailable, sourceW: s.camera.sourceW, sourceH: s.camera.sourceH,
+		originalUnavailable: s.originalUnavailable, originalNoticeRequest: s.reportedRequest, sourceW: s.camera.sourceW, sourceH: s.camera.sourceH,
 		fileReady: !s.viewOnly && s.fileCheck == nil && validNativeAssetFilePath(asset),
 		bitmap:    s.bitmap, tiles: s.tiles, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
@@ -124,7 +124,7 @@ func (d *Desktop) renderLightbox() {
 					if current.originalUnavailable {
 						title = lightboxOpenErrorTitle
 					}
-					return errorNoticeContent{title, current.originalNotice}
+					return errorNoticeContent{title, current.originalNotice, current.originalNoticeRequest}
 				}, stageWidth, func() bool { return true }, true, func(restore bool) {
 					d.runOnUI(func() { d.dismissLightboxNoticeOnUI(s, restore) })
 				})
@@ -177,7 +177,7 @@ func (d *Desktop) dismissLightboxNoticeOnUI(s *lightboxState, restore bool) bool
 	}
 	trigger := s.closeTrigger
 	if s.revealNotice.visible() {
-		trigger = s.revealTrigger
+		trigger = s.revealNotice.trigger
 	}
 	s.revealNotice = revealErrorNotice{}
 	s.originalNotice = ""

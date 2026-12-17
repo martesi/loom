@@ -54,7 +54,7 @@ func validateRelationship(tx *sql.Tx, source, derived, excluded int64) error {
 		return err
 	}
 	if n != 0 {
-		return fmt.Errorf("linking would create a cycle")
+		return ErrCanvasRelationshipCycle
 	}
 	return nil
 }
