@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"loom/internal/store"
@@ -87,7 +88,7 @@ func TestWindowsInspectorReplacementRejectsStaleIdentityAndCatalogAlias(t *testi
 					t.Fatal(err)
 				}
 			}
-			if err := replaceInspectorRepresentation(t.Context(), repo, asset, id, ".jpg", []byte("compressed")); !errors.Is(err, tc.want) {
+			if err := replaceInspectorRepresentation(t.Context(), repo, asset, id, ".jpg", strings.NewReader("compressed"), fmt.Sprintf("%x", sha256.Sum256([]byte("compressed")))); !errors.Is(err, tc.want) {
 				t.Fatalf("replacement error = %v; want %v", err, tc.want)
 			}
 			if _, err := os.Stat(asset.FilePath); err != nil {

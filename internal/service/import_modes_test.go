@@ -371,7 +371,7 @@ func TestInterruptedNativeMoveRecoversOriginalFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := createImportIntent(repo, "pending", []ClipboardMedia{{Name: "pending.png"}}, []string{target}, []string{anchor}, []string{digest}); err != nil {
+	if err := createImportIntent(repo, "pending", []string{target}, []string{anchor}, []string{digest}); err != nil {
 		t.Fatal(err)
 	}
 	if err := setImportTransfer(repo, "pending", 0, importTransfer{transferMove, source}); err != nil {
@@ -410,7 +410,7 @@ func TestInterruptedNativeMoveLeavesAmbiguousFilesRetryable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := createImportIntent(repo, "pending", []ClipboardMedia{{Name: "pending.png"}}, []string{target}, []string{anchor}, []string{digest}); err != nil {
+	if err := createImportIntent(repo, "pending", []string{target}, []string{anchor}, []string{digest}); err != nil {
 		t.Fatal(err)
 	}
 	if err := setImportTransfer(repo, "pending", 0, importTransfer{transferMove, source}); err != nil {

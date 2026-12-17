@@ -6,12 +6,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"os"
 
 	"loom/internal/store"
 )
 
-func replaceInspectorRepresentation(context.Context, *store.Repo, LibraryRow, string, string, []byte) error {
+func replaceInspectorRepresentation(context.Context, *store.Repo, LibraryRow, string, string, io.Reader, string) error {
 	return ErrInspectorReplacementUnsupported
 }
 
