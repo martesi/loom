@@ -48,7 +48,7 @@ func repositoryFileMenu(data *WorkspaceData, actions workspaceActions) {
 		}).Icon(fileRecentIcon)
 		menu.Item("Create New Repo…").Icon(fileCreateIcon).Disabled(actions.PickRepository == nil).OnClick(func() { actions.PickRepository("Create New Repo") })
 		menu.Separator()
-		menu.Item("Settings…").Trailing("Repo · App").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
+		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
 		menu.Item("Import media").Disabled(actions.ImportMedia == nil || actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()).OnClick(actions.ImportMedia)
 	}, ui.PopoverMenuButtonOptions{
 		Open:      actions.RepositoryMenuOpen,
