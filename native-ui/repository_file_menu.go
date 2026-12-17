@@ -48,21 +48,7 @@ func repositoryFileMenu(data *WorkspaceData, actions workspaceActions) {
 		}).Icon(fileRecentIcon)
 		menu.Item("Create New Repo…").Icon(fileCreateIcon).Disabled(actions.PickRepository == nil).OnClick(func() { actions.PickRepository("Create New Repo") })
 		menu.Separator()
-		const settingsTitle, settingsScope = "Settings…", "Repo · App"
-		menu.Item(settingsTitle).Subtitle(settingsScope).Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings).Content(func(item ui.MenuItemContent) {
-			// MyGo's generic trailing label wraps when its flex allocation is tight.
-			// Give the smaller scope label its own single line and let the title shrink first.
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(settingsTitle).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-				ui.Text(settingsScope).Style(s.FontSize(10.5), s.SingleLine(true), s.NoShrink(true),
-					s.Dynamic(func() s.Attr {
-						if item.Highlighted.Get() && !item.Disabled {
-							return s.Attr{} // Inherit the selected row's contrast-safe text color.
-						}
-						return s.TextColor(s.Palette.TextMuted)
-					}))
-			})
-		})
+		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
 		menu.Item("Import media").Disabled(actions.ImportMedia == nil || actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()).OnClick(actions.ImportMedia)
 	}, ui.PopoverMenuButtonOptions{
 		Open:      actions.RepositoryMenuOpen,
