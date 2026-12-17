@@ -249,12 +249,12 @@ func (d *Desktop) selectAssetOnUIWithStatus(id int64, switchToActive bool) {
 	d.canvasMarquee = nil
 	if d.selectedID == id {
 		if hadEdges {
-			d.bumpPaletteContextOnUI()
+			d.bumpAssetSelectionContextOnUI()
 		}
 		return
 	}
 	d.selectedID = id
-	d.bumpPaletteContextOnUI()
+	d.bumpAssetSelectionContextOnUI()
 	kind := previewViewLoading
 	if id == 0 {
 		kind = previewViewIdle

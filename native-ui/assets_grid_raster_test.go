@@ -23,6 +23,57 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
+func TestCanvasSelectionKeepsMountedAssetsGridPosters(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("native poster lookup requires Linux or Windows")
+	}
+	prior := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prior })
+	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	d.preview.canvasPosterLookup = func(_ context.Context, _ desktopPreviewSession, r service.PreviewRequest) (service.PreviewResult, error) {
+		pixels := image.NewRGBA(image.Rect(0, 0, r.Tier, r.Tier))
+		draw.Draw(pixels, pixels.Bounds(), image.NewUniform(color.RGBA{20, 230, 32, 255}), image.Point{}, draw.Src)
+		return service.PreviewResult{ImageID: r.ImageID, Tier: r.Tier, IsVideo: r.IsVideo, RequestID: r.RequestID, Version: r.Version, Outcome: service.PreviewReady, Image: pixels}, nil
+	}
+	clickDrawerPaletteControl(t, tester, "Assets")
+	clickDrawerPaletteControl(t, tester, "Asset gallery view")
+	demand := slices.Clone(d.canvasPosterDemand.drawerKeys)
+	if len(demand) != len(fixture.ids) || demand[0].gridSide == 0 {
+		t.Fatalf("fixture did not mount all grid thumbnails: %v", demand)
+	}
+	awaitCanvasPosters(t, d, dispatcher, tester, 2*len(demand), 2*len(demand))
+	posters := make(map[canvasPosterKey]*ui.Bitmap, len(demand))
+	for _, key := range demand {
+		posters[key] = d.canvasPosterBitmaps[key]
+	}
+	for _, file := range []string{"c.png"} {
+		clickCanvasAsset(t, tester, d, fixture.ids[file], file)
+		tester.Frame()
+		if d.selectedID != fixture.ids[file] {
+			t.Fatalf("Canvas click did not select %s: %d", file, d.selectedID)
+		}
+		if !slices.Equal(d.canvasPosterDemand.drawerKeys, demand) {
+			t.Fatalf("Canvas selection changed drawer poster demand: got %v, want %v", d.canvasPosterDemand.drawerKeys, demand)
+		}
+		for key, bitmap := range posters {
+			if bitmap == nil || d.canvasPosterBitmaps[key] != bitmap {
+				t.Fatalf("Canvas selection removed or re-uploaded Assets poster %v", key)
+			}
+			var name string
+			for filename, id := range fixture.ids {
+				if id == key.id {
+					name = filename
+				}
+			}
+			card, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(key.id, name))
+			if !found || gridPosterPixelHeight(tester.Image(), card.Bounds, 1) == 0 {
+				t.Fatalf("Canvas selection stopped painting Assets poster %q", name)
+			}
+		}
+	}
+}
+
 func TestAssetGridRasterBounds(t *testing.T) {
 	portrait := assetPosterWell{width: 400, height: 800}
 	wideWell := ui.Rect{W: 128, H: 80}

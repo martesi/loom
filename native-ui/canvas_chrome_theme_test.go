@@ -76,7 +76,7 @@ func TestCanvasChromeFollowsLiveTheme(t *testing.T) {
 		click(focus)
 		panel := "Camera actions"
 		if focus == "Repository actions" {
-			panel = "Settings…"
+			panel = "Settings"
 		}
 		menu := target(panel)
 		cardName := canvasAssetLabel(fixture.ids["a.png"], "a.png")

@@ -177,7 +177,7 @@ func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
 		button.Ref(actions.RepositoryActionsFocus)
 	}
 	button.PopoverMenuButton(func(menu *ui.Menu) {
-		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
+		menu.Item("Settings").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
 		if extendedWorkspace {
 		}
 		menu.Item("Import media").Disabled(actions.ImportMedia == nil ||

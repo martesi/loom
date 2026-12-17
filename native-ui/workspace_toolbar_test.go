@@ -235,7 +235,7 @@ func TestWorkspaceToolbarRepositoryMenusSupportKeyboardAndInjectedSelection(t *t
 		t.Fatal("Tab did not focus Repository actions")
 	}
 	menu.Key(0, ui.KeyEnter)
-	if !menu.Focused("Settings…") {
+	if !menu.Focused("Settings") {
 		t.Fatal("Enter did not open the repository menu on its first item")
 	}
 	menu.Key(0, ui.KeyEnter)
@@ -303,10 +303,10 @@ func TestWorkspaceToolbarRepositoryMenusDismissAndDoNotOverlap(t *testing.T) {
 	if _, ok := swap.AccessNamed("Other repo"); ok {
 		t.Fatal("repository selector remained open beside repository actions")
 	}
-	if _, ok := swap.AccessNamed("Settings…"); !ok {
+	if _, ok := swap.AccessNamed("Settings"); !ok {
 		t.Fatal("one click on Repository actions did not open its menu while Switch repository was open")
 	}
-	if _, ok := swap.AccessNamed("Settings…"); !ok {
+	if _, ok := swap.AccessNamed("Settings"); !ok {
 		t.Fatal("repository actions menu did not open after selector dismissal")
 	}
 	if button, ok := swap.AccessByRole(ui.RoleMenuButton, "Repository actions"); !ok || !button.Expanded {

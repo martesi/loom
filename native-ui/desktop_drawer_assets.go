@@ -46,13 +46,8 @@ func (d *Desktop) setDrawerAssetSelectionOnUI(ids []int64, anchor int64) {
 }
 
 func (d *Desktop) updateDrawerAssetSelectionOnUI(ids []int64, anchor int64) {
-	posterScope := d.currentAssetPosterScopeOnUI()
 	d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor, d.canvasDrawers.assetsActive = ids, anchor, true
-	d.bumpPaletteContextOnUI()
-	if d.canvasPosterDemand.drawer == posterScope {
-		// Selection changes the palette context, not the visible poster rows.
-		d.canvasPosterDemand.drawer = d.currentAssetPosterScopeOnUI()
-	}
+	d.bumpAssetSelectionContextOnUI()
 }
 
 func (d *Desktop) clickDrawerAssetOnUI(id int64, mods ui.Modifiers) {
