@@ -38,7 +38,7 @@ func (d *Desktop) assetFolderMutationReadyForSurfaceOnUI(drawer bool) bool {
 		drawer && d.inspector.docked && !d.inspector.busy && d.inspector.move == nil
 	return d.assetLifecycleReadyOnUI() && d.assetsNavigatorSurfaceCurrentOnUI(drawer) && d.assetFolder != nil &&
 		!d.assetFolder.pending && !d.assetFolder.failed && d.assetFolder.mount != nil &&
-		inspectorReady && !d.palette.Open && d.trashConfirmation == nil &&
+		inspectorReady && d.trashConfirmation == nil &&
 		!d.paletteRescanPending && !d.mediaPickerPending
 }
 

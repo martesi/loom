@@ -189,6 +189,5 @@ func (d *Desktop) updateRenamedAssetOnUI(oldPath string, renamed service.ImageIn
 		d.deferUIEffect(d.preview.setSelectionForSnapshot(id, d.selectedAssetIsVideo(), true, d.assetStatusVersion))
 	}
 	d.rebuildAssetOrder()
-	d.cancelPaletteAssetSearchOnUI(true)
 	d.bumpPaletteContextOnUI()
 }

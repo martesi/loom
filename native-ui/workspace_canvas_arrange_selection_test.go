@@ -66,7 +66,7 @@ func TestCanvasEditArrangeSubgraphMatchesWailsAndReplays(t *testing.T) {
 			t.Fatalf("selection arrange or history discovered outside the selection: %v", err)
 		}
 	}
-	openPaletteCommand(t, tester, "arrange subgraph")
+	runWorkspaceCommand(t, d, tester, "auto-arrange-selection")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Arrange selection complete.")
 	want := slices.Clone(original)
 	// Pinned Wails raw Sugiyama + placeCluster: a→b is the only internal
@@ -120,14 +120,8 @@ func TestCanvasEditArrangeSubgraphRejectsStaleRevision(t *testing.T) {
 	initial := mustAlignmentGeometry(t, api, fixture.path, ids)
 	initialHistory := countNativeArrangeHistory(t, fixture.path)
 	initialRevision := d.workspace.Canvas.Layout.Revision
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("auto-arrange selection")
-	if option, ok := tester.AccessByRole(ui.RoleListItem, "Auto-arrange selection"); !ok || option.Disabled {
-		t.Fatalf("single-card palette action must be enabled: %+v, found=%t", option, ok)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if d.palette.Open || d.arrangeCommandID != 0 {
+	runWorkspaceCommand(t, d, tester, "auto-arrange-selection")
+	if d.arrangeCommandID != 0 {
 		t.Fatal("single-card palette action must close without queuing geometry")
 	}
 	assertAlignmentGeometry(t, api, fixture.path, ids, initial)
@@ -146,9 +140,7 @@ func TestCanvasEditArrangeSubgraphRejectsStaleRevision(t *testing.T) {
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
 
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("auto-arrange selection")
-	tester.Key(0, ui.KeyEnter)
+	runWorkspaceCommand(t, d, tester, "auto-arrange-selection")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Arrange selection failed: stale layout revision")
 	assertAlignmentGeometry(t, api, fixture.path, ids, external)
 	if d.workspace.Canvas.Layout.Revision != revision.Revision || countNativeArrangeHistory(t, fixture.path) != history {

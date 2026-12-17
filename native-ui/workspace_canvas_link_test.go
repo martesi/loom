@@ -184,11 +184,9 @@ func TestCanvasLinkReleaseCannotWriteBehindSettings(t *testing.T) {
 		!d.canvasPointer.linkStarted() || d.canvasPointer.linkTarget != fixture.ids["b.png"] {
 		t.Fatal("fixture did not capture an eligible link before opening the modal")
 	}
-	// Open the real command palette without another pointer press, so the
-	// test retains the previously captured Canvas action.
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
-	openPaletteCommand(t, tester, "open settings")
+	// Inject the modal without starting another pointer gesture. Normal
+	// Settings entry yields to the active Canvas capture.
+	runInTestWorkspace(t, d, tester, func() { d.openSettingsOnUI(settingsTabRepository, "") })
 	awaitSettingsLoad(t, d, tester, dispatcher)
 	if _, open := tester.AccessByRole(ui.RoleDialog, "Settings"); !open || d.inspector != nil {
 		t.Fatal("Settings did not mount")

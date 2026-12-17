@@ -31,7 +31,6 @@ func TestNativeCanvasEdgeContextMenuKeepsTheExactRelationshipSelection(t *testin
 	rightClickPaintedContextEdge(t, d, window, recorder, second)
 	requireCanvasMenuItem(t, window, "Reverse relationship")
 	requireCanvasMenuItem(t, window, "Remove selected relationships")
-	requireCanvasMenuItem(t, window, "Show commands")
 	assertEdges(second)
 	window.Key(0, ui.KeyEscape)
 	assertCanvasMenuClosed(t, d, window)
@@ -84,7 +83,6 @@ func TestNativeCanvasSelectedCardContextMenuTrashesOnlyTheClickedCard(t *testing
 	}
 	window.RightClickAt(ui.Point{X: clickedBox.X + clickedBox.W/2, Y: clickedBox.Y + clickedBox.H/2})
 	requireCanvasMenuItem(t, window, "Auto-arrange selection")
-	requireCanvasMenuItem(t, window, "Show commands")
 	if _, ok := window.AccessByRole(ui.RoleMenuItem, "Find in Assets"); ok {
 		t.Fatal("selected-card menu inherited a singleton command")
 	}

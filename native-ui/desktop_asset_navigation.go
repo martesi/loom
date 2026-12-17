@@ -193,10 +193,10 @@ func (filter assetSearchFilter) matches(row service.LibraryRow) bool {
 	}
 	// Use the same metadata as @ search without ranking visible Assets.
 	fields := [...]string{
-		normalizePaletteSearchText(row.FileName),
-		normalizePaletteSearchText(repositoryRelativeAssetPath(filter.repository, row.FilePath)),
-		normalizePaletteSearchText(row.PromptText),
-		normalizePaletteSearchText(strings.Join(row.Tags, " ")),
+		normalizeAssetSearchText(row.FileName),
+		normalizeAssetSearchText(repositoryRelativeAssetPath(filter.repository, row.FilePath)),
+		normalizeAssetSearchText(row.PromptText),
+		normalizeAssetSearchText(strings.Join(row.Tags, " ")),
 	}
 	for _, term := range filter.terms {
 		matched := false

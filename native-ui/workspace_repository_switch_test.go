@@ -59,11 +59,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 		t.Fatalf("pre-switch state: drawer selection=%v page=%d", desktop.canvasDrawers.assetsSelection, desktop.page)
 	}
 	desktop.pairingFilter = pairingPaired
-	desktop.openCommandPalette()
 	desktop.switchRecentRepository(second.Path)
-	if desktop.palette.Open || desktop.palette.Query != "" {
-		t.Fatalf("repository switch retained palette state: %#v", desktop.palette)
-	}
 	tester.Frame()
 	if _, visible := tester.AccessNamed("Asset pairing"); visible {
 		t.Fatal("pairing control remained visible during repository loading")

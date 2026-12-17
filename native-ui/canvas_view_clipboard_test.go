@@ -44,7 +44,7 @@ func TestNativeCanvasViewPastesUnplacedMediaAndKeepsDrawerClosed(t *testing.T) {
 				tester.Key(ui.Cmd, ui.KeyV)
 				tester.Frame()
 			} else {
-				openPaletteCommand(t, tester, "paste media")
+				runWorkspaceCommand(t, d, tester, "paste-media")
 			}
 			if !read {
 				t.Fatal("View paste did not read the clipboard")

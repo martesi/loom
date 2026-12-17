@@ -67,14 +67,6 @@ func TestCanvasEdgeDeleteKeysUnlinkOnlySelectedRelationship(t *testing.T) {
 	tester.Key(ui.Shift, ui.KeyDelete)
 	tester.KeyRepeat(0, ui.KeyDelete)
 	unchanged("modified or repeated key")
-	tester.Key(ui.Cmd, ui.KeyK)
-	if !d.palette.Open {
-		t.Fatal("command palette did not capture focus")
-	}
-	tester.Key(0, ui.KeyBackspace)
-	tester.Key(0, ui.KeyDelete)
-	unchanged("command palette focus")
-	tester.Key(0, ui.KeyEscape)
 
 	for _, key := range []ui.Key{ui.KeyDelete, ui.KeyBackspace} {
 		selectPaintedRelationship(t, d, tester, recorder, selected.ID)

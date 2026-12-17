@@ -72,7 +72,7 @@ func TestNativeAssetsPurgeConfirmsExactTrashAndRejectsRestoredSelection(t *testi
 		t.Fatal("Cancel accepted a permanent deletion")
 	}
 
-	openPaletteCommand(t, tester, "permanently purge selected assets")
+	runWorkspaceCommand(t, desktop, tester, "purge-selection")
 	// Simulate the same real repository being changed after the warning
 	// is visible, without updating this window's old selected-row snapshot.
 	if err := api.RestoreImages(path, []int64{target}); err != nil {
@@ -197,12 +197,6 @@ func TestNativeCommittedPurgeCleanupWaitsForExplicitRetryAfterReopen(t *testing.
 	}
 	// Exercise the retained explicit recovery controller, not a fabricated drawer control.
 	d.runOnUI(func() { d.page = assetsPage })
-	d.palette.Open = true
-	d.requestTrashCleanupOnUI()
-	if d.trashConfirmation != nil {
-		t.Fatal("retry admitted while the command palette was open")
-	}
-	d.palette.Open = false
 	d.requestTrashCleanupOnUI()
 	if d.trashConfirmation == nil {
 		t.Fatal("retry did not admit the same mounted Trash scope")

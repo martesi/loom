@@ -522,7 +522,7 @@ func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
 		for _, option := range options {
 			selectParts.Item(option).Label(option).Style(
 				s.Width(s.Fill), s.Height(30.75), s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10),
-				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Dynamic(func() s.Attr { return s.Focused(s.Background(paletteActiveBackground(c.Theme()))) }),
+				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Dynamic(func() s.Attr { return s.Focused(s.Background(settingsOptionFocusBackground(c.Theme()))) }),
 			).Children(func() {
 				ui.Box().Style(s.Width(14), s.NoShrink(true)).AccessHidden(true).Children(func() {
 					ui.Show(func() bool { return selected.Get() == option }, func() {
@@ -594,4 +594,11 @@ func titleCaseSetting(value, fallback string) string {
 		return fallback
 	}
 	return strings.ToUpper(value[:1]) + value[1:]
+}
+
+func settingsOptionFocusBackground(theme *ui.Theme) s.Color {
+	if theme.Dark {
+		return s.RGBA(0, 103, 198, .15)
+	}
+	return s.RGB(234, 243, 252)
 }

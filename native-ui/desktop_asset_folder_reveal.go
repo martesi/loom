@@ -67,7 +67,7 @@ func (d *Desktop) allowedAssetFolderRevealOnUI(owner *inspectorState) (inspector
 
 func (d *Desktop) showInAssetFolderOnUI(owner *inspectorState) {
 	scope, path := d.allowedAssetFolderRevealOnUI(owner)
-	if path != "" && !d.palette.Open {
+	if path != "" {
 		d.startAssetFolderRevealOnUI(owner, scope, path, 0)
 	}
 }
@@ -142,7 +142,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *asse
 		}
 		current = request.scope.matches(scope)
 	}
-	if d.workspace != request.workspace || (!request.scope.drawer || request.owner != nil) && d.inspector != request.owner || d.palette.Open ||
+	if d.workspace != request.workspace || (!request.scope.drawer || request.owner != nil) && d.inspector != request.owner ||
 		d.assetFileActionRevision != request.revision || path != request.path || !current ||
 		d.assetFileSourceOnUI(request.scope.folder, request.scope.ids[0]) != request.source ||
 		request.owner != nil && (request.owner.busy) {

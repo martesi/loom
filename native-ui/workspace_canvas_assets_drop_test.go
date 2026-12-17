@@ -156,20 +156,6 @@ func TestCanvasShelfTypedDropRejectionLeavesBatchUntouched(t *testing.T) {
 
 	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
 	tester.MoveTo(ui.Point{X: targetX, Y: targetY})
-	tester.Key(ui.Cmd, ui.KeyK)
-	if !d.palette.Open {
-		t.Fatal("real command palette did not cover the held drop")
-	}
-	tester.Release(ui.Point{X: targetX, Y: targetY})
-	if !d.palette.Open {
-		t.Fatal("drag release dismissed the mounted command palette")
-	}
-	assertUnchanged("drop behind command palette")
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-
-	tester.Press(ui.Point{X: a.X, Y: a.Y}, 0)
-	tester.MoveTo(ui.Point{X: targetX, Y: targetY})
 	if err := api.SetPosition(fixture.path, fixture.ids["d.png"], 50, 315); err != nil {
 		t.Fatal(err)
 	}

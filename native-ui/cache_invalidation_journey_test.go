@@ -27,7 +27,8 @@ func TestNativeSettingsCacheInvalidationFailureUsesUnifiedNotice(t *testing.T) {
 	d := &Desktop{workspace: workspace, page: assetsPage, generation: 1}
 	dispatcher := attachPaletteTestDispatcher(t, d)
 	tester := ui.NewTester(d.View, 1200, 800)
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, d, tester, dispatcher)
 	clickNativeBatchTrashControl(t, tester, "Repository")
 	scrollRepositoryActions(t, tester)
@@ -70,7 +71,8 @@ func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 			d.openRepository(workspace.Repository.Path)
 			awaitDesktopLoad(t, d, dispatcher)
 			tester := ui.NewTester(d.View, float32(layout.w), float32(layout.h))
-			openPaletteCommand(t, tester, "open settings")
+			tester.Key(ui.Cmd, ui.KeyComma)
+			tester.Frame()
 			awaitSettingsLoad(t, d, tester, dispatcher)
 			click := func(label string) {
 				t.Helper()
@@ -204,7 +206,8 @@ func TestNativeSettingsInvalidatesCorruptPreview(t *testing.T) {
 	if rowHasPixels() {
 		t.Fatal("corrupt cached poster unexpectedly painted the fixture")
 	}
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, d, tester, dispatch)
 	click := func(label string) {
 		t.Helper()

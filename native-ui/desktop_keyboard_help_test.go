@@ -35,15 +35,6 @@ func TestNativeKeyboardHelpUsesTheLayoutSymbolOutsideEditors(t *testing.T) {
 		t.Fatal("question mark from another physical key did not open Keyboard settings")
 	}
 	tester.Key(0, ui.KeyEscape)
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.KeyPress(ui.Shift, ui.KeyUnknown)
-	tester.Type("?")
-	tester.KeyRelease(ui.Shift, ui.KeyUnknown)
-	if d.settingsOpen || !d.palette.Open || d.palette.Query != "?" {
-		t.Fatal("question mark did not stay in the palette text field")
-	}
-	tester.Key(0, ui.KeyEscape)
-
 	d.runOnUI(func() {
 		state := d.shortcutState()
 		state.overrides = repoconfig.ShortcutOverrides{"show-shortcuts": "Shift+H"}

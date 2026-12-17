@@ -106,7 +106,7 @@ func (d *Desktop) syncCanvasDrawersOnUI() {
 	assetsVisible, inspectorVisible := available && drawers.assetsOpen, available && drawers.inspectorOpen
 	if drawers.assetsVisible && !assetsVisible || drawers.inspectorVisible && !inspectorVisible {
 		if !drawers.floating.peek && drawers.focus == noCanvasDrawerFocus && d.canvasDrawersAvailableOnUI() &&
-			d.lightbox == nil && !d.settingsOpen && !d.palette.Open {
+			d.lightbox == nil && !d.settingsOpen {
 			drawers.focus = canvasViewportFocus
 		}
 	}

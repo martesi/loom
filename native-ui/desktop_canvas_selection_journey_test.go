@@ -40,9 +40,9 @@ func TestCanvasEscapeAndPaletteClearActiveSelection(t *testing.T) {
 	if len(d.selectedCanvasEdges) != 1 {
 		t.Fatal("fixture failed to select the relationship")
 	}
-	openPaletteCommand(t, tester, "clear selection")
+	runWorkspaceCommand(t, d, tester, "clear-selection")
 	assertClear()
-	if d.palette.Open || len(d.paletteRecentIDs) == 0 || d.paletteRecentIDs[0] != "clear-selection" {
-		t.Fatalf("Clear selection was not executed: open=%t recents=%v", d.palette.Open, d.paletteRecentIDs)
+	if len(d.paletteRecentIDs) == 0 || d.paletteRecentIDs[0] != "clear-selection" {
+		t.Fatalf("Clear selection was not executed: recents=%v", d.paletteRecentIDs)
 	}
 }
