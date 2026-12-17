@@ -20,7 +20,7 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
-func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T) {
+func TestCanvasVisiblePosterDemandKeepsAllEligibleCards(t *testing.T) {
 	makeBox := func(id int64, bounds ui.Rect) displayedCanvasBox {
 		return displayedCanvasBox{item: service.ImageInfo{ID: id, Placed: true}, bounds: bounds}
 	}
@@ -35,7 +35,8 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 	}
 	boxes[3].item.Missing = true
 	boxes[4].item.Placed = false
-	focusID := int64(10 + canvasPosterOverviewLimit + 2)
+	const count = 1103
+	focusID := int64(10 + count - 1)
 	for id := int64(10); id <= focusID; id++ {
 		box := makeBox(id, visible)
 		if id == 10 {
@@ -44,8 +45,8 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 		boxes = append(boxes, box, box)
 	}
 	keys := visibleCanvasPosterKeys(boxes, 100, 100, 0, nil)
-	if len(keys) != canvasPosterOverviewLimit || keys[0] != (canvasPosterKey{id: 10, isVideo: true}) {
-		t.Fatalf("bounded visible keys = %#v", keys)
+	if len(keys) != count || keys[0] != (canvasPosterKey{id: 10, isVideo: true}) {
+		t.Fatalf("visible keys = %#v", keys)
 	}
 	for i, key := range keys {
 		if key.id != int64(i+10) {
@@ -56,14 +57,53 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 		t.Fatalf("zero-size canvas demanded posters %v", keys)
 	}
 	focused := visibleCanvasPosterKeys(boxes, 100, 100, focusID, nil)
-	if len(focused) != canvasPosterOverviewLimit || focused[0].id != focusID || !reflect.DeepEqual(focused[1:], keys[:canvasPosterOverviewLimit-1]) {
-		t.Fatalf("selection outside the initial budget displaced more than one key: %v", focused)
+	if len(focused) != count || focused[0].id != focusID || !reflect.DeepEqual(focused[1:], keys[:count-1]) {
+		t.Fatalf("selection changed the rest of visible demand: %v", focused)
 	}
 	if hidden := visibleCanvasPosterKeys(boxes, 100, 100, 1, nil); !reflect.DeepEqual(hidden, keys) {
 		t.Fatalf("offscreen selection changed visible demand: %v", hidden)
 	}
-	if edit := visibleCanvasPosterKeys(boxes, 100, 100, 0, map[int64]bool{5: true}); len(edit) != canvasPosterOverviewLimit || edit[0].id != 5 {
+	if edit := visibleCanvasPosterKeys(boxes, 100, 100, 0, map[int64]bool{5: true}); len(edit) != count+1 || edit[0].id != 5 {
 		t.Fatalf("Edit lost visible restored poster demand: %v", edit[:min(len(edit), 2)])
+	}
+}
+
+func TestCanvasPosterQueueDrainsPastOldVisibleLimit(t *testing.T) {
+	const count = 1103
+	keys := make([]canvasPosterKey, count)
+	for i := range keys {
+		keys[i] = canvasPosterKey{id: int64(i + 1)}
+	}
+	path := t.TempDir()
+	worker := &desktopPreview{repository: path, repoGen: 1, wake: make(chan struct{}, 1)}
+	workspace := &WorkspaceData{Canvas: &service.CanvasData{}}
+	workspace.Repository.Path = path
+	desktop := &Desktop{workspace: workspace, page: canvasPage, preview: worker}
+	scope := posterScope{canvas: workspace.Canvas}
+	desktop.runOnUI(func() { desktop.setPosterScopeOnUI(scope, keys) })
+	pixels := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	for i, key := range keys {
+		work, _, ok := worker.nextCanvasPoster()
+		if !ok || work.key != key || work.compact != (i >= canvasPosterLimit) {
+			t.Fatalf("work %d = %+v, found %v", i, work, ok)
+		}
+		worker.finishCanvasPosterLocked(work)
+		desktop.runOnUI(func() {
+			if !desktop.commitCanvasPosterOnUI(worker, work, pixels, nil, nil, canvasDetailNone) {
+				t.Fatalf("Canvas rejected thumbnail %d", i)
+			}
+		})
+	}
+	if desktop.canvasPosterOnUI(keys[count-1]) == nil || len(desktop.canvasPosterBitmaps) != count {
+		t.Fatal("the end of the thumbnail queue did not reach the Canvas")
+	}
+	if _, _, ok := worker.nextCanvasPoster(); ok {
+		t.Fatal("completed thumbnails were queued a second time")
+	}
+	selected := canvasPosterKey{id: count + 1}
+	worker.setPosterDemand(scope, []canvasPosterKey{selected, keys[count-1]}, nil, nil)()
+	if work, _, ok := worker.nextCanvasPoster(); !ok || work.key != selected {
+		t.Fatalf("new selected card was not first: %+v, %v", work, ok)
 	}
 }
 

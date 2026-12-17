@@ -26,7 +26,7 @@ func TestCanvasDrawerPosterBudgetKeepsCanvasDetailFirst(t *testing.T) {
 }
 
 func TestCanvasInspectorAndAssetsPrecedeDenseOverviewPosters(t *testing.T) {
-	canvas := make([]canvasPosterKey, canvasPosterOverviewLimit)
+	canvas := make([]canvasPosterKey, 1103)
 	drawer := make([]canvasPosterKey, canvasPosterLimit)
 	for i := range canvas {
 		canvas[i] = canvasPosterKey{id: int64(i + 1)}
@@ -36,7 +36,7 @@ func TestCanvasInspectorAndAssetsPrecedeDenseOverviewPosters(t *testing.T) {
 	}
 	inspector := canvasPosterKey{id: int64(len(canvas) + 1)}
 	demand := canvasDrawerPosterKeys(canvas, inspector, drawer)
-	if len(demand) != (posterScope{canvas: &service.CanvasData{}}).keyLimit() ||
+	if len(demand) != len(canvas)+len(drawer)+1 ||
 		!slices.Equal(demand[:canvasPosterLimit], canvas[:canvasPosterLimit]) ||
 		demand[canvasPosterLimit] != inspector ||
 		!slices.Equal(demand[canvasPosterLimit+1:2*canvasPosterLimit+1], drawer) ||
