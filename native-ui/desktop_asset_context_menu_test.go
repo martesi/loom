@@ -150,15 +150,30 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	}
 	clickFileCopy := func() {
 		t.Helper()
-		click("Copy")
-		for _, item := range tester.AccessAll() {
-			if item.Role == ui.RoleMenuItem && item.Name == "Copy" && !item.Expandable {
-				tester.ClickAt(item.Bounds.Center())
-				tester.Frame()
-				return
-			}
+		menu, ok := tester.AccessByRole(ui.RoleGroup, "Copy")
+		if !ok || menu.Disabled || !menu.Expandable || menu.Expanded || menu.HasPopup != ui.PopupMenu {
+			t.Fatalf("missing closed Copy submenu trigger: %+v", menu)
 		}
-		t.Fatal("native file Copy choice was absent from the submenu")
+		primary, ok := tester.AccessByRole(ui.RoleButton, "Copy files")
+		if !ok || primary.Disabled {
+			t.Fatalf("missing direct Copy files action: %+v", primary)
+		}
+
+		sequence := d.clipboardCopySequence
+		openCopyPathSubmenu(t, tester)
+		if !tester.Focused("Copy as Path") || d.clipboardCopySequence != sequence {
+			t.Fatal("opening the alternate triggered file Copy or missed its focus")
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		if !tester.Focused("Copy") || tester.HasText("Copy as Path") {
+			t.Fatal("closing the alternate did not restore the Copy trigger")
+		}
+
+		click("Copy files")
+		if d.clipboardCopySequence != sequence+1 || tester.HasText("Copy as Path") {
+			t.Fatal("the first-level Copy files action did not invoke file Copy directly")
+		}
 	}
 	assertSelection := func() {
 		t.Helper()
@@ -175,7 +190,7 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	assertSelection()
 
 	menu("newest.png")
-	for _, name := range []string{"Show in Folders", "Copy", "Archive", "Trash selected Assets"} {
+	for _, name := range []string{"Show in Folders", "Archive", "Trash selected Assets"} {
 		if item, ok := tester.AccessByRole(ui.RoleMenuItem, name); !ok || item.Disabled {
 			t.Fatalf("missing row command %q: %#v present=%t", name, item, ok)
 		}

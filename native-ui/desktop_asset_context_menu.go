@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -102,16 +103,16 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 		if extendedWorkspace {
 			addCompress()
 		}
-		var copyActions []ContextMenuAction
+		copyFiles := makeAction("copy-original", "Copy", "file", false, nil)
+		copyFiles.Enabled = false
 		if scope := d.assetMenuClipboardForRowsOnUI(id, rows, drawer); scope.path != "" && !d.clipboardCopyPending && d.clipboardStageDir != "" {
-			copyActions = append(copyActions, makeAction("copy-original", "Copy", "", false, func() { d.copyFilesForScopeOnUI(scope) }))
+			copyFiles = makeAction("copy-original", "Copy", "file", false, func() { d.copyFilesForScopeOnUI(scope) })
 		}
-		if asset := rows[0]; validNativeAssetFilePath(asset) {
-			copyActions = append(copyActions, makeAction("copy-file-path", "Copy as Path", "", false, func() { d.copyAssetFilePathOnUI(c, row, asset, drawer) }))
+		hasCopyPath := slices.ContainsFunc(rows, validNativeAssetFilePath)
+		if copyFiles.Enabled || hasCopyPath {
+			actions = append(actions, copyFiles)
 		}
-		if len(copyActions) != 0 {
-			actions = append(actions, ContextMenuAction{ID: "copy-original", Label: "Copy", Group: "file", Enabled: true})
-		}
+		copyPath := makeAction("copy-file-path", "Copy as Path", "", false, func() { d.copyAssetFilePathsOnUI(c, row, rows, drawer) })
 		if scope, path := d.assetMenuRevealTargetForRowsOnUI(id, rows, drawer); path != "" && d.assetFolderReveal == nil {
 			add("show-in-folders", revealFileLabel(), "file", false, func() {
 				if d.assetFolderReveal == nil {
@@ -161,32 +162,45 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 				}
 			})
 		}
-		styleItem := func(item ui.Element, action ContextMenuAction, submenu bool) ui.Element {
+		styleItem := func(item ui.Element, action ContextMenuAction, submenu bool, primary func()) ui.Element {
 			item.Label(action.Label).Disabled(!action.Enabled).Style(
-				style.MinHeight(26), style.Padding(6, 12), style.Radius(0), style.Focused(style.Background(style.Palette.SurfaceHover)))
-			ink := style.Palette.Text
+				style.MinHeight(26), style.Radius(0), style.Focused(style.Background(style.Palette.SurfaceHover)))
+			if !submenu {
+				item.Style(style.Padding(6, 12))
+			}
+			ink, iconInk := style.Palette.Text, style.Palette.TextMuted
 			if action.Dangerous {
-				ink = style.Palette.Danger
+				ink, iconInk = style.Palette.Danger, style.Palette.Danger
+			}
+			label := func() {
+				icon := ui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).AccessHidden(true)
+				if glyph := assetMenuIcons[action.ID]; glyph != nil {
+					icon.Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(glyph, b, iconInk) })
+				}
+				ui.Text(action.Label).Style(style.FontSize(12), style.TextColor(ink))
+			}
+			chevron := func() {
+				ui.Icon(lightboxNextIcon).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted)).AccessHidden(true)
 			}
 			item.Children(func() {
-				row := ui.Row().Style(style.Align(style.Center), style.Gap(10))
+				row := ui.Row().Style(style.Align(style.Center))
 				if submenu {
 					row.Style(style.Width(style.Fill))
 				}
 				row.Children(func() {
-					icon := ui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).AccessHidden(true)
-					if glyph := assetMenuIcons[action.ID]; glyph != nil {
-						iconInk := style.Palette.TextMuted
-						if action.Dangerous {
-							iconInk = ink
-						}
-						icon.Draw(func(p *ui.Painter, b ui.Rect) { p.Icon(glyph, b, iconInk) })
-					}
-					ui.Text(action.Label).Style(style.FontSize(12), style.TextColor(ink))
 					if submenu {
-						ui.Spacer().Style(style.Grow(1))
-						ui.Icon(lightboxNextIcon).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted)).AccessHidden(true)
+						// Keep the primary press distinct from the native Expand action.
+						ui.Row().Role(ui.RoleButton).Label("Copy files").AccessDisabled(primary == nil).
+							Style(style.Grow(1), style.Align(style.Center), style.MinHeight(26), style.Gap(10), style.Padding(6, 12)).
+							OnClick(func() {
+								if primary != nil {
+									primary()
+								}
+							}).Children(label)
+						ui.Box().Style(style.Width(38), style.Align(style.Center), style.Justify(style.Center)).Children(chevron)
+						return
 					}
+					ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(label)
 				})
 			})
 			return item
@@ -197,19 +211,30 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 				popup.Separator().Style(style.Width(style.Fill), style.Height(1), style.Margin(4, 0), style.Background(style.Palette.Border))
 			}
 			var item ui.Element
-			if action.ID == "copy-original" {
+			if action.ID == "copy-original" && hasCopyPath {
 				sub := popup.Submenu()
-				item = styleItem(sub.Trigger, action, true)
+				triggerAction := action
+				triggerAction.Enabled = true // the submenu is usable even while regular Copy is unavailable
+				var primary func()
+				if action.Enabled {
+					primary = func() {
+						popup.Close()
+						action.Run()
+					}
+				}
+				// A menu item's descendants are presentation-only in MyGo.
+				// The group exposes its primary press and its own Expand.
+				sub.Trigger.Role(ui.RoleGroup).HasPopup(ui.PopupMenu)
+				bindAssetCopyMenuKeys(sub.Trigger, primary)
+				item = styleItem(sub.Trigger, triggerAction, true, primary)
 				sub.Popup(func(panel ui.Element) {
 					stylePanel(panel, 144)
-					for _, child := range copyActions {
-						styleItem(sub.Item(), child, false).OnClick(child.Run)
-					}
+					styleItem(sub.Item(), copyPath, false, nil).OnClick(copyPath.Run)
 				})
 			} else {
-				item = styleItem(popup.Item(), action, false).OnClick(action.Run)
+				item = styleItem(popup.Item(), action, false, nil).OnClick(action.Run)
 			}
-			if firstEnabled && action.Enabled {
+			if firstEnabled && (action.Enabled || action.ID == "copy-original" && hasCopyPath) {
 				firstEnabled = false
 				// MyGo focuses the panel after building a pointer-opened menu.
 				c.Post(func() {
@@ -222,14 +247,33 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 	}, placement...)
 }
 
+// Keep hover, Right, submenu focus, native accessibility and Escape on
+// MyGo's submenu; only Enter/Space take the primary action directly.
+func bindAssetCopyMenuKeys(item ui.Element, primary func()) {
+	description := "Press Right arrow for Copy as Path."
+	if primary != nil {
+		description = "Enter or Space copies files. " + description
+	}
+	item.Description(description).OnKey(func(event ui.KeyEvent) bool {
+		if event.Mods != 0 || event.Key != ui.KeyEnter && event.Key != ui.KeySpace {
+			return false
+		}
+		if !event.Repeat && primary != nil {
+			primary()
+		}
+		return true
+	})
+}
+
 const (
 	copyPathErrorTitle   = "Couldn’t copy file path"
 	copyPathSourceReason = "Loom couldn’t access the source file. Check its location and try again."
 	copyPathWriteReason  = "The clipboard couldn’t accept the path. Try again."
+	copyPathLineReason   = "A file path contains a line break. Copy it separately."
 )
 
-func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset service.LibraryRow, drawer bool) {
-	if d.workspace == nil || d.dispatcher == nil {
+func (d *Desktop) copyAssetFilePathsOnUI(c *ui.Context, trigger ui.Element, assets []service.LibraryRow, drawer bool) {
+	if d.workspace == nil || d.dispatcher == nil || len(assets) == 0 {
 		return
 	}
 	done := d.trackNoOwnerWork()
@@ -237,7 +281,7 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset
 		return
 	}
 	workspace, generation, revision, dispatcher := d.workspace, d.generation, d.assetFileActionRevision, d.dispatcher
-	source := fileActionSource(asset)
+	deadline := time.Now().Add(8 * time.Second)
 	d.clipboardCopySequence++
 	sequence := d.clipboardCopySequence
 	release := d.holdFloatingAssetsForPathCopy(c, drawer)
@@ -254,14 +298,20 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset
 			d.clipboardCopySequence != sequence {
 			return false
 		}
-		rows := d.assetMenuRowsForSurfaceOnUI(asset.ID, drawer)
-		return len(rows) != 0 && validNativeAssetFilePath(rows[0]) && fileActionSource(rows[0]) == source
+		rows := d.assetMenuRowsForSurfaceOnUI(assets[0].ID, drawer)
+		return slices.EqualFunc(rows, assets, func(a, b service.LibraryRow) bool {
+			return a.ID == b.ID && fileActionSource(a) == fileActionSource(b)
+		})
 	}
 	go func() {
 		defer done()
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		defer cancel()
-		target, err := service.ResolveAssetPathForClipboard(ctx, workspace.Repository.Path, asset.ID, asset.FilePath)
+		targets, err := service.ResolveAssetPathsForClipboard(ctx, workspace.Repository.Path, assets)
+		lineBreak := len(targets) > 1 && slices.ContainsFunc(targets, func(target string) bool {
+			return strings.ContainsAny(target, "\r\n")
+		})
+		text := strings.Join(targets, "\n")
 		// Even a stale completion must release its own peek hold. The
 		// current check below still fences publication to the original scope.
 		d.stateMu.Lock()
@@ -279,14 +329,32 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset
 					release()
 					return
 				}
-				if err != nil {
+				if err != nil || !time.Now().Before(deadline) {
+					if err == nil {
+						err = context.DeadlineExceeded
+					}
 					release()
 					log.Printf("native clipboard operation=copy-asset-path cause_type=%T", err)
 					report(copyPathSourceReason)
 					return
 				}
+				if lineBreak {
+					release()
+					log.Printf("native clipboard operation=copy-asset-path cause=ambiguous_line_break")
+					report(copyPathLineReason)
+					return
+				}
 				d.deferUIEffect(func() {
-					c.WriteClipboardThen(target, func(err error) {
+					if !time.Now().Before(deadline) {
+						d.runOnUI(func() {
+							release()
+							if current() {
+								report(copyPathSourceReason)
+							}
+						})
+						return
+					}
+					c.WriteClipboardThen(text, func(err error) {
 						d.runOnUI(func() {
 							release()
 							if err != nil && current() {
@@ -363,6 +431,7 @@ func (d *Desktop) assetMenuRowsForSelectionOnUI(id int64, selection []int64) []s
 	for _, other := range others {
 		if row := wanted[other]; other != id && row.ID > 0 {
 			result = append(result, row)
+			delete(wanted, other)
 		}
 	}
 	return result
