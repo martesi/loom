@@ -1,6 +1,7 @@
 package chronolayout
 
 import (
+	"context"
 	"errors"
 	"math"
 )
@@ -27,7 +28,10 @@ func (model *lpModel) constraint(terms map[int]float64, minimum float64) {
 	model.constraints = append(model.constraints, lpConstraint{terms: terms, min: minimum})
 }
 
-func solveLP(model lpModel, maximize bool) ([]float64, error) {
+func solveLP(ctx context.Context, model lpModel, maximize bool) ([]float64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	n := len(model.objective)
 	if n == 0 {
 		return []float64{}, nil
@@ -35,6 +39,9 @@ func solveLP(model lpModel, maximize bool) ([]float64, error) {
 	rows := make([][]float64, len(model.constraints))
 	rhs := make([]float64, len(model.constraints))
 	for i, constraint := range model.constraints {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rows[i] = make([]float64, n)
 		for variable, coefficient := range constraint.terms {
 			if variable >= 0 && variable < n {
@@ -49,24 +56,32 @@ func solveLP(model lpModel, maximize bool) ([]float64, error) {
 			objective[i] = -objective[i]
 		}
 	}
-	return newSimplex(rows, rhs, objective).solve()
+	t := newSimplex(ctx, rows, rhs, objective)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return t.solve()
 }
 
 type simplexTableau struct {
+	ctx           context.Context
 	rows, columns int
 	basic         []int
 	nonbasic      []int
 	table         [][]float64
 }
 
-func newSimplex(a [][]float64, b, c []float64) *simplexTableau {
+func newSimplex(ctx context.Context, a [][]float64, b, c []float64) *simplexTableau {
 	m, n := len(b), len(c)
 	t := &simplexTableau{
-		rows: m, columns: n,
+		ctx: ctx, rows: m, columns: n,
 		basic: make([]int, m), nonbasic: make([]int, n+1),
 		table: make([][]float64, m+2),
 	}
 	for i := range t.table {
+		if ctx.Err() != nil {
+			return t
+		}
 		t.table[i] = make([]float64, n+2)
 	}
 	for i := 0; i < m; i++ {
@@ -84,9 +99,16 @@ func newSimplex(a [][]float64, b, c []float64) *simplexTableau {
 	return t
 }
 
-func (t *simplexTableau) pivot(row, column int) {
+func (t *simplexTableau) pivot(row, column int) error {
 	inv := 1 / t.table[row][column]
 	for i := 0; i < t.rows+2; i++ {
+		// Return before the next block of dense row updates if this plan is
+		// obsolete. A partially pivoted tableau is discarded by its caller.
+		if i&15 == 0 {
+			if err := t.ctx.Err(); err != nil {
+				return err
+			}
+		}
 		if i == row {
 			continue
 		}
@@ -108,14 +130,18 @@ func (t *simplexTableau) pivot(row, column int) {
 	}
 	t.table[row][column] = inv
 	t.basic[row], t.nonbasic[column] = t.nonbasic[column], t.basic[row]
+	return nil
 }
 
-func (t *simplexTableau) simplex(phase int) bool {
+func (t *simplexTableau) simplex(phase int) (bool, error) {
 	objectiveRow := t.rows
 	if phase == 1 {
 		objectiveRow = t.rows + 1
 	}
 	for {
+		if err := t.ctx.Err(); err != nil {
+			return false, err
+		}
 		entering := -1
 		for column := 0; column <= t.columns; column++ {
 			if phase == 2 && t.nonbasic[column] == -1 {
@@ -127,7 +153,7 @@ func (t *simplexTableau) simplex(phase int) bool {
 			}
 		}
 		if entering < 0 || t.table[objectiveRow][entering] >= -lpEpsilon {
-			return true
+			return true, nil
 		}
 		leaving := -1
 		for row := 0; row < t.rows; row++ {
@@ -146,9 +172,11 @@ func (t *simplexTableau) simplex(phase int) bool {
 			}
 		}
 		if leaving < 0 {
-			return false
+			return false, nil
 		}
-		t.pivot(leaving, entering)
+		if err := t.pivot(leaving, entering); err != nil {
+			return false, err
+		}
 	}
 }
 
@@ -168,8 +196,14 @@ func (t *simplexTableau) solve() ([]float64, error) {
 		}
 	}
 	if t.table[row][t.columns+1] < -lpEpsilon {
-		t.pivot(row, t.columns)
-		if !t.simplex(1) || t.table[t.rows+1][t.columns+1] < -lpEpsilon {
+		if err := t.pivot(row, t.columns); err != nil {
+			return nil, err
+		}
+		feasible, err := t.simplex(1)
+		if err != nil {
+			return nil, err
+		}
+		if !feasible || t.table[t.rows+1][t.columns+1] < -lpEpsilon {
 			return nil, errors.New("linear program is infeasible")
 		}
 		if math.Abs(t.table[t.rows+1][t.columns+1]) > lpEpsilon {
@@ -186,10 +220,16 @@ func (t *simplexTableau) solve() ([]float64, error) {
 					entering = j
 				}
 			}
-			t.pivot(i, entering)
+			if err := t.pivot(i, entering); err != nil {
+				return nil, err
+			}
 		}
 	}
-	if !t.simplex(2) {
+	bounded, err := t.simplex(2)
+	if err != nil {
+		return nil, err
+	}
+	if !bounded {
 		return nil, errors.New("linear program is unbounded")
 	}
 	solution := make([]float64, t.columns)

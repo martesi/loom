@@ -56,6 +56,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	if d.closed {
 		return
 	}
+	d.cancelCanvasModePrecomputeOnUI()
 	d.repoSwitcherOpen = false
 	d.cancelPaletteRescanOnUI()
 	d.dismissLightboxOnUI()

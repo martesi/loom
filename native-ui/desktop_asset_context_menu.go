@@ -236,7 +236,8 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset
 	if done == nil {
 		return
 	}
-	workspace, generation, revision, dispatcher := d.workspace, d.generation, d.paletteContextRevision, d.dispatcher
+	workspace, generation, revision, dispatcher := d.workspace, d.generation, d.assetFileActionRevision, d.dispatcher
+	source := fileActionSource(asset)
 	d.clipboardCopySequence++
 	sequence := d.clipboardCopySequence
 	release := d.holdFloatingAssetsForPathCopy(c, drawer)
@@ -249,12 +250,12 @@ func (d *Desktop) copyAssetFilePathOnUI(c *ui.Context, trigger ui.Element, asset
 		}
 	}
 	current := func() bool {
-		if d.workspace != workspace || d.generation != generation || d.paletteContextRevision != revision ||
+		if d.workspace != workspace || d.generation != generation || d.assetFileActionRevision != revision ||
 			d.clipboardCopySequence != sequence {
 			return false
 		}
 		rows := d.assetMenuRowsForSurfaceOnUI(asset.ID, drawer)
-		return len(rows) != 0 && validNativeAssetFilePath(rows[0]) && rows[0].FilePath == asset.FilePath
+		return len(rows) != 0 && validNativeAssetFilePath(rows[0]) && fileActionSource(rows[0]) == source
 	}
 	go func() {
 		defer done()
@@ -465,7 +466,7 @@ func (d *Desktop) assetMenuRevealTargetOnUI(id int64) (inspectorScope, string) {
 
 func (d *Desktop) assetMenuRevealTargetForRowsOnUI(id int64, rows []service.LibraryRow, drawer bool) (inspectorScope, string) {
 	if len(rows) != 1 || rows[0].Missing || rows[0].Trashed || rows[0].FilePath == "" ||
-		!d.assetLifecycleReadyOnUI() || d.mediaPickerPending {
+		!d.assetFileActionReadyOnUI() || d.mediaPickerPending {
 		return inspectorScope{}, ""
 	}
 	return inspectorScope{

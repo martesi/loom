@@ -45,7 +45,7 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 			d.pruneCanvasSelectionOnUI()
 			if modeChanged {
 				d.canvasMarquee = nil
-				d.bumpPaletteContextOnUI()
+				d.refreshPaletteContextOnUI()
 			}
 			if d.selectedID > 0 && !modeCanvasContains(d.workspace.Canvas, d.workspace.Mode, d.selectedID) {
 				d.selectedID = 0
@@ -73,6 +73,9 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 	if payload != nil && payload.ReconciliationRequired {
 		d.modeReconciliationRequired = true
 		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
+		if payload.ReloadOnly {
+			d.modeStatus = "Canvas reload failed. Editing remains disabled. Try Reload canvas again."
+		}
 		log.Printf("native canvas failure operation=canvas_mode_transition status=%s cause_type=%T", slot.Outcome.Status, slot.Outcome.Err)
 	} else if slot.Outcome.Status == commandSucceeded && payload != nil && payload.ReloadOnly && payload.Canvas != nil {
 		d.workspace.Viewport = payload.Viewport
@@ -88,20 +91,18 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		d.modeStatus = "Canvas reloaded. Mutations are available."
 	} else if slot.Outcome.Status == commandSucceeded && payload != nil && payload.Mode == target {
 		d.modeReconciliationRequired = false
-		d.modeStatus = fmt.Sprintf("%s mode ready.", strings.ToUpper(target[:1])+target[1:])
+		d.modeStatus = fmt.Sprintf("%s mode ready.", canvasModeLabel(target))
+		d.announceCanvasModeOnUI("Switched to " + canvasModeLabel(target) + " mode.")
 		if payload.CenterIntent == d.cameraIntentSequence {
 			d.changeCameraAtIntentOnUI(payload.Center, payload.CenterIntent, 0)
 		}
 	} else {
-		message := "operation did not complete"
-		if slot.Outcome.Err != nil {
-			message = slot.Outcome.Err.Error()
-		}
 		if payload != nil && payload.ReloadOnly {
 			d.modeReconciliationRequired = true
-			d.modeStatus = "Canvas reload failed: " + message + ". Mutations remain disabled; try Reload canvas again."
+			d.modeStatus = "Canvas reload failed. Editing remains disabled. Try Reload canvas again."
 		} else {
-			d.modeStatus = "Mode change failed: " + message
+			d.modeStatus = "Mode change failed: current mode kept."
+			d.reportCanvasModeFailureOnUI(target, slot.Outcome.Err)
 		}
 		log.Printf("native canvas failure operation=canvas_mode_transition status=%s cause_type=%T", slot.Outcome.Status, slot.Outcome.Err)
 	}

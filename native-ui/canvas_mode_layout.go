@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -22,6 +23,10 @@ func layoutCanvasMode(
 	mode string,
 	layoutWidth, groupSpacing float64,
 ) ([]chronolayout.Box, error) {
+	return layoutCanvasModeContext(context.Background(), snapshot, mode, layoutWidth, groupSpacing)
+}
+
+func layoutCanvasModeContext(ctx context.Context, snapshot *service.LayoutSnapshot, mode string, layoutWidth, groupSpacing float64) ([]chronolayout.Box, error) {
 	if snapshot == nil {
 		return nil, errors.New("canvas mode layout snapshot is empty")
 	}
@@ -73,7 +78,7 @@ func layoutCanvasMode(
 		}
 	}
 	width, gap := layoutWidth, groupSpacing
-	projection, err := chronolayout.LayoutChronologicalGraph(chronolayout.Input{
+	projection, err := chronolayout.LayoutChronologicalGraphContext(ctx, chronolayout.Input{
 		Nodes: linkedNodes, Edges: edges, LayoutWidth: &width, GroupSpacing: &gap,
 	})
 	if err != nil {
@@ -82,7 +87,7 @@ func layoutCanvasMode(
 	if mode == string(workspaceToolbarView) {
 		return componentBoxesInNodeOrder(nodes, projection.Components), nil
 	}
-	return spreadEditLayout(nodes, projection, groupSpacing)
+	return spreadEditLayoutContext(ctx, nodes, projection, groupSpacing)
 }
 
 // spreadEditLayout stages only loose nodes at the origin before clearing the
@@ -92,6 +97,10 @@ func spreadEditLayout(
 	projection chronolayout.Projection,
 	groupSpacing float64,
 ) ([]chronolayout.Box, error) {
+	return spreadEditLayoutContext(context.Background(), nodes, projection, groupSpacing)
+}
+
+func spreadEditLayoutContext(ctx context.Context, nodes []chronolayout.Node, projection chronolayout.Projection, groupSpacing float64) ([]chronolayout.Box, error) {
 	connected := make(map[string]bool)
 	positions := make(map[string]chronolayout.Box, len(nodes))
 	for _, component := range projection.Components {
@@ -110,7 +119,7 @@ func spreadEditLayout(
 		return boxesInNodeOrder(nodes, positions)
 	}
 	origin := chronolayout.Point{}
-	staged, err := chronolayout.LayoutChronologicalGraph(chronolayout.Input{
+	staged, err := chronolayout.LayoutChronologicalGraphContext(ctx, chronolayout.Input{
 		Nodes: loose, Edges: nil, StagingCenter: &origin,
 	})
 	if err != nil {
@@ -125,6 +134,9 @@ func spreadEditLayout(
 	}
 	placed := make([]modeObstacle, 0, len(projection.Components))
 	for index, component := range projection.Components {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if len(component.Boxes) == 0 {
 			continue
 		}

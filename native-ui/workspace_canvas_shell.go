@@ -3,6 +3,7 @@ package nativeui
 import (
 	"math"
 	"strings"
+	"time"
 
 	"loom/internal/service"
 
@@ -32,7 +33,7 @@ func (d *Desktop) canvasDockStateOnUI() canvasDockState {
 		if d.selectedID != 0 {
 			state.count++
 		}
-		state.fit = d.canvasHasFitSelectionOnUI() && d.canFitCanvasOnUI()
+		state.fit = d.canvasHasFitSelectionOnUI() && d.canNavigateCanvasCameraOnUI()
 		state.reverse = state.count == 0 && d.canvasEdgeEditActionOnUI() != nil
 	}
 	return state
@@ -110,7 +111,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions) {
 			pill.Style(s.Padding(4, 8), s.Gap(6))
 		}
 		pill.Children(func() {
-			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ChangeMode, actions.CanvasModeReady)
+			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ModePendingTarget, actions.ChangeMode, actions.CanvasModeReady, actions.ModeIndicatorVisible)
 			if extendedWorkspace {
 				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil)
 				canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
@@ -154,34 +155,82 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions) {
 
 const canvasPillRadius = 24
 
-func canvasModeSegment(mode string, change func(string), ready ...func() bool) {
+const canvasModeIndicatorDelay = 150 * time.Millisecond
+
+var (
+	canvasModeSpinnerTrack = lightboxIcon(`<circle cx="12" cy="12" r="9" stroke-width="3"/>`)
+	canvasModeSpinnerArc   = lightboxIcon(`<path d="M12 3a9 9 0 0 1 9 9" stroke-width="3"/>`)
+)
+
+func canvasModeSegment(mode, pending string, change func(string), ready, visible func() bool) {
+	c := ui.Current()
+	if visible == nil {
+		visible = func() bool { return false }
+	}
 	height := float32(32)
 	if !extendedWorkspace {
 		height = 27
 	}
 	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4)).Children(func() {
 		for _, state := range []struct{ id, label string }{{"view", "View"}, {"edit", "Edit"}} {
-			button := ui.ButtonBase().Key(state.id).Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
-				Disabled(func() bool {
-					return change == nil || len(ready) > 0 && ready[0] != nil && !ready[0]()
-				}).Style(s.Height(height), s.Padding(0, 12), s.Radius(canvasPillRadius))
-			textColor := s.Palette.Text
-			if mode == state.id {
-				button.Style(s.Background(s.RGB(0, 103, 198)), s.Hover(s.Background(s.RGB(0, 91, 168))))
-				textColor = s.RGB(255, 255, 255)
-			} else {
-				button.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.04))))
-			}
-			button.Children(func() {
-				ui.Text(state.label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(textColor), s.SingleLine(true))
-			})
-			button.OnClick(func() {
-				if change != nil {
-					change(state.id)
+			ui.Box().Key(state.id).Children(func() {
+				button := ui.ButtonBase().Label(state.label).Role(ui.RoleToggleButton).Checked(mode == state.id).
+					Disabled(func() bool {
+						return pending != "" || change == nil || ready != nil && !ready()
+					}).Style(s.Height(height), s.Padding(0, 12), s.Radius(canvasPillRadius))
+				if state.id == pending {
+					button.Busy(true).Style(s.Disabled(s.Opacity(.85)), s.PaddingLeft(func() float32 {
+						if visible() {
+							return 28
+						}
+						return 12
+					}))
+				}
+				textColor := s.Palette.Text
+				if mode == state.id {
+					button.Style(s.Background(s.RGB(0, 103, 198)), s.Hover(s.Background(s.RGB(0, 91, 168))))
+					textColor = s.RGB(255, 255, 255)
+					if pending != "" {
+						button.Style(s.Disabled(s.Opacity(1)))
+					}
+				} else {
+					button.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.04))))
+				}
+				button.Children(func() {
+					ui.Text(state.label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(textColor), s.SingleLine(true))
+				})
+				button.OnClick(func() {
+					if pending == "" && change != nil {
+						change(state.id)
+					}
+				})
+				if state.id == pending {
+					ui.Show(visible, func() { canvasModeIndicator(c, state.label, height) })
 				}
 			})
 		}
 	})
+}
+
+// The pending target announces separately so the delayed artwork is silent.
+func canvasModeIndicator(c *ui.Context, label string, height float32) {
+	ui.Box().IgnoreInput(true).Role(ui.RoleStatus).Label("Switching to "+label).
+		Style(s.Position(s.Absolute), s.Left(12), s.Top((height-12)/2), s.Width(12), s.Height(12)).
+		Draw(func(p *ui.Painter, bounds ui.Rect) {
+			center := bounds.Center()
+			if p.ReduceMotion() {
+				p.Fill(ui.Rect{X: center.X - 4, Y: center.Y - 4, W: 8, H: 8}, s.RGB(0, 102, 204), 4)
+				return
+			}
+			color := c.Theme().TextMuted
+			p.Icon(canvasModeSpinnerTrack, bounds, color.Alpha(.25))
+			const turn = 900
+			degrees := float32(p.Now().UnixMilli()%turn) * (360.0 / turn)
+			p.Transform(ui.Rotation(degrees).Around(center.X, center.Y), func() {
+				p.Icon(canvasModeSpinnerArc, bounds, color)
+			})
+			p.RepaintAfter(32 * time.Millisecond)
+		})
 }
 
 func staticCanvasDockState(selectedID int64, actions workspaceActions) canvasDockState {
@@ -289,7 +338,7 @@ func canvasShellNotice(actions workspaceActions, errorText string, loading bool)
 	if errorText != "" {
 		messages = append(messages, errorText)
 	}
-	if actions.ModeStatus != "" && (strings.Contains(actions.ModeStatus, "failed") || actions.ReconciliationRequired) {
+	if actions.ModeStatus != "" && actions.ReconciliationRequired {
 		messages = append(messages, actions.ModeStatus)
 	}
 	if strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {

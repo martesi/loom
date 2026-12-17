@@ -36,7 +36,8 @@ func TestNativeModeStaleRevisionReloadsAuthoritativeCanvasAndAllowsRetry(t *test
 	if !found || outcome.Status != commandFailed || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), "stale layout revision") {
 		t.Fatalf("stale mode outcome = %#v found=%t", outcome, found)
 	}
-	if desktop.workspace.Mode != "view" || !strings.HasPrefix(desktop.modeStatus, "Mode change failed:") || !tester.HasText(desktop.modeStatus) {
+	if _, shown := tester.AccessByRole(ui.RoleAlert, canvasModeErrorPrefix+"Edit"); desktop.workspace.Mode != "view" ||
+		!strings.HasPrefix(desktop.modeStatus, "Mode change failed:") || !shown {
 		t.Fatalf("stale mode error/state not visible or target was published: mode=%q status=%q texts=%q", desktop.workspace.Mode, desktop.modeStatus, tester.Texts())
 	}
 	updated := findCanvasImage(t, desktop.workspace.Canvas, changedID)
@@ -71,7 +72,8 @@ func TestNativeModeSettingFailureKeepsGeometryAndSettingsAtomicAndRetries(t *tes
 		!strings.Contains(outcome.Err.Error(), "injected canvas_mode setting failure") {
 		t.Fatalf("atomic mode outcome = %#v found=%t", outcome, found)
 	}
-	if desktop.workspace.Mode != "view" || !strings.HasPrefix(desktop.modeStatus, "Mode change failed:") || !tester.HasText(desktop.modeStatus) {
+	if _, shown := tester.AccessByRole(ui.RoleAlert, canvasModeErrorPrefix+"Edit"); desktop.workspace.Mode != "view" ||
+		!strings.HasPrefix(desktop.modeStatus, "Mode change failed:") || !shown {
 		t.Fatalf("partial setting failure published Edit: mode=%q status=%q texts=%q", desktop.workspace.Mode, desktop.modeStatus, tester.Texts())
 	}
 	if value, err := settings.Get(fixture.path, canvasModeSetting); err != nil || value == "edit" {
@@ -126,6 +128,9 @@ func TestNativeModeReloadFailureDoesNotPublishUnreloadedTargetAndRetryWorks(t *t
 	}
 	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandFailed || !desktop.modeReconciliationRequired {
 		t.Fatalf("failed authoritative reload cleared the mutation gate: result=%#v gate=%t", result, desktop.modeReconciliationRequired)
+	}
+	if strings.Contains(desktop.modeStatus, "injected workspace reload failure") || !strings.Contains(desktop.modeStatus, "Try Reload canvas again") {
+		t.Fatalf("unsafe or unactionable reload status: %q", desktop.modeStatus)
 	}
 	desktop.modeReload = nil
 	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded || desktop.modeReconciliationRequired || desktop.workspace.Mode != "edit" {

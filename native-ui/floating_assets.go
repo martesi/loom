@@ -68,7 +68,7 @@ func (d *Desktop) updateFloatingAssetsLeave(c *ui.Context) {
 }
 
 func (d *Desktop) floatingAssetsPathCopyScope() floatingAssetsPathCopy {
-	return floatingAssetsPathCopy{d.generation, d.paletteContextRevision, d.clipboardCopySequence}
+	return floatingAssetsPathCopy{d.generation, d.assetFileActionRevision, d.clipboardCopySequence}
 }
 
 func (d *Desktop) floatingAssetsPathCopyHeld() bool {

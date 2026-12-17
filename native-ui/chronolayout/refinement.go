@@ -1,6 +1,7 @@
 package chronolayout
 
 import (
+	"context"
 	"math"
 	"sort"
 )
@@ -12,6 +13,10 @@ type refinementResult struct {
 }
 
 func refineChronologicalBoxes(boxes []Box, edges []Edge, layers map[string]float64, onCandidate func(CandidateEvent)) []Box {
+	return refineChronologicalBoxesContext(context.Background(), boxes, edges, layers, onCandidate)
+}
+
+func refineChronologicalBoxesContext(ctx context.Context, boxes []Box, edges []Edge, layers map[string]float64, onCandidate func(CandidateEvent)) []Box {
 	layerValues := make([]float64, 0)
 	seenLayers := make(map[float64]bool)
 	for _, box := range boxes {
@@ -51,7 +56,7 @@ func refineChronologicalBoxes(boxes []Box, edges []Edge, layers map[string]float
 	}
 	evaluations := 0
 	evaluate := func(kind string, candidate []Box) (refinementResult, bool) {
-		if evaluations >= maxRefineAttempts {
+		if ctx.Err() != nil || evaluations >= maxRefineAttempts {
 			return refinementResult{}, false
 		}
 		evaluations++

@@ -1,6 +1,7 @@
 package chronolayout
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -29,6 +30,10 @@ type sugiNode struct {
 }
 
 func computeSubgraphLayout(nodes []Node, edges []Edge) (map[string]Point, map[string]float64, error) {
+	return computeSubgraphLayoutContext(context.Background(), nodes, edges)
+}
+
+func computeSubgraphLayoutContext(ctx context.Context, nodes []Node, edges []Edge) (map[string]Point, map[string]float64, error) {
 	positions := make(map[string]Point, len(nodes))
 	layers := make(map[string]float64, len(nodes))
 	if len(nodes) == 0 {
@@ -103,7 +108,7 @@ func computeSubgraphLayout(nodes []Node, edges []Edge) (map[string]Point, map[st
 			layerModel.objective[variables[child]]--
 		}
 	}
-	layerValues, err := solveLP(layerModel, true)
+	layerValues, err := solveLP(ctx, layerModel, true)
 	if err != nil {
 		return nil, nil, fmt.Errorf("assign Sugiyama layers: %w", err)
 	}
@@ -126,8 +131,11 @@ func computeSubgraphLayout(nodes []Node, edges []Edge) (map[string]Point, map[st
 		return nil, nil, err
 	}
 	assignSugiLayerCoordinates(layerNodes)
-	decrossSugiLayers(layerNodes)
-	if err := assignSugiCoordinates(layerNodes); err != nil {
+	decrossSugiLayers(ctx, layerNodes)
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err := assignSugiCoordinates(ctx, layerNodes); err != nil {
 		return nil, nil, err
 	}
 

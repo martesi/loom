@@ -241,6 +241,7 @@ func (d *Desktop) changePage(page workspacePage) {
 
 func (d *Desktop) changePageOnUI(page workspacePage) {
 	if d.page != page {
+		d.cancelCanvasModePrecomputeOnUI()
 		d.focusCanvas = false
 		d.resetAssetListSelectionOnUI()
 		d.clearPostersOnUI()

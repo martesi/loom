@@ -174,13 +174,13 @@ func (d *Desktop) toggleFocusCanvasOnUI() bool {
 }
 
 func (d *Desktop) canvasHasFitSelectionOnUI() bool {
-	return !d.canvasSelectionUsesAssetsOnUI() && d.modeCommandID == 0 && d.arrangeCommandID == 0 &&
+	return !d.canvasSelectionUsesAssetsOnUI() && d.arrangeCommandID == 0 &&
 		(d.selectedID != 0 || len(d.selectedCanvasIDs) != 0)
 }
 
 func (d *Desktop) fitSelectionViewportOnUI() (service.Viewport, bool) {
 	c := ui.Current()
-	if c == nil || !d.canvasHasFitSelectionOnUI() || !d.canFitCanvasOnUI() {
+	if c == nil || !d.canvasHasFitSelectionOnUI() || !d.canNavigateCanvasCameraOnUI() {
 		return service.Viewport{}, false
 	}
 	w := d.workspace

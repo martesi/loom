@@ -89,7 +89,7 @@ func (d *Desktop) renderInspectorEdits(s *inspectorState) {
 }
 
 func (d *Desktop) renderInspectorTags(s *inspectorState) {
-	saveDisabled := s.busy || d.arrangeCommandID != 0
+	saveDisabled := s.busy || d.arrangeCommandID != 0 || d.modeCommandID != 0
 	ui.Text("Tags").Style(style.FontWeight(style.Weight(inspectorHeadingWeight(s))))
 	tags := make(map[int64]service.TagInfo)
 	counts := make(map[int64]int)

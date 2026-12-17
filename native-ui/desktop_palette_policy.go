@@ -133,6 +133,9 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 	case "go-to-source", "go-to-derived":
 		return d.paletteRelationshipTarget(id) > 0, "Select a related image or relationship."
 	case "rescan-repository":
+		if d.modeCommandID != 0 {
+			return false, "Wait for the Canvas mode to finish switching."
+		}
 		if d.paletteRescanPending {
 			return false, "Rescan already in progress."
 		}
@@ -165,6 +168,9 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 		}
 		return true, ""
 	case "add-tag":
+		if d.modeCommandID != 0 {
+			return false, "Wait for the Canvas mode to finish switching."
+		}
 		if d.inspectorScopeOnUI().path == "" {
 			return false, "Select available assets."
 		}

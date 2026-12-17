@@ -480,6 +480,8 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 				settingsRepositoryStatus("Rescanning repository…")
 			} else if data.BusyOperation == "invalidate" {
 				settingsRepositoryStatus("Removing generated renditions…")
+			} else if data.BusyOperation == "mode-switch" {
+				settingsRepositoryStatus("Switching Canvas mode…")
 			}
 			if data.Feedback != "" {
 				settingsRepositoryStatus(data.Feedback)
@@ -541,7 +543,8 @@ func settingsRepositoryStatus(message string) {
 
 func settingDisabled(data *SettingsSnapshot, key SettingKey) bool {
 	state := data.Availability[key]
-	return state.Loading || state.Saving || state.LoadFailed || state.Unavailable
+	return key != SettingTheme && data.BusyOperation == "mode-switch" ||
+		state.Loading || state.Saving || state.LoadFailed || state.Unavailable
 }
 
 func normalizeGroupSpacing(value string) string {

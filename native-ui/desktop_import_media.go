@@ -88,6 +88,9 @@ func (d *Desktop) startNativeMediaImportWithContextOnUI(repository repoapp.Repos
 }
 
 func (d *Desktop) startNativeMediaImportToOnUI(repository repoapp.Repository, result nativeMediaImportResult, run func(context.Context) ([]int64, error)) {
+	if d.modeCommandID != 0 {
+		return
+	}
 	canvas := *d.workspace.Canvas
 	canvas.Images = slices.Clone(canvas.Images)
 	d.startNavigationOnUI(func(ctx context.Context) (*WorkspaceData, []repoapp.Repository, error) {

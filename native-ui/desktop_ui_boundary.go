@@ -10,6 +10,7 @@ func (d *Desktop) runOnUI(update func()) {
 	defer func() {
 		if len(d.presentations) != 0 {
 			d.syncCanvasDrawersOnUI()
+			d.scheduleCanvasModePrecomputeOnUI()
 		}
 		d.dismissStaleCanvasContextMenuOnUI()
 		d.publishDesktopPresentationOnUI()

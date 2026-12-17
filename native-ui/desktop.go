@@ -94,6 +94,7 @@ type Desktop struct {
 	loading                    bool
 	closed                     bool
 	palette                    CommandPaletteState
+	assetFileActionRevision    uint64
 	paletteContextRevision     uint64
 	paletteRecentIDs           []string
 	palettePendingCamera       map[uint64]string
@@ -120,6 +121,7 @@ type Desktop struct {
 	settingsState              SettingsViewState
 	settingsSnapshot           SettingsSnapshot
 	settingsLoadID             uint64
+	settingsPendingSaves       int
 	settingsSaving             map[SettingKey]uint64
 	settingsSet                func(string, string, string) error
 	settingsGet                func(string, string) (string, error)
@@ -152,6 +154,7 @@ type Desktop struct {
 	arrangeCalculate           arrangeInputCalculator
 	arrangeReload              func(string) (*service.CanvasData, error)
 	viewLayoutWidthSet         func(string, float64) error // Optional pre-commit test hook; the atomic write remains authoritative.
+	modePrecompute             canvasModePrecompute
 	modeCommandID              uint64
 	modeCommandPath            string
 	modeCommandGen             uint64
@@ -408,9 +411,13 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	var selectRepository func(string)
 	var refreshRepositorySwitcher func()
 	var openCommandPalette func()
+	if !d.closed && d.owner != nil && d.dispatcher != nil {
+		if !d.loading || len(presentation) != 0 {
+			selectRepository = desktopOnUI(d, d.switchRecentRepositoryOnUI)
+			refreshRepositorySwitcher = d.refreshRepoSwitcherOnUI
+		}
+	}
 	if !d.closed && !d.loading && d.owner != nil && d.dispatcher != nil {
-		selectRepository = desktopOnUI(d, d.switchRecentRepositoryOnUI)
-		refreshRepositorySwitcher = d.refreshRepoSwitcherOnUI
 		openCommandPalette = func() {
 			d.runOnUI(func() {
 				d.paletteFromHeader = true
@@ -481,7 +488,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	var drawers func() canvasDrawerView
 	var drawerActions func() canvasDrawerActions
 	var selectAssets func(bool, int64) bool
-	var canvasModeReady, canvasFitReady, canvasResetReady func() bool
+	var canvasModeReady, canvasFitReady, canvasResetReady, modeIndicatorVisible func() bool
 	renderCanvasMenu := d.renderCanvasContextMenu
 	if len(presentation) != 0 {
 		p := presentation[0]
@@ -525,7 +532,13 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 				return check()
 			}
 		}
-		canvasModeReady = afterCanvasLayout(d.canChangeCanvasModeOnUI)
+		if modeID := d.modeCommandID; modeID != 0 {
+			modeIndicatorVisible = func() bool { return p.modeIndicator.Get() == modeID }
+		}
+		modeReadyAfterLayout := afterCanvasLayout(d.canChangeCanvasModeOnUI)
+		canvasModeReady = func() bool {
+			return !p.canvas.Get().modeStartBlocked && modeReadyAfterLayout()
+		}
 		canvasFitReady = afterCanvasLayout(d.canFitCanvasOnUI)
 		canvasResetReady = afterCanvasLayout(d.canNavigateCanvasCameraOnUI)
 	}
@@ -613,6 +626,8 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			SetTagFilter:           setTagFilter,
 			ClearAssetFilters:      clearAssetFilters,
 			ChangeMode:             changeMode,
+			ModePendingTarget:      d.canvasModePendingTargetOnUI(),
+			ModeIndicatorVisible:   modeIndicatorVisible,
 			ModeStatus:             d.modeStatus,
 			ReconciliationRequired: d.modeReconciliationRequired,
 			ReloadCanvas:           reloadCanvas,
@@ -622,6 +637,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			ToggleFocusCanvas:      toggleFocusCanvas,
 			CanvasInteractive:      !d.modeReconciliationRequired,
 			CanvasHost:             &d.canvasHost,
+			OnCanvasHostLayout:     func() { d.runOnUI(func() {}) },
 			CanvasPageFocus:        &d.pageFocus,
 			CameraStatus:           d.cameraStatus,
 			Arrange:                arrange,
@@ -685,6 +701,10 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			p := presentation[0]
 			actions.ReadShellNotice = p.notice.Get
 			actions.RepositoryMenuOpen = p.repositoryMenu
+			actions.RepositoryMenuReady = func() bool { return !p.surface.Get().loading }
+			actions.OpenSettings = func() {
+				d.runOnUI(func() { d.openWorkspaceSettingsOnUI(&d.repositoryActionsFocus) })
+			}
 			actions.ReadRepositories = p.recent.Get
 			actions.ReadWindowFocusNotice = p.windowNotice.Get
 			actions.ReadAssetBrowse = p.browse.Get

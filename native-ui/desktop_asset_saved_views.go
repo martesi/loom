@@ -165,6 +165,9 @@ func (d *Desktop) deleteAssetSavedViewOnUI() {
 }
 
 func (d *Desktop) writeAssetSavedViewsOnUI(views []assetSavedView, index int, view assetSavedView, tagName string, remove bool) {
+	if d.modeCommandID != 0 {
+		return
+	}
 	set := d.settingsSet
 	if set == nil {
 		set = (&service.SettingsService{}).Set

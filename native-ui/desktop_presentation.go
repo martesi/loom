@@ -70,7 +70,7 @@ type desktopInspectorSnapshot struct {
 }
 
 func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
-	snapshot := desktopInspectorSnapshot{owner: d.inspector, arranging: d.arrangeCommandID != 0}
+	snapshot := desktopInspectorSnapshot{owner: d.inspector, arranging: d.arrangeCommandID != 0 || d.modeCommandID != 0}
 	if d.canvasDrawers.inspectorVisible {
 		snapshot.relationRevision = d.paletteContextRevision
 	}
@@ -114,6 +114,8 @@ func (d *Desktop) desktopSettingsSnapshotOnUI() desktopSettingsSnapshot {
 		snapshot.BusyOperation = "invalidate"
 	case d.paletteRescanPending:
 		snapshot.BusyOperation = "rescan"
+	case d.modeCommandID != 0:
+		snapshot.BusyOperation = "mode-switch"
 	}
 	if d.paletteRescanError != "" {
 		snapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
@@ -150,6 +152,7 @@ func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
 type desktopPresentation struct {
 	context          *ui.Context
 	surface          *ui.Signal[desktopSurface]
+	modeIndicator    *ui.Signal[uint64]
 	landing          *ui.Signal[desktopLanding]
 	lastSurface      desktopSurface
 	lastLanding      desktopLanding
@@ -218,7 +221,8 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 		windowNotice := d.repositoryFocusNoticeOnUI()
 		p = &desktopPresentation{
 			context: c, surface: ui.NewSignal(initial), lastSurface: initial,
-			landing: ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
+			modeIndicator: ui.NewSignal(uint64(0)),
+			landing:       ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
 			posters: ui.NewSignalFunc(desktopPosters{d.canvasPosterRevision, maps.Clone(d.canvasPosterBitmaps)},
 				func(a, b desktopPosters) bool { return a.revision == b.revision }),
 			lastPosters: d.canvasPosterRevision,
@@ -251,6 +255,22 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 	})
 	ui.OnCleanup(func() {
 		d.runOnUI(func() { delete(d.presentations, p) })
+	})
+	var cancelModeIndicator func()
+	ui.OnCleanup(func() {
+		if cancelModeIndicator != nil {
+			cancelModeIndicator()
+		}
+	})
+	ui.Watch(func() uint64 { return p.surface.Get().modeCommand }, func(id, _ uint64) {
+		if cancelModeIndicator != nil {
+			cancelModeIndicator()
+			cancelModeIndicator = nil
+		}
+		p.modeIndicator.Set(0)
+		if id != 0 {
+			cancelModeIndicator = c.After(canvasModeIndicatorDelay, func() { p.modeIndicator.Set(id) })
+		}
 	})
 	ui.Watch(func() bool { return c.Size().Get().Width <= canvasDrawerCompactViewport }, func(compact, _ bool) {
 		d.runOnUI(func() { d.canvasDrawers.compact = compact })

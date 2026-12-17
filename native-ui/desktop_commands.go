@@ -256,6 +256,9 @@ func (d *Desktop) applyNavigationOutcomeOnUI(slot currentCommandOutcome) {
 }
 
 func cameraNotSavedMessage(outcome commandOutcome) string {
+	if outcome.Status == commandBlocked {
+		return "Camera not saved: a previous Canvas operation failed."
+	}
 	if outcome.Status == commandUnknown {
 		return "Camera not saved: save outcome is unknown. Retry a camera save before navigating."
 	}

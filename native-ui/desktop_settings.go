@@ -244,7 +244,7 @@ func (d *Desktop) settingsActionsOnUI() SettingsActions {
 }
 
 func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) {
-	if d.closed || !d.settingsOpen || d.workspace == nil || d.dispatcher == nil {
+	if d.modeCommandID != 0 || d.closed || !d.settingsOpen || d.workspace == nil || d.dispatcher == nil {
 		return
 	}
 	availability := d.settingsSnapshot.Availability[key]
@@ -276,6 +276,8 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 		d.settingsSnapshot.Feedback = "Settings saving is unavailable while the window closes."
 		return
 	}
+	// A repository write outlives the settings modal that accepted it.
+	d.settingsPendingSaves++
 	d.deferUIEffect(d.dispatcher.Invalidate)
 }
 
@@ -370,6 +372,9 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error) {
 	if d.closed {
 		return
+	}
+	if d.settingsPendingSaves > 0 {
+		d.settingsPendingSaves--
 	}
 	d.settingsQueueMu.Lock()
 	delete(d.settingsShutdownErrors, request.sequence)

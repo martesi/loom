@@ -15,6 +15,7 @@ type assetFolderReveal struct {
 	owner       *inspectorState
 	scope       inspectorScope
 	revision    uint64
+	source      assetFileSource
 	path        string
 	cancel      context.CancelFunc
 	assetMenuID int64
@@ -25,7 +26,7 @@ type assetFolderReveal struct {
 
 func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
 	scope := d.inspectorScopeOnUI()
-	if len(scope.ids) != 1 || !d.inspectorFileSelectionReadyOnUI() || d.folderCreate != nil ||
+	if len(scope.ids) != 1 || !d.inspectorReadableFileSelectionOnUI() || d.folderCreate != nil ||
 		d.mediaPickerPending {
 		return inspectorScope{}, ""
 	}
@@ -78,7 +79,7 @@ func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspec
 	}
 	d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{
 		trigger:   focus,
-		workspace: d.workspace, owner: owner, scope: scope, revision: d.paletteContextRevision, path: path,
+		workspace: d.workspace, owner: owner, scope: scope, path: path,
 		assetMenuID: assetMenuID, openDrawer: assetMenuID == 0 && (scope.page == canvasPage || owner != nil && owner.docked),
 	})
 }
@@ -90,6 +91,8 @@ func (d *Desktop) startAssetFolderRevealWorkOnUI(request *assetFolderReveal) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	request.cancel = cancel
+	request.revision = d.assetFileActionRevision
+	request.source = d.assetFileSourceOnUI(request.scope.folder, request.scope.ids[0])
 	d.assetFolderReveal = request
 	scope := request.scope
 	go func() {
@@ -98,14 +101,14 @@ func (d *Desktop) startAssetFolderRevealWorkOnUI(request *assetFolderReveal) {
 		var err error
 		if extendedWorkspace {
 			location, err = service.LocateAssetFolder(ctx, scope.path, scope.ids[0], request.path)
-		} else if err = service.CheckAssetFileLocation(ctx, scope.path, scope.ids[0], request.path); err == nil && ctx.Err() == nil {
-			err = service.RevealInFileManager(request.path)
+		} else {
+			err = service.CheckAssetFileLocation(ctx, scope.path, scope.ids[0], request.path)
 		}
 		if location.Mount != nil {
 			context.AfterFunc(ctx, func() { _ = location.Mount.Close() })
 		}
 		d.dispatch(scope.generation, func() {
-			d.finishAssetFolderRevealOnUI(request, location, err)
+			d.finishAssetFolderRevealOnUI(ctx, request, location, err, false)
 		})
 	}()
 }
@@ -117,15 +120,19 @@ func (d *Desktop) cancelAssetFolderRevealOnUI() {
 	}
 }
 
-func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, location service.AssetFolderLocation, err error) {
+func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *assetFolderReveal, location service.AssetFolderLocation, err error, launched bool) {
 	if d.assetFolderReveal != request {
 		return
 	}
-	d.assetFolderReveal = nil
 	_, path := d.assetFolderRevealTargetOnUI()
 	current := d.inspectorScopeCurrentOnUI(request.scope)
 	if request.relation.edge.ID != 0 {
-		path, current = d.inspectorRelatedFolderTargetOnUI(request.relation, request.scope.ids[0])
+		// Mode commits replace CanvasData without changing this relationship.
+		relation := request.relation
+		if d.workspace == request.workspace {
+			relation.canvas, relation.revision = d.workspace.Canvas, d.paletteContextRevision
+		}
+		path, current = d.inspectorRelatedFolderTargetOnUI(relation, request.scope.ids[0])
 	} else if request.assetMenuID != 0 {
 		var scope inspectorScope
 		if request.scope.drawer {
@@ -136,11 +143,30 @@ func (d *Desktop) finishAssetFolderRevealOnUI(request *assetFolderReveal, locati
 		current = request.scope.matches(scope)
 	}
 	if d.workspace != request.workspace || (!request.scope.drawer || request.owner != nil) && d.inspector != request.owner || d.palette.Open ||
-		d.paletteContextRevision != request.revision || path != request.path || !current ||
+		d.assetFileActionRevision != request.revision || path != request.path || !current ||
+		d.assetFileSourceOnUI(request.scope.folder, request.scope.ids[0]) != request.source ||
 		request.owner != nil && (request.owner.busy) {
+		d.assetFolderReveal = nil
 		d.deferUIEffect(request.cancel)
 		return
 	}
+	if err == nil && !extendedWorkspace && !launched {
+		// A stale proof must not open a window for a repository, drawer or
+		// source that changed before the UI accepted its result.
+		if done := d.trackNoOwnerWork(); done != nil {
+			go func() {
+				defer done()
+				if err := ctx.Err(); err == nil {
+					err := service.RevealInFileManager(request.path)
+					d.dispatch(request.scope.generation, func() {
+						d.finishAssetFolderRevealOnUI(ctx, request, service.AssetFolderLocation{}, err, true)
+					})
+				}
+			}()
+			return
+		}
+	}
+	d.assetFolderReveal = nil
 	if err != nil {
 		d.deferUIEffect(request.cancel)
 		log.Printf("native folder operation=reveal cause_type=%T", err)

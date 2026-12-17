@@ -48,7 +48,11 @@ type inspectorEdit struct {
 }
 
 func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
-	if !d.assetLifecycleReadyOnUI() || d.paletteRescanPending || d.trashConfirmation != nil {
+	return d.modeCommandID == 0 && d.inspectorReadableFileSelectionOnUI()
+}
+
+func (d *Desktop) inspectorReadableFileSelectionOnUI() bool {
+	if !d.assetFileActionReadyOnUI() || d.paletteRescanPending || d.trashConfirmation != nil {
 		return false
 	}
 	switch d.page {
@@ -202,7 +206,7 @@ func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 
 func (d *Desktop) runInspectorWorkOnUI(s *inspectorState, edit inspectorEdit) {
 	if d.inspector != s || s.busy || !d.inspectorScopeCurrentOnUI(s.scope) ||
-		edit != (inspectorEdit{}) && d.arrangeCommandID != 0 {
+		edit != (inspectorEdit{}) && (d.arrangeCommandID != 0 || d.modeCommandID != 0) {
 		return
 	}
 	done := d.trackNoOwnerWork()
