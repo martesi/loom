@@ -68,7 +68,7 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 	cursor := ui.NewSignal(cursorID)
 	var paint *assetPosterPaint
 	if actions.SetAssetsPosters != nil && actions.AssetsPoster != nil {
-		paint = &assetPosterPaint{}
+		paint = &assetPosterPaint{grid: true}
 	}
 	drawer := actions.Drawers.assetsVisible
 	surface := ui.Column().Key(actions.WorkspaceGeneration).

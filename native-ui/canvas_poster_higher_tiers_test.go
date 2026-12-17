@@ -191,8 +191,11 @@ func TestNativeCanvasUsesSettledHigherCachedTiers(t *testing.T) {
 	tester.SetScale(1)
 	tester.Frame()
 	tester.Advance(canvasPromotionDelay)
+	awaitCanvasPromotionOutcome(t, d, dispatch, tester, false)
 	assertCanvasPromotionPixels(t, tester, fixture, false)
-	assertNoCanvasPromotionDemand(t, d)
+	if d.canvasPosterRequest.tier > canvasPosterTier {
+		t.Fatal("lower scale still requested high detail")
+	}
 }
 
 func seedHigherCanvasPoster(t *testing.T, path string, id int64, tier int, payload string) {

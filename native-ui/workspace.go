@@ -241,7 +241,7 @@ type workspaceActions struct {
 	CanvasDrawerActions    func() canvasDrawerActions
 	CanvasModeReady        func() bool
 	CanvasFitReady         func() bool
-	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) *ui.Bitmap
+	CanvasPromotedPoster   func(*ui.Painter, *service.CanvasData, canvasPosterProjection) canvasPosterPaint
 	SelectedCanvasIDs      []int64
 	CanvasPointer          func(surfaceInput, canvasFrame) bool
 	RenderCanvasMenu       func()
@@ -255,6 +255,7 @@ type workspaceActions struct {
 	AssetRowFocus          *ui.Element
 	AssetFocused           func(int64, ui.Element)
 	RestoreAssetFocus      func() int64
+	LightboxReturnRow      func() int64
 	CanvasGesture          canvasPointerGesture
 	CanvasNudge            func(chronolayout.Point, bool) bool
 	CanvasResize           bool

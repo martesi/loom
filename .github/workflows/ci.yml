@@ -66,7 +66,7 @@ jobs:
       - name: Test Windows confirmed Trash purge safety
         run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
       - name: Test Windows confined previews and export paths
-        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|NonPickerCopy|SaveLightboxOriginal|LightboxPickerPNG|LightboxRendition|LightboxPlatformDecoder|LightboxModernStillUsesSelectedBudget|LinkedCanvas|LargeLinkedJPEG|NativeDecodeFailure|VerifiedLinkedStill|RenditionCold|RenditionClose)' -count=1 -v
+        run: go test ./internal/service -run '^Test(WindowsConfinedPreview|PublicPreview|PreviewSnapshot|PreviewSessionCacheReplacedDuringRead|ScannedPNG|PickerCopySourceProof|PickerCopyLookup|PickerCopyProvenance|NonPickerCopy|SaveLightboxOriginal|LightboxPickerPNG|LightboxRendition|LightboxPlatformDecoder|LightboxModernStillUsesSelectedBudget|LinkedCanvas|LargeLinkedJPEG|VerifiedVisibleCanvasCrop|VisibleCanvasCrop|NativeDecodeFailure|VerifiedLinkedStill|RenditionCold|RenditionClose)' -count=1 -v
       - run: go test ./...
         working-directory: native-ui
       - name: Require real FFmpeg native previews and Inspector compression
@@ -88,7 +88,7 @@ jobs:
             throw 'The pinned FFmpeg executable is missing'
           }
           $env:PATH = "$bin;$env:PATH"
-          go test . -run '^Test(WindowsLightboxWIC(JPEGRendersEXIFOrientations|OpensOriginalOnEntry)|Native(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$' -count=1 -v
+          go test . -run '^Test(WindowsLightboxWIC(JPEGRendersEXIFOrientations|OpensOriginalOnEntry|ReadsVerifiedLinkedOriginal)|WindowsCanvasWICCrop(MatchesOrientedFullPixels|VerifiedLargeJPEG)|Native(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$' -count=1 -v
       - name: Require Windows alias ACL denial test to pass
         shell: pwsh
         working-directory: native-ui
@@ -131,3 +131,7 @@ jobs:
           key: go-native-window-smoke-${{ runner.os }}-${{ hashFiles('native-ui/go.sum') }}
           restore-keys: go-native-window-smoke-${{ runner.os }}-
       - run: nix develop .#native-smoke --command task test:native-window-smoke
+      - name: Require Linux TurboJPEG full and cropped native pixels
+        env:
+          LOOM_TEST_TURBOJPEG: '1'
+        run: nix develop .#native-smoke --command go -C native-ui test . -run '^TestLinuxTurboJPEG' -count=1 -v

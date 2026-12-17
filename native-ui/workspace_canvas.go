@@ -337,16 +337,16 @@ func renderRetainedCanvasCard(host ui.Element, row *ui.Store[displayedCanvasBox]
 					ui.Effect(func() { zoom(); placeholder.Repaint() })
 					return
 				}
-				var promoted func(*ui.Painter) *ui.Bitmap
+				var promoted func(*ui.Painter) canvasPosterPaint
 				if actions.CanvasPromotedPoster != nil {
-					promoted = func(p *ui.Painter) *ui.Bitmap {
+					promoted = func(p *ui.Painter) canvasPosterPaint {
 						key := posterKey(row.Peek().item)
 						for _, projection := range promotions() {
 							if projection.key == key {
 								return actions.CanvasPromotedPoster(p, frame.Peek().source, projection)
 							}
 						}
-						return nil
+						return canvasPosterPaint{}
 					}
 				}
 				surface := canvasPosterCard(func() ui.Rect { return row.Get().bounds }, poster.bitmap, promoted)

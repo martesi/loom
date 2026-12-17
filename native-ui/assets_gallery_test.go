@@ -181,13 +181,18 @@ func TestAssetsGalleryBoundsPreviewDemandDuringScroll(t *testing.T) {
 	if !found || card.Bounds.W >= gallery.Bounds.W || card.Bounds.X+card.Bounds.W > gallery.Bounds.X+gallery.Bounds.W {
 		t.Fatalf("long filename changed the width of its gallery column: card=%+v gallery=%+v", card.Bounds, gallery.Bounds)
 	}
-	first := assetPosterKey(assets[0])
-	if len(demanded) < 2 || !slices.Contains(demanded, first) || slices.Contains(demanded, assetPosterKey(assets[assetCount-1])) {
+	demands := func(id int64) bool {
+		return slices.ContainsFunc(demanded, func(key canvasPosterKey) bool {
+			return key.id == id && key.gridSide > 0
+		})
+	}
+	first := assets[0].ID
+	if len(demanded) < 2 || !demands(first) || demands(assets[assetCount-1].ID) {
 		t.Fatalf("gallery demand does not match initial viewport: %v", demanded)
 	}
 	tester.Scroll(ui.Point{X: gallery.Bounds.X + gallery.Bounds.W/2, Y: gallery.Bounds.Y + gallery.Bounds.H/2}, 0, 680)
 	tester.Frame()
-	if len(demanded) < 2 || slices.Contains(demanded, first) {
+	if len(demanded) < 2 || demands(first) {
 		t.Fatalf("gallery retained the offscreen first thumbnail after scrolling: %v", demanded)
 	}
 }

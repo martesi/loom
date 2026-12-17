@@ -140,8 +140,34 @@ func (d *Desktop) renderLightbox() {
 	d.watchDialogClose(open, nil, func() {
 		if d.lightbox == s {
 			d.dismissLightboxOnUI()
+			d.restoreLightboxAssetOpenerOnUI(s)
 		}
 	})
+}
+
+// Only a dismissal of this live dialog restores its original asset row.
+// Navigation also dismisses Lightbox but must not give focus to a new repo.
+func (d *Desktop) restoreLightboxAssetOpenerOnUI(s *lightboxState) {
+	opener := s.assetOpener
+	if opener.id == 0 {
+		return
+	}
+	for p := range d.presentations {
+		d.deferUIEffect(func() {
+			p.context.Post(func() {
+				d.uiMu.Lock()
+				current := !d.closed && !d.loading && d.workspace == s.repository &&
+					d.generation == opener.generation && d.page == opener.page &&
+					d.assetFolder == s.folder && d.lightbox == nil &&
+					(opener.page == assetsPage || d.drawerAssetsVisibleOnUI())
+				d.uiMu.Unlock()
+				if current {
+					p.lightboxReturnRow.Set(opener.id)
+					p.context.Post(func() { p.lightboxReturnRow.Set(0) })
+				}
+			})
+		})
+	}
 }
 
 func (d *Desktop) dismissLightboxNoticeOnUI(s *lightboxState, restore bool) bool {

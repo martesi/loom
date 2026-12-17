@@ -72,7 +72,7 @@ func (s *PreviewSession) LookupLightboxRendition(ctx context.Context, r PreviewR
 }
 
 // LookupLightboxRenditionWithDecoder enables a native codec for a selected,
-// verified ordinary JPEG outside the portable decoder's size budget.
+// verified JPEG outside the portable decoder's size budget.
 func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context, r PreviewRequest, path string, revision int64, fingerprint string, decoder OriginalJPEGDecoder) (result PreviewResult, err error) {
 	if !r.IsVideo {
 		defer func() {
@@ -97,7 +97,7 @@ func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context,
 		return result, err
 	}
 	if lightboxStillExtension(strings.ToLower(filepath.Ext(source.path))) {
-		linked, linkedErr := s.lookupLinkedLightboxOriginal(ctx, r, source)
+		linked, linkedErr := s.lookupLinkedLightboxOriginal(ctx, r, source, decoder)
 		if linked.Outcome == PreviewReady || linked.Outcome == PreviewBusy || linked.Outcome == PreviewCanceled || linked.CleanupFailed {
 			return linked, linkedErr
 		}

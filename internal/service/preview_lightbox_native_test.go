@@ -77,7 +77,7 @@ func TestLightboxPlatformDecoderRejectsStaleSource(t *testing.T) {
 	}
 }
 
-func TestLightboxPlatformDecoderDoesNotReadLinkedOriginal(t *testing.T) {
+func TestLightboxPlatformDecoderReadsVerifiedLinkedOriginal(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "wide.jpg")
 	var encoded bytes.Buffer
@@ -112,13 +112,24 @@ func TestLightboxPlatformDecoderDoesNotReadLinkedOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.CloseError()
-	got, _ := s.LookupLightboxRenditionWithDecoder(t.Context(), PreviewRequest{ImageID: row.ID, Tier: 640},
-		row.FilePath, row.SourceRevision, row.SourceFingerprint, func(context.Context, []byte, int, int, int) image.Image {
-			t.Fatal("linked original reached platform decoder")
-			return nil
+	want := image.Rect(0, 0, 4200, 500)
+	calls := 0
+	got, err := s.LookupLightboxRenditionWithDecoder(t.Context(), PreviewRequest{ImageID: row.ID, Tier: 640},
+		row.FilePath, row.SourceRevision, row.SourceFingerprint,
+		func(_ context.Context, data []byte, width, height, orientation int) image.Image {
+			calls++
+			if !bytes.Equal(data, encoded.Bytes()) || image.Pt(width, height) != want.Size() || orientation != 1 {
+				t.Fatalf("linked decoder input differs from the registered original: %dx%d orientation=%d", width, height, orientation)
+			}
+			decoded, decodeErr := jpeg.Decode(bytes.NewReader(data))
+			if decodeErr != nil {
+				t.Fatal(decodeErr)
+			}
+			return decoded
 		})
-	if got.Image != nil || got.ViewOnly {
-		t.Fatal("oversized linked JPEG showed original pixels outside its portable scope")
+	if err != nil || calls != 1 || got.Outcome != PreviewReady || got.Image == nil ||
+		got.Image.Bounds() != want || !got.ViewOnly || got.ThumbnailOnly {
+		t.Fatalf("verified linked original was not returned at full size: calls=%d result=%+v err=%v", calls, got, err)
 	}
 }
 

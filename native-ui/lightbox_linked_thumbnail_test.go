@@ -37,8 +37,8 @@ func testLightboxLinkedPreview(t *testing.T, original bool) {
 			if original {
 				bounds = image.Rect(0, 0, 1440, 1440)
 			} else {
-				// A present original beyond the portable axis limit.
-				bounds = image.Rect(0, 0, 4200, 500)
+				// A present original beyond both portable and native JPEG axis limits.
+				bounds = image.Rect(0, 0, 8200, 500)
 			}
 		}
 		pixels := image.NewRGBA(bounds)

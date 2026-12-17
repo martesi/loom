@@ -41,7 +41,14 @@ func previewSourceForSlide(asset service.LibraryRow) lightboxPreviewSource {
 	return lightboxPreviewSource{asset.FilePath, asset.SourceRevision, asset.SourceFingerprint}
 }
 
+type lightboxAssetOpener struct {
+	id         int64
+	page       workspacePage
+	generation uint64
+}
+
 type lightboxState struct {
+	assetOpener           lightboxAssetOpener
 	fileCheck             *lightboxFileCheck
 	infoTab               int
 	canvasDock            canvasDockState
@@ -100,6 +107,7 @@ func (d *Desktop) openLightboxFromAssetsOnUI(id int64, fromAssets bool) bool {
 	s := &lightboxState{repository: d.workspace, info: d.lightboxInfoOpen, canvasDock: d.canvasDockStateOnUI()}
 	if fromAssets {
 		s.folder = d.assetFolder
+		s.assetOpener = lightboxAssetOpener{id, d.page, d.generation}
 	}
 	asset, ok := s.asset(id)
 	if !ok {
