@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
+	"loom/internal/store"
 )
 
 func TestLargeAssetTagCatalogCoalescesAndWarnsWithoutBlockingUI(t *testing.T) {
@@ -81,5 +82,65 @@ func TestFloatingTagPagesReachChoicesBeyondFormerLimit(t *testing.T) {
 	}
 	if !view.HasText("Tag 139") || view.HasText("Tag 000") {
 		t.Fatal("final page lost later tag choices")
+	}
+}
+
+func TestFloatingTagPageKeepsSelectedOffPageTagRemovable(t *testing.T) {
+	prior := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prior })
+	path, images := seedChronologicalAssets(t)
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 50 {
+		tag, err := repo.FindOrCreateTag(fmt.Sprintf("Tag %03d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.AddImageTag(images["oldest.png"].ID, tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	d, dispatch, tester := openArchivedAssetBrowser(t, path)
+	awaitRepositoryPhase(t, dispatch, func() bool { return d.assetTagCatalogRequest != nil }, tester.Frame, "tag catalog")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	clickDrawerPaletteControl(t, tester, "Filter assets")
+	clickDrawerPaletteControl(t, tester, "Paired")
+	clickDrawerPaletteControl(t, tester, "Tag 000")
+	if !d.currentAssetTagCatalog().selected["Tag 000"] {
+		t.Fatal("selecting the chip did not activate its exact tag")
+	}
+	clickDrawerPaletteControl(t, tester, "Next tags")
+	if _, shown := tester.AccessByRole(ui.RoleToggleButton, "Tag 024"); !shown {
+		t.Fatal("page two choices did not mount")
+	}
+	if _, shown := tester.AccessByRole(ui.RoleToggleButton, "Tag 001"); shown {
+		t.Fatal("an unchecked prior-page choice was mounted")
+	}
+	if chip, found := tester.AccessByRole(ui.RoleToggleButton, "Tag 000"); !found || !chip.Checked {
+		t.Fatal("paging hid the active tag and its individual removal control")
+	}
+	tester.Resize(float32(1100), float32(780))
+	tester.Frame()
+	if err := tester.Focus("Tag 000"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if d.currentAssetTagCatalog().selected["Tag 000"] || d.pairingFilter != pairingPaired {
+		t.Fatal("removing the off-page tag changed an unrelated filter or left the tag active")
+	}
+	if _, found := tester.AccessByRole(ui.RoleToggleButton, "Tag 024"); !found {
+		t.Fatal("removing the tag reset the page")
+	}
+	if _, found := tester.AccessByRole(ui.RoleToggleButton, "Tag 000"); found {
+		t.Fatal("unselected off-page tag remained mounted")
 	}
 }

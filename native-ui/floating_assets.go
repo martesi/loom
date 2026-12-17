@@ -5,6 +5,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"maps"
+	"slices"
 	"sort"
 	"time"
 )
@@ -350,14 +351,21 @@ func (d *Desktop) renderFilterChips(a workspaceActions, close func(), tagPage *u
 			})
 		}
 		group("Tags", func() {
-			for _, opt := range options[page*pageSize : min(len(options), (page+1)*pageSize)] {
-				chip(opt.display, a.TagFilterCatalog.selected[opt.name], func() { change(opt.name, false) })
-			}
-			for tag := range a.TagFilterCatalog.selected {
+			first, last := page*pageSize, min(len(options), (page+1)*pageSize)
+			// Keep active filters removable even if they aren't on this page.
+			for _, tag := range slices.Sorted(maps.Keys(a.TagFilterCatalog.selected)) {
 				i := sort.Search(len(options), func(i int) bool { return options[i].name >= tag })
-				if i == len(options) || options[i].name != tag {
-					chip(assetTagDisplayName(tag), true, func() { change(tag, false) })
+				label := assetTagDisplayName(tag)
+				if i < len(options) && options[i].name == tag {
+					if i >= first && i < last {
+						continue
+					}
+					label = options[i].display
 				}
+				chip(label, true, func() { change(tag, false) })
+			}
+			for _, opt := range options[first:last] {
+				chip(opt.display, a.TagFilterCatalog.selected[opt.name], func() { change(opt.name, false) })
 			}
 		})
 	})
