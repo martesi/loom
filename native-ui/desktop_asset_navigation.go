@@ -244,7 +244,7 @@ func (filter assetSearchFilter) fuzzyMatch(term, token string) bool {
 		return matched
 	}
 	matched := fuzzyAssetTokenMatch(term, token)
-	if len(filter.fuzzy) < 256 {
+	if len(filter.fuzzy) < 20 {
 		filter.fuzzy[key] = matched
 	}
 	return matched

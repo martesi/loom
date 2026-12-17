@@ -101,3 +101,15 @@ func TestAssetSearchLifecyclePrunesHiddenSelection(t *testing.T) {
 		t.Fatalf("after catalog stale selection=%v", got)
 	}
 }
+
+func TestAssetSearchMemoStopsAt20WithoutDroppingMatches(t *testing.T) {
+	filter := newAssetSearchFilter("portrait", "")
+	for suffix := 'a'; suffix <= 'z'; suffix++ {
+		if !filter.matches(service.LibraryRow{FileName: "portrai" + string(suffix) + ".jpg"}) {
+			t.Errorf("match lost after cache filled: suffix %c", suffix)
+		}
+	}
+	if got := len(filter.fuzzy); got != 20 {
+		t.Fatalf("fuzzy memo entries = %d, want 20", got)
+	}
+}
