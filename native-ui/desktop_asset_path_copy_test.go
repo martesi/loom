@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,18 @@ func (c menuClipboard) WriteFiles(paths ...string) error {
 		c.tester.SetClipboardData(data)
 	}
 	return err
+}
+
+func openCopyPathSubmenu(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	if err := tester.Focus("Copy"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyRight)
+	tester.Frame()
+	if !tester.HasText("Copy as Path") {
+		t.Fatal("Right did not open Copy as Path")
+	}
 }
 
 func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
@@ -68,7 +81,7 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 
 			const command = "Copy as Path"
 			openMenu("tie-b.png")
-			if item, ok := tester.AccessByRole(ui.RoleMenuItem, "Copy"); !ok || !item.Expandable || tester.HasText(command) {
+			if item, ok := tester.AccessByRole(ui.RoleGroup, "Copy"); !ok || !item.Expandable || tester.HasText(command) {
 				t.Fatalf("Copy did not start as a closed submenu: %+v", item)
 			}
 			if err := tester.Focus("Copy"); err != nil {
@@ -76,17 +89,19 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 			}
 			tester.Key(0, ui.KeyRight)
 			tester.Frame()
-			if !tester.Focused("Copy") || !tester.HasText(command) {
-				t.Fatal("Right did not open the submenu on its default Copy action")
+			if !tester.Focused(command) || !tester.HasText(command) {
+				t.Fatal("Right did not focus Copy as Path")
 			}
 			tester.Key(0, ui.KeyEscape)
 			tester.Frame()
 			if !tester.Focused("Copy") || tester.HasText(command) {
 				t.Fatal("Escape did not close the submenu and restore its trigger focus")
 			}
-			tester.Key(0, ui.KeyEnter)
-			tester.Frame()
-			tester.Key(0, ui.KeyEnter)
+			key := ui.KeyEnter
+			if view == "Asset gallery view" {
+				key = ui.KeySpace
+			}
+			tester.Key(0, key)
 			tester.Frame()
 			awaitRepositoryPhase(t, dispatch, func() bool { return d.clipboardCopyPending }, func() { tester.Frame() }, "native file clipboard write")
 			data := tester.ClipboardData()
@@ -100,7 +115,7 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 			openPath := func(name string) {
 				t.Helper()
 				openMenu(name)
-				click("Copy")
+				openCopyPathSubmenu(t, tester)
 			}
 			openPath("tie-b.png")
 			click(command)
@@ -120,14 +135,18 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 				if err := tester.Focus("Copy"); err != nil {
 					t.Fatal(err)
 				}
-				tester.Key(0, ui.KeyRight)
-				tester.Frame()
 				tester.Key(0, ui.KeyEnter)
 				tester.Frame()
 				if !d.clipboardCopyPending {
 					t.Fatal("fixture did not queue native file copy")
 				}
-				openPath("tie-a.png")
+				openMenu("tie-a.png")
+				primary, found := tester.AccessByRole(ui.RoleButton, "Copy files")
+				group, hasGroup := tester.AccessByRole(ui.RoleGroup, "Copy")
+				if !found || !primary.Disabled || !hasGroup || strings.Contains(group.Description, "Enter") {
+					t.Fatalf("busy primary action and available alternate not described distinctly: %+v / %+v", primary, group)
+				}
+				openCopyPathSubmenu(t, tester)
 				click(command)
 				newer := images["tie-a.png"].FilePath
 				awaitRepositoryPhase(t, dispatch, func() bool {
@@ -260,9 +279,7 @@ func TestPeekAssetsKeepsPendingPathCopyVisible(t *testing.T) {
 				if err := tester.RightClick(assetListItemLabel(images[name].ID, name)); err != nil {
 					t.Fatal(err)
 				}
-				if err := tester.Click("Copy"); err != nil {
-					t.Fatal(err)
-				}
+				openCopyPathSubmenu(t, tester)
 				if err := tester.Click(command); err != nil {
 					t.Fatal(err)
 				}
@@ -354,7 +371,7 @@ func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		tester.Frame()
-		click("Copy")
+		openCopyPathSubmenu(t, tester)
 		click("Copy as Path")
 	}
 	copyPath()
@@ -370,6 +387,19 @@ func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
 		t.Fatalf("expected only the absolute link target as plain text, got clipboard %q, notice %v, inline %q",
 			got, d.revealNotice.Peek().visible(), d.errorText)
 	}
+	other := images["tie-b.png"]
+	click(assetListItemLabel(other.ID, "tie-b.png"))
+	if err := testerClickWith(tester, ui.Cmd, assetListItemLabel(asset.ID, name)); err != nil {
+		t.Fatal(err)
+	}
+	copyPath()
+	want += "\n" + other.FilePath
+	awaitRepositoryPhase(t, dispatcher, func() bool {
+		return tester.Clipboard() != want && !d.revealNotice.Peek().visible()
+	}, tester.Frame, "linked asset in multi-path copy")
+	if tester.Clipboard() != want {
+		t.Fatalf("batch did not preserve the resolved target and the other path: %q", tester.Clipboard())
+	}
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
@@ -381,5 +411,119 @@ func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
 	alert, ok := tester.AccessByRole(ui.RoleAlert, copyPathErrorTitle)
 	if !ok || alert.Description != copyPathSourceReason || tester.Clipboard() != previous {
 		t.Fatalf("broken link should report a failure and preserve clipboard: alert=%+v clipboard=%q", alert, tester.Clipboard())
+	}
+}
+
+func TestAssetsCopySelectedPathsUsesOneClipboardWrite(t *testing.T) {
+	prior := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prior })
+	for _, view := range []string{"Asset list view", "Asset gallery view"} {
+		t.Run(view, func(t *testing.T) {
+			isolateConfigDir(t)
+			path, images := seedAssetSortAssets(t)
+			d, dispatch, tester := openPreviewWindowMedia(t, path)
+			staging := t.TempDir()
+			d.runOnUI(func() {
+				d.fileClipboard = menuClipboard{tester}
+				d.clipboardStageDir = staging
+			})
+			tester.Resize(1240, 900)
+			tester.Frame()
+			click := func(label string) {
+				t.Helper()
+				if err := tester.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+			}
+			first, second := images["tie-a.png"], images["tie-b.png"]
+			firstLabel := assetListItemLabel(first.ID, "tie-a.png")
+			secondLabel := assetListItemLabel(second.ID, "tie-b.png")
+			open := func() {
+				t.Helper()
+				if err := tester.RightClick(secondLabel); err != nil {
+					t.Fatal(err)
+				}
+				tester.Frame()
+			}
+			click("Assets")
+			click(view)
+			click(firstLabel)
+			if err := testerClickWith(tester, ui.Cmd, secondLabel); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if selection := d.canvasDrawers.assetsSelection; len(selection) != 2 || !slices.Contains(selection, first.ID) || !slices.Contains(selection, second.ID) {
+				t.Fatalf("expected both selected rows, got %v", selection)
+			}
+
+			open()
+			primary, ok := tester.AccessByRole(ui.RoleButton, "Copy files")
+			if !ok || primary.Disabled {
+				t.Fatal("regular Copy has no distinct accessible action")
+			}
+			sequence := d.clipboardCopySequence
+			click("Copy")
+			if d.clipboardCopySequence != sequence+1 || tester.HasText("Copy as Path") {
+				t.Fatal("main Copy row did not start file Copy directly")
+			}
+			awaitRepositoryPhase(t, dispatch, func() bool { return d.clipboardCopyPending }, tester.Frame, "multi-file clipboard write")
+			files, err := tester.ClipboardData().Files()
+			if len(files) == 2 {
+				files[0], files[1] = filepath.Base(files[0]), filepath.Base(files[1])
+				slices.Sort(files)
+			}
+			if err != nil || !slices.Equal(files, []string{"tie-a.png", "tie-b.png"}) {
+				t.Fatalf("main Copy changed normal multi-file clipboard: %v / %v", files, err)
+			}
+
+			open()
+			button, ok := tester.AccessByRole(ui.RoleGroup, "Copy")
+			if !ok || !button.Expandable || button.HasPopup != ui.PopupMenu {
+				t.Fatal("Copy did not expose its alternate action")
+			}
+			arrow := ui.Point{X: button.Bounds.X + button.Bounds.W - 18, Y: button.Bounds.Y + button.Bounds.H/2}
+			sequence = d.clipboardCopySequence
+			tester.MoveTo(arrow)
+			tester.Frame()
+			childMenu, ok := tester.AccessByRole(ui.RoleMenu, "Copy")
+			if !ok || !tester.HasText("Copy as Path") || childMenu.Bounds.W < 144 {
+				t.Fatalf("hover did not open the styled path submenu: %+v", childMenu)
+			}
+			var childLabels []string
+			for _, node := range tester.AccessAll() {
+				if node.Role == ui.RoleMenuItem && childMenu.Bounds.Contains(node.Bounds.Center()) {
+					childLabels = append(childLabels, node.Name)
+				}
+			}
+			if !slices.Equal(childLabels, []string{"Copy as Path"}) {
+				t.Fatalf("submenu content = %q", childLabels)
+			}
+			tester.ClickAt(arrow)
+			tester.Frame()
+			if !tester.HasText("Copy as Path") || d.clipboardCopySequence != sequence {
+				t.Fatal("arrow click invoked regular Copy")
+			}
+			click("Copy as Path")
+			want := second.FilePath + "\n" + first.FilePath
+			awaitRepositoryPhase(t, dispatch, func() bool { return tester.Clipboard() != want }, tester.Frame, "two paths clipboard write")
+			if d.clipboardCopySequence != sequence+1 || !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) ||
+				!tester.Focused(secondLabel) || tester.HasText("Copy as Path") {
+				t.Fatal("path action did not publish one text payload, close, and restore the invoking row")
+			}
+
+			open()
+			openCopyPathSubmenu(t, tester)
+			if err := os.Remove(first.FilePath); err != nil {
+				t.Fatal(err)
+			}
+			tester.Key(0, ui.KeyEnter)
+			tester.Frame()
+			awaitRepositoryPhase(t, dispatch, func() bool { return !d.revealNotice.Peek().visible() }, tester.Frame, "refusal of partially stale selection")
+			if tester.Clipboard() != want || d.revealNotice.Peek().reason != copyPathSourceReason {
+				t.Fatalf("one failed path changed the clipboard: %q / %+v", tester.Clipboard(), d.revealNotice.Peek())
+			}
+		})
 	}
 }

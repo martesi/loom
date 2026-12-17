@@ -48,8 +48,6 @@ func TestNativeModePreservesAcceptedReadOnlyFileActions(t *testing.T) {
 				if err := tester.Focus("Copy"); err != nil {
 					t.Fatal(err)
 				}
-				tester.Key(0, ui.KeyRight)
-				tester.Frame()
 				tester.Key(0, ui.KeyEnter)
 				tester.Frame()
 				if !d.clipboardCopyPending {
@@ -67,7 +65,7 @@ func TestNativeModePreservesAcceptedReadOnlyFileActions(t *testing.T) {
 				}
 			default:
 				sequence := d.clipboardCopySequence
-				click("Copy")
+				openCopyPathSubmenu(t, tester)
 				click("Copy as Path")
 				if d.clipboardCopySequence != sequence+1 {
 					t.Fatal("fixture did not start text path copy")
