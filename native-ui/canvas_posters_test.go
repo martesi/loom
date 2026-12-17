@@ -44,7 +44,7 @@ func TestCanvasVisiblePosterDemandRejectsOffscreenMissingAndExcess(t *testing.T)
 		boxes = append(boxes, box, box)
 	}
 	keys := visibleCanvasPosterKeys(boxes, 100, 100, 0, nil)
-	if len(keys) != canvasPosterOverviewLimit || keys[0] != (canvasPosterKey{10, true}) {
+	if len(keys) != canvasPosterOverviewLimit || keys[0] != (canvasPosterKey{id: 10, isVideo: true}) {
 		t.Fatalf("bounded visible keys = %#v", keys)
 	}
 	for i, key := range keys {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"loom/internal/store"
@@ -18,6 +19,35 @@ import (
 // entry; that fallback never follows the link or authorizes exporting bytes.
 func (s *PreviewSession) LookupPosterRendition(ctx context.Context, r PreviewRequest) (PreviewResult, error) {
 	return s.lookupPosterRendition(ctx, r, false)
+}
+
+// CanRetrySmallerPoster permits a lower-tier lookup only after a clean miss or
+// confined-open refusal. An aggregate with additional errors (including
+// cleanup failure) or an unrelated backend error must not authorize a retry.
+func CanRetrySmallerPoster(result PreviewResult, err error) bool {
+	if result.CleanupFailed || result.Image != nil {
+		return false
+	}
+	if result.Outcome == PreviewMiss {
+		return err == nil
+	}
+	if result.Outcome != PreviewFailed {
+		return false
+	}
+	// errors.Join(refusal, nil) retains a wrapper even when all closes
+	// succeeded. Never discard an additional error.
+	for {
+		joined, ok := err.(interface{ Unwrap() []error })
+		if !ok {
+			break
+		}
+		causes := joined.Unwrap()
+		if len(causes) != 1 {
+			return false
+		}
+		err = causes[0]
+	}
+	return err == errInvalidPreviewFile || err == syscall.ELOOP
 }
 
 func (s *PreviewSession) lookupPosterRendition(ctx context.Context, r PreviewRequest, linkedCanvas bool) (PreviewResult, error) {
