@@ -113,7 +113,7 @@ func (s *PreviewSession) lookupLinkedCanvasStill(ctx context.Context, r PreviewR
 	}
 	var pixels image.Image
 	var decodeFailure PreviewDiagnostic
-	err = p.withVerifiedLinkedStill(work, r, link, func(data []byte) error {
+	err = p.withVerifiedLinkedStill(work, r, link, scannedPNGByteLimit, func(data []byte) error {
 		var err error
 		pixels, err = decodeNativeStillRendition(work, data, ext, r.Tier, true)
 		if err == nil && pixels == nil {

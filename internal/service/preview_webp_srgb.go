@@ -33,18 +33,28 @@ func webpHasKnownSRGBProfile(data []byte) bool {
 			if _, err := io.ReadFull(chunk, profile[:]); err != nil {
 				return false
 			}
-			digest := sha256.Sum256(profile[:])
-			switch hex.EncodeToString(digest[:]) {
-			case "0a8a33aea66a6f154a5642ebe168ef287e73265d9f7b51c42a45e6eedbacda7a",
-				"2e2c5534933e71678a324eeb44756735baa15ce9ba71a3fda618f9d64c1ba995":
-				found = true
-			default:
+			if !knownSRGBColorProfile(profile[:]) {
 				return false
 			}
+			found = true
 		case riff.FourCC{'A', 'L', 'P', 'H'}, riff.FourCC{'V', 'P', '8', ' '}, riff.FourCC{'V', 'P', '8', 'L'}:
 			pixels = true
 		case riff.FourCC{'A', 'N', 'I', 'M'}, riff.FourCC{'A', 'N', 'M', 'F'}, riff.FourCC{'E', 'X', 'I', 'F'}:
 			return false
 		}
+	}
+}
+
+func knownSRGBColorProfile(profile []byte) bool {
+	if len(profile) != 456 {
+		return false
+	}
+	digest := sha256.Sum256(profile)
+	switch hex.EncodeToString(digest[:]) {
+	case "0a8a33aea66a6f154a5642ebe168ef287e73265d9f7b51c42a45e6eedbacda7a",
+		"2e2c5534933e71678a324eeb44756735baa15ce9ba71a3fda618f9d64c1ba995":
+		return true
+	default:
+		return false
 	}
 }

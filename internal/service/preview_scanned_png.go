@@ -144,7 +144,11 @@ func (p *previewSession) scannedPNGSnapshot(ctx context.Context, r PreviewReques
 
 // The digest is over the exact detached bytes supplied to the decoder, not a later
 // raw pathname read. Reopening the name uses the same strict descriptor rules.
-func (p *previewSession) readSmallRenditionSource(relative string, row previewSnapshotRow, token string, expected os.FileInfo) (data []byte, info os.FileInfo, err error) {
+func (p *previewSession) readSmallRenditionSource(relative string, row previewSnapshotRow, token string, expected os.FileInfo) ([]byte, os.FileInfo, error) {
+	return p.readRenditionSourceWithin(context.Background(), relative, row, token, expected, scannedPNGByteLimit)
+}
+
+func (p *previewSession) readRenditionSourceWithin(ctx context.Context, relative string, row previewSnapshotRow, token string, expected os.FileInfo, byteLimit int64) (data []byte, info os.FileInfo, err error) {
 	file, err := openRenditionSource(p.root, relative)
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
@@ -164,20 +168,31 @@ func (p *previewSession) readSmallRenditionSource(relative string, row previewSn
 	}
 	var digest []byte
 	if expected == nil {
-		data, err = readPreviewBytes(file, info.Size(), scannedPNGByteLimit)
-		if err != nil {
+		if info.Size() <= 0 || info.Size() > byteLimit {
+			return nil, nil, errInvalidPreviewFile
+		}
+		reader := renditionSourceReader{ctx, file}
+		data = make([]byte, int(info.Size()))
+		if _, err := io.ReadFull(reader, data); err != nil {
 			return nil, nil, err
+		}
+		var excess [1]byte
+		if _, err := io.ReadFull(reader, excess[:]); err != io.EOF {
+			if err != nil {
+				return nil, nil, err
+			}
+			return nil, nil, errPreviewSnapshotStale
 		}
 		hash := sha256.Sum256(data)
 		digest = hash[:]
 	} else {
 		// Revalidation need not retain a second copy of the source bytes.
 		hash := sha256.New()
-		n, err := io.Copy(hash, io.LimitReader(file, scannedPNGByteLimit+1))
+		n, err := io.Copy(hash, io.LimitReader(renditionSourceReader{ctx, file}, min(info.Size(), byteLimit)+1))
 		if err != nil {
 			return nil, nil, err
 		}
-		if n != info.Size() || n > scannedPNGByteLimit {
+		if n != info.Size() || n > byteLimit {
 			return nil, nil, errPreviewSnapshotStale
 		}
 		digest = hash.Sum(nil)

@@ -20,8 +20,12 @@ func admitScannedPNGChunks(data []byte) bool {
 
 // Only the direct Go decoder can ignore compressed text without inflating it.
 func admitPNGChunks(data []byte, allowText bool) bool {
+	return admitPNGChunksWithin(data, allowText, scannedPNGByteLimit)
+}
+
+func admitPNGChunksWithin(data []byte, allowText bool, byteLimit int) bool {
 	const signature = "\x89PNG\r\n\x1a\n"
-	if !bytes.HasPrefix(data, []byte(signature)) || len(data) > scannedPNGByteLimit {
+	if !bytes.HasPrefix(data, []byte(signature)) || len(data) > byteLimit {
 		return false
 	}
 	data = data[len(signature):]
