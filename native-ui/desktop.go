@@ -693,6 +693,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			actions.ReadAssetDetails = p.details.Get
 			actions.AssetFocused = func(id int64, row ui.Element) { p.focusedAssetID, p.focusedAsset = id, row }
 			actions.RestoreAssetFocus = func() int64 { return p.restoreAssetID }
+			actions.LightboxReturnRow = p.lightboxReturnRow.Get
 			actions.ReadDrawerSelection = func() []int64 { return p.assetSelection.Get().drawer }
 			actions.AssetsPoster = func(key canvasPosterKey) *ui.Bitmap {
 				posters := p.posters.Get()

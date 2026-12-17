@@ -149,50 +149,51 @@ func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
 // Route changes unmount the old page. Landing updates keep the window and its
 // shortcuts mounted. Canvas gestures and viewport changes keep their own host.
 type desktopPresentation struct {
-	context          *ui.Context
-	surface          *ui.Signal[desktopSurface]
-	landing          *ui.Signal[desktopLanding]
-	lastSurface      desktopSurface
-	lastLanding      desktopLanding
-	posters          *ui.Signal[desktopPosters]
-	lastPosters      uint64
-	canvas           *ui.Signal[canvasFrameState]
-	lastCanvas       canvasFrameState
-	lightbox         *ui.Signal[*lightboxState]
-	lastLightbox     *lightboxState
-	drawers          *ui.Signal[canvasDrawerView]
-	lastDrawers      canvasDrawerView
-	palette          *ui.Signal[desktopPaletteSnapshot]
-	lastPalette      desktopPaletteSnapshot
-	contextMenu      *ui.Signal[*canvasContextMenu]
-	lastContextMenu  *canvasContextMenu
-	trash            *ui.Signal[*assetTrashConfirmation]
-	lastTrash        *assetTrashConfirmation
-	inspector        *ui.Signal[*desktopInspectorSnapshot]
-	lastInspector    *desktopInspectorSnapshot
-	assetSelection   *ui.Signal[desktopAssetSelection]
-	lastAssets       desktopAssetSelection
-	settings         *ui.Signal[*desktopSettingsSnapshot]
-	lastSettings     *desktopSettingsSnapshot
-	appearance       *ui.Signal[repoconfig.Appearance]
-	lastAppearance   repoconfig.Appearance
-	browse           *ui.Signal[*assetBrowsePresentation]
-	lastBrowse       *assetBrowsePresentation
-	details          *ui.Signal[assetDetailsPresentation]
-	lastDetails      assetDetailsPresentation
-	notice           *ui.Signal[desktopShellNotice]
-	lastNotice       desktopShellNotice
-	assetDialogs     *ui.Signal[assetDialogsPresentation]
-	lastDialogs      assetDialogsPresentation
-	repositoryMenu   *ui.Signal[bool]
-	lastRepoMenu     bool
-	recent           *ui.Signal[[]repoapp.Repository]
-	lastRecent       []repoapp.Repository
-	windowNotice     *ui.Signal[*repositoryFocusNotice]
-	lastWindowNotice *repositoryFocusNotice
-	focusedAsset     ui.Element
-	focusedAssetID   int64
-	restoreAssetID   int64
+	context           *ui.Context
+	surface           *ui.Signal[desktopSurface]
+	landing           *ui.Signal[desktopLanding]
+	lastSurface       desktopSurface
+	lastLanding       desktopLanding
+	posters           *ui.Signal[desktopPosters]
+	lastPosters       uint64
+	canvas            *ui.Signal[canvasFrameState]
+	lastCanvas        canvasFrameState
+	lightbox          *ui.Signal[*lightboxState]
+	lastLightbox      *lightboxState
+	lightboxReturnRow *ui.Signal[int64]
+	drawers           *ui.Signal[canvasDrawerView]
+	lastDrawers       canvasDrawerView
+	palette           *ui.Signal[desktopPaletteSnapshot]
+	lastPalette       desktopPaletteSnapshot
+	contextMenu       *ui.Signal[*canvasContextMenu]
+	lastContextMenu   *canvasContextMenu
+	trash             *ui.Signal[*assetTrashConfirmation]
+	lastTrash         *assetTrashConfirmation
+	inspector         *ui.Signal[*desktopInspectorSnapshot]
+	lastInspector     *desktopInspectorSnapshot
+	assetSelection    *ui.Signal[desktopAssetSelection]
+	lastAssets        desktopAssetSelection
+	settings          *ui.Signal[*desktopSettingsSnapshot]
+	lastSettings      *desktopSettingsSnapshot
+	appearance        *ui.Signal[repoconfig.Appearance]
+	lastAppearance    repoconfig.Appearance
+	browse            *ui.Signal[*assetBrowsePresentation]
+	lastBrowse        *assetBrowsePresentation
+	details           *ui.Signal[assetDetailsPresentation]
+	lastDetails       assetDetailsPresentation
+	notice            *ui.Signal[desktopShellNotice]
+	lastNotice        desktopShellNotice
+	assetDialogs      *ui.Signal[assetDialogsPresentation]
+	lastDialogs       assetDialogsPresentation
+	repositoryMenu    *ui.Signal[bool]
+	lastRepoMenu      bool
+	recent            *ui.Signal[[]repoapp.Repository]
+	lastRecent        []repoapp.Repository
+	windowNotice      *ui.Signal[*repositoryFocusNotice]
+	lastWindowNotice  *repositoryFocusNotice
+	focusedAsset      ui.Element
+	focusedAssetID    int64
+	restoreAssetID    int64
 }
 
 func (d *Desktop) desktopLandingOnUI() desktopLanding {
@@ -225,7 +226,8 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 			lastPosters: d.canvasPosterRevision,
 			canvas:      ui.NewSignalFunc(canvas, sameCanvasFrame), lastCanvas: canvas,
 			lightbox: ui.NewSignal(d.lightbox), lastLightbox: d.lightbox,
-			drawers: ui.NewSignal(drawers), lastDrawers: drawers,
+			lightboxReturnRow: ui.NewSignal(int64(0)),
+			drawers:           ui.NewSignal(drawers), lastDrawers: drawers,
 			palette: ui.NewSignal(palette), lastPalette: palette,
 			contextMenu: ui.NewSignal(d.canvasContextMenu), lastContextMenu: d.canvasContextMenu,
 			trash: ui.NewSignal(d.trashConfirmation), lastTrash: d.trashConfirmation,

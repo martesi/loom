@@ -255,6 +255,7 @@ type workspaceActions struct {
 	AssetRowFocus          *ui.Element
 	AssetFocused           func(int64, ui.Element)
 	RestoreAssetFocus      func() int64
+	LightboxReturnRow      func() int64
 	CanvasGesture          canvasPointerGesture
 	CanvasNudge            func(chronolayout.Point, bool) bool
 	CanvasResize           bool
