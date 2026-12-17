@@ -302,7 +302,7 @@ func TestPeekAssetsKeepsPendingPathCopyVisible(t *testing.T) {
 	}
 }
 
-func TestAssetsCopyPathCopiesRegisteredLinkAlias(t *testing.T) {
+func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
 	prior := extendedWorkspace
 	extendedWorkspace = false
 	t.Cleanup(func() { extendedWorkspace = prior })
@@ -320,7 +320,11 @@ func TestAssetsCopyPathCopiesRegisteredLinkAlias(t *testing.T) {
 	if err := os.Remove(asset.FilePath); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, asset.FilePath); err != nil {
+	relativeTarget, err := filepath.Rel(filepath.Dir(asset.FilePath), target)
+	if err != nil || filepath.IsAbs(relativeTarget) {
+		t.Fatalf("expected a relative target: %q / %v", relativeTarget, err)
+	}
+	if err := os.Symlink(relativeTarget, asset.FilePath); err != nil {
 		t.Skipf("file symlink unavailable: %v", err)
 	}
 	repo, err := store.Bootstrap(path)
@@ -353,9 +357,13 @@ func TestAssetsCopyPathCopiesRegisteredLinkAlias(t *testing.T) {
 	awaitRepositoryPhase(t, dispatcher, func() bool {
 		return tester.Clipboard() == "" && !d.revealNotice.Peek().visible()
 	}, tester.Frame, "linked asset path copy")
-	if got := tester.Clipboard(); got != row.FilePath || !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) ||
+	want, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tester.Clipboard(); got != want || !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) ||
 		d.revealNotice.Peek().visible() || d.errorText != "" {
-		t.Fatalf("expected only the linked alias as plain text, got clipboard %q, notice %v, inline %q",
+		t.Fatalf("expected only the absolute link target as plain text, got clipboard %q, notice %v, inline %q",
 			got, d.revealNotice.Peek().visible(), d.errorText)
 	}
 }

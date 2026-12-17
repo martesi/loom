@@ -60,66 +60,81 @@ func startFileManager(path string, wait time.Duration) error {
 // CheckAssetFileLocation verifies that an Inspector selection still refers to
 // a regular, registered file inside the repository.
 func CheckAssetFileLocation(ctx context.Context, repoPath string, id int64, path string) error {
-	return checkAssetFileEntry(ctx, repoPath, id, path, false)
+	_, err := assetFileEntry(ctx, repoPath, id, path, false)
+	return err
 }
 
-// CheckAssetPathForClipboard verifies the registered entry, not its target.
-// Copying path text does not need access to the asset's contents.
-func CheckAssetPathForClipboard(ctx context.Context, repoPath string, id int64, path string) error {
-	return checkAssetFileEntry(ctx, repoPath, id, path, true)
+// ResolveAssetPathForClipboard returns the registered file's absolute target
+// path without opening its contents. Only this text action follows the link.
+func ResolveAssetPathForClipboard(ctx context.Context, repoPath string, id int64, path string) (string, error) {
+	return assetFileEntry(ctx, repoPath, id, path, true)
 }
 
-func checkAssetFileEntry(ctx context.Context, repoPath string, id int64, path string, pathOnly bool) error {
+func assetFileEntry(ctx context.Context, repoPath string, id int64, path string, pathOnly bool) (string, error) {
 	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer unlock()
 	repo, err := store.OpenReadOnly(ctx, repoPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer repo.Close()
 	current, err := repo.GetImageByID(id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	relative, err := filepath.Rel(repo.Path, path)
 	if current.FilePath != path || current.Trashed || current.ImportUndone || err != nil ||
 		!filepath.IsLocal(relative) || exportPrivatePath(relative) || !store.IsMediaFile(relative) {
-		return ErrStaleImagePath
+		return "", ErrStaleImagePath
 	}
 	root, err := os.OpenRoot(repo.Path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer root.Close()
 	parent, err := openExportDirectory(root, filepath.Dir(relative))
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer parent.Close()
 	name := filepath.Base(relative)
 	entry, err := parent.Lstat(name)
 	if err != nil {
-		return ErrStaleImagePath
+		return "", ErrStaleImagePath
 	}
-	if pathOnly {
-		if entry.Mode().IsRegular() || entry.Mode()&os.ModeSymlink != 0 {
-			return ctx.Err()
+	if pathOnly && entry.Mode()&os.ModeSymlink != 0 {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return "", fmt.Errorf("resolve clipboard link: %w", err)
 		}
-		return ErrStaleImagePath
+		target, err := os.Stat(resolved)
+		if err != nil {
+			return "", err
+		}
+		liveEntry, entryErr := root.Lstat(relative)
+		liveTarget, targetErr := os.Stat(path)
+		if !target.Mode().IsRegular() || entryErr != nil || !os.SameFile(entry, liveEntry) ||
+			targetErr != nil || !os.SameFile(target, liveTarget) {
+			return "", ErrStaleImagePath
+		}
+		return resolved, ctx.Err()
+	}
+	if pathOnly && entry.Mode().IsRegular() {
+		return path, ctx.Err()
 	}
 	if !entry.Mode().IsRegular() {
-		return ErrStaleImagePath
+		return "", ErrStaleImagePath
 	}
 	file, opened, err := openRegularNativeSource(parent, name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer file.Close()
 	if !os.SameFile(entry, opened) {
-		return ErrStaleImagePath
+		return "", ErrStaleImagePath
 	}
-	return ctx.Err()
+	return path, ctx.Err()
 }
