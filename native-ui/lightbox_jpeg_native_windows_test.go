@@ -163,16 +163,21 @@ func TestWindowsLightboxWICReadsVerifiedLinkedOriginal(t *testing.T) {
 	}
 	row := rows[0]
 	var decoded image.Image
+	var nativeTime time.Duration
+	start := time.Now()
 	got, err := session.LookupLightboxRenditionWithDecoder(t.Context(), service.PreviewRequest{ImageID: row.ID, Tier: 640},
 		row.FilePath, row.SourceRevision, row.SourceFingerprint, func(ctx context.Context, data []byte, w, h, orientation int) image.Image {
 			if orientation != 6 || w != width || h != height {
 				t.Errorf("WIC request: %dx%d, orientation %d", w, h, orientation)
 			}
+			nativeStarted := time.Now()
 			decoded = decode(ctx, data, w, h, orientation)
+			nativeTime = time.Since(nativeStarted)
 			return decoded
 		})
+	t.Logf("verified linked EXIF-6 WIC: codec %s, lookup %s", nativeTime, time.Since(start))
 	if err != nil || decoded == nil || got.Image != decoded || got.Outcome != service.PreviewReady || !got.ViewOnly ||
 		decoded.Bounds() != image.Rect(0, 0, height, width) {
-		t.Fatalf("verified linked original did not use WIC output: %+v / %v", got, err)
+		t.Fatalf("verified linked original did not use WIC output: codec=%s result=%+v / %v", nativeTime, got, err)
 	}
 }

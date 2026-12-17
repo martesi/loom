@@ -103,6 +103,22 @@ func decodeWICJPEGRect(ctx context.Context, data []byte, width, height, orientat
 		return nil
 	}
 	source := frame
+	if region == nil && orientation >= 5 {
+		// The WIC flip rotator requests pixels in transpose order, whereas
+		// JPEG supplies scanlines. Buffer once or the lazy rotator can
+		// repeatedly decode the source and exceed the selected deadline.
+		// IWICImagingFactory::CreateBitmapFromSource, WICBitmapCacheOnLoad.
+		var cached uintptr
+		hr, _, _ := syscall.SyscallN(lightboxWICMethod(factory, 18), factory,
+			source, 2, uintptr(unsafe.Pointer(&cached)))
+		if cached != 0 {
+			defer lightboxWICRelease(cached)
+		}
+		if int32(hr) < 0 || cached == 0 || ctx.Err() != nil {
+			return nil
+		}
+		source = cached
+	}
 	if orientation != 1 {
 		// Apply each transform in sequence for mirrored quarter turns.
 		transforms := [9][]uintptr{nil, nil, {8}, {2}, {16}, {1, 8}, {1}, {1, 16}, {3}}
