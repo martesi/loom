@@ -78,7 +78,8 @@ func (d *Desktop) renderRetainedFloatingAssetResults(data *WorkspaceData, action
 		// fenced demand action when the still-mounted surface paints.
 		workspace, generation := d.workspace, d.generation
 		view.SetAssetsPosters = func(keys []canvasPosterKey) {
-			if d.workspace == workspace && d.generation == generation && d.drawerAssetsVisibleOnUI() {
+			if d.workspace == workspace && d.generation == generation && d.drawerAssetsVisibleOnUI() &&
+				d.assetGallery == shape.gallery && (!shape.gallery || d.galleryOptions == shape.options) {
 				if demand := d.drawerPosterDemandActionOnUI(); demand != nil {
 					demand(keys)
 				}

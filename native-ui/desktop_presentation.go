@@ -123,10 +123,11 @@ func (d *Desktop) desktopSettingsSnapshotOnUI() desktopSettingsSnapshot {
 
 type desktopShellNotice struct {
 	errorText, camera, arrange, mode string
+	canvasDetail                     errorNoticeContent
 }
 
 func (d *Desktop) desktopShellNoticeOnUI() desktopShellNotice {
-	return desktopShellNotice{d.displayErrorText(), d.cameraStatus, d.arrangeStatus, d.modeStatus}
+	return desktopShellNotice{d.displayErrorText(), d.cameraStatus, d.arrangeStatus, d.modeStatus, d.visibleCanvasDetailNoticeOnUI()}
 }
 
 type desktopPaletteSnapshot struct {

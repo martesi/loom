@@ -89,7 +89,11 @@ func (d *Desktop) runAssetNavigatorCommandOnUI(id string) {
 }
 
 func (d *Desktop) setAssetGalleryOnUI(gallery bool) {
-	d.assetGallery = gallery
+	if d.assetGallery != gallery {
+		d.assetGallery = gallery
+		d.clearAssetsPostersOnUI()
+		d.clearDrawerPostersOnUI()
+	}
 }
 
 func (d *Desktop) setAssetSearchOnUI(query string) {

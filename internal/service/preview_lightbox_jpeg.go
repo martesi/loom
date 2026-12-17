@@ -176,6 +176,10 @@ func tryLargeLightboxJPEG(ctx context.Context, data []byte, decode OriginalJPEGD
 // A profile is an APP2 payload, not a substring in a comment or entropy
 // data. Follow all scans so a profile between progressive scans is refused.
 func unprofiledJPEG(data []byte) bool {
+	return walkUnprofiledJPEG(data, nil)
+}
+
+func walkUnprofiledJPEG(data []byte, visit func(marker byte, payload []byte) bool) bool {
 	if !bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
 		return false
 	}
@@ -208,6 +212,9 @@ func unprofiledJPEG(data []byte) bool {
 			return false
 		}
 		if marker == 0xe2 && bytes.HasPrefix(data[2:length], []byte("ICC_PROFILE\x00")) {
+			return false
+		}
+		if visit != nil && !visit(marker, data[2:length]) {
 			return false
 		}
 		data = data[length:]

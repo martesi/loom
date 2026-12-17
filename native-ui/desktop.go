@@ -207,6 +207,8 @@ type Desktop struct {
 	canvasPosterRevision       uint64
 	canvasPosterPromotions     map[canvasPosterKey]*canvasPosterPromotion
 	canvasPosterRequest        canvasPosterProjection
+	canvasDetailZoom           canvasDetailZoom
+	canvasDetailNotice         canvasPosterProjection
 	stateMu                    sync.Mutex
 	uiMu                       sync.Mutex
 	uiEffects                  []func()
@@ -468,7 +470,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			return false
 		}
 		var dismissed bool
-		d.runOnUI(func() { dismissed = d.dismissWorkspaceRevealOnUI(false) })
+		d.runOnUI(func() { dismissed = d.dismissWorkspaceActionNoticeOnUI(false) })
 		return dismissed
 	})
 	if canvasFitsByPosition && d.canUseCanvasViewShortcutsOnUI(c) {
@@ -712,9 +714,17 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, actions,
 			previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 		width := func() float32 { return c.Size().Get().Width }
-		errorNotice(func() errorNoticeContent { return d.currentWorkspaceRevealNotice().content() }, width,
+		errorNotice(func() errorNoticeContent {
+			if reveal := d.currentWorkspaceRevealNotice(); reveal.visible() {
+				return reveal.content()
+			}
+			if len(presentation) != 0 {
+				return presentation[0].notice.Get().canvasDetail
+			}
+			return d.visibleCanvasDetailNoticeOnUI()
+		}, width,
 			func() bool { return c.Theme().Dark }, false, func(restore bool) {
-				d.runOnUI(func() { d.dismissWorkspaceRevealOnUI(restore) })
+				d.runOnUI(func() { d.dismissWorkspaceActionNoticeOnUI(restore) })
 			})
 	})
 	d.focusCanvasDrawerOnUI()

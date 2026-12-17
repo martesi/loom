@@ -16,7 +16,7 @@
           export PATH="$GOBIN:$PATH"
 
           # MyGo loads GTK and Vulkan by soname.
-          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath (with pkgs; [ gtk4 vulkan-loader glib.out gdk-pixbuf cairo pango libx11 ])}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath (with pkgs; [ gtk4 vulkan-loader glib.out gdk-pixbuf cairo pango libx11 libjpeg_turbo ])}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export FONTCONFIG_FILE="''${FONTCONFIG_FILE:-${pkgs.makeFontsConf {
             fontDirectories = with pkgs; [ dejavu_fonts liberation_ttf ];
           }}}"
@@ -67,7 +67,7 @@
           export DISPLAY="''${DISPLAY:-:99}"
           export GDK_BACKEND=x11
           export NO_AT_BRIDGE=1
-          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath (with pkgs; [ gtk4 vulkan-loader glib.out gdk-pixbuf cairo pango libx11 ])}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath (with pkgs; [ gtk4 vulkan-loader glib.out gdk-pixbuf cairo pango libx11 libjpeg_turbo ])}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export PKG_CONFIG_PATH="${pkgs.libx11.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           export FONTCONFIG_FILE="${pkgs.makeFontsConf {
             fontDirectories = with pkgs; [ dejavu_fonts liberation_ttf ];

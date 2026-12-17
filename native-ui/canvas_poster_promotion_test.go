@@ -93,9 +93,11 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			assertCanvasPromotionPixels(t, tester, fixture, false)
 			tester.Key(ui.Cmd, ui.KeyEqual)
 			tester.Frame()
-			// At 1.2× camera zoom the cover width is only 240 DIPs.
+			// 240 DIPs can use 320 cached pixels but not a higher tier.
 			tester.Advance(canvasPromotionDelay)
-			assertNoCanvasPromotionDemand(t, desktop)
+			if desktop.canvasPosterRequest.tier > canvasPosterTier {
+				t.Fatalf("240 backing pixels requested tier %d", desktop.canvasPosterRequest.tier)
+			}
 			// The same real projection crosses 320 backing pixels at DPR 2.
 			tester.SetScale(2)
 			advanceBeforeCanvasPromotion(tester)
@@ -103,10 +105,23 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 			assertCanvasPromotionPixels(t, tester, fixture, false)
 			tester.Frame()
 			var loaded result
-			select {
-			case loaded = <-read:
-			case <-time.After(5 * time.Second):
-				t.Fatal("no 640 cache lookup after the real projection settled")
+			deadline := time.After(5 * time.Second)
+			frames := time.NewTicker(5 * time.Millisecond)
+			defer frames.Stop()
+		waitForLookup:
+			for {
+				select {
+				case loaded = <-read:
+					break waitForLookup
+				case <-frames.C:
+					// Native dispatches and settle timers keep running while
+					// the worker cancels a prior 320 lookup or starts the 640 one.
+					drainQueuedUpdates(dispatcher)
+					tester.Frame()
+				case <-deadline:
+					t.Fatalf("no 640 cache lookup after settling projection %+v; pending %+v",
+						selectedCanvasPromotion(desktop).projection, desktop.canvasPosterRequest)
+				}
 			}
 			want := service.PreviewReady
 			if action == "miss" {
@@ -149,8 +164,11 @@ func TestNativeCanvasPromotesSettledSelectedCachedPoster(t *testing.T) {
 				tester.SetScale(1)
 				tester.Advance(canvasPromotionDelay)
 				tester.Frame()
+				awaitCanvasPromotionOutcome(t, desktop, dispatcher, tester, false)
 				assertCanvasPromotionPixels(t, tester, fixture, false)
-				assertNoCanvasPromotionDemand(t, desktop)
+				if desktop.canvasPosterRequest.tier > canvasPosterTier {
+					t.Fatal("lower scale still requested high detail")
+				}
 			}
 			tester.Advance(time.Second)
 			select {

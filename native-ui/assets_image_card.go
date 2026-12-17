@@ -125,6 +125,7 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 				}
 				return assetCardSource{poster(), fit}
 			}
+
 			well.Children(func() {
 				ui.DynamicOn(bitmap, func(src assetCardSource) {
 					if src.bitmap != nil {
@@ -294,9 +295,14 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 	var observe func(ui.Element)
 	if actions.AssetsPoster != nil && asset.ID > 0 && !asset.Missing && !asset.Trashed {
 		key := assetPosterKey(asset)
-		poster = func() *ui.Bitmap { return actions.AssetsPoster(key) }
+		poster = func() *ui.Bitmap {
+			if gallery && paint != nil {
+				return actions.AssetsPoster(paint.key(key))
+			}
+			return actions.AssetsPoster(key)
+		}
 		if paint != nil {
-			observe = func(well ui.Element) { paint.mount(key, well) }
+			observe = func(well ui.Element) { paint.mount(asset, actions.GalleryOptions.contain, well) }
 		}
 	}
 	isSelected := func() bool {
@@ -365,7 +371,7 @@ func observeAssetPostersWithScroll(surface ui.Element, actions workspaceActions,
 		clip, viewport := p.Visible(), surface.Bounds()
 		left, top := max(clip.X, viewport.X), max(clip.Y, viewport.Y)
 		right, bottom := min(clip.X+clip.W, viewport.X+viewport.W), min(clip.Y+clip.H, viewport.Y+viewport.H)
-		paint.collect(ui.Rect{X: left, Y: top, W: max(0, right-left), H: max(0, bottom-top)})
+		paint.collect(ui.Rect{X: left, Y: top, W: max(0, right-left), H: max(0, bottom-top)}, p.Scale())
 		actions.SetAssetsPosters(paint.keys[:paint.len])
 	})
 	ui.Effect(func() {
