@@ -99,7 +99,7 @@ func TestNativeArrangeReloadFailureFencesCanvasAndRecovers(t *testing.T) {
 		t.Fatalf("canvas recovery control is unavailable: %#v found=%t", reload, ok)
 	}
 
-	assertUnifiedActionFailure(t, desktop, tester, "Arrange failed", "The Canvas operation did not complete. Try again.")
+	assertUnifiedActionFailure(t, desktop, tester, "Arrange failed", "The layout was saved, but Canvas couldn’t refresh. Reload Canvas before trying again.")
 	desktop.arrangeReload = nil
 	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded || desktop.modeReconciliationRequired {
 		t.Fatalf("authoritative canvas recovery = %#v gate=%t", result, desktop.modeReconciliationRequired)
@@ -119,6 +119,28 @@ func TestNativeArrangeReloadFailureFencesCanvasAndRecovers(t *testing.T) {
 	assertNativeArrangePositions(t, fixture, fixture.input, outcome.Arrange.LayoutWidth, outcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
 	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
 		t.Fatalf("recovery changed Arrange history: got=%d want=%d", got, history+1)
+	}
+}
+
+func TestNativeArrangeUnknownOutcomeRequiresReload(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Native Arrange Unknown", readNativeArrangeGolden(t, "refinement-b.json"), nativeArrangeFixtureOptions{})
+	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	desktop.arrangeCommit = func(string, string, []service.GeometryUpdate, []service.GeometryUpdate, []service.GeometryUpdate) error {
+		panic("fixture lost Arrange confirmation")
+	}
+	history := countNativeArrangeHistory(t, fixture.path)
+	id := clickNativeArrange(t, desktop, dispatcher, tester)
+	outcome, found := desktop.owner.Outcome(id)
+	if !found || outcome.Status != commandUnknown || !desktop.modeReconciliationRequired {
+		t.Fatalf("Arrange with unknown outcome must fence mutations, got %+v", outcome)
+	}
+	assertUnifiedActionFailure(t, desktop, tester, "Arrange failed",
+		"Couldn’t confirm whether the Canvas operation completed. Reload Canvas before trying again.")
+	desktop.arrangeCommit = nil
+	result := clickNativeCanvasReload(t, desktop, dispatcher, tester)
+	if result.Status != commandSucceeded || desktop.modeReconciliationRequired ||
+		desktop.revealNotice.Peek().visible() || countNativeArrangeHistory(t, fixture.path) != history {
+		t.Fatalf("Reload must reconcile without attempting Arrange again, got %+v and notice %+v", result, desktop.revealNotice.Peek())
 	}
 }
 

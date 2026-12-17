@@ -12,14 +12,17 @@ import (
 type LightboxOriginalIssue string
 
 const (
-	LightboxOriginalFormat     LightboxOriginalIssue = "format"
-	LightboxOriginalByteLimit  LightboxOriginalIssue = "byte_limit"
-	LightboxOriginalDecode     LightboxOriginalIssue = "decode"
-	LightboxOriginalChanged    LightboxOriginalIssue = "source_unverified"
-	LightboxOriginalMissing    LightboxOriginalIssue = "source_missing"
-	LightboxOriginalPermission LightboxOriginalIssue = "permission"
-	LightboxOriginalDeadline   LightboxOriginalIssue = "deadline"
-	LightboxOriginalRead       LightboxOriginalIssue = "read"
+	LightboxOriginalFormat       LightboxOriginalIssue = "format"
+	LightboxOriginalByteLimit    LightboxOriginalIssue = "byte_limit"
+	LightboxOriginalDecode       LightboxOriginalIssue = "decode"
+	LightboxOriginalMemoryLimit  LightboxOriginalIssue = "decoded_memory_budget"
+	LightboxOriginalColorProfile LightboxOriginalIssue = "icc_profile"
+	LightboxOriginalAVIFLayout   LightboxOriginalIssue = "avif_original_layout"
+	LightboxOriginalChanged      LightboxOriginalIssue = "source_unverified"
+	LightboxOriginalMissing      LightboxOriginalIssue = "source_missing"
+	LightboxOriginalPermission   LightboxOriginalIssue = "permission"
+	LightboxOriginalDeadline     LightboxOriginalIssue = "deadline"
+	LightboxOriginalRead         LightboxOriginalIssue = "read"
 )
 
 func (issue LightboxOriginalIssue) Error() string { return string(issue) }

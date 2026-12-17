@@ -42,7 +42,7 @@ func (d *Desktop) reportCanvasModeFailureOnUI(target string, cause error) {
 	if errors.Is(cause, context.DeadlineExceeded) {
 		reason = "Layout calculation timed out."
 	}
-	d.revealNotice.Set(revealErrorNotice{title: canvasModeErrorPrefix + canvasModeLabel(target), reason: reason, generation: d.generation})
+	d.revealNotice.Set((revealErrorNotice{title: canvasModeErrorPrefix + canvasModeLabel(target), reason: reason, generation: d.generation}).newOccurrence())
 }
 
 func canvasModeLabel(mode string) string {

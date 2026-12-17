@@ -173,8 +173,7 @@ func TestAssetsMenuRegularCopyFailureUsesUnifiedNotice(t *testing.T) {
 		if err := tester.Focus("Copy"); err != nil {
 			t.Fatal(err)
 		}
-		tester.Key(0, ui.KeyRight)
-		tester.Frame()
+		// Enter copies files; Right opens the separate Copy as Path action.
 		tester.Key(0, ui.KeyEnter)
 		tester.Frame()
 		awaitRepositoryPhase(t, dispatch, func() bool { return d.clipboardCopyPending }, func() { tester.Frame() }, "regular Copy")

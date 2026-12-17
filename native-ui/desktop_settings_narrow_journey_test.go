@@ -31,7 +31,7 @@ func TestNativeSettingsActionsReachableAtWindowMinimum(t *testing.T) {
 		tester.Frame()
 	}
 	click("Repository actions")
-	click("Settings")
+	click("Settings…")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	click("Repository")
 	scrollRepositoryActions(t, tester)
@@ -83,7 +83,7 @@ func TestNativeSettingsScopesAndHeader(t *testing.T) {
 				tester.Frame()
 			}
 			click("Repository actions")
-			click("Settings")
+			click("Settings…")
 			awaitSettingsLoad(t, d, tester, dispatcher)
 			button := func(name string) ui.AccessInfo {
 				t.Helper()

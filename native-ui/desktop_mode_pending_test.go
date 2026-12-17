@@ -163,14 +163,12 @@ func TestNativeCanvasModePendingInteraction(t *testing.T) {
 			if err := tester.Focus("Copy"); err != nil {
 				t.Fatal(err)
 			}
-			tester.Key(0, ui.KeyRight)
-			tester.Frame()
 			tester.Key(0, ui.KeyEnter)
 			awaitRepositoryPhase(t, dispatch, func() bool {
 				return !slices.Contains(tester.ClipboardData().Formats(), transfer.FileList)
 			}, tester.Frame, "native file copy while switching modes")
 			openAssetMenu()
-			click("Copy")
+			openCopyPathSubmenu(t, tester)
 			click("Copy as Path")
 			awaitRepositoryPhase(t, dispatch, func() bool {
 				return !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text})

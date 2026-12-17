@@ -60,6 +60,7 @@ type lightboxState struct {
 	back                  []int64
 	forward               []int64
 	bitmap                *ui.Bitmap
+	tiles                 *lightboxTiles
 	animation             lightboxAnimation
 	neighbors             [2]lightboxNeighbor // Display only. Never a selected preview source.
 	thumbnailOnly         bool
@@ -286,7 +287,7 @@ func (d *Desktop) showLightboxPositionOnUI(pos lightboxPosition) {
 	s.originalUnavailable, s.revealFailed = false, false
 	s.camera = lightboxCamera{zoom: 1, sourceW: asset.Width, sourceH: asset.Height}
 	s.swipe.resetUnfinished()
-	s.bitmap = nil
+	s.bitmap, s.tiles = nil, nil
 	s.showAnimation(nil)
 	s.neighbors = [2]lightboxNeighbor{}
 	s.thumbnailOnly, s.viewOnly = false, false
@@ -373,7 +374,10 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 	s.reportOriginalFailure(identity, result, err, state)
 	switch {
 	case state == previewViewReady && result.Image != nil:
-		s.bitmap = ui.NewBitmap(result.Image)
+		s.bitmap, s.tiles = ui.NewBitmap(result.Image), nil
+		if result.Animation == nil && !result.ThumbnailOnly && result.OriginalIssue == "" {
+			s.tiles = splitLightboxOriginal(result.Image)
+		}
 		s.showAnimation(result.Animation)
 		s.thumbnailOnly = result.ThumbnailOnly || result.OriginalIssue != ""
 		s.viewOnly = result.ViewOnly
@@ -382,7 +386,8 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		}
 		d.lightboxPreview.queueLightboxNeighbors(s, identity)
 		if s.camera.sourceW <= 0 || s.camera.sourceH <= 0 {
-			s.camera.sourceW, s.camera.sourceH = s.bitmap.Size()
+			size := result.Image.Bounds().Size()
+			s.camera.sourceW, s.camera.sourceH = size.X, size.Y
 		}
 		s.status = ""
 	case state == previewViewMiss:
@@ -395,3 +400,5 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		s.status = "The preview could not be read."
 	}
 }
+
+func (s *lightboxState) hasImage() bool { return s.bitmap != nil || s.tiles != nil }

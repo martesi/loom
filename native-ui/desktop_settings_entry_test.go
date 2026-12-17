@@ -34,10 +34,10 @@ func TestNativeWorkspaceOpensSettingsFromRepositoryMenuPaletteAndShortcut(t *tes
 	}
 
 	click("Repository actions")
-	if menu, ok := tester.AccessByRole(ui.RoleMenuItem, "Settings"); !ok || menu.Disabled {
+	if menu, ok := tester.AccessByRole(ui.RoleMenuItem, "Settings…"); !ok || menu.Disabled {
 		t.Fatal("the mounted Repository menu did not enable Settings")
 	}
-	click("Settings")
+	click("Settings…")
 	open()
 	dismiss("Repository actions")
 
@@ -102,7 +102,7 @@ func TestNativeCanvasRepositoryMenuAlignsToTrigger(t *testing.T) {
 			t.Fatal(err)
 		}
 		tester.Frame()
-		for _, label := range []string{"Settings", "Import media"} {
+		for _, label := range []string{"Settings…", "Import media"} {
 			row, ok := tester.AccessByRole(ui.RoleMenuItem, label)
 			if !ok || row.Bounds.W < 160 || row.Bounds.H != 32 {
 				t.Fatalf("%s at width %v: expected a 32 px row in the wide menu, got %+v", label, width, row.Bounds)
@@ -114,7 +114,7 @@ func TestNativeCanvasRepositoryMenuAlignsToTrigger(t *testing.T) {
 		}
 		tester.Key(0, ui.KeyEscape)
 		tester.Frame()
-		if _, visible := tester.AccessByRole(ui.RoleMenuItem, "Settings"); visible || !tester.Focused("Repository actions") {
+		if _, visible := tester.AccessByRole(ui.RoleMenuItem, "Settings…"); visible || !tester.Focused("Repository actions") {
 			t.Fatal("Escape did not dismiss the menu and return focus")
 		}
 	}

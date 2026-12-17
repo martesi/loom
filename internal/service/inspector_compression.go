@@ -3,9 +3,9 @@ package service
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -89,52 +89,101 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 	}); err != nil {
 		return nil, err
 	}
-	out, err := os.Open(dest)
+	scratch, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(io.LimitReader(out, maxClipboardItemBytes+1))
-	if err := errors.Join(err, out.Close()); err != nil {
+	defer scratch.Close()
+	name := filepath.Base(dest)
+	out, before, err := openRegularNativeSource(scratch, name)
+	if err != nil {
 		return nil, err
 	}
-	if len(data) == 0 || len(data) > maxClipboardItemBytes {
-		return nil, errors.New("compressed media is empty or exceeds the size limit")
+	defer out.Close()
+	size := before.Size()
+	if size == 0 {
+		return nil, errors.New("compressed media is empty")
 	}
+	digest := sha256.New()
+	n, err := io.Copy(digest, exportReader{ctx, io.NewSectionReader(out, 0, size)})
+	if err != nil {
+		return nil, err
+	}
+	after, err := scratch.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if n != size || !samePreviewFileVersion(before, after) {
+		return nil, errors.New("compressed media changed during verification")
+	}
+	hash := hex.EncodeToString(digest.Sum(nil))
+	encoded := exportReader{ctx, io.NewSectionReader(out, 0, size)}
+
+	repo, unlock, err := openOperationRepoContext(ctx, repoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	defer repo.Close()
 	if replace {
-		repo, unlock, err := openOperationRepoContext(ctx, repoPath)
-		if err != nil {
-			return nil, err
-		}
-		defer unlock()
-		defer repo.Close()
-		if err := replaceInspectorRepresentation(ctx, repo, asset, originalIdentity, request.TargetExt, data); err != nil {
+		if err := replaceInspectorRepresentation(ctx, repo, asset, originalIdentity, request.TargetExt, encoded, hash); err != nil {
 			return nil, err
 		}
 		return []int64{asset.ID}, nil
 	}
-	name := strings.TrimSuffix(filepath.Base(asset.FilePath), filepath.Ext(asset.FilePath)) + request.TargetExt
-	item := ClipboardMedia{Name: name, Data: base64.StdEncoding.EncodeToString(data)}
-	if err := verifyCompressedCopySource(ctx, repoPath, asset); err != nil {
+	name = strings.TrimSuffix(filepath.Base(asset.FilePath), filepath.Ext(asset.FilePath)) + request.TargetExt
+	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	return publishCompressedCopy(ctx, repo, asset, name, encoded, size, hash)
+}
+
+func publishCompressedCopy(ctx context.Context, repo *store.Repo, asset LibraryRow, name string, encoded io.Reader, size int64, hash string) (_ []int64, err error) {
+	if err := repo.PrepareOperationLog(); err != nil {
 		return nil, err
+	}
+	batchID, err := newImportBatchID()
+	if err != nil {
+		return nil, err
+	}
+	reserved, err := deferredImportMoveTargets(repo)
+	if err != nil {
+		return nil, err
+	}
+	target, err := nextImportPath(repo.Path, name, reserved)
+	if err != nil {
+		return nil, err
+	}
+	anchorDir := filepath.Join(repo.Path, ".loom", "import-anchors", batchID)
+	targets, anchors, hashes := []string{target}, []string{filepath.Join(anchorDir, "000")}, []string{hash}
+	if err := createImportIntent(repo, batchID, targets, anchors, hashes); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, recoverImportIntents(repo))
+		}
+	}()
+	if err := os.MkdirAll(anchorDir, 0o700); err != nil {
+		return nil, err
+	}
+	identity, err := writeImportStageFromReader(repo, batchID, 0, anchors[0], encoded, size, hash)
+	if err != nil {
+		return nil, err
+	}
+	// Recheck the original after potentially large staging I/O, while
+	// holding the repository lock and before making the copy visible.
+	if err := verifyCompressedSource(ctx, repo, asset); err != nil {
+		return nil, err
+	}
+	var transfer importTransfer
+	targets[0], err = publishPreparedStage(repo, batchID, 0, anchors[0], target, identity, hash, &transfer, reserved, os.Link)
+	if err != nil {
+		return nil, fmt.Errorf("publish compressed copy: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return (&ImageService{}).ImportMedia(repoPath, []ClipboardMedia{item}, false, 0, 0)
-}
-
-func verifyCompressedCopySource(ctx context.Context, repoPath string, asset LibraryRow) (err error) {
-	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	repo, err := store.OpenReadOnly(ctx, repoPath)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, repo.Close()) }()
-	return verifyCompressedSource(ctx, repo, asset)
+	return commitImportBatch(ctx, repo, batchID, targets, anchors, []string{identity}, hashes,
+		[]importTransfer{transfer}, false, 0, 0, false, []clipboardPNGMetadata{{}})
 }
 
 // Recheck the original after encoding, under the caller's repository lock.

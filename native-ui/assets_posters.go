@@ -29,15 +29,6 @@ func (d *Desktop) currentAssetPosterScopeOnUI() assetPosterScope {
 	return scope
 }
 
-func (d *Desktop) bumpAssetSelectionContextOnUI() {
-	posterScope := d.currentAssetPosterScopeOnUI()
-	d.bumpPaletteContextOnUI()
-	if d.canvasPosterDemand.drawer == posterScope {
-		// Selection changes the palette context, not the visible poster rows.
-		d.canvasPosterDemand.drawer = d.currentAssetPosterScopeOnUI()
-	}
-}
-
 func (d *Desktop) posterScopeCurrentOnUI(scope posterScope) bool {
 	if d.closed || d.loading || d.cacheInvalidating || d.workspace == nil {
 		return false

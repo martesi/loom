@@ -3,6 +3,7 @@ package nativeui
 import (
 	"errors"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -15,7 +16,15 @@ type revealErrorNotice struct {
 	title, reason string
 	operation     string
 	generation    uint64
+	occurrence    uint64
 	trigger       ui.Element
+}
+
+var actionNoticeSequence atomic.Uint64
+
+func (n revealErrorNotice) newOccurrence() revealErrorNotice {
+	n.occurrence = actionNoticeSequence.Add(1)
+	return n
 }
 
 func (n revealErrorNotice) visible() bool { return n.reason != "" }
@@ -37,6 +46,7 @@ var revealErrorIcon = lightboxIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 
 
 type errorNoticeContent struct {
 	title, reason string
+	occurrence    uint64
 }
 
 func (n revealErrorNotice) content() errorNoticeContent {
@@ -44,7 +54,7 @@ func (n revealErrorNotice) content() errorNoticeContent {
 	if title == "" {
 		title = revealErrorTitle
 	}
-	return errorNoticeContent{title, n.reason}
+	return errorNoticeContent{title, n.reason, n.occurrence}
 }
 
 func revealFailureReason(err error) string {

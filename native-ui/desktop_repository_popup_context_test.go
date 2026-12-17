@@ -55,7 +55,7 @@ func TestNativeFileMenuAndRecentFocus(t *testing.T) {
 			t.Fatal(err)
 		}
 		tester.Frame()
-		for _, s := range []string{"Open Repository…", "Open Recent", "Create New Repo…", "Settings"} {
+		for _, s := range []string{"Open Repository…", "Open Recent", "Create New Repo…", "Settings…"} {
 			if _, ok := tester.AccessByRole(ui.RoleMenuItem, s); !ok {
 				t.Fatalf("missing %s: %q", s, tester.Texts())
 			}

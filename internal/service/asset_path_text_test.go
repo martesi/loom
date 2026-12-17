@@ -3,10 +3,12 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"loom/internal/store"
@@ -43,14 +45,20 @@ func TestAssetPathTextResolvesRegisteredOriginal(t *testing.T) {
 	}
 	check := func(wantPath string, wantErr error) {
 		t.Helper()
-		got, err := ResolveAssetPathForClipboard(ctx, repo.Path, row.ID, path)
-		if got != wantPath || !errors.Is(err, wantErr) {
+		var want []string
+		if wantPath != "" {
+			want = []string{wantPath}
+		}
+		got, err := ResolveAssetPathsForClipboard(ctx, repo.Path, []LibraryRow{{ID: row.ID, FilePath: path}})
+		if !slices.Equal(got, want) || !errors.Is(err, wantErr) {
 			t.Fatalf("registered entry: got %q / %v, want %q / %v", got, err, wantPath, wantErr)
 		}
 	}
 	check(canonical, nil)
-	if _, err := ResolveAssetPathForClipboard(ctx, repo.Path, row.ID, target); !errors.Is(err, ErrStaleImagePath) {
-		t.Fatalf("unregistered target accepted as input: %v", err)
+	if got, err := ResolveAssetPathsForClipboard(ctx, repo.Path, []LibraryRow{
+		{ID: row.ID, FilePath: path}, {ID: row.ID, FilePath: target},
+	}); !errors.Is(err, ErrStaleImagePath) || got != nil {
+		t.Fatalf("batch with unregistered later entry produced paths: %q / %v", got, err)
 	}
 	if err := CheckAssetFileLocation(ctx, repo.Path, row.ID, path); !errors.Is(err, ErrStaleImagePath) {
 		t.Fatalf("file-opening proof admitted symlink: %v", err)
@@ -88,4 +96,79 @@ func TestAssetPathTextResolvesRegisteredOriginal(t *testing.T) {
 	}
 	writeContainedLinkImage(t, path, ".png", color.RGBA{R: 180, A: 255})
 	check(path, nil)
+}
+
+type clipboardLaterRowContext struct {
+	context.Context
+	checks         int
+	beforeLaterRow func()
+}
+
+func (ctx *clipboardLaterRowContext) Err() error {
+	ctx.checks++
+	if ctx.checks == 2 {
+		ctx.beforeLaterRow()
+	}
+	return ctx.Context.Err()
+}
+
+func TestAssetPathTextRejectsEarlierLinkRetargetDuringBatch(t *testing.T) {
+	repo, err := store.Bootstrap(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+
+	external := t.TempDir()
+	initial, next := filepath.Join(external, "initial.png"), filepath.Join(external, "next.png")
+	writeContainedLinkImage(t, initial, ".png", color.RGBA{R: 220, A: 255})
+	if err := os.Link(initial, next); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	hop := filepath.Join(external, "hop")
+	if err := os.Symlink(initial, hop); err != nil {
+		t.Skipf("file symlinks unavailable: %v", err)
+	}
+	alias, second := filepath.Join(repo.Path, "alias.png"), filepath.Join(repo.Path, "second.png")
+	if err := os.Symlink(hop, alias); err != nil {
+		t.Fatal(err)
+	}
+	writeContainedLinkImage(t, second, ".png", color.RGBA{B: 180, A: 255})
+	if _, err := repo.ScanAndRegisterImages(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	registered, err := repo.ListImages()
+	if err != nil || len(registered) != 2 {
+		t.Fatalf("register selected rows: %v / %v", registered, err)
+	}
+	var rows []LibraryRow
+	for _, path := range []string{alias, second} {
+		for _, row := range registered {
+			if row.FilePath == path {
+				rows = append(rows, LibraryRow{ID: row.ID, FilePath: row.FilePath})
+			}
+		}
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected both selected paths: %+v", rows)
+	}
+	root, err := os.OpenRoot(repo.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	ctx := &clipboardLaterRowContext{Context: t.Context(), beforeLaterRow: func() {
+		// Retarget the intermediary after proving the first row. The
+		// registered link entry and ultimate file identity remain the same.
+		if err := os.Remove(hop); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(next, hop); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	got, err := resolveAssetFileEntries(ctx, repo, root, rows, true)
+	if !errors.Is(err, ErrStaleImagePath) || got != nil {
+		t.Fatalf("returned an obsolete target after the later lookup: %q / %v", got, err)
+	}
 }

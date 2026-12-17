@@ -15,7 +15,7 @@ func TestActionNoticeAutoHide(t *testing.T) {
 			name = "Lightbox"
 		}
 		t.Run(name, func(t *testing.T) {
-			notice := ui.NewSignal(errorNoticeContent{"First failure", "Try again."})
+			notice := ui.NewSignal(errorNoticeContent{title: "First failure", reason: "Try again."})
 			var dismissals []bool
 			view := ui.NewTester(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
@@ -46,10 +46,12 @@ func TestActionNoticeAutoHide(t *testing.T) {
 				t.Fatalf("auto-hide must dismiss once without restoring focus: %v", dismissals)
 			}
 
-			notice.Set(errorNoticeContent{"Second failure", "Try again."})
+			const repeatedTitle, repeatedReason = "Second failure", "Try again."
+			repeated := revealErrorNotice{title: repeatedTitle, reason: repeatedReason}
+			notice.Set(repeated.newOccurrence().content())
 			view.Frame()
 			view.Advance(7 * time.Second)
-			notice.Set(errorNoticeContent{"New failure", "Check the file."})
+			notice.Set(repeated.newOccurrence().content())
 			view.Frame()
 			view.Advance(9 * time.Second)
 			if len(dismissals) != 1 {
@@ -60,7 +62,7 @@ func TestActionNoticeAutoHide(t *testing.T) {
 				t.Fatalf("replacement did not auto-hide after its own timeout: %v", dismissals)
 			}
 
-			notice.Set(errorNoticeContent{"Accessible failure", "Try again."})
+			notice.Set(errorNoticeContent{title: "Accessible failure", reason: "Try again."})
 			view.Frame()
 			if err := view.Focus("Dismiss notification"); err != nil {
 				t.Fatal(err)

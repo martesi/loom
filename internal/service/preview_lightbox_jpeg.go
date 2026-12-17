@@ -12,6 +12,9 @@ import (
 	"loom/internal/media"
 )
 
+// Retain the original portable limit for background and Canvas helpers.
+const lightboxSelectedStillPixelLimit = (96 << 20) / 8
+
 func decodeLightboxJPEG(data []byte) image.Image {
 	view := decodeOrientedJPEG(data)
 	if view == nil {
@@ -33,14 +36,28 @@ func decodeOrientedJPEG(data []byte) image.Image {
 }
 
 func decodeOrientedJPEGWithinBudget(data []byte, pixelsLimit int) image.Image {
+	return decodeOrientedJPEGWithin(data, pixelsLimit, false)
+}
+
+func decodeOrientedJPEGWithin(data []byte, pixelsLimit int, selected bool) image.Image {
 	orientation, err := media.JPEGOrientation(bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}
 	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	width, height := config.Width, config.Height
-	if err != nil || width <= 0 || height <= 0 || width > maxPreviewAxis || height > maxPreviewAxis ||
-		width > pixelsLimit/height {
+	if err != nil || width <= 0 || height <= 0 {
+		return nil
+	}
+	if selected {
+		// The JPEG decoder rounds coefficient planes up to MCU boundaries.
+		if !jpegFrameWithinSelectedBudget(width, height, pixelsLimit) {
+			return nil
+		}
+		if admitted, _ := selectedPortableJPEGColor(data, width, height); !admitted {
+			return nil
+		}
+	} else if width > maxPreviewAxis || height > maxPreviewAxis || width > pixelsLimit/height {
 		return nil
 	}
 	pixels, err := jpeg.Decode(bytes.NewReader(data))
@@ -51,6 +68,32 @@ func decodeOrientedJPEGWithinBudget(data []byte, pixelsLimit int) image.Image {
 		return orientedJPEG{pixels, orientation}
 	}
 	return pixels
+}
+
+func jpegFrameWithinSelectedBudget(width, height, pixelsLimit int) bool {
+	return width > 0 && height > 0 && ((width+31)&^31) <= pixelsLimit/((height+31)&^31)
+}
+
+// Keep the old portable rendition behavior for already supported JPEGs.
+// New originals with a color profile must already be in the display space.
+func selectedPortableJPEGColor(data []byte, width, height int) (admitted, rejectedProfile bool) {
+	if len(data) <= scannedPNGByteLimit && width <= maxPreviewAxis && height <= maxPreviewAxis &&
+		width <= lightboxSelectedStillPixelLimit/height {
+		return true, false
+	}
+	seen := false
+	admitted = walkJPEGMarkers(data, func(marker byte, payload []byte) bool {
+		if !isJPEGICC(marker, payload) {
+			return true
+		}
+		if seen || len(payload) < 14 || payload[12] != 1 || payload[13] != 1 || !knownSRGBColorProfile(payload[14:]) {
+			rejectedProfile = true
+			return false
+		}
+		seen = true
+		return true
+	})
+	return admitted, rejectedProfile
 }
 
 type orientedJPEG struct {
@@ -133,13 +176,13 @@ const (
 func tryLargeLightboxJPEG(ctx context.Context, data []byte, decode OriginalJPEGDecoder) image.Image {
 	// Preserve the existing renderer for files with a color profile until
 	// platform color-management parity is established.
-	if len(data) > scannedPNGByteLimit || ctx.Err() != nil {
+	if len(data) > lightboxOriginalInputBudget || ctx.Err() != nil {
 		return nil
 	}
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
 		cfg.Width > lightboxJPEGPlatformAxis || cfg.Height > lightboxJPEGPlatformAxis ||
-		cfg.Width > lightboxJPEGPlatformPixels/cfg.Height {
+		cfg.Width > min(lightboxJPEGPlatformPixels, lightboxOriginalPixelBudget(data))/cfg.Height {
 		return nil
 	}
 	if cfg.Width <= maxPreviewAxis && cfg.Height <= maxPreviewAxis &&
@@ -180,6 +223,16 @@ func unprofiledJPEG(data []byte) bool {
 }
 
 func walkUnprofiledJPEG(data []byte, visit func(marker byte, payload []byte) bool) bool {
+	return walkJPEGMarkers(data, func(marker byte, payload []byte) bool {
+		return !isJPEGICC(marker, payload) && (visit == nil || visit(marker, payload))
+	})
+}
+
+func isJPEGICC(marker byte, payload []byte) bool {
+	return marker == 0xe2 && bytes.HasPrefix(payload, []byte("ICC_PROFILE\x00"))
+}
+
+func walkJPEGMarkers(data []byte, visit func(marker byte, payload []byte) bool) bool {
 	if !bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
 		return false
 	}
@@ -211,10 +264,7 @@ func walkUnprofiledJPEG(data []byte, visit func(marker byte, payload []byte) boo
 		if length < 2 || length > len(data) {
 			return false
 		}
-		if marker == 0xe2 && bytes.HasPrefix(data[2:length], []byte("ICC_PROFILE\x00")) {
-			return false
-		}
-		if visit != nil && !visit(marker, data[2:length]) {
+		if !visit(marker, data[2:length]) {
 			return false
 		}
 		data = data[length:]

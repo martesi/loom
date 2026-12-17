@@ -77,7 +77,7 @@ func (m *inspectorRepresentation) compensate(cause error) error {
 	return cause
 }
 
-func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset LibraryRow, originalIdentity, extension string, data []byte) error {
+func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset LibraryRow, originalIdentity, extension string, data io.Reader, hash string) error {
 	before, err := filepath.Rel(repo.Path, asset.FilePath)
 	if err != nil || !filepath.IsLocal(before) {
 		return ErrStaleImagePath
@@ -86,7 +86,7 @@ func replaceInspectorRepresentation(ctx context.Context, repo *store.Repo, asset
 	entry := inspectorRepresentationStep{
 		ID: asset.ID, Before: before, After: strings.TrimSuffix(before, oldExt) + extension,
 		Outgoing: "representation-" + rand.Text() + oldExt, Incoming: "representation-" + rand.Text() + extension,
-		BeforeHash: asset.SourceFingerprint, IncomingHash: fmt.Sprintf("%x", sha256.Sum256(data)),
+		BeforeHash: asset.SourceFingerprint, IncomingHash: hash,
 		BeforeIdentity: originalIdentity,
 	}
 	move, err := openInspectorRepresentation(repo.Path, entry, true)

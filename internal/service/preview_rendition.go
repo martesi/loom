@@ -81,6 +81,19 @@ func (s *PreviewSession) LookupLightboxRenditionWithDecoder(ctx context.Context,
 				result.Diagnostic = previewOriginalFailureDetail(result.OriginalIssue, err, path)
 			}
 		}()
+		// Hold no ordinary preview slot while another original decode runs.
+		// Busy is retried by the active Lightbox, not cached as a failure.
+		if lightboxStillExtension(strings.ToLower(filepath.Ext(path))) {
+			if err := ctx.Err(); err != nil {
+				return PreviewResult{ImageID: r.ImageID, Tier: r.Tier, RequestID: r.RequestID, Version: r.Version, Outcome: PreviewCanceled}, err
+			}
+			select {
+			case lightboxOriginalWork <- struct{}{}:
+				defer func() { <-lightboxOriginalWork }()
+			default:
+				return PreviewResult{ImageID: r.ImageID, Tier: r.Tier, RequestID: r.RequestID, Version: r.Version, Outcome: PreviewBusy}, errPreviewSessionBusy
+			}
+		}
 	}
 	source := previewSnapshotRow{path: path, revision: revision, fingerprint: fingerprint}
 	generation := s.inner.lightboxOriginals.selectSource(ctx, lightboxOriginalKey{r.ImageID, source})

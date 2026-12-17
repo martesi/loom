@@ -4,9 +4,18 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/gif"
 	"image/jpeg"
+	"image/png"
+	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/gen2brain/gav1d/avif"
+	"golang.org/x/image/webp"
+
+	"loom/internal/media"
 )
 
 // PreviewDiagnostic carries only fixed vocabulary. It is for developer logs,
@@ -51,7 +60,7 @@ func originalPreviewDiagnostic(issue LightboxOriginalIssue, path string) Preview
 	switch issue {
 	case LightboxOriginalDecode:
 		d = PreviewDiagnostic{stage: "original_decode", decoder: previewDiagnosticCodec(path), cause: "decoder_rejected"}
-	case LightboxOriginalFormat, LightboxOriginalByteLimit:
+	case LightboxOriginalFormat, LightboxOriginalByteLimit, LightboxOriginalMemoryLimit:
 		d = PreviewDiagnostic{stage: "original_admission", decoder: "none", cause: string(issue)}
 	case LightboxOriginalChanged, LightboxOriginalMissing, LightboxOriginalPermission, LightboxOriginalDeadline:
 		d.cause = string(issue)
@@ -72,6 +81,50 @@ func previewOriginalFailureDetail(issue LightboxOriginalIssue, err error, path s
 		return decoded.detail
 	}
 	return originalPreviewDiagnostic(issue, path)
+}
+
+func selectedOriginalDecodeFailure(path string, data []byte) error {
+	d := PreviewDiagnostic{stage: "original_decode", decoder: previewDiagnosticCodec(path), cause: "decoder_rejected"}
+	reader := bytes.NewReader(data)
+	limit := lightboxOriginalPixelBudget(data)
+	var config func(io.Reader) (image.Config, error)
+	switch d.decoder {
+	case "avif":
+		config = avif.DecodeConfig
+	case "gif":
+		config = gif.DecodeConfig
+	case "jpeg":
+		config = jpeg.DecodeConfig
+	case "png":
+		config = png.DecodeConfig
+	case "webp":
+		config = webp.DecodeConfig
+	}
+	if config != nil {
+		c, err := config(reader)
+		if err == nil && c.Width > 0 && c.Height > 0 {
+			fits := c.Width <= limit/c.Height
+			if d.decoder == "jpeg" {
+				fits = jpegFrameWithinSelectedBudget(c.Width, c.Height, limit)
+			}
+			if !fits {
+				d.cause = string(LightboxOriginalMemoryLimit)
+				d.width, d.height, d.pixelLimit = c.Width, c.Height, limit
+				return errors.Join(LightboxOriginalMemoryLimit, previewOriginalDecodeError{d})
+			}
+			if d.decoder == "avif" && !media.SelectedAVIFSupportsExpandedBudget(data, c.Width, c.Height) {
+				d.cause = string(LightboxOriginalAVIFLayout)
+				return errors.Join(LightboxOriginalAVIFLayout, previewOriginalDecodeError{d})
+			}
+			if d.decoder == "jpeg" {
+				if _, rejectedProfile := selectedPortableJPEGColor(data, c.Width, c.Height); rejectedProfile {
+					d.cause = string(LightboxOriginalColorProfile)
+					return errors.Join(LightboxOriginalColorProfile, previewOriginalDecodeError{d})
+				}
+			}
+		}
+	}
+	return previewOriginalDecodeError{d}
 }
 
 func nativeDecodeFailure(stage, path string, data []byte) PreviewDiagnostic {

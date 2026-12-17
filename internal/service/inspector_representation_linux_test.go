@@ -4,9 +4,12 @@ package service
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"loom/internal/store"
@@ -55,7 +58,7 @@ func TestLinuxInspectorReplacementPreservesFilesOnFailure(t *testing.T) {
 			defer unlock()
 			defer repo.Close()
 			identity := store.FileIdentityAt(asset.FilePath, info)
-			if err := replaceInspectorRepresentation(t.Context(), repo, asset, identity, ".jpg", []byte("encoded")); !errors.Is(err, tc.want) {
+			if err := replaceInspectorRepresentation(t.Context(), repo, asset, identity, ".jpg", strings.NewReader("encoded"), fmt.Sprintf("%x", sha256.Sum256([]byte("encoded")))); !errors.Is(err, tc.want) {
 				t.Fatalf("Replace error = %v; want %v", err, tc.want)
 			}
 			if got, err := os.ReadFile(asset.FilePath); err != nil || !bytes.Equal(got, original) {

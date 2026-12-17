@@ -25,7 +25,7 @@ func TestRepositorySettingsMenuHasNoScopeCaption(t *testing.T) {
 				t.Fatal(err)
 			}
 			tester.Frame()
-			row, ok := tester.AccessByRole(ui.RoleMenuItem, "Settings")
+			row, ok := tester.AccessByRole(ui.RoleMenuItem, "Settings…")
 			if !ok || row.Description != "" || tester.HasText("Repo · App") {
 				t.Fatalf("expected a plain Settings item without scope: %+v", row)
 			}

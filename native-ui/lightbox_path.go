@@ -53,13 +53,13 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 		case err != nil && reveal:
 			s.originalNotice = ""
 			s.revealFailed = true
-			s.revealNotice = revealErrorNotice{reason: revealFailureReason(err), trigger: s.revealTrigger}
+			s.revealNotice = (revealErrorNotice{reason: revealFailureReason(err), trigger: s.revealTrigger}).newOccurrence()
 			log.Printf("native lightbox reveal failed image_id=%d cause=%T category=%s", asset.ID, err, classifyPreviewError(err))
 		case err != nil:
 			s.originalNotice = ""
-			s.revealNotice = revealErrorNotice{
+			s.revealNotice = (revealErrorNotice{
 				title: copyPathErrorTitle, reason: copyFailureReason, trigger: s.copyTrigger,
-			}
+			}).newOccurrence()
 			log.Printf("native lightbox copy path failed image_id=%d cause=%T category=%s", asset.ID, err, classifyPreviewError(err))
 		default:
 			if reveal {

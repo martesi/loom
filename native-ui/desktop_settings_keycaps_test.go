@@ -21,7 +21,7 @@ func TestNativeSettingsShortcutKeycapsKeepRecordingAndFriendlyLabels(t *testing.
 		tester.Frame()
 	}
 	click("Repository actions")
-	click("Settings")
+	click("Settings…")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	click("Keyboard Shortcuts")
 	const change = "Change shortcut for Show commands"

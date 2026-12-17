@@ -819,7 +819,7 @@ func (d *Desktop) showWorkspaceActionFailureOnUI(title, reason string) {
 }
 
 func (d *Desktop) showScopedWorkspaceActionFailureOnUI(title, reason, operation string) {
-	notice := revealErrorNotice{title: title, reason: reason, operation: operation, generation: d.generation}
+	notice := (revealErrorNotice{title: title, reason: reason, operation: operation, generation: d.generation}).newOccurrence()
 	if d.revealNotice == nil {
 		d.revealNotice = ui.NewSignal(notice)
 		return
