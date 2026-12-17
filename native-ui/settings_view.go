@@ -52,6 +52,7 @@ type SettingsViewState struct {
 	cacheConfirm             *ui.Signal[bool]
 	restoreCacheOpener       bool
 	recordingShortcut        string
+	recordingKey             ui.Key
 	pendingShortcut          shortcutChord
 }
 
@@ -298,10 +299,12 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 
 func (state *SettingsViewState) cancelShortcutRecording() {
 	state.recordingShortcut = ""
+	state.recordingKey = ui.KeyUnknown
 	state.pendingShortcut = shortcutChord{}
 }
 
 func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
+	windowActive := ui.Current().WindowActive()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Text("Keyboard Shortcuts").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.Margin(0, 0, 8, 0), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		if len(shortcuts) == 0 {
@@ -333,7 +336,7 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 					button := ui.ButtonBase().Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
 						Tooltip("Change shortcut").Description(func() string {
 						if active() {
-							return "Press a shortcut. Press Escape to cancel."
+							return "Release the shortcut key to record. Press Escape to cancel."
 						}
 						return displayShortcutText(shortcut.Shortcut)
 					}).
@@ -347,14 +350,26 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 						state.cancelShortcutRecording()
 						recording.Set("")
 					}
+					ui.Watch(func() bool { return button.Focused() && windowActive.Get() }, func(focused, _ bool) {
+						if !focused && active() {
+							state.recordingKey = ui.KeyUnknown
+						}
+					})
 					button.OnKey(func(event ui.KeyEvent) bool {
-						if !active() || event.Repeat || event.Key == ui.KeyUnknown {
+						if !active() {
 							return false
 						}
 						if event.Key == ui.KeyEscape {
 							stop()
-							return true
+						} else if !event.Repeat && event.Key != ui.KeyUnknown {
+							state.recordingKey = event.Key
 						}
+						return true
+					}).OnKeyUp(func(event ui.KeyEvent) bool {
+						if !active() || !windowActive.Get() || event.Key == ui.KeyUnknown || event.Key != state.recordingKey {
+							return false
+						}
+						state.recordingKey = ui.KeyUnknown
 						chord := shortcutChord{event.Mods, event.Key}
 						if data().RebindingUnavailable || actions.ShortcutSaving != nil && actions.ShortcutSaving() {
 							state.pendingShortcut = chord

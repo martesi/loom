@@ -195,18 +195,6 @@ func (d *Desktop) shortcutConflict(id string, chord shortcutChord) string {
 			return action.Label
 		}
 	}
-	// Keep standard text editing, window and context menu chords reserved.
-	if chord.mods == ui.Cmd {
-		switch chord.key {
-		case ui.KeyA, ui.KeyX:
-			return "standard editing"
-		case ui.KeyQ, ui.KeyW:
-			return "window controls"
-		}
-	}
-	if chord == (shortcutChord{ui.Shift, ui.KeyF10}) {
-		return "the context menu"
-	}
 	return ""
 }
 
