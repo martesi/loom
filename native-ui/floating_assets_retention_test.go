@@ -172,7 +172,7 @@ func TestFloatingAssetsRetainsRowsWhileFiltering(t *testing.T) {
 			}
 			v.Key(ui.Cmd, ui.KeyComma)
 			v.Frame()
-			click("Appearance")
+			click("App")
 			clickSettingsSelector(t, v, "Theme")
 			for _, at := range v.Untracked() {
 				for _, filename := range []string{"desktop_canvas_view.go", "desktop.go", "workspace_canvas_shell.go", "settings_view.go", "desktop_settings.go"} {

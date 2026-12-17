@@ -350,7 +350,18 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.installNativeMediaImportOnUI(workspace.nativeMediaImport)
 		workspace.nativeMediaImport = nil
 		if d.preview != nil {
-			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
+			path := workspace.Repository.Path
+			if repositoryChanged {
+				if done := d.trackNoOwnerWork(); done != nil {
+					go func() {
+						defer done()
+						if err := service.PruneNativePreviewDiskCache(context.Background(), path); err != nil {
+							log.Printf("loom: apply preview cache disk budget on open: %v", err)
+						}
+					}()
+				}
+			}
+			d.deferUIEffect(d.preview.setRepository(path))
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
 			if d.selectedID > 0 && d.page == assetsPage {
 				d.previewStatus = previewViewState{Kind: previewViewLoading}
