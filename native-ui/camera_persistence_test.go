@@ -99,12 +99,12 @@ func TestRejectedCameraSaveStaysVisibleAsNotSaved(t *testing.T) {
 	desktop.changeCamera(rejected)
 	tester := ui.NewTester(desktop.View, float32(900), float32(640))
 	tester.Frame()
-	if desktop.workspace.Viewport != rejected || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+	if desktop.workspace.Viewport != rejected || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText(cameraFailureTitle) {
 		t.Fatalf("rejected save state = viewport:%#v status:%q texts:%q", desktop.workspace.Viewport, desktop.cameraStatus, tester.Texts())
 	}
 	desktop.page = assetsPage
 	tester.Frame()
-	if !tester.HasText("Camera not saved:") {
+	if !tester.HasText(cameraFailureTitle) {
 		t.Fatalf("camera failure disappeared after leaving Canvas: %q", tester.Texts())
 	}
 	got, err := serviceAPI.GetViewport(repositoryPath)
@@ -139,7 +139,7 @@ func TestRejectedCameraQueueIsVisibleAndKeepsCurrentView(t *testing.T) {
 	desktop.changeCamera(want)
 	tester := ui.NewTester(desktop.View, float32(900), float32(640))
 	tester.Frame()
-	if desktop.workspace.Viewport != want || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+	if desktop.workspace.Viewport != want || !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText(cameraFailureTitle) {
 		t.Fatalf("rejected queue state = viewport:%#v status:%q texts:%q", desktop.workspace.Viewport, desktop.cameraStatus, tester.Texts())
 	}
 	closeDesktopAndWait(t, desktop)
@@ -213,11 +213,11 @@ func TestCoalescedCameraOutcomeSurvivesFailedRepositorySwitch(t *testing.T) {
 				t.Fatalf("failed switch replaced or stranded the current workspace (%s): loading=%t workspace=%#v",
 					cameraTestPathDetails(repositoryPath, cameraWorkspacePath(desktop.workspace)), desktop.loading, desktop.workspace)
 			}
-			if !strings.Contains(desktop.errorText, "Repository switch failed") || !tester.HasText("Repository switch failed") {
+			if desktop.revealNotice.Peek().title != "Repository switch failed" || !tester.HasText("Repository switch failed") {
 				t.Fatalf("failed switch status missing: error=%q texts=%q", desktop.errorText, tester.Texts())
 			}
 			if saveFailure {
-				if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+				if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText(cameraUnsavedSuffix[1:]) {
 					t.Fatalf("coalesced camera failure was lost: status=%q texts=%q", desktop.cameraStatus, tester.Texts())
 				}
 				if got, err := (&service.ImageService{}).GetViewport(repositoryPath); err != nil || got != nil {
@@ -322,7 +322,7 @@ func TestBackWaitsForCameraFailureAndKeepsWorkspaceMounted(t *testing.T) {
 	if desktop.workspace != mountedWorkspace || desktop.page != canvasPage {
 		t.Fatalf("failed Back replaced the mounted view: workspaceSame=%v page=%v", desktop.workspace == mountedWorkspace, desktop.page)
 	}
-	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText("Camera not saved:") {
+	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") || !tester.HasText(cameraUnsavedSuffix[1:]) {
 		t.Fatalf("failed Back did not preserve visible camera warning: camera=%q error=%q text=%q", desktop.cameraStatus, desktop.errorText, tester.Texts())
 	}
 	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != previous {

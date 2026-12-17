@@ -187,9 +187,17 @@ func awaitCanvasEdit(t *testing.T, d *Desktop, dispatch *queuedDispatcher, teste
 		awaitUpdate(t, dispatch)()
 		tester.Frame()
 	}
-	visible := strings.Contains(text, "failed")
-	if d.arrangeCommandID != 0 || !strings.HasPrefix(d.arrangeStatus, text) || tester.HasText(text) != visible {
-		t.Fatalf("want %q (visible=%t), got pending=%d status=%q texts=%q", text, visible, d.arrangeCommandID, d.arrangeStatus, tester.Texts())
+	if d.arrangeCommandID != 0 || !strings.HasPrefix(d.arrangeStatus, text) || tester.HasText(text) {
+		t.Fatalf("want retained %q without a legacy status; pending=%d status=%q texts=%q", text, d.arrangeCommandID, d.arrangeStatus, tester.Texts())
+	}
+	if title, _, failed := strings.Cut(text, " failed: "); failed {
+		reason := "The Canvas operation did not complete. Try again."
+		if strings.Contains(text, "stale layout revision") {
+			reason = "The layout changed. Review the Canvas and try again."
+		} else if strings.Contains(text, "linking would create a cycle") {
+			reason = "This relationship would create a cycle."
+		}
+		assertUnifiedActionFailure(t, d, tester, title+" failed", reason)
 	}
 }
 

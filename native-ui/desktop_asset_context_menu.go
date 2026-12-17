@@ -290,7 +290,7 @@ func (d *Desktop) copyAssetFilePathsOnUI(c *ui.Context, trigger ui.Element, asse
 	}
 	report := func(reason string) {
 		if d.revealNotice != nil && d.lightbox == nil {
-			d.revealNotice.Set(revealErrorNotice{title: copyPathErrorTitle, reason: reason, generation: generation, trigger: trigger})
+			d.revealNotice.Set((revealErrorNotice{title: copyPathErrorTitle, reason: reason, generation: generation, trigger: trigger}).newOccurrence())
 		}
 	}
 	current := func() bool {

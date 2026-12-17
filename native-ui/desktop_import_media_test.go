@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -161,9 +161,7 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 	runPickerMenuAction(t, tester)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.errorText == "" {
-		t.Fatal("unsupported picker media did not report an error")
-	}
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t import media", "Check the selected files and try again.")
 	if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(valid))); !os.IsNotExist(err) {
 		t.Fatalf("invalid picker batch wrote a valid prefix: %v", err)
 	}
@@ -175,14 +173,26 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 	runPickerMenuAction(t, tester)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if !strings.Contains(desktop.errorText, "Choose Copy or Link") {
-		t.Fatalf("saved Move did not fail explicitly: %q", desktop.errorText)
-	}
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t import media", "Choose Copy or Link in Settings, then try again.")
 	if data, err := os.ReadFile(valid); err != nil || !bytes.Equal(data, original) {
 		t.Fatalf("rejected Move changed its source: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(valid))); !os.IsNotExist(err) {
 		t.Fatalf("rejected Move silently imported a copy: %v", err)
+	}
+}
+
+func TestNativeMediaPickerFailureUsesUnifiedNotice(t *testing.T) {
+	desktop, _, tester, _ := openCanvasPointerFixture(t)
+	generation := desktop.generation
+	desktop.runOnUI(func() {
+		desktop.mediaPicker = func(string) ([]string, error) { return nil, errors.New("fixture picker failed") }
+	})
+	tester.Frame()
+	runPickerMenuAction(t, tester)
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t open the file picker", "Try Import media again.")
+	if desktop.mediaPickerPending || desktop.loading || desktop.generation != generation {
+		t.Fatal("failed picker started a repository import")
 	}
 }
 

@@ -178,7 +178,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *asse
 				d.errorText = message
 			}
 		} else if d.revealNotice != nil && d.lightbox == nil {
-			d.revealNotice.Set(revealErrorNotice{reason: revealFailureReason(err), generation: d.generation, trigger: request.trigger})
+			d.revealNotice.Set((revealErrorNotice{reason: revealFailureReason(err), generation: d.generation, trigger: request.trigger}).newOccurrence())
 		}
 		return
 	}

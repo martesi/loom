@@ -19,6 +19,42 @@ func TestNativeSettingsCacheInvalidationMatchesPlatformSupport(t *testing.T) {
 	}
 }
 
+func TestNativeSettingsCacheInvalidationFailureUsesUnifiedNotice(t *testing.T) {
+	if !cachedPreviewFixtureSupported() {
+		t.Skip("cache invalidation is unavailable on this platform")
+	}
+	workspace, _ := loadPaletteWorkspace(t, "Cache invalidation failure", []paletteWorkspaceAsset{{name: "image.png"}})
+	d := &Desktop{workspace: workspace, page: assetsPage, generation: 1}
+	dispatcher := attachPaletteTestDispatcher(t, d)
+	tester := ui.NewTester(d.View, 1200, 800)
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, d, tester, dispatcher)
+	clickNativeBatchTrashControl(t, tester, "Repository")
+	scrollRepositoryActions(t, tester)
+	cache := filepath.Join(workspace.Repository.Path, ".loom", "thumbs")
+	if _, err := os.Stat(cache); err == nil {
+		if err := os.Rename(cache, cache+"-fixture-original"); err != nil {
+			t.Fatal(err)
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cache, []byte("not a cache directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	clickNativeBatchTrashControl(t, tester, "Invalidate cache")
+	clickNativeBatchTrashControl(t, tester, "Invalidate cache")
+	awaitPaletteRescan(t, d, tester, dispatcher)
+	assertUnifiedActionFailure(t, d, tester, "Couldn’t invalidate the preview cache", "The current workspace remains open. Try again.")
+	if d.settingsSnapshot.Feedback != "" || !d.settingsOpen || d.workspace != workspace || d.cacheInvalidating {
+		t.Fatal("failed cache invalidation replaced the workspace, kept work pending, or duplicated the error")
+	}
+	clickNativeBatchTrashControl(t, tester, "Dismiss notification")
+	if d.revealNotice.Peek().visible() || !d.settingsOpen {
+		t.Fatal("dismissal did not leave Settings open")
+	}
+}
+
 func TestNativeSettingsCacheCancelReturnsFocusToOpener(t *testing.T) {
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("cache invalidation is unavailable on this platform")

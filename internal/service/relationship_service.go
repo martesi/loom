@@ -9,6 +9,8 @@ import (
 	"loom/internal/store"
 )
 
+var ErrCanvasRelationshipCycle = errors.New("linking would create a cycle")
+
 func (s *ImageService) LinkSource(repoPath string, sourceID, derivedID int64) error {
 	return s.createRelationship(repoPath, sourceID, derivedID, nil)
 }
@@ -92,7 +94,7 @@ func (s *ImageService) linkSourceToGroup(repoPath string, sourceID, groupID int6
 			return fmt.Errorf("check relationship cycle: %w", err)
 		}
 		if cyclic {
-			return fmt.Errorf("linking would create a cycle")
+			return ErrCanvasRelationshipCycle
 		}
 	}
 	for _, derivedID := range memberIDs {

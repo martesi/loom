@@ -341,12 +341,6 @@ func canvasShellNotice(actions workspaceActions, errorText string, loading bool)
 	if actions.ModeStatus != "" && actions.ReconciliationRequired {
 		messages = append(messages, actions.ModeStatus)
 	}
-	if strings.HasPrefix(actions.CameraStatus, "Camera not saved:") {
-		messages = append(messages, actions.CameraStatus)
-	}
-	if strings.Contains(actions.ArrangeStatus, "failed") {
-		messages = append(messages, actions.ArrangeStatus)
-	}
 	message := strings.Join(messages, "\n")
 	role, border := ui.RoleAlert, s.Palette.Danger
 	dismissed := actions.CanvasDismissedNotice

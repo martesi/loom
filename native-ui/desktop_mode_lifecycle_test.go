@@ -335,7 +335,7 @@ func TestNativeModeTransitionPreservesFailedNavigationAndFencesSuccessfulNavigat
 		if modeOutcome.Status != commandSucceeded || desktop.loading || desktop.workspace.Mode != "edit" || desktop.workspace.Repository.Path != fixture.path {
 			t.Fatalf("failed navigation lost mode result: outcome=%#v loading=%t workspace=%#v", modeOutcome, desktop.loading, desktop.workspace)
 		}
-		if !strings.Contains(desktop.errorText, "Repository switch failed") || !strings.Contains(desktop.modeStatus, "Edit mode ready") {
+		if desktop.revealNotice.Peek().title != "Repository switch failed" || !strings.Contains(desktop.modeStatus, "Edit mode ready") {
 			t.Fatalf("failed navigation or mode status missing: navigation=%q mode=%q", desktop.errorText, desktop.modeStatus)
 		}
 	})

@@ -37,10 +37,15 @@ func (d *Desktop) finishCanvasLinkOnUI(g canvasPointerGesture, target int64) {
 
 func (d *Desktop) queueCanvasLinkOnUI(scope canvasPointerScope, source, target int64) {
 	if reason := canvasLinkRejection(scope.canvas, source, target); reason != "" {
-		d.arrangeStatus = "Link relationship failed: " + reason
+		if pendingCanvasLink(d.currentCanvasConnectOnUI().tool) {
+			d.showScopedWorkspaceActionFailureOnUI(pendingLinkFailureTitle, reason, pendingLinkFailureScope)
+		} else {
+			d.showCanvasOperationFailureOnUI("Link relationship", reason)
+		}
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
+	d.clearWorkspaceActionFailureOnUI(pendingLinkFailureTitle, pendingLinkFailureScope)
 	d.queueCanvasEditOnUI(canvasEditRequest{
 		relationship: linkCanvasRelationship, linkSource: source, linkTarget: target, revision: scope.canvas.Layout.Revision,
 	})

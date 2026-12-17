@@ -20,8 +20,9 @@ import (
 )
 
 type fixtureFileClipboard struct {
-	data   transfer.Data
-	onRead func()
+	data     transfer.Data
+	onRead   func()
+	writeErr error
 }
 
 func (c *fixtureFileClipboard) ReadFiles() ([]string, error) {
@@ -32,6 +33,9 @@ func (c *fixtureFileClipboard) ReadFiles() ([]string, error) {
 }
 
 func (c *fixtureFileClipboard) WriteFiles(paths ...string) error {
+	if c.writeErr != nil {
+		return c.writeErr
+	}
 	data, err := transfer.FileData(paths...)
 	if err == nil {
 		c.data = data
@@ -136,11 +140,109 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 	if !slices.Contains(tester.Texts(), errClipboardCut.Error()) || desktop.loading || desktop.selectedID != selected {
 		t.Fatalf("Cut did not have a non-destructive error: %q", tester.Texts())
 	}
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t paste files", errClipboardCut.Error())
 	if _, err := clipboard.ReadFiles(); !errors.Is(err, errClipboardCut) {
 		t.Fatalf("Cut clipboard envelope: %v", err)
 	}
 	if b, err := os.ReadFile(external); err != nil || !bytes.Equal(b, original) {
 		t.Fatalf("rejecting Cut changed its original: %v", err)
+	}
+}
+
+func TestAssetsMenuRegularCopyFailureUsesUnifiedNotice(t *testing.T) {
+	prior := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prior })
+	isolateConfigDir(t)
+	path, images := seedAssetSortAssets(t)
+	d, dispatch, tester := openPreviewWindowMedia(t, path)
+	clipboard := &fixtureFileClipboard{writeErr: errors.New("fixture clipboard rejected copy")}
+	d.runOnUI(func() {
+		d.fileClipboard = clipboard
+		d.clipboardStageDir = t.TempDir()
+	})
+	tester.Resize(1240, 900)
+	tester.Frame()
+	clickNativeBatchTrashControl(t, tester, "Assets")
+	copyFile := func(name string) {
+		t.Helper()
+		if err := tester.RightClick(assetListItemLabel(images[name].ID, name)); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		if err := tester.Focus("Copy"); err != nil {
+			t.Fatal(err)
+		}
+		// Enter copies files; Right opens the separate Copy as Path action.
+		tester.Key(0, ui.KeyEnter)
+		tester.Frame()
+		awaitRepositoryPhase(t, dispatch, func() bool { return d.clipboardCopyPending }, func() { tester.Frame() }, "regular Copy")
+	}
+	copyFile("tie-a.png")
+	assertUnifiedActionFailure(t, d, tester, clipboardCopyFailureTitle, "Could not copy the selected files.")
+	tester.Resize(680, 480)
+	tester.Frame()
+	assertUnifiedActionFailure(t, d, tester, clipboardCopyFailureTitle, "Could not copy the selected files.")
+	tester.Resize(1240, 900)
+	tester.Frame()
+	clipboard.writeErr = nil
+	copyFile("tie-b.png")
+	assertUnifiedActionFailure(t, d, tester, clipboardCopyFailureTitle, "Could not copy the selected files.")
+	copyFile("tie-a.png")
+	if d.revealNotice.Peek().visible() {
+		t.Fatal("successful retry left the matching Copy failure")
+	}
+	clipboard.writeErr = errors.New("fixture clipboard rejected copy again")
+	copyFile("tie-a.png")
+	clickNativeBatchTrashControl(t, tester, "Dismiss notification")
+	if d.revealNotice.Peek().visible() {
+		t.Fatal("Dismiss did not clear regular Copy notice")
+	}
+}
+
+func assertUnifiedActionFailure(t *testing.T, d *Desktop, tester *ui.Tester, title, reason string) {
+	t.Helper()
+	tester.Advance(250 * time.Millisecond)
+	alert, ok := tester.AccessByRole(ui.RoleAlert, title)
+	if !ok || alert.Description != reason || d.errorText != "" {
+		t.Fatalf("expected unified alert %q (%q), got %+v; inline=%q", title, reason, alert, d.errorText)
+	}
+}
+
+func TestNativeEditPasteReportsImportedButNotPlaced(t *testing.T) {
+	fixture := seedNativeArrangeFixture(t, "Edit paste outside layout bounds", chronolayout.Input{Nodes: []chronolayout.Node{
+		{ID: "existing", Width: 110, Height: 90},
+	}}, nativeArrangeFixtureOptions{})
+	if err := (&service.SettingsService{}).Set(fixture.path, canvasModeSetting, "edit"); err != nil {
+		t.Fatal(err)
+	}
+	// A finite saved camera can be beyond the layout solver’s supported
+	// staging range. Import a real asset, then let staging fail.
+	if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{X: 1e16, Zoom: 1}); err != nil {
+		t.Fatal(err)
+	}
+	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800)
+	clipboard := &fixtureFileClipboard{}
+	path := filepath.Join(t.TempDir(), "imported-without-placement.png")
+	writePNG(t, path, color.RGBA{G: 235, A: 255})
+	if err := clipboard.WriteFiles(path); err != nil {
+		t.Fatal(err)
+	}
+	d.runOnUI(func() { d.fileClipboard = clipboard })
+	openCatalogDrawer(t, tester)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["existing.png"], "existing.png"))
+	tester.Key(ui.Cmd, ui.KeyV)
+	awaitDesktopLoad(t, d, dispatcher)
+	tester.Frame()
+	assertUnifiedActionFailure(t, d, tester, "Couldn’t place imported files",
+		"Files were imported but not placed on Canvas. Find them in Assets.")
+	row := rowForName(d.workspace.Assets, filepath.Base(path))
+	if row.ID == 0 || row.Placed || d.workspace.canvasEditPoses[row.ID].staged ||
+		!tester.HasText(filepath.Base(path)) {
+		t.Fatalf("committed paste is not available as an unplaced asset: %+v", row)
+	}
+	if bytes, err := os.ReadFile(row.FilePath); err != nil || len(bytes) == 0 {
+		t.Fatalf("committed paste is missing from disk: %v", err)
 	}
 }
 
@@ -449,10 +551,10 @@ func TestNativeClipboardCopiesFolderAssetAndRevealsRootPaste(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyV)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" ||
-		!slices.Contains(tester.Texts(), sibling) || desktop.errorText == "" {
-		t.Fatalf("rejected paste changed the mounted folder or hid the error: %q", tester.Texts())
+	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" || !slices.Contains(tester.Texts(), sibling) {
+		t.Fatalf("rejected paste changed the mounted folder: %q", tester.Texts())
 	}
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t import media", "Check the selected files and try again.")
 	if err := clipboard.WriteFiles(source); err != nil {
 		t.Fatal(err)
 	}

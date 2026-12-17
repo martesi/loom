@@ -252,7 +252,7 @@ func TestFailedBackToRecentKeepsMountedWorkspace(t *testing.T) {
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
 	}
-	if desktop.workspace != workspace || desktop.selectedID != selectedID || desktop.loading || desktop.errorText == "" {
+	if desktop.workspace != workspace || desktop.selectedID != selectedID || desktop.loading || desktop.revealNotice.Peek().title != "Couldn’t open Recent" {
 		t.Fatalf("failed Back changed the mounted workspace: workspaceSame=%v selected=%d/%d loading=%v error=%q",
 			desktop.workspace == workspace, desktop.selectedID, selectedID, desktop.loading, desktop.errorText)
 	}
@@ -291,7 +291,7 @@ func TestQueuedOldCompletionCannotClearNewOperationState(t *testing.T) {
 	}
 	close(releaseNew)
 	awaitUpdate(t, dispatcher)()
-	if desktop.loading || desktop.errorText == "" {
+	if desktop.loading || desktop.revealNotice.Peek().title != "Couldn’t open repository" {
 		t.Fatalf("new completion state: loading=%v error=%q", desktop.loading, desktop.errorText)
 	}
 }

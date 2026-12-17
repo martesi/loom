@@ -242,7 +242,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 			scroll.Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24), s.Gap(10)).Children(func() {
 					ui.Show(func() bool { return data().StorageFailed }, func() {
-						ui.Text("Changes will not be saved on this device.").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.Danger))
+						ui.Text("Some settings are unavailable or unsaved.").Role(ui.RoleStatus).Style(s.TextColor(s.Palette.Danger))
 					})
 					switch tab {
 					case settingsTabRepository:
@@ -581,7 +581,7 @@ func settingStatus(state SettingAvailability, label string) {
 	case state.LoadFailed:
 		message = "Could not load the " + label + " setting."
 	case state.SaveFailed:
-		message = "Could not save the " + label + " setting."
+		message = "The previous " + label + " value is still in use."
 	case state.Unavailable:
 		message = label + " is not available in the native preview."
 	}

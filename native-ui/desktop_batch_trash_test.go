@@ -99,6 +99,7 @@ func TestNativeBatchTrashFailureKeepsFilesRowsAndHistory(t *testing.T) {
 	if d.assetLifecycleCommandID != 0 || !tester.HasText(failure) {
 		t.Fatalf("mounted failure did not reconcile: pending=%d texts=%q", d.assetLifecycleCommandID, tester.Texts())
 	}
+	assertUnifiedActionFailure(t, d, tester, "Couldn’t update assets", failure)
 	assertNativeBatchTrashAssets(t, tester, fixture, true)
 	assertNativeBatchTrashFiles(t, repo, files, false)
 	assertNativeTrashLayoutCurrent(t, d, fixture.path)

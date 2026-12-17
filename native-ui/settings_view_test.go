@@ -204,7 +204,7 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertFound(t, tester, "Could not load the Theme setting.")
-	assertFound(t, tester, "Changes will not be saved on this device.")
+	assertFound(t, tester, "Some settings are unavailable or unsaved.")
 	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || !access.Disabled {
 		t.Fatalf("Theme should be disabled: %#v found=%v", access, ok)
 	}
@@ -218,8 +218,8 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
 	}
-	assertFound(t, tester, "Changes will not be saved on this device.")
-	assertFound(t, tester, "Could not save the Import files as setting.")
+	assertFound(t, tester, "Some settings are unavailable or unsaved.")
+	assertFound(t, tester, "The previous Import files as value is still in use.")
 	assertFound(t, tester, "Saving View layout width…")
 	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "View layout width"); !ok || !access.Disabled {
 		t.Fatalf("saving width selector should be disabled: %#v found=%v", access, ok)
@@ -230,7 +230,7 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	if err := tester.Click("Keyboard Shortcuts"); err != nil {
 		t.Fatal(err)
 	}
-	assertFound(t, tester, "Changes will not be saved on this device.")
+	assertFound(t, tester, "Some settings are unavailable or unsaved.")
 	if importChanges != 0 || widthChanges != 0 {
 		t.Fatalf("unexpected callbacks: import=%d width=%d", importChanges, widthChanges)
 	}

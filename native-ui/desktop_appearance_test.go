@@ -157,9 +157,10 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 	}
 	choose(right, "Theme", "Light")
 	awaitSettingsSave(t, right.desktop, right.tester, right.dispatcher, SettingTheme)
+	assertUnifiedActionFailure(t, right.desktop, right.tester, "Couldn’t save appearance", "The previous appearance is still active. Choose a value to retry.")
 	for _, v := range []*viewport{left, right} {
 		assertAppearance(v, "Dark", true)
-		if !v.tester.HasText("Could not save the Theme setting.") {
+		if !v.tester.HasText("The previous Theme value is still in use.") {
 			t.Fatal("appearance save failure was not shown")
 		}
 	}

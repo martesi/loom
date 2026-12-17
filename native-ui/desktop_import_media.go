@@ -2,13 +2,20 @@ package nativeui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"slices"
 
 	"github.com/egoist/mygo"
 
 	"loom/internal/repoapp"
 	"loom/internal/service"
+)
+
+var (
+	errNativeImportRefresh = errors.New("files were imported, but the workspace could not refresh")
+	errNativeImportStage   = errors.New("files were imported, but could not be staged on Canvas")
 )
 
 type mediaPicker func(title string) ([]string, error)
@@ -64,7 +71,8 @@ func (d *Desktop) importMediaOnUI() {
 				return
 			}
 			if err != nil {
-				d.errorText = "Could not open the file picker."
+				log.Printf("native media failure operation=picker cause=%T: %v", err, err)
+				d.showWorkspaceActionFailureOnUI("Couldn’t open the file picker", "Try Import media again.")
 				d.deferUIEffect(d.dispatcher.Invalidate)
 				return
 			}
@@ -103,12 +111,33 @@ func (d *Desktop) startNativeMediaImportToOnUI(repository repoapp.Repository, re
 		}
 		workspace, err := loadWorkspaceAfterMediaImport(ctx, repository, canvas, ids)
 		if err != nil {
-			return nil, nil, fmt.Errorf("files were imported, but the workspace could not refresh: %w", err)
+			return nil, nil, fmt.Errorf("%w: %w", errNativeImportRefresh, err)
 		}
 		result.ids = ids
 		workspace.nativeMediaImport = &result
 		return workspace, nil, nil
 	}, navigationTransition{kind: navigationNativeMediaImport})
+}
+
+func (d *Desktop) reportNativeMediaImportFailureOnUI(err error) {
+	if isOnlyContextCancellation(err) {
+		return
+	}
+	log.Printf("native media failure operation=import cause=%T: %v", err, err)
+	title, reason := "Couldn’t import media", "Check the selected files and try again."
+	switch {
+	case errors.Is(err, errNativeImportStage):
+		title, reason = "Couldn’t place imported files", "Files were imported but not placed on Canvas. Find them in Assets."
+	case errors.Is(err, errNativeImportRefresh):
+		title, reason = "Couldn’t refresh imported media", "Files were imported. Rescan the repository before trying again."
+	case errors.Is(err, service.ErrNativeImportMoveUnsupported):
+		reason = "Choose Copy or Link in Settings, then try again."
+	case errors.Is(err, service.ErrNativeImportDropNotLocal):
+		reason = "The drop contains a path that is not a local media file."
+	case errors.Is(err, errRepositoryNavigationQueueUnavailable):
+		reason = "The repository queue is unavailable. Try again."
+	}
+	d.showWorkspaceActionFailureOnUI(title, reason)
 }
 
 func (d *Desktop) installNativeMediaImportOnUI(result *nativeMediaImportResult) {

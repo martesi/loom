@@ -8,6 +8,8 @@ import (
 	"loom/native-ui/chronolayout"
 )
 
+const arrangeReconciliationFailureScope = "canvas-layout-reconciliation"
+
 type desktopArrangePayload struct {
 	Operation              string
 	Message                string
@@ -120,7 +122,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 		d.workspace.restoredView = false
 		d.workspace.canvasEditPoses = nil
 	}
-	if result := slot.Outcome.Arrange; reconciliationRequired || result != nil && result.ReconciliationRequired {
+	if result := slot.Outcome.Arrange; slot.Outcome.Status == commandUnknown || reconciliationRequired || result != nil && result.ReconciliationRequired {
 		d.modeReconciliationRequired = true
 		d.modeStatus = "Canvas state is out of sync. Mutations are disabled; reload the canvas to reconcile."
 	}
@@ -133,6 +135,7 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			d.recenterArrangedViewOnUI(result.Center, generation)
 		}
 		d.arrangeStatus = operation + " complete."
+		d.clearWorkspaceActionFailureOnUI(operation + " failed")
 		if result := slot.Outcome.Arrange; result != nil && result.Message != "" {
 			d.arrangeStatus = result.Message
 		}
@@ -142,11 +145,38 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 			message = slot.Outcome.Err.Error()
 		}
 		d.arrangeStatus = operation + " failed: " + message
-		log.Printf("native canvas failure operation=canvas_layout action=%s status=%s cause_type=%T", operation, slot.Outcome.Status, slot.Outcome.Err)
+		if slot.Outcome.Status != commandCanceled && slot.Outcome.Status != commandSuperseded {
+			reason := "The Canvas operation did not complete. Try again."
+			scope := ""
+			result := slot.Outcome.Arrange
+			switch {
+			case result != nil && result.GeometryCommitted:
+				reason = "The layout was saved, but Canvas couldn’t refresh. Reload Canvas before trying again."
+				scope = arrangeReconciliationFailureScope
+			case slot.Outcome.Status == commandUnknown:
+				reason = "Couldn’t confirm whether the Canvas operation completed. Reload Canvas before trying again."
+				scope = arrangeReconciliationFailureScope
+			case reconciliationRequired || result != nil && result.ReconciliationRequired:
+				reason = "Canvas couldn’t refresh. Reload Canvas before trying again."
+				scope = arrangeReconciliationFailureScope
+			case errors.Is(slot.Outcome.Err, service.ErrStaleCanvasLayout):
+				reason = "The layout changed. Review the Canvas and try again."
+			case errors.Is(slot.Outcome.Err, service.ErrCanvasRelationshipCycle):
+				reason = "This relationship would create a cycle."
+			}
+			d.showScopedWorkspaceActionFailureOnUI(operation+" failed", reason, scope)
+		}
+		log.Printf("native canvas failure operation=canvas_layout action=%s status=%s cause=%v", operation, slot.Outcome.Status, slot.Outcome.Err)
 	}
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
+}
+
+func (d *Desktop) showCanvasOperationFailureOnUI(operation, reason string) {
+	title := operation + " failed"
+	d.arrangeStatus = title + ": " + reason
+	d.showWorkspaceActionFailureOnUI(title, reason)
 }
 
 func (d *Desktop) recenterArrangedViewOnUI(center *arrangeViewCenter, generation uint64) {

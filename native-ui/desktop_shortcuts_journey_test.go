@@ -1,6 +1,8 @@
 package nativeui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,6 +11,32 @@ import (
 
 	"loom/internal/repoconfig"
 )
+
+func TestNativeShortcutSaveFailureUsesUnifiedNotice(t *testing.T) {
+	isolateConfigDir(t)
+	workspace, _ := loadPaletteWorkspace(t, "Shortcut save notice", []paletteWorkspaceAsset{{name: "shortcut.png"}})
+	d := &Desktop{workspace: workspace, page: assetsPage, generation: 1}
+	dispatcher := attachPaletteTestDispatcher(t, d)
+	tester := ui.NewTester(d.View, 1000, 740)
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, d, tester, dispatcher)
+	clickNativeBatchTrashControl(t, tester, "Keyboard Shortcuts")
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "Loom", "shortcuts.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	clickNativeBatchTrashControl(t, tester, "Change shortcut for Show commands")
+	tester.Key(ui.Shift, ui.KeyJ)
+	tester.Frame()
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.shortcutState().saving }, func() { tester.Frame() }, "shortcut save refusal")
+	assertUnifiedActionFailure(t, d, tester, "Couldn’t save shortcut", "The previous shortcut is still active. Try again.")
+	if d.shortcutState().overrides["show-commands"] != "" || d.shortcutState().feedback != "" {
+		t.Fatal("failed save changed the active shortcut or duplicated the error")
+	}
+}
 
 func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 	isolateConfigDir(t)

@@ -66,8 +66,9 @@ func TestNativeAssetCompressionReportsLayoutRefreshFailure(t *testing.T) {
 	})
 	tester.Frame()
 	const want = "1 compressed. Workspace refresh failed. Rescan the repository before retrying."
-	if d.assetCompression.notice != want || !tester.HasText(want) {
-		t.Fatalf("compression feedback = %q; want %q", d.assetCompression.notice, want)
+	assertUnifiedActionFailure(t, d, tester, compressionFailureTitle, want)
+	if d.assetCompression.notice != "" {
+		t.Fatalf("compression duplicated terminal failure inside the dialog: %q", d.assetCompression.notice)
 	}
 	if !strings.Contains(logs.String(), cause.Error()) {
 		t.Fatalf("compression log omitted the cause: %s", logs.String())
@@ -169,12 +170,14 @@ func TestNativeAssetMenuCompressesBatchWithExistingPreferences(t *testing.T) {
 				t.Fatalf("context compression moved the drawer selection or anchor: canvas=%d assets=%v anchor=%d",
 					d.selectedID, d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor)
 			}
-			notice := "2 compressed"
 			if scenario.editSource {
-				notice = "1 compressed, 1 failed"
-			}
-			if !strings.HasPrefix(state.notice, notice) || !tester.HasText(state.notice) {
-				t.Fatalf("compression summary = %q, want %q", state.notice, notice)
+				assertUnifiedActionFailure(t, d, tester, compressionFailureTitle,
+					"1 compressed, 1 failed. Check FFmpeg, the original files, and available space.")
+				if state.notice != "" {
+					t.Fatalf("partial compression failure leaked into legacy feedback: %q", state.notice)
+				}
+			} else if state.notice != "2 compressed" || !tester.HasText(state.notice) {
+				t.Fatalf("compression summary = %q, want two successful compressions", state.notice)
 			}
 			for _, name := range []string{a, b} {
 				old := images[name]

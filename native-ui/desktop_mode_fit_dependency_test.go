@@ -488,8 +488,8 @@ func TestNavigationWaitsForFailedFitBehindModeTransition(t *testing.T) {
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path {
 		t.Fatalf("blocked navigation replaced the active workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
-	if !strings.HasPrefix(desktop.cameraStatus, "Camera not saved:") || !tester.HasText(desktop.cameraStatus) ||
-		!strings.Contains(desktop.errorText, "Repository switch failed") {
+	if !strings.HasPrefix(desktop.cameraStatus, "Camera not saved:") || !tester.HasText(cameraUnsavedSuffix[1:]) ||
+		desktop.revealNotice.Peek().title != "Repository switch failed" {
 		t.Fatalf("Fit/navigation failure notice was lost: camera=%q navigation=%q texts=%q",
 			desktop.cameraStatus, desktop.errorText, tester.Texts())
 	}

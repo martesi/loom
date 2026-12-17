@@ -85,8 +85,12 @@ func (d *Desktop) applyModeOutcomeOnUI(slot currentCommandOutcome) {
 		if payload.ViewportSaved {
 			d.cameraStatus = "Camera saved."
 		}
+		d.clearWorkspaceActionFailureOnUI(cameraFailureTitle)
 		if strings.HasPrefix(d.arrangeStatus, "Arrange failed: reload canvas after arrange:") {
 			d.arrangeStatus = "Arrange complete."
+		}
+		if notice := d.currentWorkspaceRevealNotice(); notice.operation == arrangeReconciliationFailureScope {
+			d.clearWorkspaceActionFailureOnUI(notice.title, arrangeReconciliationFailureScope)
 		}
 		d.modeStatus = "Canvas reloaded. Mutations are available."
 	} else if slot.Outcome.Status == commandSucceeded && payload != nil && payload.Mode == target {

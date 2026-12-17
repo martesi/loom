@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -110,9 +109,7 @@ func TestNativeExternalFileDropRejectsNonMediaAndRemotePaths(t *testing.T) {
 		}
 		awaitDesktopLoad(t, desktop, dispatcher)
 		tester.Frame()
-		if !strings.Contains(desktop.errorText, "not a local media file") {
-			t.Fatalf("invalid drop did not report rejection for %q: %q", bad, desktop.errorText)
-		}
+		assertUnifiedActionFailure(t, desktop, tester, "Couldn’t import media", "The drop contains a path that is not a local media file.")
 		if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(source))); !os.IsNotExist(err) {
 			t.Fatalf("invalid drop imported a valid prefix: %v", err)
 		}

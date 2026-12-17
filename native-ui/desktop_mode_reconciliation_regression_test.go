@@ -77,9 +77,13 @@ func TestNativeModeFailureReconcilesSourceAndAllowsRetry(t *testing.T) {
 		t.Fatalf("failed transition changed active spacing: %g", desktop.workspace.GroupSpacing)
 	}
 
+	desktop.changeCamera(service.Viewport{Zoom: 1})
+	tester.Frame()
+	assertUnifiedActionFailure(t, desktop, tester, cameraFailureTitle, "Reload the canvas before changing the camera.")
 	desktop.modeReload = nil
 	reload := clickNativeCanvasReload(t, desktop, dispatcher, tester)
-	if reload.Status != commandSucceeded || desktop.modeReconciliationRequired || desktop.workspace.Mode != string(workspaceToolbarView) {
+	if reload.Status != commandSucceeded || desktop.modeReconciliationRequired || desktop.workspace.Mode != string(workspaceToolbarView) ||
+		desktop.revealNotice.Peek().visible() {
 		t.Fatalf("source-mode reconciliation = %#v gate=%t mode=%q", reload, desktop.modeReconciliationRequired, desktop.workspace.Mode)
 	}
 	if desktop.modeRetry != (modeGeometryRetryState{}) {

@@ -155,8 +155,8 @@ func TestNativeFileMenuPickerKeepsSource(t *testing.T) {
 		if !picked || len(dispatched) != tc.count || d.workspace != original || d.generation != generation || !tester.Focused("Repository actions") {
 			t.Fatalf("picker %q: called=%v destinations=%v focus=%v", tc.title, picked, dispatched, tester.Focused("Repository actions"))
 		}
-		if tc.err != nil && !tester.HasText("Workspace error: "+tc.err.Error()) {
-			t.Fatal("picker error not shown")
+		if tc.err != nil {
+			assertUnifiedActionFailure(t, d, tester, "Couldn’t open the folder picker", "Try again.")
 		}
 	}
 	for _, path := range dispatched {
