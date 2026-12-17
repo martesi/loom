@@ -316,7 +316,6 @@ func TestImportPublicationCollisionReturnsActualPublishedPath(t *testing.T) {
 	}
 	data := []byte("loom-published-bytes")
 	hash := fmt.Sprintf("%x", sha256.Sum256(data))
-	items := []ClipboardMedia{{Name: "collision.png", Data: base64.StdEncoding.EncodeToString(data)}}
 	anchor := filepath.Join(anchorDir, "000")
 	initialTarget := filepath.Join(repoPath, "collision.png")
 	if err := os.WriteFile(initialTarget, []byte("external collision"), 0o600); err != nil {
@@ -327,7 +326,7 @@ func TestImportPublicationCollisionReturnsActualPublishedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repo.Close()
-	if err := createImportIntent(repo, batchID, items, []string{initialTarget}, []string{anchor}, []string{hash}); err != nil {
+	if err := createImportIntent(repo, batchID, []string{initialTarget}, []string{anchor}, []string{hash}); err != nil {
 		t.Fatal(err)
 	}
 	identity, err := writeImportStage(repo, batchID, 0, anchor, data, hash)

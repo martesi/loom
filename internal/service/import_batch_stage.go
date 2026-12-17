@@ -41,7 +41,7 @@ func nextImportPath(root, name string, reserved map[string]struct{}) (string, er
 	}
 }
 
-func createImportIntent(repo *store.Repo, batchID string, items []ClipboardMedia, targets, anchors, checksums []string) error {
+func createImportIntent(repo *store.Repo, batchID string, targets, anchors, checksums []string) error {
 	tx, err := repo.DB.Begin()
 	if err != nil {
 		return err
@@ -50,7 +50,7 @@ func createImportIntent(repo *store.Repo, batchID string, items []ClipboardMedia
 	if _, err := tx.Exec(`INSERT INTO import_batch_intents(batch_id, action) VALUES (?, 'publish')`, batchID); err != nil {
 		return err
 	}
-	for i := range items {
+	for i := range targets {
 		if _, err := tx.Exec(`INSERT INTO import_batch_intent_files(batch_id, ordinal, target_path, anchor_path, sha256) VALUES (?, ?, ?, ?, ?)`, batchID, i, targets[i], anchors[i], checksums[i]); err != nil {
 			return err
 		}
@@ -59,6 +59,10 @@ func createImportIntent(repo *store.Repo, batchID string, items []ClipboardMedia
 }
 
 func writeImportStage(repo *store.Repo, batchID string, ordinal int, path string, data []byte, wantHash string) (string, error) {
+	return writeImportStageFromReader(repo, batchID, ordinal, path, bytes.NewReader(data), int64(len(data)), wantHash)
+}
+
+func writeImportStageFromReader(repo *store.Repo, batchID string, ordinal int, path string, data io.Reader, size int64, wantHash string) (string, error) {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", err
@@ -74,8 +78,8 @@ func writeImportStage(repo *store.Repo, batchID string, ordinal int, path string
 	if _, err := repo.DB.Exec(`UPDATE import_batch_intent_files SET file_identity = ? WHERE batch_id = ? AND ordinal = ?`, identity, batchID, ordinal); err != nil {
 		return "", errors.Join(err, file.Close())
 	}
-	written, writeErr := io.Copy(file, bytes.NewReader(data))
-	if writeErr == nil && written != int64(len(data)) {
+	written, writeErr := io.Copy(file, data)
+	if writeErr == nil && written != size {
 		writeErr = io.ErrShortWrite
 	}
 	if writeErr == nil {
