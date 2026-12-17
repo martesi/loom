@@ -117,8 +117,16 @@ func TestVerifiedCanvasCropTiles5KWithOneAcceleratedDecode(t *testing.T) {
 	incomplete := func(context.Context, []byte, CanvasCrop, []image.Rectangle, int) ([]*image.RGBA, error) {
 		return imgs[:len(imgs)-1], nil
 	}
-	if got, others, err := s.LookupCanvasCropTilesWithJPEGDecoder(t.Context(), req, crop, tiles, incomplete); got.Outcome == PreviewReady || others != nil || err == nil {
-		t.Fatalf("incomplete accelerated frame published: %+v %d %v", got, len(others), err)
+	got, others, err := s.LookupCanvasCropTilesWithJPEGDecoder(t.Context(), req, crop, tiles, incomplete)
+	if err != nil || got.Outcome != PreviewReady || got.Revision != result.Revision || len(others) != len(tiles) {
+		t.Fatalf("portable replacement of the incomplete frame: %+v %d %v", got, len(others), err)
+	}
+	for i, img := range others {
+		// All tiles must come from the black original, not the incomplete
+		// accelerated raster marked red above.
+		if !validCanvasCropRGBA(img, tiles[i].Size()) || img == imgs[i] || img.RGBAAt(0, 0) != (color.RGBA{A: 255}) {
+			t.Fatalf("tile %d mixed accelerated and portable pixels", i)
+		}
 	}
 }
 

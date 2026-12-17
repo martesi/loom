@@ -256,6 +256,7 @@ type canvasPosterUpload struct {
 	pixels  *image.RGBA
 	compact *image.RGBA
 	tiles   []canvasPosterTileRaster
+	detail  canvasDetailCompletion
 }
 
 // Dense overview posters share one frame-rate-limited publication. Keep the
@@ -291,7 +292,7 @@ func (p *desktopPreview) runCanvasPoster() bool {
 		p.dispatchPreviewOnUI(func() {
 			changed := false
 			for _, upload := range uploads {
-				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels, upload.compact, upload.tiles) {
+				if p.desktop.commitCanvasPosterOnUI(p, upload.work, upload.pixels, upload.compact, upload.tiles, upload.detail) {
 					changed = true
 				}
 			}
@@ -374,6 +375,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	var tiles []canvasPosterTileRaster
 	var cropDiagnostic service.PreviewDiagnostic
 	var cropFailure error
+	var cropRejected bool
 	if work.linked && work.crop != (canvasPosterCrop{}) {
 		if actual, ok := session.(*service.PreviewSession); ok {
 			crop := service.CanvasCrop{Rect: work.crop.pixels, SourceSize: work.crop.source, OutputSize: work.crop.output}
@@ -400,6 +402,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 				return result, decoded, err
 			})
 			cropDiagnostic = result.Diagnostic
+			cropRejected = !result.CleanupFailed && (result.Outcome == service.PreviewFailed || result.Outcome == service.PreviewMiss)
 			if result.Outcome == service.PreviewFailed && !result.CleanupFailed {
 				cropFailure = err
 			}
@@ -425,6 +428,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 	if err == nil && ctx.Err() == nil && canvasPosterResultMatches(req, result) {
 		pixels = scaleCanvasPoster(result.Image, side)
 	}
+	detail := canvasPromotionDetailCompletion(work, result, pixels, len(tiles) != 0, cropRejected)
 	logErr := err
 	if cropFailure != nil {
 		logErr = errors.Join(err, cropFailure)
@@ -479,7 +483,7 @@ func (p *desktopPreview) runCanvasPosterWork(uploads *[]canvasPosterUpload) bool
 			max(pixels.Bounds().Dx(), pixels.Bounds().Dy()) > canvasPosterOverviewSide {
 			compact = scaleCanvasPoster(pixels, canvasPosterOverviewSide)
 		}
-		*uploads = append(*uploads, canvasPosterUpload{work: work, pixels: pixels, compact: compact, tiles: tiles})
+		*uploads = append(*uploads, canvasPosterUpload{work: work, pixels: pixels, compact: compact, tiles: tiles, detail: detail})
 	}
 	return true
 }
@@ -680,6 +684,7 @@ func (d *Desktop) setPosterScopeOnUI(scope posterScope, keys []canvasPosterKey) 
 		d.posterSource, d.canvasPosterBitmaps = scope, nil
 		d.canvasPosterRevision++
 		d.canvasPosterPromotions, d.canvasPosterRequest = nil, canvasPosterProjection{}
+		d.resetCanvasDetailNoticeOnUI()
 	}
 	if len(d.canvasPosterBitmaps) != 0 {
 		visible := make(map[canvasPosterKey]bool, len(keys))
@@ -740,7 +745,7 @@ func (d *Desktop) canvasPosterOnUI(key canvasPosterKey) *ui.Bitmap {
 	return d.canvasPosterBitmaps[key]
 }
 
-func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels, compact *image.RGBA, tiles []canvasPosterTileRaster) bool {
+func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWork, pixels, compact *image.RGBA, tiles []canvasPosterTileRaster, detail canvasDetailCompletion) bool {
 	p.mu.Lock()
 	scope := p.canvasPosters.scope
 	current := p.matchesCanvasPosterLocked(work)
@@ -774,6 +779,7 @@ func (d *Desktop) commitCanvasPosterOnUI(p *desktopPreview, work canvasPosterWor
 		// Stage the result; only the host Draw can admit it for display.
 		upgrade.pending, upgrade.completed = pixels, true
 		upgrade.pendingTiles = tiles
+		upgrade.pendingDetail = detail
 	} else {
 		entry := d.retainedPosters[work.key]
 		// An older overview lookup can finish after this slot reused normal detail.

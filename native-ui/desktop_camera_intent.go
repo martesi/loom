@@ -28,8 +28,12 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 		return
 	}
 	path := d.workspace.Repository.Path
+	zoomedIn := d.page == canvasPage && viewport.Zoom > d.workspace.Viewport.Zoom
 	d.resetCanvasPosterPromotionOnUI(true)
 	d.workspace.Viewport = viewport
+	if zoomedIn {
+		d.canvasDetailZoom = canvasDetailZoom{workspace: d.workspace, viewport: viewport}
+	}
 	d.cameraStatus = "Saving camera…"
 	if d.owner != nil {
 		previousID := d.cameraCommandID

@@ -122,6 +122,15 @@ func decodeCanvasCropSource(ctx context.Context, data []byte, ext string, crop C
 		}
 	}
 	if crop.SourceSize.X > maxPreviewAxis || crop.SourceSize.Y > maxPreviewAxis {
+		if ext == ".jpg" || ext == ".jpeg" {
+			decoded, err := decodeCanvasLargeBaselineJPEG(ctx, data, crop.SourceSize)
+			if err != nil {
+				return err
+			}
+			if decoded != nil {
+				return draw(ctx, decoded)
+			}
+		}
 		return errors.Join(LightboxOriginalDecode, platformErr)
 	}
 	decoded := decodeCanvasCropStill(data, ext)

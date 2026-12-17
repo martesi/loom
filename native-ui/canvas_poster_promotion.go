@@ -25,15 +25,16 @@ type canvasPosterProjection struct {
 }
 
 type canvasPosterPromotion struct {
-	projection   canvasPosterProjection
-	since        time.Time
-	bitmap       *ui.Bitmap
-	loadedTier   int
-	pending      *image.RGBA
-	tiles        []canvasPosterTilePaint
-	pendingTiles []canvasPosterTileRaster
-	completed    bool
-	paintedAt    time.Time
+	projection    canvasPosterProjection
+	since         time.Time
+	bitmap        *ui.Bitmap
+	loadedTier    int
+	pending       *image.RGBA
+	tiles         []canvasPosterTilePaint
+	pendingTiles  []canvasPosterTileRaster
+	pendingDetail canvasDetailCompletion
+	completed     bool
+	paintedAt     time.Time
 }
 
 // Match the upload's long-edge limit. The projected rect already includes
@@ -139,6 +140,7 @@ func (d *Desktop) requestCanvasPosterPromotionOnUI(projection canvasPosterProjec
 }
 
 func (d *Desktop) resetCanvasPosterPromotionOnUI(keepBitmap bool) {
+	d.resetCanvasDetailNoticeOnUI()
 	if keepBitmap {
 		for _, upgrade := range d.canvasPosterPromotions {
 			upgrade.reset()
@@ -152,7 +154,7 @@ func (d *Desktop) resetCanvasPosterPromotionOnUI(keepBitmap bool) {
 func (up *canvasPosterPromotion) reset() {
 	up.projection, up.since, up.paintedAt = canvasPosterProjection{}, time.Time{}, time.Time{}
 	up.pending, up.completed = nil, false
-	up.tiles, up.pendingTiles = nil, nil
+	up.tiles, up.pendingTiles, up.pendingDetail = nil, nil, canvasDetailNone
 }
 
 // Draw supplies the actual projected geometry and backing scale. Keep
@@ -211,6 +213,8 @@ func (d *Desktop) observeCanvasPosterPromotionOnUI(p *ui.Painter, keys []canvasP
 		if baseline == nil {
 			continue
 		}
+		d.applyPaintedCanvasDetailOnUI(projection, upgrade.pendingDetail)
+		upgrade.pendingDetail = canvasDetailNone
 		if len(upgrade.pendingTiles) != 0 {
 			upgrade.tiles = make([]canvasPosterTilePaint, len(upgrade.pendingTiles))
 			for i, tile := range upgrade.pendingTiles {
