@@ -14,6 +14,9 @@ var (
 
 func repositoryFileMenu(data *WorkspaceData, actions workspaceActions) {
 	button := canvasIconControl("Repository actions", moreIcon, false, actions.SelectRepository != nil).Tooltip("File & Application Menu")
+	if actions.RepositoryMenuReady != nil {
+		button.Disabled(func() bool { return actions.SelectRepository == nil || !actions.RepositoryMenuReady() })
+	}
 	if !extendedWorkspace {
 		button.Style(s.Width(28), s.Height(28))
 	}

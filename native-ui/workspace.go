@@ -270,6 +270,8 @@ type workspaceActions struct {
 	SetTagFilter           func(int)
 	ClearAssetFilters      func()
 	ChangeMode             func(string)
+	ModePendingTarget      string
+	ModeIndicatorVisible   func() bool
 	ModeStatus             string
 	ReconciliationRequired bool
 	ReadShellNotice        func() desktopShellNotice
@@ -284,6 +286,7 @@ type workspaceActions struct {
 	ToggleFocusCanvas      func()
 	CanvasInteractive      bool
 	CanvasHost             *ui.Element
+	OnCanvasHostLayout     func()
 	CanvasPageFocus        *ui.Element
 	CameraStatus           string
 	Arrange                func()
@@ -295,6 +298,7 @@ type workspaceActions struct {
 	Repositories           []repoapp.Repository
 	ReadRepositories       func() []repoapp.Repository
 	RepositoryMenuOpen     *ui.Signal[bool]
+	RepositoryMenuReady    func() bool
 	SelectRepository       func(string)
 	RepoSwitcherOpen       *bool
 	RepoSwitcherFocus      *ui.Element

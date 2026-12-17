@@ -1,6 +1,7 @@
 package chronolayout
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -8,6 +9,14 @@ import (
 
 // LayoutChronologicalGraph returns a deterministic chronological projection.
 func LayoutChronologicalGraph(input Input) (Projection, error) {
+	return LayoutChronologicalGraphContext(context.Background(), input)
+}
+
+// LayoutChronologicalGraphContext stops speculative layout when its inputs change.
+func LayoutChronologicalGraphContext(ctx context.Context, input Input) (Projection, error) {
+	if err := ctx.Err(); err != nil {
+		return Projection{}, err
+	}
 	nodes, err := validateInput(input)
 	if err != nil {
 		return Projection{}, err
@@ -40,6 +49,9 @@ func LayoutChronologicalGraph(input Input) (Projection, error) {
 
 	bottom, rowTop, rowHeight, rowWidth := 0.0, 0.0, 0.0, 0.0
 	for _, group := range groups {
+		if err := ctx.Err(); err != nil {
+			return Projection{}, err
+		}
 		signature := componentSignature(group)
 		ancestors := make([]int, 0)
 		seenAncestors := make(map[int]bool)
@@ -69,7 +81,7 @@ func LayoutChronologicalGraph(input Input) (Projection, error) {
 			}
 			placed = translateBoxes(boxes.Boxes, 0, top-minY)
 		} else {
-			placed, err = freshBoxes(group.nodes, group.edges, oldLeft, top)
+			placed, err = freshBoxes(ctx, group.nodes, group.edges, oldLeft, top)
 			if err != nil {
 				return Projection{}, err
 			}
@@ -129,11 +141,14 @@ func LayoutChronologicalGraph(input Input) (Projection, error) {
 			return Projection{}, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return Projection{}, err
+	}
 	return projection, nil
 }
 
-func freshBoxes(nodes []Node, edges []Edge, left, top float64) ([]Box, error) {
-	positions, layers, err := computeSubgraphLayout(nodes, edges)
+func freshBoxes(ctx context.Context, nodes []Node, edges []Edge, left, top float64) ([]Box, error) {
+	positions, layers, err := computeSubgraphLayoutContext(ctx, nodes, edges)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +163,7 @@ func freshBoxes(nodes []Node, edges []Edge, left, top float64) ([]Box, error) {
 			X: position.X + left, Y: position.Y + top,
 		})
 	}
-	return refineChronologicalBoxes(boxes, edges, layers, nil), nil
+	return refineChronologicalBoxesContext(ctx, boxes, edges, layers, nil), ctx.Err()
 }
 
 func boxBounds(boxes []Box) (minX, maxX, minY, maxY float64) {

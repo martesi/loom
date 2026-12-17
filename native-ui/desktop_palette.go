@@ -7,6 +7,13 @@ import (
 )
 
 func (d *Desktop) bumpPaletteContextOnUI() {
+	d.assetFileActionRevision++
+	d.refreshPaletteContextOnUI()
+}
+
+// Switching mode changes Canvas and palette controls without rebinding the
+// files targeted by already accepted read-only actions.
+func (d *Desktop) refreshPaletteContextOnUI() {
 	d.clearAssetsPostersOnUI()
 	d.paletteContextRevision++
 	if d.paletteContextRevision == 0 {

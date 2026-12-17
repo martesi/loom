@@ -220,7 +220,7 @@ func (d *Desktop) clipboardScopeCurrentOnUI(want clipboardScope) bool {
 		got = d.currentClipboardScopeOnUI(len(want.ids) > 0)
 	}
 	return want.path != "" && want.path == got.path && want.generation == got.generation &&
-		want.page == got.page && want.mode == got.mode && want.folder == got.folder && want.drawer == got.drawer &&
+		want.page == got.page && (len(want.ids) != 0 || want.mode == got.mode) && want.folder == got.folder && want.drawer == got.drawer &&
 		want.drawerVisible == got.drawerVisible && want.inspector == got.inspector && slices.Equal(want.ids, got.ids)
 }
 
@@ -306,9 +306,26 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 		return
 	}
 	clipboard, dispatcher, staging := d.fileClipboard, d.dispatcher, d.clipboardStageDir
+	workspace, revision := d.workspace, d.assetFileActionRevision
+	sources := make([]assetFileSource, len(scope.ids))
+	for i, id := range scope.ids {
+		sources[i] = d.assetFileSourceOnUI(scope.folder, id)
+	}
 	d.clipboardCopyPending = true
 	d.clipboardCopySequence++
 	sequence := d.clipboardCopySequence
+	current := func() bool {
+		if d.workspace != workspace || d.assetFileActionRevision != revision ||
+			d.clipboardCopySequence != sequence || !d.clipboardScopeCurrentOnUI(scope) {
+			return false
+		}
+		for i, id := range scope.ids {
+			if sources[i] != d.assetFileSourceOnUI(scope.folder, id) {
+				return false
+			}
+		}
+		return true
+	}
 	d.errorText = ""
 	go func() {
 		defer done()
@@ -332,7 +349,7 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 				d.stateMu.Lock()
 				staged := d.takeClipboardStageLocked()
 				d.stateMu.Unlock()
-				if d.clipboardCopySequence != sequence || !d.clipboardScopeCurrentOnUI(scope) {
+				if !current() {
 					d.deferUIEffect(func() { removeUnpublishedClipboard(staged) })
 					return
 				}
@@ -354,7 +371,7 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 					if err := clipboard.WriteFiles(staged.Files...); err != nil {
 						removeUnpublishedClipboard(staged)
 						d.runOnUI(func() {
-							if d.clipboardCopySequence == sequence && d.clipboardScopeCurrentOnUI(scope) {
+							if current() {
 								d.clipboardFailureOnUI("copy", err)
 							}
 						})

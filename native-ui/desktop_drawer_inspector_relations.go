@@ -68,7 +68,7 @@ func (d *Desktop) renderCanvasInspectorRelationships(selected int64, selectedEdg
 						Disabled(!ready || d.assetFolderReveal != nil).OnClick(func() {
 						if ready && d.assetFolderReveal == nil {
 							d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{
-								workspace: data, owner: d.inspector, path: path, revision: d.paletteContextRevision,
+								workspace: data, owner: d.inspector, path: path,
 								scope:    inspectorScope{path: data.Repository.Path, generation: d.generation, page: canvasPage, drawer: true, ids: []int64{endpoint}},
 								relation: scope, openDrawer: true,
 							})
@@ -159,7 +159,7 @@ func (d *Desktop) navigateInspectorRelatedAssetOnUI(relation inspectorRelationSc
 func (d *Desktop) inspectorRelatedFolderTargetOnUI(relation inspectorRelationScope, endpoint int64) (string, bool) {
 	if !d.currentInspectorRelationshipOnUI(relation) || relation.imageID == 0 || endpoint == relation.imageID ||
 		endpoint != relation.edge.SourceImageID && endpoint != relation.edge.DerivedImageID ||
-		!d.assetLifecycleReadyOnUI() || d.inspector == nil || d.inspector.busy {
+		!d.assetFileActionReadyOnUI() || d.inspector == nil || d.inspector.busy {
 		return "", false
 	}
 	row, found := lightboxAsset(d.workspace, endpoint)

@@ -24,9 +24,14 @@ type assetLifecycleRequest struct {
 }
 
 func (d *Desktop) assetLifecycleReadyOnUI() bool {
+	return d.modeCommandID == 0 && d.assetFileActionReadyOnUI()
+}
+
+// File reveal only needs a current repository, not permission to mutate it.
+func (d *Desktop) assetFileActionReadyOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.owner != nil && d.dispatcher != nil &&
 		d.lightbox == nil && !d.settingsOpen && d.assetLifecycleCommandID == 0 && d.paletteRescanCommandID == 0 &&
-		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && d.modeCommandID == 0 && !d.assetFolderMovePendingOnUI() &&
+		!d.modeReconciliationRequired && d.arrangeCommandID == 0 && !d.assetFolderMovePendingOnUI() &&
 		(d.assetFolderRename == nil || !d.assetFolderRename.running)
 }
 
@@ -107,6 +112,9 @@ func (d *Desktop) startArchiveOnUI(action string) {
 }
 
 func (d *Desktop) submitAssetLifecycleOnUI(request *assetLifecycleRequest) {
+	if d.modeCommandID != 0 {
+		return
+	}
 	id, ok := d.owner.Accept(repositoryCommand{
 		kind: rescanCommand, generation: d.generation, session: fmt.Sprintf("native-assets#%d", d.generation),
 		targetPath: d.workspace.Repository.Path, lifecycle: request,

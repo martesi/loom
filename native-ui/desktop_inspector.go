@@ -33,7 +33,7 @@ type inspectorState struct {
 	docked                 bool
 	scope                  inspectorScope
 	records                []inspectorRecord
-	busy                   bool
+	busy, reading          bool
 	message, draftTag      string
 	focusTarget, draftName string
 	tagField, nameField    ui.Element
@@ -48,7 +48,11 @@ type inspectorEdit struct {
 }
 
 func (d *Desktop) inspectorFileSelectionReadyOnUI() bool {
-	if !d.assetLifecycleReadyOnUI() || d.paletteRescanPending || d.trashConfirmation != nil {
+	return d.modeCommandID == 0 && d.inspectorReadableFileSelectionOnUI()
+}
+
+func (d *Desktop) inspectorReadableFileSelectionOnUI() bool {
+	if !d.assetFileActionReadyOnUI() || d.paletteRescanPending || d.trashConfirmation != nil {
 		return false
 	}
 	switch d.page {
@@ -202,14 +206,14 @@ func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
 
 func (d *Desktop) runInspectorWorkOnUI(s *inspectorState, edit inspectorEdit) {
 	if d.inspector != s || s.busy || !d.inspectorScopeCurrentOnUI(s.scope) ||
-		edit != (inspectorEdit{}) && d.arrangeCommandID != 0 {
+		edit != (inspectorEdit{}) && (d.arrangeCommandID != 0 || d.modeCommandID != 0) {
 		return
 	}
 	done := d.trackNoOwnerWork()
 	if done == nil {
 		return
 	}
-	s.busy, s.message = true, ""
+	s.busy, s.reading, s.message = true, edit == (inspectorEdit{}), ""
 	scope := s.scope
 	go func() {
 		defer done()
@@ -258,7 +262,7 @@ func (d *Desktop) finishInspectorWorkOnUI(s *inspectorState, edit inspectorEdit,
 	if d.inspector != s || !d.inspectorScopeCurrentOnUI(s.scope) {
 		return
 	}
-	s.busy = false
+	s.busy, s.reading = false, false
 	switch {
 	case readErr != nil:
 		s.message = "Selected metadata could not be read. Close and try again."

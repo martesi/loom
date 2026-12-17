@@ -46,7 +46,7 @@ func (d *Desktop) invalidateCacheActionOnUI() func() {
 
 func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	if d.closed || d.loading || d.workspace == nil || d.dispatcher == nil || d.owner == nil ||
-		d.paletteRescanPending || d.paletteRescanCommandID != 0 || d.assetLifecycleCommandID != 0 {
+		d.paletteRescanPending || d.paletteRescanCommandID != 0 || d.assetLifecycleCommandID != 0 || d.modeCommandID != 0 {
 		return
 	}
 	path, generation := d.workspace.Repository.Path, d.generation

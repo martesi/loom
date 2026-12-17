@@ -1,16 +1,20 @@
 package chronolayout
 
 import (
+	"context"
 	"sort"
 )
 
-func decrossSugiLayers(layers [][]*sugiNode) {
+func decrossSugiLayers(ctx context.Context, layers [][]*sugiNode) {
 	best := cloneSugiLayers(layers)
 	bestCrossings := countLayerCrossings(layers)
 	for _, topDown := range []bool{true, false} {
 		initializeDFSOrder(layers, topDown)
 		changed := true
 		for pass := 0; pass < 24 && changed; pass++ {
+			if ctx.Err() != nil {
+				return
+			}
 			changed = false
 			for index := 0; index+1 < len(layers); index++ {
 				before := append([]*sugiNode(nil), layers[index+1]...)

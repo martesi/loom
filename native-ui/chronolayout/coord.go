@@ -1,12 +1,13 @@
 package chronolayout
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
 )
 
-func assignSugiCoordinates(layers [][]*sugiNode) error {
+func assignSugiCoordinates(ctx context.Context, layers [][]*sugiNode) error {
 	indices := make(map[*sugiNode]int)
 	nodes := make([]*sugiNode, 0)
 	for _, layer := range layers {
@@ -108,7 +109,7 @@ func assignSugiCoordinates(layers [][]*sugiNode) error {
 		}
 	}
 
-	coordinates, err := solveLP(model, false)
+	coordinates, err := solveLP(ctx, model, false)
 	if err != nil {
 		return fmt.Errorf("assign Sugiyama coordinates: %w", err)
 	}

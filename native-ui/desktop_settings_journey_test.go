@@ -520,3 +520,31 @@ func awaitSettingsSave(t *testing.T, desktop *Desktop, tester *ui.Tester, dispat
 		tester.Frame()
 	}
 }
+
+func TestNativeModeWaitsForSettingsSaveAfterModalCloses(t *testing.T) {
+	isolateConfigDir(t)
+	fixture := seedNativeModeFixture(t, "Mode waits for settings")
+	d, dispatch, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
+	started, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	d.runOnUI(func() {
+		d.settingsSet = func(string, string, string) error {
+			close(started)
+			<-release
+			return nil
+		}
+		d.settingsOpen = true
+		d.settingsSnapshot.Availability = map[SettingKey]SettingAvailability{}
+		d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, "180")
+		d.closeSettingsOnUI()
+	})
+	awaitSignal(t, started, "accepted Settings write")
+	tester.Frame()
+	if button, found := tester.AccessByRole(ui.RoleToggleButton, "Edit"); !found || !button.Disabled {
+		t.Fatalf("closed modal exposed a competing mode switch: %+v", button)
+	}
+	unblock()
+	awaitRepositoryPhase(t, dispatch, func() bool { return d.settingsPendingSaves != 0 }, tester.Frame, "closed Settings write")
+	clickNativeCanvasMode(t, d, dispatch, tester, "edit")
+}

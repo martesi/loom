@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -189,6 +190,10 @@ func canvasLayoutSnapshot(images []service.ImageInfo, relationships []service.Re
 }
 
 func restoredModeBoxes(snapshot *service.LayoutSnapshot, mode string, width, spacing float64, restore restoredCanvasPose) ([]chronolayout.Box, error) {
+	return restoredModeBoxesContext(context.Background(), snapshot, mode, width, spacing, restore)
+}
+
+func restoredModeBoxesContext(ctx context.Context, snapshot *service.LayoutSnapshot, mode string, width, spacing float64, restore restoredCanvasPose) ([]chronolayout.Box, error) {
 	if restore.view && mode == string(workspaceToolbarView) && snapshot != nil {
 		linked := linkedCanvasImageIDs(snapshot.Relationships)
 		saved := make([]chronolayout.Box, 0, len(linked))
@@ -211,25 +216,25 @@ func restoredModeBoxes(snapshot *service.LayoutSnapshot, mode string, width, spa
 			return saved, nil
 		}
 	}
-	return projectedModeBoxes(snapshot, mode, width, spacing, restore.edit)
+	return projectedModeBoxes(ctx, snapshot, mode, width, spacing, restore.edit)
 }
 
 func displayedModeBoxes(snapshot *service.LayoutSnapshot, mode string, layoutWidth, groupSpacing float64) ([]chronolayout.Box, error) {
-	return projectedModeBoxes(snapshot, mode, layoutWidth, groupSpacing, nil)
+	return projectedModeBoxes(context.Background(), snapshot, mode, layoutWidth, groupSpacing, nil)
 }
 
-func projectedModeBoxes(snapshot *service.LayoutSnapshot, mode string, layoutWidth, groupSpacing float64, restoredLoose map[int64]bool) ([]chronolayout.Box, error) {
+func projectedModeBoxes(ctx context.Context, snapshot *service.LayoutSnapshot, mode string, layoutWidth, groupSpacing float64, restoredLoose map[int64]bool) ([]chronolayout.Box, error) {
 	if snapshot == nil {
 		return nil, fmt.Errorf("layout snapshot is empty")
 	}
 	if mode == string(workspaceToolbarView) {
-		return layoutCanvasMode(snapshot, mode, layoutWidth, groupSpacing)
+		return layoutCanvasModeContext(ctx, snapshot, mode, layoutWidth, groupSpacing)
 	}
 	if mode != string(workspaceToolbarEdit) {
 		return nil, fmt.Errorf("invalid canvas mode %q", mode)
 	}
 	linked := linkedCanvasImageIDs(snapshot.Relationships)
-	viewBoxes, err := layoutCanvasMode(snapshot, string(workspaceToolbarView), layoutWidth, groupSpacing)
+	viewBoxes, err := layoutCanvasModeContext(ctx, snapshot, string(workspaceToolbarView), layoutWidth, groupSpacing)
 	if err != nil {
 		return nil, fmt.Errorf("project linked View nodes for Edit: %w", err)
 	}
@@ -269,7 +274,7 @@ func projectedModeBoxes(snapshot *service.LayoutSnapshot, mode string, layoutWid
 	}
 	if len(loose) > 0 {
 		origin := chronolayout.Point{}
-		projection, err := chronolayout.LayoutChronologicalGraph(chronolayout.Input{Nodes: loose, StagingCenter: &origin})
+		projection, err := chronolayout.LayoutChronologicalGraphContext(ctx, chronolayout.Input{Nodes: loose, StagingCenter: &origin})
 		if err != nil {
 			return nil, fmt.Errorf("stage loose canvas nodes: %w", err)
 		}

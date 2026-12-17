@@ -28,7 +28,7 @@ func (op canvasRelationshipEdit) label() string {
 }
 
 func (d *Desktop) canEditCanvasRelationshipsOnUI(scope canvasPointerScope) bool {
-	return scope.canvas != nil && scope.canvas.Layout != nil &&
+	return d.modeCommandID == 0 && scope.canvas != nil && scope.canvas.Layout != nil &&
 		normalizeCanvasMode(scope.mode) == string(workspaceToolbarEdit) &&
 		d.arrangeCommandID == 0 && d.paletteRescanCommandID == 0 && d.assetLifecycleCommandID == 0 && d.owner != nil && d.dispatcher != nil
 }

@@ -138,6 +138,11 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 			if actions.CanvasHost != nil {
 				host.Ref(actions.CanvasHost)
 			}
+			if actions.OnCanvasHostLayout != nil {
+				ui.Watch(host.Size().Get, func(_, _ ui.Size) {
+					c.Post(actions.OnCanvasHostLayout)
+				})
+			}
 			// Pointer input uses the last painted geometry, including between
 			// a wheel event and the next repaint.
 			var painted canvasFrame

@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -49,7 +50,8 @@ func (state modeGeometryRetryState) appliesTo(path string, generation uint64) bo
 
 func (d *Desktop) canChangeCanvasModeOnUI() bool {
 	if d.closed || d.loading || d.modeReconciliationRequired || d.workspace == nil || d.page != canvasPage ||
-		d.owner == nil || d.dispatcher == nil || d.modeCommandID != 0 || d.arrangeCommandID != 0 || d.workspace.Canvas == nil {
+		d.owner == nil || d.dispatcher == nil || d.modeCommandID != 0 || d.arrangeCommandID != 0 || d.workspace.Canvas == nil ||
+		d.canvasModeChangeStartBlockedOnUI() {
 		return false
 	}
 	return validArrangeBounds(d.workspace.Viewport, d.canvasHost.Bounds())
@@ -92,6 +94,7 @@ func (d *Desktop) changeCanvasModeOnUI(target string) {
 	})
 	if !accepted {
 		d.modeStatus = "Mode change failed: command queue is unavailable."
+		d.reportCanvasModeFailureOnUI(target, nil)
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
@@ -103,6 +106,7 @@ func (d *Desktop) changeCanvasModeOnUI(target string) {
 	d.modeCommandPath = path
 	d.modeCommandGen = generation
 	d.modeTarget = target
+	d.beginCanvasModeSwitchOnUI()
 	d.modeCommandRetry = retry
 	if !retry {
 		d.modeRetry = modeGeometryRetryState{}
@@ -208,38 +212,29 @@ func (d *Desktop) executeCanvasModeCommand(command repositoryCommand) (status co
 	if err != nil {
 		return d.failModeTransition(command, payload, fmt.Errorf("read canvas layout snapshot: %w", err))
 	}
+	_, explicit := parsePositiveCanvasWidth(configuredWidth)
+	inputs := canvasModeInputs{
+		path: command.targetPath, generation: command.generation, source: command.modeSource, target: command.mode,
+		sourceWidth: sourceWidth, sourceSpacing: sourceSpacing, width: width, spacing: spacing,
+		overview:  command.mode == string(workspaceToolbarView) && !explicit,
+		hostWidth: command.modeWidth, hostHeight: command.modeHeight,
+	}
+	var plan *canvasModePlan
 	calculate := d.modeLayoutCalculate
 	if calculate == nil {
-		calculate = layoutCanvasMode
-	}
-	boxes, err := calculate(snapshot, command.mode, width, spacing)
-	if err != nil {
-		return d.failModeTransition(command, payload, fmt.Errorf("build %s canvas layout: %w", command.mode, err))
-	}
-	// When the normal automatic packing is too tall to fit at minimum
-	// zoom, pack across the window at that scale. Keep explicit widths
-	// and ordinary boards unchanged.
-	if _, explicit := parsePositiveCanvasWidth(configuredWidth); command.mode == string(workspaceToolbarView) && !explicit && len(boxes) > 0 {
-		bounds, boundsErr := validLayoutBoxBounds(boxes)
-		if boundsErr != nil {
-			return d.failModeTransition(command, payload, fmt.Errorf("measure canvas overview: %w", boundsErr))
-		}
-		overviewWidth := overviewPackingWidth(width, bounds.bottom-bounds.top, command.modeWidth, command.modeHeight)
-		if overviewWidth > width {
-			width = overviewWidth
-			boxes, err = calculate(snapshot, command.mode, width, spacing)
-			if err != nil {
-				return d.failModeTransition(command, payload, fmt.Errorf("pack wide canvas overview: %w", err))
-			}
+		if !command.modeRetry {
+			plan = d.modePrecompute.take(inputs, snapshot, command.modeRestoredMode)
 		}
 	}
+	if plan == nil {
+		plan, err = planCanvasMode(context.Background(), snapshot, inputs, command.modeRestoredMode, command.modeRetry, calculate)
+		if err != nil {
+			return d.failModeTransition(command, payload, err)
+		}
+	}
+	width, boxes := plan.width, plan.boxes
+	expected, before, after := plan.expected, plan.before, plan.after
 	payload.LayoutWidth, payload.GroupSpacing = width, spacing
-	expected, before, after, err := modeGeometrySnapshots(
-		snapshot, command.modeSource, command.mode, boxes, sourceWidth, sourceSpacing, command.modeRestoredMode, command.modeRetry,
-	)
-	if err != nil {
-		return d.failModeTransition(command, payload, fmt.Errorf("build displayed canvas geometry: %w", err))
-	}
 	command.canvasEditPoses.applyHistoryBefore(snapshot.Revision, before)
 	if d.modeCommit != nil {
 		if err := d.modeCommit(command.targetPath, snapshot.Revision, expected, before, after); err != nil {
@@ -360,6 +355,7 @@ func (d *Desktop) reloadCanvasMode(
 }
 
 func modeGeometrySnapshots(
+	ctx context.Context,
 	snapshot *service.LayoutSnapshot,
 	sourceMode string,
 	targetMode string,
@@ -374,7 +370,7 @@ func modeGeometrySnapshots(
 	for _, image := range snapshot.Images {
 		byID[image.ID] = image
 	}
-	previousBoxes, err := restoredModeBoxes(snapshot, sourceMode, sourceLayoutWidth, sourceGroupSpacing, restoredMode)
+	previousBoxes, err := restoredModeBoxesContext(ctx, snapshot, sourceMode, sourceLayoutWidth, sourceGroupSpacing, restoredMode)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("derive previous %s canvas display: %w", sourceMode, err)
 	}

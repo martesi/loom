@@ -43,7 +43,7 @@ func (d *Desktop) bindCanvasAssetDragOnUI(shelf *canvasAssetsShelfState, row ui.
 	if asset.ID <= 0 || asset.Missing || asset.Trashed || !d.canSelectActiveSurfaceOnUI() {
 		return
 	}
-	if asset.Archived || d.canvasShelfDropScopeOnUI(shelf).canvas == nil {
+	if asset.Archived {
 		shelf = nil
 	}
 	if folderMove.id != 0 {
