@@ -5,10 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 )
@@ -71,50 +69,6 @@ func lockAndRemovePreviewCacheForImage(repoPath string, imageID int64) (func(), 
 			releases[i]()
 		}
 	}, nil
-}
-
-func prunePreviewEntries(dir fs.FS, remove func(string) error, now time.Time) {
-	entries, err := fs.ReadDir(dir, ".")
-	if err != nil {
-		return
-	}
-	type cachedFile struct {
-		path    string
-		modTime time.Time
-	}
-	files := make([]cachedFile, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".webp" {
-			continue
-		}
-		path := entry.Name()
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if now.Sub(info.ModTime()) > 30*24*time.Hour {
-			_ = remove(path)
-			continue
-		}
-		files = append(files, cachedFile{path: path, modTime: info.ModTime()})
-	}
-	if len(files) <= 5000 {
-		return
-	}
-	candidates := files[:0]
-	for _, file := range files {
-		if now.Sub(file.modTime) > time.Hour {
-			candidates = append(candidates, file)
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].modTime.Before(candidates[j].modTime) })
-	removeCount := len(files) - 4500
-	if removeCount > len(candidates) {
-		removeCount = len(candidates)
-	}
-	for _, file := range candidates[:removeCount] {
-		_ = remove(file.path)
-	}
 }
 
 func acquirePreviewSlot(ctx context.Context) (func(), int) {

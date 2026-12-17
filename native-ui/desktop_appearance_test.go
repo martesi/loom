@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"loom/internal/repoconfig"
+	"loom/internal/service"
 )
 
 func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
@@ -27,7 +28,7 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 	}, float32(1000), float32(700))
 	tester.Key(ui.Cmd, ui.KeyComma)
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
-	if err := tester.Click("Appearance"); err != nil {
+	if err := tester.Click("App"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -66,8 +67,23 @@ func TestNativeAppearanceUpdatesAndRestoresOnReopen(t *testing.T) {
 	if desktop.workspace != workspace || desktop.generation != 1 || desktop.paletteRescanPending {
 		t.Fatal("appearance changed the active workspace")
 	}
+	t.Cleanup(func() { service.SetNativePreviewDiskBudgetBytes(service.DefaultNativePreviewDiskBudgetBytes) })
+	if err := tester.Focus("Cache limit"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("1.5")
+	tester.Key(0, ui.KeyEnter)
+	awaitSettingsSave(t, desktop, tester, dispatcher, SettingPreviewCache)
+	if got, err := repoconfig.LoadAppearance(); err != nil || got.PreviewCacheBytes != 1_500_000_000 ||
+		got.Theme != "dark" || service.NativePreviewDiskBudgetBytes() != 1_500_000_000 {
+		t.Fatalf("saved cache limit = %+v, %v", got, err)
+	}
 
 	reopened := NewDesktop(nil)
+	if reopened.appearanceState().values.PreviewCacheBytes != 1_500_000_000 {
+		t.Fatal("reopened desktop did not restore the cache limit")
+	}
 	reopenedTester := ui.NewTester(func() {
 		c := ui.Current()
 		reopened.View()
@@ -105,7 +121,7 @@ func TestNativeAppearanceChangesAcrossOpenWindows(t *testing.T) {
 		}, float32(1000), float32(700))
 		v.tester.Key(ui.Cmd, ui.KeyComma)
 		awaitSettingsLoad(t, d, v.tester, v.dispatcher)
-		if err := v.tester.Click("Appearance"); err != nil {
+		if err := v.tester.Click("App"); err != nil {
 			t.Fatal(err)
 		}
 		return v

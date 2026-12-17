@@ -27,7 +27,7 @@ func TestFloatingAssetsColorsFollowSettings(t *testing.T) {
 			setTheme := func(name string) {
 				v.Key(ui.Cmd, ui.KeyComma)
 				awaitSettingsLoad(t, d, v, q)
-				click("Appearance")
+				click("App")
 				clickSettingsSelector(t, v, "Theme")
 				click(name)
 				awaitSettingsSave(t, d, v, q, SettingTheme)
