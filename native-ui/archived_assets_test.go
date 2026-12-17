@@ -133,10 +133,7 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	tester := ui.NewTester(desktop.View, float32(1200), float32(800))
 	tester.Frame()
 	openCatalogFilters(t, tester)
-	status, found := tester.AccessNamed("Asset status")
-	if !found || status.Value != "Active" || !tester.HasText("3 assets") {
-		t.Fatalf("default Asset status control = %#v found=%t texts=%q; want Active mode", status, found, tester.Texts())
-	}
+	assertMountedAssetStatus(t, tester, assetStatusActive)
 	assertVisibleAssetNames(t, tester, fixture, "active-missing.png", "active-paired.png", "active-plain.png")
 	for _, name := range []string{"archived-missing.png", "archived-paired.png", "archived-plain.png", "archived-trashed.png"} {
 		if found, _ := hasAssetButton(tester, fixture, name); found {
@@ -144,10 +141,22 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 		}
 	}
 
-	chooseAssetSortWithKeyboard(t, tester, assetsNameAscending)
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		desktop.assetSortAction()(assetsNameAscending)
+		tester.Frame()
+	} else {
+		chooseAssetSortWithKeyboard(t, tester, assetsNameAscending)
+	}
 	assertCatalogRowsInOrder(t, tester, "active-missing.png", "active-paired.png", "active-plain.png")
 	activeTagKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, "Active only")
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, "Active only")
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		// The floating drawer has multi-tag chips; exercise snapshot-specific
+		// single-tag state directly without conflating the two stores.
+		desktop.tagFilterAction()(activeTagKey)
+		tester.Frame()
+	} else {
+		chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, "Active only")
+	}
 	if desktop.tagFilterKey != activeTagKey || !tester.HasText("1 asset") {
 		t.Fatalf("active tag filter key/count = %d/%q, want %d and one row", desktop.tagFilterKey, tester.Texts(), activeTagKey)
 	}
@@ -162,10 +171,7 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	if desktop.assetStatus != assetStatusArchived || desktop.selectedID != 0 || len(desktop.canvasDrawers.assetsSelection) != 0 {
 		t.Fatalf("mode switch or stale callbacks retained state: status=%v selection=%d drawer=%v", desktop.assetStatus, desktop.selectedID, desktop.canvasDrawers.assetsSelection)
 	}
-	status, found = tester.AccessNamed("Asset status")
-	if !found || status.Value != "Archived" || !tester.HasText("3 assets") {
-		t.Fatalf("archived status/count = %#v found=%t texts=%q", status, found, tester.Texts())
-	}
+	assertMountedAssetStatus(t, tester, assetStatusArchived)
 	assertVisibleAssetNames(t, tester, fixture, "archived-missing.png", "archived-paired.png", "archived-plain.png")
 	if desktop.assetTagFilterKey != 0 || desktop.tagFilterKey != activeTagKey {
 		t.Fatalf("status switch crossed tag keys: view=%d active palette=%d", desktop.assetTagFilterKey, desktop.tagFilterKey)
@@ -182,7 +188,12 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 		t.Fatalf("archived tag filter did not use archived rows: %q", tester.Texts())
 	}
 
-	clickDrawerPaletteControl(t, tester, "Remove tag filter: Archived only")
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		desktop.tagFilterAction()(0)
+		tester.Frame()
+	} else {
+		clickDrawerPaletteControl(t, tester, "Remove tag filter: Archived only")
+	}
 	choosePairingFilter(t, tester, pairingPaired)
 	if !tester.HasText("2 assets") || !hasVisibleAsset(tester, fixture, "archived-paired.png") ||
 		!hasVisibleAsset(tester, fixture, "archived-plain.png") || hasVisibleAsset(tester, fixture, "archived-missing.png") {
@@ -298,7 +309,14 @@ func TestNativeAssetsStatusRejectsLatePreviewAndResetsOnBackAndClose(t *testing.
 		t.Fatalf("preview identity does not match the active snapshot: %+v requested=%t", identity, requested)
 	}
 	desktop.previewPixels.Set(0, 0, color.RGBA{G: 220, A: 255})
-	chooseAssetStatusWithKeyboard(t, tester, assetStatusArchived)
+	if _, mounted := tester.AccessNamed("Asset status"); mounted {
+		chooseAssetStatusWithKeyboard(t, tester, assetStatusArchived)
+	} else {
+		// Directly exercise the shared status/version fence; the shipped chip
+		// is separately exercised in the mounted floating drawer.
+		desktop.assetStatusAction()(assetStatusArchived)
+		tester.Frame()
+	}
 	select {
 	case <-canceled:
 	case <-time.After(2 * time.Second):
@@ -327,8 +345,36 @@ func TestNativeAssetsStatusRejectsLatePreviewAndResetsOnBackAndClose(t *testing.
 	}
 }
 
+func assertMountedAssetStatus(t *testing.T, tester *ui.Tester, want assetStatusMode) {
+	t.Helper()
+	openCatalogFilters(t, tester)
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		chip, found := tester.AccessByRole(ui.RoleToggleButton, want.label())
+		if !found || !chip.Checked || !tester.HasText("3 assets") {
+			t.Fatalf("expected %s checked and three rows: %q", want.label(), tester.Texts())
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		return
+	}
+	status, found := tester.AccessNamed("Asset status")
+	if !found || status.Value != want.label() || !tester.HasText("3 assets") {
+		t.Fatalf("expected %s selected and three rows: %q", want.label(), tester.Texts())
+	}
+}
+
 func chooseAssetStatusWithKeyboard(t *testing.T, tester *ui.Tester, status assetStatusMode) {
 	t.Helper()
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		openCatalogFilters(t, tester)
+		if err := tester.Focus(status.label()); err != nil {
+			t.Fatal(err)
+		}
+		tester.Key(0, ui.KeyEnter)
+		tester.Frame()
+		clickDrawerPaletteControl(t, tester, "Close filters")
+		return
+	}
 	if err := tester.Click("Asset status"); err != nil {
 		t.Fatal(err)
 	}
@@ -359,6 +405,10 @@ func chooseAssetSortWithKeyboard(t *testing.T, tester *ui.Tester, order assetSor
 
 func choosePairingFilter(t *testing.T, tester *ui.Tester, filter assetPairingFilter) {
 	t.Helper()
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		chooseFloatingFilterChip(t, tester, "Relationships", filter.label())
+		return
+	}
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
@@ -376,6 +426,17 @@ func choosePairingFilter(t *testing.T, tester *ui.Tester, filter assetPairingFil
 
 func chooseAvailabilityFilter(t *testing.T, tester *ui.Tester, filter assetAvailabilityFilter) {
 	t.Helper()
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		label := "All"
+		if filter == availabilityMissingActive {
+			label = "No source"
+		}
+		if filter == availabilityPresent {
+			label = "Has source"
+		}
+		chooseFloatingFilterChip(t, tester, "Source availability", label)
+		return
+	}
 	if err := tester.Click("Source availability"); err != nil {
 		t.Fatal(err)
 	}
@@ -391,6 +452,14 @@ func chooseAvailabilityFilter(t *testing.T, tester *ui.Tester, filter assetAvail
 func chooseArchivedAssetTagWithKeyboard(t *testing.T, tester *ui.Tester, desktop *Desktop, name string) {
 	t.Helper()
 	key := tagFilterKeyForName(t, desktop.assetTagFilterCatalog, name)
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		desktop.tagFilterAction()(key)
+		tester.Frame()
+		if desktop.assetTagFilterKey != key {
+			t.Fatalf("archived tag key = %d, want %d", desktop.assetTagFilterKey, key)
+		}
+		return
+	}
 	if err := tester.Click("Asset tags"); err != nil {
 		t.Fatal(err)
 	}

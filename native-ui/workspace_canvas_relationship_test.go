@@ -28,10 +28,8 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 	reversed := original
 	reversed.SourceImageID, reversed.DerivedImageID = original.DerivedImageID, original.SourceImageID
 	checkCanvasRelationshipState(t, d, fixture.path, before, []service.RelationshipInfo{reversed}, camera)
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	if !tester.HasText("1 relationship") || !tester.HasText("Go to source") || !tester.HasText("Go to derived") {
-		t.Fatal("Inspector did not show endpoint controls for the selected reversed edge")
+	if !d.canvasDockStateOnUI().reverse {
+		t.Fatal("the reversed selected relationship did not expose its Canvas action")
 	}
 
 	clickCanvasRelationshipUndo(t, d, dispatcher, tester)
@@ -62,9 +60,8 @@ func TestCanvasRelationshipReverseAndUnlinkHistory(t *testing.T) {
 
 	reopened, _, window := openNativeArrangeJourney(t, fixture.path, 1440, 960, reopenedRecorder)
 	selectPaintedRelationship(t, reopened, window, reopenedRecorder, original.ID)
-	window.Key(ui.Cmd, ui.KeyI)
-	window.Frame()
-	if reopened.workspace.Viewport != camera || !window.HasText("1 relationship") {
+	if reopened.workspace.Viewport != camera || reopened.singleCanvasEdgeIDOnUI() != original.ID ||
+		!reopened.canvasDockStateOnUI().reverse {
 		t.Fatalf("reopen lost the reversed relationship or camera: camera=%+v texts=%q", reopened.workspace.Viewport, window.Texts())
 	}
 }

@@ -85,11 +85,8 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	if drawers.assetsPinned {
 		label = "Pinned Assets"
 	}
-	panel := ui.Column().Key("pinned-assets").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Gap(6), s.Overflow(s.Clip)).Style(s.Padding(2, 8, 10)).
+	panel := ui.Column().Key("pinned-assets").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.Overflow(s.Clip)).
 		Role(ui.RoleRegion).Label(label).Focusable()
-	if !extendedWorkspace {
-		panel.Style(s.Padding(0), s.Gap(0))
-	}
 	panel.Ref(&drawers.assetsHandle)
 	if drawers.focus == assetsDrawerFocus {
 		drawers.focus = noCanvasDrawerFocus
@@ -108,14 +105,8 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 	folder := d.assetFolder
 
 	panel.Children(func() {
-		if extendedWorkspace {
-			d.renderCanvasDrawerHeader(false)
-		}
 		workspace, generation := d.workspace, d.generation
 		body := ui.Column().Key("assets-library").Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
-		if extendedWorkspace {
-			body.Style(s.Gap(6))
-		}
 		body.ObserveInput(func(event ui.InputEvent) {
 			if event.Kind == ui.InputPointerDown && event.Button == 0 {
 				d.runOnUI(func() {
@@ -128,26 +119,8 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 				})
 			}
 		}).Children(func() {
-			if extendedWorkspace {
-				ui.Row().Style(s.Width(s.Fill)).Role(ui.RoleGroup).Label("Asset browsing mode").Children(func() {
-					renderCanvasAssetTab("All Assets", folder == nil).OnClick(func() {
-						if folder != nil {
-							d.runOnUI(d.showAllAssetsOnUI)
-						}
-					})
-					renderCanvasAssetTab("Folders", folder != nil).OnClick(func() {
-						if folder == nil {
-							d.runOnUI(func() { d.changeAssetFolderOnUI("") })
-						}
-					})
-				})
-			}
 			if folder == nil {
-				if extendedWorkspace {
-					d.renderCanvasAssetControls(actions, current, theme)
-				} else {
-					d.renderFloatingAssetControls(actions, current, theme)
-				}
+				d.renderFloatingAssetControls(actions, current, theme)
 			} else if actions.ReadAssetBrowse != nil {
 				ui.DynamicOn(func() string { return actions.ReadAssetBrowse().folderNotice }, func(notice string) {
 					if notice != "" {
@@ -157,7 +130,7 @@ func (d *Desktop) renderCanvasAssetsNavigator(data *WorkspaceData, actions works
 			} else if move := d.assetFolderMove; move != nil && move.failed && actions.AssetFolderMoveNotice != "" {
 				ui.Text(actions.AssetFolderMoveNotice).Role(ui.RoleStatus).Style(s.TextColor(s.Palette.TextMuted))
 			}
-			if !extendedWorkspace && folder == nil && actions.ReadAssetBrowse != nil {
+			if folder == nil && actions.ReadAssetBrowse != nil {
 				d.renderRetainedFloatingAssetResults(data, actions, current, theme)
 			} else if actions.ReadAssetBrowse == nil {
 				d.renderCanvasAssetBrowseRows(data, actions, theme)
@@ -192,10 +165,8 @@ func (d *Desktop) drawerAssetBrowseActions(actions workspaceActions, theme *ui.T
 	actions.AssetFolderDrop, actions.NewAssetFolder = d.drawerFolderDropActionOnUI(theme), nil
 	actions.RetryTrashCleanup = nil
 	actions.AssetRowMenu = func(row ui.Element, id int64) { d.assetRowMenuForSurfaceOnUI(row, id, true) }
-	if !extendedWorkspace {
-		actions.AssetRowMenuButton = func(row, trigger ui.Element, id int64) {
-			d.attachAssetRowMenuOnUI(row, trigger, id, true, true)
-		}
+	actions.AssetRowMenuButton = func(row, trigger ui.Element, id int64) {
+		d.attachAssetRowMenuOnUI(row, trigger, id, true, true)
 	}
 	actions.AssetsPoster, actions.SetAssetsPosters = actions.CanvasPoster, d.drawerPosterDemandActionOnUI()
 	actions.OpenLightbox = func(id int64) { d.runOnUI(func() { d.openLightboxFromAssetsOnUI(id, true) }) }
@@ -218,9 +189,7 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 
 	footer := func() {
 		bar := ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.Align(s.Center))
-		if !extendedWorkspace {
-			bar.Style(s.Padding(5, 12), s.Background(theme.Surface), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border))
-		}
+		bar.Style(s.Padding(5, 12), s.Background(theme.Surface), s.BorderWidth(1, 0, 0), s.BorderColor(theme.Border))
 		bar.Children(func() {
 			label := "%d assets"
 			if visibleCount == 1 {
@@ -234,9 +203,7 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 				return fmt.Sprintf("%d selected", len(drawers.assetsSelection))
 			}).Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 			if visibleCount > 0 && (folder == nil || !folder.pending && !folder.failed) {
-				if !extendedWorkspace {
-					ui.Box().Style(s.Grow(1))
-				}
+				ui.Box().Style(s.Grow(1))
 				label := "Select all results"
 				if folder != nil {
 					label = "Select all files in folder"
@@ -247,11 +214,7 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 			}
 		})
 	}
-	if extendedWorkspace {
-		footer()
-	} else {
-		defer footer()
-	}
+	defer footer()
 	if actions.AssetGallery && visibleCount > 0 {
 		renderAssetGallery(assets, visible, primary, actions, theme, previewPane{})
 	} else {
@@ -264,32 +227,11 @@ func (d *Desktop) renderCanvasAssetBrowseRows(data *WorkspaceData, actions works
 		}
 		list.Children(func() {
 			rows := ui.Column().Style(s.Width(s.Fill))
-			if !extendedWorkspace {
-				rows.Style(s.Padding(10), s.Gap(6))
-			} else if folder != nil {
-				rows.Style(s.Gap(4))
-			}
+			rows.Style(s.Padding(10), s.Gap(6))
 			rows.Children(func() {
-				if folder != nil {
-					renderAssetFolderEntries(folder, actions, theme)
-				}
 				renderAssetEmptyStatus(actions, theme.TextMuted, len(assets), visibleCount)
 				renderAssetListRows(assets, visible, primary, actions, theme, previewPane{}, paint)
 			})
 		})
 	}
-}
-
-func renderCanvasAssetTab(label string, selected bool) ui.Element {
-	c := ui.Current()
-	tab := ui.ButtonBase().Label(label).Checked(selected).Style(s.Grow(1), s.Height(32), s.Radius(4), s.Align(s.Center), s.Justify(s.Center))
-	theme := c.Theme()
-	ink := s.Palette.TextMuted
-	if selected {
-		tab.Style(s.Background(canvasPrimarySoft(theme)))
-		ink = s.Palette.Text
-	} else {
-		tab.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.03))))
-	}
-	return tab.Children(func() { ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink)) })
 }

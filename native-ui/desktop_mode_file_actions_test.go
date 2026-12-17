@@ -11,9 +11,7 @@ import (
 )
 
 func TestNativeModePreservesAcceptedReadOnlyFileActions(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	for _, kind := range []string{"Copy", "Copy as Path", "Reveal", "Changed source", "Closed drawer"} {
 		t.Run(kind, func(t *testing.T) {
 			isolateConfigDir(t)

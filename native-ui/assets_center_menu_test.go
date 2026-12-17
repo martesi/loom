@@ -14,9 +14,7 @@ import (
 
 func TestFloatingAssetsMenuCentersPlacedImageWithoutTakingSelection(t *testing.T) {
 	isolateConfigDir(t)
-	previous := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = previous })
+
 	for _, scenario := range []struct {
 		width   int
 		missing bool

@@ -1,16 +1,11 @@
 package nativeui
 
 import (
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	canvasDrawerDefaultWidth    = 320
-	canvasDrawerMinWidth        = 240
-	canvasDrawerMaxWidth        = 480
 	canvasDrawerCompactViewport = 720
-	canvasDrawerInset           = 12
 )
 
 type canvasDrawerFocus uint8
@@ -26,7 +21,6 @@ type canvasDrawerState struct {
 	floating                        floatingAssetsState
 	assetsPinned, inspectorPinned   bool
 	assetsOpen, inspectorOpen       bool
-	assetsWidth, inspectorWidth     float32
 	compact                         bool
 	assetsPlacement                 *canvasAssetsShelfState
 	assetsWorkspace                 *WorkspaceData
@@ -39,10 +33,7 @@ type canvasDrawerState struct {
 }
 
 func (s *canvasDrawerState) keepsAssetsOpen() bool {
-	if !extendedWorkspace {
-		return s.assetsOpen && !s.floating.peek
-	}
-	return s.assetsPinned
+	return s.assetsOpen && !s.floating.peek
 }
 
 type canvasDrawerView struct {
@@ -65,14 +56,12 @@ func (d *Desktop) canvasDrawerViewOnUI() canvasDrawerView {
 }
 
 type canvasDrawerActions struct {
-	renderTrigger               func(func() bool)
-	renderFloating              func(func())
-	assetsVisible               bool
-	assetsOwnSelection          bool
-	assetsWidth, inspectorWidth *float32
-	placement                   *canvasAssetsShelfView
-	renderAssets                func(*WorkspaceData, workspaceActions, *ui.Theme)
-	renderInspector             func([]int64)
+	renderTrigger      func(func() bool)
+	renderFloating     func(func())
+	assetsVisible      bool
+	assetsOwnSelection bool
+	placement          *canvasAssetsShelfView
+	renderAssets       func(*WorkspaceData, workspaceActions, *ui.Theme)
 }
 
 func (d *Desktop) inspectorModalOnUI() bool {
@@ -85,9 +74,7 @@ func (d *Desktop) canvasDrawersAvailableOnUI() bool {
 
 func (d *Desktop) syncCanvasDrawersOnUI() {
 	drawers := &d.canvasDrawers
-	if !extendedWorkspace {
-		drawers.inspectorOpen = false
-	}
+	drawers.inspectorOpen = false
 	reload := false
 	if drawers.assetsWorkspace != d.workspace {
 		reload = drawers.assetsWorkspace != nil && d.workspace != nil &&
@@ -170,7 +157,7 @@ func (d *Desktop) setCanvasDrawerPinnedOnUI(inspector, pinned bool) {
 }
 
 func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
-	if inspector && open && !extendedWorkspace {
+	if inspector && open {
 		return false
 	}
 	if !d.canvasDrawersAvailableOnUI() {
@@ -224,7 +211,7 @@ func (d *Desktop) setCanvasDrawerOpenOnUI(inspector, open bool) bool {
 
 func (d *Desktop) canCloseTemporaryCanvasDrawerOnUI() bool {
 	s := d.canvasDrawers
-	return !d.focusCanvas && (s.inspectorVisible && !s.inspectorPinned || s.assetsVisible && (!s.assetsPinned || !extendedWorkspace))
+	return !d.focusCanvas && (s.inspectorVisible && !s.inspectorPinned || s.assetsVisible)
 }
 
 func (d *Desktop) closeTemporaryCanvasDrawerOnUI() bool {
@@ -262,7 +249,7 @@ func (d *Desktop) focusCanvasDrawerOnUI() {
 		drawers.inspectorHandle.Focus()
 	case canvasViewportFocus:
 		if d.page == canvasPage {
-			if !extendedWorkspace && drawers.floating.trigger.Valid() && !d.focusCanvas {
+			if drawers.floating.trigger.Valid() && !d.focusCanvas {
 				drawers.floating.trigger.Focus()
 			} else {
 				d.canvasHost.Focus()
@@ -284,164 +271,16 @@ func (d *Desktop) canvasDrawerActionsOnUI() canvasDrawerActions {
 	actions := canvasDrawerActions{
 		assetsVisible:      drawers.assetsVisible,
 		assetsOwnSelection: d.canvasSelectionUsesAssetsOnUI(),
-		assetsWidth:        &drawers.assetsWidth, inspectorWidth: &drawers.inspectorWidth,
 		renderAssets: func(data *WorkspaceData, workspace workspaceActions, theme *ui.Theme) {
 			if valid() {
 				d.renderCanvasAssetsNavigator(data, workspace, theme)
 			}
 		},
 	}
-	if !extendedWorkspace {
-		actions.renderFloating = d.renderFloatingAssets
-		actions.renderTrigger = d.renderFloatingTrigger
-	}
+	actions.renderFloating = d.renderFloatingAssets
+	actions.renderTrigger = d.renderFloatingTrigger
 	if drawers.assetsPlacement != nil {
 		actions.placement = d.canvasAssetPlacementViewOnUI(drawers.assetsPlacement)
 	}
-	if drawers.inspectorVisible {
-		actions.renderInspector = func(edges []int64) {
-			d.renderPinnedCanvasInspector(func() *desktopInspectorSnapshot {
-				snapshot := d.desktopInspectorSnapshotOnUI()
-				snapshot.edges = edges
-				return &snapshot
-			}, d.canvasPosterOnUI)
-		}
-	}
 	return actions
-}
-
-func renderCanvasDrawerOverlay(inspector bool, width *float32, content func()) {
-	c := ui.Current()
-	if *width == 0 {
-		*width = canvasDrawerDefaultWidth
-	}
-	viewport := func() float32 { return c.Size().Get().Width }
-	narrow := func() bool { return viewport() <= canvasDrawerCompactViewport }
-	drawerWidth := ui.NewSignal(*width)
-	shownWidth := func() float32 {
-		if narrow() {
-			return min(canvasDrawerMaxWidth, max(1, viewport()-2*canvasDrawerInset))
-		}
-		return drawerWidth.Get()
-	}
-	changeWidth := func(value float32) {
-		*width = min(canvasDrawerMaxWidth, max(canvasDrawerMinWidth, value))
-		drawerWidth.Set(*width)
-	}
-
-	panel := ui.Column().Key(inspector).Style(style.Position(style.Absolute), style.Top(canvasDrawerInset), style.Bottom(canvasDrawerInset), style.Width(shownWidth), style.MinHeight(0), style.ZIndex(20), style.Radius(12), style.Background(style.Palette.
-		Background.Alpha(.95)), style.BorderWidth(1), style.BorderColor(style.Palette.
-		Border), style.FontSize(12))
-	edgeLabel := "Resize Assets shelf"
-	direction := float32(1)
-	if inspector {
-		panel.Style(style.Right(canvasDrawerInset))
-		edgeLabel, direction = "Resize Inspector shelf", -1
-	} else {
-		panel.Style(style.Left(canvasDrawerInset))
-	}
-	panel.Children(func() {
-		content()
-		ui.Show(func() bool { return !narrow() }, func() {
-			edge := ui.Box().Key("drawer-resize").Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(8), style.ZIndex(21), style.Cursor(style.CursorResizeEW)).Focusable().Label(edgeLabel).Role(ui.RoleSeparator).Orientation(ui.Vertical).
-				Range(canvasDrawerMinWidth, canvasDrawerMaxWidth, func() float64 { return float64(drawerWidth.Get()) })
-			if inspector {
-				edge.Style(style.Left(-4))
-			} else {
-				edge.Style(style.Right(-4))
-			}
-			edge.Style(style.Hover(style.Background(style.Palette.Selection)), style.Focused(style.Background(style.Palette.Selection)))
-			var startX, startWidth float32
-			edge.OnPointer(func(event ui.PointerEvent) {
-				if event.Button != 0 {
-					return
-				}
-				switch event.Kind {
-				case ui.PointerPress:
-					startX, startWidth = event.Window.X, drawerWidth.Peek()
-				case ui.PointerMove:
-					changeWidth(startWidth + (event.Window.X-startX)*direction)
-				}
-				return
-			}).OnShortcut(0, ui.KeyHome, func() { changeWidth(canvasDrawerMinWidth) }).
-				OnShortcut(0, ui.KeyEnd, func() { changeWidth(canvasDrawerMaxWidth) }).
-				OnShortcut(0, ui.KeyLeft, func() { changeWidth(drawerWidth.Peek() - 8*direction) }).
-				OnShortcut(0, ui.KeyRight, func() { changeWidth(drawerWidth.Peek() + 8*direction) })
-			edge.Style(style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-				ui.Box().Style(style.Width(2), style.Height(32), style.Radius(1), style.Background(style.Palette.Border))
-			})
-		})
-	})
-}
-
-func (d *Desktop) renderCanvasDrawerHeader(inspector bool) {
-	drawers := &d.canvasDrawers
-	title, shortcut, pinned := "Assets", "toggle-assets", drawers.assetsPinned
-	if inspector {
-		title, shortcut, pinned = "Inspector", "toggle-inspector", drawers.inspectorPinned
-	}
-
-	ui.Row().Style(style.Width(style.Fill), style.Height(34), style.Gap(6), style.Align(style.Center)).Children(func() {
-		ui.Text(title).Role(ui.RoleHeading).Style(style.FontSize(12), style.FontWeight(600))
-		chord, _ := d.effectiveShortcut(shortcut)
-		shortcutKeycaps(chord.label())
-		ui.Spacer().Style(style.Grow(1))
-		label := "Pin " + title + " drawer"
-		if pinned {
-			label = "Unpin " + title + " drawer"
-		}
-		pin := ui.ButtonBase().Key("pin-drawer").Label(label).Tooltip(label).Style(style.Width(32), style.Height(32), style.Radius(4)).Checked(pinned)
-		pinHover := ui.NewSignal(false)
-		pin.OnHover(pinHover.Set).Style(style.Hover(style.Background(style.Palette.Text.Alpha(.05))))
-		pin.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			ink := style.Palette.Text.Alpha(.70)
-			if pinHover.Peek() {
-				ink = style.Palette.Text
-			}
-			if pinned {
-				ink = style.Palette.Accent
-			}
-			cx, cy := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
-			var path ui.Path
-			path.MoveTo(cx-4, cy-6)
-			path.LineTo(cx+4, cy-6)
-			path.MoveTo(cx-3, cy-6)
-			path.LineTo(cx-2, cy)
-			path.LineTo(cx-5, cy+2)
-			path.LineTo(cx+5, cy+2)
-			path.LineTo(cx+2, cy)
-			path.LineTo(cx+3, cy-6)
-			path.MoveTo(cx, cy+2)
-			path.LineTo(cx, cy+7)
-			p.StrokePath(&path, 1.4, ink)
-		})
-		pin.OnClick(func() {
-			d.runOnUI(func() { d.setCanvasDrawerPinnedOnUI(inspector, !pinned) })
-		})
-		label = "Collapse " + title + " shelf"
-		collapse := ui.ButtonBase().Key("collapse-drawer").Label(label).Tooltip(label).
-			KeyShortcuts(chord.mods, chord.key).Style(style.Width(28), style.Height(28), style.Radius(4))
-		collapseHover := ui.NewSignal(false)
-		collapse.OnHover(collapseHover.Set).Style(style.Hover(style.Background(style.Palette.Text.Alpha(.05))))
-		collapse.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			direction := float32(1)
-			if inspector {
-				direction = -1
-			}
-			cx, cy := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
-			var path ui.Path
-			path.MoveTo(cx+2*direction, cy-5)
-			path.LineTo(cx-3*direction, cy)
-			path.LineTo(cx+2*direction, cy+5)
-			ink := style.Palette.Text.Alpha(.70)
-			if collapseHover.Peek() {
-				ink = style.Palette.Text
-			}
-			p.StrokePath(&path, 1.4, ink)
-		})
-		collapse.OnClick(func() {
-			d.runOnUI(func() { d.setCanvasDrawerOpenOnUI(inspector, false) })
-		})
-	})
-	ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 }

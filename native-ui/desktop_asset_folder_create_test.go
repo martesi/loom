@@ -3,35 +3,11 @@ package nativeui
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
-
-func TestNativeFolderDrawerDoesNotOfferNewFolder(t *testing.T) {
-	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
-	for _, name := range []string{"Album", filepath.Join("Album", "Child")} {
-		if err := os.Mkdir(filepath.Join(fixture.path, name), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	openCatalogDrawer(t, tester)
-	for _, label := range []string{"Folders", "Folder: Album"} {
-		clickCreateFolderFixture(t, tester, label)
-		awaitCreateFolderParent(t, d, dispatcher, tester)
-		if _, found := tester.AccessNamed("New folder"); found {
-			t.Fatalf("%s exposes a New folder action absent from Wails", label)
-		}
-		if d.folderCreate != nil {
-			t.Fatal("navigation opened a folder mutation")
-		}
-	}
-	if _, found := tester.AccessByRole(ui.RoleButton, "Folder: Child"); !found {
-		t.Fatal("existing child folder is not available")
-	}
-}
 
 func clickCreateFolderFixture(t *testing.T, tester *ui.Tester, label string) {
 	t.Helper()
@@ -54,8 +30,14 @@ func awaitCreateFolderParent(t *testing.T, d *Desktop, dispatcher *queuedDispatc
 
 func TestNativeCreateFolderMountClosesWithDesktop(t *testing.T) {
 	d, dispatcher, tester, _ := openCanvasPointerFixture(t)
-	clickCreateFolderFixture(t, tester, "Assets")
-	clickCreateFolderFixture(t, tester, "Folders")
+	openCatalogDrawer(t, tester)
+	for _, label := range []string{"Folders", "New folder", "Folder path"} {
+		if _, available := tester.AccessNamed(label); available {
+			t.Fatalf("Assets exposes retired folder controls: %q", label)
+		}
+	}
+	// Exercise resource cleanup directly rather than reenabling the removed UI.
+	d.runOnUI(func() { d.changeAssetFolderOnUI("") })
 	awaitCreateFolderParent(t, d, dispatcher, tester)
 	mount := d.assetFolder.mount
 	d.Close()

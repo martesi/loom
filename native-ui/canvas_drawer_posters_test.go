@@ -104,8 +104,7 @@ func TestNativeCanvasDrawerOnlyAdmitsVisiblePosters(t *testing.T) {
 	}
 	awaitCanvasPosters(t, d, dispatcher, tester, wantBitmaps, 1)
 	baseCanvasPoster := d.canvasPosterOnUI(canvas)
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	openCatalogDrawer(t, tester)
 	keys := demand()
 	if len(keys) < 2 || len(keys) > 1+canvasPosterLimit || keys[0] != canvas ||
 		!slices.Contains(keys, visible) || slices.Contains(keys, offscreen) {
@@ -123,8 +122,7 @@ func TestNativeCanvasDrawerOnlyAdmitsVisiblePosters(t *testing.T) {
 		}
 	}
 	tester.Advance(time.Second)
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	closeCatalogDrawer(t, tester)
 	if keys := demand(); !slices.Equal(keys, []canvasPosterKey{canvas}) ||
 		d.canvasPosterOnUI(visible) != nil || d.canvasPosterOnUI(canvas) != baseCanvasPoster {
 		t.Fatalf("closing the drawer did not remove only its demand: open=%t visible=%t focused=%+v keys=%v",

@@ -127,8 +127,9 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	tester.Press(ui.Point{X: midpoint.X, Y: midpoint.Y}, 0)
 	tester.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	tester.Frame()
-	if tester.HasText("1 relationship") {
-		t.Fatal("edge feedback stayed visible during the marquee preview")
+	projected := projectCanvasFrame(desktop.workspace, desktop.canvasFrameOnUI(), committedCanvasBounds(t, tester).W)
+	if !projected.marquee || len(projected.selectedEdges) != 0 {
+		t.Fatal("edge stroke stayed selected during the marquee preview")
 	}
 	tester.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	canvasPointerCard(t, tester, fixture, "b.png", true)
@@ -139,20 +140,13 @@ func TestCanvasSelectsRenderedRelationshipAndNavigatesToEndpoints(t *testing.T) 
 	selectEdge()
 	host := committedCanvasBounds(t, tester)
 	tester.ClickAt(ui.Point{X: host.X + 5, Y: host.Y + host.H - 10})
-	if len(desktop.selectedCanvasEdges) != 0 || tester.HasText("1 relationship") {
+	if len(desktop.selectedCanvasEdges) != 0 || desktop.canvasDockStateOnUI().reverse {
 		t.Fatal("blank canvas click did not clear edge selection")
 	}
 
 	selectEdge()
 	host = committedCanvasBounds(t, tester)
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	if !tester.HasText("1 relationship") {
-		t.Fatal("opened Inspector did not show the painted edge selection")
-	}
-	if err := tester.Click("Go to derived"); err != nil {
-		t.Fatal(err)
-	}
+	runWorkspaceCommand(t, desktop, tester, "go-to-derived")
 	derived := before[1]
 	want := service.Viewport{
 		X:    float64(host.W)/2 - (*derived.X+*derived.W/2)*origin.Zoom,
@@ -234,18 +228,16 @@ func TestCanvasSelectsRenderedRelationshipAfterBatchedWheelBeforeRepaint(t *test
 		t.Fatalf("painted relationship not selected: edges=%v asset=%d", desktop.selectedCanvasEdges, desktop.selectedID)
 	}
 	awaitCurrentCamera(t, desktop, dispatcher, tester, &service.ImageService{}, want)
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	if !tester.HasText("1 relationship") {
-		t.Fatal("painted relationship has no selection feedback")
+	if indicator, ok := tester.AccessNamed("Reverse relationship"); !ok || indicator.Disabled {
+		t.Fatal("painted relationship has no available Canvas action")
 	}
 }
 
 // A modal opens before MyGo releases Canvas's existing pointer capture.
-func TestCanvasEdgeReleaseCannotChangeSelectionBehindInspector(t *testing.T) {
+func TestCanvasEdgeReleaseCannotChangeSelectionBehindSettings(t *testing.T) {
 	fixture, _ := seedCanvasEdgeSelectionFixture(t)
 	recorder := &canvasCurveRecorder{}
-	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
+	desktop, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
@@ -255,21 +247,20 @@ func TestCanvasEdgeReleaseCannotChangeSelectionBehindInspector(t *testing.T) {
 	}
 	point := nativeBezierPoint(curves[0].Points, 0.5)
 	tester.Press(ui.Point{X: point.X, Y: point.Y}, 0)
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, desktop, dispatcher, tester)
+	runInTestWorkspace(t, desktop, tester, func() { desktop.openSettingsOnUI(settingsTabRepository, "") })
 	tester.Release(ui.Point{X: point.X, Y: point.Y})
 	if len(desktop.selectedCanvasEdges) != 0 || desktop.selectedID != fixture.ids["a.png"] {
-		t.Fatalf("Canvas changed behind Inspector: edges=%v asset=%d", desktop.selectedCanvasEdges, desktop.selectedID)
+		t.Fatalf("Canvas changed behind Settings: edges=%v asset=%d", desktop.selectedCanvasEdges, desktop.selectedID)
 	}
-	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !found {
-		t.Fatal("captured Canvas release dismissed Inspector")
+	if !desktop.settingsOpen {
+		t.Fatal("captured Canvas release dismissed Settings")
 	}
 }
 
-func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindInspector(t *testing.T) {
+func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindSettings(t *testing.T) {
 	fixture, viewport := seedCanvasEdgeSelectionFixture(t)
 	recorder := &canvasCurveRecorder{}
-	d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
+	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	card := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	canvasPointerCard(t, tester, fixture, "a.png", true)
@@ -286,12 +277,11 @@ func TestCanvasResizeGripTakesPriorityOverEdgeAndStopsBehindInspector(t *testing
 	if got := canvasPointerCard(t, tester, fixture, "a.png", true); got.W != card.W+30 || len(d.selectedCanvasEdges) != 0 {
 		t.Fatalf("painted edge intercepted the resize grip: width=%v selected edges=%v", got.W, d.selectedCanvasEdges)
 	}
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, d, dispatcher, tester)
+	runInTestWorkspace(t, d, tester, func() { d.openSettingsOnUI(settingsTabRepository, "") })
 	tester.Release(ui.Point{X: grip.X + 30, Y: grip.Y})
 	got := readCanvasResizeGeometry(t, api, fixture.path, ids)
 	checkResizeRectangle(t, got[0], *before[0].X, *before[0].Y, *before[0].W, *before[0].H)
-	if d.arrangeCommandID != 0 || len(d.selectedCanvasEdges) != 0 || d.inspector == nil {
-		t.Fatalf("stale resize release changed modal state: pending=%d edges=%v inspector=%v", d.arrangeCommandID, d.selectedCanvasEdges, d.inspector != nil)
+	if d.arrangeCommandID != 0 || len(d.selectedCanvasEdges) != 0 || !d.settingsOpen {
+		t.Fatalf("stale resize release changed modal state: pending=%d edges=%v settings=%v", d.arrangeCommandID, d.selectedCanvasEdges, d.settingsOpen)
 	}
 }

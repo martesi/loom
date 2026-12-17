@@ -22,7 +22,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestLightboxFolderDismissalRestoresOpeningRow(t *testing.T) {
+func TestLightboxAssetsDismissalRestoresOpeningRow(t *testing.T) {
 	path, images := seedAssetSortAssets(t)
 	desktop, dispatcher, tester := openArchivedAssetBrowser(t, path)
 	openCatalogDrawer(t, tester)
@@ -42,12 +42,9 @@ func TestLightboxFolderDismissalRestoresOpeningRow(t *testing.T) {
 		}
 		tester.Key(0, ui.KeyTab)
 		tester.Frame()
-		focusInFolder := slices.ContainsFunc(tester.AccessAll(), func(node ui.AccessInfo) bool {
-			return node.Focused && node.Role == ui.RoleButton &&
-				node.Name != label && strings.HasPrefix(node.Name, "Asset list item ")
-		})
-		if !focusInFolder {
-			t.Fatalf("Tab after %s did not advance to another folder row", dismiss)
+		focused := slices.DeleteFunc(tester.AccessAll(), func(node ui.AccessInfo) bool { return !node.Focused })
+		if len(focused) != 1 || focused[0].Name == label || !desktop.drawerAssetsVisibleOnUI() {
+			t.Fatalf("Tab after %s did not advance focus in the workspace: %+v", dismiss, focused)
 		}
 	}
 }

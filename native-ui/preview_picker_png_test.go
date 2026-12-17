@@ -15,9 +15,7 @@ import (
 
 func TestNativePickerCopyShowsColdPNG(t *testing.T) {
 	report := requireColdPNGEncoder(t)
-	prev := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prev })
+
 	isolateConfigDir(t)
 	repo, err := store.Bootstrap(t.TempDir())
 	if err != nil {

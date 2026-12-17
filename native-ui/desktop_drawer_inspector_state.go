@@ -4,87 +4,8 @@ import (
 	"cmp"
 	"slices"
 
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/service"
 )
-
-func (d *Desktop) renderCanvasInspectorAssetState(state *inspectorState) {
-	drawer := d.drawerOwnsAssetSelectionOnUI()
-	if state != nil {
-		drawer = state.scope.drawer
-	}
-	ready := d.assetLifecycleReadyOnUI() && d.trashConfirmation == nil && !d.competingTrashModalOnUI()
-	if state != nil {
-		ready = ready && !state.busy && d.inspectorScopeCurrentOnUI(state.scope)
-	}
-	if state == nil && (!drawer || !d.trashViewOnUI()) {
-		return
-	}
-	ui.Text("State").Role(ui.RoleHeading).Style(s.FontWeight(650))
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5)).Children(func() {
-		if state != nil {
-			archived := !slices.ContainsFunc(state.records, func(record inspectorRecord) bool { return !record.image.Archived })
-			action, label := "archive-selection", "Archive"
-			if archived {
-				action, label = "unarchive-selection", "Unarchive"
-			}
-			var request *assetLifecycleRequest
-			if ready {
-				if drawer {
-					request = d.inspectorAssetLifecycleRequestOnUI(state, action, nil)
-				} else if ids := d.archiveTargetsOnUI(!archived); len(ids) != 0 {
-					request = &assetLifecycleRequest{source: d.workspace, action: action, ids: ids}
-				}
-			}
-			ui.Button(label).Disabled(request == nil).OnClick(func() {
-				d.runOnUI(func() {
-					if request != nil && d.inspector == state && d.inspectorScopeCurrentOnUI(state.scope) {
-						d.submitAssetLifecycleOnUI(request)
-					}
-				})
-			})
-		} else if drawer {
-			var request *assetLifecycleRequest
-			if ready {
-				request = d.drawerAssetLifecycleRequestOnUI(restoreAssetsAction)
-			}
-			ui.Button("Restore from trash").Disabled(request == nil).OnClick(func() {
-				d.runOnUI(func() {
-					if request != nil {
-						d.startTrashRequestOnUI(request)
-					}
-				})
-			})
-		}
-		var request *assetLifecycleRequest
-		if ready && state != nil && !slices.ContainsFunc(state.records, func(record inspectorRecord) bool {
-			return record.image.Missing || record.image.Trashed
-		}) {
-			if drawer {
-				request = d.inspectorAssetLifecycleRequestOnUI(state, trashAssetsAction, nil)
-			} else if targets := d.canvasInspectorTrashTargetsOnUI(state); len(targets) != 0 {
-				request = &assetLifecycleRequest{source: d.workspace, action: trashAssetsAction, ids: slices.Clone(state.scope.ids), batchTargets: targets}
-			}
-		}
-		ui.Button("Move to trash").Disabled(request == nil).OnClick(func() {
-			d.runOnUI(func() {
-				if request == nil || state == nil || d.inspector != state || !d.inspectorScopeCurrentOnUI(state.scope) {
-					return
-				}
-				d.startTrashRequestOnUI(request)
-				if d.trashConfirmation != nil {
-					if drawer {
-						d.trashConfirmation.assetsInspector = state
-					} else {
-						d.trashConfirmation.canvasInspector = state
-					}
-				}
-			})
-		})
-	})
-}
 
 func (d *Desktop) inspectorAssetLifecycleRequestOnUI(state *inspectorState, action string, confirm *assetTrashConfirmation) *assetLifecycleRequest {
 	switch action {

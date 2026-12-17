@@ -20,7 +20,6 @@ type assetFolderReveal struct {
 	cancel      context.CancelFunc
 	assetMenuID int64
 	relation    inspectorRelationScope
-	openDrawer  bool
 	trigger     ui.Element
 }
 
@@ -43,17 +42,6 @@ func (d *Desktop) assetFolderRevealTargetOnUI() (inspectorScope, string) {
 		return inspectorScope{}, ""
 	}
 	return scope, asset.FilePath
-}
-
-func (d *Desktop) renderInspectorShowInFolders(owner *inspectorState) {
-	if len(owner.records) != 1 {
-		return
-	}
-	_, path := d.assetFolderRevealTargetOnUI()
-	disabled := path == "" || owner.busy || d.assetFolderReveal != nil || d.assetFolderMovePendingOnUI()
-	inspectorActionButton(owner, revealFileLabel(), disabled, true).OnClick(func() {
-		d.runOnUI(func() { d.showInAssetFolderOnUI(owner) })
-	})
 }
 
 func (d *Desktop) allowedAssetFolderRevealOnUI(owner *inspectorState) (inspectorScope, string) {
@@ -80,7 +68,7 @@ func (d *Desktop) startAssetFolderRevealOnUI(owner *inspectorState, scope inspec
 	d.startAssetFolderRevealWorkOnUI(&assetFolderReveal{
 		trigger:   focus,
 		workspace: d.workspace, owner: owner, scope: scope, path: path,
-		assetMenuID: assetMenuID, openDrawer: assetMenuID == 0 && (scope.page == canvasPage || owner != nil && owner.docked),
+		assetMenuID: assetMenuID,
 	})
 }
 
@@ -97,18 +85,9 @@ func (d *Desktop) startAssetFolderRevealWorkOnUI(request *assetFolderReveal) {
 	scope := request.scope
 	go func() {
 		defer done()
-		var location service.AssetFolderLocation
-		var err error
-		if extendedWorkspace {
-			location, err = service.LocateAssetFolder(ctx, scope.path, scope.ids[0], request.path)
-		} else {
-			err = service.CheckAssetFileLocation(ctx, scope.path, scope.ids[0], request.path)
-		}
-		if location.Mount != nil {
-			context.AfterFunc(ctx, func() { _ = location.Mount.Close() })
-		}
+		err := service.CheckAssetFileLocation(ctx, scope.path, scope.ids[0], request.path)
 		d.dispatch(scope.generation, func() {
-			d.finishAssetFolderRevealOnUI(ctx, request, location, err, false)
+			d.finishAssetFolderRevealOnUI(ctx, request, err, false)
 		})
 	}()
 }
@@ -120,7 +99,7 @@ func (d *Desktop) cancelAssetFolderRevealOnUI() {
 	}
 }
 
-func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *assetFolderReveal, location service.AssetFolderLocation, err error, launched bool) {
+func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *assetFolderReveal, err error, launched bool) {
 	if d.assetFolderReveal != request {
 		return
 	}
@@ -150,7 +129,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *asse
 		d.deferUIEffect(request.cancel)
 		return
 	}
-	if err == nil && !extendedWorkspace && !launched {
+	if err == nil && !launched {
 		// A stale proof must not open a window for a repository, drawer or
 		// source that changed before the UI accepted its result.
 		if done := d.trackNoOwnerWork(); done != nil {
@@ -159,7 +138,7 @@ func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *asse
 				if err := ctx.Err(); err == nil {
 					err := service.RevealInFileManager(request.path)
 					d.dispatch(request.scope.generation, func() {
-						d.finishAssetFolderRevealOnUI(ctx, request, service.AssetFolderLocation{}, err, true)
+						d.finishAssetFolderRevealOnUI(ctx, request, err, true)
 					})
 				}
 			}()
@@ -167,65 +146,12 @@ func (d *Desktop) finishAssetFolderRevealOnUI(ctx context.Context, request *asse
 		}
 	}
 	d.assetFolderReveal = nil
+	d.deferUIEffect(request.cancel)
 	if err != nil {
-		d.deferUIEffect(request.cancel)
 		log.Printf("native folder operation=reveal cause_type=%T", err)
-		if extendedWorkspace {
-			message := "Could not show the file in its folder. Check that it is still available."
-			if request.owner != nil {
-				request.owner.message = message
-			} else {
-				d.errorText = message
-			}
-		} else if d.revealNotice != nil && d.lightbox == nil {
+		if d.revealNotice != nil && d.lightbox == nil {
 			d.revealNotice.Set((revealErrorNotice{reason: revealFailureReason(err), generation: d.generation, trigger: request.trigger}).newOccurrence())
 		}
-		return
-	}
-	if !extendedWorkspace {
-		d.deferUIEffect(request.cancel)
-		return
-	}
-	deck := make([]int64, 0, len(location.Rows))
-	for _, row := range location.Rows {
-		deck = append(deck, row.ID)
-	}
-	extras, anchor := d.selectedAssetIDs, d.assetSelectionAnchor
-	d.resetAssetFolderOnUI()
-	d.assetFolder = &assetFolderView{path: location.Parent, dirs: location.Dirs, rows: location.Rows,
-		deck: deck, mount: location.Mount, revealID: request.scope.ids[0], cancel: request.cancel,
-		preserveMenuSelection: request.assetMenuID != 0}
-	if request.assetMenuID != 0 {
-		d.selectedAssetIDs, d.assetSelectionAnchor = extras, anchor
-	}
-	d.assetFolderFocus = d.assetFolder
-	if request.relation.edge.ID != 0 || request.openDrawer {
-		d.canvasDrawers.assetsOpen = true
-		d.canvasDrawers.focus = assetsDrawerFocus
-		if d.canvasDrawers.compact {
-			d.canvasDrawers.inspectorOpen = false
-			d.closeInspectorOnUI()
-		}
-		id := request.scope.ids[0]
-		d.canvasDrawers.assetsSelection, d.canvasDrawers.assetsAnchor = []int64{id}, id
-		d.canvasDrawers.assetsActive, d.canvasDrawers.assetsRevealID = true, id
-		d.bumpPaletteContextOnUI()
-		return
-	}
-	if !request.scope.drawer || request.owner != nil {
-		d.closeInspectorOnUI()
-	}
-	if request.assetMenuID == 0 {
-		if request.scope.drawer {
-			d.setDrawerAssetSelectionOnUI([]int64{request.scope.ids[0]}, request.scope.ids[0])
-		} else {
-			d.changePageOnUI(assetsPage)
-			d.selectAssetOnUI(request.scope.ids[0])
-		}
-	}
-	d.bumpPaletteContextOnUI()
-	if request.owner == nil {
-		d.recordPaletteRecentOnUI("show-in-folders")
 	}
 }
 

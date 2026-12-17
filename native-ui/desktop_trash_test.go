@@ -53,15 +53,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 		t.Fatal("Assets Trash intercepted Delete on Canvas")
 	}
 	openCatalogDrawer(t, tester)
-	click(tester, "Folders")
-	for d.assetFolder != nil && d.assetFolder.pending {
-		awaitUpdate(t, dispatcher)()
-		tester.Frame()
-	}
-	folder := d.assetFolder
-	if folder == nil || folder.failed {
-		t.Fatalf("fixture's root folder did not load: %q", tester.Texts())
-	}
+
 	click(tester, assetListItemLabel(target, "a.png"))
 	tester.Key(0, ui.KeyDelete)
 	tester.Frame()
@@ -83,8 +75,8 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	cameraBeforeTrash := d.workspace.Viewport
 	click(tester, "Move to trash")
 	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
-	if d.assetFolder != folder || !slices.Equal(folder.deck, []int64{sibling}) || d.workspace.Viewport != cameraBeforeTrash {
-		t.Fatalf("Trash replaced the current folder/camera or left a stale deck: folder=%+v camera=%+v", d.assetFolder, d.workspace.Viewport)
+	if !d.drawerAssetsVisibleOnUI() || d.assetFolder != nil || d.workspace.Viewport != cameraBeforeTrash {
+		t.Fatalf("Trash replaced the current drawer/camera: folder=%+v camera=%+v", d.assetFolder, d.workspace.Viewport)
 	}
 	assertNativeTrashLayoutCurrent(t, d, fixture.path)
 	if hasCard(tester, target, "a.png") || !hasCard(tester, sibling, "b.png") ||
@@ -139,8 +131,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	// The restored row must be immediately editable in the same workspace,
 	// without a close, rescan or stale-revision retry.
 	restoreLayout := d.workspace.Canvas.Layout
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	closeCatalogDrawer(t, tester)
 	if d.currentCanvasMode() != "edit" {
 		clickNativeCanvasMode(t, d, dispatcher, tester, "edit")
 	}
@@ -190,6 +181,10 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 func chooseNativeDrawerTrash(t *testing.T, tester *ui.Tester) {
 	t.Helper()
 	openCatalogFilters(t, tester)
+	if _, floating := tester.AccessByRole(ui.RoleDialog, "Asset filters"); floating {
+		chooseAssetStatusWithKeyboard(t, tester, assetStatusTrashed)
+		return
+	}
 	clickDrawerPaletteControl(t, tester, "Asset status")
 	clickDrawerPaletteControl(t, tester, "Trash")
 }

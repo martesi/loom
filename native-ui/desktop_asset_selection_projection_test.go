@@ -7,7 +7,7 @@ import (
 )
 
 func TestNativeCanvasDoesNotShowRememberedSelectionWhileAssetsOwnIt(t *testing.T) {
-	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	d, _, tester, fixture := openCanvasPointerFixture(t)
 	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
@@ -16,16 +16,10 @@ func TestNativeCanvasDoesNotShowRememberedSelectionWhileAssetsOwnIt(t *testing.T
 
 	openCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, d, dispatcher, tester)
-	if d.inspector.scope.ids[0] != b || d.drawerAssetsVisibleOnUI() || d.selectedID != a {
-		t.Fatal("fixture must show Assets B in the Inspector with Canvas A remembered")
-	}
 	canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	if d.canvasDrawers.inspectorVisible || d.selectedID != a {
-		t.Fatal("closing the Inspector changed the remembered Canvas selection")
+	closeCatalogDrawer(t, tester)
+	if !d.canvasSelectionUsesAssetsOnUI() || d.drawerAssetsVisibleOnUI() || d.selectedID != a {
+		t.Fatal("closing narrow Assets changed the remembered Canvas selection")
 	}
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 
@@ -34,35 +28,32 @@ func TestNativeCanvasDoesNotShowRememberedSelectionWhileAssetsOwnIt(t *testing.T
 }
 
 func TestNativeCanvasSelectionProjectionFollowsVisibleAssetsOwner(t *testing.T) {
-	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	d, _, tester, fixture := openCanvasPointerFixture(t)
 	tester.Resize(float32(1200), float32(800))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
-	openCatalogDrawer(t, tester)
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	filterLabel := "Filter assets"
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 
 	// The reference switches surface on a primary click in the drawer body,
 	// even when that click does not select any rows.
-	clickDrawerPaletteControl(t, tester, "Filters")
+	clickDrawerPaletteControl(t, tester, filterLabel)
 	if !d.canvasSelectionUsesAssetsOnUI() || len(d.canvasDrawers.assetsSelection) != 0 || d.selectedID != a {
 		t.Fatal("the Filters button did not take Assets ownership without changing Canvas A")
 	}
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 
-	clickDrawerPaletteControl(t, tester, "Filters")
-	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, d, dispatcher, tester)
-	if !d.drawerAssetsVisibleOnUI() || len(d.inspector.scope.ids) != 1 || d.inspector.scope.ids[0] != b || d.selectedID != a {
-		t.Fatal("the visible drawer did not show Assets B in Inspector with Canvas A remembered")
-	}
-	canvasPointerCard(t, tester, fixture, "a.png", false)
-
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
+	if !d.drawerAssetsVisibleOnUI() || len(d.canvasDrawers.assetsSelection) != 1 || d.canvasDrawers.assetsSelection[0] != b || d.selectedID != a {
+		t.Fatal("the visible drawer did not select Assets B with Canvas A remembered")
+	}
+	canvasPointerCard(t, tester, fixture, "a.png", false)
+	closeCatalogDrawer(t, tester)
 	if !d.canvasSelectionUsesAssetsOnUI() || d.selectedID != a {
 		t.Fatal("closing the drawers changed the active selection surface")
 	}

@@ -27,29 +27,14 @@ func TestNativeCanvasDrawerStatusChoicesPreserveCanvasOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 980)
-	click := func(name string) {
-		t.Helper()
-		if err := tester.Click(name); err != nil {
-			t.Fatalf("click %q: %v; %q", name, err, tester.Texts())
-		}
-		tester.Frame()
-	}
+
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	click("Pin Assets drawer")
-	click("Filters")
-	status := func(index int, want assetStatusMode) {
+	openCatalogDrawer(t, tester)
+	status := func(want assetStatusMode) {
 		t.Helper()
-		click("Asset status")
-		tester.Key(0, ui.KeyHome)
-		for range index {
-			tester.Key(0, ui.KeyDown)
-		}
-		tester.Key(0, ui.KeyEnter)
-		tester.Frame()
+		chooseFloatingFilterChip(t, tester, "Asset Status", want.label())
 		if d.page != canvasPage || d.assetStatus != want || d.selectedID != fixture.ids["a.png"] || len(d.selectedCanvasIDs) != 0 {
 			t.Fatalf("status %v moved Canvas selection or changed the page: page=%v status=%v selection=%d/%v", want, d.page, d.assetStatus, d.selectedID, d.selectedCanvasIDs)
 		}
@@ -64,17 +49,23 @@ func TestNativeCanvasDrawerStatusChoicesPreserveCanvasOwnership(t *testing.T) {
 	}
 	active := map[string]bool{"a.png": true, "d.png": true}
 	check(active)
-	status(1, assetStatusArchived)
+	status(assetStatusArchived)
 	check(map[string]bool{"b.png": true})
-	status(3, assetStatusTrashed)
+	status(assetStatusTrashed)
 	check(map[string]bool{"c.png": true})
-	status(2, assetStatusAll)
-	check(map[string]bool{"a.png": true, "b.png": true, "c.png": true, "d.png": true})
-	status(4, assetStatusAll)
+	status(assetStatusActive)
+	chooseAvailabilityFilter(t, tester, availabilityMissingActive)
 	check(map[string]bool{})
-	click("Remove asset state filter: Missing")
+	openCatalogFilters(t, tester)
+	if err := tester.Focus("Clear filters"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
 	check(active)
-	status(3, assetStatusTrashed)
-	click("Clear filters")
-	check(active)
+	if d.selectedID != fixture.ids["a.png"] || len(d.selectedCanvasIDs) != 0 || d.page != canvasPage {
+		t.Fatal("clearing source availability changed the independent Canvas selection")
+	}
 }

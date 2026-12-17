@@ -22,9 +22,7 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 		}
 		tester.Frame()
 	}
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	click("Pin Assets drawer")
+	openRetainedCatalogDrawer(t, tester)
 	click(assetListItemLabel(b, "b.png"))
 	runWorkspaceCommand(t, d, tester, "archive-selection")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetLifecycleCommandID != 0 }, nil, "drawer palette archive")
@@ -40,10 +38,19 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 		}
 	}
 	assertStates(true, false)
-	click("Filters")
 	chooseStatus := func(status string) {
-		click("Asset status")
-		click(status)
+		t.Helper()
+		openCatalogFilters(t, tester)
+		if _, floating := tester.AccessByRole(ui.RoleDialog, "Asset filters"); floating {
+			mode, ok := parseAssetStatusMode(status)
+			if !ok {
+				t.Fatalf("unsupported Assets status %q", status)
+			}
+			chooseAssetStatusWithKeyboard(t, tester, mode)
+		} else {
+			click("Asset status")
+			click(status)
+		}
 		click(assetListItemLabel(b, "b.png"))
 	}
 	chooseStatus("Archived")

@@ -70,7 +70,7 @@ func TestNativeLandingOpensLegacySetAsIndependentImages(t *testing.T) {
 			t.Fatalf("rendered Canvas links = %v, want the original independent endpoints", links)
 		}
 	}
-	click("Collapse Assets shelf")
+	closeCatalogDrawer(t, tester)
 	assertIndividualCanvas()
 	for _, id := range []int64{2, 1} {
 		clickCanvasAsset(t, tester, desktop, id, names[id-1])

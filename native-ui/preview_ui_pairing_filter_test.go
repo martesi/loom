@@ -168,9 +168,13 @@ func TestCanvasSelectionFilteredOnAssetsEntryCancelsLateRealPreview(t *testing.T
 		tester.Key(ui.Cmd, ui.KeyB)
 		tester.Frame()
 	}
-	clickDrawerPaletteControl(t, tester, "Filters")
-	clickDrawerPaletteControl(t, tester, "Asset pairing")
-	clickDrawerPaletteControl(t, tester, "Paired")
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		choosePairingFilter(t, tester, pairingPaired)
+	} else {
+		clickDrawerPaletteControl(t, tester, "Filters")
+		clickDrawerPaletteControl(t, tester, "Asset pairing")
+		clickDrawerPaletteControl(t, tester, "Paired")
+	}
 	if desktop.selectedID != unpairedID || !desktop.drawerAssetsVisibleOnUI() ||
 		len(desktop.canvasDrawers.assetsSelection) != 0 || slices.Contains(desktop.currentVisibleAssetIDsOnUI(), unpairedID) ||
 		desktop.previewStatus.Kind == previewViewReady {

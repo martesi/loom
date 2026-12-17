@@ -82,7 +82,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		uiTester.Frame()
 		return d, dispatch, uiTester
 	}
-	desktop, dispatcher, tester := openRecent()
+	desktop, _, tester := openRecent()
 	if desktop.workspace == nil || len(desktop.workspace.Assets) != 2 || len(desktop.workspace.Canvas.Images) != 2 {
 		t.Fatalf("workspace state = %#v", desktop.workspace)
 	}
@@ -107,10 +107,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{placedID}) {
 		t.Fatalf("SQLite asset was not selected in the drawer: %v", desktop.canvasDrawers.assetsSelection)
 	}
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, desktop, dispatcher, tester)
-	clickNativeBatchTrashControl(t, tester, "Collapse Inspector shelf")
-	clickNativeBatchTrashControl(t, tester, "Collapse Assets shelf")
+	closeCatalogDrawer(t, tester)
 	assertCanvasGraph()
 	if want := (service.Viewport{Zoom: 1}); desktop.workspace.Viewport != want {
 		t.Fatalf("camera journey initial viewport = %#v, want %#v", desktop.workspace.Viewport, want)
@@ -176,7 +173,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 	if err != nil || viewport == nil || *viewport != wantViewport {
 		t.Fatalf("camera save before Close = %#v, %v; want saved view %#v", viewport, err, wantViewport)
 	}
-	desktop, dispatcher, tester = openRecent()
+	desktop, _, tester = openRecent()
 	if desktop.workspace == nil || desktop.workspace.Viewport != *viewport {
 		t.Fatalf("reopened camera does not match persisted view: workspace=%#v texts=%q", desktop.workspace, tester.Texts())
 	}

@@ -97,6 +97,9 @@ func TestLightboxSwipeShowsTheIncomingSlide(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, d, dispatcher)
 	tester.Frame()
+	openCatalogDrawer(t, tester)
+	d.assetSortAction()(assetsNameAscending)
+	tester.Frame()
 	openFolderPreviewForID(t, d, dispatcher, tester, first)
 	box := d.lightbox
 	waitLightboxBitmap(t, box, dispatcher, tester)

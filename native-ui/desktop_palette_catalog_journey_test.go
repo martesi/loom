@@ -7,18 +7,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
+func TestNativeWorkspaceCatalogContainsShippedActions(t *testing.T) {
 	expected := []string{
-		"open-assets", "toggle-assets", "close-assets", "pin-assets", "unpin-assets",
-		"open-inspector", "toggle-inspector", "close-inspector", "pin-inspector", "unpin-inspector",
+		"open-assets", "toggle-assets", "close-assets",
 		"toggle-focus-canvas", "show-shortcuts", "open-settings",
 		"open-appearance-settings", "rescan-repository", "switch-repository",
-		"import-media", "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view",
+		"import-media", "show-all-assets", "assets-gallery-view", "assets-list-view",
 		"assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search",
 		"fit-all", "fit-selection", "reset-zoom", "zoom-in", "zoom-out", "auto-arrange-active",
 		"auto-arrange-selection", "select-all", "select-all-canvas", "clear-selection", "preview-selection",
 		"locate-selection", "align-horizontal", "align-vertical", "trash-selection", "archive-selection",
-		"unarchive-selection", "find-in-assets", "show-in-folders", "move-rename-file", "add-tag",
+		"unarchive-selection", "find-in-assets",
 		"restore-from-trash", "compress-selection", "go-to-source", "go-to-derived",
 		"remove-selected-relationships", "reverse-relationship", "remove-relationship", "purge-selection",
 		"copy-original", "copy-converted", "paste-media", "undo", "redo",
@@ -52,19 +51,22 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 			}
 		}
 		sort.Strings(missing)
-		t.Fatalf("native catalog is missing React action IDs: %v", missing)
+		t.Fatalf("native catalog is missing shipped action IDs: %v", missing)
 	}
 	byID := make(map[string]CommandAction, len(got))
 	for _, action := range got {
 		byID[action.ID] = action
 	}
 	for id, shortcut := range map[string]string{
-		"toggle-assets": "Mod+B", "toggle-inspector": "Mod+I",
+		"toggle-assets": "Mod+B", "toggle-focus-canvas": `Mod+\`,
 		"auto-arrange-active": "Shift+A", "redo": "Mod+Shift+Z",
 	} {
 		if byID[id].Shortcut != shortcut {
 			t.Errorf("action %q shortcut = %q; want %q", id, byID[id].Shortcut, shortcut)
 		}
+	}
+	if got := byID["toggle-assets"].Label; got != "Open Assets" {
+		t.Errorf("Assets shortcut label = %q; want Open Assets", got)
 	}
 	if got := byID["remove-selected-relationships"].Shortcuts; len(got) != 2 || got[0] != "Delete" || got[1] != "Backspace" {
 		t.Errorf("relationship shortcut alternatives = %v", got)

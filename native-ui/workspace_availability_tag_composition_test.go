@@ -46,16 +46,11 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 		}
 	}
 
-	if err := tester.Click("Asset status"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	chooseAvailabilityFilter(t, tester, availabilityMissingActive)
 	if desktop.availabilityFilter != availabilityMissingActive {
 		t.Fatalf("missing-only selection = %v", desktop.availabilityFilter)
 	}
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.currentAssetTagCatalog(), names["Shared"])
+	chooseFloatingFilterChip(t, tester, "Tags", names["Shared"])
 	sharedKey := tagFilterKeyForName(t, desktop.currentAssetTagCatalog(), names["Shared"])
 	sharedLabel := desktop.currentAssetTagCatalog().labelForKey(sharedKey)
 	resolvedSharedKey, foundSharedOption := desktop.currentAssetTagCatalog().keyForLabel(sharedLabel)
@@ -65,68 +60,86 @@ func TestAssetsAvailabilityTagPairingAndSortComposeFromLoadedSQLiteRows(t *testi
 	}
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	assertCatalogRowsInOrder(t, tester, "tie-a.png", "oldest.png")
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("Name A to Z"); err != nil {
-		t.Fatal(err)
-	}
+	desktop.assetSortAction()(assetsNameAscending)
 	tester.Frame()
 	if desktop.assetSort != assetsNameAscending || desktop.availabilityFilter != availabilityMissingActive ||
-		desktop.currentAssetTagKey() != sharedKey || !tester.HasText("2 assets") {
-		t.Fatalf("name sort lost availability/tag choices or count: sort=%v availability=%v tag=%d text=%q",
-			desktop.assetSort, desktop.availabilityFilter, desktop.currentAssetTagKey(), tester.Texts())
+		!desktop.currentAssetTagCatalog().selected[names["Shared"]] || !tester.HasText("2 assets") {
+		t.Fatalf("name sort lost availability/tag choices or count: sort=%v availability=%v tags=%v text=%q",
+			desktop.assetSort, desktop.availabilityFilter, desktop.currentAssetTagCatalog().selected, tester.Texts())
 	}
 	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
 
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyHome)
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
+	desktop.assetSortAction()(assetsOldestFirst)
 	tester.Frame()
 	if desktop.assetSort != assetsOldestFirst {
 		t.Fatalf("oldest-first sort was not applied: %v", desktop.assetSort)
 	}
 	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
 
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	choosePairingFilter(t, tester, pairingPaired)
 	if desktop.pairingFilter != pairingPaired {
 		t.Fatalf("paired selection = %v", desktop.pairingFilter)
 	}
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("Name Z to A"); err != nil {
-		t.Fatal(err)
-	}
+	desktop.assetSortAction()(assetsNameDescending)
 	tester.Frame()
 	if desktop.assetSort != assetsNameDescending || desktop.pairingFilter != pairingPaired ||
-		desktop.availabilityFilter != availabilityMissingActive || desktop.currentAssetTagKey() != sharedKey {
-		t.Fatalf("descending name sort lost composed filters: sort=%v pairing=%v availability=%v tag=%d",
-			desktop.assetSort, desktop.pairingFilter, desktop.availabilityFilter, desktop.currentAssetTagKey())
+		desktop.availabilityFilter != availabilityMissingActive || !desktop.currentAssetTagCatalog().selected[names["Shared"]] {
+		t.Fatalf("descending name sort lost composed filters: sort=%v pairing=%v availability=%v tags=%v",
+			desktop.assetSort, desktop.pairingFilter, desktop.availabilityFilter, desktop.currentAssetTagCatalog().selected)
 	}
 	assertCatalogRowsInOrder(t, tester, "tie-a.png", "oldest.png")
 
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	choosePairingFilter(t, tester, pairingUnpaired)
 	if desktop.pairingFilter != pairingUnpaired {
 		t.Fatalf("unpaired selection = %v", desktop.pairingFilter)
 	}
 	assertTagRows(t, tester, desktop)
-	if !tester.HasText("No assets match these filters.") {
+	if !tester.HasText("No active assets match these filters.") {
 		t.Fatalf("three-way empty state missing: %q", tester.Texts())
 	}
+}
+
+func TestFloatingAssetsComposesExactTagsWithLoadedMissingAndPairing(t *testing.T) {
+
+	path, images, names, _ := seedTagFilterRepository(t)
+	for _, name := range []string{"oldest.png", "tie-a.png"} {
+		if err := os.Remove(images[name].FilePath); err != nil {
+			t.Fatal(err)
+		}
+	}
+	desktop, _, tester := openNativeArrangeJourney(t, path, workspaceTagFilterTestWidth, workspaceTagFilterTestHeight)
+	openCatalogDrawer(t, tester)
+	chooseFloatingFilterChip(t, tester, "Tags", names["Case"])
+	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
+	chooseFloatingFilterChip(t, tester, "Tags", names["Case"])
+	chooseFloatingFilterChip(t, tester, "Tags", names["case"])
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-b.png"].ID)
+	chooseFloatingFilterChip(t, tester, "Tags", names["case"])
+	chooseFloatingFilterChip(t, tester, "Tags", names["All tags"])
+	assertTagRows(t, tester, desktop, images["newest.png"].ID)
+	chooseFloatingFilterChip(t, tester, "Tags", names["All tags"])
+
+	chooseAvailabilityFilter(t, tester, availabilityMissingActive)
+	chooseFloatingFilterChip(t, tester, "Tags", names["Shared"])
+	choosePairingFilter(t, tester, pairingPaired)
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
+	assertCatalogRowsInOrder(t, tester, "tie-a.png", "oldest.png")
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(images["oldest.png"].ID, "oldest.png"))
+	choosePairingFilter(t, tester, pairingUnpaired)
+	assertTagRows(t, tester, desktop)
+	if len(desktop.canvasDrawers.assetsSelection) != 0 || desktop.selectedID != 0 {
+		t.Fatal("the excluded row retained selection or affected Canvas")
+	}
+
+	openCatalogFilters(t, tester)
+	if err := tester.Focus("Clear filters"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID, images["tie-b.png"].ID, images["newest.png"].ID)
 }

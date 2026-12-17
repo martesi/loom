@@ -14,9 +14,7 @@ import (
 
 func TestFloatingAssets(t *testing.T) {
 	isolateConfigDir(t)
-	prev := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prev })
+
 	for _, size := range [][2]float32{{680, 480}, {1200, 800}} {
 		t.Run(fmt.Sprint(size[0]), func(t *testing.T) {
 			f := seedArchivedAssetsFixture(t, "Atlas")
@@ -241,9 +239,7 @@ func TestFloatingAssets(t *testing.T) {
 // #270: Archive changes catalog membership, not the file or Trash.
 func TestFloatingAssetsArchive(t *testing.T) {
 	isolateConfigDir(t)
-	prev := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prev })
+
 	f := seedArchivedAssetsFixture(t, "Atlas")
 	d, q, v := openPreviewWindowMedia(t, f.path)
 	v.Resize(680, 480)

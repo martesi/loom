@@ -58,7 +58,11 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester := ui.NewTester(desktop.View, float32(1200), float32(1200))
 	tester.Frame()
-	desktop.runOnUI(func() { desktop.assetSortActionOnUI()(assetsNameAscending) })
+	desktop.runOnUI(func() {
+		desktop.assetSortActionOnUI()(assetsNameAscending)
+		// Start in List so the first demand contains only List thumbnails.
+		desktop.assetGallery = false
+	})
 	openCatalogDrawer(t, tester)
 	demand := func() []canvasPosterKey {
 		desktop.preview.mu.Lock()
@@ -141,7 +145,7 @@ func TestNativeAssetsPaintOnlyVisibleCachedPosters(t *testing.T) {
 			t.Fatalf("top thumbnail looked up %d times, want 1", lookups)
 		}
 	}
-	clickShelfControl(t, tester, "Collapse Assets shelf")
+	closeCatalogDrawer(t, tester)
 	if len(desktop.canvasPosterDemand.drawerKeys) != 0 || desktop.canvasPosterOnUI(last) != nil {
 		t.Fatal("closing the Assets drawer retained its poster slots")
 	}

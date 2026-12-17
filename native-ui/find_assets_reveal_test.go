@@ -8,9 +8,7 @@ import (
 )
 
 func TestFindInAssetsRevealsOffscreenSelection(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	fixtures := make([]paletteWorkspaceAsset, 42)
 	for i := range fixtures {
 		fixtures[i].name = fmt.Sprintf("asset-%02d.png", i)

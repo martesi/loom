@@ -110,7 +110,7 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 	if err := clipboard.WriteFiles(external); err != nil {
 		t.Fatal(err)
 	}
-	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
+	closeCatalogDrawer(t, tester)
 	clickCanvasAsset(t, tester, desktop, id, "a.png")
 	bounds := committedCanvasBounds(t, tester)
 	view := desktop.workspace.Viewport
@@ -150,9 +150,7 @@ func TestNativeClipboardCopiesOriginalsAndPastesFreshMedia(t *testing.T) {
 }
 
 func TestAssetsMenuRegularCopyFailureUsesUnifiedNotice(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	isolateConfigDir(t)
 	path, images := seedAssetSortAssets(t)
 	d, dispatch, tester := openPreviewWindowMedia(t, path)
@@ -288,7 +286,11 @@ func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T)
 	if newID == oldID {
 		t.Fatal("Assets paste did not select the new image")
 	}
-	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
+	if _, floating := tester.AccessNamed("Close Assets"); floating {
+		clickDrawerPaletteControl(t, tester, "Close Assets")
+	} else {
+		clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
+	}
 	old := findCanvasImage(t, desktop.workspace.Canvas, oldID)
 	pasted := findCanvasImage(t, desktop.workspace.Canvas, newID)
 	newBounds := nativeCanvasCardBounds(t, tester, pasted)
@@ -471,18 +473,18 @@ func TestNativeClipboardCloseDiscardsUndeliveredStage(t *testing.T) {
 	}
 }
 
-func TestNativeClipboardCopiesFolderAssetAndRevealsRootPaste(t *testing.T) {
+func TestNativeClipboardCopiesNestedAssetAndRevealsRootPaste(t *testing.T) {
 	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	album := filepath.Join(fixture.path, "Album")
 	if err := os.Mkdir(album, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	original, err := os.ReadFile(filepath.Join(fixture.path, "a.png"))
+	original, err := os.ReadFile(filepath.Join(fixture.path, "b.png"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const sibling = "Album photo.png"
-	if err := os.WriteFile(filepath.Join(album, sibling), original, 0o600); err != nil {
+	if _, _, err := (&service.ImageService{}).MoveFile(fixture.path, fixture.ids["b.png"], filepath.Join("Album", sibling)); err != nil {
 		t.Fatal(err)
 	}
 	const name = "Clipboard photo.png"
@@ -496,49 +498,23 @@ func TestNativeClipboardCopiesFolderAssetAndRevealsRootPaste(t *testing.T) {
 		desktop.fileClipboard = clipboard
 		desktop.clipboardStageDir = staging
 	})
-	click := func(label string) {
-		t.Helper()
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("click %q: %v; %q", label, err, tester.Texts())
-		}
-		tester.Frame()
-	}
-	awaitText := func(label string) {
-		t.Helper()
-		timer := time.NewTimer(4 * time.Second)
-		defer timer.Stop()
-		for !slices.Contains(tester.Texts(), label) {
-			select {
-			case update := <-dispatcher.updates:
-				update()
-				tester.Frame()
-			case <-timer.C:
-				t.Fatalf("folder did not show %q: %q", label, tester.Texts())
-			}
-		}
-	}
+	desktop.openRepository(fixture.path)
+	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	click("Assets")
-	click("Folders")
-	awaitText("Folder: Album")
-	click("Folder: Album")
-	awaitText(sibling)
-	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" || len(desktop.assetFolder.rows) != 1 {
-		t.Fatal("fixture did not mount the album")
+	openCatalogDrawer(t, tester)
+	folderAsset := rowForName(desktop.workspace.Assets, sibling)
+	if folderAsset.ID != fixture.ids["b.png"] || filepath.Dir(folderAsset.FilePath) != album {
+		t.Fatalf("nested source was not in the loaded catalog: %+v", folderAsset)
 	}
-	folderAsset := desktop.assetFolder.rows[0]
-	if _, found := lightboxAsset(desktop.workspace, folderAsset.ID); found {
-		t.Fatal("fixture asset must be discovered only by the mounted folder")
-	}
-	click(assetListItemLabel(folderAsset.ID, sibling))
+	clickClipboardAsset(t, desktop, tester, folderAsset.ID, sibling)
 	tester.Key(ui.Cmd, ui.KeyC)
 	awaitFixtureClipboardWrite(t, dispatcher, tester, clipboard)
 	files, err := clipboard.ReadFiles()
 	if err != nil || len(files) != 1 || filepath.Base(files[0]) != sibling || files[0] == folderAsset.FilePath {
-		t.Fatalf("folder-only selection did not produce a detached clipboard file: %v (%v)", files, err)
+		t.Fatalf("nested selection did not produce a detached clipboard file: %v (%v)", files, err)
 	}
 	if copied, err := os.ReadFile(files[0]); err != nil || !bytes.Equal(copied, original) {
-		t.Fatalf("detached folder copy does not contain the original bytes: %v", err)
+		t.Fatalf("detached nested copy does not contain the original bytes: %v", err)
 	}
 
 	ignored := filepath.Join(t.TempDir(), "Not media.txt")
@@ -551,28 +527,27 @@ func TestNativeClipboardCopiesFolderAssetAndRevealsRootPaste(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyV)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
-	if desktop.assetFolder == nil || desktop.assetFolder.path != "Album" || !slices.Contains(tester.Texts(), sibling) {
-		t.Fatalf("rejected paste changed the mounted folder: %q", tester.Texts())
+	if !desktop.drawerAssetsVisibleOnUI() || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{folderAsset.ID}) || !slices.Contains(tester.Texts(), sibling) {
+		t.Fatalf("rejected paste changed the selected asset: %q", tester.Texts())
 	}
 	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t import media", "Check the selected files and try again.")
 	if err := clipboard.WriteFiles(source); err != nil {
 		t.Fatal(err)
 	}
-	// Wails imports into the repository and reveals the result in All Assets;
-	// the mounted navigator folder is not an import destination.
+	// A nested source does not change the root import destination.
 	tester.Key(ui.Cmd, ui.KeyV)
 	awaitDesktopLoad(t, desktop, dispatcher)
 	tester.Frame()
 	imported, err := (&service.ImageService{}).GetImage(fixture.path, clipboardDrawerSelection(t, desktop))
 	if err != nil || filepath.Clean(imported.FilePath) != filepath.Join(fixture.path, name) || imported.Placed {
-		t.Fatalf("folder paste did not select a new root-level import: %+v (%v)", imported, err)
+		t.Fatalf("paste did not select a new root-level import: %+v (%v)", imported, err)
 	}
 	row, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(imported.ID, name))
 	if desktop.assetFolder != nil || !found || !row.Checked {
 		t.Fatalf("pasted asset was not revealed and selected in All Assets: %+v (%v)", row, found)
 	}
 	if _, err := os.Stat(filepath.Join(album, name)); !os.IsNotExist(err) {
-		t.Fatalf("paste wrote to the mounted folder: %v", err)
+		t.Fatalf("paste wrote to the source folder: %v", err)
 	}
 	for _, path := range []string{source, filepath.Join(album, sibling), imported.FilePath} {
 		if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, original) {
@@ -615,7 +590,7 @@ func awaitFixtureClipboardWrite(t *testing.T, dispatcher *queuedDispatcher, test
 }
 
 func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
-	for _, owner := range []string{"Inspector", "Trash confirmation", "Trash command", "Rescan"} {
+	for _, owner := range []string{"Settings", "Trash confirmation", "Trash command", "Rescan"} {
 		t.Run(owner, func(t *testing.T) {
 			desktop, _, tester, fixture := openCanvasPointerFixture(t)
 			source := filepath.Join(t.TempDir(), "Do not import.png")
@@ -640,9 +615,9 @@ func TestNativeClipboardPasteYieldsToReentrantAssetOwners(t *testing.T) {
 				// Native reads may pump an event that claims the workspace.
 				desktop.runOnUI(func() {
 					switch owner {
-					case "Inspector":
-						desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "")
-						entered = desktop.inspector != nil
+					case "Settings":
+						desktop.openWorkspaceSettingsOnUI(nil)
+						entered = desktop.settingsOpen
 					case "Trash confirmation":
 						if request := desktop.drawerAssetLifecycleRequestOnUI(trashAssetsAction); request != nil {
 							desktop.startTrashRequestOnUI(request)

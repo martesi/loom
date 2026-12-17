@@ -3,7 +3,6 @@ package nativeui
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,9 +24,7 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 		}
 		tester.Frame()
 	}
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	click("Pin Assets drawer")
+	openRetainedCatalogDrawer(t, tester)
 	b, cID := fixture.ids["b.png"], fixture.ids["a.png"]
 	click(assetListItemLabel(b, "b.png"))
 	target := assetListItemLabel(cID, "a.png")
@@ -94,9 +91,17 @@ func TestNativeCanvasDrawerRowActionsUseExplicitScopeAndConfirmTrash(t *testing.
 		t.Fatalf("explicit drawer row was not archived: %+v, %v", image, err)
 	}
 	assertSelection()
-	click("Filters")
 	chooseStatus := func(status string) {
 		t.Helper()
+		openCatalogFilters(t, tester)
+		if _, floating := tester.AccessByRole(ui.RoleDialog, "Asset filters"); floating {
+			mode, ok := parseAssetStatusMode(status)
+			if !ok {
+				t.Fatalf("unsupported asset status %q", status)
+			}
+			chooseAssetStatusWithKeyboard(t, tester, mode)
+			return
+		}
 		click("Asset status")
 		click(status)
 	}
@@ -155,17 +160,9 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	click("Pin Assets drawer")
-	click("Folders")
-	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "drawer root")
-	tester.Frame()
-	for _, component := range strings.Split(filepath.ToSlash(parent), "/") {
-		click("Folder: " + component)
-		awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "drawer child")
-		tester.Frame()
-	}
+	openCatalogDrawer(t, tester)
+	d.runOnUI(func() { d.changeAssetFolderOnUI(parent) })
+	awaitCreateFolderParent(t, d, dispatcher, tester)
 	id := fixture.ids["a.png"]
 	if err := tester.RightClick(assetListItemLabel(id, "a.png")); err != nil {
 		t.Fatal(err)
@@ -200,19 +197,22 @@ func TestNativeCanvasDrawerMovesRegisteredRowToVerifiedParentInEdit(t *testing.T
 	}
 	tester.Resize(float32(1440), float32(960))
 	tester.Frame()
-	source, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, "renamed.png"))
+	_, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, "renamed.png"))
 	if !ok || d.assetFolderRename != nil || d.selectedID != selected {
 		t.Fatalf("admitted Rename did not refresh the reopened drawer and preserve the Canvas selection: %q", tester.Texts())
 	}
-	root, ok := tester.AccessByRole(ui.RoleButton, "Repository root")
-	if !ok {
-		t.Fatal("root folder target missing")
+	if _, shown := tester.AccessNamed("Repository root"); shown {
+		t.Fatal("retired folder drop target is still mounted")
 	}
-	x, y := root.Bounds.X+root.Bounds.W/2, root.Bounds.Y+root.Bounds.H/2
-	tester.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
-	tester.MoveTo(ui.Point{X: x, Y: y})
-	tester.Release(ui.Point{X: x, Y: y})
-	tester.Frame()
+	// The legacy drop target is gone; exercise the retained verified worker directly.
+	d.runOnUI(func() {
+		for _, row := range d.assetFolder.rows {
+			if row.ID == id {
+				d.startAssetFolderMoveOnUI(d.assetFolderDragSourceOnUI(row, true), "")
+				return
+			}
+		}
+	})
 	if !d.assetFolderMovePendingOnUI() {
 		t.Fatal("drawer drop did not reach the existing folder worker")
 	}

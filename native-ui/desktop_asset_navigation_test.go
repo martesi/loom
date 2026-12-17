@@ -8,7 +8,7 @@ import (
 
 func TestNativeAssetsNavigatorCommands(t *testing.T) {
 	repo, images := seedAssetSortAssets(t)
-	d, dispatcher, tester := openArchivedAssetBrowser(t, repo)
+	d, _, tester := openArchivedAssetBrowser(t, repo)
 	tester.Resize(float32(680), float32(800))
 	tester.Frame()
 	host := committedCanvasBounds(t, tester)
@@ -18,29 +18,12 @@ func TestNativeAssetsNavigatorCommands(t *testing.T) {
 			t.Fatalf("missing drawer row %q: %q", name, tester.Texts())
 		}
 	}
-	click := func(label string) {
-		t.Helper()
-		if err := tester.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-	}
 	run := func(id string) {
 		t.Helper()
 		runWorkspaceCommand(t, d, tester, id)
 		if d.page != canvasPage || !d.drawerAssetsVisibleOnUI() || committedCanvasBounds(t, tester) != host {
 			t.Fatalf("%s did not retain Canvas and open the Assets drawer", id)
 		}
-	}
-	run("show-folders")
-	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "root folder")
-	tester.Frame()
-	if d.assetFolder == nil || d.assetFolder.path != "" {
-		t.Fatal("Show Folders did not open the repository root")
-	}
-	run("show-all-assets")
-	if d.assetFolder != nil {
-		t.Fatal("Show All Assets did not close the folder navigator")
 	}
 	run("assets-gallery-view")
 	if _, ok := tester.AccessByRole(ui.RoleList, "Asset gallery"); !ok {
@@ -58,7 +41,7 @@ func TestNativeAssetsNavigatorCommands(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(newest.ID, "newest.png")); ok {
 		t.Fatal("Gallery showed an asset excluded by the search")
 	}
-	click("Assets")
+	closeCatalogDrawer(t, tester)
 	tester.Key(ui.Cmd|ui.Shift, ui.Key2)
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleRegion, "Asset list"); !ok || d.page != canvasPage || committedCanvasBounds(t, tester) != host {

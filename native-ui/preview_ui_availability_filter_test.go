@@ -177,9 +177,13 @@ func TestCanvasSelectionAvailabilityFilteredOnAssetsEntryCancelsLateRealPreview(
 		tester.Key(ui.Cmd, ui.KeyB)
 		tester.Frame()
 	}
-	clickDrawerPaletteControl(t, tester, "Filters")
-	clickDrawerPaletteControl(t, tester, "Asset status")
-	clickDrawerPaletteControl(t, tester, "Missing")
+	openCatalogFilters(t, tester)
+	if _, floating := tester.AccessByRole(ui.RoleDialog, "Asset filters"); floating {
+		chooseAvailabilityFilter(t, tester, availabilityMissingActive)
+	} else {
+		clickDrawerPaletteControl(t, tester, "Asset status")
+		clickDrawerPaletteControl(t, tester, "Missing")
+	}
 	if desktop.selectedID != pairedRow.ID || !desktop.drawerAssetsVisibleOnUI() ||
 		len(desktop.canvasDrawers.assetsSelection) != 0 || slices.Contains(desktop.currentVisibleAssetIDsOnUI(), pairedRow.ID) ||
 		desktop.previewStatus.Kind == previewViewReady {

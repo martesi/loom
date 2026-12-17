@@ -81,7 +81,12 @@ func (d *Desktop) applyArrangeOutcomeOnUI(slot currentCommandOutcome) {
 				d.setCanvasDrawerOpenOnUI(false, false)
 			}
 			d.setCanvasSelectionOnUI(placedSelection)
+			// Floating Assets may stay mounted without rebuilding the shell.
 			d.restoreCanvasFocus = true
+			if d.canvasHost.Valid() && d.canvasPointerScopeOnUI().workspace != nil {
+				d.restoreCanvasFocus = false
+				d.canvasHost.Focus()
+			}
 		}
 	}
 	d.completePaletteCommandOnUI(slot.ID, slot.Outcome.Status)

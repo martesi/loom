@@ -54,41 +54,6 @@ type desktopPosters struct {
 	bitmaps  map[canvasPosterKey]*ui.Bitmap
 }
 
-type desktopInspectorSnapshot struct {
-	relationRevision uint64
-	owner            *inspectorState
-	records          []inspectorRecord
-	edges            []int64
-	assetCount       int
-	docked           bool
-	busy             bool
-	message          string
-	focus            string
-	move             *inspectorMoveRequest
-	moveReady        bool
-	arranging        bool
-}
-
-func (d *Desktop) desktopInspectorSnapshotOnUI() desktopInspectorSnapshot {
-	snapshot := desktopInspectorSnapshot{owner: d.inspector, arranging: d.arrangeCommandID != 0 || d.modeCommandID != 0}
-	if d.canvasDrawers.inspectorVisible {
-		snapshot.relationRevision = d.paletteContextRevision
-	}
-	if d.inspectorUsesAssetsSelectionOnUI() {
-		snapshot.assetCount = len(d.canvasDrawers.assetsSelection)
-	} else {
-		snapshot.edges = slices.Clone(d.selectedCanvasEdges)
-	}
-	if owner := snapshot.owner; owner != nil {
-		snapshot.docked = owner.docked
-		snapshot.records = slices.Clone(owner.records)
-		snapshot.busy = owner.busy
-		snapshot.message, snapshot.focus, snapshot.move = owner.message, owner.focusTarget, owner.move
-		snapshot.moveReady = owner.move != nil && owner.move.ready
-	}
-	return snapshot
-}
-
 type desktopSettingsSnapshot struct {
 	open bool
 	data SettingsSnapshot
@@ -153,8 +118,6 @@ type desktopPresentation struct {
 	lastContextMenu   *canvasContextMenu
 	trash             *ui.Signal[*assetTrashConfirmation]
 	lastTrash         *assetTrashConfirmation
-	inspector         *ui.Signal[*desktopInspectorSnapshot]
-	lastInspector     *desktopInspectorSnapshot
 	assetSelection    *ui.Signal[desktopAssetSelection]
 	lastAssets        desktopAssetSelection
 	settings          *ui.Signal[*desktopSettingsSnapshot]
@@ -193,7 +156,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 		canvas := d.canvasFrameOnUI()
 		modeBlocked := d.canvasModeChangeStartBlockedOnUI()
 		drawers := d.canvasDrawerViewOnUI()
-		inspector := d.desktopInspectorSnapshotOnUI()
 		assets := d.desktopAssetSelectionOnUI()
 		settings := d.desktopSettingsSnapshotOnUI()
 		appearance := d.appearanceState().values
@@ -216,7 +178,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 			drawers:           ui.NewSignal(drawers), lastDrawers: drawers,
 			contextMenu: ui.NewSignal(d.canvasContextMenu), lastContextMenu: d.canvasContextMenu,
 			trash: ui.NewSignal(d.trashConfirmation), lastTrash: d.trashConfirmation,
-			inspector: ui.NewSignal(&inspector), lastInspector: &inspector,
 			assetSelection: ui.NewSignalFunc(assets, func(a, b desktopAssetSelection) bool { return reflect.DeepEqual(a, b) }),
 			lastAssets:     assets,
 			settings:       ui.NewSignal(&settings), lastSettings: &settings,
@@ -278,17 +239,7 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 			d.runOnUI(d.renderLightbox)
 		}
 	})
-	ui.DynamicOn(func() *inspectorState {
-		snapshot := p.inspector.Get()
-		if snapshot.owner == nil || snapshot.docked {
-			return nil
-		}
-		return snapshot.owner
-	}, func(owner *inspectorState) {
-		if owner != nil {
-			d.runOnUI(func() { d.renderInspector(p.inspector.Get) })
-		}
-	})
+
 	ui.Show(func() bool { return p.settings.Get().open }, func() {
 		d.runOnUI(func() {
 			d.renderSettingsModal(func() *SettingsSnapshot { return &p.settings.Get().data })
@@ -336,7 +287,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	canvas := d.canvasFrameOnUI()
 	modeBlocked := d.canvasModeChangeStartBlockedOnUI()
 	drawers := d.canvasDrawerViewOnUI()
-	inspector := d.desktopInspectorSnapshotOnUI()
 	assets := d.desktopAssetSelectionOnUI()
 	settings := d.desktopSettingsSnapshotOnUI()
 	appearance := d.appearanceState().values
@@ -352,14 +302,13 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 			landing = d.desktopLandingOnUI()
 		}
 		postersChanged := p.lastPosters != d.canvasPosterRevision
-		inspectorChanged := p.lastInspector.owner != inspector.owner || !reflect.DeepEqual(*p.lastInspector, inspector)
 		assetsChanged := !reflect.DeepEqual(assets, p.lastAssets)
 		settingsChanged := !reflect.DeepEqual(settings, *p.lastSettings)
 		appearanceChanged := appearance != p.lastAppearance
 		browseChanged := !reflect.DeepEqual(browse, *p.lastBrowse)
 		detailsChanged := details != p.lastDetails
 		repositoryMenuChanged := repositoryMenu != p.lastRepoMenu
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && modeBlocked == p.lastModeBlocked && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && !repositoryMenuChanged && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && modeBlocked == p.lastModeBlocked && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !assetsChanged && !settingsChanged && !appearanceChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && !repositoryMenuChanged && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
@@ -383,9 +332,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		p.lastTrash = d.trashConfirmation
 		trash := p.lastTrash
 		lightbox := p.lastLightbox
-		if inspectorChanged {
-			p.lastInspector = &inspector
-		}
 		var posters desktopPosters
 		if postersChanged {
 			p.lastPosters = d.canvasPosterRevision
@@ -432,9 +378,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				}
 				if assetsChanged {
 					p.assetSelection.Set(assets)
-				}
-				if inspectorChanged {
-					p.inspector.Set(&inspector)
 				}
 			})
 		})

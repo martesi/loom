@@ -110,7 +110,10 @@ func checkResizeRectangle(t *testing.T, row service.GeometryUpdate, x, y, w, h f
 }
 
 func TestCanvasEditExposedResizeControlsKeepModifierGestures(t *testing.T) {
-	d, _, window, fixture := openCanvasPointerFixture(t)
+	d, dispatch, window, fixture := openCanvasPointerFixture(t)
+	viewport := service.Viewport{X: 60, Y: 80, Zoom: 1}
+	d.changeCamera(viewport)
+	awaitCurrentCamera(t, d, dispatch, window, &service.ImageService{}, viewport)
 	a := canvasPointerCard(t, window, fixture, "a.png", false)
 	window.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 	// The bottom-right grip extends past both edges of the card.

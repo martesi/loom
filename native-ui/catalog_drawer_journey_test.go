@@ -18,17 +18,71 @@ func openCatalogDrawer(t *testing.T, tester *ui.Tester) {
 			tester.Frame()
 		}
 	}
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		if list, ok := tester.AccessByRole(ui.RoleToggleButton, "Asset list view"); ok && !list.Checked {
+			tester.ClickAt(list.Bounds.Center())
+			tester.Frame()
+		}
+		return
+	}
 	if _, ok := tester.AccessNamed("Asset browsing mode"); !ok {
 		t.Fatal("the actual Canvas Assets drawer did not open")
 	}
 }
 
+// The shipped drawer latches on open. Older fixture layouts offered a pin.
+func openRetainedCatalogDrawer(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	openCatalogDrawer(t, tester)
+	if _, present := tester.AccessNamed("Pin Assets drawer"); present {
+		clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
+	}
+}
+
+func closeCatalogDrawer(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	if _, floating := tester.AccessNamed("Close Assets"); floating {
+		clickDrawerPaletteControl(t, tester, "Close Assets")
+		return
+	}
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+}
+
 func openCatalogFilters(t *testing.T, tester *ui.Tester) {
 	t.Helper()
 	openCatalogDrawer(t, tester)
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		if _, open := tester.AccessByRole(ui.RoleDialog, "Asset filters"); !open {
+			clickDrawerPaletteControl(t, tester, "Filter assets")
+		}
+		return
+	}
 	if _, open := tester.AccessNamed("Asset status"); !open {
 		clickDrawerPaletteControl(t, tester, "Filters")
 	}
+}
+
+func chooseFloatingFilterChip(t *testing.T, tester *ui.Tester, group, label string) {
+	t.Helper()
+	openCatalogFilters(t, tester)
+	owner, found := tester.AccessByRole(ui.RoleGroup, group)
+	if !found {
+		t.Fatalf("missing mounted filter group %q", group)
+	}
+	for _, chip := range tester.AccessAll() {
+		if chip.Role == ui.RoleToggleButton && chip.Name == label && rectContainedBy(chip.Bounds, owner.Bounds) {
+			tester.ClickAt(chip.Bounds.Center())
+			tester.Frame()
+			tester.Key(0, ui.KeyEscape)
+			tester.Frame()
+			if _, stillOpen := tester.AccessByRole(ui.RoleDialog, "Asset filters"); stillOpen {
+				t.Fatal("Escape did not dismiss the filter popover")
+			}
+			return
+		}
+	}
+	t.Fatalf("missing %q chip in %q", label, group)
 }
 
 func assertCatalogRowsInOrder(t *testing.T, tester *ui.Tester, expected ...string) {

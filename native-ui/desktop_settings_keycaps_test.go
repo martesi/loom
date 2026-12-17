@@ -24,7 +24,7 @@ func TestNativeSettingsShortcutKeycapsKeepRecordingAndFriendlyLabels(t *testing.
 	click("Settings…")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	click("Keyboard Shortcuts")
-	const change = "Change shortcut for Toggle Assets"
+	change := "Change shortcut for " + assetsShortcutLabelForTest(t, tester)
 	binding, found := tester.AccessByRole(ui.RoleButton, change)
 	if !found || !strings.HasSuffix(binding.Description, displayShortcutText("Mod+B")) ||
 		!tester.HasText("B") || tester.HasText("Mod+B") {

@@ -7,18 +7,15 @@ import (
 )
 
 func TestNativeFitSelectionRequiresTheActiveCanvasSelection(t *testing.T) {
-	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+	d, _, tester, fixture := openCanvasPointerFixture(t)
 	tester.Resize(float32(680), float32(480))
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
 	openCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, d, dispatcher, tester)
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	if d.canvasDrawers.inspectorVisible || !d.canvasSelectionUsesAssetsOnUI() ||
+	closeCatalogDrawer(t, tester)
+	if d.drawerAssetsVisibleOnUI() || !d.canvasSelectionUsesAssetsOnUI() ||
 		d.selectedID != a || len(d.canvasDrawers.assetsSelection) != 1 || d.canvasDrawers.assetsSelection[0] != b {
 		t.Fatal("expected hidden Assets selection and remembered Canvas selection")
 	}

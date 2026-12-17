@@ -92,7 +92,12 @@ func TestNativeAssetsBatchTrashAndRestore(t *testing.T) {
 	if len(d.canvasDrawers.assetsSelection) != 0 || !tester.HasText("Trash is empty.") {
 		t.Fatalf("Restore retained removed Trash rows: %q", tester.Texts())
 	}
-	clickNativeBatchTrashControl(t, tester, "Remove asset state filter: Trash")
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		openCatalogFilters(t, tester)
+		chooseAssetStatusWithKeyboard(t, tester, assetStatusActive)
+	} else {
+		clickNativeBatchTrashControl(t, tester, "Remove asset state filter: Trash")
+	}
 	assertNativeBatchTrashAssets(t, tester, fixture, true)
 	if len(d.workspace.Assets) != 3 {
 		t.Fatalf("unexpected catalog mutation after batch: %+v", d.workspace.Assets)

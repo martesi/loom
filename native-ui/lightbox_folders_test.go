@@ -104,14 +104,17 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	}
 
 	writePNG(t, filepath.Join(path, "empty", "newly-added.png"), pixel)
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	click("Folders")
-	awaitFolder(root)
+	openCatalogDrawer(t, tester)
+	loadFolder := func(path, displayed string) {
+		t.Helper()
+		desktop.runOnUI(func() { desktop.changeAssetFolderOnUI(path) })
+		awaitCreateFolderParent(t, desktop, dispatcher, tester)
+		awaitFolder(displayed)
+	}
+	loadFolder("", root)
 	row(root, true)
 	row(delta, false)
-	click("Folder: album")
-	awaitFolder(delta)
+	loadFolder("album", delta)
 	if !(row(zeta, true).Bounds.Y < row(epsilon, true).Bounds.Y && row(epsilon, true).Bounds.Y < row(delta, true).Bounds.Y) {
 		t.Fatal("folder list did not use recency independently of carousel order")
 	}
@@ -156,17 +159,13 @@ func TestLightboxFolderNavigationUsesFilenameOrder(t *testing.T) {
 	row(zeta, true)
 	row(root, false)
 
-	click("Repository root")
-	awaitFolder(root)
+	loadFolder("", root)
 	row(root, true)
-	click("Folder: empty")
-	awaitFolder("newly-added.png")
-	click("All Assets")
+	loadFolder("empty", "newly-added.png")
+	desktop.runOnUI(func() { desktop.resetAssetFolderOnUI() })
+	tester.Frame()
 	row(root, true)
 	row(delta, true)
-	if _, found := tester.AccessNamed("Asset sort"); !found {
-		t.Fatal("leaving Folders did not restore All assets filters")
-	}
 }
 
 func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
@@ -211,11 +210,8 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 		}
 		return folder
 	}
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	click("Folders")
-	awaitFolder("")
-	click("Folder: album")
+	openCatalogDrawer(t, tester)
+	desktop.runOnUI(func() { desktop.changeAssetFolderOnUI("album") })
 	oldFolder := awaitFolder("album")
 	var keptID int64
 	for _, row := range oldFolder.rows {
@@ -250,7 +246,7 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 	click("Close settings")
 	keptRow, found := tester.AccessByRole(ui.RoleButton, keepLabel)
 	if refreshed == oldFolder || !tester.HasText(first) || tester.HasText(removed) ||
-		!tester.HasText("new-subfolder") || !found || !keptRow.Checked {
+		!slices.Contains(refreshed.dirs, "new-subfolder") || !found || !keptRow.Checked {
 		t.Fatalf("rescan did not refresh album contents and retain the selected row: %q", tester.Texts())
 	}
 	openSelectedFolderPreview(t, desktop, dispatcher, tester)

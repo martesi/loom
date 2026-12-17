@@ -102,7 +102,7 @@ func TestCanvasPointerMarqueeKeepsAssetsSelectionIndependent(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 	canvasPointerCard(t, tester, fixture, "b.png", false)
 	canvasPointerCard(t, tester, fixture, "c.png", false)
-	clickDrawerPaletteControl(t, tester, "Collapse Assets shelf")
+	closeCatalogDrawer(t, tester)
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 	canvasPointerCard(t, tester, fixture, "b.png", false)
 
@@ -373,7 +373,7 @@ func TestCanvasPointerSecondPressOverFloatingToolbarCancelsPan(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	tester.SetScale(1.5)
 	host := committedCanvasBounds(t, tester)
-	x, y := host.X+80, host.Y+240
+	x, y := host.X+430, host.Y+240
 	before := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.PressButton(ui.Point{X: x, Y: y}, 2, 1)
 	tester.MoveTo(ui.Point{X: x + 45, Y: y + 25})
@@ -413,11 +413,15 @@ func TestCanvasPointerSecondPressOverFloatingToolbarCancelsPan(t *testing.T) {
 		t.Fatal("interrupted pan started another Canvas gesture")
 	}
 
-	// A single-button pan still receives an ordinary release even when
-	// it leaves the viewport and crosses the toolbar.
+	// After both cancellations, a fresh single-button grab still saves
+	// when released over a floating control.
+	end := ui.Point{X: tx, Y: ty}
 	tester.PressButton(ui.Point{X: x, Y: y}, 2, 1)
-	tester.MoveTo(ui.Point{X: x + 26, Y: host.Y - 12})
-	tester.ReleaseButton(ui.Point{X: x + 26, Y: host.Y - 12}, 2)
-	panned := service.Viewport{X: 26, Y: float64(host.Y - 12 - y), Zoom: 1}
+	if !d.canvasPointer.pan {
+		t.Fatal("canceling the chording gestures prevented a fresh pan")
+	}
+	tester.MoveTo(end)
+	tester.ReleaseButton(end, 2)
+	panned := service.Viewport{X: float64(end.X - x), Y: float64(end.Y - y), Zoom: 1}
 	awaitCurrentCamera(t, d, dispatch, tester, &service.ImageService{}, panned)
 }

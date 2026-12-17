@@ -80,39 +80,13 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 		options := actions.GalleryOptions
 		width, height, _ := options.dimensions()
 		if drawer {
-			width = [...]float32{112, 168, 240}[options.size+1]
-			pane := float32(canvasDrawerDefaultWidth)
-			if actions.Drawers.assetsWidth != nil && *actions.Drawers.assetsWidth > 0 {
-				pane = *actions.Drawers.assetsWidth
-			}
-			if !extendedWorkspace {
-				width, pane = 110, floatingAssetsWidth
-			} else if viewport := c.Size().Peek().Width; viewport <= canvasDrawerCompactViewport {
-				// The extended drawer uses this width to seed the fixed cell height.
-				pane = min(canvasDrawerMaxWidth, max(1, viewport-2*canvasDrawerInset))
-			}
-			contentWidth, gap := max(1, pane-22), theme.Space(2)
-			columns := max(1, int((contentWidth+gap)/(width+gap)))
-			height = (contentWidth-gap*float32(columns-1))/float32(columns) + 2
-			if !options.hideFilename || !options.hideDimensions || options.showTags {
-				height += 12
-			}
-			if !options.hideFilename {
-				height += 16
-			}
-			if !options.hideDimensions {
-				height += 16
-			}
-		}
-		if options.showTags {
+			width, height = 110, 110
+		} else if options.showTags {
 			height += 16 + theme.Space(1)
-		}
-		if drawer && !extendedWorkspace {
-			height = 110
 		}
 		grid := ui.GridView(readItems, func(asset service.LibraryRow) int64 { return asset.ID },
 			func(asset service.LibraryRow, cell ui.ListRow) {
-				if drawer && !extendedWorkspace {
+				if drawer {
 					cell.Element().Style(s.Padding(0))
 				}
 				primary := asset.ID == selectedID
@@ -124,7 +98,7 @@ func renderAssetGalleryItems(readItems func() []service.LibraryRow, selectedID i
 			CellSize(width, height).Select(cursor).
 			ItemLabel(func(asset service.LibraryRow) string { return asset.FileName }).
 			Label("Asset gallery").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
-		if drawer && !extendedWorkspace {
+		if drawer {
 			grid.Style(s.Padding(10), s.Gap(8))
 		}
 		ui.Watch(func() int64 {

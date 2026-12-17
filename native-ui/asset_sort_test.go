@@ -125,44 +125,64 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	// stable oldest/newest sorts retain that tie order in both directions.
 	assertCatalogRowsInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png", "undated.png")
 
-	trigger, ok := tester.AccessNamed("Asset sort")
-	if !ok || trigger.HasPopup != ui.PopupListBox || trigger.Expanded {
-		t.Fatalf("Asset sort accessible control = %#v, found=%v", trigger, ok)
-	}
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	trigger, ok = tester.AccessNamed("Asset sort")
-	if !ok || !trigger.Expanded {
-		t.Fatalf("Asset sort popup did not open: %#v, found=%v", trigger, ok)
-	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	trigger, ok = tester.AccessNamed("Asset sort")
-	if !ok || trigger.Expanded || !tester.Focused("Asset sort") {
-		t.Fatalf("Escape did not dismiss sort popup and retain focus: %#v", trigger)
-	}
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	const outsideX, outsideY = float32(1000), float32(700)
-	var previous float32
-	for _, label := range []string{"Oldest first", "Name A to Z", "Name Z to A"} {
-		bounds, exists := tester.Find(label)
-		if !exists || bounds.W <= 0 || bounds.H <= 0 || bounds.Y <= previous {
-			t.Fatalf("sort option %q has no ordered visible bounds: %#v", label, bounds)
+	if _, shipped := tester.AccessNamed("Filter assets"); shipped {
+		if _, present := tester.AccessNamed("Asset sort"); present {
+			t.Fatal("retired sort selector remains visible in floating Assets")
 		}
-		previous = bounds.Y
-		if outsideX >= bounds.X && outsideX < bounds.X+bounds.W &&
-			outsideY >= bounds.Y && outsideY < bounds.Y+bounds.H {
-			t.Fatalf("outside click falls inside sort option %q: %#v", label, bounds)
+	} else {
+		trigger, ok := tester.AccessNamed("Asset sort")
+		if !ok || trigger.HasPopup != ui.PopupListBox || trigger.Expanded {
+			t.Fatalf("Asset sort accessible control = %#v, found=%v", trigger, ok)
 		}
+		if err := tester.Click("Asset sort"); err != nil {
+			t.Fatal(err)
+		}
+		trigger, ok = tester.AccessNamed("Asset sort")
+		if !ok || !trigger.Expanded {
+			t.Fatalf("Asset sort popup did not open: %#v, found=%v", trigger, ok)
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		trigger, ok = tester.AccessNamed("Asset sort")
+		if !ok || trigger.Expanded || !tester.Focused("Asset sort") {
+			t.Fatalf("Escape did not dismiss sort popup and retain focus: %#v", trigger)
+		}
+		if err := tester.Click("Asset sort"); err != nil {
+			t.Fatal(err)
+		}
+		const outsideX, outsideY = float32(1000), float32(700)
+		var previous float32
+		for _, label := range []string{"Oldest first", "Name A to Z", "Name Z to A"} {
+			bounds, exists := tester.Find(label)
+			if !exists || bounds.W <= 0 || bounds.H <= 0 || bounds.Y <= previous {
+				t.Fatalf("sort option %q has no ordered visible bounds: %#v", label, bounds)
+			}
+			previous = bounds.Y
+			if outsideX >= bounds.X && outsideX < bounds.X+bounds.W &&
+				outsideY >= bounds.Y && outsideY < bounds.Y+bounds.H {
+				t.Fatalf("outside click falls inside sort option %q: %#v", label, bounds)
+			}
+		}
+		tester.ClickAt(ui.Point{X: outsideX, Y: outsideY})
+		tester.Frame()
+		trigger, ok = tester.AccessNamed("Asset sort")
+		if !ok || trigger.Expanded || desktop.assetSort != assetsNewestFirst {
+			t.Fatalf("outside click changed sort or left popup open: %#v sort=%v", trigger, desktop.assetSort)
+		}
+
 	}
-	tester.ClickAt(ui.Point{X: outsideX, Y: outsideY})
-	tester.Frame()
-	trigger, ok = tester.AccessNamed("Asset sort")
-	if !ok || trigger.Expanded || desktop.assetSort != assetsNewestFirst {
-		t.Fatalf("outside click changed sort or left popup open: %#v sort=%v", trigger, desktop.assetSort)
+	chooseSort := func(order assetSortOrder) {
+		t.Helper()
+		if _, mounted := tester.AccessNamed("Asset sort"); mounted {
+			chooseAssetSortWithKeyboard(t, tester, order)
+			return
+		}
+		action := desktop.assetSortAction()
+		if action == nil {
+			t.Fatal("mounted Assets lost its snapshot ordering action")
+		}
+		action(order)
+		tester.Frame()
 	}
 
 	// Modify SQLite after launch to prove sort uses the already loaded snapshot.
@@ -176,12 +196,7 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 	if err := local.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	chooseSort(assetsOldestFirst)
 	if desktop.assetSort != assetsOldestFirst {
 		t.Fatalf("keyboard selection did not choose Oldest first: %v", desktop.assetSort)
 	}
@@ -202,50 +217,26 @@ func TestNativeAssetsSortUsesLoadedSQLiteSnapshotAndPreservesSelection(t *testin
 			t.Fatal("sorting removed the already painted thumbnail for the still-visible selected row")
 		}
 	}
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyHome)
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	chooseSort(assetsNameAscending)
 	assertCatalogRowsInOrder(t, tester, "newest.png", "oldest.png", "tie-a.png", "tie-b.png", "undated.png")
 	if desktop.assetSort != assetsNameAscending {
 		t.Fatalf("Name A to Z sort wrong: %v", desktop.assetSort)
 	}
 	assertSelected()
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("Name Z to A"); err != nil {
-		t.Fatalf("choose Name Z to A: %v", err)
-	}
-	tester.Frame()
+	chooseSort(assetsNameDescending)
 	assertCatalogRowsInOrder(t, tester, "undated.png", "tie-b.png", "tie-a.png", "oldest.png", "newest.png")
 	if desktop.assetSort != assetsNameDescending {
 		t.Fatalf("Name Z to A sort wrong: %v", desktop.assetSort)
 	}
 	assertSelected()
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("Newest first"); err != nil {
-		t.Fatalf("choose Newest first: %v", err)
-	}
-	tester.Frame()
+	chooseSort(assetsNewestFirst)
 	if desktop.assetSort != assetsNewestFirst {
 		t.Fatalf("Newest first sort wrong: %v", desktop.assetSort)
 	}
 	assertSelected()
 	assertCatalogRowsInOrder(t, tester, "newest.png", tieFirst, tieSecond, "oldest.png", "undated.png")
 	openCatalogFilters(t, tester)
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	choosePairingFilter(t, tester, pairingPaired)
 	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 assets") {
 		t.Fatalf("pairing intersection/count after sort = %v, %q", desktop.pairingFilter, tester.Texts())
 	}

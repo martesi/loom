@@ -83,7 +83,7 @@ func mustClipboardRelative(t *testing.T, root, path string) string {
 	return relative
 }
 
-func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
+func TestNativeClipboardTargetsClosedAssetsAtMinimumWidth(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	clipboard := &fixtureFileClipboard{}
 	d.runOnUI(func() {
@@ -114,13 +114,11 @@ func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
 		t.Fatalf("fixture row could not be selected: row=%+v gallery=%+v", row, viewport)
 	}
 	tester.ClickAt(ui.Point{X: row.X + row.W/2, Y: top + min(16, (bottom-top)/2)})
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	awaitInspectorReady(t, d, dispatcher, tester)
-	if d.drawerAssetsVisibleOnUI() || !d.inspector.docked || !d.inspector.scope.drawer ||
-		!slices.Equal(d.inspector.scope.ids, []int64{b}) || d.selectedID != a {
-		t.Fatalf("narrow Inspector did not retain Assets independently of Canvas: assets=%v inspector=%+v canvas=%d",
-			d.canvasDrawers.assetsSelection, d.inspector.scope, d.selectedID)
+	closeCatalogDrawer(t, tester)
+	if d.drawerAssetsVisibleOnUI() || !d.canvasSelectionUsesAssetsOnUI() ||
+		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) || d.selectedID != a {
+		t.Fatalf("narrow Assets did not retain selection independently of Canvas: %v / %d",
+			d.canvasDrawers.assetsSelection, d.selectedID)
 	}
 	want, err := os.ReadFile(filepath.Join(fixture.path, "b.png"))
 	if err != nil {
@@ -150,14 +148,16 @@ func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyC)
 	tester.Frame()
 	if d.clipboardCopyPending || len(clipboard.data.Formats()) != 0 {
-		t.Fatal("an unavailable Inspector selection started another clipboard offer")
+		t.Fatal("an unavailable Assets selection started another clipboard offer")
 	}
 	d.runOnUI(func() { d.setAssetSearchOnUI("") })
 	tester.Frame()
-	awaitInspectorReady(t, d, dispatcher, tester)
+	openCatalogDrawer(t, tester)
+	clickDrawerPaletteControl(t, tester, label)
+	closeCatalogDrawer(t, tester)
 
 	// The retained surface also controls Paste placement in Edit.
-	external := filepath.Join(t.TempDir(), "Inspector paste.png")
+	external := filepath.Join(t.TempDir(), "Assets paste.png")
 	if err := os.WriteFile(external, want, 0o600); err != nil {
 		t.Fatal(err)
 	}

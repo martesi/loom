@@ -2,79 +2,58 @@ package nativeui
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
 
-func TestNativeNarrowInspectorSelectsAndClearsTheActiveAssets(t *testing.T) {
-	for _, action := range []string{"Palette select all", "Keyboard select all", "Palette clear", "Pinned Escape", "Temporary Escape"} {
+func TestNativeNarrowDrawerSelectsAndClearsTheActiveAssets(t *testing.T) {
+	for _, action := range []string{"Select all results", "Keyboard select all", "Clear selection", "Escape"} {
 		t.Run(action, func(t *testing.T) {
-			d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+			d, _, tester, fixture := openCanvasPointerFixture(t)
 			tester.Resize(float32(680), float32(480))
 			tester.Frame()
 			a, b, c := fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]
 			clickCanvasAsset(t, tester, d, a, "a.png")
 			openCatalogDrawer(t, tester)
-			clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
-			tester.Key(ui.Cmd, ui.KeyI)
-			awaitInspectorReady(t, d, dispatcher, tester)
-			for _, at := range tester.Untracked() {
-				if strings.Contains(at, "desktop_drawer_inspector.go:") {
-					t.Errorf("Inspector read a one-time signal outside a binding at %s", at)
-				}
+			label := assetListItemLabel(b, "b.png")
+			clickDrawerPaletteControl(t, tester, label)
+			if d.selectedID != a || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) {
+				t.Fatal("Canvas and Assets must retain independent selections")
 			}
-			if d.drawerAssetsVisibleOnUI() || d.selectedID != a ||
-				d.inspector == nil || !slices.Equal(d.inspector.scope.ids, []int64{b}) {
-				t.Fatal("fixture must show Assets B in the Inspector with Assets closed and Canvas A remembered")
-			}
-			if action != "Temporary Escape" {
-				clickDrawerPaletteControl(t, tester, "Pin Inspector drawer")
-			}
-
 			switch action {
-			case "Palette select all", "Keyboard select all":
-				if action == "Palette select all" {
-					runWorkspaceCommand(t, d, tester, "select-all")
+			case "Select all results", "Keyboard select all":
+				if action == "Select all results" {
+					clickDrawerPaletteControl(t, tester, "Select all results")
 				} else {
 					tester.Key(ui.Cmd, ui.KeyA)
 					tester.Frame()
 				}
-				awaitInspectorReady(t, d, dispatcher, tester)
-				want := []int64{a, b, c}
-				slices.Sort(want)
-				if d.inspector == nil || !d.inspector.scope.drawer || !slices.Equal(sortedSelection(d.inspector.scope.ids), want) ||
-					!d.canvasDrawers.inspectorVisible || d.drawerAssetsVisibleOnUI() ||
-					d.selectedID != a || len(d.selectedCanvasIDs) != 0 || !tester.HasText("3 assets selected") {
-					t.Fatalf("select all did not select the Assets in the open Inspector: %v; %q", d.canvasDrawers.assetsSelection, tester.Texts())
+				want := sortedSelection([]int64{a, b, c})
+				if !slices.Equal(sortedSelection(d.canvasDrawers.assetsSelection), want) ||
+					d.selectedID != a || len(d.selectedCanvasIDs) != 0 {
+					t.Fatalf("select all did not target the narrow Assets drawer: %v", d.canvasDrawers.assetsSelection)
 				}
-				return
-			case "Palette clear":
-				runWorkspaceCommand(t, d, tester, "clear-selection")
-			case "Pinned Escape":
-				tester.Key(0, ui.KeyEscape)
-				tester.Frame()
-			case "Temporary Escape":
-				tester.Key(0, ui.KeyEscape)
-				tester.Frame()
-				if d.canvasDrawers.inspectorVisible || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) {
-					t.Fatal("first Escape must close the temporary Inspector without clearing Assets")
+			case "Clear selection", "Escape":
+				if action == "Clear selection" {
+					runWorkspaceCommand(t, d, tester, "clear-selection")
+				} else {
+					tester.Key(0, ui.KeyEscape)
+					tester.Frame()
+					if d.drawerAssetsVisibleOnUI() || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) {
+						t.Fatal("first Escape must close Assets without clearing its selection")
+					}
+					tester.Key(0, ui.KeyEscape)
+					tester.Frame()
 				}
-				tester.Key(0, ui.KeyEscape)
-				tester.Frame()
-			}
-			if len(d.canvasDrawers.assetsSelection) != 0 || d.hasCanvasSelectionOnUI() ||
-				d.canvasDrawers.inspectorVisible != (action != "Temporary Escape") {
-				t.Fatalf("%s did not clear active selection without revealing the other surface: %q", action, tester.Texts())
-			}
-			if action != "Temporary Escape" && !tester.HasText("No Selection") {
-				t.Fatal("pinned Inspector did not show its empty state")
-			}
-			openCatalogDrawer(t, tester)
-			row, ok := tester.AccessNamed(assetListItemLabel(b, "b.png"))
-			if !ok || row.Checked {
-				t.Fatalf("reopening Assets restored the cleared row: %+v", row)
+				if len(d.canvasDrawers.assetsSelection) != 0 {
+					t.Fatalf("%s did not clear the Assets selection: %q", action, tester.Texts())
+				}
+				openCatalogDrawer(t, tester)
+				row, ok := tester.AccessNamed(label)
+				if !ok || row.Checked {
+					t.Fatalf("reopening Assets restored the cleared row: %+v", row)
+				}
 			}
 		})
 	}

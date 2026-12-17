@@ -219,7 +219,7 @@ func TestDesktopPreviewCoalescesRapidSelectionAndRejectsStaleCallback(t *testing
 		{ID: 202, FileName: "two.png", FilePath: "two.png"},
 		{ID: 303, FileName: "three.png", FilePath: "three.png"},
 	}
-	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, assets)
+	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, assets, isolateForegroundPreviewDiagnostics)
 	started := make(chan int64, 4)
 	release := make(chan struct{})
 	var calls, active, maximum atomic.Int32
@@ -404,6 +404,14 @@ func TestDesktopPreviewBackAndCloseDrainDelayedCompletion(t *testing.T) {
 	var summary previewShutdownError
 	if err := preview.wait(context.Background()); !errors.As(err, &summary) || summary.diagnostics.cleanupFailures != 1 {
 		t.Fatalf("close-time cleanup diagnostic = %v, want one bounded cleanup failure", err)
+	}
+}
+
+// The synthetic primary-preview lookup owns these diagnostic assertions.
+// Background Grid requests have no source file or failure in this fixture.
+func isolateForegroundPreviewDiagnostics(p *desktopPreview) {
+	p.canvasPosterLookup = func(context.Context, desktopPreviewSession, service.PreviewRequest) (service.PreviewResult, error) {
+		return service.PreviewResult{Outcome: service.PreviewMiss}, nil
 	}
 }
 

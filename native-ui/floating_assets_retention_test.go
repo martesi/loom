@@ -18,9 +18,7 @@ import (
 
 func TestFloatingAssetsRetainsRowsWhileFiltering(t *testing.T) {
 	isolateConfigDir(t)
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	for _, size := range [][2]float32{{680, 480}, {1200, 800}} {
 		t.Run(fmt.Sprint(size[0]), func(t *testing.T) {
 			path := t.TempDir()

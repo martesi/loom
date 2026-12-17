@@ -66,7 +66,8 @@ func TestNativeCanvasPaintsDenseRealPostersAtMinimumZoom(t *testing.T) {
 	if err := svc.SetGeometry(repo.Path, geometry); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SetViewport(repo.Path, service.Viewport{Zoom: .05}); err != nil {
+	// Keep the dense poster grid below the floating Assets control.
+	if err := svc.SetViewport(repo.Path, service.Viewport{Y: 70, Zoom: .05}); err != nil {
 		t.Fatal(err)
 	}
 

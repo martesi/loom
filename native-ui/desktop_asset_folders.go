@@ -4,30 +4,24 @@ import (
 	"context"
 	"log"
 	"os"
-	"path/filepath"
-	"strings"
-
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 	"loom/internal/store"
 )
 
 type assetFolderView struct {
-	preserveMenuSelection bool
-	path                  string
-	mount                 *os.Root
-	revealID              int64
-	dirs                  []string
-	rows                  []service.LibraryRow
-	deck                  []int64
-	order                 folderAssetOrder
-	pending               bool
-	failed                bool
-	cancel                context.CancelFunc
-	pendingMetadata       map[int64]inspectorRecord
-	pendingMoves          []assetFolderPathChange
+	path            string
+	mount           *os.Root
+	revealID        int64
+	dirs            []string
+	rows            []service.LibraryRow
+	deck            []int64
+	order           folderAssetOrder
+	pending         bool
+	failed          bool
+	cancel          context.CancelFunc
+	pendingMetadata map[int64]inspectorRecord
+	pendingMoves    []assetFolderPathChange
 }
 
 func (d *Desktop) changeAssetFolderOnUI(path string) {
@@ -128,14 +122,7 @@ func (d *Desktop) showAllAssetsOnUI() {
 	if d.assetFolder == nil {
 		return
 	}
-	preserve := d.assetFolder.preserveMenuSelection
-	extras, anchor := d.selectedAssetIDs, d.assetSelectionAnchor
 	d.resetAssetFolderOnUI()
-	if preserve {
-		d.selectedAssetIDs, d.assetSelectionAnchor = extras, anchor
-		d.pruneAssetListSelectionOnUI()
-		return
-	}
 	if d.page == canvasPage {
 		d.pruneDrawerAssetSelectionOnUI()
 	} else {
@@ -148,80 +135,4 @@ func (d *Desktop) assetSelectionRowsOnUI() []service.LibraryRow {
 		return d.assetFolder.rows
 	}
 	return d.workspace.assetSnapshot(d.assetStatus)
-}
-
-func renderAssetFolderNavigation(actions workspaceActions, theme *ui.Theme) {
-	folder := actions.AssetFolder
-	if !extendedWorkspace || actions.ChangeAssetFolder == nil || actions.ShowAllAssets == nil {
-		return
-	}
-	if folder == nil {
-		ui.Button("Folders").OnClick(func() {
-			actions.ChangeAssetFolder("")
-		})
-		return
-	}
-	ui.Button("All assets").OnClick(func() {
-		actions.ShowAllAssets()
-	})
-	renderAssetFolderEntries(folder, actions, theme)
-}
-
-func renderAssetFolderEntries(folder *assetFolderView, actions workspaceActions, theme *ui.Theme) {
-	renderAssetFolderBreadcrumbs(folder.path, actions, theme)
-	switch {
-	case folder.pending:
-		ui.Text("Loading folder…").Style(s.TextColor(theme.TextMuted))
-	case folder.failed:
-		ui.Text("Folder could not be opened.").Style(s.TextColor(theme.TextMuted))
-		ui.Button("Retry folder").OnClick(func() {
-			actions.ChangeAssetFolder(folder.path)
-		})
-	default:
-		if actions.NewAssetFolder != nil {
-			ui.Button("New folder").OnClick(func() {
-				actions.NewAssetFolder()
-			})
-		}
-		for _, dir := range folder.dirs {
-			path := filepath.Join(folder.path, dir)
-			button := ui.Button(dir).Key(dir).Label("Folder: " + dir).Style(s.Width(s.Fill))
-			if actions.AssetFolderDrop != nil {
-				actions.AssetFolderDrop(button, path)
-			}
-			button.OnClick(func() {
-				actions.ChangeAssetFolder(path)
-			})
-		}
-	}
-}
-
-func renderAssetFolderBreadcrumbs(path string, actions workspaceActions, theme *ui.Theme) {
-	if path == "" {
-		ui.Text("Repository root").Style(s.FontWeight(650))
-		return
-	}
-	parts := strings.Split(filepath.ToSlash(path), "/")
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Center)).Label("Folder path").Role(ui.RoleGroup).Children(func() {
-		link := func(name, label, target string) {
-			button := ui.Button(name).Key(target).Label(label).Style(s.MaxWidth(180), s.MinWidth(0))
-			if actions.AssetFolderDrop != nil {
-				actions.AssetFolderDrop(button, target)
-			}
-			button.OnClick(func() {
-				actions.ChangeAssetFolder(target)
-			})
-		}
-		link("Repository root", "Repository root", "")
-		ancestor := ""
-		for index, name := range parts {
-			ui.Text("/").Style(s.TextColor(theme.TextMuted))
-			ancestor = filepath.Join(ancestor, name)
-			if index == len(parts)-1 {
-				ui.Text(name).Style(s.FontWeight(650), s.MaxWidth(180), s.SingleLine(true)).TruncateMiddle()
-			} else {
-				link(name, "Folder path: "+filepath.ToSlash(ancestor), ancestor)
-			}
-		}
-	})
 }

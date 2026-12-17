@@ -251,7 +251,7 @@ func newDesktop(picker repoapp.DirectoryPicker) *Desktop {
 	return &Desktop{
 		repositories:           repoapp.New(picker),
 		workspacePicker:        picker,
-		assetGallery:           !extendedWorkspace,
+		assetGallery:           true,
 		appearance:             loadDesktopAppearance(),
 		shortcuts:              loadDesktopShortcuts(),
 		tagFilterCatalog:       buildAssetTagFilterCatalog(nil),
@@ -301,34 +301,15 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		d.runOnUI(func() {
 			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
 				// The live shortcut latches the panel even if it is already peeking.
-				if !extendedWorkspace && d.canvasDrawers.assetsOpen && !d.focusCanvas {
+				if d.canvasDrawers.assetsOpen && !d.focusCanvas {
 					d.canvasDrawers.floating.peek = false
 					return
 				}
-				d.setCanvasDrawerOpenOnUI(false, !extendedWorkspace || !d.canvasDrawers.assetsOpen)
+				d.setCanvasDrawerOpenOnUI(false, true)
 			}
 		})
 	})
 	d.installCanvasConnectShortcuts()
-	if extendedWorkspace {
-		d.onCustomizableShortcut("toggle-inspector", func() {
-			d.runOnUI(func() {
-				if d.folderCreate != nil || d.settingsOpen || d.trashConfirmation != nil {
-					return
-				}
-
-				if d.inspectorModalOnUI() && (!d.inspector.busy || len(d.inspector.records) == 0) {
-					d.closeInspectorOnUI()
-					return
-				}
-				if d.canvasDrawersAvailableOnUI() {
-					d.setCanvasDrawerOpenOnUI(true, !d.canvasDrawers.inspectorOpen)
-				} else {
-					d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
-				}
-			})
-		})
-	}
 	// GTK can report Shift+Slash for a layout's literal slash. The default
 	// help shortcut uses the layout's actual symbol when it is available.
 	helpShortcut, _ := d.effectiveShortcut("show-shortcuts")
@@ -472,13 +453,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		}
 		posterRevision = func() uint64 { return p.posters.Get().revision }
 		frame = p.canvas.Get
-		drawers, drawerActions = p.drawers.Get, func() canvasDrawerActions {
-			actions := d.canvasDrawerActionsOnUI()
-			if actions.renderInspector != nil {
-				actions.renderInspector = func(_ []int64) { d.renderPinnedCanvasInspector(p.inspector.Get, poster) }
-			}
-			return actions
-		}
+		drawers, drawerActions = p.drawers.Get, d.canvasDrawerActionsOnUI
 		renderCanvasMenu = func() {
 			ui.DynamicOn(p.contextMenu.Get, func(menu *canvasContextMenu) {
 				if menu != nil {
@@ -542,7 +517,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CanvasLinkControl:      func() { d.runOnUI(d.toggleCanvasLinkControlOnUI) },
 			CanvasLinkFocus:        d.takeCanvasLinkFocusOnUI,
 			CanvasAssetsOpen:       d.canvasDrawers.assetsVisible,
-			CanvasInspectorOpen:    d.canvasDrawers.inspectorVisible || d.inspectorModalOnUI(),
 			AssetsOwnSelection:     d.inspectorUsesAssetsSelectionOnUI(),
 			SetPage:                d.changePage,
 			SelectAsset:            selectAsset,
@@ -718,7 +692,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		d.renderLightbox()
 	}
 	if len(presentation) == 0 {
-		d.renderInspector(nil)
 		d.renderTrashConfirmation()
 	}
 	if len(presentation) == 0 {

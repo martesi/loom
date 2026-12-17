@@ -69,8 +69,7 @@ func TestNativePaletteCompressionUsesActiveSelection(t *testing.T) {
 	clickDrawerPaletteControl(t, tester, "Close operation")
 	assertOriginals()
 
-	openCatalogDrawer(t, tester)
-	clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
+	openRetainedCatalogDrawer(t, tester)
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(a, "a.png"))
 	if err := testerClickWith(tester, ui.Cmd, assetListItemLabel(b, "b.png")); err != nil {

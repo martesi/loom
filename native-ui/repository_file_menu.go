@@ -17,9 +17,7 @@ func repositoryFileMenu(data *WorkspaceData, actions workspaceActions) {
 	if actions.RepositoryMenuReady != nil {
 		button.Disabled(func() bool { return actions.SelectRepository == nil || !actions.RepositoryMenuReady() })
 	}
-	if !extendedWorkspace {
-		button.Style(s.Width(28), s.Height(28))
-	}
+	button.Style(s.Width(28), s.Height(28))
 	if actions.RepositoryActionsFocus != nil {
 		button.Ref(actions.RepositoryActionsFocus)
 	}

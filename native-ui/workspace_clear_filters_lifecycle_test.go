@@ -21,10 +21,12 @@ func TestClearAssetFiltersRejectsStaleCallbacksByLifecycle(t *testing.T) {
 				seedPreviewCache(t, pathA, asset, canvasPosterTier)
 			}
 			d, dispatcher, tester := openArchivedAssetBrowser(t, pathA)
-			openCatalogFilters(t, tester)
-			chooseAssetTagWithKeyboard(t, tester, d, d.currentAssetTagCatalog(), names["Shared"])
+			openCatalogDrawer(t, tester)
+			// Exercise the versioned catalog callback with its own tag key.
+			d.tagFilterAction()(tagFilterKeyForName(t, d.currentAssetTagCatalog(), names["Shared"]))
 			choosePairingFilter(t, tester, pairingPaired)
-			chooseAssetSortWithKeyboard(t, tester, assetsNameAscending)
+			d.assetSortAction()(assetsNameAscending)
+			tester.Frame()
 			label := assetListItemLabel(asset.ID, "tie-a.png")
 			clickDrawerPaletteControl(t, tester, label)
 			key := canvasPosterKey{id: asset.ID}

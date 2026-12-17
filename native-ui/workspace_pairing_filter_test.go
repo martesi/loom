@@ -66,22 +66,24 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 		t.Fatalf("loaded pairing rows = %#v", desktop.workspace)
 	}
 	openCatalogFilters(t, tester)
-	access, ok := tester.AccessNamed("Asset pairing")
-	if !ok || access.Role != ui.RolePopUpButton || access.Value != "All" || access.Expanded || access.Expandable {
-		t.Fatalf("pairing filter accessibility = %#v, found=%v", access, ok)
-	}
-	if !access.Focusable {
-		t.Fatal("pairing filter is not keyboard focusable")
+	if _, floating := tester.AccessByRole(ui.RoleDialog, "Asset filters"); floating {
+		if _, ok := tester.AccessByRole(ui.RoleGroup, "Relationships"); !ok {
+			t.Fatal("Relationships filter group is missing")
+		}
+		paired, ok := tester.AccessByRole(ui.RoleToggleButton, "Paired")
+		if !ok || !paired.Focusable || paired.Checked {
+			t.Fatalf("default Paired chip accessibility = %+v, found=%t", paired, ok)
+		}
+	} else {
+		access, ok := tester.AccessNamed("Asset pairing")
+		if !ok || access.Role != ui.RolePopUpButton || access.Value != "All" || access.Expanded || access.Expandable || !access.Focusable {
+			t.Fatalf("pairing filter accessibility = %#v, found=%v", access, ok)
+		}
 	}
 	if !tester.HasText("3 assets") {
 		t.Fatal("all-filter count is not visible")
 	}
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	choosePairingFilter(t, tester, pairingPaired)
 	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 assets") {
 		t.Fatalf("paired state/count = %v", desktop.pairingFilter)
 	}
@@ -96,12 +98,7 @@ func TestAssetsPairingFilterUsesLoadedRowsAndKeepsPreviewSelectionSafe(t *testin
 	if _, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(third.ID, third.FileName)); found {
 		t.Fatal("unpaired row remains visible in Paired filter")
 	}
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	choosePairingFilter(t, tester, pairingUnpaired)
 	if _, rowFound := tester.AccessByRole(ui.RoleButton, assetListItemLabel(third.ID, third.FileName)); desktop.pairingFilter != pairingUnpaired || !tester.HasText("1 asset") || !rowFound {
 		t.Fatalf("unpaired state/count/row incorrect; filter=%v", desktop.pairingFilter)
 	}
@@ -136,29 +133,32 @@ func TestPairingFilterRejectsStaleGeneration(t *testing.T) {
 		t.Fatalf("stale action for reused row ID changed state: filter=%v selected=%d", desktop.pairingFilter, desktop.selectedID)
 	}
 
-	tester := ui.NewTester(desktop.View, float32(800), float32(500))
-	tester.Frame()
-	if _, visible := tester.AccessNamed("Asset pairing"); !visible {
+	desktop.page = canvasPage
+	tester := ui.NewTester(desktop.View, 800, 500)
+	openCatalogFilters(t, tester)
+	if _, visible := tester.AccessByRole(ui.RoleGroup, "Relationships"); !visible {
 		t.Fatal("pairing filter is missing while repository is ready")
 	}
+	readyAction := desktop.pairingFilterAction()
 	desktop.runOnUI(func() { desktop.loading = true })
 	tester.Frame()
-	if _, visible := tester.AccessNamed("Asset pairing"); visible {
-		t.Fatal("pairing control remained visible while loading")
+	readyAction(pairingPaired)
+	if desktop.pairingFilterAction() != nil || desktop.pairingFilter != pairingAll {
+		t.Fatal("loading repository accepted pairing actions")
 	}
 	desktop.runOnUI(func() { desktop.loading = false })
 	tester.Frame()
-	if _, visible := tester.AccessNamed("Asset pairing"); !visible {
-		t.Fatal("pairing filter did not return after loading")
+	choosePairingFilter(t, tester, pairingPaired)
+	if desktop.pairingFilter != pairingPaired {
+		t.Fatal("pairing filter did not resume after loading")
 	}
-	desktop.pairingFilter = pairingPaired
 	desktop.Close()
 	tester.Frame()
 	if desktop.pairingFilter != pairingAll {
-		t.Fatalf("closing desktop retained filter %v", desktop.pairingFilter)
+		t.Fatal("closing desktop retained its pairing filter")
 	}
-	if _, visible := tester.AccessNamed("Asset pairing"); visible {
-		t.Fatal("pairing control remained visible after close")
+	if _, visible := tester.AccessByRole(ui.RoleGroup, "Relationships"); visible {
+		t.Fatal("pairing filter stayed visible after closing")
 	}
 }
 
@@ -179,6 +179,10 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	tester := ui.NewTester(desktop.View, float32(900), float32(600))
 	tester.Frame()
 	openCatalogFilters(t, tester)
+	if _, floating := tester.AccessByRole(ui.RoleDialog, "Asset filters"); floating {
+		assertFloatingPairingDismissal(t, desktop, tester)
+		return
+	}
 	if err := tester.Click("Asset pairing"); err != nil {
 		t.Fatal(err)
 	}
@@ -241,5 +245,46 @@ func TestAssetsPairingFilterKeyboardEscapeAndEmptyMatches(t *testing.T) {
 	tester.Frame()
 	if desktop.pairingFilter != pairingPaired || !tester.HasText("0 assets") || !tester.HasText("No paired assets in this repository.") {
 		t.Fatalf("empty Paired state/count/message incorrect: filter=%v text=%q", desktop.pairingFilter, tester.Texts())
+	}
+}
+
+// The shipping surface has one popover for several filter-chip groups;
+// pressing Escape or clicking away must never select a chip.
+func assertFloatingPairingDismissal(t *testing.T, d *Desktop, tester *ui.Tester) {
+	t.Helper()
+	open := func() {
+		t.Helper()
+		openCatalogFilters(t, tester)
+		if chip, found := tester.AccessByRole(ui.RoleToggleButton, "Paired"); !found || chip.Checked || !chip.Focusable {
+			t.Fatalf("open Paired chip = %+v, found=%t", chip, found)
+		}
+	}
+	closed := func(gesture string) {
+		t.Helper()
+		if _, shown := tester.AccessByRole(ui.RoleDialog, "Asset filters"); shown ||
+			d.pairingFilter != pairingAll || !d.drawerAssetsVisibleOnUI() {
+			t.Fatalf("%s left filters open or changed the drawer/filter", gesture)
+		}
+	}
+	open()
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	closed("Escape")
+	if !tester.Focused("Filter assets") {
+		t.Fatal("Escape did not return focus to the filter trigger")
+	}
+	open()
+	panel, found := tester.AccessByRole(ui.RoleDialog, "Asset filters")
+	outside := ui.Point{X: 800, Y: 500}
+	if !found || rectContainedBy(ui.Rect{X: outside.X, Y: outside.Y, W: 1, H: 1}, panel.Bounds) {
+		t.Fatalf("test point is not outside the open filter popover: %+v", panel.Bounds)
+	}
+	tester.ClickAt(outside)
+	tester.Frame()
+	closed("outside click")
+	open()
+	choosePairingFilter(t, tester, pairingPaired)
+	if d.pairingFilter != pairingPaired || !tester.HasText("0 assets") || !tester.HasText("No paired assets in this repository.") {
+		t.Fatalf("empty Paired state/count/message incorrect: %q", tester.Texts())
 	}
 }

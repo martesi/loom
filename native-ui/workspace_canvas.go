@@ -252,11 +252,11 @@ func canvasWorkspace(data *WorkspaceData, selectedID int64, actions workspaceAct
 		})
 	})
 	return func() {
-		renderCanvasDrawers(data, actions, frame.Peek().selectedEdges)
+		renderCanvasDrawers(data, actions)
 	}
 }
 
-func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, selectedEdges []int64) {
+func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions) {
 	if actions.FocusCanvas {
 		return
 	}
@@ -265,25 +265,12 @@ func renderCanvasDrawers(data *WorkspaceData, actions workspaceActions, selected
 			return
 		}
 		c := ui.Current()
-		if extendedWorkspace {
-			actions.Drawers.renderAssets(data, actions, c.Theme())
-			return
-		}
 		// Floating Assets bind paint colors in place. Its gallery geometry
 		// needs only the stable spacing of the theme at construction.
 		actions.Drawers.renderAssets(data, actions, ui.Untrack(c.Theme))
 	}
 	if actions.Drawers.renderFloating != nil {
 		actions.Drawers.renderFloating(drawAssets)
-		return
-	}
-	if actions.Drawers.assetsVisible && actions.Drawers.renderAssets != nil {
-		renderCanvasDrawerOverlay(false, actions.Drawers.assetsWidth, drawAssets)
-	}
-	if actions.Drawers.renderInspector != nil {
-		renderCanvasDrawerOverlay(true, actions.Drawers.inspectorWidth, func() {
-			actions.Drawers.renderInspector(selectedEdges)
-		})
 	}
 }
 

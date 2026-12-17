@@ -41,7 +41,7 @@ func TestNativeEdgeContextMenuTakesSelectionFromAssets(t *testing.T) {
 				case "focus":
 					tester.Key(ui.Cmd, ui.KeyBackslash)
 				case "closed":
-					tester.Key(ui.Cmd, ui.KeyB)
+					closeCatalogDrawer(t, tester)
 				}
 				tester.Frame()
 				if !d.canvasSelectionUsesAssetsOnUI() || !slices.Equal(d.selectedCanvasEdges, remembered) ||
