@@ -141,12 +141,37 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 				want = newer
 			}
 
+			notice := func(reason string, w, h float32) {
+				t.Helper()
+				tester.Advance(250 * time.Millisecond)
+				alert, ok := tester.AccessByRole(ui.RoleAlert, copyPathErrorTitle)
+				card, placed := tester.AccessByRole(ui.RoleGroup, "Action failure")
+				offset := float32(16)
+				if w < 820 {
+					offset = 60
+				}
+				if !ok || alert.Description != reason || !placed ||
+					card.Bounds.X+card.Bounds.W != w-16 || card.Bounds.Y+card.Bounds.H != h-offset ||
+					d.errorText != "" || tester.Clipboard() != want {
+					t.Fatalf("expected a bottom-right copy notice, not inline error: alert=%+v card=%+v inline=%q", alert, card, d.errorText)
+				}
+			}
 			openPath("tie-a.png")
 			tester.FailClipboard(errors.New("clipboard unavailable"))
 			click(command)
-			awaitRepositoryPhase(t, dispatch, func() bool { return d.errorText == "" }, func() { tester.Frame() }, "asset path clipboard failure")
-			if d.errorText != "Could not copy the file path to the clipboard." || tester.Clipboard() != want {
-				t.Fatalf("failed copy replaced clipboard or lost its notice: %q", d.errorText)
+			awaitRepositoryPhase(t, dispatch, func() bool { return !d.revealNotice.Peek().visible() }, func() { tester.Frame() }, "asset path clipboard failure")
+			notice(copyPathWriteReason, 1240, 900)
+			if !tester.Focused(assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")) {
+				t.Fatal("copy notice stole focus from the invoking row")
+			}
+			tester.Resize(680, 480)
+			tester.Frame()
+			notice(copyPathWriteReason, 680, 480)
+			tester.Resize(1240, 900)
+			tester.Frame()
+			click("Dismiss notification")
+			if d.revealNotice.Peek().visible() || !tester.Focused(assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")) {
+				t.Fatal("dismissal did not clear the notice and restore invoking row focus")
 			}
 			tester.FailClipboard(nil)
 
@@ -155,12 +180,32 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 				t.Fatal(err)
 			}
 			click(command)
-			awaitRepositoryPhase(t, dispatch, func() bool { return d.errorText == "" }, func() { tester.Frame() }, "stale asset path refusal")
-			if d.errorText != "Could not copy the file path. Check that the file is still available." || tester.Clipboard() != want {
-				t.Fatalf("stale copy replaced clipboard or lost its notice: %q", d.errorText)
-			}
+			awaitRepositoryPhase(t, dispatch, func() bool { return !d.revealNotice.Peek().visible() }, func() { tester.Frame() }, "stale asset path refusal")
+			notice(copyPathSourceReason, 1240, 900)
 
 			if view == "Asset list view" {
+				func() {
+					unlock := store.LockRepoOperations(path)
+					defer unlock()
+					sequence := d.clipboardCopySequence
+					openPath("newest.png")
+					click(command)
+					openMenu("tie-b.png")
+					click("Preview")
+					if d.clipboardCopySequence != sequence+1 || d.lightbox == nil {
+						t.Fatal("fixture did not open Preview with the copy still pending")
+					}
+				}()
+				d.noOwnerWork.Wait()
+				drainQueuedUpdates(dispatch)
+				tester.Frame()
+				click("Close preview")
+				tester.Advance(250 * time.Millisecond)
+				_, alert := tester.AccessByRole(ui.RoleAlert, copyPathErrorTitle)
+				if d.lightbox != nil || d.revealNotice.Peek().visible() || alert || tester.Clipboard() != want {
+					t.Fatal("a failed copy from behind Preview reappeared after it closed")
+				}
+
 				func() {
 					unlock := store.LockRepoOperations(path)
 					defer unlock()
@@ -181,7 +226,7 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 				}
 				drainQueuedUpdates(dispatch)
 				tester.Frame()
-				if tester.Clipboard() != want || d.errorText != "" {
+				if tester.Clipboard() != want || d.revealNotice.Peek().visible() || d.errorText != "" {
 					t.Fatal("closing Assets did not discard the pending copy result")
 				}
 			}
@@ -254,5 +299,63 @@ func TestPeekAssetsKeepsPendingPathCopyVisible(t *testing.T) {
 				t.Fatal("peek stayed open after the path copy completed")
 			}
 		})
+	}
+}
+
+func TestAssetsCopyPathCopiesRegisteredLinkAlias(t *testing.T) {
+	prior := extendedWorkspace
+	extendedWorkspace = false
+	t.Cleanup(func() { extendedWorkspace = prior })
+	path, images := seedAssetSortAssets(t)
+	const name = "tie-a.png"
+	asset := images[name]
+	target := filepath.Join(t.TempDir(), "original.png")
+	data, err := os.ReadFile(asset.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(asset.FilePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, asset.FilePath); err != nil {
+		t.Skipf("file symlink unavailable: %v", err)
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, scanErr := repo.ScanAndRegisterImages(t.Context())
+	row, rowErr := repo.GetImageByID(asset.ID)
+	if closeErr := repo.Close(); scanErr != nil || rowErr != nil || closeErr != nil || row.FilePath != asset.FilePath {
+		t.Fatalf("catalog did not retain linked alias: %v / %v / %v, path %q", scanErr, rowErr, closeErr, row.FilePath)
+	}
+	d, dispatcher, tester := openPreviewWindowMedia(t, path)
+	tester.Resize(1240, 900)
+	tester.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+	}
+	click("Assets")
+	click("Asset list view")
+	if err := tester.RightClick(assetListItemLabel(asset.ID, name)); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	click("Copy")
+	click("Copy as Path")
+	awaitRepositoryPhase(t, dispatcher, func() bool {
+		return tester.Clipboard() == "" && !d.revealNotice.Peek().visible()
+	}, tester.Frame, "linked asset path copy")
+	if got := tester.Clipboard(); got != row.FilePath || !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) ||
+		d.revealNotice.Peek().visible() || d.errorText != "" {
+		t.Fatalf("expected only the linked alias as plain text, got clipboard %q, notice %v, inline %q",
+			got, d.revealNotice.Peek().visible(), d.errorText)
 	}
 }

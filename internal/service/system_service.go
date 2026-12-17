@@ -60,6 +60,16 @@ func startFileManager(path string, wait time.Duration) error {
 // CheckAssetFileLocation verifies that an Inspector selection still refers to
 // a regular, registered file inside the repository.
 func CheckAssetFileLocation(ctx context.Context, repoPath string, id int64, path string) error {
+	return checkAssetFileEntry(ctx, repoPath, id, path, false)
+}
+
+// CheckAssetPathForClipboard verifies the registered entry, not its target.
+// Copying path text does not need access to the asset's contents.
+func CheckAssetPathForClipboard(ctx context.Context, repoPath string, id int64, path string) error {
+	return checkAssetFileEntry(ctx, repoPath, id, path, true)
+}
+
+func checkAssetFileEntry(ctx context.Context, repoPath string, id int64, path string, pathOnly bool) error {
 	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
 	if err != nil {
 		return err
@@ -91,7 +101,16 @@ func CheckAssetFileLocation(ctx context.Context, repoPath string, id int64, path
 	defer parent.Close()
 	name := filepath.Base(relative)
 	entry, err := parent.Lstat(name)
-	if err != nil || !entry.Mode().IsRegular() {
+	if err != nil {
+		return ErrStaleImagePath
+	}
+	if pathOnly {
+		if entry.Mode().IsRegular() || entry.Mode()&os.ModeSymlink != 0 {
+			return ctx.Err()
+		}
+		return ErrStaleImagePath
+	}
+	if !entry.Mode().IsRegular() {
 		return ErrStaleImagePath
 	}
 	file, opened, err := openRegularNativeSource(parent, name)
