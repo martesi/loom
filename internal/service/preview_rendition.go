@@ -17,7 +17,7 @@ import (
 	"loom/internal/store"
 )
 
-const maxStagedRenditionBytes = 256 << 20
+const maxStagedVideoRenditionBytes = 256 << 20
 
 // OriginalJPEGDecoder decodes already verified, bounded JPEG bytes at full size.
 type OriginalJPEGDecoder func(context.Context, []byte, int, int, int) image.Image
@@ -306,7 +306,9 @@ func (p *previewSession) renderMissingRendition(ctx context.Context, r PreviewRe
 	if previewRevision(row.path, before.Size(), before.ModTime(), row.revision) != token {
 		return nil, errPreviewSnapshotStale
 	}
-	if before.Size() > maxStagedRenditionBytes || before.Size() <= 0 {
+	// Still images are streamed to disk and bounded by the decoder, not by
+	// their encoded size. Keep a spool limit for potentially long videos.
+	if before.Size() <= 0 || r.IsVideo && before.Size() > maxStagedVideoRenditionBytes {
 		return nil, errPreviewSnapshotStale
 	}
 
