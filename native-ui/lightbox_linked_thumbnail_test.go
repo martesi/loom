@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -17,14 +18,18 @@ import (
 )
 
 func TestLightboxLinkedThumbnailUsesCachedPixels(t *testing.T) {
-	testLightboxLinkedPreview(t, false)
+	testLightboxLinkedPreview(t, image.Pt(7000, 4000), false)
 }
 
 func TestLightboxSiblingLinkDisplaysOriginalWithoutFileActions(t *testing.T) {
-	testLightboxLinkedPreview(t, true)
+	testLightboxLinkedPreview(t, image.Pt(1440, 1440), true)
 }
 
-func testLightboxLinkedPreview(t *testing.T, original bool) {
+func TestLightboxSiblingLinkUsesTilesForWideOriginal(t *testing.T) {
+	testLightboxLinkedPreview(t, image.Pt(8200, 500), true)
+}
+
+func testLightboxLinkedPreview(t *testing.T, want image.Point, original bool) {
 	t.Helper()
 	if !cachedPreviewFixtureSupported() {
 		t.Skip("disk preview requires Linux or Windows")
@@ -34,14 +39,15 @@ func testLightboxLinkedPreview(t *testing.T, original bool) {
 	for _, name := range []string{"linked.jpg", "regular.jpg"} {
 		bounds := image.Rect(0, 0, 80, 60)
 		if name == "linked.jpg" {
-			if original {
-				bounds = image.Rect(0, 0, 1440, 1440)
-			} else {
-				// A present original beyond both portable and native JPEG axis limits.
-				bounds = image.Rect(0, 0, 8200, 500)
-			}
+			bounds = image.Rectangle{Max: want}
 		}
-		pixels := image.NewRGBA(bounds)
+		var pixels draw.Image
+		if name == "linked.jpg" && !original {
+			// A valid still whose decoded planes exceed the working budget.
+			pixels = image.NewGray(bounds)
+		} else {
+			pixels = image.NewRGBA(bounds)
+		}
 		draw.Draw(pixels, pixels.Bounds(), image.NewUniform(color.RGBA{R: 220, A: 255}), image.Point{}, draw.Src)
 		file, err := os.Create(filepath.Join(path, name))
 		if err != nil {
@@ -95,7 +101,7 @@ func testLightboxLinkedPreview(t *testing.T, original bool) {
 	tester.Frame()
 	_, thumbnail := tester.AccessByRole(ui.RoleStatus, "Thumbnail only")
 	pixel := tester.Image().RGBAAt(600, 400)
-	if s.bitmap == nil || thumbnail == original || s.viewOnly != original {
+	if !s.hasImage() || thumbnail == original || s.viewOnly != original {
 		t.Fatalf("wrong linked image presentation: %q", tester.Texts())
 	}
 	_, alert := tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle)
@@ -103,8 +109,14 @@ func testLightboxLinkedPreview(t *testing.T, original bool) {
 		t.Fatalf("wrong linked original failure notice: %q", tester.Texts())
 	}
 	if original {
-		if w, h := s.bitmap.Size(); w != 1440 || h != 1440 || s.camera.zoom != 1 {
-			t.Fatalf("sibling original did not open at full resolution and fit: %dx%d, zoom %g", w, h, s.camera.zoom)
+		var size image.Point
+		if s.tiles != nil {
+			size = s.tiles.size
+		} else {
+			size.X, size.Y = s.bitmap.Size()
+		}
+		if size != want || s.camera.zoom != 1 || (s.tiles != nil) != (want.X > 4096) {
+			t.Fatalf("sibling original did not open at full resolution and fit: %v, zoom %g, tiled %t", size, s.camera.zoom, s.tiles != nil)
 		}
 		if pixel.R <= 150 || pixel.G >= 50 || pixel.B >= 50 {
 			t.Fatalf("sibling link did not display the red original: %v", pixel)
@@ -114,8 +126,13 @@ func testLightboxLinkedPreview(t *testing.T, original bool) {
 				t.Fatalf("%s permits a file action from a display-only original", label)
 			}
 		}
-	} else if pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
-		t.Fatalf("decoder-ineligible link must show the blue cache, not original pixels: %v", pixel)
+	} else {
+		if pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
+			t.Fatalf("decoder-ineligible link must show the blue cache, not original pixels: %v", pixel)
+		}
+		if alert, _ := tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle); !strings.Contains(alert.Description, "memory budget") {
+			t.Fatalf("actual budget refusal did not identify the reason: %+v", alert)
+		}
 	}
 
 	if err := tester.Click("Next image"); err != nil {

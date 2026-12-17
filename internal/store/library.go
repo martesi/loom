@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"strings"
 )
 
@@ -33,40 +32,88 @@ type LibraryAsset struct {
 	Paired bool
 }
 
-const libraryAssetSelectCols = imageSelectCols + `,
-	(SELECT json_group_array(t.name ORDER BY t.name) FROM image_tags it
-	 JOIN tags t ON t.id = it.tag_id WHERE it.image_id = images.id),
+const libraryAssetSelectCols = imageSelectCols + `, t.name,
 	EXISTS (SELECT 1 FROM relationships WHERE source_image_id = images.id)
 	OR EXISTS (SELECT 1 FROM relationships WHERE derived_image_id = images.id)`
 
 // ListLibraryAssetsContext returns Assets and their metadata from one SQLite
 // snapshot, without binding every result ID back into the database.
 func (r *Repo) ListLibraryAssetsContext(ctx context.Context, q LibraryQuery) ([]LibraryAsset, error) {
-	return queryLibraryImages(ctx, r.DB, q, libraryAssetSelectCols, func(rows *sql.Rows) (LibraryAsset, error) {
-		asset := LibraryAsset{Tags: []string{}}
-		var tags string
-		var err error
-		asset.Image, err = scanImage(rows, &tags, &asset.Paired)
-		if err == nil && tags != "[]" {
-			err = json.Unmarshal([]byte(tags), &asset.Tags)
+	rows, err := queryLibraryRows(ctx, r.DB, q, true)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var assets []LibraryAsset
+	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		return asset, err
-	})
+		var tag sql.NullString
+		var paired bool
+		img, err := scanImage(rows, &tag, &paired)
+		if err != nil {
+			return nil, err
+		}
+		if len(assets) == 0 || assets[len(assets)-1].ID != img.ID {
+			assets = append(assets, LibraryAsset{Image: img, Tags: []string{}, Paired: paired})
+		}
+		// Scan SQLite's raw TEXT or BLOB value like the old tag query. JSON
+		// rejects BLOBs and can replace invalid UTF-8 in stored TEXT names.
+		if tag.Valid {
+			asset := &assets[len(assets)-1]
+			asset.Tags = append(asset.Tags, tag.String)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return assets, nil
 }
 
 func (r *Repo) listImagesFilteredContext(ctx context.Context, q LibraryQuery, afterScan func()) ([]Image, error) {
-	return queryLibraryImages(ctx, r.DB, q, imageSelectCols, func(rows *sql.Rows) (Image, error) {
+	rows, err := queryLibraryRows(ctx, r.DB, q, false)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var images []Image
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !rows.Next() {
+			break
+		}
 		img, err := scanImage(rows)
-		if err == nil && afterScan != nil {
+		if err != nil {
+			return nil, err
+		}
+		if afterScan != nil {
 			afterScan()
 		}
-		return img, err
-	})
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		images = append(images, img)
+	}
+	if err := rows.Err(); err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return images, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return images, nil
 }
 
-func queryLibraryImages[T any](ctx context.Context, db *sql.DB, q LibraryQuery,
-	columns string, scan func(*sql.Rows) (T, error),
-) ([]T, error) {
+func queryLibraryRows(ctx context.Context, db *sql.DB, q LibraryQuery, withTags bool) (*sql.Rows, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -112,46 +159,14 @@ func queryLibraryImages[T any](ctx context.Context, db *sql.DB, q LibraryQuery,
 		args = append(args, like, like, like)
 	}
 
-	query := `SELECT ` + columns + ` FROM images`
-	if len(conditions) > 0 {
-		query += " WHERE " + strings.Join(conditions, " AND ")
+	query := `SELECT ` + imageSelectCols + ` FROM images`
+	order := ` ORDER BY images.created_at DESC, images.id DESC`
+	if withTags {
+		query = `SELECT ` + libraryAssetSelectCols + ` FROM images
+			LEFT JOIN image_tags ON image_tags.image_id = images.id
+			LEFT JOIN tags t ON t.id = image_tags.tag_id`
+		order += `, t.name`
 	}
-	query += " ORDER BY images.created_at DESC, images.id DESC"
-
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var images []T
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if !rows.Next() {
-			break
-		}
-		img, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		images = append(images, img)
-	}
-	if err := rows.Err(); err != nil {
-		if ctx.Err() != nil {
-			return nil, err
-		}
-		return images, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return images, nil
+	query += " WHERE " + strings.Join(conditions, " AND ") + order
+	return db.QueryContext(ctx, query, args...)
 }

@@ -215,9 +215,12 @@ func TestLibraryAssetsBeyondSQLiteBindLimit(t *testing.T) {
 		FROM seq`, activeCount, filepath.Join(repo.Path, "asset-"), activeCount, activeCount, activeCount, activeCount, activeCount); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"zeta, \"quoted\"", "alpha"} {
-		id, err := repo.FindOrCreateTag(name)
-		if err != nil {
+	// Older catalogs can contain both TEXT and BLOB tags, including bytes
+	// that cannot make a round trip through JSON strings.
+	invalidText := string([]byte{0xff, 0x80, 'x'})
+	for _, name := range []any{"zeta, \"quoted\"", "alpha", "", invalidText, []byte{0}, []byte("alpha")} {
+		var id int64
+		if err := repo.DB.QueryRowContext(t.Context(), `INSERT INTO tags(name) VALUES (?) RETURNING id`, name).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := repo.AddImageTag(activeCount, id); err != nil {
@@ -244,7 +247,7 @@ func TestLibraryAssetsBeyondSQLiteBindLimit(t *testing.T) {
 			t.Fatalf("asset %d = %d, want %d", i, row.ID, id)
 		}
 	}
-	if row := active[0]; !row.Placed || !row.Paired || !reflect.DeepEqual(row.Tags, []string{"alpha", "zeta, \"quoted\""}) {
+	if row := active[0]; !row.Placed || !row.Paired || !reflect.DeepEqual(row.Tags, []string{"", "alpha", "zeta, \"quoted\"", invalidText, "\x00", "alpha"}) {
 		t.Fatalf("active row lost metadata: %+v", row)
 	}
 	if row := active[1]; row.Paired || row.Tags == nil || len(row.Tags) != 0 {

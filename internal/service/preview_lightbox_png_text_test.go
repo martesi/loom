@@ -29,7 +29,7 @@ func TestLightboxRenditionPNGIgnoresCompressedTextWithoutWideningFFmpegAdmission
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tagged := add(tc.name, append([]byte(tc.header), text.Bytes()...))
-			pixels, _ := decodeSelectedLightboxOriginal(t.Context(), tagged, ".png")
+			pixels, _ := decodeSelectedLightboxOriginal(t.Context(), tagged, ".png", nil)
 			if pixels == nil || color.RGBAModel.Convert(pixels.At(0, 0)).(color.RGBA) != fill {
 				t.Fatal("direct decoder did not return the original pixels")
 			}
@@ -43,7 +43,7 @@ func TestLightboxRenditionPNGIgnoresCompressedTextWithoutWideningFFmpegAdmission
 		add("acTL", make([]byte, 8)),
 		add("iTXt", make([]byte, maxScannedPNGAncillary+1)),
 	} {
-		if pixels, _ := decodeSelectedLightboxOriginal(t.Context(), tagged, ".png"); pixels != nil {
+		if pixels, _ := decodeSelectedLightboxOriginal(t.Context(), tagged, ".png", nil); pixels != nil {
 			t.Fatal("relaxed text rule admitted protected metadata or bypassed the ancillary budget")
 		}
 	}

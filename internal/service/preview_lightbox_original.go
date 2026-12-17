@@ -18,15 +18,21 @@ import (
 	"loom/internal/media"
 )
 
-// The selected PNG and JPEG paths can hold one 8-bit decoded image and
-// one premultiplied RGBA copy, together bounded to 96 MiB. Background
-// PNG previews keep the smaller budget, and all paths keep the axis limit.
+// A selected full-frame decode can hold the detached input, a codec copy,
+// working planes and the RGBA upload together. Budget those allocations, not
+// an image's shape or the smaller file limit used by background PNG previews.
 const (
-	lightboxSelectedStillPixelLimit = (96 << 20) / 8
-	// A 16-bit PNG can use eight bytes per decoded pixel before the
-	// four-byte display copy. Keep both within the same selected budget.
-	lightboxSelected16BitPNGPixelLimit = (96 << 20) / 12
+	lightboxOriginalWorkingBytes = 384 << 20
+	lightboxOriginalInputBudget  = lightboxOriginalWorkingBytes / 3
 )
+
+var lightboxOriginalWork = make(chan struct{}, 1)
+
+func lightboxOriginalPixelBudget(data []byte) int {
+	// The largest decoder working set here is a full frame with component
+	// and conversion buffers. Count compressed bytes twice for decoder copies.
+	return max(0, lightboxOriginalWorkingBytes-2*len(data)) / 16
+}
 
 // Only the selected still uses original pixels. Keep the detached input
 // bytes bounded separately from the decoded pixels.
@@ -47,13 +53,13 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
 	}
-	if info.Size() > scannedPNGByteLimit {
+	if info.Size() > lightboxOriginalInputBudget {
 		return nil, nil, LightboxOriginalByteLimit
 	}
 	if info.Size() <= 0 {
 		return nil, nil, LightboxOriginalDecode
 	}
-	data, before, err := p.readSmallRenditionSource(rel, row, token, nil)
+	data, before, err := p.readRenditionSourceWithin(ctx, rel, row, token, nil, lightboxOriginalInputBudget)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -65,19 +71,13 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if cached := p.lightboxOriginals.reuse(generation, false); cached != nil {
 		pixels = cached
 	} else {
-		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext)
-		if pixels == nil && decoder != nil && (ext == ".jpg" || ext == ".jpeg") {
-			pixels = tryLargeLightboxJPEG(ctx, data, decoder)
-		}
-		if pixels == nil {
-			pixels = tryLargePortableJPEG(ctx, data, ext, rgbaLightboxJPEG)
-		}
+		pixels, animation = decodeSelectedLightboxOriginal(ctx, data, ext, decoder)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	if pixels == nil {
-		return nil, nil, previewOriginalDecodeError{nativeDecodeFailure("original_decode", row.path, data)}
+		return nil, nil, selectedOriginalDecodeFailure(row.path, data)
 	}
 	var reusable *image.RGBA
 	if animation == nil {
@@ -93,7 +93,7 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if after != row || current != token {
 		return nil, nil, errPreviewSnapshotStale
 	}
-	if _, _, err := p.readSmallRenditionSource(rel, row, token, before); err != nil {
+	if _, _, err := p.readRenditionSourceWithin(ctx, rel, row, token, before, lightboxOriginalInputBudget); err != nil {
 		return nil, nil, err
 	}
 	if ctx.Err() == nil {
@@ -111,12 +111,25 @@ func lightboxStillExtension(ext string) bool {
 	}
 }
 
-func decodeSelectedLightboxOriginal(ctx context.Context, data []byte, ext string) (pixels image.Image, animation *PreviewAnimation) {
+func decodeSelectedLightboxOriginal(ctx context.Context, data []byte, ext string, nativeJPEG OriginalJPEGDecoder) (pixels image.Image, animation *PreviewAnimation) {
+	if len(data) > lightboxOriginalInputBudget || ctx.Err() != nil {
+		return nil, nil
+	}
+	pixelLimit := lightboxOriginalPixelBudget(data)
 	switch ext {
 	case ".avif":
-		pixels = media.DecodeSelectedAVIFStill(data)
+		pixels = media.DecodeSelectedAVIFStill(data, pixelLimit)
+	case ".jpg", ".jpeg":
+		if nativeJPEG != nil {
+			pixels = tryLargeLightboxJPEG(ctx, data, nativeJPEG)
+		}
+		if pixels == nil && ctx.Err() == nil {
+			if decoded := decodeOrientedJPEGWithin(data, pixelLimit, true); decoded != nil {
+				pixels = rgbaLightboxJPEG(decoded)
+			}
+		}
 	case ".webp":
-		pixels = decodeLightboxWebP(data, lightboxSelectedStillPixelLimit, true)
+		pixels = decodeLightboxWebP(data, pixelLimit, true)
 	case ".gif":
 		animation = decodeLightboxGIF(ctx, data)
 		if animation != nil {
@@ -126,7 +139,7 @@ func decodeSelectedLightboxOriginal(ctx context.Context, data []byte, ext string
 			}
 		}
 	case ".png":
-		if decoded := decodeLightboxPNGWithinBudget(data, lightboxSelectedStillPixelLimit, lightboxSelected16BitPNGPixelLimit); decoded != nil {
+		if decoded := decodeLightboxPNGWithin(data, pixelLimit, pixelLimit, true); decoded != nil {
 			pixels = decoded
 		}
 	default:
@@ -155,7 +168,7 @@ func decodeLightboxWebP(data []byte, pixelLimit int, selected bool) image.Image 
 	hasEXIF := len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&0x08 != 0
 	cfg, err := webp.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
-		cfg.Width > maxPreviewAxis || cfg.Height > maxPreviewAxis || cfg.Width > pixelLimit/cfg.Height {
+		(!selected && (cfg.Width > maxPreviewAxis || cfg.Height > maxPreviewAxis)) || cfg.Width > pixelLimit/cfg.Height {
 		return nil
 	}
 	if hasEXIF && (!selected || data[20]&(0x20|0x02) != 0 || !webpHasIdentityEXIF(data)) {
@@ -241,7 +254,15 @@ func decodeLightboxPNG(data []byte) *image.RGBA {
 }
 
 func decodeLightboxPNGWithinBudget(data []byte, pixelLimit, highDepthPixelLimit int) *image.RGBA {
-	if !admitPNGChunks(data, true) {
+	return decodeLightboxPNGWithin(data, pixelLimit, highDepthPixelLimit, false)
+}
+
+func decodeLightboxPNGWithin(data []byte, pixelLimit, highDepthPixelLimit int, selected bool) *image.RGBA {
+	byteLimit := scannedPNGByteLimit
+	if selected {
+		byteLimit = lightboxOriginalInputBudget
+	}
+	if !admitPNGChunksWithin(data, true, byteLimit) {
 		return nil
 	}
 	// The validated IHDR stores bit depth after its eight dimension bytes.
@@ -250,7 +271,7 @@ func decodeLightboxPNGWithinBudget(data []byte, pixelLimit, highDepthPixelLimit 
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	width, height := config.Width, config.Height
-	if err != nil || width <= 0 || height <= 0 || width > maxPreviewAxis || height > maxPreviewAxis ||
+	if err != nil || width <= 0 || height <= 0 || (!selected && (width > maxPreviewAxis || height > maxPreviewAxis)) ||
 		width > pixelLimit/height {
 		return nil
 	}

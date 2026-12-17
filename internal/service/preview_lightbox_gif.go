@@ -35,7 +35,7 @@ func admitLightboxGIF(data []byte) bool {
 	}
 	u16 := func(data []byte) int { return int(binary.LittleEndian.Uint16(data)) }
 	w, h := u16(data[6:8]), u16(data[8:10])
-	if !validPreviewDimensions(w, h) || w*h > lightboxGIFCanvasPixels {
+	if w == 0 || h == 0 || w > lightboxOriginalPixelBudget(data)/h {
 		return false
 	}
 	tableSize := func(flags byte) int {
@@ -90,7 +90,10 @@ func admitLightboxGIF(data []byte) bool {
 				return false
 			}
 			frames++
-			if frames > lightboxGIFMaxFrames || frames > lightboxGIFTotalPixels/(w*h) {
+			// A single frame has the same allocation budget as other selected
+			// stills. Only animation retains the multi-frame compositing limits.
+			if frames > 1 && (!validPreviewDimensions(w, h) || w*h > lightboxGIFCanvasPixels ||
+				frames > lightboxGIFMaxFrames || frames > lightboxGIFTotalPixels/(w*h)) {
 				return false
 			}
 			at += 9 + tableSize(data[at+8])
