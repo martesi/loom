@@ -33,7 +33,6 @@ type previewSession struct {
 	work                  sync.WaitGroup
 	renditions            decodedRenditions
 	lightboxOriginals     lightboxOriginalCache
-	writtenPreviews       uint64 // guarded by previewCacheFiles
 	done                  chan struct{}
 	closeErr              error
 	afterClose            func() error

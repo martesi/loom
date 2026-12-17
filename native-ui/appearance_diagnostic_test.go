@@ -28,7 +28,7 @@ func TestAppearanceThemeUpdatesWithoutSnapshotWarnings(t *testing.T) {
 				}
 				before = len(v.Untracked())
 			}
-			if err := v.Click("Appearance"); err != nil {
+			if err := v.Click("App"); err != nil {
 				t.Fatal(err)
 			}
 			v.Frame()

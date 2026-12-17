@@ -33,7 +33,7 @@ func TestCanvasPaintersFollowLiveTheme(t *testing.T) {
 				if theme == "dark" {
 					v.Key(ui.Cmd, ui.KeyComma)
 					awaitSettingsLoad(t, d, v, q)
-					if err := v.Click("Appearance"); err != nil {
+					if err := v.Click("App"); err != nil {
 						t.Fatal(err)
 					}
 					v.Frame()

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 )
 
 // Invalidation fences cache writes that were still encoding when the clear
@@ -45,11 +44,15 @@ func (p *previewSession) persistNativeRendition(ctx context.Context, r PreviewRe
 	if err != nil {
 		return
 	}
-	cache, err := openPurgeRepositoryPath(p.repo.Path, filepath.Join(p.repo.Path, filepath.Dir(name)), rootIdentity)
+	disk, err := openNativePreviewDisk(p.repo.Path, rootIdentity)
 	if err != nil {
 		return
 	}
-	defer cache.Close()
+	defer disk.close()
+	cache := disk.dirs[0]
+	if cache == nil {
+		return
+	}
 	name = filepath.Base(name)
 	if _, err := cache.Lstat(name); !os.IsNotExist(err) {
 		return
@@ -60,23 +63,29 @@ func (p *previewSession) persistNativeRendition(ctx context.Context, r PreviewRe
 		return
 	}
 	defer source.Close()
+	info, err := source.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxConfinedPreviewBytes {
+		return
+	}
+	pending := nativePreviewDiskFile{name: name, tier: r.Tier, bytes: info.Size()}
+	bytes, admit, err := disk.reserve(ctx, NativePreviewDiskBudgetBytes(), pending, false)
+	if err != nil || !admit {
+		return
+	}
+	// A temp and its final name are the same inode. Reserve its total
+	// contribution before opening it; only the final name is accounted.
 	tmp := ".preview-" + rand.Text() + ".tmp"
 	file, err := cache.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return
 	}
 	defer cache.Remove(tmp)
-	n, copyErr := io.Copy(file, io.LimitReader(renditionSourceReader{ctx, source}, maxConfinedPreviewBytes+1))
-	if closeErr := file.Close(); copyErr != nil || closeErr != nil || n <= 0 || n > maxConfinedPreviewBytes || ctx.Err() != nil {
+	n, copyErr := io.Copy(file, io.LimitReader(renditionSourceReader{ctx, source}, pending.bytes+1))
+	if closeErr := file.Close(); copyErr != nil || closeErr != nil || n != pending.bytes || ctx.Err() != nil {
 		return
 	}
 	if err := cache.Rename(tmp, name); err != nil {
 		return
 	}
-	// Reuse the shared retention policy, but avoid scanning the entire
-	// directory once per image while a dense Canvas is opening.
-	if p.writtenPreviews%256 == 0 {
-		prunePreviewEntries(cache.FS(), cache.Remove, time.Now())
-	}
-	p.writtenPreviews++
+	disk.remember(bytes + n)
 }

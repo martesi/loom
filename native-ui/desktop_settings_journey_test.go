@@ -113,7 +113,7 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "open-settings" {
 		t.Fatalf("successful Settings load was not promoted to recents: %v", desktop.paletteRecentIDs)
 	}
-	if err := tester.Click("Appearance"); err != nil {
+	if err := tester.Click("App"); err != nil {
 		t.Fatal(err)
 	}
 	if theme, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || theme.Disabled || theme.Value != "System" {

@@ -227,6 +227,7 @@ func settingValue(value, fallback string) string {
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
 		OnThemeChange:           desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
+		OnPreviewCacheChange:    desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingPreviewCache, value) }),
 		OnImportModeChange:      desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
 		OnViewLayoutWidthChange: desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) }),
 		OnGroupSpacingChange:    desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) }),

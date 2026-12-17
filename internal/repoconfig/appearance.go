@@ -7,11 +7,12 @@ import (
 	"path/filepath"
 )
 
-// Appearance stores native display preferences separately from the recent list,
+// Appearance stores native app preferences separately from the recent list,
 // which may be updated by repository operations while these preferences save.
 type Appearance struct {
-	Theme   string `json:"theme"`
-	Density string `json:"density"`
+	Theme             string `json:"theme"`
+	Density           string `json:"density"`
+	PreviewCacheBytes int64  `json:"preview_cache_bytes,omitempty"`
 }
 
 func LoadAppearance() (Appearance, error) {
