@@ -348,12 +348,16 @@ func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
 	}
 	click("Assets")
 	click("Asset list view")
-	if err := tester.RightClick(assetListItemLabel(asset.ID, name)); err != nil {
-		t.Fatal(err)
+	copyPath := func() {
+		t.Helper()
+		if err := tester.RightClick(assetListItemLabel(asset.ID, name)); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		click("Copy")
+		click("Copy as Path")
 	}
-	tester.Frame()
-	click("Copy")
-	click("Copy as Path")
+	copyPath()
 	awaitRepositoryPhase(t, dispatcher, func() bool {
 		return tester.Clipboard() == "" && !d.revealNotice.Peek().visible()
 	}, tester.Frame, "linked asset path copy")
@@ -365,5 +369,17 @@ func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
 		d.revealNotice.Peek().visible() || d.errorText != "" {
 		t.Fatalf("expected only the absolute link target as plain text, got clipboard %q, notice %v, inline %q",
 			got, d.revealNotice.Peek().visible(), d.errorText)
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	const previous = "Keep this clipboard text"
+	tester.SetClipboard(previous)
+	copyPath()
+	awaitRepositoryPhase(t, dispatcher, func() bool { return !d.revealNotice.Peek().visible() }, tester.Frame, "broken symlink copy failure")
+	tester.Advance(250 * time.Millisecond)
+	alert, ok := tester.AccessByRole(ui.RoleAlert, copyPathErrorTitle)
+	if !ok || alert.Description != copyPathSourceReason || tester.Clipboard() != previous {
+		t.Fatalf("broken link should report a failure and preserve clipboard: alert=%+v clipboard=%q", alert, tester.Clipboard())
 	}
 }
