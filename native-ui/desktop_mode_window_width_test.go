@@ -1,10 +1,14 @@
 package nativeui
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 
+	"loom/internal/media"
 	"loom/internal/service"
+	"loom/internal/store"
 	"loom/native-ui/chronolayout"
 )
 
@@ -40,6 +44,7 @@ func TestNativeViewTransitionAndArrangeUseWindowWidthForTallBoard(t *testing.T) 
 			if err := (&service.ImageService{}).SetViewport(fixture.path, service.Viewport{Zoom: .303143}); err != nil {
 				t.Fatal(err)
 			}
+			seedTallBoardSourceDimensions(t, fixture.path)
 			d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, tc.windowW, tc.windowH)
 			host := committedCanvasBounds(t, tester)
 			id := clickNativeCanvasMode(t, d, dispatcher, tester, "view")
@@ -89,5 +94,24 @@ func TestNativeViewTransitionAndArrangeUseWindowWidthForTallBoard(t *testing.T) 
 				t.Fatalf("overview uses %.1f%% of window width (packing width %.0f)", fill*100, width)
 			}
 		})
+	}
+}
+
+// The fixture writer makes all source PNGs the same size. Seed their real
+// dimensions in one transaction: this geometry test doesn't need 200
+// discovery writes competing with the timed workspace open on Windows.
+func seedTallBoardSourceDimensions(t *testing.T, path string) {
+	t.Helper()
+	size, err := media.SourceDimensions(filepath.Join(path, "000a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Bootstrap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = repo.DB.ExecContext(t.Context(), `UPDATE images SET width = ?, height = ?`, size.Width, size.Height)
+	if err := errors.Join(err, repo.Close()); err != nil {
+		t.Fatal(err)
 	}
 }
