@@ -26,7 +26,7 @@ func TestSelectedRestorePreservesPendingImportPublication(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(anchor), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := createImportIntent(repo, batch, []ClipboardMedia{{Name: "1.png"}}, []string{target}, []string{anchor}, []string{hash}); err != nil {
+	if err := createImportIntent(repo, batch, []string{target}, []string{anchor}, []string{hash}); err != nil {
 		t.Fatal(err)
 	}
 	identity, err := writeImportStage(repo, batch, 0, anchor, content, hash)

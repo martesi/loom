@@ -125,7 +125,7 @@ func representationIdentity(file *os.File) (string, error) {
 	return fmt.Sprintf("%08x:%08x%08x", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
 }
 
-func (m *inspectorRepresentation) stage(data []byte) error {
+func (m *inspectorRepresentation) stage(data io.Reader) error {
 	const access = windows.DELETE | windows.FILE_READ_ATTRIBUTES | windows.FILE_READ_DATA | windows.FILE_WRITE_DATA
 	file, err := openWindowsPinnedComponent(m.stash, m.entry.Incoming, false, access, windows.FILE_SHARE_READ, 1, windows.FILE_CREATE)
 	if err != nil {
@@ -136,7 +136,7 @@ func (m *inspectorRepresentation) stage(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := file.Write(data); err != nil {
+	if _, err := io.Copy(file, data); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {
