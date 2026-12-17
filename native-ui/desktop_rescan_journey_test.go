@@ -43,7 +43,8 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 	if desktop.paletteRescanError != "The current workspace remains open. Try again." || len(desktop.workspace.Assets) != 1 {
 		t.Fatalf("failed rescan changed workspace: error=%q assets=%d", desktop.paletteRescanError, len(desktop.workspace.Assets))
 	}
-	if !tester.HasText("Repository rescan failed: The current workspace remains open. Try again.") || tester.HasText("injected rescan failure") {
+	assertUnifiedActionFailure(t, desktop, tester, "Repository rescan failed", "The current workspace remains open. Try again.")
+	if tester.HasText("injected rescan failure") || tester.HasText("Repository rescan failed:") {
 		t.Fatalf("rescan failure feedback is missing: %q", tester.Texts())
 	}
 	if got := logs.String(); !strings.Contains(got, "operation=rescan category=other cause=injected rescan failure") {
@@ -55,6 +56,10 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 		}
 	}
 
+	clickNativeBatchTrashControl(t, tester, "Dismiss notification")
+	if desktop.revealNotice.Peek().visible() || !desktop.settingsOpen {
+		t.Fatal("dismissing a rescan failure also dismissed Settings")
+	}
 	desktop.paletteRescan = nil
 	scrollRepositoryActions(t, tester)
 	if err := tester.Click("Rescan repository"); err != nil {

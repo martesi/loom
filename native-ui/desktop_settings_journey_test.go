@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -54,11 +55,38 @@ func TestNativeSettingsSaveFailureRemainsVisibleAfterDialogCloses(t *testing.T) 
 	awaitUpdate(t, dispatcher)()
 	tester.Frame()
 	const want = "Could not save Import files as. The previous value is still in use. Open Settings to retry."
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t save settings", want)
 	if desktop.settingsOpen || !tester.HasText(want) || tester.HasText("injected delayed settings failure") {
 		t.Fatalf("workspace should show a safe save failure without reopening Settings: %q", tester.Texts())
 	}
 	if got := logs.String(); !strings.Contains(got, "operation=save_repository_setting setting=import_mode cause=injected delayed settings failure") {
 		t.Fatalf("missing detailed developer log: %q", got)
+	}
+}
+
+func TestNativeSettingsKeepsUnrelatedActionNoticeReachable(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings toast host", []paletteWorkspaceAsset{{name: "settings.png"}})
+	desktop := &Desktop{workspace: workspace, page: canvasPage, generation: 1}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	t.Cleanup(tester.Close)
+	openPaletteCommand(t, tester, "open settings")
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	const title, reason = "Couldn’t copy files", "The clipboard couldn’t accept the files."
+	desktop.runOnUI(func() { desktop.showWorkspaceActionFailureOnUI(title, reason) })
+	tester.Frame()
+	assertUnifiedActionFailure(t, desktop, tester, title, reason)
+	if err := tester.Hover("Action failure"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(time.Minute)
+	assertUnifiedActionFailure(t, desktop, tester, title, reason)
+	if err := tester.Click("Dismiss notification"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if desktop.currentWorkspaceRevealNotice().visible() || !desktop.settingsOpen {
+		t.Fatal("Dismissing an unrelated notice should leave Settings open.")
 	}
 }
 
@@ -413,18 +441,18 @@ func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
 	}
 	selectImportMode("Move")
 	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
-	if !desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed ||
-		!strings.Contains(desktop.settingsSnapshot.Feedback, "injected first save failure") {
-		t.Fatalf("failed save feedback was not retained: %+v", desktop.settingsSnapshot)
+	const failure = "Could not save Import files as. The previous value is still in use. Choose a value to retry."
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t save settings", failure)
+	if !desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.Feedback != "" ||
+		tester.HasText("injected first save failure") {
+		t.Fatalf("failed save lost field recovery or duplicated raw error inline: %+v", desktop.settingsSnapshot)
 	}
 	selectImportMode("Link")
 	tester.Frame()
-	if !strings.Contains(desktop.settingsSnapshot.Feedback, "injected first save failure") ||
-		!tester.HasText("Could not save import_mode: injected first save failure") {
-		t.Fatalf("retry hid the previous save error before completion: %+v", desktop.settingsSnapshot)
-	}
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t save settings", failure)
 	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
-	if desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.ImportMode != "link" || writes != 2 {
+	if desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.ImportMode != "link" || writes != 2 ||
+		desktop.revealNotice.Peek().visible() {
 		t.Fatalf("same-session retry did not save successfully: availability=%+v snapshot=%+v writes=%d", desktop.settingsSnapshot.Availability[SettingImportMode], desktop.settingsSnapshot, writes)
 	}
 	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "link" {

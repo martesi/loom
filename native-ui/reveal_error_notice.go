@@ -13,6 +13,7 @@ import (
 
 type revealErrorNotice struct {
 	title, reason string
+	operation     string
 	generation    uint64
 	trigger       ui.Element
 }
@@ -128,7 +129,7 @@ func errorNotice(read func() errorNoticeContent, width func() float32, dark func
 			Opacity:   true, Pose: true, ExitDuration: 140 * time.Millisecond, ExitEase: ui.CubicBezier(.42, 0, 1, 1),
 		}
 		enter := style.Enter(style.Opacity(0), style.Y(8), style.Scale(.98))
-		if c.Preferences().ReduceMotion {
+		if ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
 			transition.Animation.Duration = 120 * time.Millisecond
 			transition.ExitDuration = 120 * time.Millisecond
 			enter = style.Enter(style.Opacity(0))
@@ -149,11 +150,14 @@ func errorNotice(read func() errorNoticeContent, width func() float32, dark func
 		red := col(style.RGBA(220, 38, 38, 1), style.RGBA(248, 113, 113, 1))
 		hover := style.RGBA(128, 128, 128, .14)
 		badgeBorder := col(style.RGBA(254, 202, 202, .8), style.RGBA(239, 68, 68, .3))
-		ui.Row().Role(ui.RoleGroup).Label("Action failure").OnHover(func(in bool) {
+		ui.Row().Role(ui.RoleGroup).Label("Action failure").PassThrough(func() bool { return reason() == "" }).OnHover(func(in bool) {
 			hovered = in
 			refreshTimer()
 		}).Style(style.Position(style.Absolute), style.Right(16), style.Bottom(func() float32 {
 			if !preview && width() < 820 {
+				if titleText() == pendingLinkFailureTitle {
+					return 112 // Leave room below the card for Popover C.
+				}
 				return 60
 			}
 			return 16

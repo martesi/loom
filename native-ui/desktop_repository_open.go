@@ -151,7 +151,7 @@ func (d *Desktop) pickWorkspaceRepository(title string) {
 				}
 				d.repositoryActionsFocus.Focus()
 				if err != nil {
-					d.setError(err)
+					d.reportRepositoryActionFailureOnUI("Couldn’t open the folder picker", err)
 					d.deferUIEffect(d.dispatcher.Invalidate)
 					return
 				}

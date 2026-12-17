@@ -3,11 +3,14 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 
 	"loom/internal/store"
 )
+
+var ErrStaleCanvasLayout = errors.New("stale layout revision; reload canvas")
 
 // LayoutImage contains the persisted inputs for one active layout node.
 type LayoutImage struct {
@@ -49,7 +52,7 @@ func requireLayoutRevision(tx *sql.Tx, revision *string) error {
 		return err
 	}
 	if current != *revision {
-		return fmt.Errorf("stale layout revision; reload canvas")
+		return ErrStaleCanvasLayout
 	}
 	return nil
 }

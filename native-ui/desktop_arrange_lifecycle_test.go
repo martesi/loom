@@ -43,9 +43,7 @@ func TestNativeArrangeRejectsStaleRevisionReloadsAndAllowsRetry(t *testing.T) {
 		!strings.Contains(staleOutcome.Err.Error(), "stale layout revision") {
 		t.Fatalf("stale Arrange outcome = %#v, found=%v", staleOutcome, ok)
 	}
-	if !strings.HasPrefix(desktop.arrangeStatus, "Arrange failed:") || !tester.HasText(desktop.arrangeStatus) {
-		t.Fatalf("stale Arrange failure is not visible: status=%q text=%q", desktop.arrangeStatus, tester.Texts())
-	}
+	assertUnifiedActionFailure(t, desktop, tester, "Arrange failed", "The layout changed. Review the Canvas and try again.")
 	reloaded := findCanvasImage(t, desktop.workspace.Canvas, staleID)
 	if !reloaded.Placed || reloaded.CanvasX != interveningX || reloaded.CanvasY != interveningY {
 		t.Fatalf("stale write did not reload the current backend canvas: %#v", reloaded)
@@ -55,14 +53,12 @@ func TestNativeArrangeRejectsStaleRevisionReloadsAndAllowsRetry(t *testing.T) {
 	}
 	tester.Key(ui.Cmd, ui.KeyBackslash)
 	tester.Frame()
-	if !tester.HasText(desktop.arrangeStatus) {
-		t.Fatal("Focus Canvas hid the failure alert")
-	}
-	if err := tester.Click("Dismiss"); err != nil {
+	assertUnifiedActionFailure(t, desktop, tester, "Arrange failed", "The layout changed. Review the Canvas and try again.")
+	if err := tester.Click("Dismiss notification"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if tester.HasText(desktop.arrangeStatus) || !strings.HasPrefix(desktop.arrangeStatus, "Arrange failed:") {
+	if desktop.revealNotice.Peek().visible() || !strings.HasPrefix(desktop.arrangeStatus, "Arrange failed:") {
 		t.Fatal("dismissal did not hide only the alert while preserving the operation result")
 	}
 	tester.Key(ui.Cmd, ui.KeyBackslash)
@@ -103,13 +99,23 @@ func TestNativeArrangeReloadFailureFencesCanvasAndRecovers(t *testing.T) {
 		t.Fatalf("canvas recovery control is unavailable: %#v found=%t", reload, ok)
 	}
 
+	assertUnifiedActionFailure(t, desktop, tester, "Arrange failed", "The Canvas operation did not complete. Try again.")
 	desktop.arrangeReload = nil
 	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded || desktop.modeReconciliationRequired {
 		t.Fatalf("authoritative canvas recovery = %#v gate=%t", result, desktop.modeReconciliationRequired)
 	}
-	if desktop.arrangeStatus != "Arrange complete." {
-		t.Fatalf("recovered Arrange status = %q", desktop.arrangeStatus)
+	if desktop.arrangeStatus != "Arrange complete." || desktop.revealNotice.Peek().visible() {
+		t.Fatalf("recovered Arrange status = %q, notice=%+v", desktop.arrangeStatus, desktop.revealNotice.Peek())
 	}
+	desktop.runOnUI(func() {
+		desktop.modeReconciliationRequired = true
+		desktop.showWorkspaceActionFailureOnUI("Couldn’t copy files", "Try Copy again.")
+	})
+	tester.Frame()
+	if result := clickNativeCanvasReload(t, desktop, dispatcher, tester); result.Status != commandSucceeded {
+		t.Fatalf("second Canvas reload failed: %+v", result)
+	}
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t copy files", "Try Copy again.")
 	assertNativeArrangePositions(t, fixture, fixture.input, outcome.Arrange.LayoutWidth, outcome.Arrange.GroupSpacing, desktop.workspace.Canvas)
 	if got := countNativeArrangeHistory(t, fixture.path); got != history+1 {
 		t.Fatalf("recovery changed Arrange history: got=%d want=%d", got, history+1)
@@ -172,7 +178,7 @@ func TestNativeArrangeCommitSurvivesFailedNavigation(t *testing.T) {
 	if desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != fixture.path {
 		t.Fatalf("failed navigation did not restore the retained workspace: loading=%t workspace=%#v", desktop.loading, desktop.workspace)
 	}
-	if !strings.Contains(desktop.errorText, "Repository switch failed") || desktop.arrangeStatus != "Arrange complete." ||
+	if desktop.revealNotice.Peek().title != "Repository switch failed" || desktop.arrangeStatus != "Arrange complete." ||
 		!tester.HasText("Repository switch failed") || tester.HasText("Arrange complete.") {
 		t.Fatalf("navigation failure or committed Arrange status was lost: error=%q arrange=%q texts=%q",
 			desktop.errorText, desktop.arrangeStatus, tester.Texts())

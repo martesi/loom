@@ -91,8 +91,10 @@ func TestNativeCompressionRejectsChangedOriginal(t *testing.T) {
 	}
 	clickDrawerPaletteControl(t, tester, "Compress")
 	awaitPhotoCompression(t, dispatcher, tester, state)
-	if !strings.HasPrefix(state.notice, "0 compressed, 1 failed") {
-		t.Fatalf("changed source was not reported: %q", state.notice)
+	assertUnifiedActionFailure(t, desktop, tester, compressionFailureTitle,
+		"0 compressed, 1 failed. Check FFmpeg, the original files, and available space.")
+	if state.notice != "" {
+		t.Fatalf("changed source was duplicated in legacy feedback: %q", state.notice)
 	}
 	if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, original) {
 		t.Fatalf("compression changed the external original: %v", err)

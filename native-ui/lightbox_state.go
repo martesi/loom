@@ -66,6 +66,7 @@ type lightboxState struct {
 	viewOnly              bool
 	revealNotice          revealErrorNotice
 	revealTrigger         ui.Element
+	copyTrigger           ui.Element
 	closeTrigger          ui.Element
 	originalNotice        string
 	originalUnavailable   bool

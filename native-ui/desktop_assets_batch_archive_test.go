@@ -82,6 +82,35 @@ func TestNativeAssetsBatchArchiveReconcilesPartialSuccess(t *testing.T) {
 	}
 }
 
+func TestNativeArchiveRetryClearsOnlyMatchingFailure(t *testing.T) {
+	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
+	repo, _, _ := readNativeBatchTrashFixture(t, fixture)
+	if _, err := repo.DB.Exec(fmt.Sprintf(`CREATE TRIGGER reject_archive_retry_fixture
+		BEFORE UPDATE OF archived ON images WHEN OLD.id = %d AND NEW.archived = 1
+		BEGIN SELECT RAISE(ABORT, 'fixture archive refusal'); END`, fixture.ids["a.png"])); err != nil {
+		t.Fatal(err)
+	}
+	openCatalogDrawer(t, tester)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
+	queueArchivePaletteAction(t, tester, "Archive")
+	if err := awaitNativeAssetsBatchFailure(t, d, dispatch, tester); !strings.Contains(err.Error(), "fixture archive refusal") {
+		t.Fatalf("expected first archive failure, got %v", err)
+	}
+	const reason = "Asset update failed. Check the asset state before trying again."
+	assertUnifiedActionFailure(t, d, tester, "Couldn’t update assets", reason)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["b.png"], "b.png"))
+	launchArchivePaletteAction(t, d, dispatch, tester, "archive-selection", "Archive")
+	assertUnifiedActionFailure(t, d, tester, "Couldn’t update assets", reason)
+	if _, err := repo.DB.Exec("DROP TRIGGER reject_archive_retry_fixture"); err != nil {
+		t.Fatal(err)
+	}
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
+	launchArchivePaletteAction(t, d, dispatch, tester, "archive-selection", "Archive")
+	if d.revealNotice.Peek().visible() {
+		t.Fatal("matching Archive retry retained the previous error")
+	}
+}
+
 func TestNativeFolderDrawerArchivesExactSelectedRows(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	openCatalogDrawer(t, tester)

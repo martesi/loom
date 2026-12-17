@@ -3,13 +3,49 @@ package nativeui
 import (
 	"fmt"
 	"log"
+	"strings"
 
 	"loom/internal/service"
 )
 
+const (
+	cameraFailureTitle  = "Camera not saved"
+	cameraUnsavedSuffix = " Camera changes are also unsaved."
+	cameraUnknownSuffix = " The camera save outcome is unknown. Retry a camera save before navigating."
+)
+
+func (d *Desktop) withUnsavedCameraReason(reason string) string {
+	if strings.HasPrefix(d.cameraStatus, cameraFailureTitle+":") {
+		if strings.Contains(d.cameraStatus, "outcome is unknown") {
+			return reason + cameraUnknownSuffix
+		}
+		return reason + cameraUnsavedSuffix
+	}
+	return reason
+}
+
+func (d *Desktop) clearCameraFailureOnUI() {
+	d.clearWorkspaceActionFailureOnUI(cameraFailureTitle)
+	if d.revealNotice != nil {
+		notice := d.revealNotice.Peek()
+		if notice.generation != d.generation {
+			return
+		}
+		if reason := strings.TrimSuffix(strings.TrimSuffix(notice.reason, cameraUnsavedSuffix), cameraUnknownSuffix); reason != notice.reason {
+			notice.reason = reason
+			d.revealNotice.Set(notice)
+		}
+	}
+}
+
+func (d *Desktop) setCameraFailureOnUI(statusReason, noticeReason string) {
+	d.cameraStatus = cameraFailureTitle + ": " + statusReason
+	d.showWorkspaceActionFailureOnUI(cameraFailureTitle, noticeReason)
+}
+
 func (d *Desktop) changeCameraOnUI(viewport service.Viewport) {
 	if d.modeReconciliationRequired {
-		d.cameraStatus = "Camera not saved: reload the canvas before changing the camera."
+		d.setCameraFailureOnUI("reload the canvas before changing the camera.", "Reload the canvas before changing the camera.")
 		if d.dispatcher != nil {
 			d.deferUIEffect(d.dispatcher.Invalidate)
 		}
@@ -51,7 +87,7 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 			if previousID != 0 {
 				d.deferUIEffect(func() { d.owner.Cancel(previousID) })
 			}
-			d.cameraStatus = "Camera not saved: save queue is unavailable."
+			d.setCameraFailureOnUI("save queue is unavailable.", "The save queue is unavailable. Try again.")
 			log.Printf("native camera failure operation=viewport_save category=queue_unavailable")
 			d.deferUIEffect(d.dispatcher.Invalidate)
 			return
@@ -78,14 +114,16 @@ func (d *Desktop) changeCameraAtIntentOnUI(viewport service.Viewport, intent, de
 	}
 	if err != nil {
 		if validViewport(viewport) {
-			d.cameraStatus = cameraNotSavedMessage(commandOutcome{Status: commandUnknown, Err: err})
+			outcome := commandOutcome{Status: commandUnknown, Err: err}
+			d.reportCameraOutcomeFailureOnUI(outcome)
 		} else {
-			d.cameraStatus = "Camera not saved: invalid viewport."
+			d.setCameraFailureOnUI("invalid viewport.", "The viewport is invalid. Try moving the camera again.")
 		}
 		log.Printf("native camera failure operation=viewport_save cause_type=%T", err)
 		return
 	}
 	d.cameraStatus = "Camera saved."
+	d.clearCameraFailureOnUI()
 }
 
 func (d *Desktop) canNavigateCanvasCameraOnUI() bool {
@@ -149,7 +187,7 @@ func (d *Desktop) fitCanvasOnUI() {
 		if previousID != 0 {
 			d.deferUIEffect(func() { d.owner.Cancel(previousID) })
 		}
-		d.cameraStatus = "Camera not saved: fit queue is unavailable."
+		d.setCameraFailureOnUI("fit queue is unavailable.", "The Fit queue is unavailable. Try again.")
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}

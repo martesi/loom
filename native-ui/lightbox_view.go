@@ -176,7 +176,7 @@ func (d *Desktop) dismissLightboxNoticeOnUI(s *lightboxState, restore bool) bool
 	}
 	trigger := s.closeTrigger
 	if s.revealNotice.visible() {
-		trigger = s.revealTrigger
+		trigger = s.revealNotice.trigger
 	}
 	s.revealNotice = revealErrorNotice{}
 	s.originalNotice = ""

@@ -12,6 +12,11 @@ import (
 	"loom/internal/store"
 )
 
+var (
+	ErrNativeImportDropNotLocal    = errors.New("drop contains a path that is not a local media file")
+	ErrNativeImportMoveUnsupported = errors.New("Move import is not available here. Choose Copy or Link in Settings")
+)
+
 type nativeImportSource struct {
 	path     string
 	identity string
@@ -74,7 +79,7 @@ func ImportDroppedMedia(repoPath string, paths []string, place bool, x, y float6
 func validateDroppedMediaPath(path string) error {
 	if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//") ||
 		!store.IsMediaFile(filepath.Base(path)) {
-		return errors.New("drop contains a path that is not a local media file")
+		return ErrNativeImportDropNotLocal
 	}
 	return nil
 }
@@ -110,7 +115,7 @@ func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 		return nil, err
 	}
 	if mode == importMove {
-		return nil, errors.New("Move import is not available here. Choose Copy or Link in Settings")
+		return nil, ErrNativeImportMoveUnsupported
 	}
 	provenance := importCopyUnproven
 	if mode == importCopy {

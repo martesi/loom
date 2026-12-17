@@ -111,8 +111,15 @@ func (d *Desktop) changeAppearanceOnUI(key SettingKey, value string) {
 				if err != nil {
 					appearance.values, appearance.failed = previous, key
 				}
-				if !d.closed && d.settingsOpen {
-					d.syncAppearanceSettingsOnUI()
+				if !d.closed {
+					if err != nil {
+						d.showWorkspaceActionFailureOnUI("Couldn’t save appearance", "The previous appearance is still active. Choose a value to retry.")
+					} else {
+						d.clearWorkspaceActionFailureOnUI("Couldn’t save appearance")
+					}
+					if d.settingsOpen {
+						d.syncAppearanceSettingsOnUI()
+					}
 				}
 				if !d.closed || appearance.invalidateWindows != nil {
 					d.deferUIEffect(invalidate)

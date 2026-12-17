@@ -44,7 +44,7 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 	s.fileCheck = req
 	repo, gen, version := s.repository.Repository.Path, d.generation, d.assetStatusVersion
 	s.copyStatus = ""
-	finish := func(err error) {
+	finish := func(err error, copyFailureReason string) {
 		if s.fileCheck != req {
 			return
 		}
@@ -53,12 +53,28 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 		case err != nil && reveal:
 			s.originalNotice = ""
 			s.revealFailed = true
-			s.revealNotice = revealErrorNotice{reason: revealFailureReason(err)}
+			s.revealNotice = revealErrorNotice{reason: revealFailureReason(err), trigger: s.revealTrigger}
 			log.Printf("native lightbox reveal failed image_id=%d cause=%T category=%s", asset.ID, err, classifyPreviewError(err))
 		case err != nil:
-			s.copyStatus = "Could not access the file. Check its location and try again."
-		case !reveal:
-			s.copyStatus = "File path copied."
+			s.originalNotice = ""
+			s.revealNotice = revealErrorNotice{
+				title: copyPathErrorTitle, reason: copyFailureReason, trigger: s.copyTrigger,
+			}
+			log.Printf("native lightbox copy path failed image_id=%d cause=%T category=%s", asset.ID, err, classifyPreviewError(err))
+		default:
+			if reveal {
+				if s.revealNotice.content().title == revealErrorTitle {
+					s.revealNotice = revealErrorNotice{}
+					s.revealFailed = false
+				}
+				return
+			}
+			if s.revealNotice.title == copyPathErrorTitle {
+				s.revealNotice = revealErrorNotice{}
+			}
+			if !s.revealNotice.visible() {
+				s.copyStatus = "File path copied."
+			}
 		}
 	}
 	go func() {
@@ -73,11 +89,13 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 				return
 			}
 			if err != nil {
-				finish(err)
+				finish(err, copyPathSourceReason)
 				return
 			}
 			if !reveal {
-				d.deferUIEffect(func() { c.WriteClipboardThen(asset.FilePath, func(e error) { d.runOnUI(func() { finish(e) }) }) })
+				d.deferUIEffect(func() {
+					c.WriteClipboardThen(asset.FilePath, func(e error) { d.runOnUI(func() { finish(e, copyPathWriteReason) }) })
+				})
 				return
 			}
 			next := d.trackNoOwnerWork()
@@ -91,7 +109,7 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 					return
 				}
 				e := service.RevealInFileManager(asset.FilePath)
-				d.dispatch(gen, func() { finish(e) })
+				d.dispatch(gen, func() { finish(e, "") })
 			}()
 		})
 	}()

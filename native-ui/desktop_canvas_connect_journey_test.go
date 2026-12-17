@@ -69,7 +69,7 @@ func TestNativeCanvasConnectToolsUseDockAndKeyboard(t *testing.T) {
 		t.Fatal("Start link did not open Popover C in Destination mode")
 	}
 	card("a.png")
-	if d.arrangeCommandID != 0 || !tester.HasText("Link relationship failed: An image cannot be related to itself.") {
+	if d.arrangeCommandID != 0 || !tester.HasText("Link relationship failed") || !tester.HasText("An image cannot be related to itself.") {
 		t.Fatal("self-link was not rejected before the operation")
 	}
 	card("b.png")

@@ -174,16 +174,19 @@ func TestNativeAdaptiveCameraAndPopoverC(t *testing.T) {
 			click("Destination")
 			card("b.png", 0, false) // existing A→B: cannot duplicate
 			assertRole("Destination")
-			if !tt.HasText("Link relationship failed: This relationship already exists.") {
+			if !tt.HasText("Link relationship failed") || !tt.HasText("This relationship already exists.") {
 				t.Fatal("duplicate target was not rejected")
 			}
 			click("Source")
 			card("b.png", 0, false) // B→A would create a cycle
 			assertRole("Source")
-			if !tt.HasText("Link relationship failed: This relationship creates a cycle.") {
+			if !tt.HasText("Link relationship failed") || !tt.HasText("This relationship creates a cycle.") {
 				t.Fatal("cyclic target was not rejected")
 			}
 			click("Destination")
+			if d.currentWorkspaceRevealNotice().visible() {
+				t.Fatal("changing direction kept the previous direction’s target error")
+			}
 			card("c.png", 0, false)
 			if d.arrangeCommandID == 0 || d.currentCanvasConnectOnUI().tool != noCanvasConnect {
 				t.Fatal("admitted relationship still advertises a cancellable target")
