@@ -31,7 +31,7 @@ func TestFloatingAssetsFilterChipsFollowLiveTheme(t *testing.T) {
 								called++
 							}
 						},
-					}, nil)
+					}, nil, ui.NewSignal(0))
 				})
 			}, size[0], size[1])
 			chip := func(label string) ui.AccessInfo {

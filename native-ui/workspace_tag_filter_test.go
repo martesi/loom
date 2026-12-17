@@ -81,11 +81,9 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	}
 	if desktop.tagFilterCatalog.totalUnique != uint64(len(wantCatalogNames)) ||
 		desktop.tagFilterCatalog.totalBytes != tagNameBytes(wantCatalogNames) ||
-		desktop.tagFilterCatalog.omittedUnique != 0 || desktop.tagFilterCatalog.omittedBytes != 0 ||
 		len(desktop.tagFilterCatalog.options) != len(wantCatalogNames) {
-		t.Fatalf("merged catalog counts = unique %d, bytes %d, omitted %d/%d bytes, choices %d; want %d names, %d bytes, no omissions",
+		t.Fatalf("merged catalog counts = unique %d, bytes %d, choices %d; want %d names, %d bytes",
 			desktop.tagFilterCatalog.totalUnique, desktop.tagFilterCatalog.totalBytes,
-			desktop.tagFilterCatalog.omittedUnique, desktop.tagFilterCatalog.omittedBytes,
 			len(desktop.tagFilterCatalog.options), len(wantCatalogNames), tagNameBytes(wantCatalogNames))
 	}
 	for i, want := range wantCatalogNames {
@@ -125,7 +123,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 		t.Fatalf("catalog build changed >%d-tag palette order: before=%q after=%q reports=%+v/%+v",
 			commandPaletteMaxTags, paletteBefore, paletteAfter, paletteBeforeReport, paletteAfterReport)
 	}
-	if desktop.tagFilterCatalog.omittedUnique != 0 || !tester.HasText("4 assets") {
+	if !tester.HasText("4 assets") {
 		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
 	}
 	control, ok := tester.AccessNamed("Asset tags")

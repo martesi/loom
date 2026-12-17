@@ -11,13 +11,17 @@ import (
 const repositoryFocusNoticeTitle = "Switched to existing window"
 
 type repositoryFocusNotice struct {
-	name    string
-	session uint64
+	name          string
+	title, detail string
+	session       uint64
 }
 
 func (d *Desktop) repositoryFocusNoticeOnUI() *repositoryFocusNotice {
 	if notice := d.windowFocusNotice; notice != nil && notice.session == d.repositorySessionID {
 		return notice
+	}
+	if d.assetTagCatalogRequest != nil && d.assetTagCatalogRequest.slow {
+		return &assetTagSlowNotice
 	}
 	return nil
 }
@@ -43,9 +47,15 @@ func renderRepositoryFocusNotice(notice *repositoryFocusNotice) {
 	}
 	ui.Column().Key("repository-focus-notice").Style(s.Position(s.Absolute), s.ZIndex(31), s.Right(16), s.Bottom(16), s.Width(320), s.Gap(2), s.Padding(12, 14), s.Radius(6), s.Background(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.TextMuted), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: s.RGBA(0, 0, 0, .16)})).IgnoreInput(true).
 		Children(func() {
-			title := ui.Text(repositoryFocusNoticeTitle).Role(ui.RoleStatus).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(s.Palette.Background))
-			if notice.name != "" {
-				detail := fmt.Sprintf("Focused the window showing \"%s\".", notice.name)
+			titleText, detail := notice.title, notice.detail
+			if titleText == "" {
+				titleText = repositoryFocusNoticeTitle
+				if notice.name != "" {
+					detail = fmt.Sprintf("Focused the window showing %q.", notice.name)
+				}
+			}
+			title := ui.Text(titleText).Role(ui.RoleStatus).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(s.Palette.Background))
+			if detail != "" {
 				title.Description(detail)
 				ui.Text(detail).Style(s.FontSize(11.5), s.TextColor(s.Palette.Background.Alpha(.7)), s.SingleLine(true), s.Ellipsis("…"))
 			}

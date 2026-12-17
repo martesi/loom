@@ -335,14 +335,9 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			d.cameraCommandID = 0
 			d.cameraCommandPath = ""
 		}
-		d.tagFilterCatalog = buildAssetTagFilterCatalog(workspace.Assets)
-		d.tagFilterKey = 0
-		d.assetTagFilterKey = 0
-		if d.assetStatus != assetStatusActive {
-			d.assetTagFilterCatalog = buildAssetTagFilterCatalog(workspace.assetSnapshot(d.assetStatus))
-		} else {
-			d.assetTagFilterCatalog = d.tagFilterCatalog
-		}
+		d.tagFilterKey, d.assetTagFilterKey = 0, 0
+		d.tagFilterCatalog, d.assetTagFilterCatalog = buildAssetTagFilterCatalog(nil), buildAssetTagFilterCatalog(nil)
+		d.requestAssetTagCatalogOnUI()
 		d.rebuildAssetOrder()
 		if !repositoryChanged {
 			d.reconcileSelectionAfterReload(workspace)
@@ -443,6 +438,7 @@ func (d *Desktop) reconcileSelectionAfterReload(workspace *WorkspaceData) {
 }
 
 func (d *Desktop) clearWorkspaceForRecent() {
+	d.cancelAssetTagCatalogOnUI()
 	d.focusCanvas = false
 	d.resetAssetListSelectionOnUI()
 	d.selectedCanvasEdges = nil

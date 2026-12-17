@@ -2,8 +2,6 @@ package nativeui
 
 import (
 	"fmt"
-	"slices"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -198,17 +196,7 @@ func (d *Desktop) renderCanvasAssetFilters(actions workspaceActions) {
 		})
 	}
 	if actions.SetTagFilter != nil {
-		tag := actions.TagFilterCatalog.labelForKey(actions.TagFilterKey)
-		labels := actions.TagFilterCatalog.labels
-		if actions.TagFilterKey == savedAssetTagKey {
-			labels = append(slices.Clone(labels), tag)
-		}
-		chosen := ui.NewSignal(tag)
-		ui.Select(chosen, labels).Label("Asset tags").Style(s.Width(s.Fill)).OnChange(func() {
-			if key, ok := actions.TagFilterCatalog.keyForLabel(chosen.Get()); ok {
-				actions.SetTagFilter(key)
-			}
-		})
+		renderAssetTagSelect(actions)
 	}
 }
 
