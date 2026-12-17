@@ -22,11 +22,11 @@ type assetGalleryOptions struct {
 func (options assetGalleryOptions) dimensions() (width, height, imageHeight float32) {
 	switch options.size {
 	case -1:
-		return 112, 132, 64
+		return 112, 140, 72
 	case 1:
-		return 208, 208, 140
+		return 208, 228, 160
 	default:
-		return 148, 164, 96
+		return 148, 180, 112
 	}
 }
 
