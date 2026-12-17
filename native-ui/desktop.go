@@ -537,7 +537,8 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		}
 		modeReadyAfterLayout := afterCanvasLayout(d.canChangeCanvasModeOnUI)
 		canvasModeReady = func() bool {
-			return !p.canvas.Get().modeStartBlocked && modeReadyAfterLayout()
+			p.modeStartBlocked.Get()
+			return modeReadyAfterLayout()
 		}
 		canvasFitReady = afterCanvasLayout(d.canFitCanvasOnUI)
 		canvasResetReady = afterCanvasLayout(d.canNavigateCanvasCameraOnUI)

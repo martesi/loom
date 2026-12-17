@@ -33,7 +33,7 @@ type inspectorState struct {
 	docked                 bool
 	scope                  inspectorScope
 	records                []inspectorRecord
-	busy                   bool
+	busy, reading          bool
 	message, draftTag      string
 	focusTarget, draftName string
 	tagField, nameField    ui.Element
@@ -213,7 +213,7 @@ func (d *Desktop) runInspectorWorkOnUI(s *inspectorState, edit inspectorEdit) {
 	if done == nil {
 		return
 	}
-	s.busy, s.message = true, ""
+	s.busy, s.reading, s.message = true, edit == (inspectorEdit{}), ""
 	scope := s.scope
 	go func() {
 		defer done()
@@ -262,7 +262,7 @@ func (d *Desktop) finishInspectorWorkOnUI(s *inspectorState, edit inspectorEdit,
 	if d.inspector != s || !d.inspectorScopeCurrentOnUI(s.scope) {
 		return
 	}
-	s.busy = false
+	s.busy, s.reading = false, false
 	switch {
 	case readErr != nil:
 		s.message = "Selected metadata could not be read. Close and try again."

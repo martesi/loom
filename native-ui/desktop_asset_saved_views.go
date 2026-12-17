@@ -56,7 +56,7 @@ func (d *Desktop) assetSavedViewActionsOnUI() assetSavedViewActions {
 	}
 }
 
-func (d *Desktop) startAssetSavedViewsWorkOnUI(work func(string) func(*assetSavedViewsState)) {
+func (d *Desktop) startAssetSavedViewsWorkOnUI(writing bool, work func(string) func(*assetSavedViewsState)) {
 	s := &d.assetViews
 	if s.busy || d.workspace == nil {
 		return
@@ -68,6 +68,9 @@ func (d *Desktop) startAssetSavedViewsWorkOnUI(work func(string) func(*assetSave
 		apply := work(path)
 		dispatcher.Dispatch(func() {
 			d.runOnUI(func() {
+				if writing {
+					d.settingsPendingSaves--
+				}
 				if d.closed || d.workspace == nil || d.repositorySessionID != session || d.workspace.Repository.Path != path {
 					return
 				}
@@ -79,6 +82,10 @@ func (d *Desktop) startAssetSavedViewsWorkOnUI(work func(string) func(*assetSave
 	}}) {
 		s.busy = false
 		s.feedback = "Saved views are not available while the window closes."
+		return
+	}
+	if writing {
+		d.settingsPendingSaves++
 	}
 }
 
@@ -87,7 +94,7 @@ func (d *Desktop) loadAssetSavedViewsOnUI() {
 	if get == nil {
 		get = (&service.SettingsService{}).Get
 	}
-	d.startAssetSavedViewsWorkOnUI(func(path string) func(*assetSavedViewsState) {
+	d.startAssetSavedViewsWorkOnUI(false, func(path string) func(*assetSavedViewsState) {
 		raw, err := get(path, savedAssetViewsKey)
 		var views []assetSavedView
 		if err == nil {
@@ -172,7 +179,7 @@ func (d *Desktop) writeAssetSavedViewsOnUI(views []assetSavedView, index int, vi
 	if set == nil {
 		set = (&service.SettingsService{}).Set
 	}
-	d.startAssetSavedViewsWorkOnUI(func(path string) func(*assetSavedViewsState) {
+	d.startAssetSavedViewsWorkOnUI(true, func(path string) func(*assetSavedViewsState) {
 		var err error
 		var tags []service.TagInfo
 		if tagName != "" {

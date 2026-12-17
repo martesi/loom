@@ -37,7 +37,6 @@ type canvasFrameState struct {
 	selected, selectedEdges []int64
 	assetsOwnSelection      bool
 	moveReady, groupGrab    bool
-	modeStartBlocked        bool
 }
 
 func (d *Desktop) canvasFrameOnUI() canvasFrameState {
@@ -61,7 +60,6 @@ func (d *Desktop) canvasFrameOnUI() canvasFrameState {
 		viewport: d.workspace.Viewport, gesture: d.canvasPointer, pendingMove: pendingMove,
 		primary: d.selectedID, selected: slices.Clone(d.selectedCanvasIDs), selectedEdges: slices.Clone(d.selectedCanvasEdges),
 		assetsOwnSelection: d.inspectorUsesAssetsSelectionOnUI(),
-		modeStartBlocked:   d.canvasModeChangeStartBlockedOnUI(),
 	}
 }
 

@@ -19,7 +19,7 @@ func (d *Desktop) canvasModePendingTargetOnUI() string {
 func (d *Desktop) canvasModeChangeStartBlockedOnUI() bool {
 	if d.competingTrashModalOnUI() || d.trashConfirmation != nil || d.paletteRescanPending ||
 		d.paletteRescanCommandID != 0 || d.assetLifecycleCommandID != 0 || d.mediaPickerPending ||
-		d.assetFolderMovePendingOnUI() || d.assetViews.busy || d.inspector != nil && d.inspector.busy {
+		d.assetFolderMovePendingOnUI() || d.inspector != nil && d.inspector.busy && !d.inspector.reading {
 		return true
 	}
 	return d.settingsPendingSaves != 0
