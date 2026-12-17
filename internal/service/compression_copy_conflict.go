@@ -27,9 +27,10 @@ const (
 	CompressionSkip     CompressionCopyAction = "skip"
 )
 
+// ParseCompressionCopyAction reads the saved preference, not a per-run choice.
 func ParseCompressionCopyAction(value string) CompressionCopyAction {
 	switch action := CompressionCopyAction(value); action {
-	case CompressionReplace, CompressionKeepBoth, CompressionSkip:
+	case CompressionReplace, CompressionKeepBoth:
 		return action
 	default:
 		return CompressionAsk

@@ -499,8 +499,8 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 		})
 		const conflictLabel = "Action when file exists"
 		settingsRepositoryField(conflictLabel, 4, "When creating a compressed copy. Replace affects the destination, not the original.", func() {
-			labels := []string{"Ask", "Replace", "Keep both", "Skip"}
-			values := []service.CompressionCopyAction{service.CompressionAsk, service.CompressionReplace, service.CompressionKeepBoth, service.CompressionSkip}
+			labels := []string{"Ask", "Replace", "Keep both"}
+			values := []service.CompressionCopyAction{service.CompressionAsk, service.CompressionReplace, service.CompressionKeepBoth}
 			i := max(0, slices.Index(values, data.CompressionCopyAction))
 			chosen := ui.NewSignal(labels[i])
 			settingsSelect(chosen, labels).Label(conflictLabel).

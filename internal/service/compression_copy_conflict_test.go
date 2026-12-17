@@ -125,3 +125,9 @@ func TestCompressionCopyPlanProtectsAllSelectedOriginals(t *testing.T) {
 		t.Fatalf("two jobs have the same destination: %+v", plans)
 	}
 }
+
+func TestParseCompressionCopyActionIgnoresLegacySkip(t *testing.T) {
+	if got := ParseCompressionCopyAction(string(CompressionSkip)); got != CompressionAsk {
+		t.Fatalf("saved Skip resolved to %q; want Ask", got)
+	}
+}

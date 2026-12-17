@@ -59,7 +59,7 @@ func (d *Desktop) advanceCompressionCopyConflictOnUI(s *assetCompressionDialog) 
 func (d *Desktop) renderCompressionCopyConflict(s *assetCompressionDialog, name string) {
 	ui.Text("File already exists").Role(ui.RoleHeading).Style(style.FontSize(14), style.FontWeight(650))
 	ui.Text(name).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-	ui.Text("Replace changes the destination copy, never the selected original.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+	ui.Text("Skip applies only to this run. Replace changes the destination copy, never the selected original.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	remember := ui.NewSignal(false)
 	ui.Checkbox(remember, "Don’t ask again")
 	canReplace := s.plans[s.conflict].CanReplace
@@ -88,7 +88,7 @@ func (d *Desktop) renderCompressionCopyConflict(s *assetCompressionDialog, name 
 						return
 					}
 					s.actions[s.conflict] = choice.action
-					if remember.Peek() {
+					if choice.action != service.CompressionSkip && remember.Peek() {
 						s.remember = choice.action
 					}
 					s.conflict++

@@ -12,7 +12,7 @@ import (
 	"loom/internal/service"
 )
 
-func TestNativeCompressionConflictRemembersEveryAction(t *testing.T) {
+func TestNativeCompressionConflictActions(t *testing.T) {
 	if !service.LightboxExportSupported() {
 		t.Skip("confined staging requires Linux or Windows")
 	}
@@ -38,6 +38,13 @@ func TestNativeCompressionConflictRemembersEveryAction(t *testing.T) {
 			old := []byte("prior file")
 			if err := os.WriteFile(dest, old, 0600); err != nil {
 				t.Fatal(err)
+			}
+			settings := &service.SettingsService{}
+			skip := choice.value == service.CompressionSkip
+			wantSetting := string(choice.value)
+			if skip {
+				// Skip must not write a preference even with the checkbox selected.
+				wantSetting = ""
 			}
 			state := openPhotoCompression(t, desktop, dispatcher, tester, fixture, "copy")
 			clickDrawerPaletteControl(t, tester, "Compress")
@@ -69,9 +76,8 @@ func TestNativeCompressionConflictRemembersEveryAction(t *testing.T) {
 			clickDrawerPaletteControl(t, tester, "Don’t ask again")
 			clickDrawerPaletteControl(t, tester, choice.label)
 			awaitPhotoCompression(t, dispatcher, tester, state)
-			settings := &service.SettingsService{}
-			if got, err := settings.Get(fixture.path, service.CompressionCopyActionSetting); err != nil || got != string(choice.value) {
-				t.Fatalf("remembered action = %q, %v; want %q", got, err, choice.value)
+			if got, err := settings.Get(fixture.path, service.CompressionCopyActionSetting); err != nil || got != wantSetting {
+				t.Fatalf("saved action = %q, %v; want %q", got, err, wantSetting)
 			}
 			if got, err := os.ReadFile(source); err != nil || !bytes.Equal(got, original) {
 				t.Fatalf("original changed: %v", err)
@@ -87,17 +93,30 @@ func TestNativeCompressionConflictRemembersEveryAction(t *testing.T) {
 			clickDrawerPaletteControl(t, tester, "Close operation")
 			state = openPhotoCompression(t, desktop, dispatcher, tester, fixture, "copy")
 			clickDrawerPaletteControl(t, tester, "Compress")
-			awaitPhotoCompression(t, dispatcher, tester, state)
-			if tester.HasText("File already exists") || state.notice == "" {
-				t.Fatalf("remembered action did not run without prompting: %q", tester.Texts())
+			if skip {
+				awaitRepositoryPhase(t, dispatcher, func() bool { return state.loading }, nil, "file conflict on next run")
+				tester.Frame()
+				if !tester.HasText("File already exists") || state.commandID != 0 {
+					t.Fatal("Skip was applied to the next run")
+				}
+				clickDrawerPaletteControl(t, tester, "Cancel compression conflict")
+			} else {
+				awaitPhotoCompression(t, dispatcher, tester, state)
+				if tester.HasText("File already exists") || state.notice == "" {
+					t.Fatalf("remembered action did not run without prompting: %q", tester.Texts())
+				}
 			}
 			clickDrawerPaletteControl(t, tester, "Close operation")
 			openPaletteCommand(t, tester, "open settings")
 			awaitSettingsLoad(t, desktop, tester, dispatcher)
 			const label = "Action when file exists"
 			row, ok := tester.AccessByRole(ui.RolePopUpButton, label)
-			if !ok || row.Value != choice.label {
-				t.Fatalf("Settings did not load %q: %+v", choice.label, row)
+			wantLabel := choice.label
+			if skip {
+				wantLabel = "Ask"
+			}
+			if !ok || row.Value != wantLabel {
+				t.Fatalf("Settings did not load %q: %+v", wantLabel, row)
 			}
 			scrollRepositoryActions(t, tester)
 			row, ok = tester.AccessByRole(ui.RolePopUpButton, label)
@@ -106,6 +125,12 @@ func TestNativeCompressionConflictRemembersEveryAction(t *testing.T) {
 			}
 			tester.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 			tester.Frame()
+			if tester.HasText("Skip") {
+				t.Fatal("Settings offers Skip as a saved action")
+			}
+			if skip {
+				return
+			}
 			clickDrawerPaletteControl(t, tester, "Ask")
 			awaitSettingsSave(t, desktop, tester, dispatcher, SettingCompressionCopyAction)
 			if got, err := settings.Get(fixture.path, service.CompressionCopyActionSetting); err != nil || got != "ask" {
