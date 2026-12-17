@@ -328,6 +328,13 @@ func renderAssetCard(asset service.LibraryRow, primary, selected bool, actions w
 	if actions.RevealAssetID == 0 && actions.RestoreAssetFocus != nil && actions.RestoreAssetFocus() == asset.ID {
 		row.Focus(ui.FocusOptions{PreventScroll: true})
 	}
+	if actions.LightboxReturnRow != nil {
+		ui.Watch(actions.LightboxReturnRow, func(id, _ int64) {
+			if id == asset.ID {
+				row.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+		})
+	}
 	if actions.RevealAssetID > 0 && actions.RevealAssetID == asset.ID {
 		row.AutoFocus()
 	}

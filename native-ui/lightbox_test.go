@@ -559,3 +559,26 @@ func showRelatedForTest(t *testing.T, tester *ui.Tester) {
 	}
 	t.Fatal("Related tab missing")
 }
+
+func TestLightboxFolderReplacementDoesNotFocusSameRowInNewRepository(t *testing.T) {
+	path, images := seedAssetSortAssets(t)
+	replacement, others := seedAssetSortAssets(t)
+	if images["tie-a.png"].ID != others["tie-a.png"].ID {
+		t.Fatal("fixture needs the same row identity in both repositories")
+	}
+	d, dispatch, tester := openArchivedAssetBrowser(t, path)
+	openCatalogDrawer(t, tester)
+	id := images["tie-a.png"].ID
+	openFolderPreviewForID(t, d, dispatch, tester, id)
+
+	d.openRepository(replacement)
+	awaitDesktopLoad(t, d, dispatch)
+	tester.Frame()
+	assertRepositoryPathSameFile(t, replacement, d.workspace.Repository.Path)
+	openCatalogDrawer(t, tester)
+	tester.Advance(150 * time.Millisecond)
+	label := assetListItemLabel(id, "tie-a.png")
+	if _, shown := tester.AccessByRole(ui.RoleButton, label); !shown || d.lightbox != nil || tester.Focused(label) {
+		t.Fatalf("replacement inherited the old Lightbox row focus: %q", tester.Texts())
+	}
+}
