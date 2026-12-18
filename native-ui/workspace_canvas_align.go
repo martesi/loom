@@ -29,7 +29,7 @@ func (d *Desktop) canvasSelectionGeometryReadyOnUI() bool {
 
 func (d *Desktop) canvasSelectionGeometryOnUI(action string) {
 	c := ui.Current()
-	if c == nil || !d.canvasSelectionGeometryReadyOnUI() || d.palette.Open || !validViewport(d.workspace.Viewport) {
+	if c == nil || !d.canvasSelectionGeometryReadyOnUI() || !validViewport(d.workspace.Viewport) {
 		return
 	}
 	// Wails advertises Arrange Subgraph in the palette for one card but

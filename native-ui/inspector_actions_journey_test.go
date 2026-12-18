@@ -44,7 +44,7 @@ func TestNativePaletteCompressionUsesActiveSelection(t *testing.T) {
 	}
 	openCompression := func(want []int64) *assetCompressionDialog {
 		t.Helper()
-		openPaletteCommand(t, tester, "compress selected assets")
+		runWorkspaceCommand(t, d, tester, "compress-selection")
 		awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetCompression != nil && d.assetCompression.loading }, nil, "compression settings")
 		tester.Frame()
 		state := d.assetCompression

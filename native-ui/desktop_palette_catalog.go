@@ -50,7 +50,7 @@ func paletteCatalogSpecs() []CommandAction {
 			switch action.ID {
 			case "pin-assets", "unpin-assets", "toggle-inspector", "open-inspector", "close-inspector", "pin-inspector", "unpin-inspector", "add-tag":
 				return true
-			case "show-commands", "search-assets", "show-folders", "show-in-folders", "move-rename-file":
+			case "show-folders", "show-in-folders", "move-rename-file":
 				return true
 			}
 			return false
@@ -83,7 +83,7 @@ func eligibleRecentPaletteIDs(actions []CommandAction, recent []string) []string
 }
 
 func (d *Desktop) recordPaletteRecentOnUI(id string) {
-	if id == "" || id == "search-assets" || id == "show-shortcuts" {
+	if id == "" || id == "show-shortcuts" {
 		return
 	}
 	filtered := make([]string, 0, 6)

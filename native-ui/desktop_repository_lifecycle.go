@@ -95,7 +95,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 		return
 	}
 	d.filterNotice = ""
-	d.resetCommandPalette()
+	d.bumpPaletteContextOnUI()
 	ctx, generation := d.beginOperation()
 	d.loading = true
 	d.clearPostersOnUI()
@@ -194,7 +194,7 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 		d.deferUIEffect(func() { d.owner.Cancel(previousID) })
 	}
 	d.filterNotice = ""
-	d.resetCommandPalette()
+	d.bumpPaletteContextOnUI()
 	d.loading = true
 	d.clearPostersOnUI()
 	d.errorText = ""
@@ -236,7 +236,6 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	d.loading = false
 	d.canvasMarquee = nil
 	if workspace != nil {
-		d.cancelPaletteAssetSearchOnUI(true)
 		d.modeReconciliationRequired = false
 		d.modeRetry = modeGeometryRetryState{}
 		d.modeCommandRetry = false

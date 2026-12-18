@@ -112,18 +112,6 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions) {
 		}
 		pill.Children(func() {
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ModePendingTarget, actions.ChangeMode, actions.CanvasModeReady, actions.ModeIndicatorVisible)
-			if extendedWorkspace {
-				button := canvasIconControl("Show commands", commandIcon, false, actions.OpenCommandPalette != nil)
-				canvasControlHint(button, "Show commands", canvasShortcut(actions, "show-commands"), true)
-				if actions.CommandPaletteFocus != nil {
-					button.Ref(actions.CommandPaletteFocus)
-				}
-				button.OnClick(func() {
-					if actions.OpenCommandPalette != nil {
-						actions.OpenCommandPalette()
-					}
-				})
-			}
 			run := func(id string) {
 				if actions.CanvasAction != nil {
 					actions.CanvasAction(id)

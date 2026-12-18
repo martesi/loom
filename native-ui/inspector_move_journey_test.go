@@ -53,10 +53,7 @@ func TestNativeInspectorMovesOneFileFromMountedFolder(t *testing.T) {
 	click("Folders")
 	awaitFolder("")
 	click(assetListItemLabel(id, "a.png"))
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("rename file")
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, desktop, tester, "move-rename-file")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	if !tester.Focused("File path") {
 		t.Fatal("Move file command did not focus the destination")
@@ -237,7 +234,7 @@ func openInspectorOwnerFilePath(t *testing.T, d *Desktop, dispatcher *queuedDisp
 	if !d.drawerOwnsAssetSelectionOnUI() || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{id}) {
 		t.Fatal("Assets drawer did not select the intended file")
 	}
-	openPaletteCommand(t, tester, "rename file")
+	runWorkspaceCommand(t, d, tester, "move-rename-file")
 	awaitInspectorReady(t, d, dispatcher, tester)
 	if !d.inspector.docked || !tester.Focused("File path") {
 		t.Fatalf("Rename did not focus the docked File path field: %q", tester.Texts())

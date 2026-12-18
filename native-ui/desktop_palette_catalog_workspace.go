@@ -16,7 +16,6 @@ func workspacePaletteCatalog() []CommandAction {
 		{ID: "show-shortcuts", Label: "Show keyboard shortcuts", Description: "Browse available keyboard shortcuts", Category: "Workspace", Aliases: []string{"help", "shortcut reference"}, Shortcut: "?", Context: "Workspace", Customizable: true},
 		{ID: "open-settings", Label: "Open Settings", Description: "Open device preferences", Category: "Workspace", Aliases: []string{"preferences", "settings"}, Shortcut: "Mod+,", Context: "Workspace", Customizable: true},
 		{ID: "open-appearance-settings", Label: "Appearance settings", Description: "Open appearance preferences", Category: "Workspace", Aliases: []string{"theme", "density"}, Context: "Workspace"},
-		{ID: "show-commands", Label: "Show commands", Description: "Search Canvas commands and repository assets", Category: "Workspace", Aliases: []string{"command palette", "search actions"}, Shortcut: "Mod+K", Context: "Workspace", Customizable: true},
 		{ID: "rescan-repository", Label: "Rescan repository", Description: "Refresh the repository asset catalog", Category: "Workspace", Aliases: []string{"reload", "refresh"}, Context: "Workspace"},
 		{ID: "switch-repository", Label: "Switch repository", Description: "Choose another repository window", Category: "Workspace", Aliases: []string{"open repository", "project picker"}, Context: "Workspace"},
 		{ID: "import-media", Label: "Import media", Description: "Choose images or videos to add to this repository", Category: "Workspace", Aliases: []string{"add files", "upload"}, Context: "Workspace"},
@@ -27,6 +26,5 @@ func workspacePaletteCatalog() []CommandAction {
 		{ID: "assets-gallery-smaller", Label: "Smaller gallery cards", Description: "Reduce the thumbnail gallery card size", Category: "Assets navigation", Aliases: []string{"decrease gallery density", "smaller thumbnails"}, Shortcut: "Mod+Alt+ArrowDown", Context: "Assets"},
 		{ID: "assets-gallery-larger", Label: "Larger gallery cards", Description: "Increase the thumbnail gallery card size", Category: "Assets navigation", Aliases: []string{"increase gallery density", "larger thumbnails"}, Shortcut: "Mod+Alt+ArrowUp", Context: "Assets"},
 		{ID: "focus-asset-search", Label: "Focus asset search", Description: "Open Assets and focus its search field", Category: "Assets navigation", Aliases: []string{"find asset", "search files"}, Context: "Assets"},
-		{ID: "search-assets", Label: "Search repository assets", Description: "Search filenames, tags, prompts, and paths with @", Category: "Assets navigation", Aliases: []string{"@ search", "find media"}, Context: "Repository"},
 	}
 }

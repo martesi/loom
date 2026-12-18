@@ -1,8 +1,6 @@
 package nativeui
 
 import (
-	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -19,145 +17,6 @@ func (d *Desktop) refreshPaletteContextOnUI() {
 	if d.paletteContextRevision == 0 {
 		d.paletteContextRevision = 1
 	}
-}
-
-func (d *Desktop) openCommandPalette() {
-	d.runOnUI(d.openCommandPaletteOnUI)
-}
-
-func (d *Desktop) openCommandPaletteOnUI() {
-	d.openCommandPaletteWithQueryOnUI("")
-}
-
-func (d *Desktop) openCommandPaletteWithQueryOnUI(query string) {
-	if !extendedWorkspace || d.closed || d.loading || d.workspace == nil || d.palette.Open || d.lightbox != nil || d.inspectorModalOnUI() || d.trashConfirmation != nil {
-		return
-	}
-	d.palette.Open = true
-	d.paletteOpenSequence++
-	d.palette.Query = query
-	d.palette.AssetRepositoryID = ""
-	d.palette.AssetRequestID = ""
-}
-
-// activePaletteAssets remains a workspace-snapshot helper for legacy test
-// fixtures. The live @ provider uses an all-status, filter-independent query.
-func (d *Desktop) activePaletteAssets() ([]PaletteAsset, map[string]int64) {
-	if d.workspace == nil {
-		return nil, nil
-	}
-	assets := make([]PaletteAsset, 0, len(d.workspace.Assets))
-	assetIDs := make(map[string]int64, len(d.workspace.Assets))
-	for _, row := range d.workspace.Assets {
-		if row.ID <= 0 || row.Archived || row.Trashed || !d.pairingFilter.matches(row) ||
-			!d.availabilityFilter.matches(row) || !d.tagFilterCatalog.matches(row, d.tagFilterKey) {
-			continue
-		}
-		id := strconv.FormatInt(row.ID, 10)
-		assets = append(assets, PaletteAsset{
-			ID: id, FileName: row.FileName, FilePath: row.FilePath,
-			Tags: append([]string(nil), row.Tags...),
-		})
-		assetIDs[id] = row.ID
-		if len(assets) > commandPaletteMaxResults {
-			break
-		}
-	}
-	return assets, assetIDs
-}
-
-func (d *Desktop) renderCommandPalette() {
-	if !d.palette.Open {
-		return
-	}
-	data, actions := d.commandPaletteSourceOnUI(d.palette.Query)
-	CommandPalette(&d.palette, data, actions)
-}
-
-func (d *Desktop) commandPaletteSourceOnUI(query string) (CommandPaletteData, CommandPaletteActions) {
-	d.palette.Query = query
-	if d.paletteContextRevision == 0 {
-		d.paletteContextRevision = 1
-	}
-	actions := slices.DeleteFunc(nativePaletteCatalog(d), func(action CommandAction) bool { return !action.Enabled })
-	boundedQuery, queryTooLong := boundedPaletteInput(d.palette.Query)
-	assetMode := !queryTooLong && strings.HasPrefix(strings.TrimSpace(boundedQuery), "@")
-	assetQuery := paletteQuery(boundedQuery)
-	assetRepositoryID := ""
-	assetRequestID := ""
-	var assets []PaletteAsset
-	assetIDs := map[string]int64{}
-	assetsTotal := 0
-	assetsLoading, assetsError := false, ""
-	if assetMode && d.workspace != nil {
-		d.syncPaletteAssetSearchOnUI(assetQuery)
-		search := &d.paletteAssetSearch
-		assetRepositoryID = d.workspace.Repository.Path
-		assetRequestID = "palette-assets-" + strconv.FormatUint(search.requestID, 10)
-		assets, assetIDs, assetsTotal = search.assets, search.assetIDs, search.total
-		assetsLoading, assetsError = search.loading, search.errorText
-	} else {
-		d.cancelPaletteAssetSearchOnUI(false)
-	}
-	d.palette.AssetRepositoryID = assetRepositoryID
-	d.palette.AssetRequestID = assetRequestID
-	generation, contextRevision := d.generation, d.paletteContextRevision
-	requestID := d.paletteAssetSearch.requestID
-	return CommandPaletteData{
-		OwnerGeneration:         contextRevision,
-		OwnerGenerationRequired: true,
-		Actions:                 actions,
-		Assets:                  assets,
-		AssetResultTotal:        assetsTotal,
-		AssetRepositoryID:       assetRepositoryID,
-		AssetQuery:              assetQuery,
-		AssetRequestID:          assetRequestID,
-		RecentIDs:               eligibleRecentPaletteIDs(actions, d.paletteRecentIDs),
-		AssetsLoading:           assetsLoading,
-		AssetsError:             assetsError,
-		Notice:                  d.paletteNotice(),
-	}, CommandPaletteActions{
-		CurrentOwnerGeneration: func() uint64 { return d.paletteContextRevision },
-		Dismiss: func() {
-			d.paletteDismissedFromHeader = d.paletteFromHeader
-			d.cancelPaletteAssetSearchOnUI(false)
-			if d.paletteFromHeader {
-				d.commandButtonFocus.Focus()
-				d.paletteFromHeader = false
-			}
-		},
-		Run: func(action CommandAction) {
-			d.runPaletteActionOnUI(action.ID)
-			if action.ID == "show-commands" && d.palette.Open {
-				d.palette.Query = ""
-				d.recordPaletteRecentOnUI(action.ID)
-			}
-		},
-		ChooseAsset: func(asset PaletteAsset) {
-			id, found := assetIDs[asset.ID]
-			if !found || d.closed || d.loading || d.workspace == nil || d.generation != generation ||
-				d.paletteContextRevision != contextRevision || d.workspace.Repository.Path != assetRepositoryID ||
-				d.paletteAssetSearch.requestID != requestID {
-				return
-			}
-			d.navigateWorkspaceAssetOnUI(id)
-		},
-		RetryAssets: func() { d.retryPaletteAssetSearchOnUI() },
-	}
-}
-
-func (d *Desktop) paletteNotice() string {
-	if d.paletteRescanPending {
-		return "Rescanning repository and refreshing the current workspace…"
-	}
-	return ""
-}
-
-func (d *Desktop) resetCommandPalette() {
-	d.cancelPaletteAssetSearchOnUI(true)
-	d.palette = CommandPaletteState{}
-	d.paletteFromHeader = false
-	d.bumpPaletteContextOnUI()
 }
 
 func (d *Desktop) navigateWorkspaceAssetOnUI(id int64) {
@@ -300,10 +159,6 @@ func (d *Desktop) runPaletteActionOnUI(id string) {
 		d.openSettingsOnUI(settingsTabAppearance, id)
 	case "show-shortcuts":
 		d.openSettingsOnUI(settingsTabKeyboard, id)
-	case "show-commands":
-		d.openCommandPaletteWithQueryOnUI(">")
-	case "search-assets":
-		d.openCommandPaletteWithQueryOnUI("@")
 	case "toggle-focus-canvas":
 		if d.toggleFocusCanvasOnUI() {
 			d.recordPaletteRecentOnUI(id)

@@ -359,7 +359,6 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 		}
 	}
 	d.requestAssetTagCatalogOnUI()
-	d.cancelPaletteAssetSearchOnUI(true)
 	d.bumpPaletteContextOnUI()
 }
 

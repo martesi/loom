@@ -337,7 +337,7 @@ func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T)
 	checkStagedPNG()
 
 	beforeRescan := desktop.workspace
-	openPaletteCommand(t, tester, "rescan repository")
+	runWorkspaceCommand(t, desktop, tester, "rescan-repository")
 	awaitPaletteRescan(t, desktop, tester, dispatcher)
 	if desktop.workspace == beforeRescan || desktop.paletteRescanError != "" {
 		t.Fatalf("Rescan did not refresh the workspace: %s", desktop.paletteRescanError)
@@ -362,7 +362,7 @@ func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T)
 		t.Fatal(err)
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
-	openPaletteCommand(t, tester, "fit all")
+	runWorkspaceCommand(t, desktop, tester, "fit-all")
 	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera saved.")
 	actualFit, err := images.GetViewport(fixture.path)
 	if err != nil || actualFit == nil || *actualFit != fit {
@@ -373,7 +373,7 @@ func TestNativeSavedEditStagesAssetsPasteAndKeepsDisplayedGeometry(t *testing.T)
 			t.Fatal("Paste or Fit wrote a temporary Edit position")
 		}
 	}
-	openPaletteCommand(t, tester, "auto-arrange canvas")
+	runWorkspaceCommand(t, desktop, tester, "auto-arrange-active")
 	awaitCanvasEdit(t, desktop, dispatcher, tester, "Arrange complete.")
 	if countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatal("Arrange did not make one history entry")

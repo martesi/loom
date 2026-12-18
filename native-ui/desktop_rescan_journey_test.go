@@ -25,7 +25,8 @@ func TestNativeSettingsRescanReloadsSQLiteWorkspaceAndPromotesOnlyOnSuccess(t *t
 	desktop := &Desktop{workspace: workspace, page: assetsPage, generation: 1}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository settings: %v", err)
@@ -285,7 +286,8 @@ func TestNativeFreshRepositoryKeepsSettingsPendingUntilViewTransition(t *testing
 		t.Fatalf("fresh repository has a committed projection without committed settings: width=%g spacing=%g", desktop.workspace.CanvasLayoutWidth, desktop.workspace.GroupSpacing)
 	}
 
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository Settings: %v", err)
@@ -363,7 +365,8 @@ func TestNativeRescanInstallsWorkspaceBeforeLaterRepositoryCommands(t *testing.T
 		return 0, nil
 	}
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository settings: %v", err)
@@ -430,7 +433,8 @@ func TestNativeRescanPreservesCameraCommandQueuedBehindIt(t *testing.T) {
 				<-releaseRescan
 				return 0, nil
 			}
-			openPaletteCommand(t, tester, "open settings")
+			tester.Key(ui.Cmd, ui.KeyComma)
+			tester.Frame()
 			awaitSettingsLoad(t, desktop, tester, dispatcher)
 			if err := tester.Click("Repository"); err != nil {
 				t.Fatalf("open Repository settings: %v", err)

@@ -71,15 +71,19 @@ func projectedCanvasPosters(boxes []displayedCanvasBox, keys []canvasPosterKey, 
 	var focused canvasPosterProjection
 	var low []canvasPosterProjection
 	var focusedLow canvasPosterProjection
+	visible := make(map[canvasPosterKey]bool, len(keys))
+	for _, key := range keys {
+		visible[key] = true
+	}
 	for _, box := range boxes {
 		key := posterKey(box.item)
 		if key.isVideo || (len(result) == canvasPosterLimit && key.id != selected) {
 			continue
 		}
-		tier := canvasPreviewTier(box.bounds, box.item.Width, box.item.Height, scale)
-		if !slices.Contains(keys, key) {
+		if !visible[key] {
 			continue
 		}
+		tier := canvasPreviewTier(box.bounds, box.item.Width, box.item.Height, scale)
 		projection := canvasPosterProjection{key: key, tier: tier, viewport: viewport, card: box.bounds, host: host, scale: scale, mode: mode}
 		if tier == canvasPosterTier {
 			// Leave dense overview demand alone. In sparse views fill spare

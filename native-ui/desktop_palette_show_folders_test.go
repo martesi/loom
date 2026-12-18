@@ -31,7 +31,7 @@ func TestNativePaletteShowInFoldersKeepsCanvas(t *testing.T) {
 				awaitInspectorReady(t, d, dispatcher, tester)
 			}
 			before := committedCanvasBounds(t, tester)
-			openPaletteCommand(t, tester, "show in folders")
+			runWorkspaceCommand(t, d, tester, "show-in-folders")
 			awaitAssetFolderRevealFixture(t, d, dispatcher, tester)
 			after := committedCanvasBounds(t, tester)
 			if before != after || d.page != canvasPage || d.assetFolder == nil || d.assetFolder.path != parent ||

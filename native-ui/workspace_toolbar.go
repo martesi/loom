@@ -39,7 +39,6 @@ type WorkspaceToolbarData struct {
 // makes its control unavailable and disabled.
 type WorkspaceToolbarActions struct {
 	ChangeMode             func(string)
-	OpenCommandPalette     func()
 	ToggleAssets           func()
 	ToggleInspector        func()
 	OpenSettings           func()
@@ -93,7 +92,6 @@ func WorkspaceToolbar(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 			if width < 520 {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					modeControls(data, actions, theme)
-					commandPaletteControl(data, actions, theme)
 					assetsControl(data, actions, theme)
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
@@ -105,7 +103,6 @@ func WorkspaceToolbar(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 
 			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 				modeControls(data, actions, theme)
-				commandPaletteControl(data, actions, theme)
 				assetsControl(data, actions, theme)
 				inspectorControl(data, actions, theme)
 				focusControl(actions, theme)
@@ -130,18 +127,6 @@ func modeButton(label string, mode workspaceToolbarMode, data WorkspaceToolbarDa
 	button.OnClick(func() {
 		if data.Ready && actions.ChangeMode != nil {
 			actions.ChangeMode(string(mode))
-		}
-	})
-}
-
-func commandPaletteControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
-	if !extendedWorkspace {
-		return
-	}
-	button := toolbarButton("Show commands", "Open the command palette", data.ShortcutHints["show-commands"], theme, actions.OpenCommandPalette != nil)
-	button.OnClick(func() {
-		if actions.OpenCommandPalette != nil {
-			actions.OpenCommandPalette()
 		}
 	})
 }

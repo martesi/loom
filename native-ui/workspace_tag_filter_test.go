@@ -115,14 +115,6 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if joinTags(inspectorTags) != joinTags(sameAssetTags) {
 		t.Fatal("building the tag catalog changed the inspector's tag order")
 	}
-	var paletteBeforeReport, paletteAfterReport paletteRenderReport
-	paletteBefore := boundedPaletteTags(inspectorTags, &paletteBeforeReport)
-	paletteAfter := boundedPaletteTags(sameAssetTags, &paletteAfterReport)
-	if len(inspectorTags) <= commandPaletteMaxTags || paletteBefore != paletteAfter ||
-		!paletteBeforeReport.DetailsTruncated || !paletteAfterReport.DetailsTruncated {
-		t.Fatalf("catalog build changed >%d-tag palette order: before=%q after=%q reports=%+v/%+v",
-			commandPaletteMaxTags, paletteBefore, paletteAfter, paletteBeforeReport, paletteAfterReport)
-	}
 	if !tester.HasText("4 assets") {
 		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
 	}

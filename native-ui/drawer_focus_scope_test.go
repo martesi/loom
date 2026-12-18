@@ -28,7 +28,7 @@ func TestNativeDrawerOrdinaryBrowseClickOwnsSelection(t *testing.T) {
 	if !d.drawerOwnsAssetSelectionOnUI() || d.selectedID != canvasID || len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatal("ordinary Assets browse click did not own the surface before selection")
 	}
-	openPaletteCommand(t, tester, "select all in active surface")
+	runWorkspaceCommand(t, d, tester, "select-all")
 	if len(d.canvasDrawers.assetsSelection) != len(fixture.ids) || d.selectedID != canvasID || len(d.selectedCanvasIDs) != 0 {
 		t.Fatalf("palette selection crossed the Canvas boundary: Assets=%v Canvas=%d/%v",
 			d.canvasDrawers.assetsSelection, d.selectedID, d.selectedCanvasIDs)

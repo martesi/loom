@@ -22,7 +22,7 @@ func TestNativeAssetsBatchArchiveAndUnarchive(t *testing.T) {
 	camera := d.workspace.Viewport
 	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
-	queueArchivePaletteAction(t, tester, "Archive")
+	runWorkspaceCommand(t, d, tester, "archive-selection")
 	// The queued command keeps both selected IDs even if selection changes
 	// before the command's outcome reaches the mounted Assets list.
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["c.png"], "c.png"))
@@ -62,7 +62,7 @@ func TestNativeAssetsBatchArchiveReconcilesPartialSuccess(t *testing.T) {
 
 	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
-	queueArchivePaletteAction(t, tester, "Archive")
+	runWorkspaceCommand(t, d, tester, "archive-selection")
 	err := awaitNativeAssetsBatchFailure(t, d, dispatch, tester)
 	if !strings.Contains(err.Error(), "fixture rejected the first archive row") ||
 		!tester.HasText("Asset update failed. Check the asset state before trying again.") {
@@ -92,7 +92,7 @@ func TestNativeArchiveRetryClearsOnlyMatchingFailure(t *testing.T) {
 	}
 	openCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
-	queueArchivePaletteAction(t, tester, "Archive")
+	runWorkspaceCommand(t, d, tester, "archive-selection")
 	if err := awaitNativeAssetsBatchFailure(t, d, dispatch, tester); !strings.Contains(err.Error(), "fixture archive refusal") {
 		t.Fatalf("expected first archive failure, got %v", err)
 	}

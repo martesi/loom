@@ -12,25 +12,24 @@ import (
 
 func TestWorkspaceToolbarRoutesSupportedActionsAndReportsState(t *testing.T) {
 	var mode string
-	var commands, assets, inspector, focus int
+	var assets, inspector, focus int
 	tester := ui.NewTester(WorkspaceToolbar(WorkspaceToolbarData{
 		Repository:    repoapp.Repository{Name: "Synthetic repository", Path: "/tmp/synthetic repository"},
-		ShortcutHints: map[string]string{"show-commands": "Ctrl+K", "toggle-assets": "Ctrl+1"},
+		ShortcutHints: map[string]string{"toggle-assets": "Ctrl+1"},
 		Mode:          string(workspaceToolbarEdit),
 		Ready:         true,
 		AssetsOpen:    true,
 		InspectorOpen: false,
 	}, WorkspaceToolbarActions{
-		ChangeMode:         func(value string) { mode = value },
-		OpenCommandPalette: func() { commands++ },
-		ToggleAssets:       func() { assets++ },
-		ToggleInspector:    func() { inspector++ },
-		ToggleFocusCanvas:  func() { focus++ },
+		ChangeMode:        func(value string) { mode = value },
+		ToggleAssets:      func() { assets++ },
+		ToggleInspector:   func() { inspector++ },
+		ToggleFocusCanvas: func() { focus++ },
 	}), float32(900), float32(180))
 
 	for _, label := range []string{
 		"Synthetic repository", "/tmp/synthetic repository", "View", "Edit",
-		"Show commands", "Assets", "Inspector", "Repository actions", "Switch repository", "Focus Canvas",
+		"Assets", "Inspector", "Repository actions", "Switch repository", "Focus Canvas",
 	} {
 		if !tester.HasText(label) {
 			t.Errorf("toolbar is missing %q: %q", label, tester.Texts())
@@ -44,9 +43,6 @@ func TestWorkspaceToolbarRoutesSupportedActionsAndReportsState(t *testing.T) {
 	if !ok || !assetsState.Checked || assetsState.Disabled {
 		t.Fatalf("assets toggle accessibility state = %#v, found %v", assetsState, ok)
 	}
-	if state, ok := tester.AccessNamed("Show commands"); !ok || state.Description != "Open the command palette · Ctrl+K" {
-		t.Fatalf("command shortcut description = %#v, found %v", state, ok)
-	}
 	if _, ok := tester.AccessByRole(ui.RoleToolbar, "Canvas workspace controls"); !ok {
 		t.Fatal("toolbar is missing its accessible role and name")
 	}
@@ -57,13 +53,13 @@ func TestWorkspaceToolbarRoutesSupportedActionsAndReportsState(t *testing.T) {
 	if mode != string(workspaceToolbarView) {
 		t.Fatalf("mode callback value = %q, want view", mode)
 	}
-	for _, name := range []string{"Show commands", "Assets", "Inspector", "Focus Canvas"} {
+	for _, name := range []string{"Assets", "Inspector", "Focus Canvas"} {
 		if err := tester.Click(name); err != nil {
 			t.Fatalf("activate %s: %v", name, err)
 		}
 	}
-	if commands != 1 || assets != 1 || inspector != 1 || focus != 1 {
-		t.Fatalf("callback counts: commands=%d assets=%d inspector=%d focus=%d", commands, assets, inspector, focus)
+	if assets != 1 || inspector != 1 || focus != 1 {
+		t.Fatalf("callback counts: assets=%d inspector=%d focus=%d", assets, inspector, focus)
 	}
 }
 
@@ -87,7 +83,7 @@ func TestWorkspaceToolbarReadinessAndMissingCallbacksDisableControls(t *testing.
 	if modeChanges != 0 {
 		t.Fatalf("disabled mode button invoked callback %d times", modeChanges)
 	}
-	for _, label := range []string{"Show commands", "Assets", "Inspector", "Focus Canvas", "Switch repository"} {
+	for _, label := range []string{"Assets", "Inspector", "Focus Canvas", "Switch repository"} {
 		state, ok := tester.AccessNamed(label)
 		if !ok || !state.Disabled {
 			t.Errorf("missing callback control %q disabled state = %#v, found %v", label, state, ok)
@@ -141,7 +137,7 @@ func TestWorkspaceToolbarFocusCanvasAndKeyboardAccessibility(t *testing.T) {
 	if !keyboard.Focused("Repository actions") && !keyboard.Focused("Switch repository") && !keyboard.Focused("View") && !keyboard.Focused("Edit") {
 		t.Fatal("Tab did not focus a toolbar control")
 	}
-	for _, label := range []string{"View", "Edit", "Show commands", "Assets", "Inspector", "Focus Canvas", "Switch repository", "Repository actions"} {
+	for _, label := range []string{"View", "Edit", "Assets", "Inspector", "Focus Canvas", "Switch repository", "Repository actions"} {
 		access, ok := keyboard.AccessNamed(label)
 		if !ok {
 			t.Errorf("narrow toolbar has no accessible control %q", label)

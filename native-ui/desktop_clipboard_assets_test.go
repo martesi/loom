@@ -67,14 +67,7 @@ func TestNativeClipboardCopiesAllSelectedAssets(t *testing.T) {
 			t.Fatalf("clipboard did not contain precisely the selection: %v", names)
 		}
 	}
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("copy original media")
-	action, found := tester.AccessByRole(ui.RoleListItem, "Copy original media")
-	if !found || action.Disabled {
-		t.Fatalf("copy command unavailable for the selected Assets: %+v", action)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, d, tester, "copy-original")
 	checkFiles()
 	clipboard.data = transfer.Data{}
 	tester.Key(ui.Cmd, ui.KeyC)
@@ -148,7 +141,7 @@ func TestNativeClipboardTargetsAssetsRetainedByNarrowInspector(t *testing.T) {
 	}
 	tester.Key(ui.Cmd, ui.KeyC)
 	checkCopy()
-	openPaletteCommand(t, tester, "Copy original media")
+	runWorkspaceCommand(t, d, tester, "copy-original")
 	checkCopy()
 
 	// A stale retained selection cannot fall through to the remembered Canvas.

@@ -54,6 +54,7 @@ type SettingsViewState struct {
 	cacheConfirm             *ui.Signal[bool]
 	restoreCacheOpener       bool
 	recordingShortcut        string
+	recordingKey             ui.Key
 	pendingShortcut          shortcutChord
 }
 
@@ -303,10 +304,12 @@ func appSettings(data func() *SettingsSnapshot, actions SettingsActions) {
 
 func (state *SettingsViewState) cancelShortcutRecording() {
 	state.recordingShortcut = ""
+	state.recordingKey = ui.KeyUnknown
 	state.pendingShortcut = shortcutChord{}
 }
 
 func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
+	windowActive := ui.Current().WindowActive()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Text("Keyboard Shortcuts").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.Margin(0, 0, 8, 0), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		if len(shortcuts) == 0 {
@@ -338,7 +341,7 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 					button := ui.ButtonBase().Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
 						Tooltip("Change shortcut").Description(func() string {
 						if active() {
-							return "Press a shortcut. Press Escape to cancel."
+							return "Release the shortcut key to record. Press Escape to cancel."
 						}
 						return displayShortcutText(shortcut.Shortcut)
 					}).
@@ -352,14 +355,26 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 						state.cancelShortcutRecording()
 						recording.Set("")
 					}
+					ui.Watch(func() bool { return button.Focused() && windowActive.Get() }, func(focused, _ bool) {
+						if !focused && active() {
+							state.recordingKey = ui.KeyUnknown
+						}
+					})
 					button.OnKey(func(event ui.KeyEvent) bool {
-						if !active() || event.Repeat || event.Key == ui.KeyUnknown {
+						if !active() {
 							return false
 						}
 						if event.Key == ui.KeyEscape {
 							stop()
-							return true
+						} else if !event.Repeat && event.Key != ui.KeyUnknown {
+							state.recordingKey = event.Key
 						}
+						return true
+					}).OnKeyUp(func(event ui.KeyEvent) bool {
+						if !active() || !windowActive.Get() || event.Key == ui.KeyUnknown || event.Key != state.recordingKey {
+							return false
+						}
+						state.recordingKey = ui.KeyUnknown
 						chord := shortcutChord{event.Mods, event.Key}
 						if data().RebindingUnavailable || actions.ShortcutSaving != nil && actions.ShortcutSaving() {
 							state.pendingShortcut = chord
@@ -522,7 +537,7 @@ func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
 		for _, option := range options {
 			selectParts.Item(option).Label(option).Style(
 				s.Width(s.Fill), s.Height(30.75), s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10),
-				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Dynamic(func() s.Attr { return s.Focused(s.Background(paletteActiveBackground(c.Theme()))) }),
+				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Dynamic(func() s.Attr { return s.Focused(s.Background(settingsOptionFocusBackground(c.Theme()))) }),
 			).Children(func() {
 				ui.Box().Style(s.Width(14), s.NoShrink(true)).AccessHidden(true).Children(func() {
 					ui.Show(func() bool { return selected.Get() == option }, func() {
@@ -594,4 +609,11 @@ func titleCaseSetting(value, fallback string) string {
 		return fallback
 	}
 	return strings.ToUpper(value[:1]) + value[1:]
+}
+
+func settingsOptionFocusBackground(theme *ui.Theme) s.Color {
+	if theme.Dark {
+		return s.RGBA(0, 103, 198, .15)
+	}
+	return s.RGB(234, 243, 252)
 }

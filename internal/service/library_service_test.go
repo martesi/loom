@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
+
+	"loom/internal/store"
 )
 
 func TestLibraryPairedIncludesTrashedRelationships(t *testing.T) {
@@ -194,6 +197,79 @@ func TestLibraryListImagesContextPreservesRowsAndOrdering(t *testing.T) {
 	}
 	if !reflect.DeepEqual(wrapped, all) {
 		t.Fatal("Wails-bound ListImages differs from the Background context helper")
+	}
+}
+
+func TestLibraryAssetsBeyondSQLiteBindLimit(t *testing.T) {
+	repo, err := store.Bootstrap(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	const activeCount = 32767 // One more than the bundled SQLite bind limit.
+	if _, err := repo.DB.ExecContext(t.Context(), `
+		WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < ? + 3)
+		INSERT INTO images(id, file_path, archived, trashed, import_undone, canvas_x, canvas_y, created_at)
+		SELECT n, ? || n || '.png', n = ? + 1, n = ? + 2, n = ? + 3,
+			CASE WHEN n = ? THEN 0 END, CASE WHEN n = ? THEN 0 END, '2026-01-01T00:00:00Z'
+		FROM seq`, activeCount, filepath.Join(repo.Path, "asset-"), activeCount, activeCount, activeCount, activeCount, activeCount); err != nil {
+		t.Fatal(err)
+	}
+	// Older catalogs can contain both TEXT and BLOB tags, including bytes
+	// that cannot make a round trip through JSON strings.
+	invalidText := string([]byte{0xff, 0x80, 'x'})
+	for _, name := range []any{"zeta, \"quoted\"", "alpha", "", invalidText, []byte{0}, []byte("alpha")} {
+		var id int64
+		if err := repo.DB.QueryRowContext(t.Context(), `INSERT INTO tags(name) VALUES (?) RETURNING id`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.AddImageTag(activeCount, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.DB.ExecContext(t.Context(), `INSERT INTO relationships(source_image_id, derived_image_id) VALUES (?, ?)`, activeCount, activeCount+2); err != nil {
+		t.Fatal(err)
+	}
+	list := func(query LibraryQuery) []LibraryRow {
+		t.Helper()
+		rows, err := ReadLibraryImagesContext(t.Context(), repo.Path, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	active := list(LibraryQuery{Status: "active"})
+	if len(active) != activeCount {
+		t.Fatalf("active count = %d, want %d", len(active), activeCount)
+	}
+	for i, row := range active {
+		if id := int64(activeCount - i); row.ID != id {
+			t.Fatalf("asset %d = %d, want %d", i, row.ID, id)
+		}
+	}
+	if row := active[0]; !row.Placed || !row.Paired || !reflect.DeepEqual(row.Tags, []string{"", "alpha", "zeta, \"quoted\"", invalidText, "\x00", "alpha"}) {
+		t.Fatalf("active row lost metadata: %+v", row)
+	}
+	if row := active[1]; row.Paired || row.Tags == nil || len(row.Tags) != 0 {
+		t.Fatalf("untagged, unpaired row = %+v", row)
+	}
+	alpha, err := repo.FindOrCreateTag("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	filtered := list(LibraryQuery{Status: "active", Placement: "placed", Search: "quoTED", TagID: alpha})
+	if len(filtered) != 1 || !reflect.DeepEqual(filtered[0].Tags, active[0].Tags) || filtered[0].ID != activeCount {
+		t.Fatalf("filtered assets did not retain all tags: %+v", filtered)
+	}
+	if rows := list(LibraryQuery{Status: "trashed"}); len(rows) != 1 || !rows[0].Paired || !rows[0].Trashed || rows[0].ID != activeCount+2 {
+		t.Fatalf("trashed endpoint lost pairing or visibility: %+v", rows)
+	}
+	if rows := list(LibraryQuery{Status: "archived"}); len(rows) != 1 || !rows[0].Archived || rows[0].ID != activeCount+1 {
+		t.Fatalf("archived status changed: %+v", rows)
+	}
+	hiddenName := "asset-" + strconv.Itoa(activeCount+3) + ".png"
+	if hidden := list(LibraryQuery{Status: "all", Search: hiddenName}); len(hidden) != 0 {
+		t.Fatalf("all-assets search exposed the undone import: %+v", hidden)
 	}
 }
 

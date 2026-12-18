@@ -76,7 +76,7 @@ func TestNativeAssetsTrashRestoreReopenAndCollision(t *testing.T) {
 	}
 	requireContent(path, original)
 
-	openPaletteCommand(t, tester, "trash selected assets")
+	runWorkspaceCommand(t, d, tester, trashAssetsAction)
 	if _, found := tester.AccessByRole(ui.RoleDialog, "Move 1 asset to trash?"); !found {
 		t.Fatalf("explicit palette action did not open Trash confirmation: %q", tester.Texts())
 	}

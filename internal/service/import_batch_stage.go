@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"loom/internal/store"
@@ -138,8 +139,8 @@ func publishPreparedStage(repo *store.Repo, batchID string, ordinal int, source,
 	}
 }
 
-func createImportLinkStage(repo *store.Repo, batchID string, ordinal int, source nativeImportSource, anchor, sourceHash string, symlink, hardlink func(string, string) error) (string, string, error) {
-	if !sameOwnedImportFile(source.path, source.identity, sourceHash) {
+func createImportLinkStage(repo *store.Repo, batchID string, ordinal int, source nativeImportSource, anchor string, symlink, hardlink func(string, string) error) (string, string, error) {
+	if !source.currentLinkSource() {
 		return "", "", fmt.Errorf("link source changed; left untouched")
 	}
 	if err := stageSourceLink(source.path, anchor, symlink, hardlink); err != nil {
@@ -153,17 +154,46 @@ func createImportLinkStage(repo *store.Repo, batchID string, ordinal int, source
 	if identity == "" {
 		return "", "", fmt.Errorf("link has no verifiable identity")
 	}
-	digest, err := importEntryDigest(anchor, info)
-	if err != nil {
-		return "", "", err
-	}
+	var digest string
 	if info.Mode().IsRegular() {
-		if identity != source.identity || digest != sourceHash {
+		if !source.matchesLinkInfo(info) {
 			return "", "", fmt.Errorf("hard link source changed during import")
 		}
 		digest = store.ImportHardlinkProofPrefix + anchor
+	} else if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(anchor)
+		if err != nil {
+			return "", "", err
+		}
+		linkPath, sourcePath := filepath.Clean(target), source.path
+		if runtime.GOOS == "windows" {
+			linkPath, sourcePath = windowsImportLinkDrive(linkPath), windowsImportLinkDrive(sourcePath)
+		}
+		if linkPath != sourcePath {
+			return "", "", fmt.Errorf("symbolic link does not reference the original import path")
+		}
+		if linked, err := os.Stat(anchor); err != nil || !source.matchesLinkInfo(linked) {
+			return "", "", errors.Join(err, errors.New("symbolic link source changed during import"))
+		}
+		digest = importSymlinkDigest(target)
+	} else {
+		return "", "", fmt.Errorf("staged link is not a regular file or symbolic link")
+	}
+	if !source.currentLinkSource() {
+		return "", "", fmt.Errorf("link source changed; left untouched")
 	}
 	return identity, digest, markImportStageComplete(repo, batchID, ordinal, identity, digest)
+}
+
+// Windows Readlink can omit the extended namespace from a drive path.
+// Do not equate UNC, device paths, or alternate names for the same inode.
+func windowsImportLinkDrive(path string) string {
+	tail := strings.TrimPrefix(path, `\\?\`)
+	if len(tail) >= 3 && tail[1:3] == `:\` &&
+		(('A' <= tail[0] && tail[0] <= 'Z') || ('a' <= tail[0] && tail[0] <= 'z')) {
+		return strings.ToUpper(tail[:1]) + tail[1:]
+	}
+	return path
 }
 
 func stageSourceLink(source, anchor string, symlink, hardlink func(string, string) error) error {

@@ -21,7 +21,7 @@ func TestLightboxLinkedThumbnailUsesCachedPixels(t *testing.T) {
 	testLightboxLinkedPreview(t, image.Pt(7000, 4000), false)
 }
 
-func TestLightboxSiblingLinkDisplaysOriginalWithoutFileActions(t *testing.T) {
+func TestLightboxSiblingLinkDisplaysOriginalAndCopiesResolvedPath(t *testing.T) {
 	testLightboxLinkedPreview(t, image.Pt(1440, 1440), true)
 }
 
@@ -101,7 +101,7 @@ func testLightboxLinkedPreview(t *testing.T, want image.Point, original bool) {
 	tester.Frame()
 	_, thumbnail := tester.AccessByRole(ui.RoleStatus, "Thumbnail only")
 	pixel := tester.Image().RGBAAt(600, 400)
-	if !s.hasImage() || thumbnail == original || s.viewOnly != original {
+	if !s.hasImage() || thumbnail == original {
 		t.Fatalf("wrong linked image presentation: %q", tester.Texts())
 	}
 	_, alert := tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle)
@@ -122,9 +122,27 @@ func testLightboxLinkedPreview(t *testing.T, want image.Point, original bool) {
 			t.Fatalf("sibling link did not display the red original: %v", pixel)
 		}
 		for _, label := range []string{"Copy file path", "Reveal in File Manager"} {
-			if button, ok := tester.AccessNamed(label); !ok || !button.Disabled {
-				t.Fatalf("%s permits a file action from a display-only original", label)
+			if button, ok := tester.AccessNamed(label); !ok || button.Disabled {
+				t.Fatalf("%s is unavailable for a linked original", label)
 			}
+		}
+		if err := tester.Click("Copy file path"); err != nil {
+			t.Fatal(err)
+		}
+		awaitRepositoryPhase(t, dispatcher, func() bool { return tester.Clipboard() == "" }, tester.Frame, "linked original clipboard")
+		wantPath, err := filepath.EvalSymlinks(target)
+		if err != nil || tester.Clipboard() != wantPath {
+			t.Fatalf("copied %q, want original %q (%v)", tester.Clipboard(), wantPath, err)
+		}
+		if err := os.Rename(target, target+".moved"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tester.Click("Copy file path"); err != nil {
+			t.Fatal(err)
+		}
+		awaitRepositoryPhase(t, dispatcher, func() bool { return s.fileCheck != nil }, tester.Frame, "missing linked original")
+		if !s.revealNotice.visible() || s.revealNotice.title != copyPathErrorTitle || tester.Clipboard() != wantPath {
+			t.Fatal("a missing external target did not report failure and preserve the clipboard")
 		}
 	} else {
 		if pixel.B <= 150 || pixel.R >= 50 || pixel.G >= 50 {
@@ -141,7 +159,7 @@ func testLightboxLinkedPreview(t *testing.T, want image.Point, original bool) {
 	tester.Frame()
 	waitLightboxBitmap(t, s, dispatcher, tester)
 	tester.Frame()
-	if s.position.id != regular.ID || s.viewOnly || tester.HasText("Thumbnail only") || tester.HasText(lightboxOriginalErrorTitle) {
+	if s.position.id != regular.ID || tester.HasText("Thumbnail only") || tester.HasText(lightboxOriginalErrorTitle) {
 		t.Fatal("the regular JPEG retained the linked thumbnail state")
 	}
 }

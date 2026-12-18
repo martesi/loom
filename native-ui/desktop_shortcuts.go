@@ -20,7 +20,6 @@ type shortcutChord struct {
 // Only actions with a mounted keyboard handler can be changed. Other catalog
 // entries can describe known shortcuts without enabling a nonfunctional editor.
 var customizableShortcuts = map[string]shortcutChord{
-	"show-commands":       {ui.Cmd, ui.KeyK},
 	"toggle-inspector":    {ui.Cmd, ui.KeyI},
 	"toggle-assets":       {ui.Cmd, ui.KeyB},
 	"open-settings":       {ui.Cmd, ui.KeyComma},
@@ -194,18 +193,6 @@ func (d *Desktop) shortcutConflict(id string, chord shortcutChord) string {
 		if _, customizable := customizableShortcuts[action.ID]; customizable && parseShortcutChord(d.shortcutState().overrides[action.ID]) == chord {
 			return action.Label
 		}
-	}
-	// Keep standard text editing, window and context menu chords reserved.
-	if chord.mods == ui.Cmd {
-		switch chord.key {
-		case ui.KeyA, ui.KeyX:
-			return "standard editing"
-		case ui.KeyQ, ui.KeyW:
-			return "window controls"
-		}
-	}
-	if chord == (shortcutChord{ui.Shift, ui.KeyF10}) {
-		return "the context menu"
 	}
 	return ""
 }
