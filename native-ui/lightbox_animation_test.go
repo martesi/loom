@@ -56,8 +56,12 @@ func TestNativeLightboxPlaysSelectedGIFAndStopsOnNavigation(t *testing.T) {
 	// Assets orders these slides by creation date; keep it identical to
 	// the legacy folder's filename order, regardless of scan concurrency.
 	for i, name := range []string{name, "static.png", finite} {
-		if _, err := repo.DB.Exec("UPDATE images SET created_at = ? WHERE file_path = ?", time.Date(2025, 1, 3-i, 0, 0, 0, 0, time.UTC).Format(time.RFC3339), filepath.Join(root, name)); err != nil {
+		result, err := repo.DB.Exec("UPDATE images SET created_at = ? WHERE file_path = ?", time.Date(2025, 1, 3-i, 0, 0, 0, 0, time.UTC).Format(time.RFC3339), filepath.Join(repo.Path, name))
+		if err != nil {
 			t.Fatal(err)
+		}
+		if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+			t.Fatalf("set slide order for %s: updated %d rows, error %v", name, changed, err)
 		}
 	}
 	if err := repo.Close(); err != nil {
