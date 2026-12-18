@@ -70,7 +70,7 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	openCatalogFilters(t, tester)
+	openCatalogDrawer(t, tester)
 	if len(desktop.workspace.Assets) != 4 || desktop.tagFilterCatalog.totalUnique != uint64(len(names)) {
 		t.Fatalf("loaded tag snapshot/catalog = %d assets, %d tags; want 4/%d", len(desktop.workspace.Assets), desktop.tagFilterCatalog.totalUnique, len(names))
 	}
@@ -118,56 +118,70 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if !tester.HasText("4 assets") {
 		t.Fatalf("complete tag snapshot notice/count missing: %q", tester.Texts())
 	}
-	control, ok := tester.AccessNamed("Asset tags")
-	if !ok || control.Role != ui.RolePopUpButton || !validTagFilterTestRect(control.Bounds) ||
-		control.Value != allAssetTagsLabel || !control.Focusable {
-		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
+	control, ok := tester.AccessNamed("Filter assets")
+	if !ok || !validTagFilterTestRect(control.Bounds) || !control.Focusable || control.Expanded {
+		t.Fatalf("floating filters accessibility = %#v, found=%v", control, ok)
 	}
-
-	// Exercise the pinned Select's keyboard and dismissal contracts.
-	if err := tester.Click("Asset tags"); err != nil {
+	openCatalogFilters(t, tester)
+	if err := tester.Focus(names["Case"]); err != nil {
 		t.Fatal(err)
 	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	if control, ok := tester.AccessNamed("Asset tags"); !ok || control.Expanded || !tester.Focused("Asset tags") {
-		t.Fatalf("Escape did not dismiss tag options: %#v, found=%v", control, ok)
+	if control, ok := tester.AccessNamed("Filter assets"); !ok || control.Expanded || !tester.Focused("Filter assets") {
+		t.Fatalf("Escape did not dismiss filters and restore trigger focus: %#v, found=%v", control, ok)
+	}
+	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
+	chooseFloatingFilterChip(t, tester, "Tags", names["Case"])
+
+	// A key is the exact loaded byte string even when its descriptive label
+	// contains replacement text, normalization lookalikes or escaped controls.
+	chooseTag := func(name string) {
+		t.Helper()
+		key := tagFilterKeyForName(t, desktop.currentAssetTagCatalog(), name)
+		desktop.tagFilterAction()(key)
+		tester.Frame()
+		if desktop.currentAssetTagKey() != key {
+			t.Fatalf("exact selection %q resolved to %d, want %d", name, desktop.currentAssetTagKey(), key)
+		}
 	}
 
 	// The DB stores case-distinct names and the filter compares the exact loaded
 	// name, not a display label, case-folded string, SQL query, or tag ID.
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Case"])
+	chooseTag(names["Case"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
-	chooseAssetTagWithClick(t, tester, desktop, desktop.tagFilterCatalog, names["case"])
+	chooseTag(names["case"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names[""])
+	chooseTag(names[""])
 	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["All tags"])
+	chooseTag(names["All tags"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["invalid"])
+	chooseTag(names["invalid"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["accent"])
+	chooseTag(names["accent"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["cjk"])
+	chooseTag(names["cjk"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["nul"])
+	chooseTag(names["nul"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["blobOne"])
+	chooseTag(names["blobOne"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["textFF"])
+	chooseTag(names["textFF"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["same"])
+	chooseTag(names["same"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["composed"])
+	chooseTag(names["composed"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["decomposed"])
+	chooseTag(names["decomposed"])
 	assertTagRows(t, tester, desktop, images["tie-b.png"].ID)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["long"])
+	chooseTag(names["long"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID)
 
 	// A no-op or another matching filter keeps exact drawer selection; an
 	// excluding filter prunes it without selecting the underlying Canvas.
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
+	chooseTag(names["Shared"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	selected := images["tie-a.png"].ID
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(selected, "tie-a.png"))
@@ -177,12 +191,12 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected}) || desktop.selectedID != 0 {
 		t.Fatal("selecting the current tag changed the active row or Canvas")
 	}
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names[""])
+	chooseTag(names[""])
 	assertTagRows(t, tester, desktop, images["tie-a.png"].ID)
 	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected}) || desktop.selectedID != 0 {
 		t.Fatal("another matching tag changed the active row or Canvas")
 	}
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Case"])
+	chooseTag(names["Case"])
 	assertTagRows(t, tester, desktop, images["newest.png"].ID, images["tie-b.png"].ID)
 	if len(desktop.canvasDrawers.assetsSelection) != 0 || desktop.selectedID != 0 {
 		t.Fatal("excluded row retained selection or changed Canvas")
@@ -190,34 +204,20 @@ func TestAssetsTagFilterUsesPersistedExactTagsAndComposes(t *testing.T) {
 
 	// Shared is attached to Oldest and tie-a. Pairing and chronological sorting
 	// remain independent intersections over the same loaded rows.
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
+	chooseTag(names["Shared"])
 	assertTagRows(t, tester, desktop, images["oldest.png"].ID, images["tie-a.png"].ID)
 	if !tester.HasText("2 assets") {
 		t.Fatalf("Shared tag count incorrect: %q", tester.Texts())
 	}
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
+	desktop.assetSortAction()(assetsOldestFirst)
 	tester.Frame()
 	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	choosePairingFilter(t, tester, pairingPaired)
 	if desktop.pairingFilter != pairingPaired || !tester.HasText("2 assets") {
 		t.Fatalf("tag/pairing composition count incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())
 	}
 	assertCatalogRowsInOrder(t, tester, "oldest.png", "tie-a.png")
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	choosePairingFilter(t, tester, pairingUnpaired)
 	if desktop.pairingFilter != pairingUnpaired || !tester.HasText("0 assets") ||
 		!tester.HasText("No active assets match these filters.") {
 		t.Fatalf("empty tag/pairing state incorrect: pairing=%v text=%q", desktop.pairingFilter, tester.Texts())

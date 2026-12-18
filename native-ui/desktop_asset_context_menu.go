@@ -35,7 +35,7 @@ func (d *Desktop) assetRowMenuForSurfaceOnUI(row ui.Element, id int64, drawer bo
 func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, drawer bool, fromButton bool) {
 	c := ui.Current()
 	open := ui.NewSignal(false)
-	if drawer && !extendedWorkspace {
+	if drawer {
 		d.holdFloatingAssetsForMenu(open)
 	}
 	var popup *ui.MenuParts
@@ -76,7 +76,7 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 		add := func(action, label, group string, dangerous bool, run func()) {
 			actions = append(actions, makeAction(action, label, group, dangerous, run))
 		}
-		if !extendedWorkspace && len(rows) == 1 && !rows[0].Trashed {
+		if len(rows) == 1 && !rows[0].Trashed {
 			if !rows[0].Missing {
 				add("preview", "Preview", "preview", false, func() { d.openLightboxFromAssetsOnUI(id, true) })
 			}
@@ -100,9 +100,6 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 				}
 			}
 		}
-		if extendedWorkspace {
-			addCompress()
-		}
 		copyFiles := makeAction("copy-original", "Copy", "file", false, nil)
 		copyFiles.Enabled = false
 		if scope := d.assetMenuClipboardForRowsOnUI(id, rows, drawer); scope.path != "" && !d.clipboardCopyPending && d.clipboardStageDir != "" {
@@ -120,9 +117,7 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 				}
 			})
 		}
-		if !extendedWorkspace {
-			addCompress()
-		}
+		addCompress()
 		if d.assetLifecycleReadyOnUI() {
 			addLifecycle := func(action, label string, dangerous bool) {
 				if request := d.assetMenuLifecycleRequestOnUI(id, action, drawer); request != nil {

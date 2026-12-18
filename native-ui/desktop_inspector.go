@@ -187,22 +187,8 @@ func (d *Desktop) requestPaletteInspectorOnUI(target string) bool {
 	return true
 }
 
-func (d *Desktop) openInspectorOnUI(scope inspectorScope, focus string) {
-	if !extendedWorkspace {
-		return
-	}
-	if !d.inspectorScopeCurrentOnUI(scope) {
-		return
-	}
-	if d.inspector != nil && d.inspectorScopeCurrentOnUI(d.inspector.scope) {
-		d.inspector.focusTarget = focus
-		return
-	}
-	d.closeInspectorOnUI()
-	s := &inspectorState{scope: scope, docked: d.canvasDrawers.inspectorVisible, focusTarget: focus}
-	d.inspector = s
-	d.runInspectorWorkOnUI(s, inspectorEdit{})
-}
+// Inspector has no launcher in the desktop workspace.
+func (d *Desktop) openInspectorOnUI(inspectorScope, string) {}
 
 func (d *Desktop) runInspectorWorkOnUI(s *inspectorState, edit inspectorEdit) {
 	if d.inspector != s || s.busy || !d.inspectorScopeCurrentOnUI(s.scope) ||

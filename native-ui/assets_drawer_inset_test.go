@@ -28,13 +28,14 @@ func TestAssetsDrawerListThumbnailInset(t *testing.T) {
 		t.Fatal("missing visible row label")
 	}
 	w, b := well.Bounds(), row.Bounds()
-	if got := w.X - b.X; got != 8 {
-		t.Fatalf("thumbnail inset = %g px, want 8 px", got)
+	inset := float32(7) // 6 px padding and a 1 px border.
+	if got := w.X - b.X; got != inset {
+		t.Fatalf("thumbnail inset = %g px, want %g px", got, inset)
 	}
 	if got := label.X - w.X - w.W; got != 8 {
 		t.Fatalf("thumbnail-to-label gap = %g px, want 8 px", got)
 	}
-	if b.X+b.W-(label.X+label.W) < 8 {
+	if b.X+b.W-(label.X+label.W) < inset {
 		t.Fatalf("right edge has no inset: row=%+v, label=%+v", b, label)
 	}
 }

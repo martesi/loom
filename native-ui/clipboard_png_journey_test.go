@@ -40,12 +40,7 @@ func TestNativeClipboardPasteShowsColdPNG(t *testing.T) {
 	})
 	original := rowForName(d.workspace.Assets, sourceName)
 	openCatalogDrawer(t, tester)
-	clickDrawerPaletteControl(t, tester, assetListItemLabel(original.ID, sourceName))
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, d, dispatcher, tester)
-	if d.drawerAssetsVisibleOnUI() || !d.inspector.docked || !d.inspector.scope.drawer {
-		t.Fatal("the compact Inspector did not retain the closed Assets drawer's selection")
-	}
+	clickClipboardAsset(t, d, tester, original.ID, sourceName)
 	tester.Key(ui.Cmd, ui.KeyC)
 	awaitFixtureClipboardWrite(t, dispatcher, tester, clipboard)
 	tester.Key(ui.Cmd, ui.KeyV)
@@ -53,7 +48,7 @@ func TestNativeClipboardPasteShowsColdPNG(t *testing.T) {
 	tester.Frame()
 
 	pasted := rowForName(d.workspace.Assets, pastedName)
-	if pasted.ID <= 0 || pasted.ID == original.ID {
+	if pasted.ID <= 0 || pasted.ID == original.ID || clipboardDrawerSelection(t, d) != pasted.ID {
 		t.Fatalf("Paste did not select a distinct published Asset: %+v", pasted)
 	}
 	repo, err := store.OpenReadOnly(t.Context(), d.workspace.Repository.Path)
@@ -91,12 +86,10 @@ func TestNativeClipboardPasteShowsColdPNG(t *testing.T) {
 		t.Fatal("settled pasted Assets row has a blank thumbnail")
 	}
 	tester.Frame()
-	image, visible := tester.AccessByRole(ui.RoleImage, pastedName)
-	if !visible || !canvasPosterHasFixturePixels(tester.Image(), image.Bounds) {
-		t.Fatalf("compact Inspector did not paint the pasted PNG: %+v", image)
-	}
-	if !tester.HasText("250 × 180 · Unplaced") {
-		t.Fatal("compact Inspector did not show the pasted PNG dimensions and placement")
+	row, visible := tester.AccessByRole(ui.RoleButton, assetListItemLabel(pasted.ID, pastedName))
+	well := ui.Rect{X: row.Bounds.X + 8, Y: row.Bounds.Y + (row.Bounds.H-36)/2, W: 50, H: 36}
+	if !visible || !row.Checked || !canvasPosterHasFixturePixels(tester.Image(), well) {
+		t.Fatalf("Assets did not select and paint the pasted PNG: %+v", row)
 	}
 	if _, err := os.Lstat(report); !os.IsNotExist(err) {
 		t.Fatalf("preview retained inherited FFREPORT: %v", err)

@@ -10,8 +10,11 @@ func TestNativeDrawerOrdinaryBrowseClickOwnsSelection(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
 	canvasID := fixture.ids["c.png"]
 	clickCanvasAsset(t, tester, d, canvasID, "c.png")
-	openCatalogDrawer(t, tester)
-	clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	if _, legacyPin := tester.AccessNamed("Pin Assets drawer"); legacyPin {
+		clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
+	}
 	if d.drawerOwnsAssetSelectionOnUI() {
 		t.Fatal("drawer header changed the active selection surface")
 	}
@@ -24,7 +27,15 @@ func TestNativeDrawerOrdinaryBrowseClickOwnsSelection(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	clickDrawerPaletteControl(t, tester, "Filters")
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		clickDrawerPaletteControl(t, tester, "Filter assets")
+	} else {
+		clickDrawerPaletteControl(t, tester, "Filters")
+	}
+	if _, floating := tester.AccessByRole(ui.RoleDialog, "Asset filters"); floating {
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+	}
 	if !d.drawerOwnsAssetSelectionOnUI() || d.selectedID != canvasID || len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatal("ordinary Assets browse click did not own the surface before selection")
 	}

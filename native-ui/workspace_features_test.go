@@ -11,9 +11,7 @@ func TestFocusedWorkspace(t *testing.T) {
 	isolateConfigDir(t)
 	path, asset, _ := seedCachedPreviewRepository(t, "focused workspace")
 	seedPreviewCache(t, path, asset, canvasPosterTier)
-	prev := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prev })
+
 	d, q, v := openPreviewWindowMedia(t, path)
 	for _, action := range paletteCatalogSpecs() {
 		switch action.ID {
@@ -97,29 +95,18 @@ func TestFocusedWorkspace(t *testing.T) {
 	}
 }
 
-func TestNativeWorkspaceHasNoCommandPaletteInEitherFeatureMode(t *testing.T) {
-	for _, extended := range []bool{false, true} {
-		name := "standard"
-		if extended {
-			name = "extended"
-		}
-		t.Run(name, func(t *testing.T) {
-			isolateConfigDir(t)
-			prior := extendedWorkspace
-			extendedWorkspace = extended
-			t.Cleanup(func() { extendedWorkspace = prior })
-			path, _, _ := seedCachedPreviewRepository(t, "palette retired")
-			d, dispatcher, tester := openPreviewWindowMedia(t, path)
-			tester.Key(ui.Cmd, ui.KeyK)
-			tester.Frame()
-			if tester.HasText("Command palette") || tester.HasText("Show commands") {
-				t.Fatal("retired palette remains available")
-			}
-			tester.Key(ui.Cmd, ui.KeyComma)
-			awaitSettingsLoad(t, d, tester, dispatcher)
-			if !d.settingsOpen {
-				t.Fatal("removing the palette also disabled the Settings shortcut")
-			}
-		})
+func TestNativeWorkspaceHasNoCommandPalette(t *testing.T) {
+	isolateConfigDir(t)
+	path, _, _ := seedCachedPreviewRepository(t, "palette retired")
+	d, dispatcher, tester := openPreviewWindowMedia(t, path)
+	tester.Key(ui.Cmd, ui.KeyK)
+	tester.Frame()
+	if tester.HasText("Command palette") || tester.HasText("Show commands") {
+		t.Fatal("retired palette remains available")
+	}
+	tester.Key(ui.Cmd, ui.KeyComma)
+	awaitSettingsLoad(t, d, tester, dispatcher)
+	if !d.settingsOpen {
+		t.Fatal("removing the palette also disabled the Settings shortcut")
 	}
 }

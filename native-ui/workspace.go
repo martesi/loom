@@ -206,7 +206,6 @@ type workspaceActions struct {
 	CanvasLinkControl      func()
 	CanvasLinkFocus        func(canvasLinkFocusTarget) bool
 	CanvasAssetsOpen       bool
-	CanvasInspectorOpen    bool
 	AssetsOwnSelection     bool
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)

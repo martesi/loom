@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"slices"
-	"strings"
 
 	"loom/internal/service"
 )
@@ -146,37 +145,10 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 			return false, "Repository rescan is unavailable in this window."
 		}
 		return true, ""
-	case "pin-assets", "unpin-assets", "pin-inspector", "unpin-inspector":
-		if !d.canvasDrawersAvailableOnUI() {
-			return false, "Open Canvas first."
-		}
-		open, pinned := d.canvasDrawers.assetsOpen, d.canvasDrawers.assetsPinned
-		if strings.HasSuffix(id, "inspector") {
-			open, pinned = d.canvasDrawers.inspectorOpen, d.canvasDrawers.inspectorPinned
-		}
-		return open && pinned == strings.HasPrefix(id, "unpin-"), "Open the drawer before changing its pin."
 	case "toggle-assets":
 		return d.canvasDrawersAvailableOnUI(), "Open Canvas first."
 	case "close-assets":
 		return d.canvasDrawersAvailableOnUI() && d.canvasDrawers.assetsOpen, "Assets is already closed."
-	case "open-inspector", "toggle-inspector":
-		if d.canvasDrawersAvailableOnUI() && d.canvasHost.Valid() {
-			return true, ""
-		}
-		if d.inspectorScopeOnUI().path == "" {
-			return false, "Select available assets."
-		}
-		return true, ""
-	case "add-tag":
-		if d.modeCommandID != 0 {
-			return false, "Wait for the Canvas mode to finish switching."
-		}
-		if d.inspectorScopeOnUI().path == "" {
-			return false, "Select available assets."
-		}
-		return true, ""
-	case "close-inspector":
-		return d.canvasDrawersAvailableOnUI() && d.canvasDrawers.inspectorOpen || d.inspectorModalOnUI(), "Inspector is already closed."
 	case "toggle-focus-canvas":
 		return d.canToggleFocusCanvasOnUI(), "Open Canvas first."
 	case "import-media":

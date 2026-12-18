@@ -5,23 +5,18 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-
-	"loom/internal/service"
 )
 
-func TestNativeDrawerMissingSpansStatusesWithoutFileActions(t *testing.T) {
+func TestNativeDrawerMissingRespectsStatusWithoutFileActions(t *testing.T) {
 	fixture := seedArchivedAssetsFixture(t, "explicit missing status")
-	d, dispatcher, tester := openArchivedAssetBrowser(t, fixture.path)
-	openCatalogFilters(t, tester)
-	if d.assetStatus != assetStatusActive {
-		t.Fatal("initial drawer should still use Active")
+	d, _, tester := openArchivedAssetBrowser(t, fixture.path)
+	chooseFloatingFilterChip(t, tester, "Source availability", "No source")
+	assertVisibleAssetNames(t, tester, fixture, "active-missing.png")
+	chooseFloatingFilterChip(t, tester, "Asset Status", "Archived")
+	if d.assetStatus != assetStatusArchived || d.availabilityFilter != availabilityMissingActive {
+		t.Fatal("Archived lost the existing No source filter")
 	}
-	clickDrawerPaletteControl(t, tester, "Asset status")
-	clickDrawerPaletteControl(t, tester, "Missing")
-	if d.assetStatus != assetStatusAll || d.availabilityFilter != availabilityMissingActive {
-		t.Fatal("Missing did not query all statuses")
-	}
-	assertVisibleAssetNames(t, tester, fixture, "active-missing.png", "archived-missing.png")
+	assertVisibleAssetNames(t, tester, fixture, "archived-missing.png")
 	id := fixture.images["archived-missing.png"].ID
 	label := assetListItemLabel(id, "archived-missing.png")
 	clickDrawerPaletteControl(t, tester, label)
@@ -44,41 +39,11 @@ func TestNativeDrawerMissingSpansStatusesWithoutFileActions(t *testing.T) {
 	if d.trashConfirmation != nil || d.assetLifecycleCommandID != 0 {
 		t.Fatal("Delete attempted a missing file mutation")
 	}
-	clickDrawerPaletteControl(t, tester, "Remove asset state filter: Missing")
-	if d.assetStatus != assetStatusActive || d.availabilityFilter != availabilityAllActive ||
-		len(d.canvasDrawers.assetsSelection) != 0 {
-		t.Fatal("clearing Missing did not restore the original Active scope")
+	chooseFloatingFilterChip(t, tester, "Asset Status", "Active")
+	if len(d.canvasDrawers.assetsSelection) != 0 {
+		t.Fatal("changing scope retained the hidden archived selection")
 	}
-	chooseAssetTagWithKeyboard(t, tester, d, d.currentAssetTagCatalog(), "Active only")
-	clickDrawerPaletteControl(t, tester, "Asset status")
-	clickDrawerPaletteControl(t, tester, "Missing")
-	if d.currentAssetTagKey() == 0 {
-		t.Fatal("changing to Missing dropped its existing active tag")
-	}
-	clickDrawerPaletteControl(t, tester, "Clear filters")
-	if d.assetStatus != assetStatusActive || d.currentAssetTagKey() != 0 {
-		t.Fatal("Clear resurrected the status-local tag after leaving Missing")
-	}
-	clickDrawerPaletteControl(t, tester, "Asset status")
-	clickDrawerPaletteControl(t, tester, "Missing")
-	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetViews.busy }, tester.Frame, "load saved views")
-	clickDrawerPaletteControl(t, tester, "Saved view name")
-	tester.Type("My missing assets")
-	tester.Frame()
-	clickDrawerPaletteControl(t, tester, "Save view")
-	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetViews.busy }, tester.Frame, "save missing view")
-	raw, err := (&service.SettingsService{}).Get(fixture.path, savedAssetViewsKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	views, err := parseSavedAssetViews(raw)
-	if err != nil || len(views) != 1 || views[0].Status != "missing" || views[0].OnlyMissing {
-		t.Fatalf("saved view did not persist the Wails Missing query: %#v %v", views, err)
-	}
-	next, nextDispatch, nextUI := openArchivedAssetBrowser(t, fixture.path)
-	openCatalogDrawer(t, nextUI)
-	awaitRepositoryPhase(t, nextDispatch, func() bool { return next.assetViews.busy }, nextUI.Frame, "load saved Missing view after restart")
-	clickDrawerPaletteControl(t, nextUI, "Saved asset view")
-	clickDrawerPaletteControl(t, nextUI, "My missing assets")
-	assertVisibleAssetNames(t, nextUI, fixture, "active-missing.png", "archived-missing.png")
+	assertVisibleAssetNames(t, tester, fixture, "active-missing.png")
+	chooseFloatingFilterChip(t, tester, "Source availability", "All")
+	assertVisibleAssetNames(t, tester, fixture, "active-plain.png", "active-missing.png", "active-paired.png")
 }

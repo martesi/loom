@@ -14,17 +14,14 @@ import (
 func TestNativeModifiedCanvasSelectionStartsFreshFromAssets(t *testing.T) {
 	for _, gesture := range []string{"Shift-click", "Shift-marquee"} {
 		t.Run(gesture, func(t *testing.T) {
-			d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+			d, _, tester, fixture := openCanvasPointerFixture(t)
 			tester.Resize(float32(680), float32(480))
 			tester.Frame()
 			a, b, c := fixture.ids["a.png"], fixture.ids["b.png"], fixture.ids["c.png"]
 			clickCanvasAsset(t, tester, d, a, "a.png")
 			openCatalogDrawer(t, tester)
 			clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
-			tester.Key(ui.Cmd, ui.KeyI)
-			awaitInspectorReady(t, d, dispatcher, tester)
-			tester.Key(0, ui.KeyEscape)
-			tester.Frame()
+			closeCatalogDrawer(t, tester)
 			if !d.canvasSelectionUsesAssetsOnUI() || d.drawerAssetsVisibleOnUI() || d.selectedID != a {
 				t.Fatal("fixture did not retain hidden Assets and remembered Canvas")
 			}

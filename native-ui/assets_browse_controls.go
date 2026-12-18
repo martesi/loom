@@ -6,7 +6,6 @@ import (
 )
 
 func renderAssetBrowseControls(actions workspaceActions, theme *ui.Theme, assetCount, visibleCount, pendingTrash int) {
-	renderAssetFolderNavigation(actions, theme)
 	renderAssetBrowseOptions(actions, theme, pendingTrash)
 	renderAssetBrowseStatus(actions, theme, assetCount, visibleCount)
 }

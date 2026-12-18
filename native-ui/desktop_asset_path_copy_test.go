@@ -42,9 +42,7 @@ func openCopyPathSubmenu(t *testing.T, tester *ui.Tester) {
 }
 
 func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	for _, view := range []string{"Asset list view", "Asset gallery view"} {
 		t.Run(view, func(t *testing.T) {
 			isolateConfigDir(t)
@@ -281,9 +279,7 @@ func TestAssetsCopyFilePathUsesClickedSource(t *testing.T) {
 
 func TestPeekAssetsKeepsPendingPathCopyVisible(t *testing.T) {
 	isolateConfigDir(t)
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	for _, mode := range []string{"complete", "stale workspace"} {
 		t.Run(mode, func(t *testing.T) {
 			invalidate := mode == "stale workspace"
@@ -346,9 +342,7 @@ func TestPeekAssetsKeepsPendingPathCopyVisible(t *testing.T) {
 }
 
 func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	path, images := seedAssetSortAssets(t)
 	const name = "tie-a.png"
 	asset := images[name]
@@ -441,9 +435,7 @@ func TestAssetsCopyPathResolvesRelativeLinkTarget(t *testing.T) {
 }
 
 func TestAssetsCopySelectedPathsUsesOneClipboardWrite(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	for _, view := range []string{"Asset list view", "Asset gallery view"} {
 		t.Run(view, func(t *testing.T) {
 			isolateConfigDir(t)

@@ -58,51 +58,48 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	assertVisible(false)
 }
 
-func TestNativeRepositoryHistoryWithPinnedInspectorAndTrashConfirmation(t *testing.T) {
+func TestNativeRepositoryHistoryWithRenameAndTrashConfirmation(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
-	card := canvasPointerCard(t, tester, fixture, "a.png", false)
-	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
-	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	clickNativeBatchTrashControl(t, tester, "Pin Inspector drawer")
-	awaitInspectorReady(t, d, dispatch, tester)
-	assertInspectorName := func(name string) {
+	id := fixture.ids["a.png"]
+	clickCanvasAsset(t, tester, d, id, "a.png")
+	openCatalogDrawer(t, tester)
+	d.runOnUI(func() { d.changeAssetFolderOnUI("") })
+	awaitCreateFolderParent(t, d, dispatch, tester)
+	assertName := func(name string) {
 		t.Helper()
-		if s := d.inspector; s == nil || !s.docked || len(s.records) != 1 || s.records[0].image.FileName != name {
-			t.Fatalf("docked Inspector does not show %q: %q", name, tester.Texts())
+		if row, ok := lightboxAsset(d.workspace, id); !ok || row.FileName != name {
+			t.Fatalf("workspace image %d after history: %+v, want %q", id, row, name)
 		}
 	}
-	assertInspectorName("a.png")
-	clickNativeBatchTrashControl(t, tester, "File path")
+	assertName("a.png")
+	if err := tester.RightClick(assetListItemLabel(id, "a.png")); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	clickNativeBatchTrashControl(t, tester, "Rename…")
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("renamed.png")
-	clickNativeBatchTrashControl(t, tester, "Move or rename")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if d.assetFolderRename == nil || !d.assetFolderRename.running {
+		t.Fatal("rename did not enter the repository worker")
+	}
 	tester.Key(ui.Cmd, ui.KeyZ)
 	tester.Frame()
 	if d.arrangeCommandID != 0 {
-		t.Fatal("history started before the active Inspector operation finished")
+		t.Fatal("history started before the active rename finished")
 	}
-	awaitInspectorReady(t, d, dispatch, tester)
-	assertInspectorName("renamed.png")
+	awaitRepositoryPhase(t, dispatch, func() bool { return d.assetFolderRename != nil && d.assetFolderRename.running }, tester.Frame, "rename")
+	assertName("renamed.png")
+	closeCatalogDrawer(t, tester)
 	tester.Key(ui.Cmd, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatch, tester, "Undo complete.")
-	awaitInspectorReady(t, d, dispatch, tester)
-	assertInspectorName("a.png")
-
-	clickNativeBatchTrashControl(t, tester, "Unpin Inspector drawer")
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !ok || d.inspectorModalOnUI() {
-		t.Fatal("unpinning should leave the wide Inspector drawer open and nonmodal")
-	}
-	assertInspectorName("a.png")
+	assertName("a.png")
 
 	tester.Resize(float32(680), float32(800))
 	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !ok || d.inspectorModalOnUI() {
-		t.Fatal("narrow Inspector should still be a nonmodal drawer")
-	}
-	card = canvasPointerCard(t, tester, fixture, "a.png", true)
-	tester.RightClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
+	card := canvasPointerCard(t, tester, fixture, "a.png", false)
+	tester.RightClickAt(card.Center())
 	clickCanvasMenuItem(t, tester, "Move to trash")
 	if d.trashConfirmation == nil {
 		t.Fatal("the real Canvas Trash confirmation did not open")
@@ -117,7 +114,5 @@ func TestNativeRepositoryHistoryWithPinnedInspectorAndTrashConfirmation(t *testi
 	awaitCanvasEdit(t, d, dispatch, tester, "Redo complete.")
 	tester.Resize(float32(1440), float32(960))
 	tester.Frame()
-	clickNativeBatchTrashControl(t, tester, "Pin Inspector drawer")
-	awaitInspectorReady(t, d, dispatch, tester)
-	assertInspectorName("renamed.png")
+	assertName("renamed.png")
 }

@@ -16,9 +16,7 @@ import (
 )
 
 func TestNativeCanvasModePendingInteraction(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	for _, reduceMotion := range []bool{false, true} {
 		label := "normal"
 		if reduceMotion {

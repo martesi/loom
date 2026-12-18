@@ -30,7 +30,7 @@ func TestDesktopPreviewBoundsFailureDiagnosticsAcrossStaleAndClose(t *testing.T)
 	started := make(chan int64, len(assets))
 	privatePath := filepath.Join(t.TempDir(), "private-board", "secret.png")
 	pathErr := errors.Join(os.ErrPermission, fmt.Errorf("open %s: permission denied", privatePath))
-	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, assets, func(p *desktopPreview) {
+	desktop, tester, dispatcher := newPreviewPaneHarness(t, repoPath, assets, isolateForegroundPreviewDiagnostics, func(p *desktopPreview) {
 		p.openSession = func(string) (desktopPreviewSession, error) {
 			return newFakePreviewSession(pathErr), nil
 		}

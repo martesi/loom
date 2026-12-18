@@ -31,7 +31,6 @@ type WorkspaceToolbarData struct {
 	Ready         bool
 	FocusCanvas   bool
 	AssetsOpen    bool
-	InspectorOpen bool
 	Compact       bool
 }
 
@@ -40,7 +39,6 @@ type WorkspaceToolbarData struct {
 type WorkspaceToolbarActions struct {
 	ChangeMode             func(string)
 	ToggleAssets           func()
-	ToggleInspector        func()
 	OpenSettings           func()
 	RepositoryActionsFocus *ui.Element
 	ImportMedia            func()
@@ -95,7 +93,6 @@ func WorkspaceToolbar(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 					assetsControl(data, actions, theme)
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-					inspectorControl(data, actions, theme)
 					focusControl(actions, theme)
 				})
 				return
@@ -104,7 +101,6 @@ func WorkspaceToolbar(data WorkspaceToolbarData, actions WorkspaceToolbarActions
 			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 				modeControls(data, actions, theme)
 				assetsControl(data, actions, theme)
-				inspectorControl(data, actions, theme)
 				focusControl(actions, theme)
 			})
 		})
@@ -135,13 +131,6 @@ func assetsControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, t
 	toggleControl("Assets", "Toggle Assets", data.ShortcutHints["toggle-assets"], data.AssetsOpen, actions.ToggleAssets, theme)
 }
 
-func inspectorControl(data WorkspaceToolbarData, actions WorkspaceToolbarActions, theme *ui.Theme) {
-	if !extendedWorkspace {
-		return
-	}
-	toggleControl("Inspector", "Toggle Inspector", data.ShortcutHints["toggle-inspector"], data.InspectorOpen, actions.ToggleInspector, theme)
-}
-
 func toggleControl(label, description, shortcut string, pressed bool, action func(), theme *ui.Theme) {
 	button := toolbarButton(label, description, shortcut, theme, action != nil).
 		Role(ui.RoleToggleButton).Checked(pressed)
@@ -163,8 +152,6 @@ func repositoryActions(actions WorkspaceToolbarActions, theme *ui.Theme) {
 	}
 	button.PopoverMenuButton(func(menu *ui.Menu) {
 		menu.Item("Settings…").Disabled(actions.OpenSettings == nil).OnClick(actions.OpenSettings)
-		if extendedWorkspace {
-		}
 		menu.Item("Import media").Disabled(actions.ImportMedia == nil ||
 			actions.ImportMediaAvailable != nil && !actions.ImportMediaAvailable()).OnClick(actions.ImportMedia)
 	})

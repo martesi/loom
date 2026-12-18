@@ -136,8 +136,8 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 
 }
 
-func TestNativeFocusCanvasKeepsPinnedDrawersWhenRestored(t *testing.T) {
-	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
+func TestNativeFocusCanvasKeepsFloatingAssetsWhenRestored(t *testing.T) {
+	d, _, tester, fixture := openCanvasPointerFixture(t)
 	click := func(label string) {
 		t.Helper()
 		tester.Advance(time.Second)
@@ -146,31 +146,25 @@ func TestNativeFocusCanvasKeepsPinnedDrawersWhenRestored(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	click("Pin Assets drawer")
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	click("Pin Inspector drawer")
+	openCatalogDrawer(t, tester)
 	click("Search Assets")
 	tester.Type("b.png")
 	tester.Frame()
 	click(assetListItemLabel(fixture.ids["b.png"], "b.png"))
-	awaitInspectorReady(t, d, dispatcher, tester)
 	tester.Key(ui.Cmd, ui.KeyBackslash)
 	tester.Frame()
-	for _, label := range []string{"Pinned Assets", "Pinned Inspector"} {
+	for _, label := range []string{"Assets drawer"} {
 		if _, ok := tester.AccessByRole(ui.RoleRegion, label); ok {
 			t.Fatalf("Focus Canvas kept %q", label)
 		}
 	}
 	click("Exit Focus Canvas")
-	for _, label := range []string{"Pinned Assets", "Pinned Inspector"} {
+	for _, label := range []string{"Assets drawer"} {
 		if _, ok := tester.AccessByRole(ui.RoleRegion, label); !ok {
 			t.Fatalf("Exit Focus Canvas did not restore %q", label)
 		}
 	}
-	if d.selectedID != 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) || d.inspector == nil || !d.inspector.docked || !tester.Focused("Canvas viewport") {
+	if d.selectedID != 0 || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) || !tester.Focused("Canvas viewport") {
 		t.Fatal("Focus Canvas did not restore the drawers with the same selection and Canvas focus")
 	}
 }

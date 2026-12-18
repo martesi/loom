@@ -121,11 +121,13 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		}
 	}
 
-	click("Assets")
-	click("Folders")
-	awaitFolder("Folder: Album")
-	click("Folder: Album")
-	awaitFolder("No image assets in this folder.")
+	openCatalogDrawer(t, tester)
+	if _, folders := tester.AccessNamed("Folders"); folders {
+		click("Folders")
+		awaitFolder("Folder: Album")
+		click("Folder: Album")
+		awaitFolder("No image assets in this folder.")
+	}
 	unselected := filepath.Join(fixture.path, "Unselected picker media.png")
 	if err := os.WriteFile(unselected, original, 0o600); err != nil {
 		t.Fatal(err)
@@ -197,7 +199,7 @@ func TestNativeMediaPickerFailureUsesUnifiedNotice(t *testing.T) {
 }
 
 func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
-	for _, transition := range []string{"folder", "repository", "Inspector", "Trash confirmation", "Rescan", "cancel"} {
+	for _, transition := range []string{"folder", "repository", "Trash confirmation", "Rescan", "cancel"} {
 		t.Run(transition, func(t *testing.T) {
 			desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 			source := filepath.Join(t.TempDir(), "Do not import.png")
@@ -216,8 +218,6 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 						desktop.runOnUI(func() { desktop.changeAssetFolderOnUI("") })
 					case "repository":
 						desktop.openRepository(other)
-					case "Inspector":
-						desktop.runOnUI(func() { desktop.openInspectorOnUI(desktop.inspectorScopeOnUI(), "") })
 					case "Trash confirmation":
 						desktop.runOnUI(func() {
 							if request := desktop.drawerAssetLifecycleRequestOnUI(trashAssetsAction); request != nil {
@@ -253,13 +253,9 @@ func TestNativeMediaPickerRejectsStaleOrCanceledReturns(t *testing.T) {
 				t.Fatalf("picker submitted a repository write on %s", transition)
 			}
 			if transition == "folder" && desktop.assetFolder == nil ||
-				transition == "Inspector" && desktop.inspector == nil ||
 				transition == "Trash confirmation" && desktop.trashConfirmation == nil ||
 				transition == "Rescan" && (!desktop.paletteRescanPending || desktop.paletteRescanCommandID == 0) {
 				t.Fatalf("picker interrupted the %s transition", transition)
-			}
-			if transition == "Inspector" {
-				awaitInspectorReady(t, desktop, dispatcher, tester)
 			}
 			if transition == "cancel" && (desktop.selectedID != 0 || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{selected}) || desktop.errorText != "") {
 				t.Fatal("cancel changed selection or reported an error")

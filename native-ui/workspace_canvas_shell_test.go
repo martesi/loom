@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -67,7 +65,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 				inset  float32
 				bottom bool
 			}{
-				{"Canvas workspace controls", 12, false}, {"Canvas Actions", 12, true},
+				{"Canvas workspace controls", 14, false}, {"Canvas Actions", 12, true},
 			} {
 				node, found := tester.AccessByRole(ui.RoleToolbar, area.name)
 				b := node.Bounds
@@ -88,7 +86,11 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 					t.Errorf("non-Wails button %q exists in the Canvas shell", label)
 				}
 			}
-			for _, label := range []string{"View", "Edit", "Assets", "Inspector", "Repository actions", "Fit View", "Camera options"} {
+			buttons := []string{"View", "Edit", "Assets", "Repository actions", "Fit View", "Camera options"}
+			if _, shown := tester.AccessNamed("Inspector"); shown {
+				t.Fatal("Canvas exposes the retired docked Inspector")
+			}
+			for _, label := range buttons {
 				if state, found := tester.AccessNamed(label); !found || state.Bounds.X < 0 || state.Bounds.X+state.Bounds.W > wantBounds.W {
 					t.Errorf("reference button %q absent or clipped: %+v found=%v", label, state, found)
 				}
@@ -111,21 +113,6 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 			if !found || !activeMode.Checked {
 				t.Fatal("reference View toggle is not selected")
 			}
-			x, y := int(activeMode.Bounds.X+7), int(activeMode.Bounds.Y+8)
-			modeColor := tester.Image().At(x, y)
-			click("Inspector")
-			if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !found {
-				t.Fatal("Inspector did not open as an overlay with no Canvas selection")
-			}
-			if got := tester.Image().At(x, y); got != modeColor {
-				t.Fatalf("Inspector painted over the floating toolbar: got %v, want %v", got, modeColor)
-			}
-			assertBounds()
-			click("Inspector")
-			if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); found {
-				t.Fatal("Inspector toggle left its overlay open")
-			}
-			assertBounds()
 			tester.Key(ui.Cmd, ui.KeyBackslash)
 			tester.Frame()
 			if _, found := tester.AccessByRole(ui.RoleToolbar, "Canvas workspace controls"); found {
@@ -224,7 +211,7 @@ func TestNativeCanvasSelectionRingMatchesReferenceOutsideCard(t *testing.T) {
 	}
 }
 
-func TestNativeCanvasToolbarHintUsesActiveShortcut(t *testing.T) {
+func TestNativeCanvasAssetsShortcutUsesActiveBinding(t *testing.T) {
 	desktop, _, tester, _ := openCanvasPointerFixture(t)
 	desktop.runOnUI(func() {
 		state := desktop.shortcutState()
@@ -232,20 +219,14 @@ func TestNativeCanvasToolbarHintUsesActiveShortcut(t *testing.T) {
 		state.revision++
 	})
 	tester.Frame()
-	button, ok := tester.AccessByRole(ui.RoleToggleButton, "Assets")
-	if !ok || !strings.Contains(button.Description, displayShortcutText("Mod+Shift+B")) || button.KeyShortcuts == "" {
-		t.Fatalf("Assets control did not expose its rebound keyboard shortcut: %+v", button)
-	}
-	tester.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
-	tester.Advance(time.Second)
-	popup, ok := tester.AccessByRole(ui.RoleTooltip, "")
-	if !ok || popup.Bounds.Y < button.Bounds.Y+button.Bounds.H ||
-		!tester.HasText("Toggle Assets") || !tester.HasText("B") {
-		t.Fatalf("shortcut hint did not appear below the floating control: %+v, %q", popup, tester.Texts())
+	tester.Key(ui.Cmd, ui.KeyB)
+	tester.Frame()
+	if _, shown := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); shown {
+		t.Fatal("the replaced shortcut still opens Assets")
 	}
 	tester.Key(ui.Cmd|ui.Shift, ui.KeyB)
 	tester.Frame()
 	if _, shown := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); !shown {
-		t.Fatal("the shortcut shown in the hint did not open Assets")
+		t.Fatal("the rebound shortcut did not open Assets")
 	}
 }

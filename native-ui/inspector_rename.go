@@ -6,44 +6,10 @@ import (
 	"log"
 	"path/filepath"
 	"slices"
-	"strings"
-
-	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 
 	"loom/internal/service"
 	"loom/internal/store"
 )
-
-func (d *Desktop) renderInspectorRename(s *inspectorState) {
-	if len(s.records) != 1 || s.records[0].image.Missing {
-		return
-	}
-	image := s.records[0].image
-	disabled := s.busy || !d.inspectorFileSelectionReadyOnUI()
-	ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-		draft := ui.NewSignal(s.draftName)
-		field := ui.TextInput(draft)
-		field.OnChange(func() { d.runOnUI(func() { s.draftName = draft.Peek() }) })
-		enabled := func() bool {
-			value := strings.TrimSpace(draft.Get())
-			return !disabled && value != "" && value != image.FileName
-		}
-		submit := func() {
-			d.runOnUI(func() {
-				if enabled() {
-					d.submitInspectorRenameOnUI(s, image, strings.TrimSpace(draft.Peek()))
-				}
-			})
-		}
-		field.OnSubmit(submit).Style(style.Grow(1)).Label("Rename file").Disabled(disabled).Ref(&s.nameField)
-		ui.Button("Rename").Disabled(func() bool { return !enabled() }).OnClick(submit)
-	})
-	if !disabled && s.focusTarget == "rename" {
-		s.nameField.Focus()
-		s.focusTarget = ""
-	}
-}
 
 func (d *Desktop) submitInspectorRenameOnUI(s *inspectorState, image service.ImageInfo, name string) {
 	if d.inspector != s || s.busy || !d.inspectorFileSelectionReadyOnUI() ||

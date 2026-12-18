@@ -86,9 +86,6 @@ func TestFloatingTagPagesReachChoicesBeyondFormerLimit(t *testing.T) {
 }
 
 func TestFloatingTagPageKeepsSelectedOffPageTagRemovable(t *testing.T) {
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
 	path, images := seedChronologicalAssets(t)
 	repo, err := store.Bootstrap(path)
 	if err != nil {

@@ -7,9 +7,7 @@ import (
 )
 
 func TestCanvasChromeFollowsLiveTheme(t *testing.T) {
-	previous := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = previous })
+
 	isolateConfigDir(t)
 	fixture := seedNativeModeFixture(t, "Chrome Theme")
 	d := NewDesktop(nil)

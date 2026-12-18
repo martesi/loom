@@ -45,23 +45,30 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 		t.Fatal("the list was still mounted after switching to Gallery")
 	}
 
-	click("Asset sort")
-	click("Name A to Z")
+	d.assetSortAction()(assetsNameAscending)
+	tester.Frame()
 	a, b := card("newest.png").Bounds, card("oldest.png").Bounds
 	if a.Y != b.Y || a.X >= b.X || a.X < gallery.Bounds.X || b.X+b.W > gallery.Bounds.X+gallery.Bounds.W {
 		t.Fatalf("first two sorted items do not fit side by side at 680 px: gallery=%+v, cards=%+v %+v", gallery.Bounds, a, b)
 	}
-	click("Filters")
-	click("Asset status")
-	click("Missing")
+	click("Filter assets")
+	click("No source")
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
 	if !card("tie-b.png").Focusable {
 		t.Fatal("the only missing asset in Gallery is not focusable")
 	}
 	if _, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(images["newest.png"].ID, "newest.png")); found {
 		t.Fatal("Gallery retained a card excluded by the shared availability filter")
 	}
-	click("Clear filters")
-	click("Filters")
+	click("Filter assets")
+	if err := tester.Focus("Clear filters"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
 
 	// Arrow navigation moves focus without changing the user's selection.
 	focusGallery := func() {
@@ -120,9 +127,12 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 		tester.Frame()
 	}
 	doubleClick("oldest.png")
-	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || d.selectedID != 0 {
-		t.Fatal("nonfolder Gallery double-click opened Lightbox or missed the row")
+	if d.lightbox == nil || d.lightbox.position.id != images["oldest.png"].ID ||
+		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["oldest.png"].ID}) || d.selectedID != 0 {
+		t.Fatal("Gallery double-click did not preview the selected row")
 	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
 
 	tester.Advance(time.Second)
 	if err := testerClickWith(tester, ui.Ctrl, assetListItemLabel(images["newest.png"].ID, "newest.png")); err != nil {
@@ -143,8 +153,9 @@ func TestNativeAssetsGalleryUsesSharedBrowseState(t *testing.T) {
 		t.Fatal("switching to List lost the shared selection")
 	}
 	doubleClick("newest.png")
-	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["newest.png"].ID}) || d.selectedID != 0 {
-		t.Fatal("nonfolder List double-click opened Lightbox or missed the row")
+	if d.lightbox == nil || d.lightbox.position.id != images["newest.png"].ID ||
+		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["newest.png"].ID}) || d.selectedID != 0 {
+		t.Fatal("List double-click did not preview the selected row")
 	}
 }
 
@@ -228,10 +239,9 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 	openCatalogDrawer(t, tester)
 	click := func(label string) { clickDrawerPaletteControl(t, tester, label) }
 	click("Asset gallery view")
-	filename, hasFilename := tester.AccessByRole(ui.RoleCheckBox, "Filename")
-	tags, hasTags := tester.AccessByRole(ui.RoleCheckBox, "Tags")
-	if !hasFilename || !hasTags || filename.Bounds.Y != tags.Bounds.Y {
-		t.Fatal("Gallery caption controls do not fit one row at minimum window size")
+	view, found := tester.AccessByRole(ui.RoleGroup, "Asset view")
+	if !found || !rectContainedBy(view.Bounds, ui.Rect{W: 680, H: 480}) {
+		t.Fatal("Assets List/Grid controls do not fit at minimum window size")
 	}
 	label := assetListItemLabel(target, "a.png")
 	cardPoint := func() (float32, float32) {
@@ -276,15 +286,16 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 		tester.RightClickAt(ui.Point{X: x, Y: y})
 		tester.Frame()
 	}
-	hit(ui.RoleToggleButton, "Inspector")
-	if d.inspector == nil || !d.inspector.docked || !slices.Equal(d.inspector.scope.ids, []int64{target}) || d.lightbox != nil {
-		t.Fatal("pointer did not open the Inspector for the selected Gallery row")
+	menu()
+	hit(ui.RoleMenuItem, "Preview")
+	if d.lightbox == nil || d.lightbox.position.id != target || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{target}) {
+		t.Fatal("pointer did not preview the exact Gallery row without changing selection")
 	}
-	if !tester.Focused("Inspector drawer") {
-		t.Fatal("replacing the Assets drawer moved focus outside Inspector")
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
+	if d.lightbox != nil {
+		t.Fatal("Escape did not return to Gallery")
 	}
-	click("Collapse Inspector shelf")
-	openCatalogDrawer(t, tester)
 	menu()
 	if _, offered := tester.AccessByRole(ui.RoleMenuItem, "Permanently purge selected assets"); offered {
 		t.Fatal("permanent delete was offered for an active Gallery row")
@@ -295,10 +306,8 @@ func TestNativeGalleryRowActionsFitAndReceivePointerAtMinimumWindow(t *testing.T
 	}
 	hit(ui.RoleButton, "Move to trash")
 	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
-	click("Filters")
-	click("Asset status")
-	click("Trash")
-	click("Filters")
+	chooseNativeDrawerTrash(t, tester)
+	click("Asset gallery view")
 
 	menu()
 	hit(ui.RoleMenuItem, "Permanently purge selected assets")

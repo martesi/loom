@@ -31,7 +31,7 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 	}
 	c := ui.Current()
 	border := func() s.Color {
-		if drawer && !extendedWorkspace {
+		if drawer {
 			if selected() {
 				return c.Theme().Accent
 			}
@@ -50,21 +50,12 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 			return description
 		}).Checked(selected)
 	if drawer && !gallery {
-		if extendedWorkspace {
-			row.Style(s.Padding(6, theme.Space(2)), s.Checked(s.Background(theme.Selection)))
-		} else {
-			c := ui.Current()
-			row.Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(border),
-				s.Background(func() s.Color { return c.Theme().Background }),
-				s.Dynamic(func() s.Attr { return s.Checked(s.Background(c.Theme().Selection)) }))
-		}
+		row.Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(border),
+			s.Background(func() s.Color { return c.Theme().Background }),
+			s.Dynamic(func() s.Attr { return s.Checked(s.Background(c.Theme().Selection)) }))
 		row.Style(s.Hover(s.Background(s.RGBA(0, 0, 0, .03))))
 	} else if drawer {
-		if !extendedWorkspace {
-			row.Style(s.Padding(4), s.Radius(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(border))
-		} else {
-			row.Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
-		}
+		row.Style(s.Padding(4), s.Radius(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(border))
 	} else {
 		row.Style(s.Padding(theme.Space(2))).Style(s.Radius(6)).Style(s.Background(theme.Surface)).Style(s.BorderWidth(1), s.BorderColor(border))
 	}
@@ -81,23 +72,17 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 		}
 		body.Style(s.Width(s.Fill)).Style(s.MinWidth(0)).Style(s.Gap(gap)).Children(func() {
 			well := ui.Box().Style(s.NoShrink(true), s.Radius(4), s.Background(theme.Background), s.Overflow(s.Clip))
-			if drawer && !extendedWorkspace {
+			if drawer {
 				well.Style(s.Background(s.Palette.Background))
 			}
 			switch {
 			case drawer && gallery:
-				if !extendedWorkspace {
-					well.Style(s.Width(s.Fill), s.Height(80), s.Radius(7))
-				} else {
-					well.Style(s.Width(s.Fill)).Style(s.AspectRatio(1))
-				}
+				well.Style(s.Width(s.Fill), s.Height(80), s.Radius(7))
 			case gallery:
 				_, _, imageHeight := options.dimensions()
 				well.Style(s.Width(s.Fill)).Style(s.Height(imageHeight))
-			case drawer && !extendedWorkspace:
-				well.Style(s.Width(36), s.Height(28), s.Radius(6))
 			case drawer:
-				well.Style(s.Width(36), s.Height(36))
+				well.Style(s.Width(36), s.Height(28), s.Radius(6))
 			default:
 				well.Style(s.Width(50), s.Height(36))
 			}
@@ -143,16 +128,12 @@ func assetImageCard(asset service.LibraryRow, selected func() bool, preview func
 }
 
 func renderAssetCardCaption(asset service.LibraryRow, dimensions string, gallery bool, options assetGalleryOptions, theme *ui.Theme, drawer bool) {
-	if drawer && gallery && !extendedWorkspace {
+	if drawer && gallery {
 		ui.Text(asset.FileName).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.Margin(4, 0, 0), s.TextColor(s.Palette.Text))
 		return
 	}
 	if drawer && !gallery {
-		ink := theme.Text
-		if !extendedWorkspace {
-			ink = s.Palette.Text
-		}
-		ui.Text(asset.FileName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(ink))
+		ui.Text(asset.FileName).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(s.Palette.Text))
 		return
 	}
 	filename := !gallery || !options.hideFilename
@@ -261,15 +242,9 @@ func renderAssetListRow(asset service.LibraryRow, primary, isSelected bool, acti
 				Style(s.Position(s.Absolute), s.Right(6), s.Top(10), s.Width(22), s.Height(22), s.Radius(4),
 					s.Background(theme.Background), s.BorderWidth(1), s.BorderColor(theme.Accent.Alpha(.25)), s.Hover(s.Background(theme.SurfaceHover))).
 				Draw(func(p *ui.Painter, b ui.Rect) {
-					ink := theme.TextMuted
-					if !extendedWorkspace {
-						ink = p.Theme().TextMuted
-					}
-					drawFloatingAssetIcon(p, b, floatingRowActionsIcon, 12, ink)
+					drawFloatingAssetIcon(p, b, floatingRowActionsIcon, 12, p.Theme().TextMuted)
 				})
-			if !extendedWorkspace {
-				trigger.Style(s.Background(s.Palette.Background), s.BorderColor(s.Palette.Accent.Alpha(.25)), s.Hover(s.Background(s.Palette.SurfaceHover)))
-			}
+			trigger.Style(s.Background(s.Palette.Background), s.BorderColor(s.Palette.Accent.Alpha(.25)), s.Hover(s.Background(s.Palette.SurfaceHover)))
 			actions.AssetRowMenuButton(row, trigger, asset.ID)
 		})
 	})

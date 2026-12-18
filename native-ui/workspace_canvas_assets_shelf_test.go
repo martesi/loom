@@ -31,7 +31,7 @@ func TestCanvasAssetsDrawerOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *test
 	newFile := filepath.Join(fixture.path, "Unregistered shelf fixture.png")
 	writePNG(t, newFile, color.RGBA{R: 66, G: 70, B: 20, A: 255})
 
-	openCanvasAssetsDrawer(tester)
+	openCatalogDrawer(t, tester)
 	shelf, shown := tester.AccessByRole(ui.RoleRegion, "Assets drawer")
 	if !shown || committedCanvasBounds(t, tester) != host || d.workspace.Viewport != camera {
 		t.Fatalf("shelf did not mount over the unchanged Canvas: shown=%t, host=%+v", shown, committedCanvasBounds(t, tester))
@@ -78,7 +78,7 @@ func TestCanvasAssetsDrawerOverlaysWithoutMovingCanvasOrDiscoveringFiles(t *test
 	if err != nil || slices.ContainsFunc(rowsFromDisk, func(row service.LibraryRow) bool { return filepath.Base(row.FilePath) == filepath.Base(newFile) }) {
 		t.Fatalf("opening the shelf registered an unrelated file: %v", err)
 	}
-	clickShelfControl(t, tester, "Collapse Assets shelf")
+	closeCatalogDrawer(t, tester)
 	if _, stillShown := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); stillShown || d.canvasDrawers.assetsPlacement != nil {
 		t.Fatal("closing did not clear the shelf")
 	}

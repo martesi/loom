@@ -12,9 +12,7 @@ func TestNativeCanvasDrawerDisablesPaletteSelectionGeometry(t *testing.T) {
 	d, _, tester, fixture := openCanvasPointerFixture(t)
 	a, b := fixture.ids["c.png"], fixture.ids["a.png"]
 	clickCanvasAsset(t, tester, d, a, "c.png")
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
+	openRetainedCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "a.png"))
 	if d.selectedID != a || !d.drawerOwnsAssetSelectionOnUI() {
 		t.Fatal("fixture did not establish independent Canvas and drawer selections")
@@ -54,9 +52,7 @@ func TestNativePreviewCommandAndDoubleClickFollowActiveCanvasSelection(t *testin
 		t.Fatal("the Preview command did not open the selected Canvas card")
 	}
 	clickDrawerPaletteControl(t, tester, "Close preview")
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
+	openRetainedCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
 	if d.selectedID != canvasID || !d.drawerOwnsAssetSelectionOnUI() {
 		t.Fatal("Assets interaction did not retain the saved Canvas selection")
@@ -88,9 +84,7 @@ func TestNativeCanvasDrawerDisablesPaletteRelationshipEdits(t *testing.T) {
 	d, _, tester := openNativeArrangeJourney(t, fixture.path, 1440, 960, recorder)
 	id := canvasRelationshipFixtureSnapshot(t, fixture.path).Relationships[0].ID
 	selectPaintedRelationship(t, d, tester, recorder, id)
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	clickDrawerPaletteControl(t, tester, "Pin Assets drawer")
+	openRetainedCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	if d.singleCanvasEdgeIDOnUI() != id || !d.drawerOwnsAssetSelectionOnUI() {
 		t.Fatal("fixture did not preserve the selected edge while Assets took selection ownership")

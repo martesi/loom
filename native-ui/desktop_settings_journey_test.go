@@ -188,10 +188,11 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 		t.Fatalf("shortcut reference opened on tab %d, want Keyboard", desktop.settingsState.ActiveTab)
 	}
 	keyboard, ok := tester.AccessByRole(ui.RoleButton, "Keyboard Shortcuts")
-	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText("Toggle Assets") {
+	assetsLabel := assetsShortcutLabelForTest(t, tester)
+	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText(assetsLabel) {
 		t.Fatalf("persistent keyboard shortcut reference is missing: tab=%#v texts=%q", keyboard, tester.Texts())
 	}
-	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Toggle Assets"); !ok || rebind.Disabled {
+	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for "+assetsLabel); !ok || rebind.Disabled {
 		t.Fatalf("supported shortcut rebinding is not available: %#v found=%t", rebind, ok)
 	}
 	if err := tester.Click("Close settings"); err != nil {

@@ -40,10 +40,12 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	d.openRepository(path)
 	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	clickDrawerPaletteControl(t, tester, "Folders")
-	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder == nil || d.assetFolder.pending }, tester.Frame, "folder listing")
+	openCatalogDrawer(t, tester)
+	_, legacy := tester.AccessNamed("Folders")
+	if legacy {
+		clickDrawerPaletteControl(t, tester, "Folders")
+		awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder == nil || d.assetFolder.pending }, tester.Frame, "folder listing")
+	}
 
 	holdBriefly := func() {
 		t.Helper()
@@ -55,15 +57,24 @@ func TestLightboxRecoversWhenRepositoryIsBrieflyBusy(t *testing.T) {
 	}
 	label := assetListItemLabel(first.ID, filepath.Base(first.FilePath))
 	clickDrawerPaletteControl(t, tester, label)
-	holdBriefly()
-	row, ok := tester.Find(label)
-	if !ok {
-		t.Fatalf("missing folder row %q", label)
+	if legacy {
+		holdBriefly()
+		row, ok := tester.Find(label)
+		if !ok {
+			t.Fatalf("missing folder row %q", label)
+		}
+		tester.ClickCount(row.Center(), 2)
+	} else {
+		if err := tester.RightClick(label); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		holdBriefly()
+		clickDrawerPaletteControl(t, tester, "Preview")
 	}
-	tester.ClickCount(row.Center(), 2)
 	s := d.lightbox
-	if s == nil {
-		t.Fatal("folder did not open in Lightbox")
+	if s == nil || s.position.id != first.ID {
+		t.Fatal("the selected asset did not open in Lightbox")
 	}
 	waitLightboxBitmap(t, s, dispatcher, tester)
 

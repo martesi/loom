@@ -26,9 +26,10 @@ func TestNativeCloseAssetsKeepsSelectionOwner(t *testing.T) {
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
 	canvasPointerCard(t, tester, fixture, "a.png", false)
 
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	if d.focusCanvas || d.drawerAssetsVisibleOnUI() || !tester.Focused("Canvas viewport") ||
+	closeCatalogDrawer(t, tester)
+	focus := "Canvas viewport"
+	focus = "Assets"
+	if d.focusCanvas || d.drawerAssetsVisibleOnUI() || !tester.Focused(focus) ||
 		!d.canvasSelectionUsesAssetsOnUI() || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) || d.selectedID != a {
 		t.Fatal("closing Assets reactivated the remembered Canvas selection")
 	}
@@ -86,34 +87,12 @@ func TestNativeCloseAssetsKeepsSelectionOwner(t *testing.T) {
 		t.Fatal("reopening Assets lost its selection")
 	}
 
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	closeCatalogDrawer(t, tester)
 	clickCanvasAsset(t, tester, d, c, "c.png")
 	if d.canvasSelectionUsesAssetsOnUI() || d.selectedID != c {
 		t.Fatal("a deliberate Canvas click did not reacquire selection")
 	}
 	canvasPointerCard(t, tester, fixture, "c.png", true)
-}
-
-func TestNativeCloseAssetsKeepsOpenInspectorSelection(t *testing.T) {
-	d, _, tester, fixture := openCanvasPointerFixture(t)
-	tester.Resize(float32(1200), float32(800))
-	tester.Frame()
-	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
-	clickCanvasAsset(t, tester, d, a, "a.png")
-	openCatalogDrawer(t, tester)
-	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
-	tester.Key(ui.Cmd, ui.KeyI)
-	tester.Frame()
-	if !d.inspectorUsesAssetsSelectionOnUI() || !slices.Equal(d.inspectorScopeOnUI().ids, []int64{b}) {
-		t.Fatal("open Inspector did not read the selected Assets row")
-	}
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	if !d.canvasDrawers.inspectorVisible || d.drawerAssetsVisibleOnUI() ||
-		!d.canvasSelectionUsesAssetsOnUI() || !slices.Equal(d.inspectorScopeOnUI().ids, []int64{b}) {
-		t.Fatal("closing Assets changed the open Inspector to a remembered Canvas item")
-	}
 }
 
 func TestNativeCloseAssetsKeepsRememberedCanvasEdgeSafe(t *testing.T) {
@@ -125,7 +104,13 @@ func TestNativeCloseAssetsKeepsRememberedCanvasEdgeSafe(t *testing.T) {
 	selectPaintedRelationship(t, d, tester, recorder, edge.ID)
 	openCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["b.png"], "b.png"))
-	tester.Key(ui.Cmd, ui.KeyB)
+	closeCatalogDrawer(t, tester)
+	if !tester.Focused("Assets") {
+		t.Fatal("closing floating Assets did not restore its trigger")
+	}
+	if err := tester.Focus("Canvas viewport"); err != nil {
+		t.Fatal(err)
+	}
 	tester.Frame()
 	if !tester.Focused("Canvas viewport") || !d.canvasSelectionUsesAssetsOnUI() ||
 		d.drawerAssetsVisibleOnUI() || !slices.Equal(d.selectedCanvasEdges, []int64{edge.ID}) {

@@ -182,7 +182,7 @@ func TestNativeLinuxPendingCanvasFitDoesNotFollowEditorFocus(t *testing.T) {
 			case "Tab":
 				window.Key(0, ui.KeyTab)
 			case "primary click":
-				clickDrawerPaletteControl(t, window, "Collapse Assets shelf")
+				closeCatalogDrawer(t, window)
 			case "window blur":
 				window.SetFocused(false)
 			}

@@ -149,9 +149,9 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	sourceLabel := canvasAssetLabel(sourceID, "portrait.png")
 	requirePageButton(t, tester, desktop, canvasPage, sourceLabel)
 	clickCanvasAsset(t, tester, desktop, sourceID, "portrait.png")
-	openSwitchInspector(t, tester, desktop, dispatcher)
-	clickSwitchInspectorRelationship(t, tester, "Go to derived asset derived.png")
-	desktop.pairingFilter = pairingPaired
+	clickCanvasAsset(t, tester, desktop, derivedID, "derived.png")
+	openCatalogDrawer(t, tester)
+	choosePairingFilter(t, tester, pairingPaired)
 	if err := openRecentMenu(tester); err != nil {
 		t.Fatalf("open workspace repository switcher: %v", err)
 	}
@@ -173,8 +173,8 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if identity.repository != first.Path || identity.imageID != derivedID {
 		t.Fatalf("failed switch did not restore the current preview identity: %#v", identity)
 	}
-	if !desktop.canvasDrawers.inspectorVisible {
-		t.Fatal("failed switch closed the source Inspector")
+	if !desktop.drawerAssetsVisibleOnUI() {
+		t.Fatal("failed switch closed the source Assets drawer")
 	}
 	outcome, ok := desktop.owner.Outcome(switchID)
 	if !ok || outcome.Err == nil || !strings.Contains(outcome.Err.Error(), badPath) {
@@ -201,10 +201,10 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	if !strings.Contains(logs.String(), "operation=repository_switch category="+category+"\n") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
 		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
 	}
-	awaitSwitchInspector(t, tester, desktop, dispatcher)
-	clickSwitchInspectorRelationship(t, tester, "Go to source asset portrait.png")
+	clickDrawerPaletteControl(t, tester, "Close Assets")
+	clickCanvasAsset(t, tester, desktop, sourceID, "portrait.png")
 	if desktop.selectedID != sourceID || desktop.page != canvasPage {
-		t.Fatalf("retained real relationship action did not select its endpoint on Canvas: selected=%d want=%d", desktop.selectedID, sourceID)
+		t.Fatalf("retained workspace did not select the source on Canvas: selected=%d want=%d", desktop.selectedID, sourceID)
 	}
 }
 
@@ -236,16 +236,15 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	sourceLabel := canvasAssetLabel(sourceID, "portrait.png")
 	requirePageButton(t, tester, desktop, canvasPage, sourceLabel)
 	clickCanvasAsset(t, tester, desktop, sourceID, "portrait.png")
-	openSwitchInspector(t, tester, desktop, dispatcher)
-	clickSwitchInspectorRelationship(t, tester, "Go to derived asset related.png")
-	awaitSwitchInspector(t, tester, desktop, dispatcher)
-	if desktop.selectedID != relatedID {
-		t.Fatalf("mounted relationship navigation selected %d, want destination %d", desktop.selectedID, relatedID)
+	var staleAction func()
+	clickCanvasAsset(t, tester, desktop, relatedID, "related.png")
+	selectAsset := desktop.selectAssetActionOnUI()
+	if selectAsset == nil {
+		t.Fatal("source Canvas did not expose its selection action")
 	}
-	edge := desktop.workspace.Canvas.Relationships[0]
-	stale := inspectorRelationScope{desktop.workspace, desktop.workspace.Canvas, desktop.paletteContextRevision, relatedID, edge}
-	if !desktop.currentInspectorRelationshipOnUI(stale) {
-		t.Fatal("loaded destination did not expose the mounted Inspector relationship")
+	staleAction = func() { selectAsset(sourceID) }
+	if desktop.selectedID != relatedID {
+		t.Fatalf("mounted workspace selected %d, want destination %d", desktop.selectedID, relatedID)
 	}
 	realExecute := desktop.owner.executor()
 	desktop.owner.setExecutor(func(command repositoryCommand) (commandStatus, error) {
@@ -270,16 +269,14 @@ func TestMountedRepositorySwitchGatesRealLoadAndRejectsOldRelationshipAction(t *
 	if !desktop.loading || desktop.workspace == nil || desktop.workspace.Repository.Path != first.Path {
 		t.Fatalf("gated switch state: loading=%v workspace=%#v", desktop.loading, desktop.workspace)
 	}
-	desktop.runOnUI(func() {
-		desktop.navigateInspectorRelatedAssetOnUI(stale, sourceID)
-	})
+	desktop.runOnUI(staleAction)
 	if desktop.selectedID != relatedID {
-		t.Fatalf("old relationship action changed selection while destination load was gated: %d", desktop.selectedID)
+		t.Fatalf("old workspace action changed selection while destination load was gated: %d", desktop.selectedID)
 	}
 	tester.Frame()
 	requireDesktopPage(t, desktop, canvasPage)
-	if action, present := tester.AccessByRole(ui.RoleButton, "Go to source asset portrait.png"); present && !action.Disabled {
-		t.Fatalf("old mounted relationship action remained enabled during repository loading: %#v", action)
+	if desktop.selectAssetActionOnUI() != nil {
+		t.Fatal("Canvas offered a selection action while switching repositories")
 	}
 	releaseGate()
 	awaitDesktopLoad(t, desktop, dispatcher)

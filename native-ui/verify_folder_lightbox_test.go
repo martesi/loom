@@ -31,6 +31,23 @@ func openFolderPreviewForID(t *testing.T, d *Desktop, dispatcher *queuedDispatch
 	if !ok {
 		t.Fatalf("fixture has no folder source for image %d", id)
 	}
+	if _, floating := tester.AccessNamed("Filter assets"); floating {
+		openCatalogDrawer(t, tester)
+		label := assetListItemLabel(id, selected.FileName)
+		clickDrawerPaletteControl(t, tester, label)
+		if d.lightbox != nil {
+			t.Fatalf("single click opened the viewer for %q", label)
+		}
+		if err := tester.RightClick(label); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		clickDrawerPaletteControl(t, tester, "Preview")
+		if d.lightbox == nil || d.lightbox.position.id != id {
+			t.Fatalf("Assets Preview did not open %q: %q", label, tester.Texts())
+		}
+		return
+	}
 	directory, err := filepath.Rel(d.workspace.Repository.Path, filepath.Dir(selected.FilePath))
 	if err != nil {
 		t.Fatal(err)

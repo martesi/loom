@@ -10,9 +10,7 @@ import (
 
 func TestFloatingAssetsPeekContextMenu(t *testing.T) {
 	isolateConfigDir(t)
-	prior := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = prior })
+
 	for _, s := range [][2]float32{{680, 480}, {1200, 800}} {
 		for _, mode := range []string{"peek", "latched"} {
 			t.Run(fmt.Sprintf("%.0f-%s", s[0], mode), func(t *testing.T) {

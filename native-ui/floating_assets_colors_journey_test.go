@@ -9,9 +9,7 @@ import (
 )
 
 func TestFloatingAssetsColorsFollowSettings(t *testing.T) {
-	previous := extendedWorkspace
-	extendedWorkspace = false
-	t.Cleanup(func() { extendedWorkspace = previous })
+
 	for _, size := range [][2]int{{680, 480}, {1200, 800}} {
 		t.Run(fmt.Sprint(size[0]), func(t *testing.T) {
 			isolateConfigDir(t)

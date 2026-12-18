@@ -80,10 +80,8 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 				current := actions
 				current.FocusCanvas = state.focus
 				current.CanvasAssetsOpen = state.assets
-				current.CanvasInspectorOpen = state.inspector
 				current.Drawers = actions.CanvasDrawerActions()
-				// The retained inspector owns its live relationship selection.
-				renderCanvasDrawers(data, current, nil)
+				renderCanvasDrawers(data, current)
 				chrome(current)
 			})
 		}
@@ -101,15 +99,9 @@ func renderCanvasShell(data *WorkspaceData, selectedID int64, actions workspaceA
 }
 
 func canvasTopPill(data *WorkspaceData, actions workspaceActions) {
-	top := float32(12)
-	if !extendedWorkspace {
-		top = 14
-	}
-	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(top), s.Justify(s.Center)).PassThrough(true).Children(func() {
+	ui.Row().Key("canvas-top-overlay").Style(s.Position(s.Absolute), s.ZIndex(30), s.Left(12), s.Right(12), s.Top(14), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		pill := canvasPill("Canvas workspace controls", .95)
-		if !extendedWorkspace {
-			pill.Style(s.Padding(4, 8), s.Gap(6))
-		}
+		pill.Style(s.Padding(4, 8), s.Gap(6))
 		pill.Children(func() {
 			canvasModeSegment(normalizeCanvasMode(data.Mode), actions.ModePendingTarget, actions.ChangeMode, actions.CanvasModeReady, actions.ModeIndicatorVisible)
 			run := func(id string) {
@@ -125,17 +117,7 @@ func canvasTopPill(data *WorkspaceData, actions workspaceActions) {
 					run("toggle-assets")
 				})
 			}
-			if extendedWorkspace {
-				inspector := canvasIconControl("Inspector", panelRightIcon, actions.CanvasInspectorOpen, actions.CanvasAction != nil).
-					Role(ui.RoleToggleButton).Checked(actions.CanvasInspectorOpen)
-				canvasControlHint(inspector, "Toggle Inspector", canvasShortcut(actions, "toggle-inspector"), true)
-				inspector.OnClick(func() {
-					run("toggle-inspector")
-				})
-			}
-			if !extendedWorkspace {
-				ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(s.Palette.Border)).AccessHidden(true)
-			}
+			ui.Box().Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(s.Palette.Border)).AccessHidden(true)
 			repositoryFileMenu(data, actions)
 		})
 	})
@@ -155,10 +137,7 @@ func canvasModeSegment(mode, pending string, change func(string), ready, visible
 	if visible == nil {
 		visible = func() bool { return false }
 	}
-	height := float32(32)
-	if !extendedWorkspace {
-		height = 27
-	}
+	height := float32(27)
 	ui.Row().Key("canvas-mode").Role(ui.RoleGroup).Label("Canvas mode").Style(s.Gap(4)).Children(func() {
 		for _, state := range []struct{ id, label string }{{"view", "View"}, {"edit", "Edit"}} {
 			ui.Box().Key(state.id).Children(func() {

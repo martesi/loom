@@ -37,7 +37,7 @@ jobs:
       - name: Require real FFmpeg native previews and Inspector compression
         env:
           LOOM_TEST_COLD_PNG: '1'
-        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^Test(Native(CompressionConflictActions|RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$" -count=1 -v'
+        run: nix develop --command bash -lc 'cd native-ui && go test . -run "^Test(Native(CompressionConflictActions|RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|CompressionCreatesAnUndoableCopy|CompressionReplacesRepresentationAndKeepsAsset)|VideoCompressionServicePreservesBothStreams|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$" -count=1 -v'
 
   windows-clipboard:
     runs-on: windows-latest
@@ -98,7 +98,7 @@ jobs:
           if (-not (Select-String -LiteralPath $largeStillLog -Pattern '^--- PASS: TestColdRenditionAcceptsLargeStill ' -Quiet)) {
             throw 'The FFmpeg large still test did not pass'
           }
-          go test . -run '^Test(WindowsLightboxWIC(JPEGRendersEXIFOrientations|OpensOriginalOnEntry|ReadsVerifiedLinkedOriginal)|WindowsCanvasWICCrop(MatchesOrientedFullPixels|VerifiedLargeJPEG)|Native(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$' -count=1 -v
+          go test . -run '^Test(WindowsLightboxWIC(JPEGRendersEXIFOrientations|OpensOriginalOnEntry|ReadsVerifiedLinkedOriginal)|WindowsCanvasWICCrop(MatchesOrientedFullPixels|VerifiedLargeJPEG)|Native(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|CompressionCreatesAnUndoableCopy|CompressionReplacesRepresentationAndKeepsAsset)|VideoCompressionService(PreservesBothStreams|ReplacementCanBeUndone)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$' -count=1 -v
       - name: Require Windows alias ACL denial test to pass
         shell: pwsh
         working-directory: native-ui

@@ -1,8 +1,11 @@
 package nativeui
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -106,17 +109,18 @@ func TestNativeAssetRowMenuEnterChoosesFirstAction(t *testing.T) {
 				t.Fatal(err)
 			}
 			tester.Frame()
-			if !tester.Focused("Compress…") {
-				t.Fatal("the first action did not get focus")
+			first := "Preview"
+			if !tester.Focused(first) {
+				t.Fatalf("the first action %q did not get focus", first)
 			}
 
 			tester.Key(0, ui.KeyEnter)
 			tester.Frame()
-			if dialog := d.assetCompression; dialog == nil || dialog.targetID != id || dialog.drawer != surface.drawer {
-				t.Fatal("Enter did not open Compress for the clicked row")
+			if d.lightbox == nil || d.lightbox.position.id != id {
+				t.Fatal("Enter did not preview the clicked row")
 			}
-			if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Compress…"); ok {
-				t.Fatal("choosing Compress did not close the menu")
+			if _, ok := tester.AccessByRole(ui.RoleMenuItem, first); ok {
+				t.Fatal("choosing the first action did not close the menu")
 			}
 		})
 	}
@@ -190,7 +194,7 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	assertSelection()
 
 	menu("newest.png")
-	for _, name := range []string{"Show in Folders", "Archive", "Trash selected Assets"} {
+	for _, name := range []string{revealFileLabel(), "Archive", "Trash selected Assets"} {
 		if item, ok := tester.AccessByRole(ui.RoleMenuItem, name); !ok || item.Disabled {
 			t.Fatalf("missing row command %q: %#v present=%t", name, item, ok)
 		}
@@ -205,8 +209,8 @@ func TestNativeAssetRowMenuUsesExplicitTargetsWithoutMovingSelection(t *testing.
 	assertSelection()
 
 	menu("tie-b.png")
-	if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Show in Folders"); ok {
-		t.Fatal("a selected batch offered a single-file folder reveal")
+	if _, ok := tester.AccessByRole(ui.RoleMenuItem, revealFileLabel()); ok {
+		t.Fatal("a selected batch offered a single-file reveal")
 	}
 	clickFileCopy()
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.clipboardCopyPending }, nil, "context clipboard batch")
@@ -259,22 +263,46 @@ func TestNativeAssetRowMenuRevealPreservesOutsideSelection(t *testing.T) {
 	if err := tester.RightClick(asset); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.Click("Show in Folders"); err != nil {
+	original := filepath.Join(fixture.path, parent, "a.png")
+	writePNG(t, filepath.Join(fixture.path, parent, "unregistered.png"), color.RGBA{R: 120, A: 255})
+	api := &service.ImageService{}
+	before, err := api.GetLayoutSnapshot(fixture.path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	awaitAssetFolderRevealFixture(t, d, dispatcher, tester)
-	if d.assetFolder == nil || d.assetFolder.path != parent || !tester.Focused(asset) ||
+	history := countNativeArrangeHistory(t, fixture.path)
+	handoff := ""
+	if runtime.GOOS == "linux" {
+		bin := t.TempDir()
+		handoff = filepath.Join(bin, "handoff")
+		t.Setenv("LOOM_REVEAL_TEST", handoff)
+		t.Setenv("PATH", bin)
+		if err := os.WriteFile(filepath.Join(bin, "xdg-open"), []byte("#!/bin/sh\nprintf '%s' \"$1\" > \"$LOOM_REVEAL_TEST\"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.Remove(original); err != nil {
+		t.Fatal(err)
+	}
+	clickDrawerPaletteControl(t, tester, revealFileLabel())
+	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolderReveal != nil }, tester.Frame, "reveal unselected row")
+	if !tester.Focused(asset) || d.assetFolder != nil ||
 		!slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) || d.canvasDrawers.assetsAnchor != fixture.ids["b.png"] {
-		t.Fatalf("folder reveal moved selection or did not focus %q: path=%v selected=%d anchor=%d",
-			asset, d.assetFolder, d.selectedID, d.assetSelectionAnchor)
+		t.Fatal("file-manager reveal changed the drawer or its selection")
 	}
-	if err := tester.Click("All Assets"); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "linux" {
+		if got, err := os.ReadFile(handoff); err != nil || string(got) != filepath.Dir(original) {
+			t.Fatalf("file-manager handoff = %q, err=%v; want %q", got, err, filepath.Dir(original))
+		}
+	} else if notice := d.revealNotice.Peek(); !notice.visible() {
+		t.Fatal("missing original did not surface a reveal failure")
 	}
-	tester.Frame()
-	b := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(fixture.ids["b.png"], "b.png"))
-	if d.assetFolder != nil || !b.Checked || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{fixture.ids["b.png"]}) || d.canvasDrawers.assetsAnchor != fixture.ids["b.png"] {
-		t.Fatalf("return to All assets cleared the selection or anchor: selected=%d anchor=%d", d.selectedID, d.assetSelectionAnchor)
+	rows, err := service.ListImagesContext(t.Context(), fixture.path, service.LibraryQuery{Status: "all"})
+	if err != nil || len(rows) != len(fixture.ids) {
+		t.Fatalf("reveal changed the catalog: %d rows, err=%v", len(rows), err)
+	}
+	after, err := api.GetLayoutSnapshot(fixture.path)
+	if err != nil || !reflect.DeepEqual(before, after) || countNativeArrangeHistory(t, fixture.path) != history {
+		t.Fatalf("reveal changed layout or history: %v", err)
 	}
 }
 
@@ -309,9 +337,7 @@ func TestNativeAssetRowMenuRestoresOneVerifiedTrashRow(t *testing.T) {
 	if err != nil || trashed == nil || !trashed.Trashed || trashed.FilePath == image.FilePath {
 		t.Fatalf("Trash did not move the exact file: %+v, %v", trashed, err)
 	}
-	openCatalogFilters(t, tester)
-	click("Asset status")
-	click("Trash")
+	chooseNativeDrawerTrash(t, tester)
 	openMenu()
 	if _, ok := tester.AccessByRole(ui.RoleMenuItem, "Trash selected Assets"); ok {
 		t.Fatal("an already-trashed row offered Trash")

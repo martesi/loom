@@ -48,11 +48,6 @@ func TestNativeAssetsGridUsesSizedRasterWithoutEnlargingList(t *testing.T) {
 			name = "drawer"
 		}
 		t.Run(name, func(t *testing.T) {
-			if drawer {
-				previous := extendedWorkspace
-				extendedWorkspace = false
-				t.Cleanup(func() { extendedWorkspace = previous })
-			}
 			fixture := seedNativeArrangeFixture(t, "Assets sized Grid raster", chronolayout.Input{}, nativeArrangeFixtureOptions{orphanIDs: []string{"sample"}})
 			id := fixture.ids["sample.png"]
 			d, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1200, 800)
@@ -67,7 +62,10 @@ func TestNativeAssetsGridUsesSizedRasterWithoutEnlargingList(t *testing.T) {
 				clickDrawerPaletteControl(t, tester, "Assets")
 				clickDrawerPaletteControl(t, tester, "Asset list view")
 			} else {
-				d.changePage(assetsPage)
+				d.runOnUI(func() {
+					d.setAssetGalleryOnUI(false)
+					d.changePageOnUI(assetsPage)
+				})
 				tester.Frame()
 			}
 			tester.SetScale(2)

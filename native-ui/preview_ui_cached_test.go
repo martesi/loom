@@ -29,8 +29,7 @@ func assertCachedDrawerPixels(t *testing.T, path string, asset store.Image, vide
 	// The on-screen pixels must come from WebP, not an on-demand encoder or the source.
 	t.Setenv("PATH", t.TempDir())
 	d, q, tester := openPreviewWindowMedia(t, path)
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	openCatalogDrawer(t, tester)
 	bitmapCount := 0
 	if cachedPreviewFixtureSupported() {
 		bitmapCount = 1
@@ -75,12 +74,13 @@ func TestDesktopAssetsDoesNotGenerateFromUnscannedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, q, tester := openPreviewWindowMedia(t, path)
-	// Open Folders before mutating the file. Entering a folder discovers
-	// current files as in Wails, whereas the mounted row retains the old proof.
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	clickDrawerPaletteControl(t, tester, "Folders")
-	awaitRepositoryPhase(t, q, func() bool { return d.assetFolder == nil || d.assetFolder.pending }, tester.Frame, "existing folder snapshot")
+	// Mount the row before changing its source, so Preview must use the
+	// original catalog proof instead of discovering the replacement file.
+	openCatalogDrawer(t, tester)
+	if _, legacy := tester.AccessNamed("Folders"); legacy {
+		clickDrawerPaletteControl(t, tester, "Folders")
+		awaitRepositoryPhase(t, q, func() bool { return d.assetFolder == nil || d.assetFolder.pending }, tester.Frame, "existing folder snapshot")
+	}
 	writePNG(t, asset.FilePath, color.RGBA{R: 230, A: 255})
 	openFolderPreviewForID(t, d, q, tester, asset.ID)
 	awaitRepositoryPhase(t, q, func() bool { return d.lightbox.status == "Loading preview…" }, tester.Frame, "unscanned Lightbox result")

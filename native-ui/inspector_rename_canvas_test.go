@@ -5,13 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/store"
 	"loom/native-ui/chronolayout"
 )
 
-func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
+func TestCanvasRenameReadbackInvalidatesOldPoster(t *testing.T) {
 	fixture := seedNativeArrangeFixture(t, "Canvas Rename", chronolayout.Input{
 		Nodes: []chronolayout.Node{{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 100, Height: 90}},
 		Edges: []chronolayout.Edge{{ID: "ab", Source: "a", Target: "b"}},
@@ -62,17 +60,12 @@ func TestNativeInspectorRenameInvalidatesCanvasPoster(t *testing.T) {
 		tester.Frame()
 	}
 	click(canvasAssetLabel(id, "b.png"))
-	tester.Key(ui.Cmd, ui.KeyI)
-	awaitInspectorReady(t, desktop, dispatcher, tester)
-	click("File path")
-	tester.Key(ui.Cmd, ui.KeyA)
-	tester.Type("renamed-b.png")
-	click("Move or rename")
-	awaitInspectorReady(t, desktop, dispatcher, tester)
-	if !tester.HasText("Renamed to renamed-b.png.") {
-		t.Fatalf("Canvas rename did not finish: %q", tester.Texts())
+	renamed, err := renameAssetAndReadback(fixture.path, id, oldImage.FilePath, "renamed-b.png")
+	if err != nil || renamed == nil {
+		t.Fatalf("rename fixture readback failed: %v", err)
 	}
-	click("Collapse Inspector shelf")
+	desktop.runOnUI(func() { desktop.updateRenamedAssetOnUI(oldImage.FilePath, *renamed) })
+	tester.Frame()
 	awaitPosters(false)
 	next := desktop.workspace.Canvas
 	image := findCanvasImage(t, next, id)

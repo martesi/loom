@@ -75,7 +75,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 		t.Fatalf("neutral target click count = %d, want 1 before popup test", neutralTargetClicks)
 	}
 
-	openCatalogFilters(t, tester)
+	openCatalogDrawer(t, tester)
 	awaitRepositoryPhase(t, dispatcher, func() bool { return desktop.assetViews.busy }, tester.Frame, "saved view display")
 	tester.Frame()
 	tieA := images["tie-a.png"]
@@ -95,16 +95,16 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	}
 	posterBefore := snapshotTagFilterPoster(t, tester, label)
 
-	control, ok := tester.AccessNamed("Asset tags")
-	if !ok || control.Role != ui.RolePopUpButton ||
-		!validTagFilterTestRect(control.Bounds) || control.Value != allAssetTagsLabel {
-		t.Fatalf("Asset tags select accessibility = %#v, found=%v", control, ok)
+	control, ok := tester.AccessNamed("Filter assets")
+	if !ok || !control.Focusable ||
+		!validTagFilterTestRect(control.Bounds) || control.Description != "Active assets" {
+		t.Fatalf("Floating filters accessibility = %#v, found=%v", control, ok)
 	}
-	if err := tester.Click("Asset tags"); err != nil {
+	if err := tester.Click("Filter assets"); err != nil {
 		t.Fatal(err)
 	}
-	popup, popupFound := mountedAssetFilterListBox(tester)
-	control, triggerFound := tester.AccessNamed("Asset tags")
+	popup, popupFound := tester.AccessByRole(ui.RoleDialog, "Asset filters")
+	control, triggerFound := tester.AccessNamed("Filter assets")
 	if !triggerFound || !control.Expanded || !validTagFilterTestRect(control.Bounds) ||
 		!popupFound || !validTagFilterTestRect(popup.Bounds) {
 		t.Fatalf("tag popup did not open with valid geometry: trigger=%#v found=%v popup=%#v found=%v",
@@ -118,7 +118,7 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 		t.Fatalf("neutral button center (%g,%g) is covered by a web view", neutralX, neutralY)
 	}
 	keyBefore := desktop.tagFilterKey
-	valueBefore := control.Value
+	valueBefore := control.Description
 	selectionBefore := slices.Clone(desktop.canvasDrawers.assetsSelection)
 	pairingBefore := desktop.pairingFilter
 	sortBefore := desktop.assetSort
@@ -126,19 +126,19 @@ func TestAssetsTagFilterOutsidePopupPreservesCachedPreview(t *testing.T) {
 	repositoryBefore := desktop.workspace.Repository.Path
 	posterDemandBefore := slices.Clone(desktop.canvasPosterDemand.drawerKeys)
 
-	// The modal backdrop must consume this measured outside press. It must not
-	// activate the sibling button or change the active preview.
+	// The floating filter popover dismisses without consuming the sibling
+	// button click or changing the active preview.
 	tester.ClickAt(ui.Point{X: neutralX, Y: neutralY})
 	tester.Frame()
-	control, triggerFound = tester.AccessNamed("Asset tags")
-	_, popupStillFound := mountedAssetFilterListBox(tester)
+	control, triggerFound = tester.AccessNamed("Filter assets")
+	_, popupStillFound := tester.AccessByRole(ui.RoleDialog, "Asset filters")
 	posterAfter := snapshotTagFilterPoster(t, tester, label)
 	repositoryAfter := ""
 	if desktop.workspace != nil {
 		repositoryAfter = desktop.workspace.Repository.Path
 	}
-	unchanged := triggerFound && !control.Expanded && !popupStillFound && neutralTargetClicks == 1 &&
-		desktop.tagFilterKey == keyBefore && control.Value == valueBefore &&
+	unchanged := triggerFound && !control.Expanded && !popupStillFound && neutralTargetClicks == 2 &&
+		desktop.tagFilterKey == keyBefore && control.Description == valueBefore &&
 		slices.Equal(desktop.canvasDrawers.assetsSelection, selectionBefore) && desktop.selectedID == 0 &&
 		desktop.pairingFilter == pairingBefore && desktop.assetSort == sortBefore && desktop.page == pageBefore &&
 		repositoryAfter == repositoryBefore && desktop.canvasPosterBitmaps[key] == poster &&

@@ -13,8 +13,6 @@ func TestNativeAssetsDragStartSelectsOnlyTheUnselectedSource(t *testing.T) {
 		t.Run(layout, func(t *testing.T) {
 			d, _, tester, fixture := openCanvasShelfDropFixture(t)
 			initial := countNativeArrangeHistory(t, fixture.path)
-			clickDrawerPaletteControl(t, tester, "Asset sort")
-			clickDrawerPaletteControl(t, tester, "Name A to Z")
 			if layout == "Gallery" {
 				tester.Resize(float32(1440), float32(1250))
 				tester.Frame()

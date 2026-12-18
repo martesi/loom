@@ -12,6 +12,18 @@ import (
 	"loom/internal/repoconfig"
 )
 
+// The shipped command opens (rather than toggles) floating Assets.
+func assetsShortcutLabelForTest(t *testing.T, view *ui.Tester) string {
+	t.Helper()
+	for _, label := range []string{"Open Assets", "Toggle Assets"} {
+		if _, found := view.AccessByRole(ui.RoleButton, "Change shortcut for "+label); found {
+			return label
+		}
+	}
+	t.Fatal("mounted keyboard settings are missing the Assets shortcut")
+	return ""
+}
+
 func TestNativeShortcutSaveFailureUsesUnifiedNotice(t *testing.T) {
 	isolateConfigDir(t)
 	workspace, _ := loadPaletteWorkspace(t, "Shortcut save notice", []paletteWorkspaceAsset{{name: "shortcut.png"}})
@@ -29,7 +41,7 @@ func TestNativeShortcutSaveFailureUsesUnifiedNotice(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "Loom", "shortcuts.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	clickNativeBatchTrashControl(t, tester, "Change shortcut for Toggle Assets")
+	clickNativeBatchTrashControl(t, tester, "Change shortcut for "+assetsShortcutLabelForTest(t, tester))
 	tester.Key(ui.Shift, ui.KeyJ)
 	tester.Frame()
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.shortcutState().saving }, func() { tester.Frame() }, "shortcut save refusal")
@@ -61,8 +73,6 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 		return d, dispatcher, view
 	}
 
-	const change = "Change shortcut for Toggle Assets"
-	const reset = "Reset shortcut for Toggle Assets"
 	click := func(view *ui.Tester, label string) {
 		t.Helper()
 		if err := view.Click(label); err != nil {
@@ -88,6 +98,8 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 	}
 	d, dispatcher, view := newDesktop()
 	openKeyboard(d, dispatcher, view)
+	label := assetsShortcutLabelForTest(t, view)
+	change, reset := "Change shortcut for "+label, "Reset shortcut for "+label
 	if _, ok := view.AccessByRole(ui.RoleButton, "Change shortcut for Fit selection"); ok {
 		t.Fatal("Settings offered to rebind a fixed shortcut")
 	}
@@ -101,10 +113,10 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 		t.Fatalf("Escape should only cancel recording: settings %v, recording %q", d.settingsOpen, d.settingsState.recordingShortcut)
 	}
 	click(view, change)
-	view.Key(ui.Cmd, ui.KeyI)
+	view.Key(ui.Cmd, ui.KeyBackslash)
 	view.Frame()
 	view.Frame()
-	if d.shortcuts.saving || !view.HasText("Mod+I is reserved for Toggle Inspector.") {
+	if d.shortcuts.saving || !view.HasText(`Mod+\ is reserved for Toggle Focus Canvas.`) {
 		t.Fatalf("conflicting key was not rejected: %q", view.Texts())
 	}
 	click(view, change)
@@ -185,7 +197,6 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 		return d, dispatcher, view
 	}
 
-	const change = "Change shortcut for Toggle Assets"
 	click := func(view *ui.Tester, label string) {
 		t.Helper()
 		if err := view.Click(label); err != nil {
@@ -213,6 +224,10 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 	b, db, vb := newDesktop()
 	openKeyboard(a, da, va)
 	openKeyboard(b, db, vb)
+	label := assetsShortcutLabelForTest(t, va)
+	change, reset := "Change shortcut for "+label, "Reset shortcut for "+label
+	const secondChange = "Change shortcut for Toggle Focus Canvas"
+	const secondID = "toggle-focus-canvas"
 	click(va, change)
 	va.Key(ui.Shift, ui.KeyJ)
 	va.Frame()
@@ -221,19 +236,19 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 	if option, found := vb.AccessByRole(ui.RoleButton, change); !found || !strings.HasSuffix(option.Description, displayShortcutText("Shift+J")) {
 		t.Fatal("second window's open Settings did not show the first change")
 	}
-	click(vb, "Change shortcut for Toggle Inspector")
+	click(vb, secondChange)
 	vb.Key(ui.Shift, ui.KeyJ)
 	vb.Frame()
 	vb.Frame()
-	if !vb.HasText("Shift+J is reserved for Toggle Assets.") {
+	if !vb.HasText("Shift+J is reserved for " + label + ".") {
 		t.Fatal("second window accepted a shortcut used in the first window")
 	}
-	click(vb, "Change shortcut for Toggle Inspector")
+	click(vb, secondChange)
 	vb.Key(ui.Shift, ui.KeyY)
 	vb.Frame()
 	save(b, db, vb)
 	persisted, err := repoconfig.LoadShortcuts()
-	if err != nil || persisted["toggle-assets"] != "Shift+J" || persisted["toggle-inspector"] != "Shift+Y" {
+	if err != nil || persisted["toggle-assets"] != "Shift+J" || persisted[secondID] != "Shift+Y" {
 		t.Fatalf("expected both shortcut edits, got %v, %v", persisted, err)
 	}
 	click(va, change)
@@ -252,7 +267,7 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 	vb.Frame()
 	save(b, db, vb)
 	persisted, err = repoconfig.LoadShortcuts()
-	if err != nil || len(persisted) != 2 || persisted["toggle-assets"] != "Shift+U" || persisted["toggle-inspector"] != "Shift+Y" {
+	if err != nil || len(persisted) != 2 || persisted["toggle-assets"] != "Shift+U" || persisted[secondID] != "Shift+Y" {
 		t.Fatalf("last change must replace only its shortcut: %v, %v", persisted, err)
 	}
 	for _, pair := range []struct {
@@ -261,9 +276,9 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 	}{{a, va}, {b, vb}} {
 		pair.view.Frame()
 		command, commandFound := pair.view.AccessByRole(ui.RoleButton, change)
-		inspector, inspectorFound := pair.view.AccessByRole(ui.RoleButton, "Change shortcut for Toggle Inspector")
-		if !commandFound || !inspectorFound || !strings.HasSuffix(command.Description, displayShortcutText("Shift+U")) ||
-			!strings.HasSuffix(inspector.Description, displayShortcutText("Shift+Y")) {
+		second, secondFound := pair.view.AccessByRole(ui.RoleButton, secondChange)
+		if !commandFound || !secondFound || !strings.HasSuffix(command.Description, displayShortcutText("Shift+U")) ||
+			!strings.HasSuffix(second.Description, displayShortcutText("Shift+Y")) {
 			t.Fatal("open Settings did not show both latest bindings")
 		}
 		click(pair.view, "Close settings")
@@ -284,14 +299,14 @@ func TestNativeShortcutEditsAcrossOpenWindows(t *testing.T) {
 	if chord, _ := restarted.effectiveShortcut("toggle-assets"); chord.label() != "Shift+U" {
 		t.Fatalf("new app did not load the last Assets binding: %s", chord.label())
 	}
-	if chord, _ := restarted.effectiveShortcut("toggle-inspector"); chord.label() != "Shift+Y" {
-		t.Fatalf("new app did not load the Inspector binding: %s", chord.label())
+	if chord, _ := restarted.effectiveShortcut(secondID); chord.label() != "Shift+Y" {
+		t.Fatalf("new app did not load the Focus Canvas binding: %s", chord.label())
 	}
 	openKeyboard(a, da, va)
-	click(va, "Reset shortcut for Toggle Assets")
+	click(va, reset)
 	save(a, da, va)
 	persisted, err = repoconfig.LoadShortcuts()
-	if err != nil || len(persisted) != 1 || persisted["toggle-inspector"] != "Shift+Y" {
+	if err != nil || len(persisted) != 1 || persisted[secondID] != "Shift+Y" {
 		t.Fatalf("reset must keep the other window's change: %v, %v", persisted, err)
 	}
 }

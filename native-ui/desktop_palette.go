@@ -1,8 +1,6 @@
 package nativeui
 
-import (
-	"strings"
-)
+import ()
 
 func (d *Desktop) bumpPaletteContextOnUI() {
 	d.assetFileActionRevision++
@@ -112,30 +110,6 @@ func (d *Desktop) runPaletteActionOnUI(id string) {
 			d.refreshRepoSwitcherOnUI()
 			d.recordPaletteRecentOnUI(id)
 			d.deferUIEffect(d.dispatcher.Invalidate)
-		}
-	case "pin-assets", "unpin-assets", "pin-inspector", "unpin-inspector":
-		d.setCanvasDrawerPinnedOnUI(strings.HasSuffix(id, "inspector"), strings.HasPrefix(id, "pin-"))
-		d.recordPaletteRecentOnUI(id)
-	case "open-inspector", "toggle-inspector", "close-inspector":
-		open := id == "open-inspector" || id == "toggle-inspector" &&
-			!d.canvasDrawers.inspectorOpen && !d.inspectorModalOnUI()
-		if d.canvasDrawersAvailableOnUI() {
-			d.setCanvasDrawerOpenOnUI(true, open)
-		} else if open {
-			d.openInspectorOnUI(d.inspectorScopeOnUI(), "")
-		} else {
-			d.closeInspectorOnUI()
-			d.pageFocus.Focus()
-		}
-		d.recordPaletteRecentOnUI(id)
-	case "add-tag", "move-rename-file":
-		focus := "rename"
-		switch id {
-		case "add-tag":
-			focus = "tag"
-		}
-		if d.requestPaletteInspectorOnUI(focus) {
-			d.recordPaletteRecentOnUI(id)
 		}
 	case "compress-selection":
 		d.openAssetMenuCompressionOnUI(0, d.paletteCompressionRowsOnUI(), d.inspectorUsesAssetsSelectionOnUI())

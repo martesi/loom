@@ -21,14 +21,8 @@ func TestNativeCanvasDrawerClipboardTargetsAssetsWithoutMovingCanvas(t *testing.
 	tester.Frame()
 	a, b := fixture.ids["a.png"], fixture.ids["b.png"]
 	clickCanvasAsset(t, tester, d, a, "a.png")
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	for _, label := range []string{"Pin Assets drawer", assetListItemLabel(b, "b.png")} {
-		if err := tester.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-	}
+	openRetainedCatalogDrawer(t, tester)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
 	tester.Key(ui.Cmd, ui.KeyC)
 	awaitFixtureClipboardWrite(t, dispatcher, tester, clipboard)
 	files, err := clipboard.ReadFiles()
@@ -51,7 +45,7 @@ func TestNativeCanvasDrawerClipboardTargetsAssetsWithoutMovingCanvas(t *testing.
 	tester.Key(ui.Cmd, ui.KeyV)
 	awaitDesktopLoad(t, d, dispatcher)
 	tester.Frame()
-	if d.page != canvasPage || d.selectedID != a || !d.canvasDrawers.assetsPinned ||
+	if d.page != canvasPage || d.selectedID != a || !d.canvasDrawers.keepsAssetsOpen() ||
 		len(d.canvasDrawers.assetsSelection) != 1 || slices.Contains(d.canvasDrawers.assetsSelection, b) {
 		t.Fatalf("drawer Paste lost its drawer or unrelated Canvas selection: page=%v Canvas=%d Assets=%v", d.page, d.selectedID, d.canvasDrawers.assetsSelection)
 	}
@@ -76,14 +70,8 @@ func TestNativeCanvasDrawerClipboardDiscardsPasteWhenDrawerCloses(t *testing.T) 
 		t.Fatal(err)
 	}
 	d.runOnUI(func() { d.fileClipboard = clipboard })
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
-	for _, label := range []string{"Pin Assets drawer", assetListItemLabel(fixture.ids["b.png"], "b.png")} {
-		if err := tester.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-	}
+	openRetainedCatalogDrawer(t, tester)
+	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["b.png"], "b.png"))
 	read := false
 	clipboard.onRead = func() {
 		read = true

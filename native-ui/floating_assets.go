@@ -82,7 +82,7 @@ func (d *Desktop) floatingAssetsPathCopyHeld() bool {
 // not dismiss the drawer; explicit closure and newer scopes still win.
 func (d *Desktop) holdFloatingAssetsForPathCopy(c *ui.Context, drawer bool) func() {
 	f := &d.canvasDrawers.floating
-	if !drawer || extendedWorkspace || !f.peek {
+	if !drawer || !f.peek {
 		return func() {}
 	}
 	hold := d.floatingAssetsPathCopyScope()

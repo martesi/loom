@@ -29,13 +29,6 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 		d.fileClipboard = clipboard
 		d.clipboardStageDir = stage
 	})
-	click := func(label string) {
-		t.Helper()
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("click %q: %v; texts=%q", label, err, tester.Texts())
-		}
-		tester.Frame()
-	}
 	rowClick := func(name string, mods ui.Modifiers) {
 		t.Helper()
 		tester.Advance(time.Second) // Keep adjacent deliberate clicks separate.
@@ -61,8 +54,8 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 			}
 		}
 	}
-	click("Asset sort")
-	click("Name A to Z")
+	d.assetSortAction()(assetsNameAscending)
+	tester.Frame()
 	rowClick("newest.png", 0)
 	assertSelection("newest.png")
 	rowClick("oldest.png", ui.Ctrl)
@@ -71,8 +64,8 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	assertSelection("newest.png", "oldest.png", "tie-b.png")
 	rowClick("tie-b.png", ui.Ctrl)
 	assertSelection("newest.png", "oldest.png")
-	click("Asset sort")
-	click("Name Z to A")
+	d.assetSortAction()(assetsNameDescending)
+	tester.Frame()
 	// The toggled-off row remains a visible anchor. Shift wins over Ctrl.
 	rowClick("newest.png", ui.Shift|ui.Ctrl)
 	assertSelection("tie-b.png", "tie-a.png", "oldest.png", "newest.png")
@@ -90,34 +83,30 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 		t.Fatalf("missing members allowed a partial file mutation or copy: %q", tester.Texts())
 	}
 	assertSelection("tie-b.png", "tie-a.png", "oldest.png", "newest.png")
-	expectWorkspaceActionAvailability(t, d, tester, "Open Inspector", true)
 	if rows, err := service.ListImagesContext(t.Context(), path, service.LibraryQuery{Status: "active"}); err != nil ||
 		len(rows) != len(images) || countNativeArrangeHistory(t, path) != history {
 		t.Fatalf("selection or disabled commands wrote repository state: active=%d err=%v", len(rows), err)
 	}
 
 	rowClick("newest.png", ui.Ctrl)
-	openCatalogFilters(t, tester)
-	click("Asset status")
-	click("Missing")
+	chooseFloatingFilterChip(t, tester, "Source availability", "No source")
 	assertSelection("tie-b.png", "oldest.png")
 	// A hidden anchor cannot take part in a range. Wails keeps the same
 	// mounted anchor if the filter later brings that row back.
 	rowClick("oldest.png", ui.Shift)
 	assertSelection("oldest.png")
-	click("Clear filters")
+	chooseFloatingFilterChip(t, tester, "Source availability", "All")
 	rowClick("tie-a.png", ui.Shift)
 	assertSelection("tie-a.png", "oldest.png", "newest.png")
 
-	click("Asset status")
-	click("Archived")
+	chooseFloatingFilterChip(t, tester, "Asset Status", "Archived")
 	assertSelection()
-	click("Remove asset state filter: Archived")
+	chooseFloatingFilterChip(t, tester, "Asset Status", "Active")
 	assertSelection()
 
 	rowClick("oldest.png", 0)
 	rowClick("tie-b.png", ui.Ctrl)
-	click("Collapse Assets shelf")
+	closeCatalogDrawer(t, tester)
 	if _, open := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); open {
 		t.Fatal("Assets shelf remains visible after collapse")
 	}
@@ -125,13 +114,15 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	assertSelection("oldest.png", "tie-b.png")
 	tester.Advance(time.Second)
 	named := requirePageButton(t, tester, d, canvasPage, assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")).Bounds
-	for range 2 {
-		tester.ClickAt(ui.Point{X: named.X + named.W/2, Y: named.Y + named.H/2})
-	}
+	tester.ClickAt(named.Center())
 	tester.Frame()
-	if d.lightbox != nil || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{images["tie-a.png"].ID}) {
-		t.Fatal("nonfolder double-click opened Lightbox or missed that specific row")
+	tester.ClickCount(named.Center(), 2)
+	tester.Frame()
+	if d.lightbox == nil || d.lightbox.position.id != images["tie-a.png"].ID {
+		t.Fatal("double-click did not open Lightbox on the exact visible row")
 	}
+	tester.Key(0, ui.KeyEscape)
+	tester.Frame()
 	rowClick("oldest.png", 0)
 	rowClick("tie-b.png", ui.Ctrl)
 	d.backToRecent()

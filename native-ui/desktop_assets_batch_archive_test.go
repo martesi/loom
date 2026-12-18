@@ -114,7 +114,7 @@ func TestNativeArchiveRetryClearsOnlyMatchingFailure(t *testing.T) {
 func TestNativeFolderDrawerArchivesExactSelectedRows(t *testing.T) {
 	d, dispatch, tester, fixture := openCanvasPointerFixture(t)
 	openCatalogDrawer(t, tester)
-	clickCreateFolderFixture(t, tester, "Folders")
+	d.runOnUI(func() { d.changeAssetFolderOnUI("") })
 	awaitCreateFolderParent(t, d, dispatch, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
 	folder := d.assetFolder

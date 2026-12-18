@@ -31,8 +31,7 @@ func TestNativePaletteFindUsesActiveCanvasSelection(t *testing.T) {
 					openCatalogDrawer(t, tester)
 					clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
 					if scope.closed {
-						tester.Key(ui.Cmd, ui.KeyB)
-						tester.Frame()
+						closeCatalogDrawer(t, tester)
 					}
 					if !d.canvasSelectionUsesAssetsOnUI() || d.selectedID != a ||
 						!slices.Equal(d.canvasDrawers.assetsSelection, []int64{b}) ||
@@ -65,8 +64,7 @@ func TestNativePaletteFindRevealsExplicitCanvasSelection(t *testing.T) {
 	runWorkspaceCommand(t, d, tester, "locate-selection")
 	assertPaletteRevealedDrawerAsset(t, d, tester, a, "a.png")
 
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	closeCatalogDrawer(t, tester)
 	edge := canvasRelationshipFixtureSnapshot(t, fixture.path).Relationships[1]
 	selectPaintedRelationship(t, d, tester, recorder, edge.ID)
 	runWorkspaceCommand(t, d, tester, "go-to-derived")
@@ -100,8 +98,7 @@ func TestNativePaletteLocateCentersDisplayedCardWithoutChangingLayout(t *testing
 	if d.workspace.Viewport != start {
 		t.Fatal("Find in Assets moved the Canvas")
 	}
-	tester.Key(ui.Cmd, ui.KeyB)
-	tester.Frame()
+	closeCatalogDrawer(t, tester)
 
 	clickCanvasAsset(t, tester, d, id, "a.png")
 	tester.Key(ui.Shift, ui.KeyRight)

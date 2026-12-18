@@ -35,51 +35,53 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	openCatalogFilters(t, tester)
+	openCatalogDrawer(t, tester)
 	allRows := len(desktop.workspace.Assets)
 	if allRows == 0 {
 		t.Fatal("SQLite fixture loaded no active asset rows")
 	}
 
-	if err := tester.Click("Asset status"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyEnd)
-	tester.Key(0, ui.KeyEnter)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.currentAssetTagCatalog(), names["Shared"])
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	if err := tester.Click("Asset sort"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.Click("Name Z to A"); err != nil {
-		t.Fatal(err)
-	}
+	chooseAvailabilityFilter(t, tester, availabilityMissingActive)
+	chooseFloatingFilterChip(t, tester, "Tags", names["Shared"])
+	choosePairingFilter(t, tester, pairingPaired)
+	desktop.assetSortAction()(assetsNameDescending)
 	tester.Frame()
 	if desktop.pairingFilter != pairingPaired || desktop.availabilityFilter != availabilityMissingActive ||
-		desktop.currentAssetTagKey() != tagFilterKeyForName(t, desktop.currentAssetTagCatalog(), names["Shared"]) ||
-		desktop.assetSort != assetsNameDescending {
-		t.Fatalf("pre-clear state = pairing %v availability %v tag %d sort %v", desktop.pairingFilter,
-			desktop.availabilityFilter, desktop.tagFilterKey, desktop.assetSort)
+		!desktop.canvasDrawers.floating.tags[names["Shared"]] || desktop.assetSort != assetsNameDescending {
+		t.Fatal("fixture did not establish source, tag, pairing, and sort state")
 	}
 	assertCatalogRowsInOrder(t, tester, "tie-a.png", "oldest.png")
 	if !tester.HasText("2 assets") {
 		t.Fatalf("pre-clear count missing: %q", tester.Texts())
 	}
+	openCatalogFilters(t, tester)
 	clear, ok := tester.AccessNamed("Clear filters")
-	if !ok || clear.Role != ui.RoleButton {
-		t.Fatalf("clear control is not an accessible button: %#v, found=%v", clear, ok)
+	if !ok || clear.Role != ui.RoleButton || clear.Bounds.H != 26 {
+		t.Fatalf("invalid accessible Clear filters button: %+v", clear)
 	}
-	if clear.Bounds.H != 23 {
-		t.Fatalf("Clear filters height = %g, want 23", clear.Bounds.H)
-	}
-	for _, name := range []string{"Remove asset state filter: Missing", "Remove relationship filter: Paired", "Remove tag filter: Shared"} {
-		chip, ok := tester.AccessByRole(ui.RoleButton, name)
-		if !ok || chip.Bounds.H != clear.Bounds.H {
-			t.Fatalf("filter chip %q is not the same height as Clear filters: %+v", name, chip)
+	for _, name := range []string{"No source", "Paired", names["Shared"]} {
+		chip, ok := tester.AccessByRole(ui.RoleToggleButton, name)
+		// Accessibility bounds are clipped by the scroll viewport. Reveal
+		// the tag before comparing its full height with the Clear control.
+		if name == names["Shared"] && (!ok || chip.Bounds.H != clear.Bounds.H) {
+			panel, found := tester.AccessByRole(ui.RoleDialog, "Asset filters")
+			if !found {
+				t.Fatal("floating filter panel is missing")
+			}
+			const scrollStep, scrollAttempts = 32, 8
+			for range scrollAttempts {
+				tester.Scroll(panel.Bounds.Center(), 0, scrollStep)
+				tester.Frame()
+				chip, ok = tester.AccessByRole(ui.RoleToggleButton, name)
+				if ok && chip.Bounds.H == clear.Bounds.H {
+					break
+				}
+			}
+			tester.Scroll(panel.Bounds.Center(), 0, -scrollStep*scrollAttempts)
+			tester.Frame()
+		}
+		if !ok || !chip.Checked || chip.Bounds.H != clear.Bounds.H {
+			t.Fatalf("filter chip %q is not active or aligned: %+v", name, chip)
 		}
 	}
 	writeScreenshot(t, "workspace-clear-filters", tester.Image())
@@ -102,24 +104,14 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 		_ = auditRepo.Close()
 		t.Fatal(err)
 	}
-	if err := tester.Click("Asset tags"); err != nil {
+	if err := tester.Focus("Clear filters"); err != nil {
 		_ = auditConn.Close()
 		_ = auditRepo.Close()
 		t.Fatal(err)
 	}
-	tester.Key(0, ui.KeyEscape)
-	for range 8 {
-		if tester.Focused("Clear filters") {
-			break
-		}
-		tester.Key(0, ui.KeyTab)
-	}
-	if !tester.Focused("Clear filters") {
-		_ = auditConn.Close()
-		_ = auditRepo.Close()
-		t.Fatal("Tab did not focus the clear control after Asset tags")
-	}
 	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
 	var dataVersionAfter int
 	if err := auditConn.QueryRowContext(context.Background(), `PRAGMA data_version`).Scan(&dataVersionAfter); err != nil {
@@ -137,9 +129,9 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	if dataVersionAfter != dataVersionBefore {
 		t.Fatalf("clearing filters changed SQLite data_version: %d -> %d", dataVersionBefore, dataVersionAfter)
 	}
-	if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 {
+	if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || len(desktop.canvasDrawers.floating.tags) != 0 {
 		t.Fatalf("filters after clear = pairing %v availability %v tag %d", desktop.pairingFilter,
-			desktop.availabilityFilter, desktop.tagFilterKey)
+			desktop.availabilityFilter, len(desktop.canvasDrawers.floating.tags))
 	}
 	if desktop.assetSort != assetsNameDescending || !tester.HasText("4 assets") {
 		t.Fatalf("clear changed sort or active-row count: sort=%v text=%q", desktop.assetSort, tester.Texts())
@@ -172,21 +164,27 @@ func TestClearAssetFiltersKeepsVisibleSelectionAndCachedPreview(t *testing.T) {
 	}
 	awaitDesktopWorkspace(t, desktop, dispatcher)
 	tester.Frame()
-	openCatalogFilters(t, tester)
-	chooseAssetTagWithKeyboard(t, tester, desktop, desktop.tagFilterCatalog, names["Shared"])
-	if err := tester.Click("Asset pairing"); err != nil {
-		t.Fatal(err)
+	openCatalogDrawer(t, tester)
+	chooseFloatingFilterChip(t, tester, "Tags", names["Shared"])
+	choosePairingFilter(t, tester, pairingPaired)
+	clear := func() {
+		t.Helper()
+		openCatalogFilters(t, tester)
+		if err := tester.Focus("Clear filters"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Key(0, ui.KeyEnter)
+		tester.Frame()
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
 	}
-	tester.Key(0, ui.KeyDown)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
 	asset := images["tie-a.png"]
 	label := assetListItemLabel(asset.ID, filepath.Base(asset.FilePath))
 	clickDrawerPaletteControl(t, tester, label)
 	key := canvasPosterKey{id: asset.ID}
 	poster := awaitCatalogPoster(t, desktop, dispatcher, tester, key)
 	pixels := snapshotTagFilterPoster(t, tester, label)
-	clickDrawerPaletteControl(t, tester, "Clear filters")
+	clear()
 	if desktop.selectedID != 0 || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{asset.ID}) ||
 		desktop.canvasPosterBitmaps[key] != poster || !bytes.Equal(snapshotTagFilterPoster(t, tester, label), pixels) {
 		t.Fatalf("Clear retained wrong state: canvas=%d drawer=%v sameBitmap=%t samePixels=%t", desktop.selectedID, desktop.canvasDrawers.assetsSelection, desktop.canvasPosterBitmaps[key] == poster, bytes.Equal(snapshotTagFilterPoster(t, tester, label), pixels))
@@ -198,7 +196,7 @@ func TestClearAssetFiltersKeepsVisibleSelectionAndCachedPreview(t *testing.T) {
 	if len(desktop.canvasDrawers.assetsSelection) != 0 || desktop.selectedID != 0 {
 		t.Fatal("excluding filter retained or redirected selection")
 	}
-	clickDrawerPaletteControl(t, tester, "Clear filters")
+	clear()
 	if len(desktop.canvasDrawers.assetsSelection) != 0 || desktop.selectedID != 0 {
 		t.Fatal("clear resurrected the excluded selection")
 	}
@@ -223,49 +221,44 @@ func TestClearFiltersVisibilityForEachNativeFilterAndNoMatches(t *testing.T) {
 	if _, ok := tester.AccessNamed("Clear filters"); ok {
 		t.Fatal("clear control was visible with no active native filters")
 	}
-	sharedKey := tagFilterKeyForName(t, desktop.tagFilterCatalog, "Shared")
-	for _, filter := range []struct {
-		name  string
-		apply func()
-	}{
-		{name: "pairing", apply: func() { desktop.pairingFilter = pairingPaired }},
-		{name: "availability", apply: func() { desktop.availabilityFilter = availabilityMissingActive }},
-		{name: "tag", apply: func() { desktop.tagFilterKey = sharedKey }},
+	clear := func() {
+		t.Helper()
+		openCatalogFilters(t, tester)
+		if err := tester.Focus("Clear filters"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Key(0, ui.KeyEnter)
+		tester.Frame()
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+	}
+	for _, filter := range []struct{ group, value string }{
+		{"Relationships", "Paired"},
+		{"Source availability", "No source"},
+		{"Tags", "Shared"},
 	} {
-		t.Run(filter.name, func(t *testing.T) {
-			desktop.runOnUI(filter.apply)
-			tester.Frame()
-			if _, ok := tester.AccessNamed("Clear filters"); !ok {
-				t.Fatalf("clear control was hidden for the single %s filter", filter.name)
+		t.Run(filter.group, func(t *testing.T) {
+			chooseFloatingFilterChip(t, tester, filter.group, filter.value)
+			control, ok := tester.AccessNamed("Filter assets")
+			if !ok || control.Description != "Extra filters: 1" {
+				t.Fatalf("single %s filter was not reflected on the trigger: %+v", filter.group, control)
 			}
-			if err := tester.Click("Clear filters"); err != nil {
-				t.Fatal(err)
+			clear()
+			if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.currentAssetTagKey() != 0 {
+				t.Fatalf("single %s clear did not reset all offered filters", filter.group)
 			}
-			tester.Frame()
-			if desktop.pairingFilter != pairingAll || desktop.availabilityFilter != availabilityAllActive || desktop.tagFilterKey != 0 {
-				t.Fatalf("single %s clear did not reset all offered filters", filter.name)
-			}
-			if _, ok := tester.AccessNamed("Clear filters"); ok {
-				t.Fatalf("clear control remained visible after clearing single %s filter", filter.name)
+			if control, ok := tester.AccessNamed("Filter assets"); !ok || control.Description != "Active assets" {
+				t.Fatalf("trigger still reports an active extra filter: %+v", control)
 			}
 		})
 	}
-	desktop.runOnUI(func() {
-		desktop.pairingFilter = pairingUnpaired
-		desktop.availabilityFilter = availabilityMissingActive
-		desktop.tagFilterKey = sharedKey
-	})
-	tester.Frame()
+	chooseFloatingFilterChip(t, tester, "Relationships", "Unpaired")
+	chooseFloatingFilterChip(t, tester, "Source availability", "No source")
+	chooseFloatingFilterChip(t, tester, "Tags", "Shared")
 	if !tester.HasText("No active assets match these filters.") {
 		t.Fatalf("no-match state is not rendered safely: %q", tester.Texts())
 	}
-	if _, ok := tester.AccessNamed("Clear filters"); !ok {
-		t.Fatal("clear control was hidden in the no-match state")
-	}
-	if err := tester.Click("Clear filters"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
+	clear()
 	if !tester.HasText("4 assets") {
 		t.Fatalf("no-match clear did not restore SQLite rows: %q", tester.Texts())
 	}
