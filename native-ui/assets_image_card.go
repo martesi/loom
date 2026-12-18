@@ -372,7 +372,7 @@ func observeAssetPostersWithScroll(surface ui.Element, actions workspaceActions,
 		left, top := max(clip.X, viewport.X), max(clip.Y, viewport.Y)
 		right, bottom := min(clip.X+clip.W, viewport.X+viewport.W), min(clip.Y+clip.H, viewport.Y+viewport.H)
 		paint.collect(ui.Rect{X: left, Y: top, W: max(0, right-left), H: max(0, bottom-top)}, p.Scale())
-		actions.SetAssetsPosters(paint.keys[:paint.len])
+		actions.SetAssetsPosters(paint.demand())
 	})
 	ui.Effect(func() {
 		scroll.X()
