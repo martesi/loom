@@ -375,7 +375,6 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 	}
 	d.tagFilterKey = findFilter(d.tagFilterCatalog, activeFilter)
 	d.assetTagFilterKey = findFilter(d.assetTagFilterCatalog, assetFilter)
-	d.cancelPaletteAssetSearchOnUI(true)
 	d.bumpPaletteContextOnUI()
 }
 

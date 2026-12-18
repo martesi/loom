@@ -100,7 +100,7 @@ func TestNativeShowInFoldersRejectsStaleSelectionAndRepository(t *testing.T) {
 	before := d.assetFolder
 	b := fixture.ids["b.png"]
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(b, "b.png"))
-	openPaletteCommand(t, tester, "show in folders")
+	runWorkspaceCommand(t, d, tester, "show-in-folders")
 	if d.assetFolderReveal == nil {
 		t.Fatal("palette did not request a reveal")
 	}
@@ -116,7 +116,7 @@ func TestNativeShowInFoldersRejectsStaleSelectionAndRepository(t *testing.T) {
 		t.Fatal("an older result changed the current folder or selection")
 	}
 
-	openPaletteCommand(t, tester, "show in folders")
+	runWorkspaceCommand(t, d, tester, "show-in-folders")
 	if d.assetFolderReveal == nil {
 		t.Fatal("palette did not request the second reveal")
 	}

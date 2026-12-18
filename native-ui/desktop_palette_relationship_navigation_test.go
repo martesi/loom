@@ -17,16 +17,16 @@ func TestNativePaletteRelationshipUsesExactEdgeAndCentersEndpoint(t *testing.T) 
 		edge        int64
 		query, name string
 	}{
-		{second.ID, "go to derived", "c.png"},
-		{first.ID, "go to source", "a.png"},
+		{second.ID, "go-to-derived", "c.png"},
+		{first.ID, "go-to-source", "a.png"},
 	} {
 		clickCanvasEdgeWithModifiers(t, d, tester, recorder, route.edge, 0)
 		tester.Frame()
 		if !slices.Equal(d.selectedCanvasEdges, []int64{route.edge}) {
 			t.Fatalf("fixture did not select the exact edge: %v", d.selectedCanvasEdges)
 		}
-		openPaletteCommand(t, tester, route.query)
-		if d.palette.Open || d.selectedID != fixture.ids[route.name] || d.canvasDrawers.assetsVisible {
+		runWorkspaceCommand(t, d, tester, route.query)
+		if d.selectedID != fixture.ids[route.name] || d.canvasDrawers.assetsVisible {
 			t.Fatalf("command %q did not navigate from edge %d to %q on Canvas", route.query, route.edge, route.name)
 		}
 		card := canvasPointerCard(t, tester, fixture, route.name, true)
@@ -38,8 +38,8 @@ func TestNativePaletteRelationshipUsesExactEdgeAndCentersEndpoint(t *testing.T) 
 	// With an image rather than an edge selected, Wails uses the first
 	// incident edge in repository order for both directions.
 	clickCanvasAsset(t, tester, d, fixture.ids["b.png"], "b.png")
-	openPaletteCommand(t, tester, "go to derived")
-	if d.palette.Open || d.selectedID != first.DerivedImageID {
+	runWorkspaceCommand(t, d, tester, "go-to-derived")
+	if d.selectedID != first.DerivedImageID {
 		t.Fatal("image navigation did not use the first incident relationship")
 	}
 	if after := canvasRelationshipFixtureSnapshot(t, fixture.path); !reflect.DeepEqual(before, after) {

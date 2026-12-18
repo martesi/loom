@@ -57,7 +57,7 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 
 	// Typing into the mounted drawer establishes Assets ownership even before
 	// any row is clicked. Opening the palette must not hand it back to Canvas.
-	openPaletteCommand(t, tester, "Select all in active surface")
+	runWorkspaceCommand(t, d, tester, "select-all")
 	assertSelection()
 
 	asset := assetListItemLabel(images["tie-a.png"].ID, "tie-a.png")
@@ -67,15 +67,7 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	assertSelection()
 
 	click(assetListItemLabel(images["tie-b.png"].ID, "tie-b.png"))
-	click("Show commands")
-	tester.Type("Select all in active surface")
-	tester.Frame()
-	option, ok := tester.AccessByRole(ui.RoleListItem, "Select all in active surface")
-	if !ok || option.Disabled {
-		t.Fatalf("Select All command is not available: %#v, found=%t", option, ok)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, d, tester, "select-all")
 	assertSelection()
 
 	click("Asset gallery view")
@@ -101,15 +93,7 @@ func TestNativeSelectAllTargetsOnlyVisibleAssets(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("no matching asset")
 	tester.Frame()
-	click("Show commands")
-	tester.Type("Select all in active surface")
-	tester.Frame()
-	option, ok = tester.AccessByRole(ui.RoleListItem, "Select all in active surface")
-	if !ok || option.Disabled {
-		t.Fatal("Select All should remain visible when Canvas has items")
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, d, tester, "select-all")
 	if d.selectedID != 0 || len(d.selectedCanvasIDs) != 0 || len(d.canvasDrawers.assetsSelection) != 0 {
 		t.Fatalf("empty Assets search selected a Canvas item or a hidden asset: Canvas=%d/%v Assets=%v",
 			d.selectedID, d.selectedCanvasIDs, d.canvasDrawers.assetsSelection)

@@ -102,10 +102,5 @@ func TestLightboxInfoAcceptsUppercaseShortcutAtWindowMinimum(t *testing.T) {
 	press(0, ui.KeyI)
 	assertSlide(secondName, false)
 	press(0, ui.KeyEscape)
-	press(ui.Cmd, ui.KeyK)
-	tester.Type("I")
-	tester.Frame()
-	if !d.palette.Open || d.palette.Query != "I" || d.lightboxInfoOpen {
-		t.Fatal("uppercase input did not stay in the focused command search")
-	}
+
 }

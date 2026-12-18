@@ -41,10 +41,7 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 	}
 	tester.Key(ui.Cmd, ui.KeyI)
 	tester.Frame()
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("pin inspector drawer")
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, d, tester, "pin-inspector")
 	if !region("Pinned Inspector").Focused {
 		t.Fatal("pinning Inspector did not focus the drawer")
 	}
@@ -72,20 +69,10 @@ func TestNativeCanvasPinnedDrawersKeepCanvasAndSelection(t *testing.T) {
 		t.Fatal("pinned Inspector blocked Canvas with a modal")
 	}
 
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("unpin assets")
-	tester.Frame()
-	if option, ok := tester.AccessByRole(ui.RoleListItem, "Unpin Assets drawer"); !ok || option.Disabled {
-		t.Fatal("palette cannot unpin the Assets drawer")
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, d, tester, "unpin-assets")
 	region("Assets drawer")
 	region("Pinned Inspector")
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("unpin inspector drawer")
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, d, tester, "unpin-inspector")
 	region("Inspector drawer")
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
@@ -118,29 +105,20 @@ func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
 			t.Fatalf("%q visible = %v, want %v; %q", label, got, want, tester.Texts())
 		}
 	}
-	command := func(label string) {
-		t.Helper()
-		key(ui.Cmd, ui.KeyK)
-		tester.Type(label)
-		tester.Frame()
-		if item, ok := tester.AccessByRole(ui.RoleListItem, label); !ok || item.Disabled {
-			t.Fatalf("command %q unavailable: %q", label, tester.Texts())
-		}
-		key(0, ui.KeyEnter)
-	}
+	command := func(id string) { runWorkspaceCommand(t, d, tester, id) }
 	key(ui.Cmd, ui.KeyB)
 	region("Assets drawer", true)
 	if d.page != canvasPage || d.canvasDrawers.assetsPinned {
 		t.Fatal("Mod+B navigated away or pinned the drawer")
 	}
-	command("Close Assets")
+	command("close-assets")
 	region("Assets drawer", false)
-	command("Open Assets")
+	command("open-assets")
 	region("Assets drawer", true)
 	card := canvasPointerCard(t, tester, fixture, "c.png", false)
 	tester.ClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	tester.Frame()
-	command("Open Inspector")
+	command("open-inspector")
 	awaitInspectorReady(t, d, dispatcher, tester)
 	region("Inspector drawer", true)
 	if !d.inspector.docked {
@@ -154,7 +132,7 @@ func TestNativeCanvasTemporaryDrawerCommands(t *testing.T) {
 	}
 	key(ui.Cmd, ui.KeyI)
 	region("Inspector drawer", true)
-	command("Close Inspector")
+	command("close-inspector")
 	region("Inspector drawer", false)
 	key(ui.Cmd, ui.KeyB)
 	region("Assets drawer", false)
@@ -197,7 +175,7 @@ func TestNativeFocusDrawerToggleUsesOpenStateNotVisibility(t *testing.T) {
 				tester.Key(ui.Cmd, key)
 				tester.Frame()
 			}
-			expectDrawerPaletteAvailability(t, tester, drawer.pin, false)
+			expectWorkspaceActionAvailability(t, d, tester, drawer.pin, false)
 			press(drawer.key)
 			if _, found := tester.AccessByRole(ui.RoleRegion, drawer.name+" drawer"); !found {
 				t.Fatal("toggle did not open the drawer")

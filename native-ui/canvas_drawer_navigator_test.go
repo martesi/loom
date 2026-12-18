@@ -279,14 +279,14 @@ func TestNativeCanvasNavigatorCommandsOpenDrawerWithoutLeavingCanvas(t *testing.
 	}
 	tester.Key(0, ui.KeyEscape)
 	tester.Frame()
-	openPaletteCommand(t, tester, "show folders")
+	runWorkspaceCommand(t, d, tester, "show-folders")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "drawer root folder")
 	tester.Frame()
 	assertPage()
 	if d.assetFolder == nil || d.assetFolder.path != "" {
 		t.Fatal("Show Folders did not open the root")
 	}
-	openPaletteCommand(t, tester, "focus asset search")
+	runWorkspaceCommand(t, d, tester, "focus-asset-search")
 	tester.Frame()
 	assertPage()
 	if d.assetFolder != nil || !tester.Focused("Search Assets") {

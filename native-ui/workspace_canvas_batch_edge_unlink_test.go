@@ -32,7 +32,7 @@ func TestCanvasBatchUnlinkKeysAndPaletteReplayExactEdges(t *testing.T) {
 	}{
 		{"Delete", func(t *testing.T) { tester.Key(0, ui.KeyDelete) }},
 		{"Backspace", func(t *testing.T) { tester.Key(0, ui.KeyBackspace) }},
-		{"palette", func(t *testing.T) { openPaletteCommand(t, tester, "remove selected relationships") }},
+		{"palette", func(t *testing.T) { runWorkspaceCommand(t, d, tester, "remove-selected-relationships") }},
 	} {
 		if !t.Run(action.name, func(t *testing.T) {
 			selectTargets(t)

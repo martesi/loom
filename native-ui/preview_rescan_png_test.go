@@ -38,7 +38,7 @@ func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
 
 	const name = "new-cold-scanned.png"
 	writeColdFixturePNG(t, filepath.Join(repoPath, name))
-	openPaletteCommand(t, tester, "rescan repository")
+	runWorkspaceCommand(t, desktop, tester, "rescan-repository")
 	awaitPaletteRescan(t, desktop, tester, dispatcher)
 	row := rowForName(desktop.workspace.Assets, name)
 	if row.ID == 0 || desktop.paletteRescanError != "" {

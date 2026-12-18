@@ -23,14 +23,7 @@ func TestNativeFitSelectionRequiresTheActiveCanvasSelection(t *testing.T) {
 		t.Fatal("expected hidden Assets selection and remembered Canvas selection")
 	}
 
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("fit selection")
-	tester.Frame()
-	if item, exists := tester.AccessByRole(ui.RoleListItem, "Fit selection"); exists {
-		t.Fatalf("the palette offered Fit Selection for a remembered Canvas item: %+v", item)
-	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
+	expectWorkspaceActionAvailability(t, d, tester, "Fit selection", false)
 
 	before := d.workspace.Viewport
 	tester.Key(ui.Shift, ui.Key2)

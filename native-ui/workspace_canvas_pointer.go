@@ -39,7 +39,7 @@ type canvasPointerGesture struct {
 }
 
 func (d *Desktop) canvasPointerScopeOnUI() canvasPointerScope {
-	if d.palette.Open || d.trashConfirmation != nil || d.folderCreate != nil {
+	if d.trashConfirmation != nil || d.folderCreate != nil {
 		return canvasPointerScope{}
 	}
 	return d.canvasWorkspaceScopeOnUI()

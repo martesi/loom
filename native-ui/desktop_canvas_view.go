@@ -99,7 +99,7 @@ func (d *Desktop) observeCanvasFitKeys(c *ui.Context, event ui.InputEvent) {
 				focusReady = c.WindowActive().Peek() && !c.FocusTakesText()
 			}
 			if !focusReady || d.workspace == nil || d.closed || d.loading || d.repoSwitcherOpen ||
-				d.palette.Open || d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {
+				d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {
 				return
 			}
 			pending := canvasFitKey{
@@ -144,7 +144,7 @@ func (d *Desktop) runPendingCanvasFitOnUI() {
 	d.canvasFitFocusReady = c.WindowActive().Peek() && !c.FocusTakesText()
 	if !d.canvasFitFocusReady || pending.id == "" || pending.workspace != d.workspace ||
 		pending.contextRevision != d.paletteContextRevision || pending.cameraIntent != d.cameraIntentSequence ||
-		d.repoSwitcherOpen || d.palette.Open || d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {
+		d.repoSwitcherOpen || d.settingsOpen || !d.canUseCanvasViewShortcutsOnUI(c) {
 		return
 	}
 	// A secondary-card change can keep the same primary and palette revision.

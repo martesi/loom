@@ -89,7 +89,7 @@ func TestLightboxAssetsFixtureOpensCyclesZoomsAndCloses(t *testing.T) {
 	desktop.runOnUI(func() { staleSelect(second.ID) })
 	tester.Key(ui.Cmd, ui.KeyK)
 	tester.Frame()
-	if desktop.palette.Open || !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{first.ID}) {
+	if !slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{first.ID}) {
 		t.Fatal("Lightbox permitted an underlying selection or global palette shortcut")
 	}
 

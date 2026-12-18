@@ -121,17 +121,6 @@ func workspaceView(data *WorkspaceData, page workspacePage, selectedID int64, er
 					actions.Back()
 				}
 			})
-			if extendedWorkspace {
-				commandButton := ui.Button("Show commands")
-				if actions.CommandPaletteFocus != nil {
-					commandButton.Ref(actions.CommandPaletteFocus)
-				}
-				commandButton.OnClick(func() {
-					if actions.OpenCommandPalette != nil {
-						actions.OpenCommandPalette()
-					}
-				})
-			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(data.Repository.Name).Style(s.FontSize(16), s.FontWeight(650), s.TextColor(s.Palette.Text), s.SingleLine(true))
 				ui.Text(data.Repository.Path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TruncateMiddle()
@@ -207,7 +196,6 @@ type workspaceActions struct {
 	WindowFocusNotice      *repositoryFocusNotice
 	ReadWindowFocusNotice  func() *repositoryFocusNotice
 	Back                   func()
-	OpenCommandPalette     func()
 	CanvasAction           func(string)
 	CanvasShortcut         func(string) shortcutChord
 	CanvasDismissedNotice  *string
@@ -220,7 +208,6 @@ type workspaceActions struct {
 	CanvasAssetsOpen       bool
 	CanvasInspectorOpen    bool
 	AssetsOwnSelection     bool
-	CommandPaletteFocus    *ui.Element
 	SetPage                func(workspacePage)
 	SelectAsset            func(int64)
 	ClickAssetListRow      func(int64, ui.Modifiers)

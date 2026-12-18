@@ -229,7 +229,7 @@ func (d *Desktop) registerFileClipboardShortcuts() {
 	c := ui.Current()
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
 		d.runOnUI(func() {
-			if !d.palette.Open && !c.FocusTakesText() {
+			if !c.FocusTakesText() {
 				if d.clipboardDrawerTargetOnUI() {
 					d.canvasDrawers.assetsActive = true
 				}
@@ -239,7 +239,7 @@ func (d *Desktop) registerFileClipboardShortcuts() {
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyV, func() {
 		d.runOnUI(func() {
-			if d.palette.Open || c.FocusTakesText() {
+			if c.FocusTakesText() {
 				return
 			}
 			position, available := d.clipboardPastePositionOnUI()

@@ -236,7 +236,8 @@ func TestLightboxFolderRescanRefreshesCurrentFolder(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(album, "new-subfolder"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	click("Repository")
 	scrollRepositoryActions(t, tester)

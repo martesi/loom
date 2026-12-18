@@ -105,7 +105,7 @@ func TestNativeAssetsBatchTrashRejectsStaleRowsAndRollsBack(t *testing.T) {
 	canvasBefore := d.workspace.Canvas.Layout
 	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, fixture, ui.Ctrl, "a.png", "b.png")
-	openNativeAssetsBatchTrash(t, tester)
+	openNativeAssetsBatchTrash(t, d, tester)
 
 	// This independent SQLite writer changes only the second selected row
 	// after the mounted confirmation captured both old rows.
@@ -130,7 +130,7 @@ func TestNativeAssetsBatchTrashRejectsStaleRowsAndRollsBack(t *testing.T) {
   BEGIN SELECT RAISE(ABORT, 'fixture rejected the second explicit Assets row'); END`, second)); err != nil {
 		t.Fatal(err)
 	}
-	openNativeAssetsBatchTrash(t, tester)
+	openNativeAssetsBatchTrash(t, d, tester)
 	clickNativeBatchTrashControl(t, tester, "Move to trash")
 	err = awaitNativeAssetsBatchFailure(t, d, dispatch, tester)
 	if !strings.Contains(err.Error(), "fixture rejected the second explicit Assets row") {
@@ -151,7 +151,7 @@ func TestNativeAssetsBatchTrashRejectsOldRepositoryAction(t *testing.T) {
 	firstRepo, firstHistory, firstFiles := readNativeBatchTrashFixture(t, first)
 	openCatalogDrawer(t, tester)
 	selectNativeAssetsBatch(t, d, tester, first, ui.Ctrl, "a.png", "b.png")
-	openNativeAssetsBatchTrash(t, tester)
+	openNativeAssetsBatchTrash(t, d, tester)
 	staleConfirm := d.trashConfirmation
 	other := seedNativeArrangeFixture(t, "Other repository", chronolayout.Input{Nodes: []chronolayout.Node{
 		{ID: "a", Width: 100, Height: 90}, {ID: "b", Width: 110, Height: 85}, {ID: "c", Width: 100, Height: 80},
@@ -218,9 +218,9 @@ func selectNativeAssetsBatch(t *testing.T, d *Desktop, tester *ui.Tester, fixtur
 	}
 }
 
-func openNativeAssetsBatchTrash(t *testing.T, tester *ui.Tester) {
+func openNativeAssetsBatchTrash(t *testing.T, d *Desktop, tester *ui.Tester) {
 	t.Helper()
-	openPaletteCommand(t, tester, "Trash selected Assets")
+	runWorkspaceCommand(t, d, tester, trashAssetsAction)
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Move 2 assets to trash?"); !ok {
 		t.Fatalf("missing exact Assets confirmation: %q", tester.Texts())
 	}

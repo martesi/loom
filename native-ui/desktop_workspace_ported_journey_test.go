@@ -21,7 +21,8 @@ func TestNativeImportModeDefaultsAndPersistsAcrossRepositorySwitches(t *testing.
 
 	openImportSetting := func(want string) ui.AccessInfo {
 		t.Helper()
-		openPaletteCommand(t, tester, "open settings")
+		tester.Key(ui.Cmd, ui.KeyComma)
+		tester.Frame()
 		awaitSettingsLoad(t, desktop, tester, dispatcher)
 		if err := tester.Click("Repository"); err != nil {
 			t.Fatalf("open Repository settings: %v; %q", err, tester.Texts())

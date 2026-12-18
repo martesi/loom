@@ -5,13 +5,9 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
-	"sort"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"loom/internal/repoapp"
-	"loom/internal/service"
 	"loom/internal/store"
 )
 
@@ -109,86 +105,4 @@ func loadPaletteWorkspace(t *testing.T, name string, fixtures []paletteWorkspace
 		t.Fatal(err)
 	}
 	return workspace, imageIDs
-}
-
-func assertActivePaletteAssetNames(t *testing.T, desktop *Desktop, want ...string) {
-	t.Helper()
-	assets, _ := desktop.activePaletteAssets()
-	got := make([]string, len(assets))
-	for index, asset := range assets {
-		got[index] = asset.FileName
-	}
-	sort.Strings(got)
-	sort.Strings(want)
-	if len(got) != len(want) {
-		t.Fatalf("active palette assets = %v, want %v", got, want)
-	}
-	for index := range got {
-		if got[index] != want[index] {
-			t.Fatalf("active palette assets = %v, want %v", got, want)
-		}
-	}
-}
-
-func paletteAssetsForWorkspace(workspace *WorkspaceData) []PaletteAsset {
-	desktop := &Desktop{workspace: workspace, tagFilterCatalog: buildAssetTagFilterCatalog(workspace.Assets)}
-	assets, _ := desktop.activePaletteAssets()
-	return assets
-}
-
-func assertSelectedPaletteAsset(t *testing.T, tester *ui.Tester, asset PaletteAsset) {
-	t.Helper()
-	name := paletteAssetListItemName(asset)
-	option, ok := tester.AccessByRole(ui.RoleListItem, name)
-	if !ok || !option.Selected {
-		t.Fatalf("palette option %q selected=%t found=%t; accessibility tree=%q", name, option.Selected, ok, tester.Texts())
-	}
-}
-
-func assertPaletteAssetListItem(t *testing.T, tester *ui.Tester, asset PaletteAsset, wantPresent bool) {
-	t.Helper()
-	name := paletteAssetListItemName(asset)
-	_, found := tester.AccessByRole(ui.RoleListItem, name)
-	if found != wantPresent {
-		t.Fatalf("palette option %q found=%t; want found=%t; accessibility tree=%q", name, found, wantPresent, tester.Texts())
-	}
-}
-
-func paletteAssetListItemName(asset PaletteAsset) string {
-	return asset.FileName + ", " + asset.FilePath
-}
-
-func paletteAssetFromWorkspace(t *testing.T, workspace *WorkspaceData, fileName string) PaletteAsset {
-	t.Helper()
-	for _, row := range workspace.Assets {
-		if row.FileName == fileName {
-			return PaletteAsset{FileName: row.FileName, FilePath: row.FilePath}
-		}
-	}
-	t.Fatalf("palette fixture asset %q not found in workspace", fileName)
-	return PaletteAsset{}
-}
-
-func paletteAssetFromRepositorySnapshot(t *testing.T, workspace *WorkspaceData, fileName string) PaletteAsset {
-	t.Helper()
-	for _, rows := range [][]service.LibraryRow{workspace.Assets, workspace.ArchivedAssets} {
-		for _, row := range rows {
-			if row.FileName == fileName {
-				return PaletteAsset{FileName: row.FileName, FilePath: row.FilePath}
-			}
-		}
-	}
-	t.Fatalf("palette fixture asset %q not found in repository snapshot", fileName)
-	return PaletteAsset{}
-}
-
-func mustPaletteAssetID(t *testing.T, workspace *WorkspaceData, fileName string) int64 {
-	t.Helper()
-	for _, asset := range workspace.Assets {
-		if asset.FileName == fileName {
-			return asset.ID
-		}
-	}
-	t.Fatalf("asset %q not found in workspace", fileName)
-	return 0
 }

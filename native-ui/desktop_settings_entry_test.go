@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestNativeWorkspaceOpensSettingsFromRepositoryMenuPaletteAndShortcut(t *testing.T) {
+func TestNativeWorkspaceOpensSettingsFromRepositoryMenuAndShortcut(t *testing.T) {
 	d, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	click := func(label string) {
 		t.Helper()
@@ -41,9 +41,10 @@ func TestNativeWorkspaceOpensSettingsFromRepositoryMenuPaletteAndShortcut(t *tes
 	open()
 	dismiss("Repository actions")
 
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	open()
-	dismiss("Show commands")
+	dismiss("Workspace page")
 
 	a := canvasPointerCard(t, tester, fixture, "a.png", false)
 	tester.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})

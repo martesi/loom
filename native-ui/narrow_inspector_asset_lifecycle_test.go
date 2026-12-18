@@ -29,12 +29,12 @@ func TestNativeNarrowInspectorActionsUseTheAssetItShows(t *testing.T) {
 			if field, ok := tester.AccessNamed("File path"); !ok || field.Disabled || field.Value != "b.png" {
 				t.Fatalf("the Inspector did not offer the exact asset's file path: %+v", field)
 			}
-			expectDrawerPaletteAvailability(t, tester, "Preview", false)
+			expectWorkspaceActionAvailability(t, d, tester, "Preview", false)
 			if action == "Compress" {
 				if !service.LightboxExportSupported() {
 					t.Skip("Compression is unavailable on this platform")
 				}
-				openPaletteCommand(t, tester, "compress selected assets")
+				runWorkspaceCommand(t, d, tester, "compress-selection")
 				if state := d.assetCompression; state == nil || len(state.rows) != 1 || state.rows[0].ID != assetID {
 					t.Fatalf("Compression did not capture the exact Inspector asset: %q", tester.Texts())
 				}
@@ -45,7 +45,7 @@ func TestNativeNarrowInspectorActionsUseTheAssetItShows(t *testing.T) {
 				return
 			}
 			if action == "Palette Archive" {
-				openPaletteCommand(t, tester, "Archive")
+				runWorkspaceCommand(t, d, tester, "archive-selection")
 			} else {
 				clickNarrowInspectorAction(t, tester, action)
 			}
