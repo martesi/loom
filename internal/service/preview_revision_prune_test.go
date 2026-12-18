@@ -79,7 +79,7 @@ func TestNativeRescanPrunesOnlyObsoleteTiersOfChangedSource(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		stored := filepath.Join(path, rel)
+		stored := filepath.Join(systemBudgetTestCache(t, path), "thumbs", filepath.Base(rel))
 		data, err := os.ReadFile(stored)
 		if err != nil {
 			t.Fatal(err)

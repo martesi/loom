@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"loom/internal/service"
 	"loom/internal/store"
 )
 
@@ -66,11 +67,17 @@ func TestNativeColdRenditionShowsJPEGInAssetsAndLightboxWithoutFFmpeg(t *testing
 	if !canvasPosterHasFixturePixels(tester.Image(), well) {
 		t.Fatal("Assets did not paint the cold JPEG without FFmpeg")
 	}
-	if entries, err := os.ReadDir(filepath.Join(path, ".loom", "thumbs")); err != nil || len(entries) != 1 ||
+	cache, err := service.SystemPreviewCachePath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(cache, "thumbs")); err != nil || len(entries) != 1 ||
 		filepath.Ext(entries[0].Name()) != ".webp" {
 		t.Fatalf("Assets did not persist its WebP preview: %v / %v", entries, err)
 	}
 
+	tester.Resize(float32(1024), float32(720))
+	tester.Frame()
 	openFolderPreviewForID(t, d, dispatch, tester, row.ID)
 	tester.Frame()
 	awaitRepositoryPhase(t, dispatch, func() bool {

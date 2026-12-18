@@ -124,6 +124,22 @@ func (s *ImageService) invalidateRenditions(ctx context.Context, repoPath string
 	}
 	clearRenditionMetadataLocked(repo.Path)
 	advanceNativePreviewCacheEpoch(repo.Path)
+	root, err := openPurgePathDir(repo.Path, repo.Path)
+	if err != nil {
+		return count, err
+	}
+	identity, err := purgeDirectoryIdentity(root)
+	root.Close()
+	if err != nil {
+		return count, err
+	}
+	previewCacheFiles.Lock()
+	removed, err := removeSystemPreviewCache(ctx, repo.Path, identity, 0)
+	previewCacheFiles.Unlock()
+	count += removed
+	if err != nil {
+		return count, err
+	}
 	for _, name := range []string{"thumbs", "previews"} {
 		dir := filepath.Join(repo.Path, ".loom", name)
 		removed, err := removeGeneratedPreviews(ctx, repo.Path, dir)
@@ -197,19 +213,34 @@ func (s *ImageService) rescanRepository(ctx context.Context, repoPath string, pr
 		return 0, err
 	}
 	unlockRenditionRepository := lockRenditionRepository(repo.Path)
-	var cache *os.Root
+	var caches [2]*os.Root
 	var previous map[int64]string
 	if prune {
-		cache, _ = openPurgePathDir(repo.Path, filepath.Join(repo.Path, ".loom", "thumbs"))
-		if cache != nil {
-			defer cache.Close()
+		caches[0], _ = openPurgePathDir(repo.Path, filepath.Join(repo.Path, ".loom", "thumbs"))
+		if root, err := openPurgePathDir(repo.Path, repo.Path); err == nil {
+			if identity, err := purgeDirectoryIdentity(root); err == nil {
+				caches[1], _ = openSystemPreviewCache(repo.Path, identity, "thumbs", false)
+			}
+			root.Close()
+		}
+		for _, cache := range caches {
+			if cache != nil {
+				defer cache.Close()
+			}
+		}
+		if caches[0] != nil || caches[1] != nil {
 			previous = registeredPreviewTokens(ctx, repo)
 		}
 	}
 	changed, err := repo.ScanAndRegisterImages(ctx)
 	clearRenditionMetadataLocked(repo.Path)
 	if err == nil && changed > 0 && len(previous) > 0 {
-		pruneNativePreviewRevisions(ctx, cache, previous, registeredPreviewTokens(ctx, repo))
+		current := registeredPreviewTokens(ctx, repo)
+		for _, cache := range caches {
+			if cache != nil {
+				pruneNativePreviewRevisions(ctx, cache, previous, current)
+			}
+		}
 	}
 	unlockRenditionRepository()
 	if err != nil {
