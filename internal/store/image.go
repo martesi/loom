@@ -580,12 +580,12 @@ const imageSelectCols = `
 
 func scanImage(scanner interface {
 	Scan(dest ...any) error
-}) (Image, error) {
+}, extra ...any) (Image, error) {
 	var img Image
 	var cx, cy, cw, ch sql.NullFloat64
-	err := scanner.Scan(&img.ID, &img.FilePath, &img.ThumbPath, &img.Width, &img.Height,
-		&img.FileSize, &img.Archived, &img.Trashed, &cx, &cy, &cw, &ch, &img.PromptText, &img.PromptID, &img.PromptName, &img.PromptNegative, &img.GroupID, &img.CreatedAt, &img.SourceFingerprint, &img.SourceRevision, &img.ImportUndone, &img.TrashedAt)
-	if err != nil {
+	fields := []any{&img.ID, &img.FilePath, &img.ThumbPath, &img.Width, &img.Height,
+		&img.FileSize, &img.Archived, &img.Trashed, &cx, &cy, &cw, &ch, &img.PromptText, &img.PromptID, &img.PromptName, &img.PromptNegative, &img.GroupID, &img.CreatedAt, &img.SourceFingerprint, &img.SourceRevision, &img.ImportUndone, &img.TrashedAt}
+	if err := scanner.Scan(append(fields, extra...)...); err != nil {
 		return img, err
 	}
 	if cx.Valid && cy.Valid {
