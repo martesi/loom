@@ -88,6 +88,16 @@ jobs:
             throw 'The pinned FFmpeg executable is missing'
           }
           $env:PATH = "$bin;$env:PATH"
+          $largeStillLog = Join-Path $env:RUNNER_TEMP 'loom-large-still-test.log'
+          & go -C .. test ./internal/service -run '^TestColdRenditionAcceptsLargeStill$' -count=1 -v *> $largeStillLog
+          $largeStillExit = $LASTEXITCODE
+          Get-Content -LiteralPath $largeStillLog
+          if ($largeStillExit -ne 0) {
+            exit $largeStillExit
+          }
+          if (-not (Select-String -LiteralPath $largeStillLog -Pattern '^--- PASS: TestColdRenditionAcceptsLargeStill ' -Quiet)) {
+            throw 'The FFmpeg large still test did not pass'
+          }
           go test . -run '^Test(WindowsLightboxWIC(JPEGRendersEXIFOrientations|OpensOriginalOnEntry|ReadsVerifiedLinkedOriginal)|WindowsCanvasWICCrop(MatchesOrientedFullPixels|VerifiedLargeJPEG)|Native(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$' -count=1 -v
       - name: Require Windows alias ACL denial test to pass
         shell: pwsh
