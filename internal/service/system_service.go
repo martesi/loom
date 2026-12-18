@@ -60,17 +60,23 @@ func startFileManager(path string, wait time.Duration) error {
 // CheckAssetFileLocation verifies that an Inspector selection still refers to
 // a regular, registered file inside the repository.
 func CheckAssetFileLocation(ctx context.Context, repoPath string, id int64, path string) error {
-	_, err := assetFileEntries(ctx, repoPath, []LibraryRow{{ID: id, FilePath: path}}, false)
+	_, err := assetFileEntries(ctx, repoPath, []LibraryRow{{ID: id, FilePath: path}}, false, false)
 	return err
 }
 
 // ResolveAssetPathsForClipboard returns absolute targets in input order,
-// without opening their contents. Only this text action follows links.
+// without opening their contents.
 func ResolveAssetPathsForClipboard(ctx context.Context, repoPath string, rows []LibraryRow) ([]string, error) {
-	return assetFileEntries(ctx, repoPath, rows, true)
+	return assetFileEntries(ctx, repoPath, rows, true, false)
 }
 
-func assetFileEntries(ctx context.Context, repoPath string, rows []LibraryRow, pathOnly bool) ([]string, error) {
+// ResolveRelativeAssetPathsForClipboard returns registered names relative to the
+// canonical repository root, including the in-repository name of a linked asset.
+func ResolveRelativeAssetPathsForClipboard(ctx context.Context, repoPath string, rows []LibraryRow) ([]string, error) {
+	return assetFileEntries(ctx, repoPath, rows, true, true)
+}
+
+func assetFileEntries(ctx context.Context, repoPath string, rows []LibraryRow, pathOnly, relative bool) ([]string, error) {
 	unlock, err := store.LockRepoOperationsContext(ctx, repoPath)
 	if err != nil {
 		return nil, err
@@ -86,7 +92,7 @@ func assetFileEntries(ctx context.Context, repoPath string, rows []LibraryRow, p
 		return nil, err
 	}
 	defer root.Close()
-	return resolveAssetFileEntries(ctx, repo, root, rows, pathOnly)
+	return resolveAssetFileEntries(ctx, repo, root, rows, pathOnly, relative)
 }
 
 type assetPathProof struct {
@@ -94,7 +100,7 @@ type assetPathProof struct {
 	entry, target      os.FileInfo
 }
 
-func resolveAssetFileEntries(ctx context.Context, repo *store.Repo, root *os.Root, rows []LibraryRow, pathOnly bool) ([]string, error) {
+func resolveAssetFileEntries(ctx context.Context, repo *store.Repo, root *os.Root, rows []LibraryRow, pathOnly, relative bool) ([]string, error) {
 	paths := make([]string, 0, len(rows))
 	proofs := make([]assetPathProof, 0, len(rows))
 	for _, row := range rows {
@@ -108,7 +114,11 @@ func resolveAssetFileEntries(ctx context.Context, repo *store.Repo, root *os.Roo
 		if err != nil {
 			return nil, err
 		}
-		paths = append(paths, proof.resolved)
+		name := proof.resolved
+		if relative {
+			name = proof.relative
+		}
+		paths = append(paths, name)
 		proofs = append(proofs, proof)
 	}
 	// A row resolved first can change while a later filesystem lookup is

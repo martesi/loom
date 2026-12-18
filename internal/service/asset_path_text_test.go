@@ -55,6 +55,11 @@ func TestAssetPathTextResolvesRegisteredOriginal(t *testing.T) {
 		}
 	}
 	check(canonical, nil)
+	got, err := ResolveRelativeAssetPathsForClipboard(ctx, repo.Path, []LibraryRow{{ID: row.ID, FilePath: path}})
+	if want := []string{filepath.Join("nested", "assets", "linked.png")}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("repository-relative linked path: got %q / %v, want %q", got, err, want)
+	}
+
 	if got, err := ResolveAssetPathsForClipboard(ctx, repo.Path, []LibraryRow{
 		{ID: row.ID, FilePath: path}, {ID: row.ID, FilePath: target},
 	}); !errors.Is(err, ErrStaleImagePath) || got != nil {
@@ -167,7 +172,7 @@ func TestAssetPathTextRejectsEarlierLinkRetargetDuringBatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	got, err := resolveAssetFileEntries(ctx, repo, root, rows, true)
+	got, err := resolveAssetFileEntries(ctx, repo, root, rows, true, false)
 	if !errors.Is(err, ErrStaleImagePath) || got != nil {
 		t.Fatalf("returned an obsolete target after the later lookup: %q / %v", got, err)
 	}

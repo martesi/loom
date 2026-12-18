@@ -506,7 +506,7 @@ func TestAssetsCopySelectedPathsUsesOneClipboardWrite(t *testing.T) {
 			tester.MoveTo(arrow)
 			tester.Frame()
 			childMenu, ok := tester.AccessByRole(ui.RoleMenu, "Copy")
-			if !ok || !tester.HasText("Copy as Path") || childMenu.Bounds.W < 144 {
+			if !ok || !tester.HasText("Copy as Path") || childMenu.Bounds.W < 192 {
 				t.Fatalf("hover did not open the styled path submenu: %+v", childMenu)
 			}
 			var childLabels []string
@@ -515,7 +515,7 @@ func TestAssetsCopySelectedPathsUsesOneClipboardWrite(t *testing.T) {
 					childLabels = append(childLabels, node.Name)
 				}
 			}
-			if !slices.Equal(childLabels, []string{"Copy as Path"}) {
+			if !slices.Equal(childLabels, []string{"Copy as Path", "Copy as Relative Path"}) {
 				t.Fatalf("submenu content = %q", childLabels)
 			}
 			tester.ClickAt(arrow)
@@ -529,6 +529,17 @@ func TestAssetsCopySelectedPathsUsesOneClipboardWrite(t *testing.T) {
 			if d.clipboardCopySequence != sequence+1 || !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) ||
 				!tester.Focused(secondLabel) || tester.HasText("Copy as Path") {
 				t.Fatal("path action did not publish one text payload, close, and restore the invoking row")
+			}
+
+			open()
+			openCopyPathSubmenu(t, tester)
+			sequence = d.clipboardCopySequence
+			click("Copy as Relative Path")
+			want = "tie-b.png\ntie-a.png"
+			awaitRepositoryPhase(t, dispatch, func() bool { return tester.Clipboard() != want }, tester.Frame, "relative paths clipboard write")
+			if d.clipboardCopySequence != sequence+1 || !slices.Equal(tester.ClipboardData().Formats(), []transfer.Format{transfer.Text}) ||
+				!tester.Focused(secondLabel) {
+				t.Fatal("relative path action did not publish one text payload and restore the invoking row")
 			}
 
 			open()
