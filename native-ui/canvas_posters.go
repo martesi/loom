@@ -51,6 +51,9 @@ func visibleCanvasPosterKeys(boxes []displayedCanvasBox, width, height float32, 
 			continue
 		}
 		key := posterKey(box.item)
+		if key.isVideo {
+			continue
+		}
 		if box.item.ID == selected {
 			focused = key
 		} else if !seen[key] {
@@ -569,7 +572,7 @@ func canvasDrawerPosterKeys(canvas []canvasPosterKey, inspector canvasPosterKey,
 		seen[key] = true
 	}
 	appendExtra := func(key canvasPosterKey) {
-		if key.id > 0 && !seen[key] {
+		if key.id > 0 && !key.isVideo && !seen[key] {
 			extras = append(extras, key)
 			seen[key] = true
 		}

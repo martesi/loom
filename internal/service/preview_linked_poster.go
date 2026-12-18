@@ -173,7 +173,7 @@ func (p *previewSession) recordedLinkedPosterSource(ctx context.Context, r Previ
 		return row, "", nil, err
 	}
 	if trashed || undone || row.fingerprint == "" || row.revision <= 0 || size <= 0 ||
-		!store.IsMediaFile(row.path) || store.IsVideoFile(row.path) != r.IsVideo || r.IsVideo && r.Tier != 320 {
+		!store.IsMediaFile(row.path) || store.IsVideoFile(row.path) || r.IsVideo {
 		return row, "", nil, errPreviewSnapshotStale
 	}
 	nanos, ok := strings.CutPrefix(marker, "stat:"+strconv.FormatInt(size, 10)+":")

@@ -185,19 +185,17 @@ func (p *desktopPreview) lookupSelected(ctx context.Context, session desktopPrev
 	request := service.PreviewRequest{ImageID: identity.imageID, Tier: identity.tier, IsVideo: identity.isVideo, RequestID: identity.requestID, Version: identity.version}
 	if actual, ok := session.(*service.PreviewSession); ok {
 		if source := identity.lightboxSource; source.path != "" {
-			if !identity.isVideo {
-				if result, handled, err := actual.LookupLightboxPickerPNG(ctx, request, source.path, source.revision, source.fingerprint); handled {
-					return result, err
-				}
+			if result, handled, err := actual.LookupLightboxPickerPNG(ctx, request, source.path, source.revision, source.fingerprint); handled {
+				return result, err
 			}
 			return actual.LookupLightboxRenditionWithDecoder(ctx, request, source.path, source.revision, source.fingerprint, lightboxPlatformJPEG())
 		}
-		if !identity.isVideo && p.pickerCopy {
+		if p.pickerCopy {
 			if result, handled, err := actual.LookupPickerCopyPNG(ctx, request); handled {
 				return result, err
 			}
 		}
-		if !identity.isVideo && identity.scannedPNG {
+		if identity.scannedPNG {
 			if result, err := actual.LookupScannedPNG(ctx, request); result.Outcome != service.PreviewMiss {
 				return result, err
 			}
@@ -405,6 +403,11 @@ func (p *desktopPreview) run() {
 				continue
 			}
 			<-p.wake
+			continue
+		}
+		if identity.isVideo {
+			p.markCompleted(identity.requestID)
+			p.publish(identity, service.PreviewResult{Outcome: service.PreviewMiss}, nil, previewViewMiss)
 			continue
 		}
 		if kind, supported := p.platformState(); !supported {

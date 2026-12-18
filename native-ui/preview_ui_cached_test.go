@@ -13,15 +13,38 @@ import (
 
 func TestDesktopAssetsShowsPreseededCachedWebP(t *testing.T) {
 	path, asset, _ := seedCachedPreviewRepository(t, "cached preview pixels")
-	assertCachedDrawerPixels(t, path, asset, false, seedPreviewCache(t, path, asset, canvasPosterTier))
+	assertCachedDrawerPixels(t, path, asset, seedPreviewCache(t, path, asset, canvasPosterTier))
 }
 
-func TestDesktopAssetsShowsPreseededCachedVideoWebP(t *testing.T) {
+func TestDesktopAssetsKeepsVideoWithoutPreviewingIt(t *testing.T) {
 	path, asset, cache := seedCachedVideoRepository(t, "cached video preview")
-	assertCachedDrawerPixels(t, path, asset, true, cache)
+	d, q, tester := openPreviewWindowMedia(t, path)
+	openCatalogDrawer(t, tester)
+	tester.Resize(float32(1024), float32(720))
+	tester.Frame()
+	name := filepath.Base(asset.FilePath)
+	if _, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(asset.ID, name)); !ok {
+		t.Fatalf("video asset disappeared: %q", name)
+	}
+	d.preview.mu.Lock()
+	demand := append([]canvasPosterKey(nil), d.preview.canvasPosters.keys...)
+	d.preview.mu.Unlock()
+	if len(demand) != 0 {
+		t.Fatalf("mounted Assets requested a video thumbnail: %#v", demand)
+	}
+	openFolderPreviewForID(t, d, q, tester, asset.ID)
+	awaitRepositoryPhase(t, q, func() bool { return d.lightbox.status == "Loading preview…" }, tester.Frame, "video preview disabled state")
+	if d.lightbox.bitmap != nil || d.lightbox.status != "Video previews are unavailable." {
+		t.Fatalf("video preview was not disabled: %q", d.lightbox.status)
+	}
+	for _, path := range []string{asset.FilePath, cache} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("visibility must not delete source or old cache: %v", err)
+		}
+	}
 }
 
-func assertCachedDrawerPixels(t *testing.T, path string, asset store.Image, video bool, cache string) {
+func assertCachedDrawerPixels(t *testing.T, path string, asset store.Image, cache string) {
 	t.Helper()
 	if _, err := os.Stat(cache); err != nil {
 		t.Fatalf("preseeded cache missing: %v", err)
@@ -38,8 +61,7 @@ func assertCachedDrawerPixels(t *testing.T, path string, asset store.Image, vide
 	d.preview.mu.Lock()
 	demand := append([]canvasPosterKey(nil), d.preview.canvasPosters.keys...)
 	d.preview.mu.Unlock()
-	if len(demand) != 1 || demand[0] != (canvasPosterKey{id: asset.ID, isVideo: video}) ||
-		video && (previewTierForMedia(true) != 320 || canvasPosterTier != 320) {
+	if len(demand) != 1 || demand[0] != (canvasPosterKey{id: asset.ID}) {
 		t.Fatalf("wrong mounted thumbnail lookup ID/type/tier: %#v", demand)
 	}
 	name := filepath.Base(asset.FilePath)

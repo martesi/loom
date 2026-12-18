@@ -69,6 +69,9 @@ func (FFmpegProcessor) Preview(ctx context.Context, srcPath, destPath string, ma
 // PreviewStaged renders an isolated local copy. Exclude playlist and image
 // sequence demuxers, and never follow secondary inputs.
 func (FFmpegProcessor) PreviewStaged(ctx context.Context, srcPath, destPath string, maxWidth int, isVideo bool) error {
+	if isVideo {
+		return fmt.Errorf("video previews are unsupported")
+	}
 	format := ""
 	switch strings.ToLower(filepath.Ext(srcPath)) {
 	case ".png":
@@ -83,12 +86,8 @@ func (FFmpegProcessor) PreviewStaged(ctx context.Context, srcPath, destPath stri
 		format = "tiff_pipe"
 	case ".gif":
 		format = "gif"
-	case ".avif", ".mp4", ".mov":
+	case ".avif":
 		format = "mov"
-	case ".webm", ".mkv":
-		format = "matroska"
-	case ".avi":
-		format = "avi"
 	default:
 		return fmt.Errorf("unsupported rendition input")
 	}
@@ -96,18 +95,12 @@ func (FFmpegProcessor) PreviewStaged(ctx context.Context, srcPath, destPath stri
 	// bytes per pixel. FFmpeg can impose tighter codec limits; the estimate
 	// is not a process-memory limit or a reason to enlarge cached outputs.
 	const stillDecodeBytes = 2000 << 20
-	maxPixels := stillDecodeBytes / 4
-	if isVideo {
-		maxPixels = 64 << 20
-	}
-	input := []string{"-protocol_whitelist", "file", "-f", format, "-max_pixels", strconv.Itoa(maxPixels), "-threads", "1"}
-	if !isVideo {
-		input = append([]string{"-max_alloc", strconv.Itoa(stillDecodeBytes)}, input...)
-	}
+	input := []string{"-max_alloc", strconv.Itoa(stillDecodeBytes), "-protocol_whitelist", "file", "-f", format,
+		"-max_pixels", strconv.Itoa(stillDecodeBytes / 4), "-threads", "1"}
 	if format == "mov" {
 		input = append(input, "-enable_drefs", "0")
 	}
-	return renderPreview(ctx, srcPath, destPath, maxWidth, isVideo, input)
+	return renderPreview(ctx, srcPath, destPath, maxWidth, false, input)
 }
 
 func renderPreview(ctx context.Context, srcPath, destPath string, maxWidth int, isVideo bool, input []string) error {

@@ -35,8 +35,8 @@ func TestCanvasVisiblePosterDemandKeepsAllEligibleCards(t *testing.T) {
 	}
 	boxes[3].item.Missing = true
 	boxes[4].item.Placed = false
-	const count = 1103
-	focusID := int64(10 + count - 1)
+	const count = 1103 // stills, plus one video below
+	focusID := int64(10 + count)
 	for id := int64(10); id <= focusID; id++ {
 		box := makeBox(id, visible)
 		if id == 10 {
@@ -45,11 +45,11 @@ func TestCanvasVisiblePosterDemandKeepsAllEligibleCards(t *testing.T) {
 		boxes = append(boxes, box, box)
 	}
 	keys := visibleCanvasPosterKeys(boxes, 100, 100, 0, nil)
-	if len(keys) != count || keys[0] != (canvasPosterKey{id: 10, isVideo: true}) {
+	if len(keys) != count || keys[0] != (canvasPosterKey{id: 11}) {
 		t.Fatalf("visible keys = %#v", keys)
 	}
 	for i, key := range keys {
-		if key.id != int64(i+10) {
+		if key.id != int64(i+11) {
 			t.Fatalf("demand order after culling and deduplication = %#v", keys)
 		}
 	}

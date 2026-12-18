@@ -45,15 +45,14 @@ func (p *desktopPreview) queueLightboxNeighbors(s *lightboxState, owner previewI
 		if slot == 1 && len(s.position.deck) == 2 {
 			break
 		}
-		if asset, ok := s.asset(s.position.neighbor(step)); ok && !asset.Missing && asset.FilePath != "" {
-			video := store.IsVideoFile(asset.FilePath)
+		if asset, ok := s.asset(s.position.neighbor(step)); ok && !asset.Missing && asset.FilePath != "" && !store.IsVideoFile(asset.FilePath) {
 			i := 0
 			if p.nearby[0].request.ImageID != 0 {
 				i = 1
 			}
 			p.nearby[i] = previewPrefetch{
 				request: service.PreviewRequest{
-					ImageID: asset.ID, Tier: previewTierForMedia(video), IsVideo: video,
+					ImageID: asset.ID, Tier: previewTierForMedia(false),
 					RequestID: owner.requestID, Version: owner.version,
 				},
 				source: previewSourceForSlide(asset),

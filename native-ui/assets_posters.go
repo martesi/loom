@@ -164,7 +164,7 @@ func (paint *assetPosterPaint) collect(clip ui.Rect, scale float32) {
 	var visible []candidate
 	for element, well := range paint.wells {
 		bounds := element.Bounds()
-		if assetPosterOverlaps(bounds, clip) {
+		if !well.key.isVideo && assetPosterOverlaps(bounds, clip) {
 			visible = append(visible, candidate{well, bounds})
 		}
 	}
@@ -207,7 +207,7 @@ func assetPosterOverlaps(bounds, clip ui.Rect) bool {
 }
 
 func (paint *assetPosterPaint) add(key canvasPosterKey, bounds, clip ui.Rect) {
-	if paint.len == len(paint.keys) || bounds.W <= 0 || bounds.H <= 0 || clip.W <= 0 || clip.H <= 0 ||
+	if key.isVideo || paint.len == len(paint.keys) || bounds.W <= 0 || bounds.H <= 0 || clip.W <= 0 || clip.H <= 0 ||
 		bounds.X >= clip.X+clip.W || bounds.Y >= clip.Y+clip.H ||
 		bounds.X+bounds.W <= clip.X || bounds.Y+bounds.H <= clip.Y ||
 		slices.Contains(paint.keys[:paint.len], key) {

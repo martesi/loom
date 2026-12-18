@@ -1,6 +1,7 @@
 # Native rendition boundary
 
-Assets, Canvas, and Lightbox reuse validated WebP previews on Linux and Windows.
+Assets, Canvas, and Lightbox reuse validated still-image WebP previews on Linux and Windows.
+Video assets keep their cards and metadata but do not load or generate previews.
 On a cache miss, FFmpeg can render supported media from a private temporary copy.
 The renderer gets neither the repository path nor external inputs. The app
 checks the copy against the scanned SHA-256, then checks the original bytes,
@@ -8,8 +9,8 @@ file identity, and catalog revision again before accepting the result.
 A corrupt cache is a failure, not permission to reread the source.
 The app removes the temporary files and leaves the repository cache unchanged.
 
-The byte limit for a staged source is 256 MiB; the existing image dimension and
-decoded byte limits still apply. Linux generation requires a regular,
+Staging streams still sources to disk; decoder-specific dimension and allocation
+limits still apply. Linux generation requires a regular,
 single-link file without symlinks or mount crossings. Windows uses handles
 relative to the opened root and rejects reparse points and extra hard links.
 The selected repository is trusted during open. Rescan to detect changes

@@ -87,7 +87,7 @@ func previewResolveSource(ctx context.Context, repo *store.Repo, root *confinedP
 	if trashed || undone || row.fingerprint == "" || row.revision <= 0 {
 		return row, "", errPreviewSnapshotStale
 	}
-	if store.IsVideoFile(row.path) && tier != 320 {
+	if store.IsVideoFile(row.path) {
 		return row, "", errPreviewSnapshotInvalid
 	}
 	info, err := root.sourceSnapshot(row.path)

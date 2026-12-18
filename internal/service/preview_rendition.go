@@ -17,8 +17,6 @@ import (
 	"loom/internal/store"
 )
 
-const maxStagedVideoRenditionBytes = 256 << 20
-
 // OriginalJPEGDecoder decodes already verified, bounded JPEG bytes at full size.
 type OriginalJPEGDecoder func(context.Context, []byte, int, int, int) image.Image
 
@@ -39,24 +37,25 @@ func renderEncodedPreview(encode stagedRenditionEncoder) stagedRenditionRenderer
 }
 
 func renderStagedPreview(ctx context.Context, src, dst string, tier int, video bool) (image.Image, bool, error) {
-	if !video {
-		img, err := decodeStagedStillPreview(ctx, src, tier)
-		if err != nil {
-			return nil, false, err
-		}
-		if img != nil {
-			// Render the decoded pixels directly. Cache preparation is
-			// optional and must never expose a failed or partial encoding.
-			file, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
-				return img, false, ctx.Err()
-			}
-			encodeErr := encodeStillPreviewWebP(ctx, file, img)
-			closeErr := file.Close()
-			return img, encodeErr == nil && closeErr == nil, ctx.Err()
-		}
+	if video {
+		return nil, false, errPreviewSnapshotInvalid
 	}
-	return renderEncodedPreview((media.FFmpegProcessor{}).PreviewStaged)(ctx, src, dst, tier, video)
+	img, err := decodeStagedStillPreview(ctx, src, tier)
+	if err != nil {
+		return nil, false, err
+	}
+	if img != nil {
+		// Render the decoded pixels directly. Cache preparation is
+		// optional and must never expose a failed or partial encoding.
+		file, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return img, false, ctx.Err()
+		}
+		encodeErr := encodeStillPreviewWebP(ctx, file, img)
+		closeErr := file.Close()
+		return img, encodeErr == nil && closeErr == nil, ctx.Err()
+	}
+	return renderEncodedPreview((media.FFmpegProcessor{}).PreviewStaged)(ctx, src, dst, tier, false)
 }
 
 // LookupRendition is the native on-demand path. A disk cache miss can render
@@ -171,11 +170,7 @@ func (s *PreviewSession) lookupRenditionFor(ctx context.Context, r PreviewReques
 		return scannedPNGError(result, err)
 	}
 	defer func() { <-previewSessionGlobalSlots; <-p.slots; p.work.Done() }()
-	deadline := stillRenditionDeadline
-	if r.IsVideo {
-		deadline = videoRenditionDeadline
-	}
-	work, cancel := context.WithTimeout(ctx, deadline)
+	work, cancel := context.WithTimeout(ctx, stillRenditionDeadline)
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer cancel()
 	defer stop()
@@ -306,9 +301,8 @@ func (p *previewSession) renderMissingRendition(ctx context.Context, r PreviewRe
 	if previewRevision(row.path, before.Size(), before.ModTime(), row.revision) != token {
 		return nil, errPreviewSnapshotStale
 	}
-	// Still images are streamed to disk and bounded by the decoder, not by
-	// their encoded size. Keep a spool limit for potentially long videos.
-	if before.Size() <= 0 || r.IsVideo && before.Size() > maxStagedVideoRenditionBytes {
+	// Still images are streamed to disk and bounded by the decoder.
+	if before.Size() <= 0 {
 		return nil, errPreviewSnapshotStale
 	}
 

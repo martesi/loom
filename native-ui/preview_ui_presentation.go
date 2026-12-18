@@ -84,6 +84,9 @@ func (d *Desktop) applyPreviewOnUI(identity previewIdentity, result service.Prev
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewMiss:
 		d.previewStatus.Text = "No preview is available. Rescan to refresh the source."
+		if identity.isVideo {
+			d.previewStatus.Text = "Video previews are unavailable."
+		}
 		clear(d.previewPixels.Pix)
 		d.previewBitmap.Update(d.previewPixels)
 	case previewViewBusy:

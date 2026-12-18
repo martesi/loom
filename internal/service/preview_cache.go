@@ -14,7 +14,6 @@ import (
 const previewEncoderVersion = "webp-v1"
 
 var stillRenditionDeadline = 5 * time.Second
-var videoRenditionDeadline = 30 * time.Second
 var previewSlots = make(chan struct{}, 2)
 var previewLocks = struct {
 	sync.Mutex

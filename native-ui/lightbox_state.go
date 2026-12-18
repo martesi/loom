@@ -390,6 +390,9 @@ func (d *Desktop) applyLightboxPreviewOnUI(identity previewIdentity, result serv
 		s.status = ""
 	case state == previewViewMiss:
 		s.status = "No preview is available."
+		if identity.isVideo {
+			s.status = "Video previews are unavailable."
+		}
 	case state == previewViewUnsupported:
 		s.status = "Cached previews are unavailable on this platform."
 	case state == previewViewBusy:
