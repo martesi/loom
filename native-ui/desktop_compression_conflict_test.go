@@ -107,7 +107,7 @@ func TestNativeCompressionConflictActions(t *testing.T) {
 				}
 			}
 			clickDrawerPaletteControl(t, tester, "Close operation")
-			openPaletteCommand(t, tester, "open settings")
+			tester.Key(ui.Cmd, ui.KeyComma)
 			awaitSettingsLoad(t, desktop, tester, dispatcher)
 			const label = "Action when file exists"
 			row, ok := tester.AccessByRole(ui.RolePopUpButton, label)

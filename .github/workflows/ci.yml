@@ -88,7 +88,7 @@ jobs:
             throw 'The pinned FFmpeg executable is missing'
           }
           $env:PATH = "$bin;$env:PATH"
-          go test . -run '^Test(WindowsLightboxWIC(JPEGRendersEXIFOrientations|OpensOriginalOnEntry|ReadsVerifiedLinkedOriginal)|WindowsCanvasWICCrop(MatchesOrientedFullPixels|VerifiedLargeJPEG)|Native(CompressionConflictActions|RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$' -count=1 -v
+          go test . -run '^Test(WindowsLightboxWIC(JPEGRendersEXIFOrientations|OpensOriginalOnEntry|ReadsVerifiedLinkedOriginal)|WindowsCanvasWICCrop(MatchesOrientedFullPixels|VerifiedLargeJPEG)|Native(RescanShowsColdScannedPNG|PickerCopyShowsColdPNG|ClipboardPasteShowsColdPNG|SavedEditStagesAssetsPasteAndKeepsDisplayedGeometry|ColdRenditionShowsJPEGInAssetsAndLightbox|SettingsInvalidatesCorruptPreview|InspectorCompressesAndRevealsAnUndoableCopy|InspectorReplacesRepresentationAndKeepsAsset|InspectorCompressesVideo|InspectorReplacesVideo)|Lightbox(ZoomRetainsFullStillDetailWithWarmPreview|PhoneJPEGKeepsOrientedZoom|Selected16BitPNGKeepsDetailColdAndWarm))$' -count=1 -v
       - name: Require Windows alias ACL denial test to pass
         shell: pwsh
         working-directory: native-ui
@@ -109,6 +109,23 @@ jobs:
           if (-not $passLine) {
             Write-Output "Expected PASS line was absent; the test may have skipped. Full output: $testLogPath"
             exit 1
+          }
+
+      - name: Require Windows compression conflict decisions to pass
+        shell: pwsh
+        working-directory: native-ui
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'loom-ffmpeg-9.1/ffmpeg-9.1-essentials_build/bin'
+          $env:PATH = "$bin;$env:PATH"
+          $conflictLog = Join-Path $env:RUNNER_TEMP 'loom-compression-conflict-test.log'
+          & go test . -run '^TestNativeCompressionConflictActions$' -count=1 -v *> $conflictLog
+          $conflictExit = $LASTEXITCODE
+          Get-Content -LiteralPath $conflictLog
+          if ($conflictExit -ne 0) {
+            exit $conflictExit
+          }
+          if (-not (Select-String -LiteralPath $conflictLog -Pattern '^--- PASS: TestNativeCompressionConflictActions ' -Quiet)) {
+            throw 'The FFmpeg compression conflict test did not pass'
           }
 
   native-window-smoke:
