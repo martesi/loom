@@ -44,7 +44,7 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, originalNotice: s.originalNotice,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
 		originalUnavailable: s.originalUnavailable, originalNoticeRequest: s.reportedRequest, sourceW: s.camera.sourceW, sourceH: s.camera.sourceH,
-		fileReady: !s.viewOnly && s.fileCheck == nil && validNativeAssetFilePath(asset),
+		fileReady: s.fileCheck == nil && validNativeAssetFilePath(asset),
 		bitmap:    s.bitmap, tiles: s.tiles, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
 }
