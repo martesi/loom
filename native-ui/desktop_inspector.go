@@ -331,24 +331,14 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 	for _, record := range records {
 		byID[record.image.ID] = record
 	}
-	filterName := func(catalog assetTagFilterCatalog, key int) string {
-		if key > 0 && key <= len(catalog.options) {
-			return catalog.options[key-1].name
-		}
-		return ""
-	}
-	findFilter := func(catalog assetTagFilterCatalog, name string) int {
-		for i, option := range catalog.options {
-			if option.name == name {
-				return i + 1
-			}
-		}
-		return 0
-	}
-	activeFilter := filterName(d.tagFilterCatalog, d.tagFilterKey)
-	assetFilter := filterName(d.currentAssetTagCatalog(), d.currentAssetTagKey())
+	// Snapshot slices may still be read by the tag-menu worker.
+	d.workspace.Assets = slices.Clone(d.workspace.Assets)
+	d.workspace.ArchivedAssets = slices.Clone(d.workspace.ArchivedAssets)
+	d.workspace.TrashedAssets = slices.Clone(d.workspace.TrashedAssets)
+	d.workspace.allAssets = slices.Clone(d.workspace.allAssets)
 	updateInspectorRows(d.workspace.Assets, byID)
 	updateInspectorRows(d.workspace.ArchivedAssets, byID)
+	updateInspectorRows(d.workspace.TrashedAssets, byID)
 	updateInspectorRows(d.workspace.allAssets, byID)
 	for _, row := range d.workspace.Assets {
 		if _, edited := byID[row.ID]; edited {
@@ -368,13 +358,7 @@ func (d *Desktop) refreshInspectorMetadataOnUI(records []inspectorRecord) {
 			maps.Copy(folder.pendingMetadata, byID)
 		}
 	}
-	d.tagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.Assets)
-	d.assetTagFilterCatalog = d.tagFilterCatalog
-	if d.assetStatus != assetStatusActive {
-		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(d.assetStatus))
-	}
-	d.tagFilterKey = findFilter(d.tagFilterCatalog, activeFilter)
-	d.assetTagFilterKey = findFilter(d.assetTagFilterCatalog, assetFilter)
+	d.requestAssetTagCatalogOnUI()
 	d.bumpPaletteContextOnUI()
 }
 

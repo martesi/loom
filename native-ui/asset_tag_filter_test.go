@@ -1,9 +1,11 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -18,8 +20,8 @@ func TestAssetTagFilterCatalogUsesExactNamesAndSafeUniqueLabels(t *testing.T) {
 	names := []string{"", "All tags", "Case", "case", longName, invalidName}
 	sort.Strings(names)
 	catalog := buildAssetTagFilterCatalog([]service.LibraryRow{{Tags: names}, {Tags: []string{"Case", "case"}}})
-	if catalog.totalUnique != uint64(len(names)) || catalog.omittedUnique != 0 {
-		t.Fatalf("catalog counts = unique %d omitted %d, want %d/0", catalog.totalUnique, catalog.omittedUnique, len(names))
+	if catalog.totalUnique != uint64(len(names)) {
+		t.Fatalf("catalog counts = unique %d, want %d", catalog.totalUnique, len(names))
 	}
 	if catalog.totalBytes != tagNameBytes(names) {
 		t.Fatalf("total unique tag-name bytes = %d, want %d", catalog.totalBytes, tagNameBytes(names))
@@ -83,60 +85,26 @@ func TestAssetTagFilterCatalogUsesExactNamesAndSafeUniqueLabels(t *testing.T) {
 	}
 }
 
-func TestAssetTagFilterCatalogBoundsOptionsAndReportsCompleteOmissions(t *testing.T) {
-	names := make([]string, assetTagFilterMaxOptions+5)
-	for index := range names {
-		names[index] = fmt.Sprintf("bulk-%03d", index)
+func TestAssetTagFilterCatalogKeepsAllOptionsAndLongNames(t *testing.T) {
+	names := make([]string, 250)
+	for i := range names {
+		names[i] = fmt.Sprintf("bulk-%03d", i)
 	}
-	oversized := strings.Repeat("x", assetTagFilterMaxBytes+1)
+	oversized := strings.Repeat("x", 20*1024)
 	names = append(names, oversized)
-	sort.Strings(names)
-	catalog := buildAssetTagFilterCatalog([]service.LibraryRow{{Tags: names}})
-	if len(catalog.options) != assetTagFilterMaxOptions {
-		t.Fatalf("bounded option count = %d, want %d", len(catalog.options), assetTagFilterMaxOptions)
+	rows := make([]service.LibraryRow, 9000)
+	for i := range rows {
+		rows[i].Tags = []string{names[i%len(names)]}
 	}
-	if len(catalog.labels) != assetTagFilterMaxOptions+1 {
-		t.Fatalf("select label count = %d, want All plus bounded options", len(catalog.labels))
+	catalog := buildAssetTagFilterCatalog(rows)
+	if len(catalog.options) != len(names) || catalog.totalBytes != tagNameBytes(names) ||
+		!catalog.matches(service.LibraryRow{Tags: []string{oversized}}, len(names)) {
+		t.Fatalf("large catalog lost options: %d of %d", len(catalog.options), len(names))
 	}
-	wantBytes := tagNameBytes(names)
-	wantOmittedBytes := uint64(len(oversized))
-	for _, name := range names[assetTagFilterMaxOptions:] {
-		if name != oversized {
-			wantOmittedBytes += uint64(len(name))
-		}
-	}
-	if catalog.totalUnique != uint64(len(names)) || catalog.totalBytes != wantBytes ||
-		catalog.omittedUnique != uint64(len(names)-assetTagFilterMaxOptions) || catalog.omittedBytes != wantOmittedBytes {
-		t.Fatalf("catalog totals unique=%d bytes=%d omitted=%d omittedBytes=%d; want %d/%d/%d/%d",
-			catalog.totalUnique, catalog.totalBytes, catalog.omittedUnique, catalog.omittedBytes,
-			len(names), wantBytes, len(names)-assetTagFilterMaxOptions, wantOmittedBytes)
-	}
-	if !strings.Contains(catalog.notice(), fmt.Sprintf("%d omitted", catalog.omittedUnique)) ||
-		!strings.Contains(catalog.notice(), fmt.Sprintf("%d omitted name bytes", catalog.omittedBytes)) ||
-		!strings.Contains(catalog.notice(), fmt.Sprintf("%d total name bytes", catalog.totalBytes)) {
-		t.Fatalf("incomplete catalog notice is not explicit: %q", catalog.notice())
-	}
-	if catalog.matches(service.LibraryRow{Tags: []string{names[len(names)-1]}}, len(catalog.options)) {
-		t.Fatal("an omitted name matched the last visible option")
-	}
-
-	rows := []service.LibraryRow{{Tags: names[:len(names)/2]}, {Tags: names[len(names)/2:]}}
-	first := buildAssetTagFilterCatalog(rows)
-	second := buildAssetTagFilterCatalog([]service.LibraryRow{rows[1], rows[0]})
-	if strings.Join(first.labels, "\x00") != strings.Join(second.labels, "\x00") {
+	slices.Reverse(rows)
+	reversed := buildAssetTagFilterCatalog(rows)
+	if !reflect.DeepEqual(catalog.labels, reversed.labels) {
 		t.Fatal("catalog order changed with loaded row order")
-	}
-}
-
-func TestAssetTagFilterCatalogSkipsOversizedNameAndContinues(t *testing.T) {
-	oversized := "a" + strings.Repeat("x", assetTagFilterMaxBytes)
-	catalog := buildAssetTagFilterCatalog([]service.LibraryRow{{Tags: []string{"z", oversized}}})
-	if catalog.unavailable || catalog.totalUnique != 2 || catalog.totalBytes != uint64(len(oversized)+1) ||
-		catalog.omittedUnique != 1 || catalog.omittedBytes != uint64(len(oversized)) {
-		t.Fatalf("oversized-name catalog = %+v", catalog)
-	}
-	if len(catalog.options) != 1 || catalog.options[0].name != "z" {
-		t.Fatalf("catalog did not continue to a later small option: %#v", catalog.options)
 	}
 }
 
@@ -161,10 +129,9 @@ func TestAssetTagFilterCatalogMatchesReferenceAndDoesNotMutateSharedRows(t *test
 		}
 		want := referenceAssetTagFilterCatalog(rows)
 		got := buildAssetTagFilterCatalog(rows)
-		if got.unavailable || !reflect.DeepEqual(got.options, want.options) ||
+		if !reflect.DeepEqual(got.options, want.options) ||
 			!reflect.DeepEqual(got.labels, want.labels) || !reflect.DeepEqual(got.keysByLabel, want.keysByLabel) ||
-			got.totalUnique != want.totalUnique || got.totalBytes != want.totalBytes ||
-			got.omittedUnique != want.omittedUnique || got.omittedBytes != want.omittedBytes {
+			got.totalUnique != want.totalUnique || got.totalBytes != want.totalBytes {
 			t.Fatalf("permutation %d catalog differs from copy-sort reference:\n got=%+v\nwant=%+v", permutation, got, want)
 		}
 		for i := range rows {
@@ -175,89 +142,34 @@ func TestAssetTagFilterCatalogMatchesReferenceAndDoesNotMutateSharedRows(t *test
 	}
 }
 
-func TestAssetTagFilterCatalogFailsClosedAtEveryWorkBudget(t *testing.T) {
-	base := []service.LibraryRow{{Tags: []string{"tag"}}}
-	cases := []struct {
-		name   string
-		limits assetTagFilterWorkLimits
-	}{
-		{name: "row visits", limits: func() assetTagFilterWorkLimits { l := defaultAssetTagFilterWorkLimits(); l.rowVisits = 0; return l }()},
-		{name: "tag visits", limits: func() assetTagFilterWorkLimits { l := defaultAssetTagFilterWorkLimits(); l.tagVisits = 0; return l }()},
-		{name: "byte comparisons", limits: func() assetTagFilterWorkLimits { l := defaultAssetTagFilterWorkLimits(); l.compareBytes = 0; return l }()},
-		{name: "label validation", limits: func() assetTagFilterWorkLimits {
-			l := defaultAssetTagFilterWorkLimits()
-			l.labelWorkBytes = 0
-			return l
-		}()},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assertUnavailableAssetTagCatalog(t, buildAssetTagFilterCatalogWithLimits(base, tc.limits))
-		})
-	}
-
-	limits := defaultAssetTagFilterWorkLimits()
-	limits.rowVisits, limits.tagVisits, limits.compareBytes = 2, 2, 4
-	limits.labelWorkBytes, _ = assetTagFilterLabelWorkCost("tag")
-	if catalog := buildAssetTagFilterCatalogWithLimits(base, limits); catalog.unavailable || len(catalog.options) != 1 {
-		t.Fatalf("catalog failed at the exact accepted work limits: %+v", catalog)
-	}
-
-	limits = defaultAssetTagFilterWorkLimits()
-	limits.compareBytes = 6_000
-	longPrefix := strings.Repeat("common-prefix-", 400)
-	longRows := []service.LibraryRow{{Tags: []string{longPrefix + "a", longPrefix + "b"}}}
-	assertUnavailableAssetTagCatalog(t, buildAssetTagFilterCatalogWithLimits(longRows, limits))
-
-	used := ^uint64(0) - 1
-	if !consumeAssetTagWork(&used, 1, ^uint64(0)) || consumeAssetTagWork(&used, 1, ^uint64(0)) {
-		t.Fatalf("work counter did not reject overflow at uint64 boundary: %d", used)
-	}
-	count := ^uint64(0)
-	if addAssetTagCount(&count, 1) {
-		t.Fatal("catalog count accepted uint64 overflow")
-	}
-}
-
-func assertUnavailableAssetTagCatalog(t *testing.T, catalog assetTagFilterCatalog) {
-	t.Helper()
-	if !catalog.unavailable || len(catalog.options) != 0 ||
-		!reflect.DeepEqual(catalog.labels, []string{allAssetTagsLabel}) ||
-		catalog.totalUnique != 0 || catalog.totalBytes != 0 || catalog.omittedUnique != 0 || catalog.omittedBytes != 0 {
-		t.Fatalf("work exhaustion returned partial tag state: %+v", catalog)
-	}
-	if !strings.Contains(catalog.notice(), "unavailable") || strings.Contains(catalog.notice(), "unique names") ||
-		!catalog.matches(service.LibraryRow{Tags: []string{"tag"}}, 0) ||
-		catalog.matches(service.LibraryRow{Tags: []string{"tag"}}, 1) {
-		t.Fatalf("unavailable catalog notice/filter is misleading: %q", catalog.notice())
+func TestAssetTagCatalogCancellationDoesNotReturnPartialChoices(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got := collectAssetTagFilterCatalog(ctx, []service.LibraryRow{{Tags: []string{"tag"}}})
+	if len(got.options) != 0 || got.labels != nil {
+		t.Fatal("cancelled work returned choices")
 	}
 }
 
 func referenceAssetTagFilterCatalog(rows []service.LibraryRow) assetTagFilterCatalog {
-	catalog := emptyAssetTagFilterCatalog(false)
+	catalog := assetTagFilterCatalog{options: []assetTagFilterOption{}, labels: []string{allAssetTagsLabel}, keysByLabel: map[string]int{allAssetTagsLabel: 0}}
 	var names []string
 	for _, row := range rows {
 		names = append(names, row.Tags...)
 	}
 	sort.Strings(names)
-	usedBytes := 0
 	for i, name := range names {
 		if i > 0 && name == names[i-1] {
 			continue
 		}
 		catalog.totalUnique++
 		catalog.totalBytes += uint64(len(name))
-		if len(catalog.options) < assetTagFilterMaxOptions && len(name) <= assetTagFilterMaxBytes-usedBytes {
-			key := len(catalog.options) + 1
-			label := assetTagFilterLabel(key, name)
-			catalog.options = append(catalog.options, assetTagFilterOption{key: key, name: name, label: label})
-			catalog.labels = append(catalog.labels, label)
-			catalog.keysByLabel[label] = key
-			usedBytes += len(name)
-		} else {
-			catalog.omittedUnique++
-			catalog.omittedBytes += uint64(len(name))
-		}
+		key := len(catalog.options) + 1
+		display := assetTagDisplayName(name)
+		label := fmt.Sprintf("Tag option %d: %s", key, display)
+		catalog.options = append(catalog.options, assetTagFilterOption{key, name, label, display})
+		catalog.labels = append(catalog.labels, label)
+		catalog.keysByLabel[label] = key
 	}
 	return catalog
 }

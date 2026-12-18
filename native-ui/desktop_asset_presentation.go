@@ -7,21 +7,21 @@ import (
 )
 
 type assetBrowsePresentation struct {
-	tagRevision                    uint64
-	status                         assetStatusMode
-	pairing                        assetPairingFilter
-	availability                   assetAvailabilityFilter
-	tag, folderCount, folderDirs   int
-	statusVersion                  uint64
-	folderRevealID, drawerRevealID int64
-	search, notice, folderNotice   string
-	gallery                        bool
-	options                        assetGalleryOptions
-	sort                           assetSortOrder
-	folder                         *assetFolderView
-	folderPending                  bool
-	folderFailed                   bool
-	saved                          assetSavedViewsState
+	tagRevision, tagCatalogRevision uint64
+	status                          assetStatusMode
+	pairing                         assetPairingFilter
+	availability                    assetAvailabilityFilter
+	tag, folderCount, folderDirs    int
+	statusVersion                   uint64
+	folderRevealID, drawerRevealID  int64
+	search, notice, folderNotice    string
+	gallery                         bool
+	options                         assetGalleryOptions
+	sort                            assetSortOrder
+	folder                          *assetFolderView
+	folderPending                   bool
+	folderFailed                    bool
+	saved                           assetSavedViewsState
 }
 
 type assetDialogsPresentation struct {
@@ -62,7 +62,7 @@ func (d *Desktop) assetBrowsePresentationOnUI() assetBrowsePresentation {
 	if d.workspace == nil {
 		return assetBrowsePresentation{}
 	}
-	v := assetBrowsePresentation{tagRevision: d.canvasDrawers.floating.tagRevision,
+	v := assetBrowsePresentation{tagRevision: d.canvasDrawers.floating.tagRevision, tagCatalogRevision: d.assetTagCatalogRevision,
 		status: d.assetStatus, statusVersion: d.assetStatusVersion, pairing: d.pairingFilter, availability: d.availabilityFilter,
 		tag: d.currentAssetTagKey(), search: d.assetSearch, notice: d.filterNotice,
 		gallery: d.assetGallery, options: d.galleryOptions, sort: d.assetSort, folder: d.assetFolder, saved: d.assetViews,

@@ -39,6 +39,7 @@ func (d *Desktop) closeOnUI() {
 	d.noOwnerWorkDone = noOwnerWorkDone
 	d.stateMu.Unlock()
 	d.cancelCanvasModePrecomputeOnUI()
+	d.cancelAssetTagCatalogOnUI()
 	d.cancelPaletteRescanOnUI()
 	d.closeInspectorOnUI()
 	d.dismissLightboxOnUI()
