@@ -104,7 +104,7 @@ func TestNativePaletteCompressionUsesActiveSelection(t *testing.T) {
 	tester.Key(ui.Cmd, ui.KeyA)
 	tester.Type("16")
 	clickDrawerPaletteControl(t, tester, "Compress")
-	awaitRepositoryPhase(t, dispatcher, func() bool { return state.commandID != 0 }, nil, "compression results")
+	awaitRepositoryPhase(t, dispatcher, func() bool { return state.loading || state.commandID != 0 }, nil, "compression results")
 	tester.Frame()
 	if state.notice != "2 compressed" || state.options.width != 16 || d.selectedID != canvasID || !slices.Equal(d.canvasDrawers.assetsSelection, []int64{a, b}) {
 		t.Fatalf("batch changed the selection or did not compress exactly two: Canvas=%d Assets=%v notice=%q",
