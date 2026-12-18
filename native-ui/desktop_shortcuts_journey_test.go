@@ -120,11 +120,27 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 		t.Fatalf("conflicting key was not rejected: %q", view.Texts())
 	}
 	click(view, change)
-	view.Key(ui.Shift, ui.KeyJ)
+	view.Key(ui.Cmd, ui.KeyX)
 	view.Frame()
 	save(d, dispatcher, view)
+	click(view, "Close settings")
+	view.Key(ui.Cmd, ui.KeyX)
+	view.Frame()
+	if !d.drawerAssetsVisibleOnUI() {
+		t.Fatal("the formerly reserved shortcut did not open Assets")
+	}
+	view.Key(0, ui.KeyEscape)
+	view.Frame()
+	openKeyboard(d, dispatcher, view)
+	click(view, change)
+	view.KeyPress(ui.Cmd, ui.KeyJ)
+	if d.shortcuts.saving || d.settingsState.recordingShortcut == "" {
+		t.Fatal("the shortcut was submitted before key release")
+	}
+	view.KeyRelease(ui.Cmd|ui.Alt, ui.KeyJ)
+	save(d, dispatcher, view)
 	persisted, err := repoconfig.LoadShortcuts()
-	if err != nil || persisted["toggle-assets"] != "Shift+J" {
+	if err != nil || persisted["toggle-assets"] != "Mod+Alt+J" {
 		t.Fatalf("saved shortcuts = %v, %v", persisted, err)
 	}
 	click(view, "Close settings")
@@ -137,7 +153,7 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 	if !view.Focused("Editable test field") {
 		t.Fatal("editable field did not take focus")
 	}
-	view.Key(ui.Shift, ui.KeyJ)
+	view.Key(ui.Cmd|ui.Alt, ui.KeyJ)
 	view.Type("J")
 	view.Frame()
 	if d.drawerAssetsVisibleOnUI() || text.Peek() != "J" {
@@ -145,7 +161,7 @@ func TestNativeShortcutRebindPersistsAndResets(t *testing.T) {
 	}
 
 	d, dispatcher, view = newDesktop()
-	view.Key(ui.Shift, ui.KeyJ)
+	view.Key(ui.Cmd|ui.Alt, ui.KeyJ)
 	view.Frame()
 	if !d.drawerAssetsVisibleOnUI() {
 		t.Fatal("reopened desktop did not load the shortcut")

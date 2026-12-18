@@ -103,29 +103,37 @@ func listLibraryRows(
 	storeQuery := store.LibraryQuery{
 		Search: query.Search, Placement: query.Placement, Status: query.Status, TagID: query.TagID,
 	}
-	var images []store.Image
-	var purgeTokens map[int64]string
-	var err error
-	if query.Status == "trashed" && query.IncludeTrashPurgeTargets {
-		images, purgeTokens, err = repo.ListTrashImagesWithPurgeTokensContext(ctx, storeQuery)
-	} else {
-		images, err = repo.ListImagesFilteredContext(ctx, storeQuery)
-	}
+	assets, err := repo.ListLibraryAssetsContext(ctx, storeQuery)
 	if err != nil {
 		return nil, err
 	}
-
-	return libraryRowsForImages(ctx, repoPath, repo, images, purgeTokens, func(path string) error {
+	stat := func(path string) error {
 		info, err := os.Stat(path)
 		if afterStat != nil {
 			afterStat(ctx, path, info, err)
 		}
 		return err
-	})
+	}
+	withPurgeTargets := query.Status == "trashed" && query.IncludeTrashPurgeTargets
+	rows := make([]LibraryRow, len(assets))
+	for i, asset := range assets {
+		row, err := projectLibraryRow(ctx, repoPath, asset.Image, asset.Tags, asset.Paired, stat)
+		if err != nil {
+			return nil, err
+		}
+		if withPurgeTargets {
+			row.PurgeTarget, _ = observeTrashPurgeTarget(repo.Path, asset.ID, asset.FilePath, asset.TrashedAt)
+		}
+		rows[i] = row
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 func libraryRowsForImages(ctx context.Context, repoPath string, repo *store.Repo, images []store.Image,
-	purgeTokens map[int64]string, stat func(string) error,
+	stat func(string) error,
 ) ([]LibraryRow, error) {
 	ids := make([]int64, len(images))
 	for i, img := range images {
@@ -156,42 +164,46 @@ func libraryRowsForImages(ctx context.Context, repoPath string, repo *store.Repo
 			}
 			tagNames = append(tagNames, t.Name)
 		}
-
-		if err := ctx.Err(); err != nil {
+		row, err := projectLibraryRow(ctx, repoPath, img, tagNames, paired[img.ID], stat)
+		if err != nil {
 			return nil, err
 		}
-		statErr := stat(img.FilePath)
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		rows[i] = LibraryRow{
-			ID:         img.ID,
-			FileName:   filepath.Base(img.FilePath),
-			FilePath:   img.FilePath,
-			ThumbURL:   thumbURL(repoPath, img.ID, img.FilePath),
-			Width:      img.Width,
-			Height:     img.Height,
-			PromptText: img.PromptText,
-			Tags:       tagNames,
-			Placed:     img.HasCanvasPos,
-			Paired:     paired[img.ID],
-			CreatedAt:  img.CreatedAt,
-			Archived:   img.Archived,
-			Trashed:    img.Trashed,
-			Missing:    statErr != nil,
-			GroupID:    img.GroupID,
-
-			FileSize:          img.FileSize,
-			SourceFingerprint: img.SourceFingerprint,
-			SourceRevision:    img.SourceRevision,
-			TrashedAt:         img.TrashedAt,
-		}
-		if token, eligible := purgeTokens[img.ID]; eligible {
-			rows[i].PurgeTarget, _ = observeTrashPurgeTarget(repo.Path, img.ID, img.FilePath, token)
-		}
+		rows[i] = row
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return rows, nil
+}
+
+func projectLibraryRow(ctx context.Context, repoPath string, img store.Image, tags []string, paired bool, stat func(string) error) (LibraryRow, error) {
+	if err := ctx.Err(); err != nil {
+		return LibraryRow{}, err
+	}
+	statErr := stat(img.FilePath)
+	if err := ctx.Err(); err != nil {
+		return LibraryRow{}, err
+	}
+	return LibraryRow{
+		ID:         img.ID,
+		FileName:   filepath.Base(img.FilePath),
+		FilePath:   img.FilePath,
+		ThumbURL:   thumbURL(repoPath, img.ID, img.FilePath),
+		Width:      img.Width,
+		Height:     img.Height,
+		PromptText: img.PromptText,
+		Tags:       tags,
+		Placed:     img.HasCanvasPos,
+		Paired:     paired,
+		CreatedAt:  img.CreatedAt,
+		Archived:   img.Archived,
+		Trashed:    img.Trashed,
+		Missing:    statErr != nil,
+		GroupID:    img.GroupID,
+
+		FileSize:          img.FileSize,
+		SourceFingerprint: img.SourceFingerprint,
+		SourceRevision:    img.SourceRevision,
+		TrashedAt:         img.TrashedAt,
+	}, nil
 }

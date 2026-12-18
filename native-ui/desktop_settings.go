@@ -103,7 +103,7 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 		ViewLayoutWidth: "", GroupSpacing: "120", RepositoryOpen: true,
 		Shortcuts: d.settingsShortcutsFromCatalog(), Availability: map[SettingKey]SettingAvailability{
 			SettingImportMode: {Loading: true}, SettingViewLayoutWidth: {Loading: true},
-			SettingGroupSpacing: {Loading: true},
+			SettingGroupSpacing: {Loading: true}, SettingCompressionCopyAction: {Loading: true},
 		},
 	}
 	d.syncAppearanceSettingsOnUI()
@@ -179,7 +179,7 @@ func (d *Desktop) finishSettingsLoadOnUI(
 		return
 	}
 	failed := false
-	for _, key := range []SettingKey{SettingImportMode, SettingViewLayoutWidth, SettingGroupSpacing} {
+	for _, key := range []SettingKey{SettingImportMode, SettingViewLayoutWidth, SettingGroupSpacing, SettingCompressionCopyAction} {
 		availability := d.settingsSnapshot.Availability[key]
 		availability.Loading = false
 		if err := errorsByKey[key]; err != nil {
@@ -196,6 +196,7 @@ func (d *Desktop) finishSettingsLoadOnUI(
 	}
 	d.settingsSnapshot.StorageFailed = failed
 	d.settingsSnapshot.ImportMode = settingValue(values[SettingImportMode], "copy")
+	d.settingsSnapshot.CompressionCopyAction = service.ParseCompressionCopyAction(values[SettingCompressionCopyAction])
 	d.settingsSnapshot.ViewLayoutWidth = values[SettingViewLayoutWidth]
 	d.settingsSnapshot.GroupSpacing = settingValue(values[SettingGroupSpacing], "120")
 	d.settingsSnapshot.Feedback = ""
@@ -222,9 +223,12 @@ func settingValue(value, fallback string) string {
 
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
-		OnThemeChange:           desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
-		OnPreviewCacheChange:    desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingPreviewCache, value) }),
-		OnImportModeChange:      desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
+		OnThemeChange:        desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
+		OnPreviewCacheChange: desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingPreviewCache, value) }),
+		OnImportModeChange:   desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
+		OnCompressionCopyActionChange: desktopOnUI(d, func(value string) {
+			d.saveSettingsValueOnUI(SettingCompressionCopyAction, service.CompressionCopyActionSetting, value)
+		}),
 		OnViewLayoutWidthChange: desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) }),
 		OnGroupSpacingChange:    desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) }),
 		OnRescan:                func() { d.runOnUI(func() { d.startPaletteRescanOnUI("rescan-repository") }) },
@@ -344,8 +348,8 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 			})
 		case operation.load != nil:
 			request := *operation.load
-			values := make(map[SettingKey]string, 3)
-			errorsByKey := make(map[SettingKey]error, 3)
+			values := make(map[SettingKey]string, 4)
+			errorsByKey := make(map[SettingKey]error, 4)
 			for _, item := range []struct {
 				key      SettingKey
 				storeKey string
@@ -353,6 +357,7 @@ func (d *Desktop) drainSettingsQueue(workDone func()) {
 				{SettingImportMode, settingsImportModeKey},
 				{SettingViewLayoutWidth, settingsViewWidthKey},
 				{SettingGroupSpacing, arrangeGroupSpacingSetting},
+				{SettingCompressionCopyAction, service.CompressionCopyActionSetting},
 			} {
 				value, err := request.get(request.path, item.storeKey)
 				values[item.key], errorsByKey[item.key] = value, err
@@ -388,6 +393,8 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 		switch request.key {
 		case SettingImportMode:
 			label = "Import files as"
+		case SettingCompressionCopyAction:
+			label = "Action when file exists"
 		case SettingViewLayoutWidth:
 			label = "View layout width"
 		case SettingGroupSpacing:
@@ -430,6 +437,8 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 		switch request.key {
 		case SettingImportMode:
 			d.settingsSnapshot.ImportMode = request.value
+		case SettingCompressionCopyAction:
+			d.settingsSnapshot.CompressionCopyAction = service.ParseCompressionCopyAction(request.value)
 		case SettingViewLayoutWidth:
 			d.settingsSnapshot.ViewLayoutWidth = request.value
 		case SettingGroupSpacing:

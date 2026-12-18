@@ -32,15 +32,48 @@ func InspectorCompressionSupported(path string) bool {
 // CompressInspectorMedia stages a verified original, then imports a new asset
 // or replaces the current representation. Both operations can be undone.
 func CompressInspectorMedia(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, replace bool) ([]int64, error) {
+	return compressInspectorMedia(ctx, repoPath, asset, request, replace, compressionEncoder(asset))
+}
+
+func compressionEncoder(asset LibraryRow) func(context.Context, string, string, media.TranscodeOptions) error {
 	processor := media.FFmpegProcessor{}
-	encode := processor.TranscodeStillImage
 	if store.IsVideoFile(asset.FilePath) {
-		encode = processor.TranscodeVideo
+		return processor.TranscodeVideo
 	}
-	return compressInspectorMedia(ctx, repoPath, asset, request, replace, encode)
+	return processor.TranscodeStillImage
+}
+
+// CompressInspectorCopy applies a previously reviewed copy destination. An
+// empty result for Skip is intentional and never invokes the encoder.
+func CompressInspectorCopy(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, target CompressionCopyTarget, action CompressionCopyAction, reserved map[string]struct{}) ([]int64, error) {
+	return compressInspectorCopy(ctx, repoPath, asset, request, target, action, reserved, compressionEncoder(asset))
+}
+
+func compressInspectorCopy(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, target CompressionCopyTarget, action CompressionCopyAction, reserved map[string]struct{}, encode func(context.Context, string, string, media.TranscodeOptions) error) ([]int64, error) {
+	if filepath.Base(target.Name) != target.Name || filepath.Ext(target.Name) != request.TargetExt || !filepath.IsLocal(target.Name) {
+		return nil, ErrCompressionDestinationChanged
+	}
+	if target.Exists {
+		switch action {
+		case CompressionSkip:
+			return nil, nil
+		case CompressionReplace:
+			if !target.CanReplace {
+				return nil, ErrCompressionDestinationChanged
+			}
+		case CompressionKeepBoth:
+		default:
+			return nil, ErrCompressionDestinationChanged
+		}
+	}
+	return compressInspectorMediaTo(ctx, repoPath, asset, request, false, &target, action, reserved, encode)
 }
 
 func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, replace bool, encode func(context.Context, string, string, media.TranscodeOptions) error) ([]int64, error) {
+	return compressInspectorMediaTo(ctx, repoPath, asset, request, replace, nil, "", nil, encode)
+}
+
+func compressInspectorMediaTo(ctx context.Context, repoPath string, asset LibraryRow, request MediaTranscodeRequest, replace bool, target *CompressionCopyTarget, action CompressionCopyAction, reserved map[string]struct{}, encode func(context.Context, string, string, media.TranscodeOptions) error) ([]int64, error) {
 	if !InspectorCompressionSupported(asset.FilePath) {
 		return nil, errors.New("compression requires supported source media")
 	}
@@ -131,12 +164,24 @@ func compressInspectorMedia(ctx context.Context, repoPath string, asset LibraryR
 		}
 		return []int64{asset.ID}, nil
 	}
-	name = strings.TrimSuffix(filepath.Base(asset.FilePath), filepath.Ext(asset.FilePath)) + request.TargetExt
-	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
-	return publishCompressedCopy(ctx, repo, asset, name, encoded, size, hash)
+	if target == nil {
+		return publishCompressedCopy(ctx, repo, asset, compressionCopyName(asset, request.TargetExt), encoded, size, hash)
+	}
+	if target.Exists && action == CompressionReplace {
+		return replaceCompressionTarget(ctx, repo, asset, *target, encoded, hash)
+	}
+	name = target.Name
+	if target.Exists && action == CompressionKeepBoth && target.base != "" {
+		name = target.base
+	}
+	return publishCompressedCopyTo(ctx, repo, asset, name, encoded, size, hash, reserved, !target.Exists)
 }
 
-func publishCompressedCopy(ctx context.Context, repo *store.Repo, asset LibraryRow, name string, encoded io.Reader, size int64, hash string) (_ []int64, err error) {
+func publishCompressedCopy(ctx context.Context, repo *store.Repo, asset LibraryRow, name string, encoded io.Reader, size int64, hash string) ([]int64, error) {
+	return publishCompressedCopyTo(ctx, repo, asset, name, encoded, size, hash, nil, false)
+}
+
+func publishCompressedCopyTo(ctx context.Context, repo *store.Repo, asset LibraryRow, name string, encoded io.Reader, size int64, hash string, reservedCopies map[string]struct{}, exact bool) (_ []int64, err error) {
 	if err := repo.PrepareOperationLog(); err != nil {
 		return nil, err
 	}
@@ -148,9 +193,19 @@ func publishCompressedCopy(ctx context.Context, repo *store.Repo, asset LibraryR
 	if err != nil {
 		return nil, err
 	}
-	target, err := nextImportPath(repo.Path, name, reserved)
-	if err != nil {
-		return nil, err
+	target := filepath.Join(repo.Path, name)
+	if exact {
+		if _, taken := reserved[target]; taken {
+			return nil, ErrCompressionDestinationChanged
+		}
+	} else {
+		for path := range reservedCopies {
+			reserved[path] = struct{}{}
+		}
+		target, err = nextImportPath(repo.Path, name, reserved)
+		if err != nil {
+			return nil, err
+		}
 	}
 	anchorDir := filepath.Join(repo.Path, ".loom", "import-anchors", batchID)
 	targets, anchors, hashes := []string{target}, []string{filepath.Join(anchorDir, "000")}, []string{hash}
@@ -175,7 +230,7 @@ func publishCompressedCopy(ctx context.Context, repo *store.Repo, asset LibraryR
 		return nil, err
 	}
 	var transfer importTransfer
-	targets[0], err = publishPreparedStage(repo, batchID, 0, anchors[0], target, identity, hash, &transfer, reserved, os.Link)
+	targets[0], err = publishPreparedStageWithRetry(repo, batchID, 0, anchors[0], target, identity, hash, &transfer, reserved, os.Link, !exact)
 	if err != nil {
 		return nil, fmt.Errorf("publish compressed copy: %w", err)
 	}

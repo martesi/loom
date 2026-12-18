@@ -61,6 +61,25 @@ func TestNativeAssetsClearFiltersRestoresRowsAndKeepsSort(t *testing.T) {
 	}
 	for _, name := range []string{"No source", "Paired", names["Shared"]} {
 		chip, ok := tester.AccessByRole(ui.RoleToggleButton, name)
+		// Accessibility bounds are clipped by the scroll viewport. Reveal
+		// the tag before comparing its full height with the Clear control.
+		if name == names["Shared"] && (!ok || chip.Bounds.H != clear.Bounds.H) {
+			panel, found := tester.AccessByRole(ui.RoleDialog, "Asset filters")
+			if !found {
+				t.Fatal("floating filter panel is missing")
+			}
+			const scrollStep, scrollAttempts = 32, 8
+			for range scrollAttempts {
+				tester.Scroll(panel.Bounds.Center(), 0, scrollStep)
+				tester.Frame()
+				chip, ok = tester.AccessByRole(ui.RoleToggleButton, name)
+				if ok && chip.Bounds.H == clear.Bounds.H {
+					break
+				}
+			}
+			tester.Scroll(panel.Bounds.Center(), 0, -scrollStep*scrollAttempts)
+			tester.Frame()
+		}
 		if !ok || !chip.Checked || chip.Bounds.H != clear.Bounds.H {
 			t.Fatalf("filter chip %q is not active or aligned: %+v", name, chip)
 		}

@@ -140,9 +140,10 @@ func (d *Desktop) setAssetStatusOnUI(status assetStatusMode) {
 			d.tagFilterKey = 0
 		}
 	} else {
-		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(status))
+		d.assetTagFilterCatalog = buildAssetTagFilterCatalog(nil)
 		d.assetTagFilterKey = 0
 	}
+	d.requestAssetTagCatalogOnUI()
 	if d.page == canvasPage {
 		d.pruneDrawerAssetSelectionOnUI()
 		d.rebuildAssetOrder()
@@ -373,12 +374,12 @@ func (d *Desktop) tagFilterActionOnUI() func(int) {
 		return nil
 	}
 	generation, workspace := d.generation, d.workspace
-	status, statusVersion := d.assetStatus, d.assetStatusVersion
+	status, statusVersion, catalogRevision := d.assetStatus, d.assetStatusVersion, d.assetTagCatalogRevision
 	return func(key int) {
 		catalog := d.currentAssetTagCatalog()
 		currentKey := d.currentAssetTagKey()
 		if !d.isCurrent(generation) || d.closed || d.loading || d.workspace != workspace ||
-			d.assetStatus != status || d.assetStatusVersion != statusVersion || key < 0 || key > len(catalog.options) || key == currentKey {
+			d.assetStatus != status || d.assetStatusVersion != statusVersion || d.assetTagCatalogRevision != catalogRevision || key < 0 || key > len(catalog.options) || key == currentKey {
 			return
 		}
 		d.filterNotice = ""

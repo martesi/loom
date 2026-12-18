@@ -92,7 +92,18 @@ func (FFmpegProcessor) PreviewStaged(ctx context.Context, srcPath, destPath stri
 	default:
 		return fmt.Errorf("unsupported rendition input")
 	}
-	input := []string{"-protocol_whitelist", "file", "-f", format, "-max_pixels", "67108864", "-threads", "1"}
+	// Use Gwenview's 2,000 MiB ceiling for nominal decoded still pixels at four
+	// bytes per pixel. FFmpeg can impose tighter codec limits; the estimate
+	// is not a process-memory limit or a reason to enlarge cached outputs.
+	const stillDecodeBytes = 2000 << 20
+	maxPixels := stillDecodeBytes / 4
+	if isVideo {
+		maxPixels = 64 << 20
+	}
+	input := []string{"-protocol_whitelist", "file", "-f", format, "-max_pixels", strconv.Itoa(maxPixels), "-threads", "1"}
+	if !isVideo {
+		input = append([]string{"-max_alloc", strconv.Itoa(stillDecodeBytes)}, input...)
+	}
 	if format == "mov" {
 		input = append(input, "-enable_drefs", "0")
 	}

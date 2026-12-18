@@ -25,10 +25,10 @@ func validNativeAssetFilePath(a service.LibraryRow) bool {
 	return a.ID > 0 && !a.Missing && !a.Trashed && filepath.IsAbs(a.FilePath)
 }
 
-// Both actions use the same registered, non-symlink path as Inspector,
-// never a thumbnail, URI or web-export destination.
+// Both actions use the current registered original, resolving a file link
+// the same way as Assets Copy as Path.
 func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool) {
-	if d.lightbox != s || s.viewOnly || d.closed || d.loading || d.workspace != s.repository || s.fileCheck != nil || d.dispatcher == nil {
+	if d.lightbox != s || d.closed || d.loading || d.workspace != s.repository || s.fileCheck != nil || d.dispatcher == nil {
 		return
 	}
 	asset, ok := s.asset(s.position.id)
@@ -79,7 +79,7 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 	}
 	go func() {
 		defer done()
-		err := service.CheckAssetFileLocation(ctx, repo, asset.ID, asset.FilePath)
+		paths, err := service.ResolveAssetPathsForClipboard(ctx, repo, []service.LibraryRow{asset})
 		d.dispatch(gen, func() {
 			if d.lightbox != s || s.fileCheck != req {
 				return
@@ -94,7 +94,7 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 			}
 			if !reveal {
 				d.deferUIEffect(func() {
-					c.WriteClipboardThen(asset.FilePath, func(e error) { d.runOnUI(func() { finish(e, copyPathWriteReason) }) })
+					c.WriteClipboardThen(paths[0], func(e error) { d.runOnUI(func() { finish(e, copyPathWriteReason) }) })
 				})
 				return
 			}
@@ -108,7 +108,7 @@ func (d *Desktop) lightboxFileOnUI(s *lightboxState, c *ui.Context, reveal bool)
 				if ctx.Err() != nil {
 					return
 				}
-				e := service.RevealInFileManager(asset.FilePath)
+				e := service.RevealInFileManager(paths[0])
 				d.dispatch(gen, func() { finish(e, "") })
 			}()
 		})

@@ -7,34 +7,35 @@ import (
 )
 
 type assetBrowsePresentation struct {
-	tagRevision                    uint64
-	status                         assetStatusMode
-	pairing                        assetPairingFilter
-	availability                   assetAvailabilityFilter
-	tag, folderCount, folderDirs   int
-	statusVersion                  uint64
-	folderRevealID, drawerRevealID int64
-	search, notice, folderNotice   string
-	gallery                        bool
-	options                        assetGalleryOptions
-	sort                           assetSortOrder
-	folder                         *assetFolderView
-	folderPending                  bool
-	folderFailed                   bool
-	saved                          assetSavedViewsState
+	tagRevision, tagCatalogRevision uint64
+	status                          assetStatusMode
+	pairing                         assetPairingFilter
+	availability                    assetAvailabilityFilter
+	tag, folderCount, folderDirs    int
+	statusVersion                   uint64
+	folderRevealID, drawerRevealID  int64
+	search, notice, folderNotice    string
+	gallery                         bool
+	options                         assetGalleryOptions
+	sort                            assetSortOrder
+	folder                          *assetFolderView
+	folderPending                   bool
+	folderFailed                    bool
+	saved                           assetSavedViewsState
 }
 
 type assetDialogsPresentation struct {
-	create         *assetFolderCreate
-	createBusy     bool
-	createMessage  string
-	rename         *assetFolderRenameDialog
-	renameRunning  bool
-	renameMessage  string
-	compress       *assetCompressionDialog
-	compression    assetCompressionOptions
-	compressBusy   bool
-	compressNotice string
+	create           *assetFolderCreate
+	createBusy       bool
+	createMessage    string
+	rename           *assetFolderRenameDialog
+	renameRunning    bool
+	renameMessage    string
+	compress         *assetCompressionDialog
+	compression      assetCompressionOptions
+	compressBusy     bool
+	compressNotice   string
+	compressConflict string
 }
 
 func (d *Desktop) assetDialogsPresentationOnUI() assetDialogsPresentation {
@@ -47,6 +48,7 @@ func (d *Desktop) assetDialogsPresentationOnUI() assetDialogsPresentation {
 	}
 	if v.compress != nil {
 		v.compression, v.compressBusy, v.compressNotice = v.compress.options, v.compress.loading || v.compress.commandID != 0, v.compress.notice
+		v.compressConflict = v.compress.conflictName()
 	}
 	return v
 }
@@ -62,7 +64,7 @@ func (d *Desktop) assetBrowsePresentationOnUI() assetBrowsePresentation {
 	if d.workspace == nil {
 		return assetBrowsePresentation{}
 	}
-	v := assetBrowsePresentation{tagRevision: d.canvasDrawers.floating.tagRevision,
+	v := assetBrowsePresentation{tagRevision: d.canvasDrawers.floating.tagRevision, tagCatalogRevision: d.assetTagCatalogRevision,
 		status: d.assetStatus, statusVersion: d.assetStatusVersion, pairing: d.pairingFilter, availability: d.availabilityFilter,
 		tag: d.currentAssetTagKey(), search: d.assetSearch, notice: d.filterNotice,
 		gallery: d.assetGallery, options: d.galleryOptions, sort: d.assetSort, folder: d.assetFolder, saved: d.assetViews,

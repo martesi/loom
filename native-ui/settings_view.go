@@ -7,34 +7,38 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"loom/internal/service"
 )
 
 // SettingsSnapshot is presentation data supplied by the caller. SettingsView
 // never reads or writes storage; every change is returned through Actions.
 type SettingsSnapshot struct {
-	Theme                string
-	PreviewCacheBytes    int64
-	ImportMode           string
-	ViewLayoutWidth      string
-	GroupSpacing         string
-	RepositoryOpen       bool
-	BusyOperation        string
-	Feedback             string
-	Shortcuts            []SettingsShortcut
-	Availability         map[SettingKey]SettingAvailability
-	StorageFailed        bool
-	RebindingUnavailable bool
-	ShortcutFeedback     string
+	Theme                 string
+	PreviewCacheBytes     int64
+	ImportMode            string
+	CompressionCopyAction service.CompressionCopyAction
+	ViewLayoutWidth       string
+	GroupSpacing          string
+	RepositoryOpen        bool
+	BusyOperation         string
+	Feedback              string
+	Shortcuts             []SettingsShortcut
+	Availability          map[SettingKey]SettingAvailability
+	StorageFailed         bool
+	RebindingUnavailable  bool
+	ShortcutFeedback      string
 }
 
 type SettingKey string
 
 const (
-	SettingTheme           SettingKey = "theme"
-	SettingPreviewCache    SettingKey = "preview_cache"
-	SettingImportMode      SettingKey = "import_mode"
-	SettingViewLayoutWidth SettingKey = "view_layout_width"
-	SettingGroupSpacing    SettingKey = "group_spacing"
+	SettingTheme                 SettingKey = "theme"
+	SettingPreviewCache          SettingKey = "preview_cache"
+	SettingImportMode            SettingKey = "import_mode"
+	SettingCompressionCopyAction SettingKey = "compression_copy_action"
+	SettingViewLayoutWidth       SettingKey = "view_layout_width"
+	SettingGroupSpacing          SettingKey = "group_spacing"
 )
 
 // SettingAvailability describes one setting's load/save state. In-flight and
@@ -54,6 +58,7 @@ type SettingsViewState struct {
 	cacheConfirm             *ui.Signal[bool]
 	restoreCacheOpener       bool
 	recordingShortcut        string
+	recordingKey             ui.Key
 	pendingShortcut          shortcutChord
 }
 
@@ -69,15 +74,16 @@ type SettingsShortcut struct {
 }
 
 type SettingsActions struct {
-	OnThemeChange           func(string)
-	OnPreviewCacheChange    func(string)
-	OnImportModeChange      func(string)
-	OnViewLayoutWidthChange func(string)
-	OnGroupSpacingChange    func(string)
-	OnShortcutSave          func(string, shortcutChord)
-	ShortcutSaving          func() bool
-	OnRescan                func()
-	OnInvalidateCache       func()
+	OnThemeChange                 func(string)
+	OnPreviewCacheChange          func(string)
+	OnImportModeChange            func(string)
+	OnCompressionCopyActionChange func(string)
+	OnViewLayoutWidthChange       func(string)
+	OnGroupSpacingChange          func(string)
+	OnShortcutSave                func(string, shortcutChord)
+	ShortcutSaving                func() bool
+	OnRescan                      func()
+	OnInvalidateCache             func()
 }
 
 // SettingsView renders the repository, app and shortcut pages using only
@@ -303,10 +309,12 @@ func appSettings(data func() *SettingsSnapshot, actions SettingsActions) {
 
 func (state *SettingsViewState) cancelShortcutRecording() {
 	state.recordingShortcut = ""
+	state.recordingKey = ui.KeyUnknown
 	state.pendingShortcut = shortcutChord{}
 }
 
 func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapshot, actions SettingsActions, state *SettingsViewState, recording *ui.Signal[string]) {
+	windowActive := ui.Current().WindowActive()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Text("Keyboard Shortcuts").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.Margin(0, 0, 8, 0), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		if len(shortcuts) == 0 {
@@ -338,7 +346,7 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 					button := ui.ButtonBase().Label(fmt.Sprintf("Change shortcut for %s", shortcut.Label)).
 						Tooltip("Change shortcut").Description(func() string {
 						if active() {
-							return "Press a shortcut. Press Escape to cancel."
+							return "Release the shortcut key to record. Press Escape to cancel."
 						}
 						return displayShortcutText(shortcut.Shortcut)
 					}).
@@ -352,14 +360,26 @@ func keyboardSettings(shortcuts []SettingsShortcut, data func() *SettingsSnapsho
 						state.cancelShortcutRecording()
 						recording.Set("")
 					}
+					ui.Watch(func() bool { return button.Focused() && windowActive.Get() }, func(focused, _ bool) {
+						if !focused && active() {
+							state.recordingKey = ui.KeyUnknown
+						}
+					})
 					button.OnKey(func(event ui.KeyEvent) bool {
-						if !active() || event.Repeat || event.Key == ui.KeyUnknown {
+						if !active() {
 							return false
 						}
 						if event.Key == ui.KeyEscape {
 							stop()
-							return true
+						} else if !event.Repeat && event.Key != ui.KeyUnknown {
+							state.recordingKey = event.Key
 						}
+						return true
+					}).OnKeyUp(func(event ui.KeyEvent) bool {
+						if !active() || !windowActive.Get() || event.Key == ui.KeyUnknown || event.Key != state.recordingKey {
+							return false
+						}
+						state.recordingKey = ui.KeyUnknown
 						chord := shortcutChord{event.Mods, event.Key}
 						if data().RebindingUnavailable || actions.ShortcutSaving != nil && actions.ShortcutSaving() {
 							state.pendingShortcut = chord
@@ -491,6 +511,21 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 			if data.Feedback != "" {
 				settingsRepositoryStatus(data.Feedback)
 			}
+		})
+		const conflictLabel = "Action when file exists"
+		settingsRepositoryField(conflictLabel, 4, "When creating a compressed copy. Replace affects the destination, not the original.", func() {
+			labels := []string{"Ask", "Replace", "Keep both"}
+			values := []service.CompressionCopyAction{service.CompressionAsk, service.CompressionReplace, service.CompressionKeepBoth}
+			i := max(0, slices.Index(values, data.CompressionCopyAction))
+			chosen := ui.NewSignal(labels[i])
+			settingsSelect(chosen, labels).Label(conflictLabel).
+				Style(settingsSelectStyle(38, 8), s.Padding(0, 12), s.FontSize(13), s.Width(s.Fit), s.MinWidth(0), s.BorderColor(s.Palette.Border)).
+				Disabled(settingDisabled(data, SettingCompressionCopyAction)).OnChange(func() {
+				if i := slices.Index(labels, chosen.Peek()); i >= 0 && actions.OnCompressionCopyActionChange != nil {
+					actions.OnCompressionCopyActionChange(string(values[i]))
+				}
+			})
+			settingStatus(data.Availability[SettingCompressionCopyAction], conflictLabel)
 		})
 	})
 }

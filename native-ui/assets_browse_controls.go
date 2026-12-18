@@ -1,8 +1,6 @@
 package nativeui
 
 import (
-	"slices"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -53,18 +51,7 @@ func renderAssetBrowseOptions(actions workspaceActions, theme *ui.Theme, pending
 			Style(s.FontSize(11), s.TextColor(theme.TextMuted))
 	}
 	if actions.SetTagFilter != nil {
-		value := actions.TagFilterCatalog.labelForKey(actions.TagFilterKey)
-		labels := actions.TagFilterCatalog.labels
-		if actions.TagFilterKey == savedAssetTagKey {
-			labels = append(slices.Clone(labels), value)
-		}
-		selected := ui.NewSignal(value)
-		ui.Select(selected, labels).
-			Label("Asset tags").HasPopup(ui.PopupListBox).OnChange(func() {
-			if key, ok := actions.TagFilterCatalog.keyForLabel(selected.Get()); ok {
-				actions.SetTagFilter(key)
-			}
-		})
+		renderAssetTagSelect(actions)
 	}
 	if actions.ClearAssetFilters != nil && (actions.PairingFilter != pairingAll ||
 		actions.AvailabilityFilter != availabilityAllActive || actions.TagFilterKey != 0 || actions.AssetSearch != "") {

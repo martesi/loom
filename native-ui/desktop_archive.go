@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -374,15 +375,7 @@ func (d *Desktop) installAssetLifecycleCatalogOnUI(catalog *assetLifecycleCatalo
 }
 
 func (d *Desktop) refreshAssetCatalogOnUI() {
-	active := buildAssetTagFilterCatalog(d.workspace.Assets)
-	d.tagFilterKey = carryArchiveTagFilterKey(d.tagFilterCatalog, active, d.tagFilterKey)
-	d.tagFilterCatalog = active
-	current := active
-	if d.assetStatus != assetStatusActive {
-		current = buildAssetTagFilterCatalog(d.workspace.assetSnapshot(d.assetStatus))
-	}
-	d.assetTagFilterKey = carryArchiveTagFilterKey(d.assetTagFilterCatalog, current, d.assetTagFilterKey)
-	d.assetTagFilterCatalog = current
+	d.requestAssetTagCatalogOnUI()
 	d.assetStatusVersion++
 	d.rebuildAssetOrder()
 }
@@ -392,10 +385,11 @@ func carryArchiveTagFilterKey(before, after assetTagFilterCatalog, key int) int 
 		return 0
 	}
 	name := before.options[key-1].name
-	for _, option := range after.options {
-		if option.name == name {
-			return option.key
-		}
+	i, ok := slices.BinarySearchFunc(after.options, name, func(option assetTagFilterOption, name string) int {
+		return cmp.Compare(option.name, name)
+	})
+	if !ok {
+		return 0
 	}
-	return 0
+	return after.options[i].key
 }

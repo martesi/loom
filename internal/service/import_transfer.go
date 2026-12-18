@@ -52,12 +52,16 @@ func importEntryDigest(path string, info os.FileInfo) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("symlink:%x", sha256.Sum256([]byte(target))), nil
+		return importSymlinkDigest(target), nil
 	}
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("not a regular file or symbolic link")
 	}
 	return hashImportFile(path)
+}
+
+func importSymlinkDigest(target string) string {
+	return fmt.Sprintf("symlink:%x", sha256.Sum256([]byte(target)))
 }
 
 func markImportStageComplete(repo *store.Repo, batchID string, ordinal int, identity, digest string) error {

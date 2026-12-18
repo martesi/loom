@@ -5,6 +5,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"maps"
+	"slices"
+	"sort"
 	"time"
 )
 
@@ -195,6 +197,7 @@ func floatingFilterCount(a workspaceActions) int {
 
 func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func() workspaceActions, _ *ui.Theme) {
 	open := ui.NewSignal(false)
+	tagPage := ui.NewSignal(0)
 	read := func() workspaceActions {
 		if a.ReadAssetBrowse != nil {
 			a.ReadAssetBrowse()
@@ -226,7 +229,7 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 		ui.Popover(filter, open, func(panel ui.Element) {
 			panel.Role(ui.RoleDialog).Label("Asset filters").Style(s.Width(264), s.MaxHeight(360), s.Padding(10), s.Radius(14), s.Translate(0, -5))
 			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(328)).Children(func() {
-				ui.Dynamic(func() { d.renderFilterChips(read(), func() { open.Set(false) }) })
+				ui.Dynamic(func() { d.renderFilterChips(read(), func() { open.Set(false) }, tagPage) })
 			})
 		}, ui.Placement{Side: ui.SideRight, Offset: 70, EdgeMargin: 8})
 		// Keep the buttons mounted as the query, layout and selection change.
@@ -251,7 +254,7 @@ func (d *Desktop) renderFloatingAssetControls(a workspaceActions, current func()
 	})
 }
 
-func (d *Desktop) renderFilterChips(a workspaceActions, close func()) {
+func (d *Desktop) renderFilterChips(a workspaceActions, close func(), tagPage *ui.Signal[int]) {
 	c := ui.Current()
 	soft := func() s.Color { return canvasPrimarySoft(c.Theme()) }
 	accent := func() s.Color {
@@ -262,13 +265,13 @@ func (d *Desktop) renderFilterChips(a workspaceActions, close func()) {
 		return theme.Accent
 	}
 	workspace, generation := d.workspace, d.generation
-	change := func(tag string) {
+	change := func(tag string, clear bool) {
 		d.runOnUI(func() {
 			if workspace != d.workspace || generation != d.generation || !d.drawerAssetsVisibleOnUI() || d.loading {
 				return
 			}
 			f := &d.canvasDrawers.floating
-			if tag == "" {
+			if clear {
 				// Clear resets the Filter A groups, not the separate search field.
 				f.tags = nil
 				d.pairingFilter = pairingAll
@@ -300,7 +303,7 @@ func (d *Desktop) renderFilterChips(a workspaceActions, close func()) {
 			}
 			ui.Box().Style(s.Grow(1))
 			ui.ButtonBase().Label("Clear filters").Style(s.Height(26), s.Padding(0, 6), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
-				OnClick(func() { change("") }).Children(func() {
+				OnClick(func() { tagPage.Set(0); change("", true) }).Children(func() {
 				ui.Text("Clear filters").Style(s.FontSize(11), s.TextColor(accent))
 			})
 			ui.ButtonBase().Label("Close filters").Style(s.Width(24), s.Height(24), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover))).
@@ -321,7 +324,7 @@ func (d *Desktop) renderFilterChips(a workspaceActions, close func()) {
 		}
 		group("Asset Status", func() {
 			for _, status := range []assetStatusMode{assetStatusActive, assetStatusArchived, assetStatusTrashed} {
-				chip(status.label(), a.AssetStatus == status, func() { a.SetAssetStatus(status) })
+				chip(status.label(), a.AssetStatus == status, func() { tagPage.Set(0); a.SetAssetStatus(status) })
 			}
 		})
 		group("Relationships", func() {
@@ -336,16 +339,33 @@ func (d *Desktop) renderFilterChips(a workspaceActions, close func()) {
 				chip(label, a.AvailabilityFilter == v, func() { a.SetAvailabilityFilter(v) })
 			}
 		})
+		const pageSize = assetTagPageSize
+		options := a.TagFilterCatalog.options
+		pages := max(1, (len(options)+pageSize-1)/pageSize)
+		page := min(tagPage.Get(), pages-1)
+		if pages > 1 {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Button("Previous tags").Label("Previous tags").Disabled(page == 0).OnClick(func() { tagPage.Set(page - 1) })
+				ui.Textf("%d / %d", page+1, pages)
+				ui.Button("Next tags").Label("Next tags").Disabled(page+1 == pages).OnClick(func() { tagPage.Set(page + 1) })
+			})
+		}
 		group("Tags", func() {
-			seen := map[string]bool{}
-			for _, opt := range a.TagFilterCatalog.options {
-				seen[opt.name] = true
-				chip(opt.name, a.TagFilterCatalog.selected[opt.name], func() { change(opt.name) })
-			}
-			for tag := range a.TagFilterCatalog.selected {
-				if !seen[tag] {
-					chip(tag, true, func() { change(tag) })
+			first, last := page*pageSize, min(len(options), (page+1)*pageSize)
+			// Keep active filters removable even if they aren't on this page.
+			for _, tag := range slices.Sorted(maps.Keys(a.TagFilterCatalog.selected)) {
+				i := sort.Search(len(options), func(i int) bool { return options[i].name >= tag })
+				label := assetTagDisplayName(tag)
+				if i < len(options) && options[i].name == tag {
+					if i >= first && i < last {
+						continue
+					}
+					label = options[i].display
 				}
+				chip(label, true, func() { change(tag, false) })
+			}
+			for _, opt := range options[first:last] {
+				chip(opt.display, a.TagFilterCatalog.selected[opt.name], func() { change(opt.name, false) })
 			}
 		})
 	})

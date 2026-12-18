@@ -53,6 +53,9 @@ type Desktop struct {
 	availabilityFilter         assetAvailabilityFilter
 	tagFilterKey               int
 	tagFilterCatalog           assetTagFilterCatalog
+	assetTagCatalogRequest     *assetTagCatalogRequest
+	assetTagCatalogWorker      bool
+	assetTagCatalogRevision    uint64
 	assetTagFilterKey          int
 	assetTagFilterCatalog      assetTagFilterCatalog
 	savedAssetTag              *assetSavedTag

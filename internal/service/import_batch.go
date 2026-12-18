@@ -48,8 +48,17 @@ func (s *ImageService) importMediaBatch(repoPath string, media []ClipboardMedia,
 }
 
 func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nativeImportSource, mode string, place bool, x, y float64, provenance importCopyProvenance, symlink, hardlink func(string, string) error) ([]int64, error) {
-	if err := validateClipboardMedia(media); err != nil {
+	count := len(media)
+	if mode == importLink {
+		count = len(sources)
+		if count == 0 || count > maxClipboardItems {
+			return nil, fmt.Errorf("import must contain 1 to %d files", maxClipboardItems)
+		}
+	} else if err := validateClipboardMedia(media); err != nil {
 		return nil, err
+	}
+	if mode != importCopy && len(sources) != count {
+		return nil, fmt.Errorf("import mode requires native source paths")
 	}
 	repo, unlock, err := openOperationRepo(repoPath)
 	if err != nil {
@@ -66,41 +75,43 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 		return nil, err
 	}
 	anchorDir := filepath.Join(repo.Path, ".loom", "import-anchors", batchID)
-	items := make([]ClipboardMedia, len(media))
-	transfers := make([]importTransfer, len(media))
-	targets := make([]string, len(media))
-	anchors := make([]string, len(media))
-	checksums := make([]string, len(media))
-	identities := make([]string, len(media))
-	metadata := make([]clipboardPNGMetadata, len(media))
+	transfers := make([]importTransfer, count)
+	targets := make([]string, count)
+	anchors := make([]string, count)
+	checksums := make([]string, count)
+	identities := make([]string, count)
+	metadata := make([]clipboardPNGMetadata, count)
 	reserved, err := deferredImportMoveTargets(repo)
 	if err != nil {
 		return nil, err
 	}
-	for i, item := range media {
-		items[i] = item
-		data, err := base64.StdEncoding.Strict().DecodeString(item.Data)
-		if err != nil {
-			return nil, fmt.Errorf("decode media %q: %w", item.Name, err)
+	for i := range count {
+		var name string
+		if mode == importLink {
+			name = filepath.Base(sources[i].path)
+		} else {
+			item := media[i]
+			name = item.Name
+			data, err := base64.StdEncoding.Strict().DecodeString(item.Data)
+			if err != nil {
+				return nil, fmt.Errorf("decode media %q: %w", name, err)
+			}
+			checksums[i] = fmt.Sprintf("%x", sha256.Sum256(data))
+			if mode == importCopy && provenance == importCopyClipboard && strings.EqualFold(filepath.Ext(name), ".png") {
+				// Read only the header of the same bytes that publication will prove.
+				// Invalid or unsupported sources keep the existing import behavior.
+				if config, err := png.DecodeConfig(bytes.NewReader(data)); err == nil {
+					metadata[i] = clipboardPNGMetadata{config.Width, config.Height, len(data)}
+				}
+			}
 		}
-		name := filepath.Base(strings.ReplaceAll(item.Name, "\\", "/"))
+		name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
 		targets[i], err = nextImportPath(repo.Path, name, reserved)
 		if err != nil {
 			return nil, err
 		}
 		reserved[targets[i]] = struct{}{}
 		anchors[i] = filepath.Join(anchorDir, fmt.Sprintf("%03d", i))
-		checksums[i] = fmt.Sprintf("%x", sha256.Sum256(data))
-		if mode == importCopy && provenance == importCopyClipboard && strings.EqualFold(filepath.Ext(name), ".png") {
-			// Read only the header of the same bytes that publication will prove.
-			// Invalid or unsupported sources keep the existing import behavior.
-			if config, err := png.DecodeConfig(bytes.NewReader(data)); err == nil {
-				metadata[i] = clipboardPNGMetadata{config.Width, config.Height, len(data)}
-			}
-		}
-	}
-	if mode != importCopy && len(sources) != len(items) {
-		return nil, fmt.Errorf("import mode requires native source paths")
 	}
 	if err := createImportIntent(repo, batchID, targets, anchors, checksums); err != nil {
 		return nil, err
@@ -108,7 +119,7 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 	if err := os.MkdirAll(anchorDir, 0o700); err != nil {
 		return nil, errors.Join(err, recoverImportIntents(repo))
 	}
-	for i, item := range items {
+	for i := range count {
 		var publicationSource string
 		switch mode {
 		case importMove:
@@ -132,7 +143,7 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 			if err := setImportTransfer(repo, batchID, i, transfers[i]); err != nil {
 				return nil, errors.Join(err, recoverImportIntents(repo))
 			}
-			identities[i], checksums[i], err = createImportLinkStage(repo, batchID, i, sources[i], anchors[i], checksums[i], symlink, hardlink)
+			identities[i], checksums[i], err = createImportLinkStage(repo, batchID, i, sources[i], anchors[i], symlink, hardlink)
 			if err == nil && strings.HasPrefix(checksums[i], store.ImportHardlinkProofPrefix) {
 				// Keep the private hard-link anchor. The user may rename or
 				// delete their original name without changing what Loom owns.
@@ -141,7 +152,7 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 			}
 		default:
 			publicationSource = anchors[i]
-			data, _ := base64.StdEncoding.Strict().DecodeString(item.Data)
+			data, _ := base64.StdEncoding.Strict().DecodeString(media[i].Data)
 			identities[i], err = writeImportStage(repo, batchID, i, anchors[i], data, checksums[i])
 		}
 		if err != nil {
@@ -150,6 +161,13 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 		targets[i], err = publishPreparedStage(repo, batchID, i, publicationSource, targets[i], identities[i], checksums[i], &transfers[i], reserved, hardlink)
 		if err != nil {
 			return nil, errors.Join(err, recoverImportIntents(repo))
+		}
+	}
+	if mode == importLink {
+		for _, source := range sources {
+			if !source.currentLinkSource() {
+				return nil, errors.Join(errors.New("link source changed; left untouched"), recoverImportIntents(repo))
+			}
 		}
 	}
 	ids, err := commitImportBatch(context.Background(), repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, provenance == importCopyPicker && mode == importCopy, metadata)
