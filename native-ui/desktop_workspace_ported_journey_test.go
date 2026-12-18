@@ -42,12 +42,12 @@ func TestNativeImportModeDefaultsAndPersistsAcrossRepositorySwitches(t *testing.
 	control := openImportSetting("Copy")
 	tester.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 	tester.Frame()
-	if err := tester.Click("Link"); err != nil {
-		t.Fatalf("select Link import mode: %v; %q", err, tester.Texts())
+	if err := tester.Click("Move"); err != nil {
+		t.Fatalf("select Move import mode: %v; %q", err, tester.Texts())
 	}
 	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
-	if saved, err := (&service.SettingsService{}).Get(first, settingsImportModeKey); err != nil || saved != "link" {
-		t.Fatalf("saved import mode = %q, %v; want link", saved, err)
+	if saved, err := (&service.SettingsService{}).Get(first, settingsImportModeKey); err != nil || saved != "move" {
+		t.Fatalf("saved import mode = %q, %v; want move", saved, err)
 	}
 	closeSettings()
 
@@ -56,7 +56,7 @@ func TestNativeImportModeDefaultsAndPersistsAcrossRepositorySwitches(t *testing.
 	closeSettings()
 
 	switchWorkspaceJourneyRepository(t, desktop, dispatcher, tester, firstName, first)
-	openImportSetting("Link")
+	openImportSetting("Move")
 }
 
 func switchWorkspaceJourneyRepository(t *testing.T, desktop *Desktop, dispatcher *queuedDispatcher, tester *ui.Tester, name, path string) {

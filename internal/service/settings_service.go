@@ -36,7 +36,12 @@ func (s *SettingsService) Get(repoPath, key string) (string, error) {
 	}
 	defer repo.Close()
 
-	return repo.GetSetting(key)
+	value, err := repo.GetSetting(key)
+	if key == importModeSetting && value == importLink {
+		// Existing linked assets are untouched; new picker imports default to Copy.
+		value = importCopy
+	}
+	return value, err
 }
 
 // Set upserts key's value. When a legacy projection setting is changed before

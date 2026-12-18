@@ -206,7 +206,7 @@ func commitImportBatch(ctx context.Context, repo *store.Repo, batchID string, ta
 		if clipboardPNG {
 			width, height, size = metadata[i].width, metadata[i].height, metadata[i].size
 		}
-		if pickerCopy || clipboardPNG {
+		if pickerCopy || clipboardPNG || transfers[i].Kind == transferMove {
 			// Reuse the digest verified during publication, not a new source read.
 			fingerprint, revision = checksums[i], 1
 		}

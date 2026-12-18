@@ -517,3 +517,33 @@ func expectImportBytes(t *testing.T, path, want string) {
 		t.Fatalf("%q bytes=%q, err=%v, want %q", path, got, err, want)
 	}
 }
+
+func TestPickerLegacyLinkPreferenceUsesCopy(t *testing.T) {
+	repoPath, sources := makeImportModeFixture(t, t.TempDir(), "legacy.png")
+	repo, err := store.Bootstrap(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if err := repo.SetSetting(importModeSetting, importLink); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := ImportPickedMedia(repoPath, sources)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("legacy picker setting: %v / %v", ids, err)
+	}
+	target := filepath.Join(repoPath, filepath.Base(sources[0]))
+	srcInfo, err := os.Stat(sources[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstInfo, err := os.Lstat(target)
+	if err != nil || !dstInfo.Mode().IsRegular() || os.SameFile(srcInfo, dstInfo) {
+		t.Fatalf("expected an independent copy, got %v / %v", dstInfo, err)
+	}
+	expectImportBytes(t, target, "legacy.png")
+	expectImportBytes(t, sources[0], "legacy.png")
+	if err := (&SettingsService{}).Set(repoPath, importModeSetting, importLink); err == nil {
+		t.Fatal("new Link settings are still accepted")
+	}
+}
