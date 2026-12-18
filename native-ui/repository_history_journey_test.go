@@ -30,19 +30,6 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	window.Frame()
 	assertVisible(false)
 
-	// A modal and its active text input must leave repository history alone.
-	clickNativeBatchTrashControl(t, window, "Show commands")
-	window.Type("fit")
-	window.Key(ui.Cmd, ui.KeyZ)
-	window.Frame()
-	if !d.palette.Open || d.arrangeCommandID != 0 {
-		t.Fatal("text edit or modal replayed repository history")
-	}
-	window.Key(0, ui.KeyEscape)
-	window.Frame()
-	if d.palette.Open {
-		t.Fatal("palette did not close")
-	}
 	assertVisible(false)
 
 	// A regular text field also keeps its own Undo, without a modal.
@@ -66,14 +53,7 @@ func TestNativeRepositoryHistoryFromAssets(t *testing.T) {
 	awaitCanvasEdit(t, d, dispatch, window, "Undo complete.")
 	assertVisible(true)
 
-	clickNativeBatchTrashControl(t, window, "Show commands")
-	window.Type("redo")
-	window.Frame()
-	row, ok := window.AccessByRole(ui.RoleListItem, "Redo")
-	if !ok || row.Disabled {
-		t.Fatalf("Redo is not enabled in the Assets palette: %q", window.Texts())
-	}
-	window.Key(0, ui.KeyEnter)
+	window.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	awaitCanvasEdit(t, d, dispatch, window, "Redo complete.")
 	assertVisible(false)
 }

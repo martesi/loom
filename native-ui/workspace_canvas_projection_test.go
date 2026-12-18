@@ -74,11 +74,7 @@ func TestNativeCanvasPanAndPaletteReuseWorldProjection(t *testing.T) {
 		}
 	}
 	window.ReleaseButton(ui.Point{X: x + 60, Y: y}, 2)
-	window.Key(ui.Cmd, ui.KeyK)
-	if !d.palette.Open {
-		t.Fatal("the mounted command palette did not open")
-	}
 	if len(entry.boxes) == 0 || &entry.boxes[0] != &initial[0] {
-		t.Fatal("panning or the command palette rebuilt world geometry")
+		t.Fatal("panning rebuilt world geometry")
 	}
 }

@@ -63,18 +63,7 @@ func TestNativeFitSelectionFramesCardsWithoutMovingThem(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "view" {
-				tester.Key(ui.Shift, ui.Key2)
-			} else {
-				if err := tester.Click("Show commands"); err != nil {
-					t.Fatal(err)
-				}
-				tester.Type("fit selection")
-				if option, ok := tester.AccessByRole(ui.RoleListItem, "Fit selection"); !ok || option.Disabled {
-					t.Fatalf("Fit selection palette command = %+v found=%v", option, ok)
-				}
-				tester.Key(0, ui.KeyEnter)
-			}
+			tester.Key(ui.Shift, ui.Key2)
 			tester.Frame()
 			command := desktop.cameraCommandID
 			if command == 0 {
@@ -98,7 +87,7 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	for _, width := range []float32{1000, 680} {
 		tester.Resize(float32(int(width)), float32(480))
 		tester.Frame()
-		for _, label := range []string{"Fit View", "Camera options", "View", "Edit", "Show commands"} {
+		for _, label := range []string{"Fit View", "Camera options", "View", "Edit"} {
 			control, ok := tester.AccessNamed(label)
 			if !ok || control.Bounds.X < 0 || control.Bounds.X+control.Bounds.W > width {
 				t.Fatalf("%q is clipped at %.0f px: %+v found=%v", label, width, control.Bounds, ok)
@@ -144,18 +133,7 @@ func TestNativeFocusCanvasHidesChromeAndRestoresCanvasFocus(t *testing.T) {
 	if desktop.focusCanvas || !tester.Focused("Canvas viewport") {
 		t.Fatal("keyboard shortcut did not exit Focus Canvas with Canvas focus")
 	}
-	if err := tester.Click("Show commands"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Type("toggle focus canvas")
-	if option, ok := tester.AccessByRole(ui.RoleListItem, "Toggle Focus Canvas"); !ok || option.Disabled {
-		t.Fatalf("Focus Canvas palette command = %+v found=%v", option, ok)
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if !desktop.focusCanvas || !tester.Focused("Canvas viewport") {
-		t.Fatal("palette command did not enter Focus Canvas with Canvas focus")
-	}
+
 }
 
 func TestNativeFocusCanvasKeepsPinnedDrawersWhenRestored(t *testing.T) {

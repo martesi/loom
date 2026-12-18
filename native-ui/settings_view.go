@@ -13,6 +13,7 @@ import (
 // never reads or writes storage; every change is returned through Actions.
 type SettingsSnapshot struct {
 	Theme                string
+	PreviewCacheBytes    int64
 	ImportMode           string
 	ViewLayoutWidth      string
 	GroupSpacing         string
@@ -30,6 +31,7 @@ type SettingKey string
 
 const (
 	SettingTheme           SettingKey = "theme"
+	SettingPreviewCache    SettingKey = "preview_cache"
 	SettingImportMode      SettingKey = "import_mode"
 	SettingViewLayoutWidth SettingKey = "view_layout_width"
 	SettingGroupSpacing    SettingKey = "group_spacing"
@@ -69,6 +71,7 @@ type SettingsShortcut struct {
 
 type SettingsActions struct {
 	OnThemeChange           func(string)
+	OnPreviewCacheChange    func(string)
 	OnImportModeChange      func(string)
 	OnViewLayoutWidthChange func(string)
 	OnGroupSpacingChange    func(string)
@@ -78,7 +81,7 @@ type SettingsActions struct {
 	OnInvalidateCache       func()
 }
 
-// SettingsView renders the repository, appearance and shortcut pages using only
+// SettingsView renders the repository, app and shortcut pages using only
 // injected data and actions. The returned view owns only transient tab state.
 func SettingsView(data *SettingsSnapshot, actions SettingsActions) func() {
 	return SettingsViewWithState(data, actions, &SettingsViewState{})
@@ -196,7 +199,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 		rail.Style(wideStyle(s.Of(s.Width(176), s.Height(s.Fill), s.BorderWidth(0, 1, 0, 0)),
 			s.Of(s.Width(s.Fill), s.Direction(s.Horizontal))))
 		rail.Children(func() {
-			for index, label := range []string{"Repository", "Appearance"} {
+			for index, label := range []string{"Repository", "App"} {
 				chosen := func() bool { return active.Get() == index }
 				item := ui.ButtonBase().Label(label).Style(s.Height(37), s.Padding(0, 10), s.Radius(8), s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start), s.Gap(8), s.BorderWidth(1),
 					s.Background(func() s.Color {
@@ -248,7 +251,7 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 					case settingsTabRepository:
 						ui.DynamicOn(data, func(snapshot *SettingsSnapshot) { repositorySettings(snapshot, actions, state) })
 					case settingsTabAppearance:
-						appearanceSettings(data, actions)
+						appSettings(data, actions)
 					case settingsTabKeyboard:
 						ui.DynamicOn(func() string {
 							if recording.Get() != "" {
@@ -277,9 +280,10 @@ func settingsSections(data func() *SettingsSnapshot, actions SettingsActions, st
 	})
 }
 
-func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) {
+func appSettings(data func() *SettingsSnapshot, actions SettingsActions) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-		ui.Text("Appearance").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text("App").Role(ui.RoleHeading).Style(s.FontSize(14), s.LineHeight(1.43), s.FontWeight(600), s.TextColor(s.Palette.Text))
+		ui.Text("Appearance").Role(ui.RoleHeading).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Palette.Text))
 		ui.Text("Saved for your user account on this device. Applies across repositories.").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		ui.Field("Theme", func() {
 			value := func() string { return titleCaseSetting(data().Theme, "System") }
@@ -294,6 +298,7 @@ func appearanceSettings(data func() *SettingsSnapshot, actions SettingsActions) 
 				settingStatus(availability, "Theme")
 			})
 		})
+		previewCacheSettings(data, actions)
 	})
 }
 
@@ -532,7 +537,7 @@ func settingsSelect(selected *ui.Signal[string], options []string) ui.Element {
 		for _, option := range options {
 			selectParts.Item(option).Label(option).Style(
 				s.Width(s.Fill), s.Height(30.75), s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10),
-				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Dynamic(func() s.Attr { return s.Focused(s.Background(paletteActiveBackground(c.Theme()))) }),
+				s.Gap(8), s.Radius(4), s.FontSize(12.5), s.Dynamic(func() s.Attr { return s.Focused(s.Background(settingsOptionFocusBackground(c.Theme()))) }),
 			).Children(func() {
 				ui.Box().Style(s.Width(14), s.NoShrink(true)).AccessHidden(true).Children(func() {
 					ui.Show(func() bool { return selected.Get() == option }, func() {
@@ -558,7 +563,7 @@ func settingsRepositoryStatus(message string) {
 
 func settingDisabled(data *SettingsSnapshot, key SettingKey) bool {
 	state := data.Availability[key]
-	return key != SettingTheme && data.BusyOperation == "mode-switch" ||
+	return key != SettingTheme && key != SettingPreviewCache && data.BusyOperation == "mode-switch" ||
 		state.Loading || state.Saving || state.LoadFailed || state.Unavailable
 }
 
@@ -604,4 +609,11 @@ func titleCaseSetting(value, fallback string) string {
 		return fallback
 	}
 	return strings.ToUpper(value[:1]) + value[1:]
+}
+
+func settingsOptionFocusBackground(theme *ui.Theme) s.Color {
+	if theme.Dark {
+		return s.RGBA(0, 103, 198, .15)
+	}
+	return s.RGB(234, 243, 252)
 }

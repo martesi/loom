@@ -94,7 +94,7 @@ func (d *Desktop) paletteActionEligibility(id string, state paletteEligibility) 
 	}
 
 	switch id {
-	case "open-assets", "show-commands", "search-assets":
+	case "open-assets":
 		return true, ""
 	case "switch-repository":
 		return d.owner != nil && d.dispatcher != nil, "Repository switching is unavailable in this window."

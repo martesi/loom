@@ -79,12 +79,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RoleButton, "Open image preview"); found {
 		t.Fatal("selected details offer a primary-only Preview for multiple Assets")
 	}
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("lightbox")
-	if _, found := tester.AccessByRole(ui.RoleListItem, "Preview"); found {
-		t.Fatal("palette offers a native-only Preview command")
-	}
-	tester.Key(0, ui.KeyEscape)
+	expectWorkspaceActionAvailability(t, d, tester, "Preview", false)
 	assertSelection("tie-b.png", "tie-a.png", "oldest.png", "newest.png")
 
 	history := countNativeArrangeHistory(t, path)
@@ -95,13 +90,7 @@ func TestNativeAssetListSelectionFollowsVisibleOrderAndScopes(t *testing.T) {
 		t.Fatalf("missing members allowed a partial file mutation or copy: %q", tester.Texts())
 	}
 	assertSelection("tie-b.png", "tie-a.png", "oldest.png", "newest.png")
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("open inspector")
-	option, ok := tester.AccessByRole(ui.RoleListItem, "Open Inspector")
-	if !ok || option.Disabled {
-		t.Fatalf("Open Inspector must support an Assets selection: %+v found=%t", option, ok)
-	}
-	tester.Key(0, ui.KeyEscape)
+	expectWorkspaceActionAvailability(t, d, tester, "Open Inspector", true)
 	if rows, err := service.ListImagesContext(t.Context(), path, service.LibraryQuery{Status: "active"}); err != nil ||
 		len(rows) != len(images) || countNativeArrangeHistory(t, path) != history {
 		t.Fatalf("selection or disabled commands wrote repository state: active=%d err=%v", len(rows), err)

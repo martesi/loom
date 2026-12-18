@@ -81,16 +81,6 @@ func TestNativeLinuxCanvasFitUsesShiftedDigitPositions(t *testing.T) {
 	window.Frame()
 	unchanged("auto-repeat")
 
-	window.Key(ui.Cmd, ui.KeyK)
-	key(ui.Shift, ui.CodeDigit2)
-	window.Type("@")
-	window.Frame()
-	if !d.palette.Open || d.palette.Query != "@" {
-		t.Fatal("the shifted digit escaped the focused palette search")
-	}
-	unchanged("focused palette")
-	window.Key(0, ui.KeyEscape)
-
 	window.Key(ui.Cmd, ui.KeyComma)
 	key(ui.Shift, ui.CodeDigit2)
 	if !d.settingsOpen {

@@ -95,7 +95,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 		return
 	}
 	d.filterNotice = ""
-	d.resetCommandPalette()
+	d.bumpPaletteContextOnUI()
 	ctx, generation := d.beginOperation()
 	d.loading = true
 	d.clearPostersOnUI()
@@ -194,7 +194,7 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 		d.deferUIEffect(func() { d.owner.Cancel(previousID) })
 	}
 	d.filterNotice = ""
-	d.resetCommandPalette()
+	d.bumpPaletteContextOnUI()
 	d.loading = true
 	d.clearPostersOnUI()
 	d.errorText = ""
@@ -236,7 +236,6 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	d.loading = false
 	d.canvasMarquee = nil
 	if workspace != nil {
-		d.cancelPaletteAssetSearchOnUI(true)
 		d.modeReconciliationRequired = false
 		d.modeRetry = modeGeometryRetryState{}
 		d.modeCommandRetry = false
@@ -350,7 +349,18 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.installNativeMediaImportOnUI(workspace.nativeMediaImport)
 		workspace.nativeMediaImport = nil
 		if d.preview != nil {
-			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
+			path := workspace.Repository.Path
+			if repositoryChanged {
+				if done := d.trackNoOwnerWork(); done != nil {
+					go func() {
+						defer done()
+						if err := service.PruneNativePreviewDiskCache(context.Background(), path); err != nil {
+							log.Printf("loom: apply preview cache disk budget on open: %v", err)
+						}
+					}()
+				}
+			}
+			d.deferUIEffect(d.preview.setRepository(path))
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
 			if d.selectedID > 0 && d.page == assetsPage {
 				d.previewStatus = previewViewState{Kind: previewViewLoading}

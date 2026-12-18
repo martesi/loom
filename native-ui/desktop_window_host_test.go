@@ -205,7 +205,7 @@ func TestPaletteRepositorySwitcherPreservesMountedWorkspace(t *testing.T) {
 	view := ui.NewTester(d.View, float32(1200), float32(800))
 	view.Frame()
 	workspace, generation := d.workspace, d.generation
-	openPaletteCommand(t, view, "switch repository")
+	runWorkspaceCommand(t, d, view, "switch-repository")
 	awaitDesktopLoad(t, d, dispatcher)
 	view.Frame()
 	if d.workspace != workspace || d.generation != generation {

@@ -385,7 +385,6 @@ func (d *Desktop) refreshAssetCatalogOnUI() {
 	d.assetTagFilterCatalog = current
 	d.assetStatusVersion++
 	d.rebuildAssetOrder()
-	d.cancelPaletteAssetSearchOnUI(true)
 }
 
 func carryArchiveTagFilterKey(before, after assetTagFilterCatalog, key int) int {

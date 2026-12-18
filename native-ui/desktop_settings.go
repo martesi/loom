@@ -51,7 +51,7 @@ type settingsQueueOperation struct {
 
 func (d *Desktop) canOpenWorkspaceSettingsOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.dispatcher != nil && !d.settingsOpen &&
-		!d.palette.Open && !d.inspectorModalOnUI() && d.lightbox == nil &&
+		!d.inspectorModalOnUI() && d.lightbox == nil &&
 		d.trashConfirmation == nil && d.folderCreate == nil && !d.mediaPickerPending &&
 		d.canvasPointer.scope.workspace == nil
 }
@@ -88,10 +88,6 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 		return
 	}
 	d.settingsReturnFocus = &d.pageFocus
-	if d.paletteDismissedFromHeader {
-		d.settingsReturnFocus = &d.commandButtonFocus
-	}
-	d.paletteDismissedFromHeader = false
 	d.settingsState.ActiveTab = max(settingsTabRepository, min(tab, settingsTabKeyboard))
 	d.settingsState.cancelShortcutRecording()
 	d.settingsPaletteRecentID = recentID
@@ -227,6 +223,7 @@ func settingValue(value, fallback string) string {
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
 		OnThemeChange:           desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
+		OnPreviewCacheChange:    desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingPreviewCache, value) }),
 		OnImportModeChange:      desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
 		OnViewLayoutWidthChange: desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) }),
 		OnGroupSpacingChange:    desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) }),

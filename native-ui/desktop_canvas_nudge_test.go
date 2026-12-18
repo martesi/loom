@@ -42,17 +42,6 @@ func TestCanvasEditArrowNudgeMovesOnlySelectedCardsWithoutSaving(t *testing.T) {
 	checkMovedCanvasCard(t, window, fixture, "b.png", true, b, 0, 20)
 	checkMovedCanvasCard(t, window, fixture, "c.png", false, c, 0, 0)
 
-	window.Key(ui.Cmd, ui.KeyK)
-	window.Type("abc")
-	window.Key(0, ui.KeyHome)
-	window.Key(0, ui.KeyRight)
-	window.Type("X")
-	if d.palette.Query != "aXbc" {
-		t.Fatalf("Arrow did not stay in the editor: %q", d.palette.Query)
-	}
-	window.Key(0, ui.KeyEscape)
-	checkMovedCanvasCard(t, window, fixture, "a.png", true, a, 10, 20)
-
 	d.runOnUI(func() { d.changeCameraOnUI(service.Viewport{X: 45, Y: 65, Zoom: 2}) })
 	window.Frame()
 	atZoom := canvasPointerCard(t, window, fixture, "a.png", true)
@@ -191,7 +180,7 @@ func TestCanvasEditArrowNudgeFeedsFitAndViewUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	openPaletteCommand(t, window, "fit all")
+	runWorkspaceCommand(t, d, window, "fit-all")
 	awaitCameraStatus(t, d, dispatcher, window, "Camera saved.")
 	got, err := api.GetViewport(fixture.path)
 	if err != nil || got == nil || *got != want {
@@ -231,7 +220,7 @@ func TestCanvasEditArrowNudgeFeedsWholeArrangeUndo(t *testing.T) {
 	if getX() != saved || countNativeArrangeHistory(t, fixture.path) != history {
 		t.Fatal("nudge created a repository change before Arrange")
 	}
-	openPaletteCommand(t, window, "auto-arrange canvas")
+	runWorkspaceCommand(t, d, window, "auto-arrange-active")
 	awaitCanvasEdit(t, d, dispatcher, window, "Arrange complete.")
 	if getX() == saved+20 || countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatal("Arrange must write its result as exactly one undo step")

@@ -85,22 +85,20 @@ func TestCanvasEditAlignSelectionUndoRedoAndReopen(t *testing.T) {
 			t.Fatalf("alignment or history removed the expired Trash file: %v", err)
 		}
 	}
-	openPaletteCommand(t, tester, "align horizontally")
+	runWorkspaceCommand(t, d, tester, "align-horizontal")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Align horizontally complete.")
 	assertNoMaintenance()
 	row := slices.Clone(original)
 	y := float64(63) // Mean 62.5; no change to either top-left X or stored size.
 	row[0].Y, row[1].Y = &y, &y
 	assertAlignmentGeometry(t, api, fixture.path, ids, row)
-	openPaletteCommand(t, tester, "align horizontally")
+	runWorkspaceCommand(t, d, tester, "align-horizontal")
 	tester.Frame()
 	if d.arrangeCommandID != 0 || countNativeArrangeHistory(t, fixture.path) != history+1 {
 		t.Fatal("repeating a no-op alignment queued a write or created history")
 	}
 
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("align vertically")
-	tester.Key(0, ui.KeyEnter)
+	runWorkspaceCommand(t, d, tester, "align-vertical")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Align vertically complete.")
 	column := slices.Clone(row)
 	x := float64(-52) // Mean -52.5; JavaScript rounds half ties toward +infinity.
@@ -157,7 +155,7 @@ func TestCanvasEditAlignmentRejectsStaleLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := countNativeArrangeHistory(t, fixture.path)
-	openPaletteCommand(t, tester, "align vertically")
+	runWorkspaceCommand(t, d, tester, "align-vertical")
 	awaitCanvasEdit(t, d, dispatcher, tester, "Align vertically failed: stale layout revision")
 	assertAlignmentGeometry(t, api, fixture.path, ids, external)
 	if d.workspace.Canvas.Layout.Revision != revision.Revision || countNativeArrangeHistory(t, fixture.path) != history {

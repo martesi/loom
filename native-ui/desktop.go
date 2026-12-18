@@ -93,14 +93,11 @@ type Desktop struct {
 	filterNotice               string
 	loading                    bool
 	closed                     bool
-	palette                    CommandPaletteState
 	assetFileActionRevision    uint64
 	paletteContextRevision     uint64
 	paletteRecentIDs           []string
 	palettePendingCamera       map[uint64]string
 	palettePendingArrange      map[uint64]string
-	paletteAssetSearch         paletteAssetSearchState
-	paletteAssetSearchLoad     paletteAssetSearchLoader
 	paletteRescanPending       bool
 	cacheInvalidating          bool
 	paletteRescanError         string
@@ -109,8 +106,6 @@ type Desktop struct {
 	paletteRescanCancel        context.CancelFunc
 	paletteRescan              paletteRescanOperation
 	rescanSettingsSeq          map[SettingKey]uint64 // Settled setting sequences when the active rescan started.
-	paletteDismissedFromHeader bool
-	paletteOpenSequence        uint64
 	appearance                 desktopAppearance
 	sharedAppearance           *desktopAppearance
 	shortcuts                  desktopShortcuts
@@ -171,8 +166,6 @@ type Desktop struct {
 	canvasPoseRevision         uint64
 	canvasFitFocusReady        bool
 	modeLayoutCalculate        modeLayoutCalculator
-	commandButtonFocus         ui.Element
-	paletteFromHeader          bool
 	workspacePicker            repoapp.DirectoryPicker
 	repositoryPickerPending    bool
 	openRepositoryWindow       func(string, func()) error
@@ -304,19 +297,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	d.syncCanvasDrawersOnUI()
 	d.dismissStaleCanvasContextMenuOnUI()
 	d.installWorkspaceSettingsShortcut()
-	if extendedWorkspace {
-		d.onCustomizableShortcut("show-commands", func() {
-			d.runOnUI(func() {
-				if d.folderCreate != nil {
-					return
-				}
-				if !d.palette.Open {
-					d.paletteFromHeader = false
-				}
-				d.openCommandPaletteOnUI()
-			})
-		})
-	}
 	d.onCustomizableShortcut("toggle-assets", func() {
 		d.runOnUI(func() {
 			if !d.competingTrashModalOnUI() && d.trashConfirmation == nil && d.canvasContextMenu == nil {
@@ -333,7 +313,7 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	if extendedWorkspace {
 		d.onCustomizableShortcut("toggle-inspector", func() {
 			d.runOnUI(func() {
-				if d.folderCreate != nil || d.palette.Open || d.settingsOpen || d.trashConfirmation != nil {
+				if d.folderCreate != nil || d.settingsOpen || d.trashConfirmation != nil {
 					return
 				}
 
@@ -391,9 +371,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			}
 			d.renderWorkspaceActionFailure(presentation...)
 		})
-		if len(presentation) == 0 {
-			d.renderCommandPalette()
-		}
 		if len(presentation) == 0 && d.settingsOpen {
 			snapshot := d.desktopSettingsSnapshotOnUI()
 			d.renderSettingsModal(func() *SettingsSnapshot { return &snapshot.data })
@@ -416,19 +393,10 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 	d.registerFileClipboardShortcuts()
 	var selectRepository func(string)
 	var refreshRepositorySwitcher func()
-	var openCommandPalette func()
 	if !d.closed && d.owner != nil && d.dispatcher != nil {
 		if !d.loading || len(presentation) != 0 {
 			selectRepository = desktopOnUI(d, d.switchRecentRepositoryOnUI)
 			refreshRepositorySwitcher = d.refreshRepoSwitcherOnUI
-		}
-	}
-	if !d.closed && !d.loading && d.owner != nil && d.dispatcher != nil {
-		openCommandPalette = func() {
-			d.runOnUI(func() {
-				d.paletteFromHeader = true
-				d.openCommandPaletteOnUI()
-			})
 		}
 	}
 	setPairingFilter := d.pairingFilterActionOnUI()
@@ -564,7 +532,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		}
 		actions := workspaceActions{
 			Back:                   d.backToRecent,
-			OpenCommandPalette:     openCommandPalette,
 			CanvasAction:           func(id string) { d.runOnUI(func() { d.runPaletteActionOnUI(id) }) },
 			CanvasShortcut:         d.canvasControlShortcut,
 			CanvasDismissedNotice:  &d.canvasDismissedNotice,
@@ -577,7 +544,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 			CanvasAssetsOpen:       d.canvasDrawers.assetsVisible,
 			CanvasInspectorOpen:    d.canvasDrawers.inspectorVisible || d.inspectorModalOnUI(),
 			AssetsOwnSelection:     d.inspectorUsesAssetsSelectionOnUI(),
-			CommandPaletteFocus:    &d.commandButtonFocus,
 			SetPage:                d.changePage,
 			SelectAsset:            selectAsset,
 			ClickAssetListRow:      d.clickAssetListRowActionOnUI(),
@@ -744,9 +710,6 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		}
 	}
 	d.restoreAssetSearchFocusOnUI()
-	if len(presentation) == 0 {
-		d.renderCommandPalette()
-	}
 	if len(presentation) == 0 && d.settingsOpen {
 		snapshot := d.desktopSettingsSnapshotOnUI()
 		d.renderSettingsModal(func() *SettingsSnapshot { return &snapshot.data })

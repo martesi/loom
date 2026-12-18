@@ -88,7 +88,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 					t.Errorf("non-Wails button %q exists in the Canvas shell", label)
 				}
 			}
-			for _, label := range []string{"View", "Edit", "Show commands", "Assets", "Inspector", "Repository actions", "Fit View", "Camera options"} {
+			for _, label := range []string{"View", "Edit", "Assets", "Inspector", "Repository actions", "Fit View", "Camera options"} {
 				if state, found := tester.AccessNamed(label); !found || state.Bounds.X < 0 || state.Bounds.X+state.Bounds.W > wantBounds.W {
 					t.Errorf("reference button %q absent or clipped: %+v found=%v", label, state, found)
 				}
@@ -126,12 +126,6 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 				t.Fatal("Inspector toggle left its overlay open")
 			}
 			assertBounds()
-			click("Show commands")
-			if !desktop.palette.Open {
-				t.Fatal("Commands icon did not open the palette")
-			}
-			tester.Key(0, ui.KeyEscape)
-			tester.Frame()
 			tester.Key(ui.Cmd, ui.KeyBackslash)
 			tester.Frame()
 			if _, found := tester.AccessByRole(ui.RoleToolbar, "Canvas workspace controls"); found {
@@ -181,7 +175,7 @@ func TestNativeCanvasFirstWorkspaceShell(t *testing.T) {
 			if _, found := tester.AccessNamed("Fit View"); found {
 				t.Error("idle Fit all action remained after selecting a card")
 			}
-			openPaletteCommand(t, tester, "locate in assets")
+			runWorkspaceCommand(t, desktop, tester, "locate-selection")
 			tester.Frame()
 			id := fixture.ids["a.png"]
 			if desktop.page != canvasPage || desktop.selectedID != id ||

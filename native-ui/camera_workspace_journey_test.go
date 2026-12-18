@@ -181,62 +181,7 @@ func TestDesktopConnectsRecentRepoToSQLiteWorkspaceAndPersistsCamera(t *testing.
 		t.Fatalf("reopened camera does not match persisted view: workspace=%#v texts=%q", desktop.workspace, tester.Texts())
 	}
 	assertCanvasGraph()
-	if err := tester.Click("Show commands"); err != nil {
-		t.Fatalf("open command palette from workspace header: %v", err)
-	}
-	for _, unsupported := range []string{"Open Canvas", "Recent repositories"} {
-		if _, found := tester.AccessByRole(ui.RoleListItem, unsupported); found {
-			t.Fatalf("reference does not offer %q", unsupported)
-		}
-	}
-	tester.Type("@portrait")
-	tester.Frame()
-	awaitPaletteAssets(t, desktop, tester, dispatcher)
-	if !tester.HasText("portrait.png") || tester.HasText("Asset search is unavailable in this native window.") {
-		t.Fatalf("repository asset search did not return the SQLite-backed portrait: %q", tester.Texts())
-	}
-	stateQuery := desktop.palette.Query
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
-	if !desktop.palette.Open || desktop.palette.Query != stateQuery {
-		t.Fatalf("Mod+K changed header-opened palette: open=%t query=%q", desktop.palette.Open, desktop.palette.Query)
-	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-	if desktop.palette.Open || !tester.Focused("Show commands") {
-		t.Fatalf("Escape after Mod+K did not dismiss and restore header focus: open=%t texts=%q", desktop.palette.Open, tester.Texts())
-	}
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
-	if !tester.HasText("Command palette") {
-		t.Fatal("Mod+K did not reopen the palette")
-	}
-	stateQuery = desktop.palette.Query
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
-	if !desktop.palette.Open || desktop.palette.Query != stateQuery {
-		t.Fatalf("repeated Mod+K changed an open palette: open=%t query=%q", desktop.palette.Open, desktop.palette.Query)
-	}
-	tester.Type("open assets")
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if _, ok := tester.AccessByRole(ui.RoleRegion, "Assets drawer"); !ok || desktop.page != canvasPage || desktop.palette.Open {
-		t.Fatalf("keyboard activation did not open Assets beside Canvas: page=%d open=%t", desktop.page, desktop.palette.Open)
-	}
-	if err := tester.Click("Collapse Assets shelf"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	assertCanvasGraph()
-	if err := tester.Click("Show commands"); err != nil {
-		t.Fatalf("reopen palette after page transition: %v", err)
-	}
-	tester.ClickAt(ui.Point{X: 4, Y: 4})
-	tester.Frame()
-	if desktop.palette.Open || !tester.Focused("Show commands") {
-		t.Fatalf("outside click did not dismiss and restore header focus: open=%t", desktop.palette.Open)
-	}
-	openPaletteCommand(t, tester, "switch repository")
+	runWorkspaceCommand(t, desktop, tester, "switch-repository")
 	if !desktop.repoSwitcherOpen || desktop.workspace == nil || desktop.page != canvasPage {
 		t.Fatal("Switch repository did not retain the current Canvas")
 	}

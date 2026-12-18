@@ -23,7 +23,7 @@ func (d *Desktop) repositoryHistoryReadyOnUI() bool {
 }
 
 func (d *Desktop) runRepositoryHistoryOnUI(action string) {
-	if d.palette.Open || !d.repositoryHistoryReadyOnUI() {
+	if !d.repositoryHistoryReadyOnUI() {
 		return
 	}
 	d.canvasPointer = canvasPointerGesture{}
@@ -32,7 +32,7 @@ func (d *Desktop) runRepositoryHistoryOnUI(action string) {
 
 func (d *Desktop) installRepositoryHistoryShortcuts() {
 	c := ui.Current()
-	if d.palette.Open || c.FocusTakesText() || !d.repositoryHistoryReadyOnUI() {
+	if c.FocusTakesText() || !d.repositoryHistoryReadyOnUI() {
 		return
 	}
 	workspace, generation := d.workspace, d.generation

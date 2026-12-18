@@ -20,7 +20,6 @@ type shortcutChord struct {
 // Only actions with a mounted keyboard handler can be changed. Other catalog
 // entries can describe known shortcuts without enabling a nonfunctional editor.
 var customizableShortcuts = map[string]shortcutChord{
-	"show-commands":       {ui.Cmd, ui.KeyK},
 	"toggle-inspector":    {ui.Cmd, ui.KeyI},
 	"toggle-assets":       {ui.Cmd, ui.KeyB},
 	"open-settings":       {ui.Cmd, ui.KeyComma},

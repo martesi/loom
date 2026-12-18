@@ -204,7 +204,6 @@ func (d *Desktop) finishPaletteRescanOnUI(
 			workspace.Viewport = d.workspace.Viewport
 			workspace.ViewportSaved = d.workspace.ViewportSaved
 		}
-		d.cancelPaletteAssetSearchOnUI(true)
 		if d.preview != nil {
 			if invalidating {
 				d.deferUIEffect(d.preview.setRepository(repository.Path))

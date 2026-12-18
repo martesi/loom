@@ -33,7 +33,8 @@ func TestNativeSettingsSaveFailureRemainsVisibleAfterDialogCloses(t *testing.T) 
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	t.Cleanup(releaseOnce)
 	tester := ui.NewTester(desktop.View, 1000, 700)
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
@@ -70,7 +71,8 @@ func TestNativeSettingsKeepsUnrelatedActionNoticeReachable(t *testing.T) {
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, 1000, 700)
 	t.Cleanup(tester.Close)
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	const title, reason = "Couldn’t copy files", "The clipboard couldn’t accept the files."
 	desktop.runOnUI(func() { desktop.showWorkspaceActionFailureOnUI(title, reason) })
@@ -105,15 +107,13 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if !desktop.settingsOpen || desktop.settingsState.ActiveTab != settingsTabRepository {
 		t.Fatalf("Settings did not open on Repository: open=%t tab=%d", desktop.settingsOpen, desktop.settingsState.ActiveTab)
 	}
-	if len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "open-settings" {
-		t.Fatalf("successful Settings load was not promoted to recents: %v", desktop.paletteRecentIDs)
-	}
-	if err := tester.Click("Appearance"); err != nil {
+	if err := tester.Click("App"); err != nil {
 		t.Fatal(err)
 	}
 	if theme, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || theme.Disabled || theme.Value != "System" {
@@ -179,26 +179,26 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatalf("close Settings: %v", err)
 	}
-	if desktop.settingsOpen || !tester.Focused("Show commands") {
-		t.Fatalf("Settings did not restore the command opener: open=%t focused=%t", desktop.settingsOpen, tester.Focused("Show commands"))
+	if desktop.settingsOpen || !tester.Focused("Workspace page") {
+		t.Fatalf("Settings did not restore the command opener: open=%t focused=%t", desktop.settingsOpen, tester.Focused("Workspace page"))
 	}
-	openPaletteCommand(t, tester, "show shortcuts")
+	runWorkspaceCommand(t, desktop, tester, "show-shortcuts")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if desktop.settingsState.ActiveTab != settingsTabKeyboard {
 		t.Fatalf("shortcut reference opened on tab %d, want Keyboard", desktop.settingsState.ActiveTab)
 	}
 	keyboard, ok := tester.AccessByRole(ui.RoleButton, "Keyboard Shortcuts")
-	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText("Show commands") {
+	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText("Toggle Assets") {
 		t.Fatalf("persistent keyboard shortcut reference is missing: tab=%#v texts=%q", keyboard, tester.Texts())
 	}
-	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Show commands"); !ok || rebind.Disabled {
+	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Toggle Assets"); !ok || rebind.Disabled {
 		t.Fatalf("supported shortcut rebinding is not available: %#v found=%t", rebind, ok)
 	}
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatalf("close shortcut reference: %v", err)
 	}
-	if !tester.Focused("Show commands") {
-		t.Fatal("closing the shortcut reference did not restore palette focus")
+	if !tester.Focused("Workspace page") {
+		t.Fatal("closing the shortcut reference did not restore workspace focus")
 	}
 }
 
@@ -210,7 +210,8 @@ func TestNativeSettingsActionIsNotRecentWhenItsLoadFails(t *testing.T) {
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if !desktop.settingsSnapshot.StorageFailed || len(desktop.paletteRecentIDs) != 0 {
 		t.Fatalf("failed Settings load state=%+v recents=%v; failed action must not be promoted", desktop.settingsSnapshot, desktop.paletteRecentIDs)
@@ -240,7 +241,8 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository settings: %v", err)
@@ -285,7 +287,8 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatalf("close Settings with queued writes: %v", err)
 	}
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	if !settingsLoadPending(desktop) {
 		t.Fatal("reopened Settings did not wait for the prior FIFO writes")
 	}
@@ -422,7 +425,8 @@ func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository settings: %v", err)
@@ -512,15 +516,20 @@ func TestNativeSettingsSaveFailureQueuedBeforeCloseIsReported(t *testing.T) {
 	}
 }
 
-func openPaletteCommand(t *testing.T, tester *ui.Tester, query string) {
+func runWorkspaceCommand(t *testing.T, d *Desktop, tester *ui.Tester, id string) {
 	t.Helper()
-	if !tester.HasText("Command palette") {
-		if err := tester.Click("Show commands"); err != nil {
-			t.Fatalf("open command palette: %v", err)
-		}
+	runInTestWorkspace(t, d, tester, func() { d.runPaletteActionOnUI(id) })
+}
+
+func runInTestWorkspace(t *testing.T, d *Desktop, tester *ui.Tester, action func()) {
+	t.Helper()
+	tester.Frame()
+	if len(d.presentations) != 1 {
+		t.Fatalf("expected one mounted workspace, got %d", len(d.presentations))
 	}
-	tester.Type(query)
-	tester.Key(0, ui.KeyEnter)
+	for presentation := range d.presentations {
+		presentation.context.Post(func() { d.runOnUI(action) })
+	}
 	tester.Frame()
 }
 

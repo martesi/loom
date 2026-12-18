@@ -278,7 +278,7 @@ func testInspectorVideoCompression(t *testing.T, replace bool) {
 	}
 	openCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(asset.ID, asset.FileName))
-	expectDrawerPaletteAvailability(t, tester, "Compress selected assets", false)
+	expectWorkspaceActionAvailability(t, desktop, tester, "Compress selected assets", false)
 	if _, err := exec.LookPath("ffprobe"); err != nil {
 		t.Skip("FFprobe is required to verify the encoded streams")
 	}
@@ -317,7 +317,7 @@ func openPhotoCompression(t *testing.T, d *Desktop, dispatcher *queuedDispatcher
 		openCatalogDrawer(t, tester)
 	}
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
-	openPaletteCommand(t, tester, "compress selected assets")
+	runWorkspaceCommand(t, d, tester, "compress-selection")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetCompression != nil && d.assetCompression.loading }, nil, "compression options")
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Compress images"); !ok || d.assetCompression == nil || d.assetCompression.options.replace() != (mode == "replace") {

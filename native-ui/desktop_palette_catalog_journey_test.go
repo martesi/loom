@@ -12,9 +12,9 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 		"open-assets", "toggle-assets", "close-assets", "pin-assets", "unpin-assets",
 		"open-inspector", "toggle-inspector", "close-inspector", "pin-inspector", "unpin-inspector",
 		"toggle-focus-canvas", "show-shortcuts", "open-settings",
-		"open-appearance-settings", "show-commands", "rescan-repository", "switch-repository",
+		"open-appearance-settings", "rescan-repository", "switch-repository",
 		"import-media", "show-all-assets", "show-folders", "assets-gallery-view", "assets-list-view",
-		"assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search", "search-assets",
+		"assets-gallery-smaller", "assets-gallery-larger", "focus-asset-search",
 		"fit-all", "fit-selection", "reset-zoom", "zoom-in", "zoom-out", "auto-arrange-active",
 		"auto-arrange-selection", "select-all", "select-all-canvas", "clear-selection", "preview-selection",
 		"locate-selection", "align-horizontal", "align-vertical", "trash-selection", "archive-selection",
@@ -59,7 +59,7 @@ func TestNativePaletteCatalogPortsEveryReactActionIdentity(t *testing.T) {
 		byID[action.ID] = action
 	}
 	for id, shortcut := range map[string]string{
-		"show-commands": "Mod+K", "toggle-assets": "Mod+B", "toggle-inspector": "Mod+I",
+		"toggle-assets": "Mod+B", "toggle-inspector": "Mod+I",
 		"auto-arrange-active": "Shift+A", "redo": "Mod+Shift+Z",
 	} {
 		if byID[id].Shortcut != shortcut {
@@ -99,45 +99,31 @@ func TestNativePaletteAppliesViewPolicyAndContextAtDispatch(t *testing.T) {
 	workspace.Mode = string(workspaceToolbarEdit)
 	desktop := &Desktop{
 		workspace: workspace, page: canvasPage, generation: 1,
-		palette: CommandPaletteState{Open: true}, selectedID: ids["derived.png"],
+		selectedID: ids["derived.png"],
 	}
 	attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	tester.Type("go to source")
-	if option, ok := tester.AccessByRole(ui.RoleListItem, "Go to source"); !ok || option.Disabled {
-		t.Fatalf("contextual source action is not enabled for the selected derived asset: %#v found=%t texts=%q", option, ok, tester.Texts())
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if desktop.palette.Open || desktop.selectedID != ids["source.png"] {
-		t.Fatalf("Go to source dispatched for the wrong context: open=%t selected=%d; want %d", desktop.palette.Open, desktop.selectedID, ids["source.png"])
+	runWorkspaceCommand(t, desktop, tester, "go-to-source")
+	if desktop.selectedID != ids["source.png"] {
+		t.Fatalf("Go to source dispatched for the wrong context: selected=%d; want %d", desktop.selectedID, ids["source.png"])
 	}
 
-	desktop.openCommandPalette()
-	tester.Frame()
-	tester.Type("import media")
-	if option, ok := tester.AccessByRole(ui.RoleListItem, "Import media"); ok {
-		t.Fatalf("import without a native picker must be absent: %#v", option)
-	}
-	if !tester.HasText("No matching commands") {
-		t.Fatalf("missing picker did not produce the empty search state: %q", tester.Texts())
-	}
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
-	if !desktop.palette.Open || len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "go-to-source" {
-		t.Fatalf("disabled import changed dispatch state: open=%t recents=%v", desktop.palette.Open, desktop.paletteRecentIDs)
+	expectWorkspaceActionAvailability(t, desktop, tester, "Import media", false)
+	runWorkspaceCommand(t, desktop, tester, "import-media")
+	if len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "go-to-source" {
+		t.Fatalf("disabled import changed dispatch state: recents=%v", desktop.paletteRecentIDs)
 	}
 }
 
 func TestNativePaletteRecentsStaySessionLocalAndBounded(t *testing.T) {
 	desktop := &Desktop{}
-	for _, id := range []string{"open-assets", "toggle-assets", "clear-selection", "fit-all", "go-to-source", "open-settings", "rescan-repository", "show-shortcuts", "show-commands", "search-assets"} {
+	for _, id := range []string{"open-assets", "toggle-assets", "clear-selection", "fit-all", "go-to-source", "open-settings", "rescan-repository", "show-shortcuts"} {
 		desktop.recordPaletteRecentOnUI(id)
 	}
 	if len(desktop.paletteRecentIDs) != 6 {
 		t.Fatalf("session recent count = %d; want six", len(desktop.paletteRecentIDs))
 	}
-	want := []string{"show-commands", "rescan-repository", "open-settings", "go-to-source", "fit-all", "clear-selection"}
+	want := []string{"rescan-repository", "open-settings", "go-to-source", "fit-all", "clear-selection"}
 	for index, id := range want {
 		if desktop.paletteRecentIDs[index] != id {
 			t.Fatalf("recent IDs = %v; want %v", desktop.paletteRecentIDs, want)
@@ -148,7 +134,7 @@ func TestNativePaletteRecentsStaySessionLocalAndBounded(t *testing.T) {
 		t.Fatalf("recent deduplication failed: %v", desktop.paletteRecentIDs)
 	}
 	for _, id := range desktop.paletteRecentIDs {
-		if id == "search-assets" || id == "show-shortcuts" {
+		if id == "show-shortcuts" {
 			t.Fatalf("help/search action was promoted to recent: %v", desktop.paletteRecentIDs)
 		}
 	}

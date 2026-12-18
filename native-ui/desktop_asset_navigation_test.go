@@ -25,35 +25,28 @@ func TestNativeAssetsNavigatorCommands(t *testing.T) {
 		}
 		tester.Frame()
 	}
-	run := func(label string) {
+	run := func(id string) {
 		t.Helper()
-		click("Show commands")
-		tester.Type(label)
-		tester.Frame()
-		if action, ok := tester.AccessByRole(ui.RoleListItem, label); !ok || action.Disabled {
-			t.Fatalf("%s is not enabled in the palette: %q", label, tester.Texts())
-		}
-		tester.Key(0, ui.KeyEnter)
-		tester.Frame()
-		if d.palette.Open || d.page != canvasPage || !d.drawerAssetsVisibleOnUI() || committedCanvasBounds(t, tester) != host {
-			t.Fatalf("%s did not retain Canvas and open the Assets drawer", label)
+		runWorkspaceCommand(t, d, tester, id)
+		if d.page != canvasPage || !d.drawerAssetsVisibleOnUI() || committedCanvasBounds(t, tester) != host {
+			t.Fatalf("%s did not retain Canvas and open the Assets drawer", id)
 		}
 	}
-	run("Show Folders")
+	run("show-folders")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetFolder != nil && d.assetFolder.pending }, nil, "root folder")
 	tester.Frame()
 	if d.assetFolder == nil || d.assetFolder.path != "" {
 		t.Fatal("Show Folders did not open the repository root")
 	}
-	run("Show All Assets")
+	run("show-all-assets")
 	if d.assetFolder != nil {
 		t.Fatal("Show All Assets did not close the folder navigator")
 	}
-	run("Show Assets gallery")
+	run("assets-gallery-view")
 	if _, ok := tester.AccessByRole(ui.RoleList, "Asset gallery"); !ok {
 		t.Fatal("Gallery command did not mount the Gallery")
 	}
-	run("Focus asset search")
+	run("focus-asset-search")
 	input, found := tester.AccessByRole(ui.RoleTextField, "Search Assets")
 	if !found || !input.Focused || input.Bounds.W < 96 || input.Bounds.X+input.Bounds.W > 680 {
 		t.Fatalf("search command did not focus a usable filter at 680 px: %#v", input)

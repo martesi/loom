@@ -74,10 +74,7 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	click(canvasAssetLabel(ids["a.png"], "a.png"))
 	b := canvasPointerCard(t, tester, fixture, "b.png", false)
 	testerClickAtWith(tester, ui.Shift, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("add tag")
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, desktop, tester, "add-tag")
 	await("partial — 1 of 2 assets")
 	if _, found := tester.AccessByRole(ui.RoleRegion, "Inspector drawer"); !found {
 		t.Fatal("palette did not open Inspector")
@@ -106,18 +103,9 @@ func TestNativeInspectorEditsTheCurrentCanvasSelection(t *testing.T) {
 	canvasPointerCard(t, tester, fixture, "a.png", true)
 	canvasPointerCard(t, tester, fixture, "b.png", true)
 
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("@shared")
-	awaitPaletteAssets(t, desktop, tester, dispatcher)
-	if assets := desktop.paletteAssetSearch.assets; len(assets) != 2 {
-		t.Fatalf("palette did not find the two newly tagged assets: %+v", assets)
-	}
-	tester.Key(0, ui.KeyEscape)
-	tester.Frame()
-
 	click("Assets")
 	click(assetListItemLabel(ids["c.png"], "c.png"))
-	openPaletteCommand(t, tester, "add tag")
+	runWorkspaceCommand(t, desktop, tester, "add-tag")
 	await("c.png")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	click("New tag")
