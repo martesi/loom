@@ -53,7 +53,7 @@ func TestNativeInspectorEditsFolderOnlyAssetAndUpdatesMountedDetails(t *testing.
 		t.Fatal("fixture must exist only in the folder catalog until the workspace is reloaded")
 	}
 	click(assetListItemLabel(id, name))
-	openPaletteCommand(t, tester, "add tag")
+	runWorkspaceCommand(t, desktop, tester, "add-tag")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	click("New tag")
 	tester.Type("album-tag")

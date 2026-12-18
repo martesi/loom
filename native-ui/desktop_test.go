@@ -70,24 +70,6 @@ func TestBackInvalidatesDelayedWorkspaceLoad(t *testing.T) {
 	}
 }
 
-func TestDesktopCloseResetsCommandPalette(t *testing.T) {
-	desktop := &Desktop{palette: CommandPaletteState{
-		Open: true, Query: "canvas", AssetRepositoryID: "repo", AssetRequestID: "stale",
-		optionsOpened: true, inputFocused: true, restoreFocus: true,
-		emission: paletteEmission{
-			Context: paletteEmissionContext{Query: "canvas", OwnerGeneration: 7, Ready: true},
-			Options: []paletteEmittedOption{{ID: "command:stale", Enabled: true}}, PopupEmitted: true,
-		},
-	}}
-	desktop.Close()
-	palette := desktop.palette
-	if palette.Open || palette.Query != "" || palette.AssetRepositoryID != "" || palette.AssetRequestID != "" ||
-		palette.optionsOpened || palette.inputFocused || palette.restoreFocus ||
-		palette.emission.Context != (paletteEmissionContext{}) || palette.emission.Options != nil || palette.emission.PopupEmitted {
-		t.Fatalf("closed desktop retained palette state: %#v", desktop.palette)
-	}
-}
-
 func TestBackIgnoresLoadThatFinishesAfterBackBegins(t *testing.T) {
 	isolateConfigDir(t)
 	dispatcher := newQueuedDispatcher()
@@ -252,7 +234,7 @@ func TestFailedBackToRecentKeepsMountedWorkspace(t *testing.T) {
 	for desktop.loading {
 		awaitUpdate(t, dispatcher)()
 	}
-	if desktop.workspace != workspace || desktop.selectedID != selectedID || desktop.loading || desktop.errorText == "" {
+	if desktop.workspace != workspace || desktop.selectedID != selectedID || desktop.loading || desktop.revealNotice.Peek().title != "Couldn’t open Recent" {
 		t.Fatalf("failed Back changed the mounted workspace: workspaceSame=%v selected=%d/%d loading=%v error=%q",
 			desktop.workspace == workspace, desktop.selectedID, selectedID, desktop.loading, desktop.errorText)
 	}
@@ -291,7 +273,7 @@ func TestQueuedOldCompletionCannotClearNewOperationState(t *testing.T) {
 	}
 	close(releaseNew)
 	awaitUpdate(t, dispatcher)()
-	if desktop.loading || desktop.errorText == "" {
+	if desktop.loading || desktop.revealNotice.Peek().title != "Couldn’t open repository" {
 		t.Fatalf("new completion state: loading=%v error=%q", desktop.loading, desktop.errorText)
 	}
 }

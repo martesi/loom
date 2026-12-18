@@ -51,7 +51,7 @@ type settingsQueueOperation struct {
 
 func (d *Desktop) canOpenWorkspaceSettingsOnUI() bool {
 	return !d.closed && !d.loading && d.workspace != nil && d.dispatcher != nil && !d.settingsOpen &&
-		!d.palette.Open && !d.inspectorModalOnUI() && d.lightbox == nil &&
+		!d.inspectorModalOnUI() && d.lightbox == nil &&
 		d.trashConfirmation == nil && d.folderCreate == nil && !d.mediaPickerPending &&
 		d.canvasPointer.scope.workspace == nil
 }
@@ -88,10 +88,6 @@ func (d *Desktop) openSettingsOnUI(tab int, recentID string) {
 		return
 	}
 	d.settingsReturnFocus = &d.pageFocus
-	if d.paletteDismissedFromHeader {
-		d.settingsReturnFocus = &d.commandButtonFocus
-	}
-	d.paletteDismissedFromHeader = false
 	d.settingsState.ActiveTab = max(settingsTabRepository, min(tab, settingsTabKeyboard))
 	d.settingsState.cancelShortcutRecording()
 	d.settingsPaletteRecentID = recentID
@@ -165,7 +161,7 @@ func (d *Desktop) loadSettingsOnUI() {
 	d.deferUIEffect(dispatcher.Invalidate)
 	if !d.enqueueSettingsOperationOnUI(settingsQueueOperation{load: &request}) {
 		d.settingsSnapshot.StorageFailed = true
-		d.settingsSnapshot.Feedback = "Settings loading is unavailable while the window closes."
+		d.showWorkspaceActionFailureOnUI("Couldn’t load settings", "Settings are unavailable while the window closes.")
 		return
 	}
 }
@@ -187,6 +183,7 @@ func (d *Desktop) finishSettingsLoadOnUI(
 		availability := d.settingsSnapshot.Availability[key]
 		availability.Loading = false
 		if err := errorsByKey[key]; err != nil {
+			log.Printf("native settings failure operation=load_repository_setting setting=%s cause=%v", key, err)
 			availability.LoadFailed = true
 			failed = true
 		} else {
@@ -201,10 +198,11 @@ func (d *Desktop) finishSettingsLoadOnUI(
 	d.settingsSnapshot.ImportMode = settingValue(values[SettingImportMode], "copy")
 	d.settingsSnapshot.ViewLayoutWidth = values[SettingViewLayoutWidth]
 	d.settingsSnapshot.GroupSpacing = settingValue(values[SettingGroupSpacing], "120")
+	d.settingsSnapshot.Feedback = ""
 	if failed {
-		d.settingsSnapshot.Feedback = "Some repository settings could not be loaded."
+		d.showWorkspaceActionFailureOnUI("Couldn’t load settings", "Some repository settings are unavailable. Reopen Settings to try again.")
 	} else {
-		d.settingsSnapshot.Feedback = ""
+		d.clearWorkspaceActionFailureOnUI("Couldn’t load settings")
 		if d.settingsPaletteRecentID != "" {
 			d.recordPaletteRecentOnUI(d.settingsPaletteRecentID)
 			d.settingsPaletteRecentID = ""
@@ -225,6 +223,7 @@ func settingValue(value, fallback string) string {
 func (d *Desktop) settingsActionsOnUI() SettingsActions {
 	return SettingsActions{
 		OnThemeChange:           desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingTheme, value) }),
+		OnPreviewCacheChange:    desktopOnUI(d, func(value string) { d.changeAppearanceOnUI(SettingPreviewCache, value) }),
 		OnImportModeChange:      desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingImportMode, settingsImportModeKey, value) }),
 		OnViewLayoutWidthChange: desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingViewLayoutWidth, settingsViewWidthKey, value) }),
 		OnGroupSpacingChange:    desktopOnUI(d, func(value string) { d.saveSettingsValueOnUI(SettingGroupSpacing, arrangeGroupSpacingSetting, value) }),
@@ -273,7 +272,7 @@ func (d *Desktop) saveSettingsValueOnUI(key SettingKey, storeKey, value string) 
 		availability.Saving, availability.SaveFailed = false, true
 		d.settingsSnapshot.Availability[key] = availability
 		d.settingsSnapshot.StorageFailed = true
-		d.settingsSnapshot.Feedback = "Settings saving is unavailable while the window closes."
+		d.showWorkspaceActionFailureOnUI("Couldn’t save settings", "Settings cannot be saved while the window closes.")
 		return
 	}
 	// A repository write outlives the settings modal that accepted it.
@@ -382,7 +381,8 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 	workspaceCurrent := d.workspace != nil && d.repositorySessionID == request.repositorySessionID &&
 		d.workspace.Repository.Path == request.path
 	latest := workspaceCurrent && d.settingsSaving[request.key] == request.requestID
-	var closedNotice string
+	const closedNoticeTitle = "Couldn’t save settings"
+	var openNotice, closedNotice string
 	if latest {
 		label := "repository setting"
 		switch request.key {
@@ -393,20 +393,22 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 		case SettingGroupSpacing:
 			label = "Group spacing"
 		}
-		closedNotice = "Could not save " + label + ". The previous value is still in use. Open Settings to retry."
+		base := "Could not save " + label + ". The previous value is still in use."
+		openNotice = base + " Choose a value to retry."
+		closedNotice = base + " Open Settings to retry."
 	}
 	if err == nil && workspaceCurrent {
 		d.reconcileSettingsWorkspaceOnUI(request.sequence, request.key, request.value)
-		if latest && d.errorText == closedNotice {
-			d.errorText = ""
-			if d.dispatcher != nil {
-				d.deferUIEffect(d.dispatcher.Invalidate)
+		if latest && d.revealNotice != nil {
+			notice := d.revealNotice.Peek()
+			if notice.title == closedNoticeTitle && (notice.reason == closedNotice || notice.reason == openNotice) && notice.generation == d.generation {
+				d.revealNotice.Set(revealErrorNotice{})
 			}
 		}
 	}
 	if !d.settingsOpen || d.settingsSession != request.session || !latest {
 		if err != nil && !isOnlyContextCancellation(err) && latest {
-			d.errorText = closedNotice
+			d.showWorkspaceActionFailureOnUI(closedNoticeTitle, closedNotice)
 			if d.dispatcher != nil {
 				d.deferUIEffect(d.dispatcher.Invalidate)
 			}
@@ -418,7 +420,10 @@ func (d *Desktop) finishSettingsSaveOnUI(request settingsSaveRequest, err error)
 	d.settingsSnapshot.Availability[request.key] = availability
 	if err != nil {
 		d.settingsSnapshot.StorageFailed = true
-		d.settingsSnapshot.Feedback = fmt.Sprintf("Could not save %s: %v", request.key, err)
+		d.settingsSnapshot.Feedback = ""
+		if !isOnlyContextCancellation(err) {
+			d.showWorkspaceActionFailureOnUI(closedNoticeTitle, openNotice)
+		}
 	} else {
 		d.settingsSnapshot.StorageFailed = false
 		d.settingsSnapshot.Feedback = "Settings saved."
@@ -490,6 +495,16 @@ func (d *Desktop) settingsPaletteContextChangedOnUI() {
 // The Wails Settings header uses Lucide's X icon.
 var settingsCloseIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
 
+func settingsActionNotice(notice revealErrorNotice) bool {
+	switch notice.title {
+	case "Repository rescan failed", "Couldn’t invalidate the preview cache", "Couldn’t save settings", "Couldn’t load settings",
+		"Couldn’t save appearance", "Couldn’t save shortcut":
+		return notice.visible()
+	default:
+		return false
+	}
+}
+
 func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 	c := ui.Current()
 	open := ui.NewSignal(true)
@@ -500,9 +515,15 @@ func (d *Desktop) renderSettingsModal(data func() *SettingsSnapshot) {
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .30)))
 		panel.Label("Settings").Style(s.Width(contentWidth)).Style(s.Height(contentHeight)).
 			Style(s.Radius(12), s.Background(func() s.Color { return canvasShellCard(c.Theme()) }), s.BorderWidth(1), s.BorderColor(s.RGBA(0, 0, 0, .10)), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, .25)})).
-			Children(func() {
-				settingsContent(data, d.settingsActionsOnUI(), &d.settingsState, func() { open.Set(false) })
-			})
+			OnKey(func(event ui.KeyEvent) bool {
+				return settingsActionNotice(d.currentWorkspaceRevealNotice()) && d.workspaceActionNoticeKey(event)
+			}).Children(func() {
+			settingsContent(data, d.settingsActionsOnUI(), &d.settingsState, func() { open.Set(false) })
+			errorNotice(func() errorNoticeContent { return d.currentWorkspaceRevealNotice().content() },
+				contentWidth, func() bool { return c.Theme().Dark }, true, func(bool) {
+					d.runOnUI(func() { d.dismissWorkspaceRevealOnUI(false) })
+				})
+		})
 	})
 	d.watchDialogClose(open, nil, func() {
 		if d.settingsOpen {

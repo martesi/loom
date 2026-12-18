@@ -25,7 +25,7 @@ func TestAVIFWithExifKeepsDimensionsAndPixels(t *testing.T) {
 	if got, err := SourceDimensionsContext(t.Context(), src); err != nil || got != (Dimensions{Width: 32, Height: 16}) {
 		t.Fatalf("dimensions = %v, %v; want 32×16", got, err)
 	}
-	for _, decode := range []func([]byte) image.Image{DecodeAVIFStill, DecodeSelectedAVIFStill} {
+	for _, decode := range []func([]byte) image.Image{DecodeAVIFStill, decodeSelectedAVIFForTest} {
 		img := decode(data)
 		if want := image.Rect(0, 0, 32, 16); img == nil || img.Bounds() != want {
 			t.Fatalf("AVIF should render original bounds %v; got %v", want, img)
@@ -65,7 +65,7 @@ func TestOrdinaryAVIFDimensionsWithoutFFprobe(t *testing.T) {
 	if sample.R < 180 || sample.R < sample.G+100 || sample.A < 120 || sample.A > 136 {
 		t.Fatalf("red sample or alpha not preserved: %+v", sample)
 	}
-	selected := DecodeSelectedAVIFStill(data.Bytes())
+	selected := decodeSelectedAVIFForTest(data.Bytes())
 	if _, ok := selected.(*image.NRGBA); !ok {
 		t.Fatalf("selected translucent AVIF type = %T", selected)
 	}
@@ -77,8 +77,49 @@ func TestOrdinaryAVIFDimensionsWithoutFFprobe(t *testing.T) {
 		if _, ok := avifStillConfig(dataWithTag); ok || DecodeAVIFStill(dataWithTag) != nil {
 			t.Errorf("complex AVIF admitted for %q", tag)
 		}
-		if DecodeSelectedAVIFStill(dataWithTag) != nil {
+		if decodeSelectedAVIFForTest(dataWithTag) != nil {
 			t.Errorf("selected AVIF admitted for %q", tag)
 		}
+	}
+}
+
+func decodeSelectedAVIFForTest(data []byte) image.Image {
+	return DecodeSelectedAVIFStill(data, 24<<20)
+}
+
+func TestAVIFExpandedAdmissionRequiresOneDirectStill(t *testing.T) {
+	var ordinary bytes.Buffer
+	pixels := image.NewRGBA(image.Rect(0, 0, 32, 16))
+	for i := 3; i < len(pixels.Pix); i += 4 {
+		pixels.Pix[i] = 255
+	}
+	if err := avif.Encode(&ordinary, pixels,
+		avif.EncodeOptions{Quality: 85, Speed: 10, Threads: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if !avifSingleSelectedPicture(ordinary.Bytes()) {
+		t.Fatal("one reduced-header AV1 still was not admitted")
+	}
+	descriptive, err := os.ReadFile("testdata/lightbox-exif.avif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name          string
+		data          []byte
+		width, height int
+		wantLimit     int
+		admitted      bool
+	}{
+		{"one frame keeps expansion", ordinary.Bytes(), 32, 16, 24 << 20, true},
+		{"legacy layout clamps the engine", descriptive, 32, 16, legacySelectedAVIFPixels, true},
+		{"large additional-item layout stays out", descriptive, 4800, 3584, legacySelectedAVIFPixels, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			limit, admitted := selectedAVIFFrameBudget(tc.data, tc.width, tc.height, 24<<20)
+			if limit != tc.wantLimit || admitted != tc.admitted {
+				t.Fatalf("AV1 engine limit=%d admission=%t, want %d/%t", limit, admitted, tc.wantLimit, tc.admitted)
+			}
+		})
 	}
 }

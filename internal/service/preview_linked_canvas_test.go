@@ -139,7 +139,7 @@ func TestVerifiedLinkedStillRechecksBytesAfterDecode(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded := false
-	err = s.inner.withVerifiedLinkedStill(t.Context(), req, link, func(data []byte) error {
+	err = s.inner.withVerifiedLinkedStill(t.Context(), req, link, scannedPNGByteLimit, func(data []byte) error {
 		decoded = true
 		replace := bytes.Clone(data)
 		replace[len(data)-8] ^= 1

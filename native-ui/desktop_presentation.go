@@ -117,9 +117,6 @@ func (d *Desktop) desktopSettingsSnapshotOnUI() desktopSettingsSnapshot {
 	case d.modeCommandID != 0:
 		snapshot.BusyOperation = "mode-switch"
 	}
-	if d.paletteRescanError != "" {
-		snapshot.Feedback = "Repository rescan failed: " + d.paletteRescanError
-	}
 	return desktopSettingsSnapshot{open: true, data: snapshot}
 }
 
@@ -130,22 +127,6 @@ type desktopShellNotice struct {
 
 func (d *Desktop) desktopShellNoticeOnUI() desktopShellNotice {
 	return desktopShellNotice{d.displayErrorText(), d.cameraStatus, d.arrangeStatus, d.modeStatus, d.visibleCanvasDetailNoticeOnUI()}
-}
-
-type desktopPaletteSnapshot struct {
-	open, loading            bool
-	owner, request, sequence uint64
-	resultCount              int
-	assetError, notice       string
-}
-
-func (d *Desktop) desktopPaletteSnapshotOnUI() desktopPaletteSnapshot {
-	if !d.palette.Open {
-		return desktopPaletteSnapshot{}
-	}
-	search := &d.paletteAssetSearch
-	return desktopPaletteSnapshot{open: true, loading: search.loading, owner: d.paletteContextRevision, sequence: d.paletteOpenSequence,
-		request: search.requestID, resultCount: search.total, assetError: search.errorText, notice: d.paletteNotice()}
 }
 
 // Route changes unmount the old page. Landing updates keep the window and its
@@ -168,8 +149,6 @@ type desktopPresentation struct {
 	lightboxReturnRow *ui.Signal[int64]
 	drawers           *ui.Signal[canvasDrawerView]
 	lastDrawers       canvasDrawerView
-	palette           *ui.Signal[desktopPaletteSnapshot]
-	lastPalette       desktopPaletteSnapshot
 	contextMenu       *ui.Signal[*canvasContextMenu]
 	lastContextMenu   *canvasContextMenu
 	trash             *ui.Signal[*assetTrashConfirmation]
@@ -214,7 +193,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 		canvas := d.canvasFrameOnUI()
 		modeBlocked := d.canvasModeChangeStartBlockedOnUI()
 		drawers := d.canvasDrawerViewOnUI()
-		palette := d.desktopPaletteSnapshotOnUI()
 		inspector := d.desktopInspectorSnapshotOnUI()
 		assets := d.desktopAssetSelectionOnUI()
 		settings := d.desktopSettingsSnapshotOnUI()
@@ -236,7 +214,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 			lightbox: ui.NewSignal(d.lightbox), lastLightbox: d.lightbox,
 			lightboxReturnRow: ui.NewSignal(int64(0)),
 			drawers:           ui.NewSignal(drawers), lastDrawers: drawers,
-			palette: ui.NewSignal(palette), lastPalette: palette,
 			contextMenu: ui.NewSignal(d.canvasContextMenu), lastContextMenu: d.canvasContextMenu,
 			trash: ui.NewSignal(d.trashConfirmation), lastTrash: d.trashConfirmation,
 			inspector: ui.NewSignal(&inspector), lastInspector: &inspector,
@@ -301,23 +278,6 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 			d.runOnUI(d.renderLightbox)
 		}
 	})
-	ui.DynamicOn(func() uint64 {
-		palette := p.palette.Get()
-		if !palette.open {
-			return 0
-		}
-		return palette.sequence + 1
-	}, func(sequence uint64) {
-		if sequence != 0 {
-			commandPalette(&d.palette, func(query string) (CommandPaletteData, CommandPaletteActions) {
-				p.palette.Get()
-				var data CommandPaletteData
-				var actions CommandPaletteActions
-				d.runOnUI(func() { data, actions = d.commandPaletteSourceOnUI(query) })
-				return data, actions
-			}, d.runOnUI)
-		}
-	})
 	ui.DynamicOn(func() *inspectorState {
 		snapshot := p.inspector.Get()
 		if snapshot.owner == nil || snapshot.docked {
@@ -376,7 +336,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	canvas := d.canvasFrameOnUI()
 	modeBlocked := d.canvasModeChangeStartBlockedOnUI()
 	drawers := d.canvasDrawerViewOnUI()
-	palette := d.desktopPaletteSnapshotOnUI()
 	inspector := d.desktopInspectorSnapshotOnUI()
 	assets := d.desktopAssetSelectionOnUI()
 	settings := d.desktopSettingsSnapshotOnUI()
@@ -400,7 +359,7 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 		browseChanged := !reflect.DeepEqual(browse, *p.lastBrowse)
 		detailsChanged := details != p.lastDetails
 		repositoryMenuChanged := repositoryMenu != p.lastRepoMenu
-		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && modeBlocked == p.lastModeBlocked && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && palette == p.lastPalette && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && !repositoryMenuChanged && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
+		if surface == p.lastSurface && sameDesktopLanding(landing, p.lastLanding) && !postersChanged && modeBlocked == p.lastModeBlocked && sameCanvasFrame(canvas, p.lastCanvas) && d.lightbox == p.lastLightbox && drawers == p.lastDrawers && p.lastContextMenu == d.canvasContextMenu && d.trashConfirmation == p.lastTrash && !inspectorChanged && !assetsChanged && !settingsChanged && !appearanceChanged && !browseChanged && !detailsChanged && notice == p.lastNotice && dialogs == p.lastDialogs && !repositoryMenuChanged && slices.Equal(recent, p.lastRecent) && windowNotice == p.lastWindowNotice {
 			continue
 		}
 		p.lastSurface, p.lastLanding, p.lastCanvas = surface, landing, canvas
@@ -419,7 +378,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 			p.lastSettings = &settings
 		}
 		p.lastDrawers = drawers
-		p.lastPalette = palette
 		p.lastContextMenu = d.canvasContextMenu
 		contextMenu := p.lastContextMenu
 		p.lastTrash = d.trashConfirmation
@@ -447,7 +405,6 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 				p.surface.Set(surface)
 				p.lightbox.Set(lightbox)
 				p.drawers.Set(drawers)
-				p.palette.Set(palette)
 				p.contextMenu.Set(contextMenu)
 				p.trash.Set(trash)
 				p.notice.Set(notice)

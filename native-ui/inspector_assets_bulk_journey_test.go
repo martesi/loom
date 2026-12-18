@@ -43,7 +43,7 @@ func TestNativeInspectorEditsSelectedAssetsInGallery(t *testing.T) {
 	second := secondRow.Bounds
 	testerClickAtWith(view, ui.Ctrl, ui.Point{X: second.X + second.W/2, Y: second.Y + second.H/2})
 	view.Frame()
-	openPaletteCommand(t, view, "add tag")
+	runWorkspaceCommand(t, d, view, "add-tag")
 	awaitInspectorReady(t, d, dispatch, view)
 	if !view.HasText("2 assets selected") {
 		t.Fatalf("Inspector did not load the selected Assets: %q", view.Texts())

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -169,20 +170,25 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 			}
 		}
 	}
-	ids, err := commitImportBatch(repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, provenance == importCopyPicker && mode == importCopy, metadata)
+	ids, err := commitImportBatch(context.Background(), repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, provenance == importCopyPicker && mode == importCopy, metadata)
 	if err != nil {
 		return nil, errors.Join(err, recoverImportIntents(repo))
 	}
 	return ids, nil
 }
 
-func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, identities, checksums []string, transfers []importTransfer, place bool, x, y float64, pickerCopy bool, metadata []clipboardPNGMetadata) ([]int64, error) {
+func commitImportBatch(ctx context.Context, repo *store.Repo, batchID string, targets, anchors, identities, checksums []string, transfers []importTransfer, place bool, x, y float64, pickerCopy bool, metadata []clipboardPNGMetadata) ([]int64, error) {
 	for i := range targets {
 		if !sameOwnedImportFile(targets[i], identities[i], checksums[i]) || (transfers[i].Kind == "" && !sameOwnedImportFile(anchors[i], identities[i], checksums[i])) {
 			return nil, fmt.Errorf("published import %q changed before commit", filepath.Base(targets[i]))
 		}
 	}
-	tx, err := repo.DB.Begin()
+	// Verification can read large files. A canceled generated copy must
+	// not commit just because cancellation arrived after publication.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	tx, err := repo.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +248,9 @@ func commitImportBatch(repo *store.Repo, batchID string, targets, anchors, ident
 		}
 	}
 	if _, err := tx.Exec(`DELETE FROM import_batch_intents WHERE batch_id = ?`, batchID); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := repo.CommitOperationLogTx(tx); err != nil {

@@ -111,6 +111,12 @@ func (d *Desktop) startArchiveOnUI(action string) {
 	d.submitAssetLifecycleOnUI(&assetLifecycleRequest{source: d.workspace, action: action, ids: ids})
 }
 
+func assetFailureScope(action string, ids []int64) string {
+	ordered := slices.Clone(ids)
+	slices.Sort(ordered)
+	return action + fmt.Sprint(ordered)
+}
+
 func (d *Desktop) submitAssetLifecycleOnUI(request *assetLifecycleRequest) {
 	if d.modeCommandID != 0 {
 		return
@@ -120,7 +126,12 @@ func (d *Desktop) submitAssetLifecycleOnUI(request *assetLifecycleRequest) {
 		targetPath: d.workspace.Repository.Path, lifecycle: request,
 	})
 	if !ok {
-		d.errorText = "Asset update failed: repository queue is unavailable. Try again."
+		title := "Couldn’t update assets"
+		if request.action == compressAssetMenuAction {
+			title = compressionFailureTitle
+		}
+		d.showScopedWorkspaceActionFailureOnUI(title, "The repository queue is unavailable. Try again.", assetFailureScope(request.action, request.ids))
+		log.Printf("native assets failure operation=update_lifecycle action=%s cause=queue_unavailable", request.action)
 	} else {
 		d.assetLifecycleCommandID = id
 		d.errorText = ""
@@ -259,32 +270,38 @@ func (d *Desktop) applyAssetLifecycleOutcomeOnUI(slot currentCommandOutcome) {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
 	}
+	var failureScope string
+	if result != nil {
+		failureScope = assetFailureScope(result.lifecycle.action, result.lifecycle.ids)
+	}
 	if slot.Outcome.Status == commandSucceeded && result != nil && reconciliationErr == nil {
+		d.clearWorkspaceActionFailureOnUI("Couldn’t update assets", failureScope)
 		if result.lifecycle.action != retryTrashCleanupAction {
 			d.recordPaletteRecentOnUI(result.lifecycle.action)
 		}
 	} else {
-		d.errorText = "Asset update failed. Check the asset state before trying again."
+		reason := "Asset update failed. Check the asset state before trying again."
 		switch {
 		case errors.Is(slot.Outcome.Err, service.ErrRestoreSourceMissing):
-			d.errorText = "Assets stayed in Trash. An original file is missing."
+			reason = "Assets stayed in Trash. An original file is missing."
 		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchScopeChanged):
-			d.errorText = "No assets changed. Select the current assets and try again."
+			reason = "No assets changed. Select the current assets and try again."
 		case errors.Is(slot.Outcome.Err, service.ErrTrashBatchImportPending):
-			d.errorText = "No assets changed. Reopen the repository to resolve the pending import."
+			reason = "No assets changed. Reopen the repository to resolve the pending import."
 		}
 		if result != nil && result.lifecycle.action == purgeAssetsAction {
 			switch {
 			case result.purgeCommitted:
-				d.errorText = "Assets removed from Loom. File cleanup or refresh did not finish."
+				reason = "Assets removed from Loom. File cleanup or refresh did not finish."
 			case errors.Is(slot.Outcome.Err, service.ErrTrashPurgeScopeChanged):
-				d.errorText = "Nothing deleted. Trash changed. Select the assets and confirm again."
+				reason = "Nothing deleted. Trash changed. Select the assets and confirm again."
 			default:
-				d.errorText = "Purge did not commit. Check Trash before trying again."
+				reason = "Purge did not commit. Check Trash before trying again."
 			}
 		} else if result != nil && result.lifecycle.action == retryTrashCleanupAction {
-			d.errorText = "Cleanup is incomplete. Loom leaves changed files untouched."
+			reason = "Cleanup is incomplete. Loom leaves changed files untouched."
 		}
+		d.showScopedWorkspaceActionFailureOnUI("Couldn’t update assets", reason, failureScope)
 		log.Printf("native assets failure operation=update_lifecycle status=%s cause=%v", slot.Outcome.Status, errors.Join(slot.Outcome.Err, reconciliationErr))
 	}
 	d.bumpPaletteContextOnUI()
@@ -368,7 +385,6 @@ func (d *Desktop) refreshAssetCatalogOnUI() {
 	d.assetTagFilterCatalog = current
 	d.assetStatusVersion++
 	d.rebuildAssetOrder()
-	d.cancelPaletteAssetSearchOnUI(true)
 }
 
 func carryArchiveTagFilterKey(before, after assetTagFilterCatalog, key int) int {

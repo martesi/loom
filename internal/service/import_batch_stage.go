@@ -60,6 +60,10 @@ func createImportIntent(repo *store.Repo, batchID string, targets, anchors, chec
 }
 
 func writeImportStage(repo *store.Repo, batchID string, ordinal int, path string, data []byte, wantHash string) (string, error) {
+	return writeImportStageFromReader(repo, batchID, ordinal, path, bytes.NewReader(data), int64(len(data)), wantHash)
+}
+
+func writeImportStageFromReader(repo *store.Repo, batchID string, ordinal int, path string, data io.Reader, size int64, wantHash string) (string, error) {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", err
@@ -75,8 +79,8 @@ func writeImportStage(repo *store.Repo, batchID string, ordinal int, path string
 	if _, err := repo.DB.Exec(`UPDATE import_batch_intent_files SET file_identity = ? WHERE batch_id = ? AND ordinal = ?`, identity, batchID, ordinal); err != nil {
 		return "", errors.Join(err, file.Close())
 	}
-	written, writeErr := io.Copy(file, bytes.NewReader(data))
-	if writeErr == nil && written != int64(len(data)) {
+	written, writeErr := io.Copy(file, data)
+	if writeErr == nil && written != size {
 		writeErr = io.ErrShortWrite
 	}
 	if writeErr == nil {

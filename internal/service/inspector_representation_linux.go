@@ -4,6 +4,7 @@ package service
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +92,7 @@ func representationIdentity(file *os.File) (string, error) {
 	return store.FileIdentityAt("", info), nil
 }
 
-func (m *inspectorRepresentation) stage(data []byte) error {
+func (m *inspectorRepresentation) stage(data io.Reader) error {
 	file, err := m.stash.OpenFile(m.entry.Incoming, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -101,7 +102,7 @@ func (m *inspectorRepresentation) stage(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := file.Write(data); err != nil {
+	if _, err := io.Copy(file, data); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {

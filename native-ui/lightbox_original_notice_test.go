@@ -27,7 +27,7 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	const fallbackName = "fallback.png"
 	const failedName = "private-unreadable.png"
 	writeColdFixturePNG(t, filepath.Join(root, fallbackName))
-	if err := os.Truncate(filepath.Join(root, fallbackName), 9<<20); err != nil {
+	if err := os.Truncate(filepath.Join(root, fallbackName), (128<<20)+1); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, failedName), []byte("not a PNG"), 0600); err != nil {

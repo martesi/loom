@@ -28,7 +28,7 @@ func (d *Desktop) backToRecentOnUI() {
 	// separate native queues must also finish before releasing the registry
 	// claim, or a new window could write over an accepted save.
 	if d.claimRepositoryWindow != nil && d.workspace != nil && d.pendingBackgroundWork() {
-		d.errorText = "Wait for repository work to finish, then open Recent."
+		d.showWorkspaceActionFailureOnUI("Couldn’t open Recent", "Wait for repository work to finish, then open Recent.")
 		if d.dispatcher != nil {
 			d.deferUIEffect(d.dispatcher.Invalidate)
 		}
@@ -95,7 +95,7 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 		return
 	}
 	d.filterNotice = ""
-	d.resetCommandPalette()
+	d.bumpPaletteContextOnUI()
 	ctx, generation := d.beginOperation()
 	d.loading = true
 	d.clearPostersOnUI()
@@ -164,10 +164,15 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 			}
 		}
 		queueErr := errRepositoryNavigationQueueUnavailable
-		if transition.kind == navigationSwitch {
+		switch transition.kind {
+		case navigationSwitch:
 			d.setRepositorySwitchError(queueErr)
-		} else {
-			d.setError(queueErr)
+		case navigationNativeMediaImport:
+			d.reportNativeMediaImportFailureOnUI(queueErr)
+		case navigationBackToRecent:
+			d.reportRepositoryActionFailureOnUI("Couldn’t open Recent", queueErr)
+		default:
+			d.reportRepositoryActionFailureOnUI("Couldn’t open repository", queueErr)
 		}
 		return
 	}
@@ -189,7 +194,7 @@ func (d *Desktop) startOwnedNavigation(load desktopLoad, transition navigationTr
 		d.deferUIEffect(func() { d.owner.Cancel(previousID) })
 	}
 	d.filterNotice = ""
-	d.resetCommandPalette()
+	d.bumpPaletteContextOnUI()
 	d.loading = true
 	d.clearPostersOnUI()
 	d.errorText = ""
@@ -224,7 +229,6 @@ func (d *Desktop) finishNavigationOnUI(result *desktopNavigationResult) {
 func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) context.CancelFunc {
 	generation := result.generation
 	workspace, recent, err := result.payload.workspace, result.payload.recent, result.payload.err
-	safeError := result.transition.kind == navigationSwitch
 	if !d.isCurrent(generation) {
 		return nil
 	}
@@ -232,13 +236,13 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	d.loading = false
 	d.canvasMarquee = nil
 	if workspace != nil {
-		d.cancelPaletteAssetSearchOnUI(true)
 		d.modeReconciliationRequired = false
 		d.modeRetry = modeGeometryRetryState{}
 		d.modeCommandRetry = false
 		d.modeStatus = ""
 		repositoryChanged := d.workspace == nil || d.workspace.Repository.Path != workspace.Repository.Path
 		if repositoryChanged {
+			d.clearWorkspaceActionFailureOnUI(cameraFailureTitle)
 			d.resetRetainedPostersOnUI()
 			d.canvasDismissedNotice = ""
 			d.canvasDrawers = canvasDrawerState{}
@@ -293,9 +297,11 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 			}
 			if imported := workspace.nativeMediaImport; imported != nil {
 				preserveSettingsChangedDuringRescan(workspace, d.workspace, nil, nil)
-				if imported.editStage != nil && workspace.Mode == d.workspace.Mode {
-					if stageErr := workspace.stageEditPaste(imported); stageErr != nil {
-						err = fmt.Errorf("files were imported, but could not be staged on Canvas: %w", stageErr)
+				if imported.editStage != nil {
+					if workspace.Mode != d.workspace.Mode {
+						err = fmt.Errorf("%w: Canvas mode changed during import", errNativeImportStage)
+					} else if stageErr := workspace.stageEditPaste(imported); stageErr != nil {
+						err = fmt.Errorf("%w: %w", errNativeImportStage, stageErr)
 					}
 				}
 			}
@@ -343,7 +349,18 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 		d.installNativeMediaImportOnUI(workspace.nativeMediaImport)
 		workspace.nativeMediaImport = nil
 		if d.preview != nil {
-			d.deferUIEffect(d.preview.setRepository(workspace.Repository.Path))
+			path := workspace.Repository.Path
+			if repositoryChanged {
+				if done := d.trackNoOwnerWork(); done != nil {
+					go func() {
+						defer done()
+						if err := service.PruneNativePreviewDiskCache(context.Background(), path); err != nil {
+							log.Printf("loom: apply preview cache disk budget on open: %v", err)
+						}
+					}()
+				}
+			}
+			d.deferUIEffect(d.preview.setRepository(path))
 			d.deferUIEffect(d.preview.setSelectionForSnapshot(d.selectedID, d.selectedAssetIsVideo(), d.page == assetsPage, d.assetStatusVersion))
 			if d.selectedID > 0 && d.page == assetsPage {
 				d.previewStatus = previewViewState{Kind: previewViewLoading}
@@ -374,10 +391,15 @@ func (d *Desktop) finishNavigationResultOnUI(result *desktopNavigationResult) co
 	if err != nil {
 		d.rebindModeRetryAfterFailedNavigation(generation)
 		d.restoreWorkspacePreview()
-		if safeError {
+		switch result.transition.kind {
+		case navigationSwitch:
 			d.setRepositorySwitchError(err)
-		} else {
-			d.setError(err)
+		case navigationNativeMediaImport:
+			d.reportNativeMediaImportFailureOnUI(err)
+		case navigationBackToRecent:
+			d.reportRepositoryActionFailureOnUI("Couldn’t open Recent", err)
+		default:
+			d.reportRepositoryActionFailureOnUI("Couldn’t open repository", err)
 		}
 		return operationCancel
 	}
@@ -465,7 +487,40 @@ func (d *Desktop) clearWorkspaceForRecent() {
 func (d *Desktop) setRepositorySwitchError(err error) {
 	category := repositorySwitchErrorCategory(err)
 	log.Printf("native repository failure operation=repository_switch category=%s", category)
-	d.errorText = "Workspace error: Repository switch failed (" + category + "). The current repository remains open."
+	if isOnlyContextCancellation(err) {
+		return
+	}
+	reason := repositoryActionFailureReason(err) + " The current repository remains open."
+	d.showWorkspaceActionFailureOnUI("Repository switch failed", d.withUnsavedCameraReason(reason))
+}
+
+func (d *Desktop) reportRepositoryActionFailureOnUI(title string, err error) {
+	if isOnlyContextCancellation(err) {
+		return
+	}
+	log.Printf("native repository failure action=%q cause=%v", title, err)
+	reason := repositoryActionFailureReason(err)
+	if title == "Couldn’t open Recent" || title == "Couldn’t open repository" {
+		reason = d.withUnsavedCameraReason(reason)
+	}
+	d.showWorkspaceActionFailureOnUI(title, reason)
+}
+
+func repositoryActionFailureReason(err error) string {
+	switch {
+	case errors.Is(err, errRepositoryWindowClosing):
+		return "The repository window is still closing. Try again."
+	case errors.Is(err, errRepositoryNavigationQueueUnavailable):
+		return "The repository queue is unavailable. Try again."
+	}
+	switch repositorySwitchErrorCategory(err) {
+	case "missing":
+		return "The repository or one of its files is unavailable. Check its location and try again."
+	case "permission":
+		return "Check the repository permissions and try again."
+	default:
+		return "Try again."
+	}
 }
 
 func repositorySwitchErrorCategory(err error) string {

@@ -170,11 +170,19 @@ func TestDesktopDisplaysRepositoryOpenErrorsWithoutEnteringWorkspace(t *testing.
 	awaitCommand(t, desktop.owner, commandID)
 	awaitUpdate(t, dispatcher)()
 	tester.Frame()
-	if desktop.workspace != nil || !strings.Contains(desktop.errorText, "open repo at") {
-		t.Fatalf("failed open state: workspace=%#v error=%q", desktop.workspace, desktop.errorText)
+	if desktop.workspace != nil {
+		t.Fatalf("failed open entered a workspace: %#v", desktop.workspace)
 	}
-	if !tester.HasText("Workspace error:") {
-		t.Fatalf("user-visible open error missing: %q", tester.Texts())
+	if _, ok := tester.AccessByRole(ui.RoleAlert, "Couldn’t open repository"); !ok ||
+		desktop.errorText != "" || tester.HasText(badPath) {
+		t.Fatalf("safe launcher notification missing: %q", tester.Texts())
+	}
+	if err := tester.Click("Dismiss notification"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if desktop.revealNotice.Peek().visible() {
+		t.Fatal("landing notice was not dismissible")
 	}
 }
 

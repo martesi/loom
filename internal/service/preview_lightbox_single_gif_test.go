@@ -17,7 +17,7 @@ func TestLightboxRenditionSingleFrameGIFShowsOriginalWithoutAnimation(t *testing
 	root := t.TempDir()
 	path := filepath.Join(root, "still.gif")
 	fill := color.RGBA{B: 233, A: 255}
-	bounds := image.Rect(0, 0, 1240, 720)
+	bounds := image.Rect(0, 0, 4800, 720)
 	source := image.NewPaletted(bounds, color.Palette{fill})
 	file, err := os.Create(path)
 	if err != nil {

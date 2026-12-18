@@ -151,10 +151,6 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	if desktop.tagFilterKey != activeTagKey || !tester.HasText("1 asset") {
 		t.Fatalf("active tag filter key/count = %d/%q, want %d and one row", desktop.tagFilterKey, tester.Texts(), activeTagKey)
 	}
-	activePalette, _ := desktop.activePaletteAssets()
-	if len(activePalette) != 1 || activePalette[0].FileName != "active-plain.png" {
-		t.Fatalf("active-only palette after active tag filter = %#v", activePalette)
-	}
 
 	activeRow := rowForName(workspace.Assets, "active-plain.png")
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(activeRow.ID, activeRow.FileName))
@@ -184,10 +180,6 @@ func TestNativeAssetsStatusSelectorDefaultsToActive(t *testing.T) {
 	chooseArchivedAssetTagWithKeyboard(t, tester, desktop, "Archived only")
 	if !tester.HasText("1 asset") || !hasVisibleAsset(tester, fixture, "archived-plain.png") {
 		t.Fatalf("archived tag filter did not use archived rows: %q", tester.Texts())
-	}
-	activePalette, _ = desktop.activePaletteAssets()
-	if len(activePalette) != 1 || activePalette[0].FileName != "active-plain.png" {
-		t.Fatalf("archived tag filter changed active-only palette: %#v", activePalette)
 	}
 
 	clickDrawerPaletteControl(t, tester, "Remove tag filter: Archived only")

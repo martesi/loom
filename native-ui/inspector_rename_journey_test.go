@@ -75,10 +75,7 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	writePNG(t, untracked, color.RGBA{G: 177, A: 255})
 	click(assetListItemLabel(bID, "b.png"))
 	oldThumb := desktop.workspace.relations.active[bID].ThumbURL
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Type("rename file")
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
+	runWorkspaceCommand(t, desktop, tester, "move-rename-file")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	if !tester.Focused("File path") {
 		t.Fatal("rename command did not focus the Inspector file name")
@@ -127,7 +124,7 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 	if _, err := fixtureDB.Exec("DROP TRIGGER reject_rename_history"); err != nil {
 		t.Fatal(err)
 	}
-	openPaletteCommand(t, tester, "rename file")
+	runWorkspaceCommand(t, desktop, tester, "move-rename-file")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	setName(" a.png ")
 	const renamed = "a (1).png"
@@ -205,7 +202,7 @@ func TestNativeInspectorRenamesInMountedFolderAndReopensByOriginalID(t *testing.
 		t.Fatalf("SQLite did not retain renamed asset identity: %+v err=%v", image, err)
 	}
 
-	openPaletteCommand(t, tester, "rename file")
+	runWorkspaceCommand(t, desktop, tester, "move-rename-file")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	// A filename change does not transcode the bytes. The preview still needs
 	// the new media-kind identity, rather than remaining on its image tier.
@@ -289,7 +286,7 @@ func TestNativeInspectorRenameUpdatesAllStatusesGallery(t *testing.T) {
 	old := assetListItemLabel(id, "newest.png")
 	exposeMetadataJourneyControl(tester, "Asset gallery", old)
 	click(old)
-	openPaletteCommand(t, tester, "rename file")
+	runWorkspaceCommand(t, desktop, tester, "move-rename-file")
 	awaitInspectorReady(t, desktop, dispatcher, tester)
 	click("File path")
 	tester.Key(ui.Cmd, ui.KeyA)

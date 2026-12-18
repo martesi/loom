@@ -24,10 +24,10 @@ func TestNativeSettingsShortcutKeycapsKeepRecordingAndFriendlyLabels(t *testing.
 	click("Settings…")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	click("Keyboard Shortcuts")
-	const change = "Change shortcut for Show commands"
+	const change = "Change shortcut for Toggle Assets"
 	binding, found := tester.AccessByRole(ui.RoleButton, change)
-	if !found || !strings.HasSuffix(binding.Description, displayShortcutText("Mod+K")) ||
-		!tester.HasText("K") || tester.HasText("Mod+K") {
+	if !found || !strings.HasSuffix(binding.Description, displayShortcutText("Mod+B")) ||
+		!tester.HasText("B") || tester.HasText("Mod+B") {
 		t.Fatalf("shortcut binding is not a friendly keycap button: %+v; %q", binding, tester.Texts())
 	}
 	click(change)
@@ -39,7 +39,7 @@ func TestNativeSettingsShortcutKeycapsKeepRecordingAndFriendlyLabels(t *testing.
 		t.Fatalf("recording moved the focused button or did not explain how to cancel: %+v", recording)
 	}
 	click(change)
-	if desktop.settingsState.recordingShortcut != "" || tester.HasText("Press keys…") || !tester.HasText("K") {
+	if desktop.settingsState.recordingShortcut != "" || tester.HasText("Press keys…") || !tester.HasText("B") {
 		t.Fatal("clicking the recording button again did not restore its keycaps unchanged")
 	}
 	if keys := shortcutKeyLabels("Mod+Shift+ArrowDown", false); len(keys) != 1 || !slices.Equal(keys[0], []string{"Ctrl", "Shift", "↓"}) {

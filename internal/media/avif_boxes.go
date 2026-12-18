@@ -54,6 +54,13 @@ func avifMetaChild(typ string, payload []byte) bool {
 // The caller chooses the only container paths to enter. A size of zero is
 // valid only at file level, where the box extends to end of file.
 func walkAVIFBoxes(boxes []byte, topLevel bool, visit func(string, []byte) bool) bool {
+	return walkAVIFBoxStarts(boxes, topLevel, func(typ string, payload []byte, _ uint64) bool {
+		return visit(typ, payload)
+	})
+}
+
+func walkAVIFBoxStarts(boxes []byte, topLevel bool, visit func(string, []byte, uint64) bool) bool {
+	var start uint64
 	for len(boxes) != 0 {
 		if len(boxes) < 8 {
 			return false
@@ -75,9 +82,10 @@ func walkAVIFBoxes(boxes []byte, topLevel bool, visit func(string, []byte) bool)
 		if typ == "uuid" {
 			header += 16
 		}
-		if size < uint64(header) || size > uint64(len(boxes)) || !visit(typ, boxes[header:int(size)]) {
+		if size < uint64(header) || size > uint64(len(boxes)) || !visit(typ, boxes[header:int(size)], start+uint64(header)) {
 			return false
 		}
+		start += size
 		boxes = boxes[int(size):]
 	}
 	return true

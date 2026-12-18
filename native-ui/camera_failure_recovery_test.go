@@ -53,7 +53,7 @@ func TestCameraFailureBlocksSameRepositoryReopenUntilRecovery(t *testing.T) {
 	if !strings.Contains(desktop.cameraStatus, "Camera not saved:") {
 		t.Fatalf("same-repository reload hid failed accepted camera input: %q", desktop.cameraStatus)
 	}
-	if !tester.HasText("Camera not saved:") {
+	if !tester.HasText(cameraFailureTitle) {
 		t.Fatalf("failed camera status was not visible after the blocked reopen: %q", tester.Texts())
 	}
 	if got, err := serviceAPI.GetViewport(repositoryPath); err != nil || got == nil || *got != previous {
@@ -197,7 +197,7 @@ func TestStaleRepositoryCameraOutcomeDoesNotAffectCurrentWorkspace(t *testing.T)
 		t.Fatalf("switch with stale camera outcome did not publish the target workspace (%s): workspace=%#v loading=%v camera=%q texts=%q",
 			cameraTestPathDetails(targetPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.loading, desktop.cameraStatus, tester.Texts())
 	}
-	if tester.HasText("Camera not saved:") {
+	if tester.HasText(cameraFailureTitle) {
 		t.Fatalf("stale camera failure leaked into the target workspace: %q", tester.Texts())
 	}
 	if err := openCanvasInJourney(tester); err != nil {
@@ -323,7 +323,7 @@ func TestPendingCameraFailureBlocksRepositorySwitchDependency(t *testing.T) {
 	awaitCommand(t, desktop.owner, navigationID)
 	awaitCameraStatus(t, desktop, dispatcher, tester, "Camera not saved: "+failureText)
 	if desktop.workspace != mountedWorkspace || !cameraTestPathsSameFile(currentPath, cameraWorkspacePath(desktop.workspace)) ||
-		desktop.loading || !tester.HasText("Camera not saved:") || !tester.HasText("current repository") {
+		desktop.loading || !tester.HasText(cameraUnsavedSuffix[1:]) || !tester.HasText("current repository") {
 		t.Fatalf("failed pending camera dependency replaced or stranded the mounted workspace (%s): workspace=%#v loading=%v texts=%q",
 			cameraTestPathDetails(currentPath, cameraWorkspacePath(desktop.workspace)), desktop.workspace, desktop.loading, tester.Texts())
 	}

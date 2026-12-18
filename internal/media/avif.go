@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	maxAVIFStillBytes  = 8 << 20
-	maxAVIFStillAxis   = 4096
-	maxAVIFStillPixels = 8 << 20
+	maxAVIFStillBytes        = 8 << 20
+	maxAVIFStillAxis         = 4096
+	maxAVIFStillPixels       = 8 << 20
+	legacySelectedAVIFPixels = (96 << 20) / 8
 )
 
 // Use an in-process header read for ordinary still AVIF. Keep FFprobe's
@@ -45,11 +46,11 @@ func avifStillDimensions(ctx context.Context, path string) (Dimensions, bool) {
 }
 
 func avifStillConfig(data []byte) (image.Config, bool) {
-	return avifStillConfigWithinBudget(data, maxAVIFStillPixels)
+	return avifStillConfigWithinBudget(data, maxAVIFStillPixels, false)
 }
 
-func avifStillConfigWithinBudget(data []byte, pixelLimit int) (image.Config, bool) {
-	if len(data) < 16 || len(data) > maxAVIFStillBytes || string(data[4:12]) != "ftypavif" {
+func avifStillConfigWithinBudget(data []byte, pixelLimit int, selected bool) (image.Config, bool) {
+	if len(data) < 16 || (!selected && len(data) > maxAVIFStillBytes) || string(data[4:12]) != "ftypavif" {
 		return image.Config{}, false
 	}
 	ftyp := binary.BigEndian.Uint32(data[:4])
@@ -60,8 +61,10 @@ func avifStillConfigWithinBudget(data []byte, pixelLimit int) (image.Config, boo
 		return image.Config{}, false
 	}
 	cfg, err := avif.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
-		cfg.Width > maxAVIFStillAxis || cfg.Height > maxAVIFStillAxis || cfg.Width > pixelLimit/cfg.Height {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > pixelLimit/cfg.Height {
+		return image.Config{}, false
+	}
+	if !selected && (cfg.Width > maxAVIFStillAxis || cfg.Height > maxAVIFStillAxis) {
 		return image.Config{}, false
 	}
 	return cfg, true
@@ -70,13 +73,13 @@ func avifStillConfigWithinBudget(data []byte, pixelLimit int) (image.Config, boo
 // DecodeAVIFStill handles bounded ordinary 8-bit stills, including alpha.
 // An unsupported file returns nil so the caller can keep its legacy renderer.
 func DecodeAVIFStill(data []byte) image.Image {
-	return decodeAVIFStillWithinBudget(data, maxAVIFStillPixels)
+	return decodeAVIFStillWithinBudget(data, maxAVIFStillPixels, false)
 }
 
-// DecodeSelectedAVIFStill allows the selected Lightbox image the same
-// pixel budget as its JPEG and PNG paths. Posters retain their smaller cap.
-func DecodeSelectedAVIFStill(data []byte) image.Image {
-	img := decodeAVIFStillWithinBudget(data, (96<<20)/8)
+// DecodeSelectedAVIFStill uses the caller's selected decoder working budget.
+// Posters retain their smaller, separate admission rules.
+func DecodeSelectedAVIFStill(data []byte, pixelLimit int) image.Image {
+	img := decodeAVIFStillWithinBudget(data, pixelLimit, true)
 	// Opaque NRGBA is already premultiplied. Share the decoded pixels
 	// with the native bitmap rather than allocating a second frame.
 	if pixels, ok := img.(*image.NRGBA); ok && pixels.Opaque() {
@@ -85,10 +88,16 @@ func DecodeSelectedAVIFStill(data []byte) image.Image {
 	return img
 }
 
-func decodeAVIFStillWithinBudget(data []byte, pixelLimit int) image.Image {
-	cfg, ok := avifStillConfigWithinBudget(data, pixelLimit)
+func decodeAVIFStillWithinBudget(data []byte, pixelLimit int, selected bool) image.Image {
+	cfg, ok := avifStillConfigWithinBudget(data, pixelLimit, selected)
 	if !ok {
 		return nil
+	}
+	if selected {
+		pixelLimit, ok = selectedAVIFFrameBudget(data, cfg.Width, cfg.Height, pixelLimit)
+		if !ok {
+			return nil
+		}
 	}
 	img, ci, err := avif.DecodeColor(bytes.NewReader(data), avif.Options{FrameSizeLimit: pixelLimit})
 	if err != nil || img == nil || img.Bounds() != image.Rect(0, 0, cfg.Width, cfg.Height) ||
@@ -99,4 +108,27 @@ func decodeAVIFStillWithinBudget(data []byte, pixelLimit int) image.Image {
 		return nil
 	}
 	return img
+}
+
+// SelectedAVIFSupportsExpandedBudget preserves legacy eligible layouts while
+// admitting only one verified frame for the wider selected decoding budget.
+func SelectedAVIFSupportsExpandedBudget(data []byte, width, height int) bool {
+	_, ok := selectedAVIFFrameBudget(data, width, height, legacySelectedAVIFPixels)
+	// With a proved single picture the caller's expanded allocation budget,
+	// not the prior pixel limit, determines its dimensions.
+	return ok
+}
+
+func selectedAVIFFrameBudget(data []byte, width, height, pixelLimit int) (int, bool) {
+	if width <= 0 || height <= 0 {
+		return 0, false
+	}
+	if avifSingleSelectedPicture(data) {
+		return pixelLimit, true
+	}
+	// A file can declare a small canvas while its coded frames are larger.
+	// Do not pass the wider AV1 allocation limit to an unproven item.
+	pixelLimit = min(pixelLimit, legacySelectedAVIFPixels)
+	return pixelLimit, len(data) <= maxAVIFStillBytes && width <= maxAVIFStillAxis &&
+		height <= maxAVIFStillAxis && width <= pixelLimit/height
 }

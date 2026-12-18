@@ -24,7 +24,7 @@ func TestLightboxModernStillUsesSelectedBudget(t *testing.T) {
 		height int
 		alpha  uint8
 	}{
-		{".avif", 4096, 2160, 255},
+		{".avif", 4300, 3000, 255},
 		{".webp", 4000, 3000, 128},
 	} {
 		t.Run(tc.ext, func(t *testing.T) {
@@ -54,7 +54,7 @@ func TestLightboxModernStillUsesSelectedBudget(t *testing.T) {
 				}
 				exif := webpTestChunk("EXIF", webpDescriptionEXIF())
 				withEXIF := webpEXIFTestFixture(encoded.Bytes(), bounds.Size(), 0x08, exif)
-				if pixels, _ := decodeSelectedLightboxOriginal(t.Context(), withEXIF, tc.ext); pixels == nil || pixels.Bounds() != bounds {
+				if pixels, _ := decodeSelectedLightboxOriginal(t.Context(), withEXIF, tc.ext, nil); pixels == nil || pixels.Bounds() != bounds {
 					t.Fatal("no-op EXIF changed selected large-frame admission")
 				}
 			}

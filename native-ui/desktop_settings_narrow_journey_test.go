@@ -95,7 +95,7 @@ func TestNativeSettingsScopesAndHeader(t *testing.T) {
 			}
 			nav, found := tester.AccessByRole(ui.RoleNavigation, "Settings sections")
 			key := button("Keyboard Shortcuts")
-			repository, appearance := button("Repository"), button("Appearance")
+			repository, appearance := button("Repository"), button("App")
 			if !found || nav.Bounds.W != 176 || key.Bounds.Y+key.Bounds.H > nav.Bounds.Y || repository.Bounds.Y >= appearance.Bounds.Y || repository.Current != ui.CurrentPage || !tester.HasText("Applies only to the open repository.") || tester.HasText("Theme") {
 				t.Fatalf("unexpected Settings navigation: %+v %+v %+v %+v", nav, key, repository, appearance)
 			}
@@ -106,8 +106,8 @@ func TestNativeSettingsScopesAndHeader(t *testing.T) {
 				t.Fatal("scroll moved header or rail")
 			}
 			button("Invalidate cache")
-			click("Appearance")
-			if button("Appearance").Current != ui.CurrentPage || !tester.HasText("Saved for your user account on this device. Applies across repositories.") || !tester.HasText("Theme") || tester.HasText("Import files as") {
+			click("App")
+			if button("App").Current != ui.CurrentPage || !tester.HasText("Saved for your user account on this device. Applies across repositories.") || !tester.HasText("Theme") || tester.HasText("Import files as") {
 				t.Fatal("Appearance scope is not isolated")
 			}
 			if _, found := tester.AccessByRole(ui.RolePopUpButton, "Density"); found || tester.HasText("Density") {
@@ -123,7 +123,7 @@ func TestNativeSettingsScopesAndHeader(t *testing.T) {
 			}
 			tester.Key(0, ui.KeyEnter)
 			tester.Frame()
-			if button("Keyboard Shortcuts").Current != ui.CurrentPage || button("Appearance").Current == ui.CurrentPage || !tester.HasText("Open Settings") || tester.HasText("Theme") {
+			if button("Keyboard Shortcuts").Current != ui.CurrentPage || button("App").Current == ui.CurrentPage || !tester.HasText("Open Settings") || tester.HasText("Theme") {
 				t.Fatalf("keyboard page: %v", tester.Texts())
 			}
 			capture("Keyboard")

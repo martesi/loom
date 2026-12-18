@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -14,18 +15,15 @@ func attachPaletteTestDispatcher(t *testing.T, desktop *Desktop) *queuedDispatch
 	return dispatcher
 }
 
-func awaitPaletteAssets(t *testing.T, desktop *Desktop, tester *ui.Tester, dispatcher *queuedDispatcher) {
+func assertPaletteRevealedDrawerAsset(t *testing.T, desktop *Desktop, tester *ui.Tester, id int64, name string) {
 	t.Helper()
-	if message := awaitPaletteAssetSearch(t, desktop, tester, dispatcher); message != "" {
-		t.Fatalf("palette asset search failed: %s", message)
+	if desktop.page != canvasPage || !desktop.canvasDrawers.assetsVisible ||
+		!slices.Equal(desktop.canvasDrawers.assetsSelection, []int64{id}) {
+		t.Fatalf("unplaced hit %s: page=%d shelf=%t selection=%v Canvas selection=%d, want only %d in the Canvas Assets shelf",
+			name, desktop.page, desktop.canvasDrawers.assetsVisible, desktop.canvasDrawers.assetsSelection, desktop.selectedID, id)
 	}
-}
-
-func awaitPaletteAssetSearch(t *testing.T, desktop *Desktop, tester *ui.Tester, dispatcher *queuedDispatcher) string {
-	t.Helper()
-	for desktop.paletteAssetSearch.loading {
-		awaitUpdate(t, dispatcher)()
-		tester.Frame()
+	option, found := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, name))
+	if !found || !option.Checked || option.Offscreen {
+		t.Fatalf("revealed asset is not visible and selected: %+v found=%t", option, found)
 	}
-	return desktop.paletteAssetSearch.errorText
 }

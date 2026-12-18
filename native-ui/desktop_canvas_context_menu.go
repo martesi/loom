@@ -141,16 +141,16 @@ func (d *Desktop) canvasContextActionIDsOnUI(target canvasContextTarget) []strin
 		if archived, _ := d.paletteFindAsset(target.id); archived {
 			archive = "unarchive-selection"
 		}
-		return []string{"find-in-assets", archive, trashAssetsAction, "show-commands"}
+		return []string{"find-in-assets", archive, trashAssetsAction}
 	case canvasContextSelection:
 		if target.id == 0 {
-			return []string{"auto-arrange-selection", "show-commands"}
+			return []string{"auto-arrange-selection"}
 		}
-		return []string{"auto-arrange-selection", trashAssetsAction, "show-commands"}
+		return []string{"auto-arrange-selection", trashAssetsAction}
 	case canvasContextEdge:
-		return []string{"reverse-relationship", "remove-selected-relationships", "show-commands"}
+		return []string{"reverse-relationship", "remove-selected-relationships"}
 	case canvasContextPane:
-		return []string{"select-all-canvas", "auto-arrange-active", "show-commands"}
+		return []string{"select-all-canvas", "auto-arrange-active"}
 	default:
 		return nil
 	}
@@ -252,16 +252,6 @@ func (d *Desktop) renderCanvasContextMenu() {
 					switch id {
 					case trashAssetsAction:
 						d.requestCanvasContextTrashOnUI(menu)
-					case "show-commands":
-						// Open after the current input finishes.
-						c.Post(func() {
-							d.runOnUI(func() {
-								if d.canvasContextMenuCurrentOnUI(menu) {
-									d.openCommandPaletteOnUI()
-									d.deferUIEffect(d.dispatcher.Invalidate)
-								}
-							})
-						})
 					default:
 						d.runPaletteActionOnUI(id)
 					}

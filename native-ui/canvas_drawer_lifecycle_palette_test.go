@@ -26,7 +26,7 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 	tester.Frame()
 	click("Pin Assets drawer")
 	click(assetListItemLabel(b, "b.png"))
-	openDrawerPaletteCommand(t, tester, "archive")
+	runWorkspaceCommand(t, d, tester, "archive-selection")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetLifecycleCommandID != 0 }, nil, "drawer palette archive")
 	tester.Frame()
 	api := &service.ImageService{}
@@ -47,12 +47,12 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 		click(assetListItemLabel(b, "b.png"))
 	}
 	chooseStatus("Archived")
-	openDrawerPaletteCommand(t, tester, "unarchive")
+	runWorkspaceCommand(t, d, tester, "unarchive-selection")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetLifecycleCommandID != 0 }, nil, "drawer palette unarchive")
 	tester.Frame()
 	assertStates(false, false)
 	chooseStatus("Active")
-	openDrawerPaletteCommand(t, tester, "trash selected assets")
+	runWorkspaceCommand(t, d, tester, trashAssetsAction)
 	if confirm := d.trashConfirmation; confirm == nil || !confirm.request.menuDrawer ||
 		!slices.Equal(confirm.request.ids, []int64{b}) {
 		t.Fatal("drawer palette Trash missed the exact drawer selection")
@@ -61,16 +61,7 @@ func TestNativeCanvasDrawerPaletteLifecycleTargetsOnlySelectedAssets(t *testing.
 	awaitTrashLifecycle(t, d, dispatcher, tester, trashAssetsAction)
 	assertStates(false, true)
 	chooseStatus("Trash")
-	openDrawerPaletteCommand(t, tester, "restore from trash")
+	runWorkspaceCommand(t, d, tester, restoreAssetsAction)
 	awaitTrashLifecycle(t, d, dispatcher, tester, restoreAssetsAction)
 	assertStates(false, false)
-}
-
-func openDrawerPaletteCommand(t *testing.T, tester *ui.Tester, query string) {
-	t.Helper()
-	tester.Key(ui.Cmd, ui.KeyK)
-	tester.Frame()
-	tester.Type(query)
-	tester.Key(0, ui.KeyEnter)
-	tester.Frame()
 }

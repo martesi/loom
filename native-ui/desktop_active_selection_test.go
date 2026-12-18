@@ -36,7 +36,7 @@ func TestNativeNarrowInspectorSelectsAndClearsTheActiveAssets(t *testing.T) {
 			switch action {
 			case "Palette select all", "Keyboard select all":
 				if action == "Palette select all" {
-					openPaletteCommand(t, tester, "Select all in active surface")
+					runWorkspaceCommand(t, d, tester, "select-all")
 				} else {
 					tester.Key(ui.Cmd, ui.KeyA)
 					tester.Frame()
@@ -51,7 +51,7 @@ func TestNativeNarrowInspectorSelectsAndClearsTheActiveAssets(t *testing.T) {
 				}
 				return
 			case "Palette clear":
-				openPaletteCommand(t, tester, "Clear selection")
+				runWorkspaceCommand(t, d, tester, "clear-selection")
 			case "Pinned Escape":
 				tester.Key(0, ui.KeyEscape)
 				tester.Frame()

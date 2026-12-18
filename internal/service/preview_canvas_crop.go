@@ -239,7 +239,7 @@ func (p *previewSession) withVerifiedCanvasCropStill(ctx context.Context, r Prev
 		return "", err
 	}
 	ext := strings.ToLower(filepath.Ext(link.row.path))
-	if err := p.withVerifiedLinkedStill(ctx, r, link, func(data []byte) error { return decode(data, ext) }); err != nil {
+	if err := p.withVerifiedLinkedStill(ctx, r, link, scannedPNGByteLimit, func(data []byte) error { return decode(data, ext) }); err != nil {
 		return "", err
 	}
 	return link.token, nil

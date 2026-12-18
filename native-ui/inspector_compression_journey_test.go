@@ -91,8 +91,10 @@ func TestNativeCompressionRejectsChangedOriginal(t *testing.T) {
 	}
 	clickDrawerPaletteControl(t, tester, "Compress")
 	awaitPhotoCompression(t, dispatcher, tester, state)
-	if !strings.HasPrefix(state.notice, "0 compressed, 1 failed") {
-		t.Fatalf("changed source was not reported: %q", state.notice)
+	assertUnifiedActionFailure(t, desktop, tester, compressionFailureTitle,
+		"0 compressed, 1 failed. Check FFmpeg, the original files, and available space.")
+	if state.notice != "" {
+		t.Fatalf("changed source was duplicated in legacy feedback: %q", state.notice)
 	}
 	if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, original) {
 		t.Fatalf("compression changed the external original: %v", err)
@@ -276,7 +278,7 @@ func testInspectorVideoCompression(t *testing.T, replace bool) {
 	}
 	openCatalogDrawer(t, tester)
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(asset.ID, asset.FileName))
-	expectDrawerPaletteAvailability(t, tester, "Compress selected assets", false)
+	expectWorkspaceActionAvailability(t, desktop, tester, "Compress selected assets", false)
 	if _, err := exec.LookPath("ffprobe"); err != nil {
 		t.Skip("FFprobe is required to verify the encoded streams")
 	}
@@ -315,7 +317,7 @@ func openPhotoCompression(t *testing.T, d *Desktop, dispatcher *queuedDispatcher
 		openCatalogDrawer(t, tester)
 	}
 	clickDrawerPaletteControl(t, tester, assetListItemLabel(fixture.ids["a.png"], "a.png"))
-	openPaletteCommand(t, tester, "compress selected assets")
+	runWorkspaceCommand(t, d, tester, "compress-selection")
 	awaitRepositoryPhase(t, dispatcher, func() bool { return d.assetCompression != nil && d.assetCompression.loading }, nil, "compression options")
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleDialog, "Compress images"); !ok || d.assetCompression == nil || d.assetCompression.options.replace() != (mode == "replace") {

@@ -13,7 +13,7 @@ func TestAVIFIgnoresBoxNamesInPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := DecodeSelectedAVIFStill(data)
+	original := decodeSelectedAVIFForTest(data)
 	if original == nil {
 		t.Fatal("missing selected AVIF baseline")
 	}
@@ -31,7 +31,7 @@ func TestAVIFIgnoresBoxNamesInPayload(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantR, wantG, wantB, wantA := original.At(16, 8).RGBA()
-			for _, decode := range []func([]byte) image.Image{DecodeAVIFStill, DecodeSelectedAVIFStill} {
+			for _, decode := range []func([]byte) image.Image{DecodeAVIFStill, decodeSelectedAVIFForTest} {
 				img := decode(tc.data)
 				if img == nil || img.Bounds() != image.Rect(0, 0, 32, 16) {
 					t.Fatalf("unused payload bytes prevented decode: %v", img)

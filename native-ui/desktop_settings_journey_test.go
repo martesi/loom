@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -32,7 +33,8 @@ func TestNativeSettingsSaveFailureRemainsVisibleAfterDialogCloses(t *testing.T) 
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	t.Cleanup(releaseOnce)
 	tester := ui.NewTester(desktop.View, 1000, 700)
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
@@ -54,11 +56,39 @@ func TestNativeSettingsSaveFailureRemainsVisibleAfterDialogCloses(t *testing.T) 
 	awaitUpdate(t, dispatcher)()
 	tester.Frame()
 	const want = "Could not save Import files as. The previous value is still in use. Open Settings to retry."
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t save settings", want)
 	if desktop.settingsOpen || !tester.HasText(want) || tester.HasText("injected delayed settings failure") {
 		t.Fatalf("workspace should show a safe save failure without reopening Settings: %q", tester.Texts())
 	}
 	if got := logs.String(); !strings.Contains(got, "operation=save_repository_setting setting=import_mode cause=injected delayed settings failure") {
 		t.Fatalf("missing detailed developer log: %q", got)
+	}
+}
+
+func TestNativeSettingsKeepsUnrelatedActionNoticeReachable(t *testing.T) {
+	workspace, _ := loadPaletteWorkspace(t, "Settings toast host", []paletteWorkspaceAsset{{name: "settings.png"}})
+	desktop := &Desktop{workspace: workspace, page: canvasPage, generation: 1}
+	dispatcher := attachPaletteTestDispatcher(t, desktop)
+	tester := ui.NewTester(desktop.View, 1000, 700)
+	t.Cleanup(tester.Close)
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
+	awaitSettingsLoad(t, desktop, tester, dispatcher)
+	const title, reason = "Couldn’t copy files", "The clipboard couldn’t accept the files."
+	desktop.runOnUI(func() { desktop.showWorkspaceActionFailureOnUI(title, reason) })
+	tester.Frame()
+	assertUnifiedActionFailure(t, desktop, tester, title, reason)
+	if err := tester.Hover("Action failure"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(time.Minute)
+	assertUnifiedActionFailure(t, desktop, tester, title, reason)
+	if err := tester.Click("Dismiss notification"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if desktop.currentWorkspaceRevealNotice().visible() || !desktop.settingsOpen {
+		t.Fatal("Dismissing an unrelated notice should leave Settings open.")
 	}
 }
 
@@ -77,15 +107,13 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if !desktop.settingsOpen || desktop.settingsState.ActiveTab != settingsTabRepository {
 		t.Fatalf("Settings did not open on Repository: open=%t tab=%d", desktop.settingsOpen, desktop.settingsState.ActiveTab)
 	}
-	if len(desktop.paletteRecentIDs) != 1 || desktop.paletteRecentIDs[0] != "open-settings" {
-		t.Fatalf("successful Settings load was not promoted to recents: %v", desktop.paletteRecentIDs)
-	}
-	if err := tester.Click("Appearance"); err != nil {
+	if err := tester.Click("App"); err != nil {
 		t.Fatal(err)
 	}
 	if theme, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || theme.Disabled || theme.Value != "System" {
@@ -151,26 +179,26 @@ func TestNativeSettingsLoadsAndSavesRepositoryValuesFromSQLite(t *testing.T) {
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatalf("close Settings: %v", err)
 	}
-	if desktop.settingsOpen || !tester.Focused("Show commands") {
-		t.Fatalf("Settings did not restore the command opener: open=%t focused=%t", desktop.settingsOpen, tester.Focused("Show commands"))
+	if desktop.settingsOpen || !tester.Focused("Workspace page") {
+		t.Fatalf("Settings did not restore the command opener: open=%t focused=%t", desktop.settingsOpen, tester.Focused("Workspace page"))
 	}
-	openPaletteCommand(t, tester, "show shortcuts")
+	runWorkspaceCommand(t, desktop, tester, "show-shortcuts")
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if desktop.settingsState.ActiveTab != settingsTabKeyboard {
 		t.Fatalf("shortcut reference opened on tab %d, want Keyboard", desktop.settingsState.ActiveTab)
 	}
 	keyboard, ok := tester.AccessByRole(ui.RoleButton, "Keyboard Shortcuts")
-	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText("Show commands") {
+	if !ok || keyboard.Current != ui.CurrentPage || !tester.HasText("Toggle Assets") {
 		t.Fatalf("persistent keyboard shortcut reference is missing: tab=%#v texts=%q", keyboard, tester.Texts())
 	}
-	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Show commands"); !ok || rebind.Disabled {
+	if rebind, ok := tester.AccessByRole(ui.RoleButton, "Change shortcut for Toggle Assets"); !ok || rebind.Disabled {
 		t.Fatalf("supported shortcut rebinding is not available: %#v found=%t", rebind, ok)
 	}
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatalf("close shortcut reference: %v", err)
 	}
-	if !tester.Focused("Show commands") {
-		t.Fatal("closing the shortcut reference did not restore palette focus")
+	if !tester.Focused("Workspace page") {
+		t.Fatal("closing the shortcut reference did not restore workspace focus")
 	}
 }
 
@@ -182,7 +210,8 @@ func TestNativeSettingsActionIsNotRecentWhenItsLoadFails(t *testing.T) {
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if !desktop.settingsSnapshot.StorageFailed || len(desktop.paletteRecentIDs) != 0 {
 		t.Fatalf("failed Settings load state=%+v recents=%v; failed action must not be promoted", desktop.settingsSnapshot, desktop.paletteRecentIDs)
@@ -212,7 +241,8 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository settings: %v", err)
@@ -257,7 +287,8 @@ func TestNativeSettingsLoadsWaitForPriorWritesAndReconcileClosedSessionSaves(t *
 	if err := tester.Click("Close settings"); err != nil {
 		t.Fatalf("close Settings with queued writes: %v", err)
 	}
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	if !settingsLoadPending(desktop) {
 		t.Fatal("reopened Settings did not wait for the prior FIFO writes")
 	}
@@ -394,7 +425,8 @@ func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
 	}
 	dispatcher := attachPaletteTestDispatcher(t, desktop)
 	tester := ui.NewTester(desktop.View, float32(1000), float32(700))
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open repository settings: %v", err)
@@ -413,18 +445,18 @@ func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
 	}
 	selectImportMode("Move")
 	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
-	if !desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed ||
-		!strings.Contains(desktop.settingsSnapshot.Feedback, "injected first save failure") {
-		t.Fatalf("failed save feedback was not retained: %+v", desktop.settingsSnapshot)
+	const failure = "Could not save Import files as. The previous value is still in use. Choose a value to retry."
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t save settings", failure)
+	if !desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.Feedback != "" ||
+		tester.HasText("injected first save failure") {
+		t.Fatalf("failed save lost field recovery or duplicated raw error inline: %+v", desktop.settingsSnapshot)
 	}
 	selectImportMode("Link")
 	tester.Frame()
-	if !strings.Contains(desktop.settingsSnapshot.Feedback, "injected first save failure") ||
-		!tester.HasText("Could not save import_mode: injected first save failure") {
-		t.Fatalf("retry hid the previous save error before completion: %+v", desktop.settingsSnapshot)
-	}
+	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t save settings", failure)
 	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
-	if desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.ImportMode != "link" || writes != 2 {
+	if desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.ImportMode != "link" || writes != 2 ||
+		desktop.revealNotice.Peek().visible() {
 		t.Fatalf("same-session retry did not save successfully: availability=%+v snapshot=%+v writes=%d", desktop.settingsSnapshot.Availability[SettingImportMode], desktop.settingsSnapshot, writes)
 	}
 	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "link" {
@@ -484,15 +516,20 @@ func TestNativeSettingsSaveFailureQueuedBeforeCloseIsReported(t *testing.T) {
 	}
 }
 
-func openPaletteCommand(t *testing.T, tester *ui.Tester, query string) {
+func runWorkspaceCommand(t *testing.T, d *Desktop, tester *ui.Tester, id string) {
 	t.Helper()
-	if !tester.HasText("Command palette") {
-		if err := tester.Click("Show commands"); err != nil {
-			t.Fatalf("open command palette: %v", err)
-		}
+	runInTestWorkspace(t, d, tester, func() { d.runPaletteActionOnUI(id) })
+}
+
+func runInTestWorkspace(t *testing.T, d *Desktop, tester *ui.Tester, action func()) {
+	t.Helper()
+	tester.Frame()
+	if len(d.presentations) != 1 {
+		t.Fatalf("expected one mounted workspace, got %d", len(d.presentations))
 	}
-	tester.Type(query)
-	tester.Key(0, ui.KeyEnter)
+	for presentation := range d.presentations {
+		presentation.context.Post(func() { d.runOnUI(action) })
+	}
 	tester.Frame()
 }
 

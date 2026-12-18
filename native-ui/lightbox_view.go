@@ -27,7 +27,8 @@ type lightboxViewSnapshot struct {
 	sourceW, sourceH                             int
 	fileReady                                    bool
 	bitmap                                       *ui.Bitmap
-	relatedPosterRevision                        uint64
+	tiles                                        *lightboxTiles
+	relatedPosterRevision, originalNoticeRequest uint64
 	neighbors                                    [2]lightboxNeighbor
 }
 
@@ -42,9 +43,9 @@ func (d *Desktop) lightboxSnapshotOnUI(s *lightboxState) lightboxViewSnapshot {
 	return lightboxViewSnapshot{
 		revealNotice: s.revealNotice, index: s.position.id, filename: asset.FileName, status: s.status, copyStatus: s.copyStatus, originalNotice: s.originalNotice,
 		info: s.info, thumbnailOnly: s.thumbnailOnly, previous: len(s.position.deck) > 1, back: len(s.back) > 0, forward: len(s.forward) > 0,
-		originalUnavailable: s.originalUnavailable, sourceW: s.camera.sourceW, sourceH: s.camera.sourceH,
+		originalUnavailable: s.originalUnavailable, originalNoticeRequest: s.reportedRequest, sourceW: s.camera.sourceW, sourceH: s.camera.sourceH,
 		fileReady: !s.viewOnly && s.fileCheck == nil && validNativeAssetFilePath(asset),
-		bitmap:    s.bitmap, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
+		bitmap:    s.bitmap, tiles: s.tiles, neighbors: s.neighbors, relatedPosterRevision: s.relatedPosterRevision,
 	}
 }
 
@@ -123,7 +124,7 @@ func (d *Desktop) renderLightbox() {
 					if current.originalUnavailable {
 						title = lightboxOpenErrorTitle
 					}
-					return errorNoticeContent{title, current.originalNotice}
+					return errorNoticeContent{title, current.originalNotice, current.originalNoticeRequest}
 				}, stageWidth, func() bool { return true }, true, func(restore bool) {
 					d.runOnUI(func() { d.dismissLightboxNoticeOnUI(s, restore) })
 				})
@@ -176,7 +177,7 @@ func (d *Desktop) dismissLightboxNoticeOnUI(s *lightboxState, restore bool) bool
 	}
 	trigger := s.closeTrigger
 	if s.revealNotice.visible() {
-		trigger = s.revealTrigger
+		trigger = s.revealNotice.trigger
 	}
 	s.revealNotice = revealErrorNotice{}
 	s.originalNotice = ""
@@ -225,7 +226,7 @@ func (d *Desktop) lightboxShortcuts(s *lightboxState) {
 	})
 	zoom := func(factor float64) func() {
 		return func() {
-			if s.bitmap != nil {
+			if s.hasImage() {
 				s.zoomAtCenter(s.camera.zoom * factor)
 			}
 		}
@@ -234,7 +235,7 @@ func (d *Desktop) lightboxShortcuts(s *lightboxState) {
 	key(ui.Shift, ui.KeyEqual, zoom(lightboxZoomMultiplier))
 	key(0, ui.KeyMinus, zoom(1/lightboxZoomMultiplier))
 	key(ui.Cmd, ui.Key0, func() {
-		if s.bitmap != nil {
+		if s.hasImage() {
 			s.zoomAtCenter(1)
 		}
 	})
@@ -252,7 +253,7 @@ func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxVie
 		style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center)).
 		Role(ui.RoleRegion).Label("Preview image").Description(func() string { return model().filename }).Ref(&s.stage)
 	stage.Children(func() {
-		ui.Show(func() bool { return model().bitmap == nil }, func() {
+		ui.Show(func() bool { return !model().hasImage() }, func() {
 			ui.Show(func() bool { return !model().originalUnavailable }, func() {
 				ui.Text(func() string { return model().status }).Style(style.TextColor(lightboxWhite)).Role(ui.RoleStatus)
 			})
@@ -273,21 +274,24 @@ func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxVie
 	})
 	ui.Watch(func() struct {
 		bitmap    *ui.Bitmap
+		tiles     *lightboxTiles
 		neighbors [2]lightboxNeighbor
 	} {
 		current := model()
 		return struct {
 			bitmap    *ui.Bitmap
+			tiles     *lightboxTiles
 			neighbors [2]lightboxNeighbor
-		}{current.bitmap, current.neighbors}
+		}{current.bitmap, current.tiles, current.neighbors}
 	}, func(_, _ struct {
 		bitmap    *ui.Bitmap
+		tiles     *lightboxTiles
 		neighbors [2]lightboxNeighbor
 	}) {
 		stage.Repaint()
 	})
 	stage.Draw(func(p *ui.Painter, bounds ui.Rect) {
-		if s.bitmap == nil {
+		if !s.hasImage() {
 			return
 		}
 		s.advanceAnimation(p)
@@ -298,7 +302,11 @@ func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxVie
 			placement.X += offset
 		}
 		p.Clip(bounds, 0, func() {
-			p.Image(s.bitmap, placement, ui.Contain)
+			if s.tiles != nil {
+				s.tiles.paint(p, s.bitmap, placement, bounds)
+			} else {
+				p.Image(s.bitmap, placement, ui.Contain)
+			}
 			if offset == 0 {
 				return
 			}
@@ -324,3 +332,5 @@ func (d *Desktop) renderLightboxStage(s *lightboxState, model func() lightboxVie
 		return handled
 	})
 }
+
+func (s lightboxViewSnapshot) hasImage() bool { return s.bitmap != nil || s.tiles != nil }

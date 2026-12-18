@@ -19,7 +19,8 @@ func TestNativePreSliceAProjectionSpacingSurvivesPendingSettingsAndReload(t *tes
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
 	assertNativeActiveProjection(t, desktop, 1800, 180)
 
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open Repository Settings: %v", err)
@@ -88,7 +89,8 @@ func TestNativeFreshViewKeepsPendingSettingsUntilArrange(t *testing.T) {
 	desktop, dispatcher, tester := openNativeArrangeJourney(t, fixture.path, 1280, 800)
 	assertNativeActiveProjection(t, desktop, 0, arrangeDefaultGroupSpacing)
 
-	openPaletteCommand(t, tester, "open settings")
+	tester.Key(ui.Cmd, ui.KeyComma)
+	tester.Frame()
 	awaitSettingsLoad(t, desktop, tester, dispatcher)
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatalf("open Repository Settings: %v", err)

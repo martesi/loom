@@ -20,6 +20,7 @@ import (
 )
 
 const windowsDropEffect transfer.Format = "Preferred DropEffect"
+const clipboardCopyFailureTitle = "Couldn’t copy files"
 
 var errClipboardCut = errors.New("Cut files cannot be pasted here. Copy the files first.")
 
@@ -228,7 +229,7 @@ func (d *Desktop) registerFileClipboardShortcuts() {
 	c := ui.Current()
 	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
 		d.runOnUI(func() {
-			if !d.palette.Open && !c.FocusTakesText() {
+			if !c.FocusTakesText() {
 				if d.clipboardDrawerTargetOnUI() {
 					d.canvasDrawers.assetsActive = true
 				}
@@ -238,7 +239,7 @@ func (d *Desktop) registerFileClipboardShortcuts() {
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyV, func() {
 		d.runOnUI(func() {
-			if d.palette.Open || c.FocusTakesText() {
+			if c.FocusTakesText() {
 				return
 			}
 			position, available := d.clipboardPastePositionOnUI()
@@ -354,7 +355,7 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 					return
 				}
 				if err != nil {
-					d.clipboardFailureOnUI("copy", err)
+					d.clipboardFailureOnUI("copy", scope, err)
 					return
 				}
 				d.deferUIEffect(func() {
@@ -372,11 +373,16 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 						removeUnpublishedClipboard(staged)
 						d.runOnUI(func() {
 							if current() {
-								d.clipboardFailureOnUI("copy", err)
+								d.clipboardFailureOnUI("copy", scope, err)
 							}
 						})
 						return
 					}
+					d.runOnUI(func() {
+						if current() {
+							d.clearWorkspaceActionFailureOnUI(clipboardCopyFailureTitle, assetFailureScope("copy", scope.ids))
+						}
+					})
 					go func() {
 						if err := service.PruneClipboardCopies(staging, time.Now()); err != nil {
 							log.Printf("native clipboard operation=prune cause=%T: %v", err, err)
@@ -415,11 +421,11 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 				return
 			}
 			if err != nil {
-				d.clipboardFailureOnUI("paste", err)
+				d.clipboardFailureOnUI("paste", scope, err)
 				return
 			}
 			if len(paths) == 0 {
-				d.clipboardFailureOnUI("paste", transfer.ErrFormat)
+				d.clipboardFailureOnUI("paste", scope, transfer.ErrFormat)
 				return
 			}
 			selected := slices.Clone(paths)
@@ -431,18 +437,24 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 	})
 }
 
-func (d *Desktop) clipboardFailureOnUI(action string, err error) {
+func (d *Desktop) clipboardFailureOnUI(action string, scope clipboardScope, err error) {
 	log.Printf("native clipboard operation=%s cause=%T: %v", action, err, err)
+	title := "Couldn’t paste files"
+	if action == "copy" {
+		title = clipboardCopyFailureTitle
+	}
+	var reason string
 	switch {
 	case errors.Is(err, errClipboardCut):
-		d.errorText = errClipboardCut.Error()
+		reason = errClipboardCut.Error()
 	case errors.Is(err, transfer.ErrFormat):
-		d.errorText = "The clipboard contains no media files."
+		reason = "The clipboard contains no media files."
 	case action == "copy":
-		d.errorText = "Could not copy the selected files."
+		reason = "Could not copy the selected files."
 	default:
-		d.errorText = "Could not read files from the clipboard."
+		reason = "Could not read files from the clipboard."
 	}
+	d.showScopedWorkspaceActionFailureOnUI(title, reason, assetFailureScope(action, scope.ids))
 }
 
 func clipboardStageDirectory() string {

@@ -63,10 +63,16 @@ func (d *Desktop) toggleCanvasLinkControlOnUI() {
 	}
 }
 
+const (
+	pendingLinkFailureScope = "pending-link-target"
+	pendingLinkFailureTitle = "Link relationship failed"
+)
+
 func (d *Desktop) setCanvasLinkDirectionOnUI(tool canvasConnectTool) {
 	if !pendingCanvasLink(tool) || !pendingCanvasLink(d.currentCanvasConnectOnUI().tool) || d.canvasConnect.tool == tool {
 		return
 	}
+	d.clearWorkspaceActionFailureOnUI(pendingLinkFailureTitle, pendingLinkFailureScope)
 	d.canvasConnect.tool = tool
 	d.canvasLinkPreference.direction = tool
 	d.canvasLinkFocusRequest = canvasLinkDestinationFocus
@@ -78,6 +84,7 @@ func (d *Desktop) setCanvasLinkDirectionOnUI(tool canvasConnectTool) {
 func (d *Desktop) cancelCanvasLinkOnUI() {
 	tool := d.currentCanvasConnectOnUI().tool
 	d.canvasConnect = canvasConnectState{}
+	d.clearWorkspaceActionFailureOnUI(pendingLinkFailureTitle, pendingLinkFailureScope)
 	if pendingCanvasLink(tool) && !d.focusCanvas {
 		d.canvasLinkFocusRequest = canvasLinkTriggerFocus
 	} else {

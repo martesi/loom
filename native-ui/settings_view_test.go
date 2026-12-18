@@ -34,7 +34,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	}), float32(900), float32(700))
 
 	assertFound(t, tester, "Settings")
-	if err := tester.Click("Appearance"); err != nil {
+	if err := tester.Click("App"); err != nil {
 		t.Fatal(err)
 	}
 	assertFound(t, tester, "Appearance")
@@ -42,7 +42,7 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	if _, found := tester.AccessByRole(ui.RolePopUpButton, "Density"); found || tester.HasText("Density") {
 		t.Fatal("Appearance contains the retired Density field")
 	}
-	appearanceTab, ok := tester.AccessByRole(ui.RoleButton, "Appearance")
+	appearanceTab, ok := tester.AccessByRole(ui.RoleButton, "App")
 	if !ok || appearanceTab.Current != ui.CurrentPage || !appearanceTab.Focusable {
 		t.Fatalf("Appearance tab accessibility = %#v found=%v", appearanceTab, ok)
 	}
@@ -57,10 +57,10 @@ func TestSettingsViewAppearanceKeyboardAndRepositoryStates(t *testing.T) {
 	}
 
 	// Move backward through the two rail entries to activate the header action.
-	if err := tester.Click("Appearance"); err != nil {
+	if err := tester.Click("App"); err != nil {
 		t.Fatal(err)
 	}
-	if !tester.Focused("Appearance") {
+	if !tester.Focused("App") {
 		t.Fatal("clicking Appearance did not focus the tab")
 	}
 	tester.Key(ui.Shift, ui.KeyTab)
@@ -200,11 +200,11 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 		OnImportModeChange:      func(string) { importChanges++ },
 	}), float32(640), float32(520))
 
-	if err := tester.Click("Appearance"); err != nil {
+	if err := tester.Click("App"); err != nil {
 		t.Fatal(err)
 	}
 	assertFound(t, tester, "Could not load the Theme setting.")
-	assertFound(t, tester, "Changes will not be saved on this device.")
+	assertFound(t, tester, "Some settings are unavailable or unsaved.")
 	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "Theme"); !ok || !access.Disabled {
 		t.Fatalf("Theme should be disabled: %#v found=%v", access, ok)
 	}
@@ -218,8 +218,8 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	if err := tester.Click("Repository"); err != nil {
 		t.Fatal(err)
 	}
-	assertFound(t, tester, "Changes will not be saved on this device.")
-	assertFound(t, tester, "Could not save the Import files as setting.")
+	assertFound(t, tester, "Some settings are unavailable or unsaved.")
+	assertFound(t, tester, "The previous Import files as value is still in use.")
 	assertFound(t, tester, "Saving View layout width…")
 	if access, ok := tester.AccessByRole(ui.RolePopUpButton, "View layout width"); !ok || !access.Disabled {
 		t.Fatalf("saving width selector should be disabled: %#v found=%v", access, ok)
@@ -230,7 +230,7 @@ func TestSettingsViewPerSettingAvailabilityAndStorageFailure(t *testing.T) {
 	if err := tester.Click("Keyboard Shortcuts"); err != nil {
 		t.Fatal(err)
 	}
-	assertFound(t, tester, "Changes will not be saved on this device.")
+	assertFound(t, tester, "Some settings are unavailable or unsaved.")
 	if importChanges != 0 || widthChanges != 0 {
 		t.Fatalf("unexpected callbacks: import=%d width=%d", importChanges, widthChanges)
 	}
@@ -293,7 +293,7 @@ func TestSettingsViewSettingStatesBlockPointerAndKeyboardForEveryControl(t *test
 		name string
 		role ui.AccessRole
 	}{
-		{SettingTheme, "Appearance", "Theme", ui.RolePopUpButton},
+		{SettingTheme, "App", "Theme", ui.RolePopUpButton},
 		{SettingImportMode, "Repository", "Import files as", ui.RolePopUpButton},
 		{SettingViewLayoutWidth, "Repository", "View layout width", ui.RolePopUpButton},
 		{SettingGroupSpacing, "Repository", "Group spacing", ui.RolePopUpButton},

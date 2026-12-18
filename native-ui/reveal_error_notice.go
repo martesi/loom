@@ -3,6 +3,7 @@ package nativeui
 import (
 	"errors"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -13,8 +14,17 @@ import (
 
 type revealErrorNotice struct {
 	title, reason string
+	operation     string
 	generation    uint64
+	occurrence    uint64
 	trigger       ui.Element
+}
+
+var actionNoticeSequence atomic.Uint64
+
+func (n revealErrorNotice) newOccurrence() revealErrorNotice {
+	n.occurrence = actionNoticeSequence.Add(1)
+	return n
 }
 
 func (n revealErrorNotice) visible() bool { return n.reason != "" }
@@ -27,12 +37,16 @@ func (d *Desktop) currentWorkspaceRevealNotice() revealErrorNotice {
 	return n
 }
 
-const revealErrorTitle = "Couldn’t reveal file"
+const (
+	revealErrorTitle    = "Couldn’t reveal file"
+	actionNoticeTimeout = 10 * time.Second
+)
 
 var revealErrorIcon = lightboxIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 8v4.5m0 3.5h.01"/>`)
 
 type errorNoticeContent struct {
 	title, reason string
+	occurrence    uint64
 }
 
 func (n revealErrorNotice) content() errorNoticeContent {
@@ -40,7 +54,7 @@ func (n revealErrorNotice) content() errorNoticeContent {
 	if title == "" {
 		title = revealErrorTitle
 	}
-	return errorNoticeContent{title, n.reason}
+	return errorNoticeContent{title, n.reason, n.occurrence}
 }
 
 func revealFailureReason(err error) string {
@@ -75,6 +89,48 @@ func (d *Desktop) dismissWorkspaceRevealOnUI(restore bool) bool {
 
 func errorNotice(read func() errorNoticeContent, width func() float32, dark func() bool, preview bool, dismiss func(bool)) {
 	c := ui.Current()
+	var notice errorNoticeContent
+	var hovered, focused bool
+	var remaining time.Duration
+	var started time.Time
+	var cancel func()
+	stop := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+	}
+	refreshTimer := func() {
+		if notice.reason == "" {
+			return
+		}
+		if hovered || focused {
+			if cancel != nil {
+				remaining = max(0, remaining-c.Now().Sub(started))
+				stop()
+			}
+			return
+		}
+		if cancel == nil {
+			started = c.Now()
+			current := notice
+			cancel = c.After(remaining, func() {
+				cancel = nil
+				if !hovered && !focused && read() == current {
+					dismiss(false)
+				}
+			})
+		}
+	}
+	ui.OnCleanup(stop)
+	ui.Watch(read, func(next, _ errorNoticeContent) {
+		stop()
+		notice, remaining = next, actionNoticeTimeout
+		if notice.reason == "" {
+			hovered, focused = false, false
+		}
+		refreshTimer()
+	})
 	titleText := func() string { return read().title }
 	reason := func() string { return read().reason }
 	ui.Show(func() bool { return reason() != "" }, func() {
@@ -83,7 +139,7 @@ func errorNotice(read func() errorNoticeContent, width func() float32, dark func
 			Opacity:   true, Pose: true, ExitDuration: 140 * time.Millisecond, ExitEase: ui.CubicBezier(.42, 0, 1, 1),
 		}
 		enter := style.Enter(style.Opacity(0), style.Y(8), style.Scale(.98))
-		if c.Preferences().ReduceMotion {
+		if ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
 			transition.Animation.Duration = 120 * time.Millisecond
 			transition.ExitDuration = 120 * time.Millisecond
 			enter = style.Enter(style.Opacity(0))
@@ -104,8 +160,14 @@ func errorNotice(read func() errorNoticeContent, width func() float32, dark func
 		red := col(style.RGBA(220, 38, 38, 1), style.RGBA(248, 113, 113, 1))
 		hover := style.RGBA(128, 128, 128, .14)
 		badgeBorder := col(style.RGBA(254, 202, 202, .8), style.RGBA(239, 68, 68, .3))
-		ui.Row().Role(ui.RoleGroup).Label("Action failure").Style(style.Position(style.Absolute), style.Right(16), style.Bottom(func() float32 {
+		ui.Row().Role(ui.RoleGroup).Label("Action failure").PassThrough(func() bool { return reason() == "" }).OnHover(func(in bool) {
+			hovered = in
+			refreshTimer()
+		}).Style(style.Position(style.Absolute), style.Right(16), style.Bottom(func() float32 {
 			if !preview && width() < 820 {
+				if titleText() == pendingLinkFailureTitle {
+					return 112 // Leave room below the card for Popover C.
+				}
 				return 60
 			}
 			return 16
@@ -131,7 +193,10 @@ func errorNotice(read func() errorNoticeContent, width func() float32, dark func
 			close := ui.ButtonBase().Label("Dismiss notification").Style(style.Width(28), style.Height(28), style.NoShrink(true),
 				style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(hover)))
 			close.Children(func() { ui.Icon(lightboxCloseIcon).Style(style.Width(14), style.Height(14), style.TextColor(body)) })
-			close.OnClick(func() { dismiss(true) }).OnKey(func(e ui.KeyEvent) bool {
+			close.OnFocus(func(in bool) {
+				focused = in
+				refreshTimer()
+			}).OnClick(func() { dismiss(true) }).OnKey(func(e ui.KeyEvent) bool {
 				if e.Key != ui.KeyEscape || e.Mods != 0 {
 					return false
 				}

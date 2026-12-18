@@ -66,7 +66,7 @@ func (d *Desktop) closeOnUI() {
 	d.assetOrder = nil
 	d.assetOrderStatus = assetStatusActive
 	d.undatedAssetCount = false
-	d.resetCommandPalette()
+	d.bumpPaletteContextOnUI()
 	d.resetRetainedPostersOnUI()
 	var previewEffect func()
 	if preview != nil {

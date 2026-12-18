@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"path/filepath"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -67,7 +68,7 @@ func TestCanvasEmptyAndNoticesFollowLiveTheme(t *testing.T) {
 				if theme != "light" {
 					v.Key(ui.Cmd, ui.KeyComma)
 					awaitSettingsLoad(t, d, v, q)
-					if err := v.Click("Appearance"); err != nil {
+					if err := v.Click("App"); err != nil {
 						t.Fatal(err)
 					}
 					v.Frame()
@@ -84,7 +85,8 @@ func TestCanvasEmptyAndNoticesFollowLiveTheme(t *testing.T) {
 					v.Key(0, ui.KeyEscape)
 					v.Frame()
 				}
-				if d.canvasHost != host || d.workspace.Viewport != viewport || d.windowFocusNotice != notice || !v.HasText("Camera not saved: "+failText) {
+				if d.canvasHost != host || d.workspace.Viewport != viewport || d.windowFocusNotice != notice ||
+					!v.HasText(cameraFailureTitle) || v.HasText(repositoryFocusNoticeTitle) {
 					t.Fatal("theme changed Canvas, camera, or visible notices")
 				}
 				palette := ui.LightTheme()
@@ -94,16 +96,20 @@ func TestCanvasEmptyAndNoticesFollowLiveTheme(t *testing.T) {
 				if newly := v.Untracked()[reads:]; len(newly) != 0 {
 					t.Errorf("untracked reads while changing notice colors: %v", newly)
 				}
+				v.Advance(250 * time.Millisecond)
 				img := v.Image()
 				rgba := func(c s.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
+				noticeFill, noticeInk, noticeBorder := color.RGBA{255, 255, 255, 255}, color.RGBA{15, 23, 42, 255}, color.RGBA{226, 232, 240, 255}
+				if theme == "dark" {
+					noticeFill, noticeInk, noticeBorder = color.RGBA{28, 28, 30, 255}, color.RGBA{244, 244, 245, 255}, color.RGBA{39, 39, 42, 255}
+				}
 				for _, part := range []struct {
 					role              ui.AccessRole
 					label             string
 					fill, ink, border color.RGBA
 				}{
 					{ui.RoleHeading, "Start with an asset", rgba(palette.Surface), rgba(palette.Text), color.RGBA{}},
-					{ui.RoleAlert, "", rgba(palette.Background), rgba(palette.Text), rgba(palette.Danger)},
-					{ui.RoleStatus, repositoryFocusNoticeTitle, rgba(palette.Text), rgba(palette.Background), color.RGBA{}},
+					{ui.RoleGroup, "Action failure", noticeFill, noticeInk, noticeBorder},
 				} {
 					row, ok := v.AccessByRole(part.role, part.label)
 					if !ok {
@@ -116,7 +122,7 @@ func TestCanvasEmptyAndNoticesFollowLiveTheme(t *testing.T) {
 						t.Errorf("theme moved role %v: %v -> %v", part.role, initialBounds[part.role], b)
 					}
 					x, y := int(b.X+b.W-8), int(b.Y+b.H/2)
-					if part.role == ui.RoleAlert {
+					if part.role == ui.RoleGroup {
 						x, y = int(b.X+12), int(b.Y+6)
 					}
 					if fill := img.RGBAAt(x, y); fill != part.fill {
@@ -139,12 +145,12 @@ func TestCanvasEmptyAndNoticesFollowLiveTheme(t *testing.T) {
 					}
 				}
 			}
-			if err := v.Click("Dismiss"); err != nil {
+			if err := v.Click("Dismiss notification"); err != nil {
 				t.Fatal(err)
 			}
-			v.Frame()
-			if v.HasText("Camera not saved: "+failText) || !v.HasText(repositoryFocusNoticeTitle) {
-				t.Fatal("Dismiss did not hide only the camera failure")
+			v.Advance(250 * time.Millisecond)
+			if v.HasText(cameraFailureTitle) || !v.HasText(repositoryFocusNoticeTitle) {
+				t.Fatal("Dismiss did not hide only the camera failure and reveal the focus confirmation")
 			}
 		})
 	}

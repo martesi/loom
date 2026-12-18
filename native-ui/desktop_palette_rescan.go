@@ -57,6 +57,11 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.paletteRescanPending = true
 	d.paletteRescanError = ""
+	if actionID == cacheInvalidateAction {
+		d.clearWorkspaceActionFailureOnUI("Couldn’t invalidate the preview cache")
+	} else {
+		d.clearWorkspaceActionFailureOnUI("Repository rescan failed")
+	}
 	d.errorText = ""
 	d.settingsSnapshot.Feedback = ""
 	d.bumpPaletteContextOnUI()
@@ -81,14 +86,8 @@ func (d *Desktop) startPaletteRescanOnUI(actionID string) {
 	if !accepted {
 		cancel()
 		d.paletteRescanPending = false
-		if actionID == cacheInvalidateAction {
-			d.errorText = "Cache invalidation did not start. Try again."
-		} else {
-			d.paletteRescanError = errRepositoryRescanQueueUnavailable.Error()
-			d.errorText = "Repository rescan failed: " + d.paletteRescanError
-		}
+		d.reportRescanFailureOnUI(actionID == cacheInvalidateAction, errRepositoryRescanQueueUnavailable)
 		d.settingsSnapshot.BusyOperation = ""
-		d.settingsSnapshot.Feedback = d.errorText
 		d.bumpPaletteContextOnUI()
 		d.deferUIEffect(d.dispatcher.Invalidate)
 		return
@@ -193,14 +192,8 @@ func (d *Desktop) finishPaletteRescanOnUI(
 		}
 		if invalidating {
 			d.restoreWorkspacePreview()
-			log.Printf("loom: invalidate preview cache: %v", err)
-			d.errorText = "Could not invalidate the preview cache. Try again."
-		} else {
-			log.Printf("native repository failure operation=rescan category=%s cause=%v", classifyPreviewError(err), err)
-			d.paletteRescanError = "The current workspace remains open. Try again."
-			d.errorText = "Repository rescan failed: " + d.paletteRescanError
 		}
-		d.settingsSnapshot.Feedback = d.errorText
+		d.reportRescanFailureOnUI(invalidating, err)
 		d.bumpPaletteContextOnUI()
 	} else {
 		d.paletteRescanError = ""
@@ -211,7 +204,6 @@ func (d *Desktop) finishPaletteRescanOnUI(
 			workspace.Viewport = d.workspace.Viewport
 			workspace.ViewportSaved = d.workspace.ViewportSaved
 		}
-		d.cancelPaletteAssetSearchOnUI(true)
 		if d.preview != nil {
 			if invalidating {
 				d.deferUIEffect(d.preview.setRepository(repository.Path))
@@ -244,6 +236,24 @@ func (d *Desktop) finishPaletteRescanOnUI(
 	if d.dispatcher != nil {
 		d.deferUIEffect(d.dispatcher.Invalidate)
 	}
+}
+
+func (d *Desktop) reportRescanFailureOnUI(invalidating bool, err error) {
+	if isOnlyContextCancellation(err) {
+		return
+	}
+	reason := "The current workspace remains open. Try again."
+	if errors.Is(err, errRepositoryRescanQueueUnavailable) {
+		reason = "The repository queue is unavailable. Try again."
+	}
+	if invalidating {
+		log.Printf("loom: invalidate preview cache: %v", err)
+		d.showWorkspaceActionFailureOnUI("Couldn’t invalidate the preview cache", reason)
+		return
+	}
+	log.Printf("native repository failure operation=rescan category=%s cause=%v", classifyPreviewError(err), err)
+	d.paletteRescanError = reason
+	d.showWorkspaceActionFailureOnUI("Repository rescan failed", reason)
 }
 
 // Retain the folder and its order without starting a new discovery pass.

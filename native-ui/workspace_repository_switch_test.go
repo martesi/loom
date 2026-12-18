@@ -59,11 +59,7 @@ func TestWorkspaceHeaderSwitchesSQLiteRepositoriesWithoutLeakingSelection(t *tes
 		t.Fatalf("pre-switch state: drawer selection=%v page=%d", desktop.canvasDrawers.assetsSelection, desktop.page)
 	}
 	desktop.pairingFilter = pairingPaired
-	desktop.openCommandPalette()
 	desktop.switchRecentRepository(second.Path)
-	if desktop.palette.Open || desktop.palette.Query != "" {
-		t.Fatalf("repository switch retained palette state: %#v", desktop.palette)
-	}
 	tester.Frame()
 	if _, visible := tester.AccessNamed("Asset pairing"); visible {
 		t.Fatal("pairing control remained visible during repository loading")
@@ -197,19 +193,10 @@ func TestWorkspaceHeaderSwitchFailureRetainsCurrentWorkspaceAndSelection(t *test
 	case errors.Is(outcome.Err, os.ErrClosed):
 		category = "closed"
 	}
-	expectedError := "Workspace error: Repository switch failed (" + category + "). The current repository remains open."
-	if desktop.errorText != expectedError || strings.Contains(desktop.errorText, badPath) {
-		t.Fatalf("switch status = %q, want safe status %q", desktop.errorText, expectedError)
-	}
-	visibleError := false
-	for _, access := range tester.AccessAll() {
-		if access.Name == expectedError {
-			visibleError = true
-			break
-		}
-	}
-	if !visibleError {
-		t.Fatalf("exact switch error is not present in accessible UI text: want=%q accessibility=%#v", expectedError, tester.AccessAll())
+	assertUnifiedActionFailure(t, desktop, tester, "Repository switch failed",
+		repositoryActionFailureReason(outcome.Err)+" The current repository remains open.")
+	if tester.HasText(badPath) {
+		t.Fatal("switch notification exposed the repository path")
 	}
 	if !strings.Contains(logs.String(), "operation=repository_switch category="+category+"\n") || strings.Contains(logs.String(), badPath) || strings.Contains(logs.String(), "open repo at") {
 		t.Fatalf("switch failure log is missing its safe category or contains private details: %q", logs.String())
@@ -399,9 +386,8 @@ func TestWorkspaceHeaderSwitchQueueRejectionRetainsCurrentWorkspaceAndPreview(t 
 	if identity.repository != first.Path || identity.imageID != 1 || closed {
 		t.Fatalf("rejected switch did not restore current preview: identity=%#v closed=%v", identity, closed)
 	}
-	if !strings.Contains(desktop.errorText, "Repository switch failed (busy)") || !tester.HasText("Workspace error:") {
-		t.Fatalf("queue rejection error not visible: state=%q texts=%q", desktop.errorText, tester.Texts())
-	}
+	assertUnifiedActionFailure(t, desktop, tester, "Repository switch failed",
+		"The repository queue is unavailable. Try again. The current repository remains open.")
 }
 
 func TestWorkspaceSwitchRejectsLatePreviewAfterSwitchingBackWithSameAssetID(t *testing.T) {

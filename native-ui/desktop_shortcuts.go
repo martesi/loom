@@ -20,7 +20,6 @@ type shortcutChord struct {
 // Only actions with a mounted keyboard handler can be changed. Other catalog
 // entries can describe known shortcuts without enabling a nonfunctional editor.
 var customizableShortcuts = map[string]shortcutChord{
-	"show-commands":       {ui.Cmd, ui.KeyK},
 	"toggle-inspector":    {ui.Cmd, ui.KeyI},
 	"toggle-assets":       {ui.Cmd, ui.KeyB},
 	"open-settings":       {ui.Cmd, ui.KeyComma},
@@ -300,15 +299,18 @@ func (d *Desktop) saveShortcutOnUI(id string, chord shortcutChord) {
 		dispatcher.Dispatch(func() {
 			d.runOnUI(func() {
 				state.saving = false
-				if err != nil {
-					state.feedback = "Could not save shortcut. Try again."
-				} else {
+				state.feedback = ""
+				if err == nil {
 					state.overrides = next
 					state.revision++
-					state.feedback = ""
 				}
 				d.deferUIEffect(state.invalidateWindows)
 				if !d.closed {
+					if err != nil {
+						d.showWorkspaceActionFailureOnUI("Couldn’t save shortcut", "The previous shortcut is still active. Try again.")
+					} else {
+						d.clearWorkspaceActionFailureOnUI("Couldn’t save shortcut")
+					}
 					d.deferUIEffect(dispatcher.Invalidate)
 				}
 			})

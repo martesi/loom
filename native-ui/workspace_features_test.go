@@ -35,7 +35,7 @@ func TestFocusedWorkspace(t *testing.T) {
 		}
 		v.Key(ui.Cmd, ui.KeyK)
 		v.Frame()
-		if d.palette.Open {
+		if v.HasText("Command palette") {
 			t.Fatal("hidden palette opened")
 		}
 		if err := v.Click("Repository actions"); err != nil {
@@ -94,5 +94,32 @@ func TestFocusedWorkspace(t *testing.T) {
 		if d.canvasDrawers.assetsVisible {
 			t.Fatal("Escape left Assets open")
 		}
+	}
+}
+
+func TestNativeWorkspaceHasNoCommandPaletteInEitherFeatureMode(t *testing.T) {
+	for _, extended := range []bool{false, true} {
+		name := "standard"
+		if extended {
+			name = "extended"
+		}
+		t.Run(name, func(t *testing.T) {
+			isolateConfigDir(t)
+			prior := extendedWorkspace
+			extendedWorkspace = extended
+			t.Cleanup(func() { extendedWorkspace = prior })
+			path, _, _ := seedCachedPreviewRepository(t, "palette retired")
+			d, dispatcher, tester := openPreviewWindowMedia(t, path)
+			tester.Key(ui.Cmd, ui.KeyK)
+			tester.Frame()
+			if tester.HasText("Command palette") || tester.HasText("Show commands") {
+				t.Fatal("retired palette remains available")
+			}
+			tester.Key(ui.Cmd, ui.KeyComma)
+			awaitSettingsLoad(t, d, tester, dispatcher)
+			if !d.settingsOpen {
+				t.Fatal("removing the palette also disabled the Settings shortcut")
+			}
+		})
 	}
 }
