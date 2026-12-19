@@ -249,7 +249,7 @@ func (source nativeImportSource) stageCopy(ctx context.Context, repo *store.Repo
 		return "", errors.New("native import source changed")
 	}
 	reader := io.LimitReader(renditionSourceReader{ctx, file}, info.Size())
-	identity, err = writeBufferedImportStage(repo, batchID, ordinal, anchor, reader, info.Size(), source.checksum, buf)
+	identity, err = writeBufferedImportStage(ctx, repo, batchID, ordinal, anchor, reader, info.Size(), source.checksum, buf)
 	if err != nil {
 		return identity, err
 	}

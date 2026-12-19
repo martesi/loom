@@ -150,8 +150,11 @@ func importPreparedBatchContext(ctx context.Context, repoPath string, media []Cl
 				return nil, errors.Join(statErr, recoverImportIntents(repo))
 			}
 			identities[i] = sources[i].identity
-			if !info.Mode().IsRegular() || !sameOwnedImportFile(publicationSource, identities[i], checksums[i]) {
+			if !info.Mode().IsRegular() {
 				return nil, errors.Join(fmt.Errorf("original import file changed"), recoverImportIntents(repo))
+			}
+			if err := verifyOwnedImportFile(ctx, publicationSource, identities[i], checksums[i], errors.New("original import file changed")); err != nil {
+				return nil, errors.Join(err, recoverImportIntents(repo))
 			}
 			if err := setImportTransfer(repo, batchID, i, transfers[i]); err != nil {
 				return nil, errors.Join(err, recoverImportIntents(repo))
@@ -185,7 +188,7 @@ func importPreparedBatchContext(ctx context.Context, repoPath string, media []Cl
 		if err != nil {
 			return nil, errors.Join(err, recoverImportIntents(repo))
 		}
-		targets[i], err = publishPreparedStage(repo, batchID, i, publicationSource, targets[i], identities[i], checksums[i], &transfers[i], reserved, hardlink)
+		targets[i], err = publishPreparedStage(ctx, repo, batchID, i, publicationSource, targets[i], identities[i], checksums[i], &transfers[i], reserved, hardlink)
 		if err != nil {
 			return nil, errors.Join(err, recoverImportIntents(repo))
 		}
@@ -226,8 +229,14 @@ func commitImportBatch(ctx context.Context, repo *store.Repo, batchID string, ta
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !sameOwnedImportFile(targets[i], identities[i], checksums[i]) || (transfers[i].Kind == "" && !sameOwnedImportFile(anchors[i], identities[i], checksums[i])) {
-			return nil, fmt.Errorf("published import %q changed before commit", filepath.Base(targets[i]))
+		mismatch := fmt.Errorf("published import %q changed before commit", filepath.Base(targets[i]))
+		if err := verifyOwnedImportFile(ctx, targets[i], identities[i], checksums[i], mismatch); err != nil {
+			return nil, err
+		}
+		if transfers[i].Kind == "" {
+			if err := verifyOwnedImportFile(ctx, anchors[i], identities[i], checksums[i], mismatch); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// Verification can read large files. A canceled generated copy must

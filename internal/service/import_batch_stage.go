@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -60,14 +61,14 @@ func createImportIntent(repo *store.Repo, batchID string, targets, anchors, chec
 }
 
 func writeImportStage(repo *store.Repo, batchID string, ordinal int, path string, data []byte, wantHash string) (string, error) {
-	return writeImportStageFromReader(repo, batchID, ordinal, path, bytes.NewReader(data), int64(len(data)), wantHash)
+	return writeImportStageFromReader(context.Background(), repo, batchID, ordinal, path, bytes.NewReader(data), int64(len(data)), wantHash)
 }
 
-func writeImportStageFromReader(repo *store.Repo, batchID string, ordinal int, path string, data io.Reader, size int64, wantHash string) (string, error) {
-	return writeBufferedImportStage(repo, batchID, ordinal, path, data, size, wantHash, nil)
+func writeImportStageFromReader(ctx context.Context, repo *store.Repo, batchID string, ordinal int, path string, data io.Reader, size int64, wantHash string) (string, error) {
+	return writeBufferedImportStage(ctx, repo, batchID, ordinal, path, data, size, wantHash, nil)
 }
 
-func writeBufferedImportStage(repo *store.Repo, batchID string, ordinal int, path string, data io.Reader, size int64, wantHash string, buf []byte) (string, error) {
+func writeBufferedImportStage(ctx context.Context, repo *store.Repo, batchID string, ordinal int, path string, data io.Reader, size int64, wantHash string, buf []byte) (string, error) {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", err
@@ -101,8 +102,8 @@ func writeBufferedImportStage(repo *store.Repo, batchID string, ordinal int, pat
 	if err != nil {
 		return identity, err
 	}
-	if !sameOwnedImportFile(path, identity, wantHash) {
-		return identity, fmt.Errorf("staged import %q failed byte verification", filepath.Base(path))
+	if err := verifyOwnedImportFile(ctx, path, identity, wantHash, fmt.Errorf("staged import %q failed byte verification", filepath.Base(path))); err != nil {
+		return identity, err
 	}
 	if _, err := repo.DB.Exec(`UPDATE import_batch_intent_files SET stage_complete = 1 WHERE batch_id = ? AND ordinal = ? AND file_identity = ?`, batchID, ordinal, identity); err != nil {
 		return identity, err
@@ -112,17 +113,17 @@ func writeBufferedImportStage(repo *store.Repo, batchID string, ordinal int, pat
 
 func publishImportStage(repo *store.Repo, batchID string, ordinal int, anchorPath, targetPath, identity, hash string) (string, error) {
 	var transfer importTransfer
-	return publishPreparedStage(repo, batchID, ordinal, anchorPath, targetPath, identity, hash, &transfer, nil, os.Link)
+	return publishPreparedStage(context.Background(), repo, batchID, ordinal, anchorPath, targetPath, identity, hash, &transfer, nil, os.Link)
 }
 
-func publishPreparedStage(repo *store.Repo, batchID string, ordinal int, source, target, identity, hash string, transfer *importTransfer, reserved map[string]struct{}, hardlink func(string, string) error) (string, error) {
-	return publishPreparedStageWithRetry(repo, batchID, ordinal, source, target, identity, hash, transfer, reserved, hardlink, true)
+func publishPreparedStage(ctx context.Context, repo *store.Repo, batchID string, ordinal int, source, target, identity, hash string, transfer *importTransfer, reserved map[string]struct{}, hardlink func(string, string) error) (string, error) {
+	return publishPreparedStageWithRetry(ctx, repo, batchID, ordinal, source, target, identity, hash, transfer, reserved, hardlink, true)
 }
 
-func publishPreparedStageWithRetry(repo *store.Repo, batchID string, ordinal int, source, target, identity, hash string, transfer *importTransfer, reserved map[string]struct{}, hardlink func(string, string) error, retryCollision bool) (string, error) {
+func publishPreparedStageWithRetry(ctx context.Context, repo *store.Repo, batchID string, ordinal int, source, target, identity, hash string, transfer *importTransfer, reserved map[string]struct{}, hardlink func(string, string) error, retryCollision bool) (string, error) {
 	for {
-		if !sameOwnedImportFile(source, identity, hash) {
-			return target, fmt.Errorf("staged import %q changed before publication", filepath.Base(source))
+		if err := verifyOwnedImportFile(ctx, source, identity, hash, fmt.Errorf("staged import %q changed before publication", filepath.Base(source))); err != nil {
+			return target, err
 		}
 		var err error
 		if transfer.Kind == "" {
@@ -132,10 +133,10 @@ func publishPreparedStageWithRetry(repo *store.Repo, batchID string, ordinal int
 				if dbErr := setImportTransfer(repo, batchID, ordinal, *transfer); dbErr != nil {
 					return target, errors.Join(err, dbErr)
 				}
-				err = renameOwnedImportEntry(source, target, identity, hash)
+				err = renameOwnedImportEntryContext(ctx, source, target, identity, hash)
 			}
 		} else {
-			err = renameOwnedImportEntry(source, target, identity, hash)
+			err = renameOwnedImportEntryContext(ctx, source, target, identity, hash)
 		}
 		if err == nil {
 			return target, nil

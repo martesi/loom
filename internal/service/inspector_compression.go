@@ -220,7 +220,7 @@ func publishCompressedCopyTo(ctx context.Context, repo *store.Repo, asset Librar
 	if err := os.MkdirAll(anchorDir, 0o700); err != nil {
 		return nil, err
 	}
-	identity, err := writeImportStageFromReader(repo, batchID, 0, anchors[0], encoded, size, hash)
+	identity, err := writeImportStageFromReader(ctx, repo, batchID, 0, anchors[0], encoded, size, hash)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +230,7 @@ func publishCompressedCopyTo(ctx context.Context, repo *store.Repo, asset Librar
 		return nil, err
 	}
 	var transfer importTransfer
-	targets[0], err = publishPreparedStageWithRetry(repo, batchID, 0, anchors[0], target, identity, hash, &transfer, reserved, os.Link, !exact)
+	targets[0], err = publishPreparedStageWithRetry(ctx, repo, batchID, 0, anchors[0], target, identity, hash, &transfer, reserved, os.Link, !exact)
 	if err != nil {
 		return nil, fmt.Errorf("publish compressed copy: %w", err)
 	}

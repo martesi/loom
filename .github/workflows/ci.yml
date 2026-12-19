@@ -63,6 +63,8 @@ jobs:
         run: go test ./internal/store -run '^Test(MoveFilesWithoutReplacePreservesIdentityAcrossRenameAndRollback|RollbackLeavesExternalReplacementUntouched)$' -count=1 -v
       - name: Test Windows Inspector Move and Rename guards and history
         run: go test ./internal/service -run '^Test(InspectorMove|WindowsInspectorMove|WindowsInspectorRename|WindowsInspectorReplacement|CompressionCopy|InspectorCompression(RejectsOriginalChangedDuringEncode|WaitsForPreviewRead))' -count=1 -v
+      - name: Test Windows import cancellation during verification
+        run: go test ./internal/service -run '^Test(NativeFileBatchCancelDuringPublishedDigest|ImportFileDigestChecksCancelBetweenReads)$' -count=1 -v
       - name: Test Windows confirmed Trash purge safety
         run: go test ./internal/service -run '^TestPurge(ConfirmedTrash|TrashToken)' -count=1 -v
       - name: Test Windows confined previews and export paths
