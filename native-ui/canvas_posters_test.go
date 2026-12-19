@@ -84,7 +84,7 @@ func TestCanvasPosterQueueDrainsPastOldVisibleLimit(t *testing.T) {
 	pixels := image.NewRGBA(image.Rect(0, 0, 3, 2))
 	for i, key := range keys {
 		work, _, ok := worker.nextCanvasPoster()
-		if !ok || work.key != key || work.compact != (i >= canvasPosterLimit) {
+		if !ok || work.key != key || work.compact {
 			t.Fatalf("work %d = %+v, found %v", i, work, ok)
 		}
 		worker.finishCanvasPosterLocked(work)
@@ -439,7 +439,7 @@ func TestRetainedOverviewRestoresNormalCanvasThumbnail(t *testing.T) {
 	}
 }
 
-func TestRetainedPosterUsesOrderedDetailSlotsAcrossSurfaces(t *testing.T) {
+func TestRetainedPosterPrefersDetailBeyondOldSlots(t *testing.T) {
 	path := t.TempDir()
 	workspace := &WorkspaceData{Canvas: &service.CanvasData{}}
 	workspace.Repository.Path = path
@@ -458,20 +458,17 @@ func TestRetainedPosterUsesOrderedDetailSlotsAcrossSurfaces(t *testing.T) {
 
 	scope := posterScope{canvas: workspace.Canvas}
 	d.runOnUI(func() { d.setPosterScopeOnUI(scope, keys) })
-	if len(p.canvasPosters.detailed) != canvasPosterLimit {
-		t.Fatalf("dense Canvas reserved %d detail slots", len(p.canvasPosters.detailed))
-	}
 	for i, key := range keys {
-		want := compact
-		if i < canvasPosterLimit {
-			want = normal
+		want := normal
+		if key == galleryKey {
+			want = compact
 		}
 		if d.canvasPosterOnUI(key) != want {
-			t.Fatalf("Canvas slot %d did not reuse its expected thumbnail", i)
+			t.Fatalf("Canvas card %d did not reuse its expected thumbnail", i)
 		}
 	}
-	if _, _, ok := p.nextCanvasPoster(); ok {
-		t.Fatal("dense Canvas requested thumbnails already cached at the needed size")
+	if work, _, ok := p.nextCanvasPoster(); !ok || work.key != galleryKey || work.compact {
+		t.Fatal("Canvas did not upgrade the compact-only card beyond the old slot count")
 	}
 
 	d.page = assetsPage
@@ -486,7 +483,7 @@ func TestRetainedPosterUsesOrderedDetailSlotsAcrossSurfaces(t *testing.T) {
 	}
 }
 
-func TestRetainedPosterLeavesFirstDetailSlotForCompactOnlyCard(t *testing.T) {
+func TestRetainedPosterQueuesOnlyCompactCard(t *testing.T) {
 	keys := make([]canvasPosterKey, canvasPosterLimit+2)
 	hasDetail := make(map[canvasPosterKey]bool, len(keys))
 	for i := range keys {
@@ -496,7 +493,7 @@ func TestRetainedPosterLeavesFirstDetailSlotForCompactOnlyCard(t *testing.T) {
 	p := &desktopPreview{repository: t.TempDir(), repoGen: 1, wake: make(chan struct{}, 1)}
 	p.setPosterDemand(posterScope{canvas: &service.CanvasData{}}, keys, hasDetail, nil)()
 	work, _, ok := p.nextCanvasPoster()
-	if !ok || work.key != keys[0] || work.compact || len(p.canvasPosters.detailed) != canvasPosterLimit-1 {
-		t.Fatal("retained details occupied the first card's pending detail slot")
+	if !ok || work.key != keys[0] || work.compact {
+		t.Fatal("retained details blocked the compact-only card from upgrading")
 	}
 }
