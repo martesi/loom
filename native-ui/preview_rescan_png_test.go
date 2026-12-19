@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"loom/internal/service"
 	"loom/internal/store"
 )
 
@@ -52,8 +53,12 @@ func TestNativeRescanShowsColdScannedPNG(t *testing.T) {
 	if closeErr := repo.Close(); err != nil || closeErr != nil || asset.SourceRevision <= 0 || asset.SourceFingerprint == "" {
 		t.Fatalf("Rescan did not persist the source fingerprint: %+v / %v / %v", asset, err, closeErr)
 	}
-	thumbs := filepath.Join(repoPath, ".loom", "thumbs")
-	if items, err := os.ReadDir(thumbs); err != nil || len(items) != 0 {
+	cache, err := service.SystemPreviewCachePath(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumbs := filepath.Join(cache, "thumbs")
+	if items, err := os.ReadDir(thumbs); (err != nil && !os.IsNotExist(err)) || len(items) != 0 {
 		t.Fatalf("fixture must reach selection with a cold cache: %v, %v", items, err)
 	}
 	tester.Key(ui.Cmd, ui.KeyB)
@@ -104,7 +109,11 @@ func writeColdFixturePNG(t *testing.T, path string) {
 
 func assertColdPNGVisible(t *testing.T, tester *ui.Tester, id int64, name, repoPath, report string, persisted bool) {
 	t.Helper()
-	thumbs := filepath.Join(repoPath, ".loom", "thumbs")
+	cache, err := service.SystemPreviewCachePath(repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumbs := filepath.Join(cache, "thumbs")
 	card, ok := tester.AccessByRole(ui.RoleButton, assetListItemLabel(id, name))
 	if !ok || card.Bounds.W <= 0 || card.Bounds.H <= 0 {
 		t.Fatalf("mounted Assets drawer has no reachable %q row", name)
@@ -117,7 +126,7 @@ func assertColdPNGVisible(t *testing.T, tester *ui.Tester, id int64, name, repoP
 		t.Fatalf("preview retained inherited FFREPORT: %v", err)
 	}
 	items, err := os.ReadDir(thumbs)
-	if err != nil {
+	if err != nil && (persisted || !os.IsNotExist(err)) {
 		t.Fatal(err)
 	}
 	if persisted {

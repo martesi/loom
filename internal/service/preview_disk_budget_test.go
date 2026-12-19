@@ -34,7 +34,7 @@ func TestNativePreviewDiskBudgetKeeps9000OldEntries(t *testing.T) {
 		req := PreviewRequest{ImageID: id, Tier: 320}
 		session.persistNativeRendition(t.Context(), req, token, encoded)
 	}
-	disk := filepath.Join(root, ".loom", "thumbs")
+	disk := filepath.Join(systemBudgetTestCache(t, root), "thumbs")
 	entries, err := os.ReadDir(disk)
 	if err != nil || len(entries) != 9002 {
 		t.Fatalf("under-budget valid cache changed: %d entries / %v", len(entries), err)
@@ -67,14 +67,14 @@ func TestNativePreviewDiskBudgetEvictsHigherTierThenOldest(t *testing.T) {
 	other := previewDiskFixtureRoot(t)
 	otherPreview := putBudgetPreview(t, other, "thumbs", 6, 2048, 40, now)
 	original := filepath.Join(root, "outside-cache.webp")
-	for _, untouched := range []string{original, filepath.Join(root, ".loom", "thumbs", "user-owned.webp"), filepath.Join(root, ".loom", "previews", "5-2048-0123456789abcdef.avif")} {
+	for _, untouched := range []string{original, filepath.Join(systemBudgetTestCache(t, root), "thumbs", "user-owned.webp"), filepath.Join(systemBudgetTestCache(t, root), "previews", "5-2048-0123456789abcdef.avif")} {
 		if err := os.WriteFile(untouched, []byte("owner bytes"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	linkName := filepath.Join(root, ".loom", "thumbs", "20-2048-0123456789abcdef.webp")
+	linkName := filepath.Join(systemBudgetTestCache(t, root), "thumbs", "20-2048-0123456789abcdef.webp")
 	hardLink := os.Link(original, linkName)
-	symName := filepath.Join(root, ".loom", "previews", "21-2048-0123456789abcdef.webp")
+	symName := filepath.Join(systemBudgetTestCache(t, root), "previews", "21-2048-0123456789abcdef.webp")
 	symLink := os.Symlink(original, symName)
 	if err := PruneNativePreviewDiskCache(t.Context(), root); err != nil {
 		t.Fatal(err)
@@ -93,8 +93,8 @@ func TestNativePreviewDiskBudgetEvictsHigherTierThenOldest(t *testing.T) {
 	}
 	expectAbsentImport(t, oldPromotion)
 	expectImportBytes(t, original, "owner bytes")
-	expectImportBytes(t, filepath.Join(root, ".loom", "thumbs", "user-owned.webp"), "owner bytes")
-	expectImportBytes(t, filepath.Join(root, ".loom", "previews", "5-2048-0123456789abcdef.avif"), "owner bytes")
+	expectImportBytes(t, filepath.Join(systemBudgetTestCache(t, root), "thumbs", "user-owned.webp"), "owner bytes")
+	expectImportBytes(t, filepath.Join(systemBudgetTestCache(t, root), "previews", "5-2048-0123456789abcdef.avif"), "owner bytes")
 	if hardLink == nil {
 		expectImportBytes(t, linkName, "owner bytes")
 	}
@@ -118,7 +118,7 @@ func TestNativePreviewDiskBudgetBoundsNewWrites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return filepath.Join(root, path)
+		return filepath.Join(systemBudgetTestCache(t, root), "thumbs", filepath.Base(path))
 	}
 	encoded := filepath.Join(t.TempDir(), "encoded.webp")
 	if err := os.WriteFile(encoded, []byte("four"), 0o600); err != nil {
@@ -139,7 +139,7 @@ func TestNativePreviewDiskBudgetBoundsNewWrites(t *testing.T) {
 	for i := int64(5); i < 18; i++ {
 		add(i, 320)
 	}
-	disk := filepath.Join(root, ".loom", "thumbs")
+	disk := filepath.Join(systemBudgetTestCache(t, root), "thumbs")
 	entries, err := os.ReadDir(disk)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("disk grew beyond budget or leaked temp files: %d / %v", len(entries), err)
@@ -169,7 +169,7 @@ func TestNativePreviewDiskBudgetReusesRecentOverflowProof(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return filepath.Join(root, name)
+		return filepath.Join(systemBudgetTestCache(t, root), "thumbs", filepath.Base(name))
 	}
 	expires := func() time.Time {
 		previewCacheFiles.Lock()
@@ -219,8 +219,12 @@ func TestNativePreviewDiskBudgetRejectsRedirectAndCancellation(t *testing.T) {
 	root := previewDiskFixtureRoot(t)
 	other := previewDiskFixtureRoot(t)
 	protected := putBudgetPreview(t, other, "thumbs", 1, 640, 5, time.Now())
-	linkPath := filepath.Join(root, ".loom", "previews")
-	if err := os.Symlink(filepath.Join(other, ".loom", "thumbs"), linkPath); err != nil {
+	rootCache := systemBudgetTestCache(t, root)
+	if err := os.MkdirAll(rootCache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(rootCache, "previews")
+	if err := os.Symlink(filepath.Join(systemBudgetTestCache(t, other), "thumbs"), linkPath); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	if err := PruneNativePreviewDiskCache(t.Context(), root); err == nil {
@@ -268,7 +272,7 @@ func putBudgetPreview(t *testing.T, root, folder string, id int64, tier, size in
 
 func putBudgetPreviewBytes(t *testing.T, root, folder string, id int64, tier int, content []byte, mtime time.Time) string {
 	t.Helper()
-	dir := filepath.Join(root, ".loom", folder)
+	dir := filepath.Join(systemBudgetTestCache(t, root), folder)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +281,15 @@ func putBudgetPreviewBytes(t *testing.T, root, folder string, id int64, tier int
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func systemBudgetTestCache(t *testing.T, repo string) string {
+	t.Helper()
+	path, err := SystemPreviewCachePath(repo)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return path

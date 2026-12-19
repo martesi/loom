@@ -14,12 +14,9 @@ import (
 	"loom/internal/store"
 )
 
-func TestPickerLinkBypassesClipboardByteLimits(t *testing.T) {
+func TestLegacyLinkBypassesClipboardByteLimits(t *testing.T) {
 	repoPath, sourceDir := t.TempDir(), t.TempDir()
 	settings := &SettingsService{}
-	if err := settings.Set(repoPath, importModeSetting, importLink); err != nil {
-		t.Fatal(err)
-	}
 	const width, height = 5000, 4000
 	const fileSize = 54 + 3*width*height // Four files are over the 200 MiB batch limit.
 	var paths []string
@@ -60,7 +57,7 @@ func TestPickerLinkBypassesClipboardByteLimits(t *testing.T) {
 	if err := os.WriteFile(existing, []byte("keep existing file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := ImportPickedMedia(repoPath, paths)
+	ids, err := importNativePaths(repoPath, paths, importLink, false, 0, 0)
 	if err != nil || len(ids) != len(paths) {
 		t.Fatalf("large picker Link: ids=%v err=%v", ids, err)
 	}
