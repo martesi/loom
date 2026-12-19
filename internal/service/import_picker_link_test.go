@@ -86,8 +86,19 @@ func TestPickerLinkBypassesClipboardByteLimits(t *testing.T) {
 	if err := settings.Set(repoPath, importModeSetting, importCopy); err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := ImportPickedMedia(repoPath, paths[:1]); len(ids) != 0 || err == nil || !strings.Contains(err.Error(), "size limit") {
-		t.Fatalf("picker Copy no longer enforces the previous byte limit: ids=%v err=%v", ids, err)
+	copied, err := ImportPickedMedia(repoPath, paths)
+	if err != nil || len(copied) != len(paths) {
+		t.Fatalf("large picker Copy: ids=%v err=%v", copied, err)
+	}
+	for i, id := range copied {
+		asset, err := (&ImageService{}).GetImage(repoPath, id)
+		if err != nil || asset == nil {
+			t.Fatalf("copied asset %d: %v", id, err)
+		}
+		info, err := os.Stat(asset.FilePath)
+		if err != nil || info.Size() != fileSize || os.SameFile(entries[i], info) {
+			t.Fatalf("Copy did not publish detached original-size bytes: %v / %v", info, err)
+		}
 	}
 }
 

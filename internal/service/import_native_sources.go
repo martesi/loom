@@ -1,7 +1,10 @@
 package service
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +24,8 @@ type nativeImportSource struct {
 	path     string
 	identity string
 	linkInfo os.FileInfo
+	copyInfo os.FileInfo
+	checksum string
 }
 
 // importNativePaths consumes paths selected through a native picker or file
@@ -30,8 +35,12 @@ func importNativePaths(repoPath string, paths []string, mode string, place bool,
 }
 
 func importNativePathBatch(repoPath string, paths []string, mode string, place bool, x, y float64, localDrop bool, provenance importCopyProvenance) ([]int64, error) {
-	if len(paths) == 0 || len(paths) > maxClipboardItems {
-		return nil, fmt.Errorf("import must contain 1 to %d files", maxClipboardItems)
+	return importNativePathBatchContext(context.Background(), repoPath, paths, mode, place, x, y, localDrop, provenance, nil)
+}
+
+func importNativePathBatchContext(ctx context.Context, repoPath string, paths []string, mode string, place bool, x, y float64, localDrop bool, provenance importCopyProvenance, progress func(FileBatchProgress)) ([]int64, error) {
+	if len(paths) == 0 || mode != importCopy && len(paths) > maxClipboardItems {
+		return nil, errors.New("invalid native import selection")
 	}
 	repoPath, err := filepath.Abs(repoPath)
 	if err != nil {
@@ -45,7 +54,15 @@ func importNativePathBatch(repoPath string, paths []string, mode string, place b
 	var total int
 	media := make([]ClipboardMedia, 0, len(paths))
 	sources := make([]nativeImportSource, 0, len(paths))
-	for _, input := range paths {
+	var copyBuffer []byte
+	if mode == importCopy {
+		copyBuffer = make([]byte, fileBatchBufferBytes)
+	}
+	for i, input := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		reportFileBatchProgress(progress, "Checking", i, len(paths))
 		path, err := prepareNativeSource(repoPath, input, mode == importMove, localDrop)
 		if err != nil {
 			return nil, err
@@ -62,6 +79,14 @@ func importNativePathBatch(repoPath string, paths []string, mode string, place b
 			sources = append(sources, source)
 			continue
 		}
+		if mode == importCopy {
+			source, err := snapshotNativeCopySource(ctx, path, copyBuffer)
+			if err != nil {
+				return nil, err
+			}
+			sources = append(sources, source)
+			continue
+		}
 		data, identity, err := readNativeImportSource(path, min(maxClipboardItemBytes, maxClipboardBatchSize-total))
 		if err != nil {
 			return nil, err
@@ -70,19 +95,23 @@ func importNativePathBatch(repoPath string, paths []string, mode string, place b
 		media = append(media, ClipboardMedia{Name: filepath.Base(path), Data: base64.StdEncoding.EncodeToString(data)})
 		sources = append(sources, nativeImportSource{path: path, identity: identity})
 	}
-	return importPreparedBatch(repoPath, media, sources, mode, place, x, y, provenance, os.Symlink, os.Link)
+	return importPreparedBatchContext(ctx, repoPath, media, sources, mode, place, x, y, provenance, os.Symlink, os.Link, copyBuffer, progress)
 }
 
 // ImportDroppedMedia copies explicitly dropped local media, regardless of the
 // picker preference. Check the offered path and its resolved authority before
 // opening a source for content. Resolving a path can itself read metadata.
 func ImportDroppedMedia(repoPath string, paths []string, place bool, x, y float64) ([]int64, error) {
+	return ImportDroppedMediaContext(context.Background(), repoPath, paths, place, x, y, nil)
+}
+
+func ImportDroppedMediaContext(ctx context.Context, repoPath string, paths []string, place bool, x, y float64, progress func(FileBatchProgress)) ([]int64, error) {
 	for _, path := range paths {
 		if err := validateDroppedMediaPath(path); err != nil {
 			return nil, err
 		}
 	}
-	return importNativePathBatch(repoPath, paths, importCopy, place, x, y, true, importCopyUnproven)
+	return importNativePathBatchContext(ctx, repoPath, paths, importCopy, place, x, y, true, importCopyUnproven, progress)
 }
 
 func validateDroppedMediaPath(path string) error {
@@ -107,6 +136,10 @@ func resolveDroppedMediaPath(path string, resolve func(string) (string, error)) 
 // ImportPickedMedia imports OS-picker selections into the repository root.
 // MyGo supports Copy and Link; never reinterpret a saved Move as Copy.
 func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
+	return ImportPickedMediaContext(context.Background(), repoPath, paths, nil)
+}
+
+func ImportPickedMediaContext(ctx context.Context, repoPath string, paths []string, progress func(FileBatchProgress)) ([]int64, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -130,7 +163,7 @@ func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 	if mode == importCopy {
 		provenance = importCopyPicker
 	}
-	return importNativePathBatch(repoPath, paths, mode, false, 0, 0, false, provenance)
+	return importNativePathBatchContext(ctx, repoPath, paths, mode, false, 0, 0, false, provenance, progress)
 }
 
 // Link registers a live reference, not a snapshot of its bytes. Open the
@@ -165,6 +198,66 @@ func (source nativeImportSource) matchesLinkInfo(info os.FileInfo) bool {
 	return source.linkInfo != nil && info.Mode().IsRegular() &&
 		os.SameFile(source.linkInfo, info) && source.linkInfo.Size() == info.Size() &&
 		source.linkInfo.ModTime().Equal(info.ModTime())
+}
+
+func openNativeCopy(path string) (*os.File, os.FileInfo, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, nil, err
+	}
+	f, info, err := openRegularNativeSource(root, filepath.Base(path))
+	closeErr := root.Close()
+	if err = errors.Join(err, closeErr); err != nil {
+		if f != nil {
+			err = errors.Join(err, f.Close())
+		}
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func snapshotNativeCopySource(ctx context.Context, path string, buf []byte) (source nativeImportSource, err error) {
+	file, info, err := openNativeCopy(path)
+	if err != nil {
+		return source, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if info.Size() <= 0 {
+		return source, errors.New("native import is empty")
+	}
+	source.path, source.copyInfo = path, info
+	hash := sha256.New()
+	n, err := io.CopyBuffer(hash, io.LimitReader(renditionSourceReader{ctx, file}, info.Size()), buf)
+	if err != nil {
+		return source, err
+	}
+	current, err := os.Lstat(path)
+	if err != nil || n != info.Size() || !samePreviewFileVersion(info, current) {
+		return source, errors.Join(err, errors.New("native import source changed"))
+	}
+	source.checksum = hex.EncodeToString(hash.Sum(nil))
+	return source, ctx.Err()
+}
+
+func (source nativeImportSource) stageCopy(ctx context.Context, repo *store.Repo, batchID string, ordinal int, anchor string, buf []byte) (identity string, err error) {
+	file, info, err := openNativeCopy(source.path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if !samePreviewFileVersion(source.copyInfo, info) {
+		return "", errors.New("native import source changed")
+	}
+	reader := io.LimitReader(renditionSourceReader{ctx, file}, info.Size())
+	identity, err = writeBufferedImportStage(repo, batchID, ordinal, anchor, reader, info.Size(), source.checksum, buf)
+	if err != nil {
+		return identity, err
+	}
+	current, err := os.Lstat(source.path)
+	if err != nil || !samePreviewFileVersion(info, current) {
+		return identity, errors.Join(err, errors.New("native import source changed"))
+	}
+	return identity, ctx.Err()
 }
 
 func readNativeImportSource(path string, limit int) ([]byte, string, error) {

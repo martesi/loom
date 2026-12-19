@@ -48,8 +48,18 @@ func (s *ImageService) importMediaBatch(repoPath string, media []ClipboardMedia,
 }
 
 func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nativeImportSource, mode string, place bool, x, y float64, provenance importCopyProvenance, symlink, hardlink func(string, string) error) ([]int64, error) {
+	return importPreparedBatchContext(context.Background(), repoPath, media, sources, mode, place, x, y, provenance, symlink, hardlink, nil, nil)
+}
+
+func importPreparedBatchContext(ctx context.Context, repoPath string, media []ClipboardMedia, sources []nativeImportSource, mode string, place bool, x, y float64, provenance importCopyProvenance, symlink, hardlink func(string, string) error, copyBuffer []byte, progress func(FileBatchProgress)) ([]int64, error) {
 	count := len(media)
-	if mode == importLink {
+	streamCopy := mode == importCopy && len(copyBuffer) != 0
+	if streamCopy {
+		count = len(sources)
+		if count == 0 {
+			return nil, errors.New("no native import sources")
+		}
+	} else if mode == importLink {
 		count = len(sources)
 		if count == 0 || count > maxClipboardItems {
 			return nil, fmt.Errorf("import must contain 1 to %d files", maxClipboardItems)
@@ -86,8 +96,14 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 		return nil, err
 	}
 	for i := range count {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		var name string
-		if mode == importLink {
+		if streamCopy {
+			name = filepath.Base(sources[i].path)
+			checksums[i] = sources[i].checksum
+		} else if mode == importLink {
 			name = filepath.Base(sources[i].path)
 		} else {
 			item := media[i]
@@ -120,6 +136,10 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 		return nil, errors.Join(err, recoverImportIntents(repo))
 	}
 	for i := range count {
+		if err := ctx.Err(); err != nil {
+			return nil, errors.Join(err, recoverImportIntents(repo))
+		}
+		reportFileBatchProgress(progress, "Importing", i, count)
 		var publicationSource string
 		switch mode {
 		case importMove:
@@ -152,8 +172,15 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 			}
 		default:
 			publicationSource = anchors[i]
-			data, _ := base64.StdEncoding.Strict().DecodeString(media[i].Data)
-			identities[i], err = writeImportStage(repo, batchID, i, anchors[i], data, checksums[i])
+			if streamCopy {
+				identities[i], err = sources[i].stageCopy(ctx, repo, batchID, i, anchors[i], copyBuffer)
+				if err == nil && provenance == importCopyClipboard && strings.EqualFold(filepath.Ext(targets[i]), ".png") {
+					metadata[i] = stagedClipboardPNG(anchors[i], identities[i])
+				}
+			} else {
+				data, _ := base64.StdEncoding.Strict().DecodeString(media[i].Data)
+				identities[i], err = writeImportStage(repo, batchID, i, anchors[i], data, checksums[i])
+			}
 		}
 		if err != nil {
 			return nil, errors.Join(err, recoverImportIntents(repo))
@@ -170,15 +197,35 @@ func importPreparedBatch(repoPath string, media []ClipboardMedia, sources []nati
 			}
 		}
 	}
-	ids, err := commitImportBatch(context.Background(), repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, provenance == importCopyPicker && mode == importCopy, metadata)
+	ids, err := commitImportBatch(ctx, repo, batchID, targets, anchors, identities, checksums, transfers, place, x, y, provenance == importCopyPicker && mode == importCopy, metadata)
 	if err != nil {
 		return nil, errors.Join(err, recoverImportIntents(repo))
 	}
 	return ids, nil
 }
 
+// The stage was verified while writing and is verified again before publication.
+func stagedClipboardPNG(path, identity string) clipboardPNGMetadata {
+	file, info, err := openNativeCopy(path)
+	if err != nil {
+		return clipboardPNGMetadata{}
+	}
+	defer file.Close()
+	if store.FileIdentityAt(path, info) != identity || info.Size() > int64(^uint(0)>>1) {
+		return clipboardPNGMetadata{}
+	}
+	cfg, err := png.DecodeConfig(file)
+	if err != nil {
+		return clipboardPNGMetadata{}
+	}
+	return clipboardPNGMetadata{cfg.Width, cfg.Height, int(info.Size())}
+}
+
 func commitImportBatch(ctx context.Context, repo *store.Repo, batchID string, targets, anchors, identities, checksums []string, transfers []importTransfer, place bool, x, y float64, pickerCopy bool, metadata []clipboardPNGMetadata) ([]int64, error) {
 	for i := range targets {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !sameOwnedImportFile(targets[i], identities[i], checksums[i]) || (transfers[i].Kind == "" && !sameOwnedImportFile(anchors[i], identities[i], checksums[i])) {
 			return nil, fmt.Errorf("published import %q changed before commit", filepath.Base(targets[i]))
 		}
