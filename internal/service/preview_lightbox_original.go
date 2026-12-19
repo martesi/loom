@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/draw"
 	"image/png"
@@ -53,6 +54,14 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
 	}
+	if ext == ".png" {
+		pixels, err := p.streamLightboxStill(ctx, r, rel, row, token, generation, info, decodeStreamedLightboxPNG)
+		return pixels, nil, err
+	}
+	if info.Size() > lightboxOriginalInputBudget && (ext == ".jpg" || ext == ".jpeg") {
+		pixels, err := p.streamLightboxStill(ctx, r, rel, row, token, generation, info, decodeStreamedLightboxJPEG)
+		return pixels, nil, err
+	}
 	if info.Size() > lightboxOriginalInputBudget {
 		return nil, nil, LightboxOriginalByteLimit
 	}
@@ -77,7 +86,17 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 		return nil, nil, err
 	}
 	if pixels == nil {
-		return nil, nil, selectedOriginalDecodeFailure(row.path, data)
+		failure := selectedOriginalDecodeFailure(row.path, data)
+		if (ext == ".jpg" || ext == ".jpeg") && errors.Is(failure, LightboxOriginalMemoryLimit) {
+			detail := previewOriginalFailureDetail(LightboxOriginalMemoryLimit, failure, row.path)
+			if jpegFrameWithinSelectedBudget(detail.width, detail.height, lightboxStreamedPixelLimit) {
+				// Charging the compressed bytes must not reject an image that fits
+				// the same streaming decoder used for larger JPEG files.
+				pixels, err := p.streamLightboxStill(ctx, r, rel, row, token, generation, before, decodeStreamedLightboxJPEG)
+				return pixels, nil, err
+			}
+		}
+		return nil, nil, failure
 	}
 	var reusable *image.RGBA
 	if animation == nil {

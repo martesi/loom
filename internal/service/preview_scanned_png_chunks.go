@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
+	"io"
 )
 
 const (
@@ -24,21 +25,29 @@ func admitPNGChunks(data []byte, allowText bool) bool {
 }
 
 func admitPNGChunksWithin(data []byte, allowText bool, byteLimit int) bool {
-	const signature = "\x89PNG\r\n\x1a\n"
-	if !bytes.HasPrefix(data, []byte(signature)) || len(data) > byteLimit {
+	if len(data) > byteLimit {
 		return false
 	}
-	data = data[len(signature):]
-	sawPixels, ancillary := false, 0
-	for chunks := 0; chunks < maxScannedPNGChunks && len(data) >= 12; chunks++ {
-		size := binary.BigEndian.Uint32(data[:4])
-		if size > uint32(len(data)-12) {
+	return admitPNGChunkStream(bytes.NewReader(data), allowText)
+}
+
+func admitPNGChunkStream(src io.Reader, allowText bool) bool {
+	const signature = "\x89PNG\r\n\x1a\n"
+	var header [8]byte
+	if _, err := io.ReadFull(src, header[:]); err != nil || string(header[:]) != signature {
+		return false
+	}
+	var checksum [4]byte
+	var buf [32 << 10]byte
+	crc := crc32.NewIEEE()
+	sawPixels, ancillary := false, int64(0)
+	for chunks := 0; chunks < maxScannedPNGChunks; chunks++ {
+		if _, err := io.ReadFull(src, header[:]); err != nil {
 			return false
 		}
-		end := 8 + int(size)
-		name := string(data[4:8])
-		if (chunks == 0) != (name == "IHDR") ||
-			crc32.ChecksumIEEE(data[4:end]) != binary.BigEndian.Uint32(data[end:end+4]) {
+		size := int64(binary.BigEndian.Uint32(header[:4]))
+		name := string(header[4:])
+		if (chunks == 0) != (name == "IHDR") {
 			return false
 		}
 		switch name {
@@ -55,15 +64,29 @@ func admitPNGChunksWithin(data []byte, allowText bool, byteLimit int) bool {
 		case "IDAT":
 			sawPixels = true
 		case "IEND":
-			return sawPixels && size == 0 && len(data) == 12
+			if !sawPixels || size != 0 {
+				return false
+			}
 		}
-		if data[4] >= 'a' && data[4] <= 'z' {
-			ancillary += int(size)
+		if header[4] >= 'a' && header[4] <= 'z' {
+			ancillary += size
 			if ancillary > maxScannedPNGAncillary {
 				return false
 			}
 		}
-		data = data[end+4:]
+		crc.Reset()
+		_, _ = crc.Write(header[4:])
+		n, err := io.CopyBuffer(crc, io.LimitReader(src, size), buf[:])
+		if err != nil || n != size {
+			return false
+		}
+		if _, err := io.ReadFull(src, checksum[:]); err != nil || crc.Sum32() != binary.BigEndian.Uint32(checksum[:]) {
+			return false
+		}
+		if name == "IEND" {
+			_, err := io.ReadFull(src, checksum[:1])
+			return err == io.EOF
+		}
 	}
 	return false
 }
