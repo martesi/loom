@@ -53,6 +53,14 @@ func (p *previewSession) lightboxOriginal(ctx context.Context, r PreviewRequest,
 	if err != nil {
 		return nil, nil, markPreviewMissingPath(err)
 	}
+	if ext == ".png" {
+		pixels, err := p.streamLightboxStill(ctx, r, rel, row, token, generation, info, decodeStreamedLightboxPNG)
+		return pixels, nil, err
+	}
+	if info.Size() > lightboxOriginalInputBudget && (ext == ".jpg" || ext == ".jpeg") {
+		pixels, err := p.streamLightboxStill(ctx, r, rel, row, token, generation, info, decodeStreamedLightboxJPEG)
+		return pixels, nil, err
+	}
 	if info.Size() > lightboxOriginalInputBudget {
 		return nil, nil, LightboxOriginalByteLimit
 	}
