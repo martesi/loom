@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,12 +17,22 @@ import (
 var errImportCleanupChanged = errors.New("retained import bytes changed; cleanup remains queued")
 
 func sameOwnedImportFile(path, identity, wantHash string) bool {
+	return verifyOwnedImportFile(context.Background(), path, identity, wantHash, errors.New("import ownership proof changed")) == nil
+}
+
+func verifyOwnedImportFile(ctx context.Context, path, identity, wantHash string, mismatch error) error {
 	pathInfo, err := os.Lstat(path)
 	if err != nil || identity == "" || store.FileIdentityAt(path, pathInfo) != identity {
-		return false
+		return mismatch
 	}
-	matches, err := matchesImportEntryDigest(path, pathInfo, wantHash)
-	return err == nil && matches
+	matches, err := matchesImportEntryDigestContext(ctx, path, pathInfo, wantHash)
+	if cancelErr := ctx.Err(); cancelErr != nil {
+		return cancelErr
+	}
+	if err != nil || !matches {
+		return mismatch
+	}
+	return nil
 }
 
 func linkImportAnchor(anchor, target, identity, hash string) error {
@@ -183,6 +194,10 @@ func pathInside(root, path string) bool {
 }
 
 func hashImportFile(path string) (string, error) {
+	return hashImportFileContext(context.Background(), path)
+}
+
+func hashImportFileContext(ctx context.Context, path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -193,7 +208,7 @@ func hashImportFile(path string) (string, error) {
 		return "", errors.Join(err, fmt.Errorf("not a regular file"))
 	}
 	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
+	if _, err := io.Copy(hash, renditionSourceReader{ctx, file}); err != nil {
 		return "", err
 	}
 	after, err := file.Stat()

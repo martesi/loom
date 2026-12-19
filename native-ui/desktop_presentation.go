@@ -98,6 +98,8 @@ func (d *Desktop) desktopShellNoticeOnUI() desktopShellNotice {
 // shortcuts mounted. Canvas gestures and viewport changes keep their own host.
 type desktopPresentation struct {
 	context           *ui.Context
+	fileBatch         *ui.Signal[nativeFileBatchView]
+	lastFileBatch     nativeFileBatchView
 	surface           *ui.Signal[desktopSurface]
 	modeIndicator     *ui.Signal[uint64]
 	modeStartBlocked  *ui.Signal[bool]
@@ -164,8 +166,10 @@ func (d *Desktop) viewPresentation(questionMark func() bool) {
 		dialogs := d.assetDialogsPresentationOnUI()
 		recent := slices.Clone(d.recent)
 		windowNotice := d.repositoryFocusNoticeOnUI()
+		fileBatch := d.nativeFileBatchViewOnUI()
 		p = &desktopPresentation{
 			context: c, surface: ui.NewSignal(initial), lastSurface: initial,
+			fileBatch: ui.NewSignal(fileBatch), lastFileBatch: fileBatch,
 			modeIndicator:    ui.NewSignal(uint64(0)),
 			modeStartBlocked: ui.NewSignal(modeBlocked), lastModeBlocked: modeBlocked,
 			landing: ui.NewSignalFunc(landing, sameDesktopLanding), lastLanding: landing,
@@ -296,7 +300,12 @@ func (d *Desktop) publishDesktopPresentationOnUI() {
 	recent := slices.Clone(d.recent)
 	repositoryMenu := d.repoSwitcherOpen
 	windowNotice := d.repositoryFocusNoticeOnUI()
+	fileBatch := d.nativeFileBatchViewOnUI()
 	for p := range d.presentations {
+		if fileBatch != p.lastFileBatch {
+			p.lastFileBatch = fileBatch
+			d.deferUIEffect(func() { p.context.Post(func() { p.fileBatch.Set(fileBatch) }) })
+		}
 		landing := p.lastLanding
 		if surface.workspace == nil {
 			landing = d.desktopLandingOnUI()
