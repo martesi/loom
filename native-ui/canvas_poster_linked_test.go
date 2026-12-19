@@ -111,7 +111,6 @@ func TestCanvasPosterLinkedAccessFollowsVisibleDemand(t *testing.T) {
 		t.Fatal("moving a cache-missed drawer key onto Canvas must retry it")
 	}
 	worker.finishCanvasPosterLocked(visible)
-	worker.canvasPosters.detailed = map[canvasPosterKey]bool{key: true}
 	worker.setPosterDemand(scope, keys, nil, nil)()
 	if worker.matchesCanvasPosterLocked(visible) {
 		t.Fatal("request survived loss of Canvas visibility while still in drawer scope")
@@ -120,9 +119,8 @@ func TestCanvasPosterLinkedAccessFollowsVisibleDemand(t *testing.T) {
 		t.Fatal("drawer cache lookup did not replace dropped staged upload")
 	}
 	worker.finishCanvasPosterLocked(cacheOnly)
-	worker.canvasPosters.detailed[key] = true
 	worker.setPosterDemand(scope, keys, nil, keys)()
-	if retry, _, ok := worker.nextCanvasPoster(); !ok || !retry.linked || worker.canvasPosters.detailed[key] {
-		t.Fatal("Canvas kept a detail slot from an uncommitted drawer upload")
+	if retry, _, ok := worker.nextCanvasPoster(); !ok || !retry.linked {
+		t.Fatal("Canvas did not retry its newly eligible source after a drawer lookup")
 	}
 }
