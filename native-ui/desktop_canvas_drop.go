@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"context"
 	"slices"
 
 	"loom/internal/service"
@@ -36,8 +37,8 @@ func (d *Desktop) canvasExternalDropActionOnUI() func([]string) {
 			}
 			repo := current.workspace.Repository
 			selected := slices.Clone(paths)
-			d.startNativeMediaImportOnUI(repo, position.place, func() ([]int64, error) {
-				return service.ImportDroppedMedia(repo.Path, selected, position.place, position.x, position.y)
+			d.startFileBatchImportOnUI(repo, nativeMediaImportResult{place: position.place}, len(selected), func(ctx context.Context, progress func(service.FileBatchProgress)) ([]int64, error) {
+				return service.ImportDroppedMediaContext(ctx, repo.Path, selected, position.place, position.x, position.y, progress)
 			})
 		})
 	}

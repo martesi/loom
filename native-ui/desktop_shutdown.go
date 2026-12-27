@@ -22,6 +22,9 @@ func (d *Desktop) closeOnUI() {
 		return
 	}
 	d.closed = true
+	if d.nativeFileBatch != nil {
+		d.deferUIEffect(d.nativeFileBatch.cancel)
+	}
 	d.generation++
 	clipboardStage := d.takeClipboardStageLocked()
 	cancel := d.cancel

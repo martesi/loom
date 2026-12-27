@@ -80,8 +80,8 @@ func (d *Desktop) importMediaOnUI() {
 				return
 			}
 			selected := slices.Clone(paths)
-			d.startNativeMediaImportOnUI(repo, false, func() ([]int64, error) {
-				return service.ImportPickedMedia(repo.Path, selected)
+			d.startFileBatchImportOnUI(repo, nativeMediaImportResult{}, len(selected), func(ctx context.Context, progress func(service.FileBatchProgress)) ([]int64, error) {
+				return service.ImportPickedMediaContext(ctx, repo.Path, selected, progress)
 			})
 		})
 	})

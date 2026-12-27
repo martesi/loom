@@ -56,6 +56,9 @@ func (d *Desktop) startNavigationOnUI(load desktopLoad, transition navigationTra
 	if d.closed {
 		return
 	}
+	if d.nativeFileBatch != nil && transition.kind != navigationNativeMediaImport {
+		d.finishNativeFileBatchOnUI(d.nativeFileBatch)
+	}
 	d.cancelCanvasModePrecomputeOnUI()
 	d.repoSwitcherOpen = false
 	d.cancelPaletteRescanOnUI()

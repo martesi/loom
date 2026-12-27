@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -30,8 +31,12 @@ func setImportTransfer(repo *store.Repo, batchID string, ordinal int, transfer i
 // renameOwnedImportEntry only relocates a verified directory entry. Unlike an
 // ordinary rename, the native primitive fails if the target is occupied.
 func renameOwnedImportEntry(source, target, identity, digest string) error {
-	if !sameOwnedImportFile(source, identity, digest) {
-		return fmt.Errorf("import entry %q changed; left untouched", filepath.Base(source))
+	return renameOwnedImportEntryContext(context.Background(), source, target, identity, digest)
+}
+
+func renameOwnedImportEntryContext(ctx context.Context, source, target, identity, digest string) error {
+	if err := verifyOwnedImportFile(ctx, source, identity, digest, fmt.Errorf("import entry %q changed; left untouched", filepath.Base(source))); err != nil {
+		return err
 	}
 	return store.RenameNoReplace(source, target)
 }
@@ -47,6 +52,10 @@ func removeOwnedImportEntry(path, identity, digest string) error {
 }
 
 func importEntryDigest(path string, info os.FileInfo) (string, error) {
+	return importEntryDigestContext(context.Background(), path, info)
+}
+
+func importEntryDigestContext(ctx context.Context, path string, info os.FileInfo) (string, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		target, err := os.Readlink(path)
 		if err != nil {
@@ -57,7 +66,7 @@ func importEntryDigest(path string, info os.FileInfo) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("not a regular file or symbolic link")
 	}
-	return hashImportFile(path)
+	return hashImportFileContext(ctx, path)
 }
 
 func importSymlinkDigest(target string) string {
@@ -160,6 +169,10 @@ func deferredImportMoveTargets(repo *store.Repo) (map[string]struct{}, error) {
 }
 
 func matchesImportEntryDigest(path string, info os.FileInfo, expected string) (bool, error) {
+	return matchesImportEntryDigestContext(context.Background(), path, info, expected)
+}
+
+func matchesImportEntryDigestContext(ctx context.Context, path string, info os.FileInfo, expected string) (bool, error) {
 	if anchor, linked := strings.CutPrefix(expected, store.ImportHardlinkProofPrefix); linked {
 		// The private anchor holds the original inode even if the user
 		// removes their source name or rewrites the shared bytes.
@@ -175,7 +188,7 @@ func matchesImportEntryDigest(path string, info os.FileInfo, expected string) (b
 		}
 		return anchorInfo.Mode().IsRegular() && os.SameFile(info, anchorInfo), nil
 	}
-	got, err := importEntryDigest(path, info)
+	got, err := importEntryDigestContext(ctx, path, info)
 	return err == nil && got == expected, err
 }
 

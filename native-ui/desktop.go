@@ -94,6 +94,7 @@ type Desktop struct {
 	revealNotice               *ui.Signal[revealErrorNotice]
 	errorText                  string
 	filterNotice               string
+	nativeFileBatch            *nativeFileBatch
 	loading                    bool
 	closed                     bool
 	assetFileActionRevision    uint64
@@ -678,6 +679,11 @@ func (d *Desktop) viewOnUI(questionMark func() bool, presentation ...*desktopPre
 		workspaceView(d.workspace, d.page, d.selectedID, errorText, d.loading, actions,
 			previewPane{Bitmap: d.previewBitmap, Status: d.previewStatus})
 		d.renderWorkspaceActionFailure(presentation...)
+		if len(presentation) != 0 {
+			ui.DynamicOn(presentation[0].fileBatch.Get, d.renderNativeFileBatch)
+		} else {
+			d.renderNativeFileBatch(d.nativeFileBatchViewOnUI())
+		}
 	})
 	d.focusCanvasDrawerOnUI()
 	if d.restoreCanvasFocus && focusCanvas == d.focusCanvas {

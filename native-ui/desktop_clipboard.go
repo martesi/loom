@@ -299,7 +299,7 @@ func (d *Desktop) copyFilesOnUI() {
 }
 
 func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
-	if scope.path == "" || d.clipboardStageDir == "" || d.clipboardCopyPending {
+	if scope.path == "" || d.clipboardStageDir == "" || d.clipboardCopyPending || d.nativeFileBatch != nil {
 		return
 	}
 	done := d.trackNoOwnerWork()
@@ -312,6 +312,7 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 	for i, id := range scope.ids {
 		sources[i] = d.assetFileSourceOnUI(scope.folder, id)
 	}
+	ctx, job := d.beginNativeFileBatchOnUI("Copying", len(scope.ids))
 	d.clipboardCopyPending = true
 	d.clipboardCopySequence++
 	sequence := d.clipboardCopySequence
@@ -328,9 +329,10 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 		return true
 	}
 	d.errorText = ""
+	progress := d.fileBatchReporter(job)
 	go func() {
 		defer done()
-		staged, err := service.StageClipboardCopy(scope.path, scope.ids, staging)
+		staged, err := service.StageClipboardCopyContext(ctx, scope.path, scope.ids, staging, progress)
 		// Queueing a native callback does not guarantee that it runs. Close
 		// and the callback compete for the stage under the same state lock.
 		d.stateMu.Lock()
@@ -347,10 +349,11 @@ func (d *Desktop) copyFilesForScopeOnUI(scope clipboardScope) {
 		dispatcher.Dispatch(func() {
 			d.runOnUI(func() {
 				d.clipboardCopyPending = false
+				d.finishNativeFileBatchOnUI(job)
 				d.stateMu.Lock()
 				staged := d.takeClipboardStageLocked()
 				d.stateMu.Unlock()
-				if !current() {
+				if !current() || job.canceling || isOnlyContextCancellation(err) {
 					d.deferUIEffect(func() { removeUnpublishedClipboard(staged) })
 					return
 				}
@@ -430,8 +433,8 @@ func (d *Desktop) pasteFilesOnUI(position clipboardPastePosition) {
 			}
 			selected := slices.Clone(paths)
 			result := nativeMediaImportResult{place: position.place, editStage: position.editStage}
-			d.startNativeMediaImportToOnUI(repository, result, func(context.Context) ([]int64, error) {
-				return service.ImportClipboardFiles(scope.path, selected, position.place, position.x, position.y)
+			d.startFileBatchImportOnUI(repository, result, len(selected), func(ctx context.Context, progress func(service.FileBatchProgress)) ([]int64, error) {
+				return service.ImportClipboardFilesContext(ctx, scope.path, selected, position.place, position.x, position.y, progress)
 			})
 		})
 	})
