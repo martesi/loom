@@ -3,6 +3,8 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"image"
+	"image/png"
 	"log"
 	"os"
 	"path/filepath"
@@ -26,9 +28,14 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	root := t.TempDir()
 	const fallbackName = "fallback.png"
 	const failedName = "private-unreadable.png"
-	writeColdFixturePNG(t, filepath.Join(root, fallbackName))
-	if err := os.Truncate(filepath.Join(root, fallbackName), (128<<20)+1); err != nil {
+	large, err := os.Create(filepath.Join(root, fallbackName))
+	if err != nil {
 		t.Fatal(err)
+	}
+	encodeErr := png.Encode(large, image.NewGray(image.Rect(0, 0, 5120, 5120)))
+	closeErr := large.Close()
+	if encodeErr != nil || closeErr != nil {
+		t.Fatalf("encode over-budget PNG: %v / %v", encodeErr, closeErr)
 	}
 	if err := os.WriteFile(filepath.Join(root, failedName), []byte("not a PNG"), 0600); err != nil {
 		t.Fatal(err)
@@ -92,7 +99,7 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 
 	s := open(fallbackRow.ID)
 	alert, shown := tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle)
-	if s.bitmap == nil || !shown || !strings.Contains(alert.Description, "file-size limit") ||
+	if s.bitmap == nil || !shown || !strings.Contains(alert.Description, "image memory budget") ||
 		!strings.Contains(alert.Description, "Showing a thumbnail.") {
 		t.Fatalf("fallback pixels or actionable alert missing: %q", tester.Texts())
 	}
@@ -119,7 +126,7 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 		writeScreenshot(t, "lightbox-original-failure-"+size.name, tester.Image())
 	}
 	if speech := tester.Alerts(); len(speech) != 1 || !strings.Contains(speech[0], lightboxOriginalErrorTitle) ||
-		!strings.Contains(speech[0], "file-size limit") || strings.Contains(speech[0], "Dismiss notification") {
+		!strings.Contains(speech[0], "image memory budget") || strings.Contains(speech[0], "Dismiss notification") {
 		t.Fatalf("screen reader must announce just the current error once: %q", speech)
 	}
 	stale, _, _, _ := d.lightboxPreview.current()
@@ -146,7 +153,7 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 	alert, shown = tester.AccessByRole(ui.RoleAlert, lightboxOriginalErrorTitle)
 	speech := tester.Alerts()
 	if stale.requestID == reopened.requestID || s.bitmap == nil || !shown ||
-		!strings.Contains(alert.Description, "file-size limit") || len(speech) != 1 ||
+		!strings.Contains(alert.Description, "image memory budget") || len(speech) != 1 ||
 		!strings.Contains(speech[0], lightboxOriginalErrorTitle) {
 		t.Fatalf("a new attempt must show fallback pixels and announce once: old=%d new=%d, %q", stale.requestID, reopened.requestID, speech)
 	}
@@ -188,9 +195,9 @@ func TestLightboxOriginalFailureKeepsPreviewAndReportsOnlyCurrentRequest(t *test
 
 	logged := records.String()
 	if strings.Count(logged, "native lightbox original failed") != 3 ||
-		strings.Count(logged, "reason=byte_limit fallback=true") != 2 ||
+		strings.Count(logged, "reason=decoded_memory_budget fallback=true") != 2 ||
 		strings.Count(logged, "reason=decode fallback=false") != 1 ||
-		strings.Count(logged, "stage=original_admission decoder=none cause=byte_limit returned_error=none") != 2 ||
+		strings.Count(logged, "stage=original_decode decoder=png cause=decoded_memory_budget width=5120 height=5120 pixel_limit=25165824 returned_error=none") != 2 ||
 		strings.Count(logged, "stage=original_decode decoder=png cause=decoder_rejected returned_error=executable_missing") != 1 ||
 		strings.Contains(logged, root) || strings.Contains(logged, failedName) {
 		t.Fatalf("unexpected safe Lightbox diagnostics: %s", logged)
