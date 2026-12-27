@@ -109,7 +109,8 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 		if copyFiles.Enabled || hasCopyPath {
 			actions = append(actions, copyFiles)
 		}
-		copyPath := makeAction("copy-file-path", "Copy as Path", "", false, func() { d.copyAssetFilePathsOnUI(c, row, rows, drawer) })
+		copyPath := makeAction("copy-file-path", "Copy as Path", "", false, func() { d.copyAssetFilePathsOnUI(c, row, rows, drawer, false) })
+		copyRelativePath := makeAction("copy-file-path", "Copy as Relative Path", "", false, func() { d.copyAssetFilePathsOnUI(c, row, rows, drawer, true) })
 		if scope, path := d.assetMenuRevealTargetForRowsOnUI(id, rows, drawer); path != "" && d.assetFolderReveal == nil {
 			add("show-in-folders", revealFileLabel(), "file", false, func() {
 				if d.assetFolderReveal == nil {
@@ -223,8 +224,9 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 				bindAssetCopyMenuKeys(sub.Trigger, primary)
 				item = styleItem(sub.Trigger, triggerAction, true, primary)
 				sub.Popup(func(panel ui.Element) {
-					stylePanel(panel, 144)
+					stylePanel(panel, 192)
 					styleItem(sub.Item(), copyPath, false, nil).OnClick(copyPath.Run)
+					styleItem(sub.Item(), copyRelativePath, false, nil).OnClick(copyRelativePath.Run)
 				})
 			} else {
 				item = styleItem(popup.Item(), action, false, nil).OnClick(action.Run)
@@ -245,7 +247,7 @@ func (d *Desktop) attachAssetRowMenuOnUI(row, trigger ui.Element, id int64, draw
 // Keep hover, Right, submenu focus, native accessibility and Escape on
 // MyGo's submenu; only Enter/Space take the primary action directly.
 func bindAssetCopyMenuKeys(item ui.Element, primary func()) {
-	description := "Press Right arrow for Copy as Path."
+	description := "Press Right arrow for path options."
 	if primary != nil {
 		description = "Enter or Space copies files. " + description
 	}
@@ -267,7 +269,7 @@ const (
 	copyPathLineReason   = "A file path contains a line break. Copy it separately."
 )
 
-func (d *Desktop) copyAssetFilePathsOnUI(c *ui.Context, trigger ui.Element, assets []service.LibraryRow, drawer bool) {
+func (d *Desktop) copyAssetFilePathsOnUI(c *ui.Context, trigger ui.Element, assets []service.LibraryRow, drawer, relative bool) {
 	if d.workspace == nil || d.dispatcher == nil || len(assets) == 0 {
 		return
 	}
@@ -302,7 +304,11 @@ func (d *Desktop) copyAssetFilePathsOnUI(c *ui.Context, trigger ui.Element, asse
 		defer done()
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		defer cancel()
-		targets, err := service.ResolveAssetPathsForClipboard(ctx, workspace.Repository.Path, assets)
+		resolve := service.ResolveAssetPathsForClipboard
+		if relative {
+			resolve = service.ResolveRelativeAssetPathsForClipboard
+		}
+		targets, err := resolve(ctx, workspace.Repository.Path, assets)
 		lineBreak := len(targets) > 1 && slices.ContainsFunc(targets, func(target string) bool {
 			return strings.ContainsAny(target, "\r\n")
 		})
