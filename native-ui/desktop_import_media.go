@@ -130,8 +130,6 @@ func (d *Desktop) reportNativeMediaImportFailureOnUI(err error) {
 		title, reason = "Couldn’t place imported files", "Files were imported but not placed on Canvas. Find them in Assets."
 	case errors.Is(err, errNativeImportRefresh):
 		title, reason = "Couldn’t refresh imported media", "Files were imported. Rescan the repository before trying again."
-	case errors.Is(err, service.ErrNativeImportMoveUnsupported):
-		reason = "Choose Copy or Link in Settings, then try again."
 	case errors.Is(err, service.ErrNativeImportDropNotLocal):
 		reason = "The drop contains a path that is not a local media file."
 	case errors.Is(err, errRepositoryNavigationQueueUnavailable):

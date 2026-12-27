@@ -19,7 +19,7 @@ import (
 	"loom/internal/store"
 )
 
-func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
+func TestNativeMediaPickerImportsCopyAndMoveToRepositoryRoot(t *testing.T) {
 	desktop, dispatcher, tester, fixture := openCanvasPointerFixture(t)
 	original, err := os.ReadFile(filepath.Join(fixture.path, "a.png"))
 	if err != nil {
@@ -34,7 +34,7 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		}
 		return path
 	}
-	copyPath, linkPath := source("Picked copy.png"), source("Picked link.png")
+	copyPath, movePath := source("Picked copy.png"), source("Picked move.png")
 	secondCopy := source("Second picked copy.png")
 	album := filepath.Join(fixture.path, "Album")
 	if err := os.Mkdir(album, 0o755); err != nil {
@@ -70,7 +70,7 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 			}
 		}
 	}
-	assertImport := func(path string, linked bool) {
+	assertImport := func(path string, moved bool) {
 		t.Helper()
 		awaitDesktopLoad(t, desktop, dispatcher)
 		tester.Frame()
@@ -87,15 +87,20 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		if !found || !row.Checked {
 			t.Fatalf("imported asset is not selected: %+v (%v)", row, found)
 		}
-		before, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
+		files := []string{wantPath}
+		if moved {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("move left old path: %v", err)
+			}
+		} else {
+			before, beforeErr := os.Stat(path)
+			after, afterErr := os.Stat(wantPath)
+			if beforeErr != nil || afterErr != nil || os.SameFile(before, after) {
+				t.Fatalf("copy didn't create an independent file: %v / %v", beforeErr, afterErr)
+			}
+			files = append(files, path)
 		}
-		after, err := os.Stat(wantPath)
-		if err != nil || os.SameFile(before, after) != linked {
-			t.Fatalf("import did not apply the requested link setting (linked=%t): %v", linked, err)
-		}
-		for _, file := range []string{path, wantPath} {
+		for _, file := range files {
 			if data, err := os.ReadFile(file); err != nil || !bytes.Equal(data, original) {
 				t.Fatalf("import did not preserve bytes for %q: %v", file, err)
 			}
@@ -110,11 +115,11 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		err = repo.DB.QueryRow(`SELECT o.picker_copy, COALESCE(i.source_fingerprint, ''), i.source_revision
 			FROM images i JOIN import_file_ownership o ON i.id = o.image_id WHERE i.id = ?`, result.ID).
 			Scan(&pickerCopy, &fingerprint, &revision)
-		if closeErr := repo.Close(); err != nil || closeErr != nil || pickerCopy == linked {
-			t.Fatalf("mounted picker provenance: Copy=%t linked=%t query=%v close=%v", pickerCopy, linked, err, closeErr)
+		if closeErr := repo.Close(); err != nil || closeErr != nil || pickerCopy == moved {
+			t.Fatalf("mounted picker provenance: Copy=%t moved=%t query=%v close=%v", pickerCopy, moved, err, closeErr)
 		}
-		if !linked && (fingerprint != fmt.Sprintf("%x", sha256.Sum256(original)) || revision != 1) {
-			t.Fatalf("mounted Picker Copy lacks its initial revision/fingerprint: %d / %q", revision, fingerprint)
+		if fingerprint != fmt.Sprintf("%x", sha256.Sum256(original)) || revision != 1 {
+			t.Fatalf("mounted picker import lacks its initial revision/fingerprint: %d / %q", revision, fingerprint)
 		}
 		if _, err := os.Stat(filepath.Join(album, filepath.Base(path))); !os.IsNotExist(err) {
 			t.Fatalf("unexpected import into the mounted album: %v", err)
@@ -150,12 +155,12 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		t.Fatalf("second picked file was not included in the selection: %+v (%v)", second, err)
 	}
 
-	if err := (&service.SettingsService{}).Set(fixture.path, settingsImportModeKey, "link"); err != nil {
+	if err := (&service.SettingsService{}).Set(fixture.path, settingsImportModeKey, "move"); err != nil {
 		t.Fatal(err)
 	}
-	picked = []string{linkPath}
+	picked = []string{movePath}
 	runPickerMenuAction(t, tester)
-	assertImport(linkPath, true)
+	assertImport(movePath, true)
 
 	unsupported := source("Not media.txt")
 	valid := source("No partial import.png")
@@ -168,19 +173,8 @@ func TestNativeMediaPickerImportsCopyAndLinkToRepositoryRoot(t *testing.T) {
 		t.Fatalf("invalid picker batch wrote a valid prefix: %v", err)
 	}
 
-	if err := (&service.SettingsService{}).Set(fixture.path, settingsImportModeKey, "move"); err != nil {
-		t.Fatal(err)
-	}
-	picked = []string{valid}
-	runPickerMenuAction(t, tester)
-	awaitDesktopLoad(t, desktop, dispatcher)
-	tester.Frame()
-	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t import media", "Choose Copy or Link in Settings, then try again.")
 	if data, err := os.ReadFile(valid); err != nil || !bytes.Equal(data, original) {
 		t.Fatalf("rejected Move changed its source: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(fixture.path, filepath.Base(valid))); !os.IsNotExist(err) {
-		t.Fatalf("rejected Move silently imported a copy: %v", err)
 	}
 }
 

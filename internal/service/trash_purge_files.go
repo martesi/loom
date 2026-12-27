@@ -73,6 +73,9 @@ func removeConfirmedPurgePreviews(repo *store.Repo, imageID int64, rootIdentity,
 	defer release()
 	previewCacheFiles.Lock()
 	defer previewCacheFiles.Unlock()
+	if _, err := removeSystemPreviewCache(context.Background(), repo.Path, rootIdentity, imageID); err != nil {
+		return err
+	}
 	cachePath := filepath.Join(repo.Path, ".loom", "thumbs")
 	cache, err := openPurgeRepositoryPath(repo.Path, cachePath, rootIdentity)
 	if err != nil {

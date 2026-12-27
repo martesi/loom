@@ -34,3 +34,8 @@ preview pixels; Copy preview copies the displayed pixels.
 These bounds cover preview-owned buffers, not all renderer or GPU allocations.
 A decoder or filesystem call can delay shutdown. The worker drains accepted
 work and reports cleanup failures.
+
+New WebP previews are written to the OS user cache, under
+`loom/renditions/<repository-key>/thumbs`. The key includes the repository
+directory's identity. Older `.loom/thumbs` entries remain readable and
+are not rewritten. Clearing the preview cache removes both sets.

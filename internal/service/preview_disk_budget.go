@@ -70,7 +70,7 @@ func PruneNativePreviewDiskCache(ctx context.Context, repoPath string) error {
 	if err != nil {
 		return err
 	}
-	cache, err := openNativePreviewDisk(root, identity)
+	cache, err := openNativePreviewDisk(root, identity, false)
 	if err != nil {
 		return err
 	}
@@ -110,12 +110,11 @@ var nativePreviewDiskUsage struct {
 	admissionBudget int64
 } // guarded by previewCacheFiles
 
-func openNativePreviewDisk(repo, rootIdentity string) (*nativePreviewDisk, error) {
+func openNativePreviewDisk(repo, rootIdentity string, create bool) (*nativePreviewDisk, error) {
 	cache := &nativePreviewDisk{repo: repo}
 	for i, dir := range nativePreviewDiskFolders {
-		path := filepath.Join(repo, ".loom", dir)
-		pinned, err := openPurgeRepositoryPath(repo, path, rootIdentity)
-		if os.IsNotExist(err) {
+		pinned, err := openSystemPreviewCache(repo, rootIdentity, dir, create && i == 0)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {

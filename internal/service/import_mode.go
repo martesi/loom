@@ -13,7 +13,7 @@ func parseImportMode(value string) (string, error) {
 	switch value {
 	case "", importCopy:
 		return importCopy, nil
-	case importMove, importLink:
+	case importMove:
 		return value, nil
 	default:
 		return "", fmt.Errorf("invalid import mode %q", value)

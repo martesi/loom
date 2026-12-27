@@ -452,15 +452,15 @@ func TestNativeSettingsCanRetrySaveFailureInSameSession(t *testing.T) {
 		tester.HasText("injected first save failure") {
 		t.Fatalf("failed save lost field recovery or duplicated raw error inline: %+v", desktop.settingsSnapshot)
 	}
-	selectImportMode("Link")
+	selectImportMode("Move")
 	tester.Frame()
 	assertUnifiedActionFailure(t, desktop, tester, "Couldn’t save settings", failure)
 	awaitSettingsSave(t, desktop, tester, dispatcher, SettingImportMode)
-	if desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.ImportMode != "link" || writes != 2 ||
+	if desktop.settingsSnapshot.Availability[SettingImportMode].SaveFailed || desktop.settingsSnapshot.ImportMode != "move" || writes != 2 ||
 		desktop.revealNotice.Peek().visible() {
 		t.Fatalf("same-session retry did not save successfully: availability=%+v snapshot=%+v writes=%d", desktop.settingsSnapshot.Availability[SettingImportMode], desktop.settingsSnapshot, writes)
 	}
-	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "link" {
+	if got, err := settings.Get(workspace.Repository.Path, settingsImportModeKey); err != nil || got != "move" {
 		t.Fatalf("retried import mode = %q, %v; want link", got, err)
 	}
 }

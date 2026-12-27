@@ -214,6 +214,8 @@ func TestPurgeConfirmedTrashKeepsSiblingPreviewAndUnownedReplacementStash(t *tes
 	id := images[0].ID
 	cacheName := fmt.Sprintf("%d-640-0123456789abcdef.webp", id)
 	ownPreview := filepath.Join(path, ".loom", "thumbs", cacheName)
+	systemPreview := filepath.Join(systemBudgetTestCache(t, path), "thumbs", cacheName)
+	systemOtherID := filepath.Join(filepath.Dir(systemPreview), fmt.Sprintf("%d0-640-0123456789abcdef.webp", id))
 	malformedPreview := filepath.Join(path, ".loom", "thumbs", fmt.Sprintf("%d-640-not-generated.webp", id))
 	wrongTierPreview := filepath.Join(path, ".loom", "thumbs", fmt.Sprintf("%d-641-0123456789abcdef.webp", id))
 	otherIDPreview := filepath.Join(path, ".loom", "thumbs", fmt.Sprintf("%d0-640-0123456789abcdef.webp", id))
@@ -222,6 +224,7 @@ func TestPurgeConfirmedTrashKeepsSiblingPreviewAndUnownedReplacementStash(t *tes
 	for file, contents := range map[string]string{
 		ownPreview: "own preview", otherIDPreview: "other ID", siblingPreview: "sibling preview", stash: "unowned stash byte",
 		malformedPreview: "malformed name", wrongTierPreview: "unsupported tier",
+		systemPreview: "system preview", systemOtherID: "system other ID",
 	} {
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			t.Fatal(err)
@@ -237,9 +240,12 @@ func TestPurgeConfirmedTrashKeepsSiblingPreviewAndUnownedReplacementStash(t *tes
 	if committed, err := PurgeConfirmedTrash(path, targets); !committed || err != nil {
 		t.Fatalf("permanent delete: committed=%t err=%v", committed, err)
 	}
-	if _, err := os.Lstat(ownPreview); !os.IsNotExist(err) {
-		t.Fatalf("cleanup did not remove the selected repo's exact preview: %v", err)
+	for _, preview := range []string{ownPreview, systemPreview} {
+		if _, err := os.Lstat(preview); !os.IsNotExist(err) {
+			t.Fatalf("cleanup did not remove the selected repo's exact preview %q: %v", preview, err)
+		}
 	}
+	assertFileContents(t, systemOtherID, "system other ID")
 	assertFileContents(t, malformedPreview, "malformed name")
 	assertFileContents(t, wrongTierPreview, "unsupported tier")
 	assertFileContents(t, otherIDPreview, "other ID")

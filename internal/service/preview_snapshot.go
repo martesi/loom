@@ -53,6 +53,7 @@ type previewSnapshot struct {
 	file        *os.File
 	info        os.FileInfo
 	bytes       []byte
+	systemCache bool
 }
 
 func (s *previewSnapshot) Close() error {
@@ -153,7 +154,7 @@ func takePreviewSnapshotWithCheck(ctx context.Context, repo *store.Repo, root *c
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	file, err := openPreviewFile(root, name)
+	file, systemCache, err := openPreferredSnapshotCacheFile(root, name)
 	if err != nil {
 		return nil, markPreviewMissingPath(err)
 	}
@@ -186,9 +187,21 @@ func takePreviewSnapshotWithCheck(ctx context.Context, repo *store.Repo, root *c
 	if err != nil {
 		return nil, err
 	}
-	current, err := statPreviewFile(root, name)
-	if err != nil {
-		return nil, markPreviewMissingPath(err)
+	var current os.FileInfo
+	if systemCache {
+		check, err := openSnapshotCacheFile(root, name, true)
+		if err != nil {
+			return nil, markPreviewMissingPath(err)
+		}
+		current, err = check.Stat()
+		if err := errors.Join(err, check.Close()); err != nil {
+			return nil, err
+		}
+	} else {
+		current, err = statPreviewFile(root, name)
+		if err != nil {
+			return nil, markPreviewMissingPath(err)
+		}
 	}
 	if !samePreviewFileVersion(before, after) || !samePreviewFileVersion(after, current) {
 		return nil, errPreviewSnapshotStale
@@ -196,7 +209,7 @@ func takePreviewSnapshotWithCheck(ctx context.Context, repo *store.Repo, root *c
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &previewSnapshot{checkSource: checkSource, repo: repo, root: root, id: id, tier: tier, token: expected, name: name, row: row, file: file, info: after, bytes: data}, nil
+	return &previewSnapshot{checkSource: checkSource, repo: repo, root: root, id: id, tier: tier, token: expected, name: name, row: row, file: file, info: after, bytes: data, systemCache: systemCache}, nil
 }
 
 func samePreviewFileVersion(a, b os.FileInfo) bool {
@@ -233,7 +246,7 @@ func (s *previewSnapshot) validate(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	current, err := openPreviewFile(s.root, s.name)
+	current, err := openSnapshotCacheFile(s.root, s.name, s.systemCache)
 	if err != nil {
 		return markPreviewMissingPath(err)
 	}

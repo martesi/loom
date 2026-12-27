@@ -41,8 +41,12 @@ func TestRenditionColdCacheReusesPixelsAndRejectsReplacement(t *testing.T) {
 	if err != nil || again.Image == nil || encoderCalls != 1 {
 		t.Fatalf("repeat rendition: outcome=%v calls=%d err=%v", again.Outcome, encoderCalls, err)
 	}
-	if data, err := os.ReadFile(cacheFile); err != nil || !bytes.Equal(data, fixture) {
-		t.Fatalf("rendition did not publish WebP at the Wails cache key: %v", err)
+	systemFile := filepath.Join(systemBudgetTestCache(t, repo.Path), "thumbs", filepath.Base(cacheFile))
+	if data, err := os.ReadFile(systemFile); err != nil || !bytes.Equal(data, fixture) {
+		t.Fatalf("rendition did not publish WebP to the system cache: %v", err)
+	}
+	if _, err := os.Stat(cacheFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rendition wrote into the repository cache: %v", err)
 	}
 	<-s.Close()
 	reopened, err := OpenPreviewSession(repo.Path)
@@ -80,6 +84,9 @@ func TestRenditionColdCacheReusesPixelsAndRejectsReplacement(t *testing.T) {
 	// The product invalidation path accepts the replacement and clears stale disk previews.
 	if _, err := (&ImageService{}).InvalidateRegisteredRenditionsContext(t.Context(), repo.Path); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(systemFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalidation did not remove the system cache entry: %v", err)
 	}
 	req.Tier = 640
 	result, err = s.lookupRendition(t.Context(), req, func(_ context.Context, src, dst string, _ int, _ bool) error {
@@ -181,7 +188,7 @@ func TestRenditionInvalidationFencesInFlightPublication(t *testing.T) {
 	if result.Outcome != PreviewMiss || !errors.Is(err, errPreviewSnapshotStale) {
 		t.Fatalf("invalidated rendition was returned: %+v / %v", result, err)
 	}
-	if _, err := os.Stat(cacheFile); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(systemBudgetTestCache(t, repo.Path), "thumbs", filepath.Base(cacheFile))); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("invalidated rendition repopulated disk: %v", err)
 	}
 }
@@ -209,8 +216,12 @@ func TestRenditionCachePublishesAndReusesAllTiers(t *testing.T) {
 			if err != nil || result.Outcome != PreviewReady || result.Image == nil {
 				t.Fatalf("pass %d, tier %d: %v / %v", pass+1, tier, result.Outcome, err)
 			}
-			if cached, err := os.ReadFile(filepath.Join(repo.Path, rel)); err != nil || !bytes.Equal(cached, source) {
-				t.Fatalf("tier %d missing at Wails cache path: %v", tier, err)
+			path := filepath.Join(systemBudgetTestCache(t, repo.Path), "thumbs", filepath.Base(rel))
+			if tier == 640 {
+				path = filepath.Join(repo.Path, rel) // Legacy fixture: still readable, never rewritten.
+			}
+			if cached, err := os.ReadFile(path); err != nil || !bytes.Equal(cached, source) {
+				t.Fatalf("tier %d missing at cache path: %v", tier, err)
 			}
 		}
 		<-s.Close()
@@ -275,7 +286,7 @@ func TestRenditionStaysVisibleWhenCacheWriteIsBusy(t *testing.T) {
 	if err != nil || !locked || r.Outcome != PreviewReady || r.Image == nil {
 		t.Fatalf("a busy cache write hid a decoded preview: %v / %v", r.Outcome, err)
 	}
-	if _, err := os.Stat(cacheFile); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(systemBudgetTestCache(t, repo.Path), "thumbs", filepath.Base(cacheFile))); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("cache written despite busy cache lock: %v", err)
 	}
 }
@@ -299,7 +310,25 @@ func TestRenditionDoesNotPublishIncompleteOptionalEncoding(t *testing.T) {
 	if err != nil || result.Outcome != PreviewReady || result.Image == nil {
 		t.Fatalf("optional cache failure hid decoded pixels: %v / %v", result.Outcome, err)
 	}
-	if _, err := os.Stat(cacheFile); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(systemBudgetTestCache(t, repo.Path), "thumbs", filepath.Base(cacheFile))); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("incomplete encoding reached the disk cache: %v", err)
+	}
+}
+
+func TestSystemPreviewCacheDoesNotReuseReplacedRepository(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "repo")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldCache := systemBudgetTestCache(t, path)
+	if err := os.Rename(path, filepath.Join(dir, "previous-repo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemBudgetTestCache(t, path); got == oldCache {
+		t.Fatal("replacement repository inherited the old cache namespace")
 	}
 }

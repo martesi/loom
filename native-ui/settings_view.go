@@ -423,13 +423,13 @@ func repositorySettings(data *SettingsSnapshot, actions SettingsActions, state *
 			return
 		}
 		settingsRepositoryField("Import files as", 3,
-			"Applies when importing from the desktop file picker. Clipboard import copies unless it is explicitly marked as cut.", func() {
+			"Copy keeps the files in their original location. Move removes them from that location. Applies to the desktop file picker.", func() {
 				value := titleCaseSetting(data.ImportMode, "Copy")
-				if data.ImportMode != "move" && data.ImportMode != "link" {
+				if data.ImportMode != "move" {
 					value = "Copy"
 				}
 				chosen := ui.NewSignal(value)
-				settingsSelect(chosen, []string{"Copy", "Move", "Link"}).
+				settingsSelect(chosen, []string{"Copy", "Move"}).
 					Label("Import files as").
 					Style(settingsSelectStyle(38, 8), s.Padding(0, 12), s.FontSize(13), s.Width(s.Fit), s.MinWidth(0), s.BorderColor(s.Palette.Border)).
 					Disabled(settingDisabled(data, SettingImportMode)).

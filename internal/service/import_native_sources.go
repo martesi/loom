@@ -12,10 +12,7 @@ import (
 	"loom/internal/store"
 )
 
-var (
-	ErrNativeImportDropNotLocal    = errors.New("drop contains a path that is not a local media file")
-	ErrNativeImportMoveUnsupported = errors.New("Move import is not available here. Choose Copy or Link in Settings")
-)
+var ErrNativeImportDropNotLocal = errors.New("drop contains a path that is not a local media file")
 
 type nativeImportSource struct {
 	path     string
@@ -105,7 +102,7 @@ func resolveDroppedMediaPath(path string, resolve func(string) (string, error)) 
 }
 
 // ImportPickedMedia imports OS-picker selections into the repository root.
-// MyGo supports Copy and Link; never reinterpret a saved Move as Copy.
+// Copy preserves the original; Move uses the journaled, undoable rename.
 func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -122,9 +119,6 @@ func ImportPickedMedia(repoPath string, paths []string) ([]int64, error) {
 	mode, err := parseImportMode(value)
 	if err != nil {
 		return nil, err
-	}
-	if mode == importMove {
-		return nil, ErrNativeImportMoveUnsupported
 	}
 	provenance := importCopyUnproven
 	if mode == importCopy {
